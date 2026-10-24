@@ -64,5 +64,6 @@ guard:
     if ! git diff --quiet HEAD -- "${guarded[@]}" || [ -n "$(git ls-files --others --exclude-standard -- "${guarded[@]}")" ]; then
         echo "GUARD FAIL: guarded files changed:"; git status --short -- "${guarded[@]}"; exit 1
     fi
-    (cd reference && sha256sum -c --quiet "../.reference/{{ref_sha}}.sha256") || { echo "GUARD FAIL: reference export modified"; exit 1; }
+    manifest="$PWD/.reference/{{ref_sha}}.sha256"
+    (cd reference && sha256sum -c --quiet "$manifest") || { echo "GUARD FAIL: reference export modified"; exit 1; }
     echo "guard ok"

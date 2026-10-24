@@ -45,8 +45,9 @@ plus `just guard`, before anything counts as done. A self-report of "done" isn't
 
 ## OpenCode specifics
 
-- The default model is pinned in `opencode.json` (`deepseek-v4.1-flash-free`). `big-pickle` stalled
-  on repeated runs on 2026-10-23; pass `-m` to override.
-- Bash is an allowlist: anything unlisted is auto-rejected headless. No `sed -i`, `cp`, `mv` or
-  `echo >`; use the edit tool. When a task needs a command that isn't allowed, report it instead
-  of working around it.
+- The model and `small_model` are both pinned in `opencode.json` (`deepseek-v4.1-flash-free`);
+  pass `-m` to override the main one.
+- Bash is an allowlist: anything unlisted is **denied**. The call fails with an error naming
+  the rule, and you carry on with an allowed command or the read/edit tools. No `echo`,
+  `printf`, `sed -i`, `cp` or `mv`; use the edit tool. When a task genuinely needs a command
+  that isn't allowed, report it at the end instead of working around it.

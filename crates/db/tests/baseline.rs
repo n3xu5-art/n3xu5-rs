@@ -1,0 +1,232 @@
+//! RS-11: the generated baseline must reproduce the pinned reference schema exactly.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sqlx::{Row, SqlitePool};
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Schema {
+    tables: BTreeMap<String, Table>,
+    forum_forums_rows: i64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Table {
+    columns: Vec<Column>,
+    indexes: Vec<Index>,
+    triggers: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Column {
+    name: String,
+    #[serde(rename = "type")]
+    ty: String,
+    notnull: i64,
+    dflt_value: Option<String>,
+    pk: i64,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Index {
+    name: String,
+    unique: i64,
+    columns: Vec<Option<String>>,
+}
+
+fn quoted(name: &str) -> String {
+    format!("'{}'", name.replace('\'', "''"))
+}
+
+async fn table_names(pool: &SqlitePool) -> Vec<String> {
+    sqlx::query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .fetch_all(pool)
+        .await
+        .expect("read sqlite_master")
+        .into_iter()
+        .map(|row| row.get::<String, _>("name"))
+        .filter(|name| !name.starts_with("sqlite_") && name != "_sqlx_migrations")
+        .collect()
+}
+
+async fn introspect(pool: &SqlitePool) -> Schema {
+    let mut tables = BTreeMap::new();
+
+    for table in table_names(pool).await {
+        let columns = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "PRAGMA table_xinfo({})",
+            quoted(&table)
+        )))
+        .fetch_all(pool)
+        .await
+        .expect("table_xinfo")
+        .into_iter()
+        .map(|row| Column {
+            name: row.get("name"),
+            ty: row.get("type"),
+            notnull: row.get("notnull"),
+            dflt_value: row.get("dflt_value"),
+            pk: row.get("pk"),
+        })
+        .collect();
+
+        let mut indexes: Vec<Index> = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "PRAGMA index_list({})",
+            quoted(&table)
+        )))
+        .fetch_all(pool)
+        .await
+        .expect("index_list")
+        .into_iter()
+        .map(|row| Index {
+            name: row.get("name"),
+            unique: row.get("unique"),
+            columns: Vec::new(),
+        })
+        .collect();
+
+        for index in &mut indexes {
+            index.columns = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "PRAGMA index_info({})",
+                quoted(&index.name)
+            )))
+            .fetch_all(pool)
+            .await
+            .expect("index_info")
+            .into_iter()
+            .map(|row| row.get("name"))
+            .collect();
+        }
+        indexes.sort_by(|a, b| a.name.cmp(&b.name));
+
+        let triggers = sqlx::query(
+            "SELECT name FROM sqlite_master \
+             WHERE type = 'trigger' AND tbl_name = ? ORDER BY name",
+        )
+        .bind(&table)
+        .fetch_all(pool)
+        .await
+        .expect("read triggers")
+        .into_iter()
+        .map(|row| row.get::<String, _>("name"))
+        .collect();
+
+        tables.insert(
+            table,
+            Table {
+                columns,
+                indexes,
+                triggers,
+            },
+        );
+    }
+
+    let forum_forums_rows = sqlx::query("SELECT COUNT(*) AS n FROM forum_forums")
+        .fetch_one(pool)
+        .await
+        .expect("count forum_forums")
+        .get("n");
+
+    Schema {
+        tables,
+        forum_forums_rows,
+    }
+}
+
+#[tokio::test]
+async fn baseline_matches_reference_schema() {
+    let pool = n3xu5_db::open_memory().await.expect("open in-memory db");
+    let expected: Schema =
+        serde_json::from_str(include_str!("fixtures/expected-schema.json")).expect("parse fixture");
+    let actual = introspect(&pool).await;
+
+    assert_eq!(actual, expected);
+}
+
+#[tokio::test]
+async fn baseline_has_no_excluded_tables() {
+    let pool = n3xu5_db::open_memory().await.expect("open in-memory db");
+
+    for name in table_names(&pool).await {
+        assert!(
+            !name.starts_with("chat_"),
+            "chat table leaked into baseline: {name}"
+        );
+        assert!(
+            !name.starts_with("savug_"),
+            "savug table leaked into baseline: {name}"
+        );
+        assert_ne!(
+            name, "users_new",
+            "0014 table swap leftover leaked into baseline"
+        );
+    }
+}
+
+#[tokio::test]
+async fn users_roles_are_user_crew_admin_only() {
+    let pool = n3xu5_db::open_memory().await.expect("open in-memory db");
+
+    let sql: String =
+        sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+            .fetch_one(&pool)
+            .await
+            .expect("users table exists");
+    assert!(
+        sql.contains("CHECK (role IN ('user','crew','admin'))"),
+        "unexpected users CHECK: {sql}"
+    );
+    assert!(
+        !sql.contains("'agent'"),
+        "agent role leaked into baseline users: {sql}"
+    );
+
+    let rejected =
+        sqlx::query("INSERT INTO users (handle, pass_hash, role) VALUES ('agent', 'x', 'agent')")
+            .execute(&pool)
+            .await;
+    assert!(rejected.is_err(), "role 'agent' was accepted");
+
+    for (i, role) in ["user", "crew", "admin"].into_iter().enumerate() {
+        sqlx::query("INSERT INTO users (handle, pass_hash, role) VALUES (?, 'x', ?)")
+            .bind(format!("role-test-{i}"))
+            .bind(role)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("role {role} rejected: {error}"));
+    }
+}
+
+#[tokio::test]
+async fn sessions_has_no_label_column() {
+    let pool = n3xu5_db::open_memory().await.expect("open in-memory db");
+
+    let names: Vec<String> = sqlx::query("PRAGMA table_info('sessions')")
+        .fetch_all(&pool)
+        .await
+        .expect("table_info sessions")
+        .into_iter()
+        .map(|row| row.get("name"))
+        .collect();
+
+    assert!(
+        !names.iter().any(|name| name == "label"),
+        "0014 sessions.label leaked: {names:?}"
+    );
+}
+
+#[tokio::test]
+async fn foreign_keys_are_consistent() {
+    let pool = n3xu5_db::open_memory().await.expect("open in-memory db");
+    let violations = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(&pool)
+        .await
+        .expect("foreign_key_check");
+
+    assert!(
+        violations.is_empty(),
+        "foreign key violations: {}",
+        violations.len()
+    );
+}

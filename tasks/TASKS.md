@@ -82,17 +82,44 @@ the new ones), and `cargo build -p n3xu5-pgp --target wasm32-unknown-unknown` su
 **C re-verifies line by line.** It's crypto.
 
 ### RS-11 — `n3xu5-db` baseline schema · O · S · needs RS-01
-Apply `reference/workers/auth/schema.sql` plus every migration exactly as `web-smoke.mjs` does
-(errors tolerated in the same way), then dump the resulting schema as
-`crates/db/migrations/0001_baseline.sql`. **Exclude `chat_*`** (D-8) and **`savug_*`** (D-9:
-SAVUG returns later as a module tenant). (`users_new` is a table-rebuild temporary inside `0014` that's renamed to `users`. It
-must not appear in the dump; if it does, the error tolerance hid a failed step, so stop and
-report.) A test applies the baseline via sqlx and compares table + column lists against the
-node-built schema minus the exclusions.
-**Caveat for RS-50:** `0014_agent_credentials` is applied on **staging only** (session map A2),
-so live D1 is one migration behind this baseline. C decides whether 0014 belongs in the
-baseline (A2 was never built) before RS-50 is written.
-**Done when:** that test passes; `just check` green.
+**✅ Done 2026-10-24 by OpenCode (deepseek-v4.1-flash-free, 2nd run), verified by Claude:** guarded files + reference untouched; generator byte-identical on re-run; every effect of the tolerated-skip migrations 0002/0016 present; 29 tables / 19 indexes / 1 trigger / forum seed rows; 5/5 tests, and a deliberately dropped index fails the equality test. Uncommitted.
+**Decided by C, 2026-10-24:** the baseline is the **live D1 shape**. That means **skip
+`0014_agent_credentials.sql`**: it's applied on staging only, nothing in the code uses its
+`agent` role or `sessions.label`, and no later migration depends on it. A2 gets its own
+migration in this workspace when it's designed. Also excluded: every `chat_*` table (D-8),
+every `savug_*` table (D-9), and their indexes and triggers. Kept: **all other tables,
+indexes and triggers**, plus the **`forum_forums` rows that `0018_forum.sql` inserts**,
+since the forum depends on them (web-smoke uses forum ids 1–3).
+
+Deliverables:
+1. `scripts/build-baseline.mjs` (node, `node:sqlite`, no npm deps). In memory, apply
+   `reference/workers/auth/schema.sql`, then every `reference/workers/auth/migrations/*.sql` in
+   name order **except** `0014_agent_credentials.sql`, `0003_savug_tables.sql` and
+   `0003_savug_seed.sql`, with web-smoke's error tolerance (a failing migration file is
+   skipped). Then drop `chat_*` / `savug_*` tables plus anything attached to them. Write:
+   - `crates/db/migrations/0001_baseline.sql`: a generated-file header comment (source sha from
+     the `reference` symlink, date, exclusions), then every remaining `sqlite_master.sql`: tables
+     first (in `rowid` order), then indexes, then triggers, each terminated with `;`, then
+     `INSERT` statements for the `forum_forums` rows (explicit column list, ordered by `id`).
+     **Byte-identical on a re-run**, so no timestamps beyond the date.
+   - `crates/db/tests/fixtures/expected-schema.json`: built from the **node DB, not the dump**,
+     holding for each table `PRAGMA table_xinfo` (name, type, notnull, dflt_value, pk) in order,
+     index names with `PRAGMA index_list` uniqueness and columns, trigger names, and the
+     `forum_forums` row count.
+2. `crates/db`: add `sqlx` and `tokio` via `{ workspace = true }` in **its own** `Cargo.toml`.
+   `pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");` and
+   `pub async fn open_memory() -> sqlx::Result<SqlitePool>`, which connects with
+   `foreign_keys = ON` and runs the migrator. No other public API yet.
+3. `crates/db/tests/baseline.rs`: open the in-memory DB via `open_memory()` and assert the
+   structure matches `expected-schema.json` exactly. Also assert directly: no table named
+   `chat_*`, `savug_*` or `users_new`; the `users` CHECK constraint allows exactly
+   `user`/`crew`/`admin` (no `agent`); `sessions` has no `label` column; `PRAGMA
+   foreign_key_check` is empty; `forum_forums` has the expected row count.
+
+**Done when:** `node scripts/build-baseline.mjs` run twice leaves `git status` showing no
+difference between the runs; `cargo nextest run -p n3xu5-db` passes; `just check` passes. If
+any migration other than 0014 fails to apply, or a kept table references an excluded one,
+**stop and report it**; don't paper over it.
 
 ### RS-12 — `n3xu5-core` types · C · S · needs RS-01
 Handle, ids, Role ordering, Email, domain error enum. Validation rules are copied from the

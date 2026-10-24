@@ -1,3 +1,23 @@
 //! n3xu5-db — SQLite via sqlx: baseline migration and per-area queries.
 //!
-//! Stub. Built out in RS-11 (see `tasks/TASKS.md`).
+//! The baseline in `migrations/0001_baseline.sql` is generated from the pinned reference
+//! schema by `scripts/build-baseline.mjs`; don't hand-edit it.
+
+use std::str::FromStr;
+
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{SqlitePool, migrate::Migrator};
+
+/// The workspace baseline schema (RS-11).
+pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+/// Open a fresh in-memory database with foreign keys enforced and the baseline applied.
+pub async fn open_memory() -> sqlx::Result<SqlitePool> {
+    let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await?;
+    MIGRATOR.run(&pool).await?;
+    Ok(pool)
+}

@@ -160,12 +160,39 @@ ready for RS-41.
 **Done when:** the homepage and vendored `.mjs` scenarios pass on both servers, and the header
 scenarios (CSP, cookies flags) pass.
 
-### RS-21 — Extract the inline browser scripts · O · S · needs RS-01
-Every `*_SCRIPT` template string in the reference (`MAIL_SCRIPT`, `UDK_SCRIPT`, `LOGIN_SCRIPT`,
-`REWRAP_SCRIPT`, `KEYS_SCRIPT`, `FILES_SCRIPT`, plus whatever serves `/md.mjs`; **not**
-`CHAT_SCRIPT`, per D-8) is written **byte for byte** to `static/js/<name>.mjs`. A test
-compares sha256 against the string evaluated by node. Byte-for-byte matters because
-`udk-crypto-test.mjs` depends on those bodies.
+### RS-21 — Extract the browser modules · O · S · needs RS-01
+**✅ Done 2026-10-24 by OpenCode (1st run, 3 non-fatal denials), verified by Claude:** guarded files + reference untouched; all 10 files byte-identical to the live ref-server over HTTP (curl, independent of the extractor); `chat.mjs` correctly absent; `--check` fails on a 1-byte tamper; no script content hardcoded. Caveat: the vendor files' `text/javascript` content-type comes from the ASSETS shim, not from Cloudflare. Uncommitted.
+`n3xu5d` has to serve **exactly** the browser JS the reference serves: the crypto UI depends on it
+and `udk-crypto-test.mjs` pins those bodies. **The source of truth is what the reference worker
+answers over HTTP**, not text copied out of `src/index.js`. Ten paths:
+
+| Served path | Comes from | Write to |
+|---|---|---|
+| `/mail.mjs` `/udk.mjs` `/keys.mjs` `/login.mjs` `/rewrap.mjs` `/files.mjs` | inline `*_SCRIPT` consts | `static/js/<name>` |
+| `/md.mjs` | `'export ' + renderMarkdown.toString()` | `static/js/md.mjs` |
+| `/openpgp.min.mjs` `/argon2id.min.mjs` `/eff-wordlist.mjs` | `vendor/` via `env.ASSETS` | `static/vendor/<name>` |
+
+**Not** `/chat.mjs` (D-8). Note on `/md.mjs`: production serves esbuild's reprint of the
+function, so its *formatting* can differ from Node's `toString()`. Take the **Node/reference**
+bytes (that's what parity is checked against) and say so in the manifest.
+
+Deliverables:
+1. `scripts/extract-browser-modules.mjs` (node, no npm deps): import the reference worker
+   exactly the way `scripts/ref-server.mjs` does (same `cloudflare:workers` resolve hook), call
+   `worker.fetch(new Request('https://n3xu5.art' + path), env)` for each path, with an `env` whose
+   `ASSETS.fetch` reads `reference/workers/auth/vendor/`. Write each body byte for byte, then
+   write `static/SHA256SUMS` (sha256sum format, paths relative to `static/`, sorted) and
+   `static/MANIFEST.json`, mapping each served path to its file, its `content-type` **as the
+   reference sent it**, and its source (`inline:MAIL_SCRIPT`, `function:renderMarkdown`,
+   `vendor:openpgp.min.mjs`, …). Never hardcode any script content.
+2. `--check` flag: re-fetch everything, compare with the files on disk and with
+   `SHA256SUMS`, print each mismatch, and exit 1 if there are any (0 otherwise). Writes nothing.
+
+**Done when:** `node scripts/extract-browser-modules.mjs` and then
+`node scripts/extract-browser-modules.mjs --check` exit 0; a second extraction leaves
+`git status -- static/` unchanged; the three `static/vendor/` files are byte-identical to
+`reference/workers/auth/vendor/` (`diff` / `cmp`); `just check` passes. Any non-200 answer for
+one of the ten paths: **stop and report it**.
 
 ### RS-22 … RS-3x — Area ports · O · M each · needs RS-20 (+ RS-10 where crypto shows up)
 One task per area. For each area C first writes `scenarios/<area>/*.toml` and the routes it

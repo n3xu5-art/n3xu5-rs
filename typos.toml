@@ -1,5 +1,5 @@
 [files]
-extend-exclude = ["reference", ".reference", "target", "Cargo.lock", "static/vendor", "tasks/spike-pgp/harness/work"]
+extend-exclude = ["reference", ".reference", "target", "Cargo.lock", "static/vendor", "static/js", "tasks/spike-pgp/harness/work"]
 
 [default.extend-words]
 # project names and hex-ish identifiers that aren't typos

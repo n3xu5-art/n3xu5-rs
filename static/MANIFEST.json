@@ -1,0 +1,66 @@
+{
+  "note": "/md.mjs is the Node/reference `export ` + renderMarkdown.toString() bytes; production may serve esbuild's reprint.",
+  "reference": "2a85790",
+  "files": {
+    "/argon2id.min.mjs": {
+      "file": "vendor/argon2id.min.mjs",
+      "content_type": "text/javascript; charset=utf-8",
+      "source": "vendor:argon2id.min.mjs",
+      "sha256": "773a17634a08aa1b699ff973a606d013d085d0c7faf518f353a820d4abdf457c"
+    },
+    "/eff-wordlist.mjs": {
+      "file": "vendor/eff-wordlist.mjs",
+      "content_type": "text/javascript; charset=utf-8",
+      "source": "vendor:eff-wordlist.mjs",
+      "sha256": "2f42e615a0987e748d34bf92756e496b4581672199c951d3b0483057f52afc67"
+    },
+    "/files.mjs": {
+      "file": "js/files.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "inline:FILES_SCRIPT",
+      "sha256": "43c35233dcebac0c96eab602b91c45bf68d268b773426e06b28329ed70c5e039"
+    },
+    "/keys.mjs": {
+      "file": "js/keys.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "inline:KEYS_SCRIPT",
+      "sha256": "bb5339db1c554ec2a0505d052b804c3811e48eb5cc4fddccba66d5b2a22069b1"
+    },
+    "/login.mjs": {
+      "file": "js/login.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "inline:LOGIN_SCRIPT",
+      "sha256": "b2850c77c05f28712bc975cc674c4035cb714683ba8348a5a1d4f6dbf5f27f67"
+    },
+    "/mail.mjs": {
+      "file": "js/mail.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "inline:MAIL_SCRIPT",
+      "sha256": "26d433f9c46b8f9989d34b6951dd261bbf704a0bc7905a5077b3d9e6afd10e34"
+    },
+    "/md.mjs": {
+      "file": "js/md.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "function:renderMarkdown",
+      "sha256": "c36fa1fb962403c265b608e073a10a194167b62f34e87a6a581fa7eecc0d809f"
+    },
+    "/openpgp.min.mjs": {
+      "file": "vendor/openpgp.min.mjs",
+      "content_type": "text/javascript; charset=utf-8",
+      "source": "vendor:openpgp.min.mjs",
+      "sha256": "6b546471272f89c727ea0bb19ef5b66c9f1314aed3975a96dea017687648e78c"
+    },
+    "/rewrap.mjs": {
+      "file": "js/rewrap.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "inline:REWRAP_SCRIPT",
+      "sha256": "05e321b8b0ff00fce41bc573695dda7a151f3584c90c3a8d719a5480818290a3"
+    },
+    "/udk.mjs": {
+      "file": "js/udk.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "inline:UDK_SCRIPT",
+      "sha256": "faf94412d75132d5ebdc6c28049c13e53803e568272ca1a3cb51a4365a69c8f7"
+    }
+  }
+}

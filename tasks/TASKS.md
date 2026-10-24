@@ -126,11 +126,78 @@ Handle, ids, Role ordering, Email, domain error enum. Validation rules are copie
 JS regexes and get one test per rule.
 
 ### RS-13 — `n3xu5-store` · O · S · needs RS-01
-A trait plus an `object_store::local` implementation with namespaces `mail`, `pages`, `files`,
-`media`. Key layout identical to R2 (`{userId}/{uuid}` etc. — O greps `reference/` for every
-`.put(`/`.get(` key template and lists them in the crate docs).
-**Done when:** round-trip tests per namespace pass, and the key-template list covers every R2
-call site (C spot-checks against grep).
+**✅ Done 2026-10-24 by OpenCode (2nd run; the 1st died reading `~/.cargo/registry` under the old `external_directory: ask`), reviewed by Claude:** API exactly as specified; guarded files, reference and registry untouched; 9/9 OpenCode tests over both backends. Claude added `tests/encoded_keys.rs`: percent-encoded dot segments (`%2E%2E`, `.%2E`, `%2F`) pass `Key::parse` but object_store 0.14 stores them literally under `root/<ns>/`, with no decode and no escape. The test pins that against future upgrades. Uncommitted.
+**API decided by C, 2026-10-24.** No custom trait: `object_store::ObjectStore` already is the
+seam (local disk now, S3/Garage later). Keys are stored verbatim in the DB (`r2_key` columns),
+so imported data brings **existing keys**. The store must accept every legacy shape and also
+build new ones identically. On local disk, **key validation is the security boundary**: media
+keys come straight from a URL path.
+
+R2 call sites in the reference, all 12 (put these in the crate docs as a table):
+
+| Bucket → namespace | Key shape | Built at | Used by |
+|---|---|---|---|
+| `MAIL` → `mail` | `{user_id}/{uuid v4}` | `email-gate/src/index.js:210` | put: email-gate:211 · get: auth:661, auth:1225 |
+| `PAGES` → `pages` | `{user_id}/{slug}` or `{user_id}/_home`; slug `^[a-z0-9_-]{1,32}$` | `auth/src/index.js:2271` (slug rule :2262) | put: auth:2272 · delete: auth:2285 · get: n3xu5-pages:98 |
+| `FILES` → `files` | `u/{user_id}/{token}.bin`; token = 32 random bytes, base64url, unpadded (43 chars) | `auth/src/index.js:4250` (`randToken` :57) | put: auth:4251 · get: auth:4263 · delete: auth:4229 |
+| `MEDIA` → `media` | the URL path after `/media/`, as-is (still percent-encoded) | `management-portal/src/index.js:90` | head :29 · get :44 · **ranged get** :63 |
+
+Public API (`crates/store/src/lib.rs`), exactly this surface:
+```rust
+pub enum Namespace { Mail, Pages, Files, Media }          // as_str(): "mail" | "pages" | "files" | "media"
+pub struct Key(String);                                    // validated; Display + as_str()
+impl Key { pub fn parse(s: &str) -> Result<Key, StoreError> }
+pub mod keys {                                             // builders for NEW objects, same shapes as above
+    pub fn mail(user_id: i64, id: uuid::Uuid) -> Key;     // lowercase hyphenated uuid
+    pub fn page(user_id: i64, slug: Option<&str>) -> Result<Key, StoreError>; // None → "_home"; slug rule enforced
+    pub fn file(user_id: i64) -> Key;                      // fresh 43-char base64url token from the OS RNG
+}
+pub struct Store { /* Arc<dyn ObjectStore> */ }
+impl Store {
+    pub fn local(root: &std::path::Path) -> Result<Store, StoreError>; // creates root/{mail,pages,files,media}
+    pub fn memory() -> Store;
+    pub async fn put(&self, ns: Namespace, key: &Key, bytes: bytes::Bytes) -> Result<(), StoreError>;
+    pub async fn get(&self, ns: Namespace, key: &Key) -> Result<Option<bytes::Bytes>, StoreError>;
+    pub async fn get_range(&self, ns: Namespace, key: &Key, range: std::ops::Range<u64>) -> Result<Option<bytes::Bytes>, StoreError>;
+    pub async fn head(&self, ns: Namespace, key: &Key) -> Result<Option<u64>, StoreError>;   // size in bytes
+    pub async fn delete(&self, ns: Namespace, key: &Key) -> Result<(), StoreError>;           // missing = Ok (R2 semantics)
+    pub async fn list(&self, ns: Namespace, prefix: &str) -> Result<Vec<(Key, u64)>, StoreError>; // sorted by key
+}
+#[derive(Debug, thiserror::Error)] pub enum StoreError { InvalidKey(String), InvalidRange, Backend(#[from] object_store::Error) }
+```
+Not found is `Ok(None)`, never an error. A range past the end of the object is `InvalidRange`.
+
+**`Key::parse` rules:** 1–1024 bytes; no leading or trailing `/`; no empty segment (`//`); no
+`.` or `..` segment; no `\`; no NUL or other ASCII control character. **Everything else is
+accepted** (UTF-8, spaces, `%`, `+`), because legacy media keys can contain anything. Whatever the
+backend does with special characters, a key must round-trip exactly: `list()` returns the same
+strings that went into `put()`.
+
+Dependencies (add with `{ workspace = true }` in `crates/store/Cargo.toml` only): `object_store`,
+`bytes`, `thiserror`, `uuid`, `base64`, `getrandom`; `tokio` as a dev-dependency for tests. No new
+crates (no `tempfile`): temp directories go under `std::env::temp_dir()` with a uuid name and are
+removed at the end of each test.
+
+Tests (`crates/store/tests/store.rs`), each run against **both** `memory()` and `local()`:
+- put/get/head/delete/list round trip in every namespace; `delete` of a missing key is Ok;
+  `get`/`head` of a missing key is `Ok(None)`.
+- **Namespace isolation:** the same key in `mail` and `files` holds different bytes.
+- **`get_range`:** first bytes, middle bytes, the last byte; a range past the end returns
+  `InvalidRange`.
+- **Legacy key shapes survive a round trip through `list()`:** one example of each table row,
+  plus media keys `videos/My%20Clip.mp4`, `audio/a b.mp3`, `ünï/cödé.ogg`, `x+y.bin`.
+- **Traversal and malformed keys are rejected** by `Key::parse`: `""`, `../x`, `a/../b`, `./a`,
+  `/abs`, `a/`, `a//b`, `a\\b`, `a\u{0}b`, `a\nb`, and 1025 bytes of `a`.
+- **Local backend only:** after `put`, the object exists under `root/<namespace>/…` and nothing
+  has been written outside `root`. Check by walking the temp root's **parent** for any new entry
+  besides `root` itself.
+- **Builders:** `keys::mail` matches `^\d+/[0-9a-f-]{36}$`; `keys::page(7, None)` is `7/_home`;
+  `keys::page(7, Some("Bad Slug"))` is an error; `keys::file` matches `^u/\d+/[A-Za-z0-9_-]{43}\.bin$`,
+  and two calls differ.
+
+**Done when:** `cargo nextest run -p n3xu5-store` passes and `just check` passes. If
+`object_store` can't round-trip one of the legacy keys exactly on either backend, **stop and
+report which one and why**. Don't change the validation rules to make it pass.
 
 ### RS-14 — Passwords · O · S · needs RS-12
 `verify(pass, stored)` accepts the `pbkdf2$iters$b64salt$b64hash` format; new hashes are Argon2id

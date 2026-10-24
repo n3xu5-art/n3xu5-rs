@@ -1,0 +1,331 @@
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use bytes::Bytes;
+use n3xu5_store::{Key, Namespace, Store, StoreError, keys};
+use uuid::Uuid;
+
+struct TempParent(PathBuf);
+
+impl TempParent {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("n3xu5-store-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&path).unwrap();
+        TempParent(path)
+    }
+
+    fn root(&self) -> PathBuf {
+        self.0.join("root")
+    }
+}
+
+impl Drop for TempParent {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn backends() -> (TempParent, Store, Store) {
+    let parent = TempParent::new();
+    let local = Store::local(&parent.root()).unwrap();
+    (parent, Store::memory(), local)
+}
+
+#[test]
+fn malformed_keys_are_rejected() {
+    let mut cases = vec![
+        String::new(),
+        "../x".into(),
+        "a/../b".into(),
+        "./a".into(),
+        "/abs".into(),
+        "a/".into(),
+        "a//b".into(),
+        "a\\b".into(),
+        "a\u{0}b".into(),
+        "a\nb".into(),
+        "a\rb".into(),
+        "a\u{7f}b".into(),
+    ];
+    cases.push("a".repeat(1025));
+
+    for case in cases {
+        assert!(
+            matches!(Key::parse(&case), Err(StoreError::InvalidKey(_))),
+            "expected rejection: {case:?}"
+        );
+    }
+}
+
+#[test]
+fn keys_round_trip_through_parse() {
+    for case in [
+        "7/550e8400-e29b-41d4-a716-446655440000",
+        "videos/My%20Clip.mp4",
+        "audio/a b.mp3",
+        "ünï/cödé.ogg",
+        "x+y.bin",
+        "a..b",
+    ] {
+        let key = Key::parse(case).unwrap();
+        assert_eq!(key.as_str(), case);
+        assert_eq!(key.to_string(), case);
+    }
+}
+
+#[test]
+fn builders_match_the_legacy_shapes() {
+    let mail = keys::mail(
+        42,
+        Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap(),
+    );
+    let (user, id) = mail.as_str().split_once('/').unwrap();
+    assert_eq!(user, "42");
+    assert_eq!(id.len(), 36);
+    assert!(id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
+    assert_eq!(Uuid::parse_str(id).unwrap().to_string(), id);
+
+    assert_eq!(keys::page(7, None).unwrap().as_str(), "7/_home");
+    assert_eq!(keys::page(7, Some("a_b-c9")).unwrap().as_str(), "7/a_b-c9");
+    assert!(matches!(
+        keys::page(7, Some("Bad Slug")),
+        Err(StoreError::InvalidKey(_))
+    ));
+    assert!(matches!(
+        keys::page(7, Some("UPPER")),
+        Err(StoreError::InvalidKey(_))
+    ));
+    assert!(matches!(
+        keys::page(7, Some("")),
+        Err(StoreError::InvalidKey(_))
+    ));
+    assert!(matches!(
+        keys::page(7, Some(&"a".repeat(33))),
+        Err(StoreError::InvalidKey(_))
+    ));
+
+    let first = keys::file(7);
+    let rest = first.as_str().strip_prefix("u/7/").unwrap();
+    let token = rest.strip_suffix(".bin").unwrap();
+    assert_eq!(token.len(), 43);
+    assert!(
+        token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    );
+    assert_ne!(first, keys::file(7));
+}
+
+#[tokio::test]
+async fn put_get_head_delete_list_round_trip() {
+    let (_parent, memory, local) = backends();
+    for store in [&memory, &local] {
+        for ns in [
+            Namespace::Mail,
+            Namespace::Pages,
+            Namespace::Files,
+            Namespace::Media,
+        ] {
+            let key = Key::parse("7/round-trip.bin").unwrap();
+            let data = Bytes::from_static(b"payload");
+
+            store.put(ns, &key, data.clone()).await.unwrap();
+            assert_eq!(store.get(ns, &key).await.unwrap(), Some(data.clone()));
+            assert_eq!(store.head(ns, &key).await.unwrap(), Some(7));
+            assert!(
+                store
+                    .list(ns, "")
+                    .await
+                    .unwrap()
+                    .contains(&(key.clone(), 7))
+            );
+
+            store.delete(ns, &key).await.unwrap();
+            assert_eq!(store.get(ns, &key).await.unwrap(), None);
+            assert_eq!(store.head(ns, &key).await.unwrap(), None);
+            store.delete(ns, &key).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn namespaces_are_isolated() {
+    let (_parent, memory, local) = backends();
+    for store in [&memory, &local] {
+        let key = Key::parse("same/key").unwrap();
+        store
+            .put(Namespace::Mail, &key, Bytes::from_static(b"mail"))
+            .await
+            .unwrap();
+        store
+            .put(Namespace::Files, &key, Bytes::from_static(b"files"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store.get(Namespace::Mail, &key).await.unwrap(),
+            Some(Bytes::from_static(b"mail"))
+        );
+        assert_eq!(
+            store.get(Namespace::Files, &key).await.unwrap(),
+            Some(Bytes::from_static(b"files"))
+        );
+        assert_eq!(store.get(Namespace::Media, &key).await.unwrap(), None);
+    }
+}
+
+#[tokio::test]
+async fn get_range_covers_edges_and_rejects_past_end() {
+    let (_parent, memory, local) = backends();
+    for store in [&memory, &local] {
+        let key = Key::parse("range.bin").unwrap();
+        store
+            .put(Namespace::Files, &key, Bytes::from_static(b"0123456789"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store.get_range(Namespace::Files, &key, 0..3).await.unwrap(),
+            Some(Bytes::from_static(b"012"))
+        );
+        assert_eq!(
+            store.get_range(Namespace::Files, &key, 3..6).await.unwrap(),
+            Some(Bytes::from_static(b"345"))
+        );
+        assert_eq!(
+            store
+                .get_range(Namespace::Files, &key, 9..10)
+                .await
+                .unwrap(),
+            Some(Bytes::from_static(b"9"))
+        );
+        assert!(matches!(
+            store.get_range(Namespace::Files, &key, 8..11).await,
+            Err(StoreError::InvalidRange)
+        ));
+        assert!(matches!(
+            store.get_range(Namespace::Files, &key, 11..11).await,
+            Err(StoreError::InvalidRange)
+        ));
+
+        let missing = Key::parse("missing.bin").unwrap();
+        assert_eq!(
+            store
+                .get_range(Namespace::Files, &missing, 0..1)
+                .await
+                .unwrap(),
+            None
+        );
+    }
+}
+
+#[tokio::test]
+async fn legacy_key_shapes_survive_list() {
+    let (_parent, memory, local) = backends();
+    for store in [&memory, &local] {
+        let cases = [
+            (Namespace::Mail, "7/550e8400-e29b-41d4-a716-446655440000"),
+            (Namespace::Pages, "7/_home"),
+            (Namespace::Pages, "7/posts"),
+            (
+                Namespace::Files,
+                "u/7/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq.bin",
+            ),
+            (Namespace::Media, "videos/My%20Clip.mp4"),
+            (Namespace::Media, "audio/a b.mp3"),
+            (Namespace::Media, "ünï/cödé.ogg"),
+            (Namespace::Media, "x+y.bin"),
+        ];
+
+        for (ns, raw) in cases {
+            store
+                .put(ns, &Key::parse(raw).unwrap(), Bytes::from_static(b"x"))
+                .await
+                .unwrap();
+        }
+
+        for ns in [
+            Namespace::Mail,
+            Namespace::Pages,
+            Namespace::Files,
+            Namespace::Media,
+        ] {
+            let mut expected: Vec<Key> = cases
+                .iter()
+                .filter(|(case_ns, _)| *case_ns == ns)
+                .map(|(_, raw)| Key::parse(raw).unwrap())
+                .collect();
+            expected.sort();
+            expected.dedup();
+
+            let listed: Vec<Key> = store
+                .list(ns, "")
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
+            assert_eq!(listed, expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn list_filters_by_prefix_and_sorts() {
+    let (_parent, memory, local) = backends();
+    for store in [&memory, &local] {
+        for raw in ["videos/b", "videos/a", "audio/c"] {
+            store
+                .put(
+                    Namespace::Media,
+                    &Key::parse(raw).unwrap(),
+                    Bytes::from_static(b"x"),
+                )
+                .await
+                .unwrap();
+        }
+
+        let videos: Vec<String> = store
+            .list(Namespace::Media, "videos/")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(key, _)| key.to_string())
+            .collect();
+        assert_eq!(videos, ["videos/a", "videos/b"]);
+
+        let all: Vec<String> = store
+            .list(Namespace::Media, "")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(key, _)| key.to_string())
+            .collect();
+        assert_eq!(all, ["audio/c", "videos/a", "videos/b"]);
+    }
+}
+
+#[tokio::test]
+async fn local_store_writes_only_under_root() {
+    let parent = TempParent::new();
+    let root = parent.root();
+    let store = Store::local(&root).unwrap();
+    let key = Key::parse("7/thing").unwrap();
+
+    for ns in [
+        Namespace::Mail,
+        Namespace::Pages,
+        Namespace::Files,
+        Namespace::Media,
+    ] {
+        store.put(ns, &key, Bytes::from_static(b"x")).await.unwrap();
+        assert!(root.join(ns.as_str()).join("7/thing").is_file());
+    }
+
+    let mut entries: Vec<OsString> = std::fs::read_dir(&parent.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    entries.sort();
+    assert_eq!(entries, [OsString::from("root")]);
+}

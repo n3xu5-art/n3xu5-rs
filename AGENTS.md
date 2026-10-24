@@ -51,3 +51,5 @@ plus `just guard`, before anything counts as done. A self-report of "done" isn't
   the rule, and you carry on with an allowed command or the read/edit tools. No `echo`,
   `printf`, `sed -i`, `cp` or `mv`; use the edit tool. When a task genuinely needs a command
   that isn't allowed, report it at the end instead of working around it.
+- Outside the repo you may **read** dependency source under `~/.cargo/registry/src/` (no
+  other path), and you can't edit anything outside the repo.

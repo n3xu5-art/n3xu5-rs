@@ -8,6 +8,11 @@
     "tasks/TASKS.md"
   ],
   "permission": {
+    "external_directory": {
+      "*": "deny",
+      "/home/n0v4/.cargo/registry/src/*": "allow",
+      "/home/n0v4/.cargo/registry/src/**": "allow"
+    },
     "edit": {
       "*": "allow",
       "Cargo.toml": "deny",
@@ -23,7 +28,9 @@
       "reference/*": "deny",
       "reference/**": "deny",
       ".reference/*": "deny",
-      ".reference/**": "deny"
+      ".reference/**": "deny",
+      "../*": "deny",
+      "../**": "deny"
     },
     "bash": {
       "*": "deny",

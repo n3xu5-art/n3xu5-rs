@@ -1,0 +1,316 @@
+# Rust restack — round spec
+
+**Status: SPEC (2026-10-23). Nothing built except the PGP spike (`spike-pgp/`, 36/36).**
+Decisions marked **D-n** need Nova's answer before the tasks that depend on them; each one
+carries a recommendation. Tasks are in `TASKS.md`.
+
+**Paths:** this file lives in `Native/n3xu5-rs/tasks/` (moved from `WebDev/n3xu5/tasks/` on
+10-23). Bare paths like `ARCHITECTURE-DECISIONS.md`, `workers/…` or `tasks/2026-10-chat-infra/` mean
+the **reference repo** `WebDev/n3xu5`; inside this workspace that's `reference/…`.
+
+## Goal
+
+Rebuild n3xu5 as **self-hosted Rust**: one language, reusable crates that other projects
+(C2-Panel, node-agent, Android, MythOS) can consume directly. Leave Cloudflare.
+
+## Constraints (Nova, 2026-10-23)
+
+1. **Rust wherever it's not physically impossible or actively worse.** Every non-Rust piece is
+   on the exception list below, with a reason.
+2. **Self-hosted, ≤ ~$50/mo all-in, as anonymous as possible.**
+3. **Nothing deploys, and no real users, until about New Year 2027.** This is a rebuild window,
+   not a live migration, which buys two big simplifications:
+   - **no strangler pattern** — build the whole thing beside the JS version, then cut over once;
+   - **no data-compat contortions** — import once, after D1/R2 are frozen.
+4. Compute available: the VPS and the laptop. **The laptop is dev, build and backup target only,
+   never production.** It has a residential IP, it's RustDesk-driven, and uptime isn't
+   guaranteed.
+
+5. **Cloudflare stays wherever it's safer or smarter** until the budget grows or a more
+   respectable provider takes over (Nova, 2026-10-23). "Leave Cloudflare" means it stops being
+   the *platform*. It can stay a *utility* (DNS, inbound mail) where self-hosting would be worse
+   today. See §1 "Hybrid phase".
+
+Standing rules still apply: no commit, push or deploy without being asked. Escalate on any
+crypto failure. Every OpenCode result gets re-verified before its status changes.
+
+## North star, and the tenants that test it
+
+**What this is for** (Nova, 2026-10-23): find out in practice how close n3xu5 can get to
+**operator-blind, zero-trust, unkillable, federated, peer-to-peer where possible**, using a
+handful of real sites as test cases for both the stack and the workflow:
+
+| Tenant | What it tests | State |
+|---|---|---|
+| `n0v4-n3xu5.art` | the operator's own persona: homepage, webmail, admin | live on Cloudflare (reference) |
+| `p0rkch0p.` / `brilliant-travelers.n0v4-n3xu5.art` | **non-technical tenants** (Nova's parents): sites someone else edits, with a feedback layer | mid-development, `WebDev/p0rkch0p` (local only), Worker `p0rkch0p-drafts` |
+| `savug.n3xu5.art` | an **org tenant** with a crew-only area that logs in through n3xu5 SSO (relying party) | draft only; not live outside the site draft and a group chat |
+| Forsyth Zines | an existing outside relying party | points at `n3xu5.art/sso/*` |
+
+**How far each property actually gets.** These are design constraints for this round, not
+features of it:
+
+| Property | Achievable now | The hard limit | What moves the limit (later rounds) |
+|---|---|---|---|
+| **Operator-blind** | content: mail, files, board and UDK data are already encrypted client-side | **(1) the server sees passwords at login.** (2) Metadata: who, when, sizes. (3) **Served code:** whoever runs the server can ship malicious JS, the fundamental limit of web-delivered end-to-end crypto | (1) **OPAQUE** (`opaque-ke`, Rust): the server never sees the password. (2) Minimise, padding, retention limits; it can't hit zero. (3) **Native clients** sharing the Rust crates (Android via uniffi, C2-Panel, desktop) plus signed, reproducible static bundles. The browser stays the convenience tier |
+| **Zero-trust** | sessions on every request; admin seed-only | service-to-service calls today trust the network | every internal call signed (ed25519); admin plane (SSH, management) over the Headscale tailnet only |
+| **Unkillable** | — | one box, one registrar, one domain per tenant = three kill switches | identity anchored to the **PGP fingerprint**, with domains as aliases (WKD already publishes them); `n3x export` / `import` as a first-class, rehearsed "restore onto a fresh box in under an hour"; more than one instance |
+| **Federated** | SSO/OIDC for relying parties; WKD; Matrix (federation currently **off**) | n3xu5 is one instance | each persona domain could run its own `n3xu5d`; instance↔instance trust via signed requests and key fingerprints |
+| **P2P where possible** | — | browsers can't hold a peer connection reliably | **iroh** (Rust, QUIC, hole-punching with relays) for node↔node replication, backups and device sync. It fits node-agent's media node |
+
+**Constraints this puts on the crates now** (cheap to honour today, expensive to retrofit):
+
+1. **Multi-tenant from day one.** `n3xu5d` resolves a tenant from `Host`. No hardcoded
+   `n3xu5.art`; the reference defaults to it in places, so check every one.
+2. **Password checking sits behind a trait** in `n3xu5-auth`, so OPAQUE can replace PBKDF2/Argon2id
+   without touching routes or templates.
+3. **Every internal call is signed** (the first is the mail bridge, RS-41).
+4. **`n3x export` / `n3x import` are product features**, not migration scripts. They round-trip
+   a whole tenant.
+5. **`core` and `api` stay IO-free and wasm/uniffi-buildable**, because they're what native
+   clients will share.
+
+## Correction found while writing this
+
+`DevOps/AGENTS.md` and `tasks/2026-10-chat-infra/RUNBOOK.md` both say **Mynymbox**. The VPS is
+actually **Servers.guru `NL1-1`** (1 vCPU / 2 GB / 20 GB, Amsterdam, €4.99/mo, crypto, no
+KYC). Mynymbox was sold out on order night; see `ARCHITECTURE-DECISIONS.md` § "VPS provider",
+final outcome. Fix those docs when this round is committed.
+
+---
+
+## 1. What leaving Cloudflare actually means
+
+Everything n3xu5 gets from Cloudflare today, from the five `wrangler.*` configs plus
+`homepage/`:
+
+| Cloudflare piece | What uses it | Replacement | Kind |
+|---|---|---|---|
+| **Workers** (6: `n3xu5-auth`, `email-gate`, `n3xu5-pages`, `n3xu5-home`, `management-portal`, `homepage`) | everything | **`n3xu5d`**: one axum binary under systemd | REPLACE (Rust) |
+| **D1** `n3xu5-auth` (+ `-staging`), 38 tables, 20 migrations (live is one behind: `0014` is staging-only) | auth, email-gate, pages | **SQLite** file via `sqlx`. D1 *is* SQLite, so the schema carries over close to verbatim | REPLACE (Rust driver) |
+| **R2** `n3xu5-mail`, `-pages`, `-files`, `management-media` (+ staging) | ciphertext mail, user pages, UDK-encrypted files, media | **local disk** behind the `object_store` crate (same key layout). Garage (Rust, S3-compatible) only if this ever goes multi-node | REPLACE (Rust) |
+| **Durable Objects** `ChatRoom` | in-site chat | **dropped.** M1 already moved chat to Matrix, and continuwuity is Rust | DELETE |
+| **Rate-limit bindings** `RL_AUTH` 5/min, `RL_MSG` 3/min | login, guest messages | `governor` / `tower_governor` in-process | REPLACE (Rust) |
+| **Static assets** (`homepage/`, `vendor/`, `management-portal/public`) | site, vendored browser JS | `tower-http` `ServeDir` inside `n3xu5d` | REPLACE (Rust) |
+| **Email Routing** (inbound MX → `email-gate`) | all incoming mail | **Stalwart** (Rust) with per-user OpenPGP encryption at rest (**D-2**) | REPLACE (adopted Rust) |
+| **Outbound** via Resend + Brevo (HTTP API) | notifications, crew mail | Stalwart direct, *if* the box allows outbound :25; otherwise a relay (**D-6**) | REPLACE / exception |
+| **Edge TLS + proxy + DDoS absorption** | every hostname | Caddy (existing) on the VPS. **DDoS absorption is lost, with no replacement at this budget.** Accepted pre-users; revisit at launch | EXCEPTION (Caddy) |
+| **DNS** for the `n3xu5.art` zone (registrar Porkbun) | everything | registrar DNS (**D-4/D-5**) | not code |
+| **Custom domains / routes** (`*.n3xu5.art`, `management.n0v4-n3xu5.art`, persona domains) | pages, portal | Caddy host matching → `n3xu5d` dispatches on `Host` | REPLACE |
+| **`[env.staging]`** | staging | a second `n3xu5d` instance (own DB + data dir) on the same box | REPLACE |
+| **Cloudflare account** | identity-linked | gone once cut over, which is a privacy gain | — |
+
+### Hybrid phase — what stays on Cloudflare, and why
+
+| Stays on Cloudflare | Why that's the smarter call today | Leaves when |
+|---|---|---|
+| **DNS** for the zones (Porkbun stays the registrar) | free, solid, already working; moving registrar and DNS adds risk and gains no Rust | budget allows Njalla, or a more respectable provider (D-4/D-5) |
+| **Inbound mail: Email Routing → `email-gate`**, then **bridged** to `n3xu5d` (RS-41) | removes the hardest self-host dependency, inbound :25 plus deliverability, from the box choice. Any MX sees plaintext in transit, so this is no worse than today | Stalwart on a box that allows :25 (RS-42) |
+| **Outbound: Resend / Brevo** | outbound :25 plus IP reputation is the expensive part of self-hosted mail | same as above |
+| `email-gate` stays **JS** | 215 lines that work, on the bridge for a limited time. Porting it twice (now, and again for Stalwart) is waste | replaced by Stalwart, not rewritten |
+
+**Not kept: the orange-cloud proxy in front of `n3xu5d`.** Cloudflare's proxy terminates TLS, so
+it would see login passwords, session cookies and every page in plaintext (everything except
+the client-side-encrypted blobs). That cuts directly against operator-blind. Default is
+**DNS-only (grey cloud)**; turning on the proxy is an emergency switch under attack, not the
+normal state. Once OPAQUE lands, passwords stop being part of that tradeoff.
+
+**Things this rewrite does *not* change:** the browser-side crypto design (UDK, keyless
+passphrase unlock, client-side decrypt), the no-JS server-rendered pages, the CSP, GPLv3, the
+offline PGP hierarchy, and the OIDC/SSO contract that Forsyth Zines and SAVUG depend on
+(`/sso/*`, `/oidc/*`).
+
+**Cross-repo dependencies to carry along:** Forsyth Zines and SAVUG point their login at
+n3xu5.art (`IDP_BASE`, `docs/decisions/0002`). The `savug_*` tables (bookings, tours, gallery,
+crew profiles, calendar categories) live **in n3xu5's database** (**D-9**).
+
+## 2. Target shape
+
+```
+                       ┌─────────────── Box M: member data (new, D-3) ───────────────┐
+ internet ──▶ Caddy ──▶│ n3xu5d (axum) ──▶ SQLite ──▶ local object store              │
+   :443      (exc.)    │   tenants by Host: n3xu5.art · n0v4-n3xu5.art (+ p0rkch0p,   │
+   DNS-only,           │   brilliant-travelers) · savug · *.n3xu5.art pages           │
+   no CF proxy         │   /api · /sso · /oidc · /internal/mail (signed, RS-41)       │
+                       │ rustic ──▶ offsite repo (D-14)                               │
+                       └──────────────────────────────────────────────────────────────┘
+ Cloudflare (hybrid):  DNS · Email Routing → email-gate (JS) ──signed POST of ciphertext──▶ n3xu5d
+                       outbound: Resend / Brevo.   Later: Stalwart on Box M replaces all of it.
+                       ┌─────────────── Box I: infra (existing Servers.guru) ─────────┐
+                       │ Caddy · Headscale · Gitea (origin for n3xu5-rs) · RustDesk · │
+                       │ continuwuity · Element · ngircd                              │
+                       └──────────────────────────────────────────────────────────────┘
+ laptop: dev, `cargo build --release --target x86_64-unknown-linux-musl`, reference
+         server, rustic second copy. Never prod.
+```
+
+**Why two boxes (D-3):** the original VPS decision says to keep that box isolated from member
+data, so an abuse-policy suspension is "an inconvenience, not a breach". It also currently
+exposes Gitea :3000/:2222 to the internet through Docker, bypassing ufw. Putting member data
+next to that undoes the reasoning. Box M runs only Rust services plus Caddy.
+
+**Deploy shape:** static musl binaries built on the laptop, copied over, run as `systemd` units
+under their own users. No containers for our own code. `n3x deploy` wraps the copy and restart,
+gated by Nova and only after New Year. cargo-dist / cargo-release are **not** adopted this round:
+with one deploy target and no published releases they'd be ceremony. Revisit when there are
+downstream users of the crates.
+
+## 3. Crate layout
+
+One Cargo workspace, a **new repo `Native/n3xu5-rs`** whose **origin is Gitea on the VPS**
+(`git.n3xu5.art/n0v4p4x/n3xu5-rs`), with no GitHub (**D-1, answered**). It's the first repo with
+Gitea as origin rather than a mirror. A Rust forge (adopted or built) is an orbit item; until
+then Gitea is exception 5. `WebDev/n3xu5` stays untouched as the **reference implementation**
+until cutover, then gets archived. C2-Panel and node-agent
+move into the workspace when they're ported.
+
+```
+n3xu5-rs/
+├── Cargo.toml            workspace; shared [workspace.dependencies] pins (rand = "0.8" for rPGP)
+├── justfile              just check = fmt --check · clippy -D warnings · nextest · cargo deny · typos
+├── deny.toml             licence allowlist must be GPLv3-compatible; no duplicate crypto stacks
+├── opencode.json         allowlist pattern from DevOps/AGENTS.md
+├── AGENTS.md
+├── crates/
+│   ├── core/       n3xu5-core   ids, Handle, Role (user<crew<admin), domain errors. No IO, no async.
+│   ├── api/        n3xu5-api    request/response types (serde) for every route = the A1 contract,
+│   │                            consumed by n3xu5d, C2-Panel, node-agent, Android (uniffi)
+│   ├── pgp/        n3xu5-pgp    rPGP wrapper: encrypt_to(keys), recipients(msg), fingerprint,
+│   │                            encryption-subkey selection, text-literal CRLF handling (spike §)
+│   ├── db/         n3xu5-db     sqlx + SQLite, baseline migration, one repo module per area
+│   ├── store/      n3xu5-store  object_store wrapper: mail / pages / files / media namespaces
+│   ├── auth/       n3xu5-auth   passwords (PBKDF2 verify → Argon2id), sessions, PGP challenge 2FA,
+│   │                            rate limits, SSO tickets, OIDC provider
+│   └── web/        n3xu5-web    axum routers + askama templates per area (library)
+├── bins/
+│   ├── n3xu5d/     the server: config, state, wiring, systemd-friendly logging (tracing)
+│   └── n3x/        operator CLI: migrate, import (D1 export + R2 dump), smoke, stalwart sync,
+│                   oidc client register (replaces scripts/oidc-client.mjs), deploy
+├── static/         homepage/, vendor/*.mjs, extracted browser scripts (exception: browser JS)
+├── scenarios/      HTTP parity scenarios (shared by reference + Rust runs)
+└── tests/          workspace integration tests (incl. the PGP interop matrix, feature-gated)
+```
+
+Rules: `core` and `api` never depend on IO crates, which is what makes them reusable on Android
+and in wasm. `pgp` must build for `wasm32-unknown-unknown` (CI-less: `just check` builds it), so
+browser crypto can move to it in a later round. Dependencies get added only by Claude (`cargo add`
+is gated for OpenCode).
+
+**Library picks (decided here, not up for re-litigation per task):** axum + tower-http, askama,
+sqlx (sqlite, offline mode), object_store (local), `pgp` (rPGP) 0.21, `argon2`, `pbkdf2`,
+`governor`, `tracing` + `tracing-subscriber` (journald-friendly), `mail-parser` only if mail
+parsing survives D-2, `uniffi` later for Android.
+
+## 4. Verification model
+
+1. **Reference server.** `WebDev/n3xu5/workers/auth/scripts/web-smoke.mjs` already runs the
+   *real* worker against in-memory SQLite with a Durable-Object shim, so no Cloudflare is
+   involved. RS-02 turns that into `scripts/ref-server.mjs`: the JS worker served over localhost
+   HTTP with a seeded DB.
+2. **Scenarios.** `scenarios/*.toml`: request sequences (method, path, form, cookies carried)
+   plus expectations (status, redirect target, required substrings, set-cookie names). These
+   are language-neutral and authored first.
+3. **`n3x smoke --base <url> scenarios/`** runs the same files against the reference (`:8787`)
+   and `n3xu5d` (`:8080`). **A port task is done when its scenarios pass on both.**
+4. Crypto gets its own gate: the spike's interop matrix becomes a workspace test (rPGP ⇄
+   openpgp.js ⇄ gpg). Any failure there stops the round (escalate, don't work around).
+
+This is what makes OpenCode handoffs checkable: Claude writes the scenarios and signatures,
+OpenCode makes them pass, and Claude re-runs `just check` + `n3x smoke` before anything is
+marked done.
+
+## 5. Budget and anonymity
+
+**Monthly envelope.** Figures marked ≈ are ranges to confirm at order time; only the current
+VPS price is a known fact.
+
+| Item | Cost/mo | Notes |
+|---|---|---|
+| Box I (existing Servers.guru NL1-1) | €4.99 | known. 2 GB is tight for Gitea + continuwuity + Headscale; maybe upgrade later, ≈ €8–10 |
+| Box M (new: 2 vCPU / 4 GB / 60–80 GB, no-KYC, XMR) | ≈ €10–20 | n3xu5d + data during the hybrid phase; Stalwart later. :25 not required now, but ask (D-6) |
+| Offsite backup repo | ≈ €0–6 | €0 if the laptop or parents' node holds the rustic copy; small no-KYC storage box otherwise |
+| Domains via Njalla, if D-4 | ≈ $3 each | `.art` lists at about $34.70/yr there (third-party price data, Aug 2026). Two domains ≈ $6 |
+| Outbound relay, only if :25 is blocked | ≈ €0–5 | |
+| **Total** | **≈ $25–45** | under $50 with headroom; no card anywhere |
+
+**Identity ledger.** Everything tied to Nova's identity today, and what replaces it:
+
+| Tied to identity | Used for | Restack answer |
+|---|---|---|
+| Cloudflare account | the whole platform | gone at cutover |
+| Porkbun (registrar) | `n3xu5.art` + persona domains | Njalla (D-4), which legally holds the domain for you. That's the anonymity price: you're trusting them not to lose or take it |
+| Resend, Brevo | outbound mail | Stalwart direct (D-6) |
+| Backblaze B2 (restic, Freelance ops) | backups | an anon target for n3xu5 data (D-14); Freelance backups are out of scope |
+| GitHub (`origin` for every repo) | code hosting | Gitea mirror already exists → Gitea as origin is an orbit-round item, not this round |
+| VPS IP is now public (no Cloudflare proxy) | — | already true for irc/matrix/element. Optional Tor onion for n3xu5d (D-12) |
+
+## 6. Exception list (non-Rust, kept on purpose)
+
+Each entry: why → what would replace it → stuck or lazy.
+
+1. **Linux, systemd.** No alternative. Stuck.
+2. **Browser JS** (vendored openpgp.js, argon2id, the inline `*_SCRIPT` modules). Browsers
+   need JS to start, and rewriting the client crypto mid-restack doubles the risk → `n3xu5-pgp` +
+   `argon2` to wasm behind a ~50-line loader → **lazy, by plan**: next round, once the server
+   port is proven. The wasm size is already measured: 101 KB gzip vs openpgp.js at 168 KB.
+3. **Caddy** (Go). It already fronts Box I with working ACME and the IRC cert-sync hook → rpxy
+   or pingora + `rustls-acme` → **lazy**. A cosmetic swap that risks every hostname's TLS. Last.
+4. **Headscale** (Go). No Rust Tailscale control server exists → none credible → **stuck**.
+5. **Gitea** (Go). Forgejo is Go too; Radicle is Rust but a different model → **stuck**.
+6. **ngircd** (C). No credible Rust IRCd → **shrinking**: chat is moving to Matrix (M1).
+7. **Docker on Box I** for third-party services. podman/youki change nothing that matters →
+   **lazy, harmless**. Box M runs no containers.
+8. **C tor**, only if D-12. Arti (Rust) onion services aren't production-grade as far as I know
+   → **stuck for now**; re-check before adopting.
+9. **The SQL schema.** It's data, not code; stays SQL.
+10. **Cloudflare, during the hybrid phase:** DNS, Email Routing, the JS `email-gate` bridge, plus
+    Resend/Brevo outbound → Stalwart on a box with :25, and registrar DNS → **lazy by budget,
+    on purpose** (constraint 5). The proxy is *not* kept (see §1).
+11. **Registrar / DNS provider.** It's a service, not software. hickory-dns as self-hosted
+    authoritative DNS is possible but cosmetic.
+
+**Rejected from the original DeepSeek list, with reasons:** kanidm (n3xu5 *is* the IdP),
+vector/openobserve/quickwit/greptimedb (one binary → journald + `tracing`; no observability
+stack for zero users), sops (rage covers the at-rest bundles; nothing needs sops), youki,
+pingora-as-proxy (see 3), lettre (Stalwart sends), shuttle/spin/cargo-lambda (not serverless
+anymore), leptos/dioxus for n3xu5 (no-JS/Tor-Safest pages are the house rule; askama fits it).
+
+## 7. Decisions pending
+
+| # | Question | Recommendation |
+|---|---|---|
+| **D-1** | Where does the workspace live? | ✅ **Answered 10-23:** `Native/n3xu5-rs`, origin Gitea on the VPS, no GitHub. Rust forge later |
+| **D-2** | Mail: Stalwart or a custom ingest crate? | **Hybrid first (answered 10-23: Cloudflare where smarter):** keep Email Routing + `email-gate`, bridge ciphertext to `n3xu5d` (RS-41). **The end state is still Stalwart, pending spike RS-03.** It already does per-user OpenPGP encryption at rest without holding private keys, the same model as `email-gate`, plus queueing, DKIM and JMAP. Verify: AGPL community edition covers what we need, its directory can authenticate against n3xu5 (OIDC or SQL), and it encrypts to `users.data_pubkey`. A custom ingest crate (~500 lines on `mail-parser`) is the fallback |
+| **D-3** | Separate member-data box? | **Yes**, per the VPS ADR's own isolation reasoning |
+| **D-4** | Registrar | **Deferred (hybrid):** Porkbun stays. Njalla later for anonymity, accepting that they hold title; persona domains first, `n3xu5.art` last |
+| **D-5** | Authoritative DNS | **Deferred (hybrid):** Cloudflare DNS stays; hickory-dns is cosmetic |
+| **D-6** | Outbound mail | ✅ **No longer blocking:** Resend/Brevo stay during the hybrid phase. Box M no longer needs :25; ask about it anyway, since it decides when Stalwart can land |
+| **D-7** | Reverse proxy | keep Caddy (exception 3) |
+| **D-8** | In-site chat | **drop it** (DO + `chat_*` tables not ported); Matrix covers it per M1 |
+| **D-9** | `savug_*` tables | ✅ **Answered 10-23:** SAVUG is a draft, so **its tables aren't ported**. SAVUG comes back later as a tenant built on the module system, which is the test of whether the modules are actually reusable |
+| **D-10** | Browser crypto | keep the vendored JS this round (exception 2); wasm next round |
+| **D-11** | Session map | mark **P1** (Cloudflare prod/beta split) **superseded**; fold **A1** into RS-15. F1 (UDK browser QA) still applies, just against `n3xu5d` |
+| **D-12** | Tor onion service for n3xu5d | optional; recommend yes at launch, not now |
+| **D-13** | OSS licence of the workspace | GPLv3 like the reference; `core`/`api` maybe MPL-2.0 or LGPL for wider reuse? Default GPLv3 unless you want otherwise |
+| **D-14** | Offsite backup target | rustic → the laptop now; the parents' node or a no-KYC storage box before launch |
+
+## 8. Sequence
+
+| Phase | What | Gate to leave it |
+|---|---|---|
+| **0 — scaffold** | decisions, workspace, reference server, Stalwart spike | `just check` green on an empty workspace; ref-server answers the first 10 scenarios |
+| **1 — foundations** | core, api (route inventory = A1), pgp, db, store, passwords | crates green; interop matrix green as a workspace test |
+| **2 — server** | n3xu5d skeleton, then one area per task | each area's scenarios pass on reference **and** n3xu5d |
+| **3 — mail** | hybrid bridge `email-gate` → `n3xu5d` (RS-41); Stalwart later (RS-42) | mail to a test user lands encrypted; webmail decrypts in browser |
+| **4 — data** | `n3x import` from frozen D1 export + R2 dump | imported DB passes scenarios; Nova's own account works |
+| **5 — infra** | order Box M, provision (runbook Nova runs), backups, DNS | restore test passes (the F5 lesson: unproven backups don't count) |
+| **6 — cutover** | after New Year, Nova-gated; RPs repointed | Forsyth Zines + SAVUG logins work against n3xu5d |
+| **next rounds (north star)** | OPAQUE login; browser crypto → wasm (`n3xu5-pgp`); signed reproducible static bundles; native client on the shared crates; iroh node↔node replication; instance↔instance federation; SAVUG rebuilt as a module tenant | each one moves a row of the north-star table |
+| **orbit** | C2-Panel → Rust on `n3xu5-api`; node-agent; Android via uniffi (replaces the gomobile D2 plan); MythOS (its Rust decision isn't recorded anywhere yet); s-ide; a Rust forge to replace Gitea | separate rounds, same doctrine |
+
+Traps, said out loud:
+- **Don't port chat** (D-8).
+- **Don't touch the browser crypto in this round** (D-10).
+- **Don't turn on Cloudflare's proxy for `n3xu5d` as a convenience.** It sees every login password (§1).
+- **Don't rewrite `email-gate`.** It gets replaced by Stalwart, not ported (§1).
+- **Don't treat a green `cargo test` as parity.** Parity is `n3x smoke` on both servers.

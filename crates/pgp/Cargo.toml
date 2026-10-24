@@ -1,0 +1,16 @@
+[package]
+name = "n3xu5-pgp"
+description = "OpenPGP via rPGP: encrypt to certs, recipients, fingerprints, subkey selection. Must build for wasm32."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
+# rPGP pulls getrandom 0.2, which needs the js backend on wasm32-unknown-unknown (spike-pgp FINDINGS §3).
+[target.wasm32-unknown-unknown.dependencies]
+getrandom = { workspace = true, features = ["js"] }

@@ -1,0 +1,68 @@
+# n3xu5-rs — task runner. `just` lists recipes. `just check` is THE gate: an OpenCode task is
+# done only when `just check` and its own Done-when commands pass on Claude's re-run.
+
+# WebDev/n3xu5 commit the Rust port is checked against. Bump deliberately, never mid-task.
+ref_sha := "2a85790"
+ref_src := env_var('HOME') / "DevOps/WebDev/n3xu5"
+
+default:
+    @just --list
+
+# fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates
+check: fmt-check clippy test deny typos wasm
+
+fmt-check:
+    cargo fmt --all --check
+
+clippy:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+test:
+    cargo nextest run --workspace --no-tests=pass
+
+deny:
+    cargo deny check
+
+typos:
+    typos
+
+# The crates native clients and the browser will share must stay wasm-buildable.
+wasm:
+    cargo build -p n3xu5-core -p n3xu5-api -p n3xu5-pgp --target wasm32-unknown-unknown
+
+# Pinned read-only export of WebDev/n3xu5 → .reference/<sha>/, linked as ./reference (never deletes; new sha = new dir)
+ref-sync:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=".reference/{{ref_sha}}"
+    if [ ! -d "$dir" ]; then
+        mkdir -p "$dir"
+        git -C "{{ref_src}}" archive "{{ref_sha}}" | tar -x -C "$dir"
+        (cd "$dir" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > ".reference/{{ref_sha}}.sha256"
+        for w in auth email-gate; do
+            ln -s "{{ref_src}}/workers/$w/node_modules" "$dir/workers/$w/node_modules"
+        done
+        chmod -R a-w "$dir"
+    fi
+    ln -sfn "$dir" reference
+    echo "reference -> $dir ($(git -C "{{ref_src}}" log -1 --format='%h %cs %s' {{ref_sha}}))"
+
+# JS reference server on :8787 (RS-02).
+ref-serve:
+    node scripts/ref-server.mjs
+
+# Parity scenarios against a running server (RS-02).
+smoke base="http://127.0.0.1:8787":
+    cargo run -q -p n3x -- smoke --base {{base}} scenarios/
+
+# After every OpenCode run: guarded files unchanged vs HEAD, reference byte-identical to its manifest
+guard:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git rev-parse -q --verify HEAD >/dev/null || { echo "GUARD: no commit yet - needs a baseline commit first"; exit 1; }
+    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks)
+    if ! git diff --quiet HEAD -- "${guarded[@]}" || [ -n "$(git ls-files --others --exclude-standard -- "${guarded[@]}")" ]; then
+        echo "GUARD FAIL: guarded files changed:"; git status --short -- "${guarded[@]}"; exit 1
+    fi
+    (cd reference && sha256sum -c --quiet "../.reference/{{ref_sha}}.sha256") || { echo "GUARD FAIL: reference export modified"; exit 1; }
+    echo "guard ok"

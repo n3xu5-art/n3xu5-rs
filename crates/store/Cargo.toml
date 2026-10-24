@@ -1,0 +1,12 @@
+[package]
+name = "n3xu5-store"
+description = "Object storage (mail, pages, files, media) behind object_store, R2-compatible key layout."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

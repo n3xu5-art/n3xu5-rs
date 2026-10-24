@@ -1,0 +1,255 @@
+# Rust restack — tasks
+
+Companion to `00-RESTACK.md`; read that first. Each task is one OpenCode run or one Claude
+session. **Owner:** **C** = Claude (judgment: design, crypto, security, review), **O** = OpenCode
+(mechanical: spec + tests already written), **N** = Nova (hands, money, decisions).
+**Size:** S ≈ under an hour of agent work, M ≈ one sitting, L = split it before starting.
+
+## How an O task runs
+
+```
+opencode run --dir ~/DevOps/Native/n3xu5-rs -m opencode/big-pickle \
+  "Do task RS-NN from tasks/TASKS.md. Read tasks/00-RESTACK.md first. Stop when its Done-when commands pass; do not start another task."
+```
+
+- A free model is pinned on every run. The allowlist `opencode.json` (RS-01) means anything
+  unlisted is auto-rejected. **No `cargo add`:** dependencies are pre-declared by Claude in the
+  task's prep step.
+- The reference implementation is read from `reference/`, a pinned read-only export made by
+  `just ref-sync`. OpenCode never reads or edits `WebDev/n3xu5` directly, and paths outside the
+  repo get rejected anyway.
+- **Claude verifies every O task:** re-runs its Done-when commands plus `just check`, reads the
+  diff, and checks `git -C reference status` is empty, then commits only when Nova asks. A task
+  OpenCode reports done but that fails re-verification goes back with the failure output, not a
+  rewrite.
+- O tasks in different crates can run in parallel, each in its own `git worktree`.
+
+---
+
+## Phase 0 — scaffold
+
+### RS-00 — Answer D-1…D-14 · N · S
+Answers go in `00-RESTACK.md` §7 (Claude records them). **Answered 10-23:** D-1 (Gitea origin),
+D-2 (hybrid first), D-6 (not blocking), D-9 (SAVUG not ported). Nothing left blocks Phase 0–2;
+the remaining decisions have defaults and matter from Phase 5 on.
+
+### RS-01 — Workspace + gates · C · M
+**✅ Done 2026-10-23 (uncommitted).** `just check` exit 0 on stubs; headless OpenCode checks: `cargo add` → rejected, edit root `Cargo.toml` / `reference/` → denied, `cp` → rejected, `just --list` and member-crate edits → allowed. `just guard` needs the baseline commit to exist first. Reference pinned at `2a85790`.
+Create `Native/n3xu5-rs` with a `gitea` remote **as `origin`** (`git.n3xu5.art:2222`, user
+`n0v4p4x`, using the existing `~/.ssh/n3xu5vps_ed25519`) and no GitHub remote. Creating the repo on
+Gitea is either Nova in the UI or a short-lived token minted with `gitea admin user
+generate-access-token`, which Nova then revokes. **Pushing still waits for Nova's ask.** Then the
+workspace and crate stubs per §3. Add `[workspace.dependencies]` with every
+library pick pre-declared (so O tasks never need `cargo add`), `justfile` (`check`, `smoke`,
+`ref-sync`, `ref-serve`), `deny.toml`, `typos.toml`, `rust-toolchain.toml` (stable, pinned),
+`opencode.json` (allowlist; adds `just *`, `n3x smoke*`, `node reference/workers/auth/scripts/*`,
+`sqlite3 :memory:*`), `AGENTS.md`. The spec and `spike-pgp/` move into `tasks/` (one copy; the old
+location keeps a pointer README).
+`just ref-sync` = `git -C ~/DevOps/WebDev/n3xu5 archive <pinned sha> | tar -x -C reference/`
+(gitignored), with `node_modules` symlinked from the source tree.
+**Done when:** `just check` is green on the stubs; a deliberately added `cargo add` in a test
+OpenCode run is auto-rejected.
+
+### RS-02 — Reference server + scenario format + runner · C · M · needs RS-01
+- `scripts/ref-server.mjs` (in the workspace, run against `reference/`): lift the D1/R2/DO shims
+  out of `web-smoke.mjs`, serve the real `src/index.js` `fetch` over `http://127.0.0.1:8787`,
+  seeded with fixed test accounts (one user, one crew, one admin; test PGP keys generated at
+  seed time, never committed).
+- The scenario TOML schema; `n3x smoke --base URL DIR`.
+- Port the first ~10 checks from `web-smoke.mjs` as scenarios.
+**Done when:** `just ref-serve & n3x smoke --base http://127.0.0.1:8787 scenarios/` is green.
+
+### RS-03 — Stalwart spike · C · M · local only · not blocking (hybrid phase covers mail)
+Run Stalwart on the laptop (binary, not on any VPS) and answer D-2's three verify questions:
+community-edition licence/features, directory auth against n3xu5 (OIDC or SQL), and whether it
+encrypts inbound mail to an **openpgp.js-generated** test key that the browser path can decrypt
+(reuse `spike-pgp/harness`). Also check whether JMAP can hand ciphertext to `n3xu5d` unchanged.
+Write `spike-stalwart/FINDINGS.md` in the same style as `spike-pgp/FINDINGS.md`.
+**Done when:** findings exist and D-2 has a recommendation backed by them.
+
+## Phase 1 — foundations
+
+### RS-10 — `n3xu5-pgp` · C signatures + tests → O implementation · M · needs RS-01
+C writes the public API, with doc comments and failing tests: `encrypt_to(&[Cert], &[u8], Format)`,
+`recipients(&[u8])`, `fingerprint`, `encryption_subkeys(&Cert, now)`, `decrypt_text` (CRLF →
+LF), `decrypt_binary`. O implements them from `spike-pgp/src/main.rs`, plus subkey selection that
+honours key flags, expiry and revocation. Tests cover expired, revoked and missing encryption
+subkeys, with fixtures generated by gpg in-test. O also ports `spike-pgp/harness/matrix.sh` to
+`crates/pgp/tests/pgp_interop.rs`, behind feature `interop` (shells out to node + gpg).
+**Done when:** `cargo nextest run -p n3xu5-pgp --features interop` is green (all 36 cases plus
+the new ones), and `cargo build -p n3xu5-pgp --target wasm32-unknown-unknown` succeeds.
+**C re-verifies line by line.** It's crypto.
+
+### RS-11 — `n3xu5-db` baseline schema · O · S · needs RS-01
+Apply `reference/workers/auth/schema.sql` plus every migration exactly as `web-smoke.mjs` does
+(errors tolerated in the same way), then dump the resulting schema as
+`crates/db/migrations/0001_baseline.sql`. **Exclude `chat_*`** (D-8) and **`savug_*`** (D-9:
+SAVUG returns later as a module tenant). (`users_new` is a table-rebuild temporary inside `0014` that's renamed to `users`. It
+must not appear in the dump; if it does, the error tolerance hid a failed step, so stop and
+report.) A test applies the baseline via sqlx and compares table + column lists against the
+node-built schema minus the exclusions.
+**Caveat for RS-50:** `0014_agent_credentials` is applied on **staging only** (session map A2),
+so live D1 is one migration behind this baseline. C decides whether 0014 belongs in the
+baseline (A2 was never built) before RS-50 is written.
+**Done when:** that test passes; `just check` green.
+
+### RS-12 — `n3xu5-core` types · C · S · needs RS-01
+Handle, ids, Role ordering, Email, domain error enum. Validation rules are copied from the
+JS regexes and get one test per rule.
+
+### RS-13 — `n3xu5-store` · O · S · needs RS-01
+A trait plus an `object_store::local` implementation with namespaces `mail`, `pages`, `files`,
+`media`. Key layout identical to R2 (`{userId}/{uuid}` etc. — O greps `reference/` for every
+`.put(`/`.get(` key template and lists them in the crate docs).
+**Done when:** round-trip tests per namespace pass, and the key-template list covers every R2
+call site (C spot-checks against grep).
+
+### RS-14 — Passwords · O · S · needs RS-12
+`verify(pass, stored)` accepts the `pbkdf2$iters$b64salt$b64hash` format; new hashes are Argon2id
+PHC strings; `needs_rehash(stored)`. Test vectors come from `node` running the reference
+`hashPassword` (a script O writes under `scripts/`). Constant-time compare via `subtle`.
+**Done when:** the vectors pass both directions and a wrong password fails.
+
+### RS-15 — Route inventory → `n3xu5-api` (this is A1) · O draft → C review · M · needs RS-01
+O: walk `reference/workers/auth/src/index.js` (plus `pages`, `home`, `management-portal`) and
+produce `docs/ROUTES.md`: one row per method + path, with auth level (anon/user/crew/admin), form
+or JSON fields, response kind (page / redirect / JSON / bytes), tables and buckets touched, and
+source line. C reviews against the code, then writes the `n3xu5-api` types for the JSON routes.
+**Done when:** every `pathname` branch in the reference appears in ROUTES.md (C checks by grep
+count). Copy the finished table to the vault as the A1 artifact (`docs/API-MAP.md`).
+
+## Phase 2 — server
+
+### RS-20 — `n3xu5d` skeleton · C · M · needs RS-11, RS-12, RS-14
+Config (TOML + env), AppState, error → response mapping, askama base layout ported from the
+reference HTML shell, CSP and security headers matching `homepage/_headers` and the worker's
+responses, session cookie middleware, `governor` limits (auth 5/min/IP, guest message 3/min/IP),
+`ServeDir` for `static/`, `tracing` to stdout. **North-star constraints** (`00-RESTACK.md`):
+tenant resolved from `Host` via a tenant table and config, with no hardcoded `n3xu5.art` (grep the
+reference for every hostname default and list them); the password check behind a `Credential`
+trait (PBKDF2/Argon2id now, OPAQUE later); an internal-request signature verifier (ed25519)
+ready for RS-41.
+**Done when:** the homepage and vendored `.mjs` scenarios pass on both servers, and the header
+scenarios (CSP, cookies flags) pass.
+
+### RS-21 — Extract the inline browser scripts · O · S · needs RS-01
+Every `*_SCRIPT` template string in the reference (`MAIL_SCRIPT`, `UDK_SCRIPT`, `LOGIN_SCRIPT`,
+`REWRAP_SCRIPT`, `KEYS_SCRIPT`, `FILES_SCRIPT`, plus whatever serves `/md.mjs`; **not**
+`CHAT_SCRIPT`, per D-8) is written **byte for byte** to `static/js/<name>.mjs`. A test
+compares sha256 against the string evaluated by node. Byte-for-byte matters because
+`udk-crypto-test.mjs` depends on those bodies.
+
+### RS-22 … RS-3x — Area ports · O · M each · needs RS-20 (+ RS-10 where crypto shows up)
+One task per area. For each area C first writes `scenarios/<area>/*.toml` and the routes it
+covers (from ROUTES.md); O ports the handlers, queries and templates until the scenarios pass on
+both servers. **Port behaviour, not structure:** match status codes, redirects, form fields and
+visible text; don't transliterate the 5k-line file.
+
+| Task | Area | Notes |
+|---|---|---|
+| RS-22 | login, logout, sessions, **PGP challenge 2FA** | **C writes this one.** Security core; O drafts scenarios only |
+| RS-23 | join / invites | |
+| RS-24 | account (+ `/api/account/keyless`, `/api/account/udk`) | blobs are opaque to the server; store, don't interpret |
+| RS-25 | groups / projects, crew self-admin | |
+| RS-26 | calendar (+ shares, events, actions) | |
+| RS-27 | files (`/files`, `/api/files`, `/api/files/del`) | ciphertext in / out only |
+| RS-28 | support tickets | |
+| RS-29 | finances (ledger page; donation addresses from config) | |
+| RS-30 | board / forum | encrypt-to-recipients uses `n3xu5-pgp` |
+| RS-31 | admin | admin is seed-only; there must be no elevation path. Scenario asserts it |
+| RS-32 | user pages (`*.n3xu5.art`) + n3xu5-home + management-portal | Host dispatch from RS-20 |
+| RS-33 | webmail UI (`/mail`, `/api/mail/read`) | reads ciphertext from wherever D-2 puts it |
+| RS-34 | **tenants + the first reusable module** | see RS-36; replaces the old SAVUG row (D-9) |
+| RS-35 | **SSO + OIDC provider** | **C writes this one.** Forsyth Zines and SAVUG depend on it; scenarios include the full code + PKCE flow from `tasks/2026-10-oidc-idp` |
+
+### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
+The proof that modules are reusable:
+- **`n0v4-n3xu5.art`** as a tenant: the operator homepage, same pages as the reference.
+- **`draft-feedback`** as a module crate (`crates/modules/draft-feedback`): a port of
+  `WebDev/p0rkch0p/worker/index.js` (185 lines; snapshot POST, uploads to a store namespace,
+  notify the owner). It's served to any tenant that enables it in config. `public/shared/draft.js` +
+  `draft.css` ship unchanged as its static assets. **C copies p0rkch0p into `reference/` at a pinned
+  commit first**; it's a separate local-only repo (no remote) with uncommitted state, so don't
+  read it live.
+- **`p0rkch0p.` and `brilliant-travelers.n0v4-n3xu5.art`** as tenants with `draft-feedback`
+  enabled: their static sites from `public/doug/` and `public/bt/`.
+- **SAVUG: nothing yet** (D-9). When it comes back, it's built from modules and is the second
+  proof.
+**Done when:** scenarios for all three hosts pass against `n3xu5d`, with the p0rkch0p worker as
+the reference for the feedback POST. Enabling `draft-feedback` on a fourth, dummy tenant takes
+config only, no code.
+
+## Phase 3 — mail
+
+### RS-41 — Mail bridge (hybrid) · C · M · needs RS-20, RS-10
+`n3xu5d` gets `POST /internal/mail`: it accepts `{user_id, r2key-equivalent, ciphertext, meta
+ciphertext}` signed with an ed25519 key held only by `email-gate` (a new secret), checks the
+signature, a timestamp window and a nonce, and stores it in the `mail` namespace plus an index row.
+`email-gate` (**JS, in the reference repo**) gets a **dual-write**: keep today's R2/D1 write and add
+the signed POST. That's a change to the reference, so it lands as its own small commit there and
+is **deployed only at cutover, by Nova**. The encryption still happens in `email-gate`;
+`n3xu5d` only ever sees ciphertext.
+**Done when:** a local test drives the reference `email-gate` handler (via the ref-server shim)
+into a local `n3xu5d`; the stored blob decrypts with the test user's key; a bad signature, a
+stale timestamp and a replayed nonce are all rejected.
+
+### RS-42 — Stalwart (end state) · C design → O build · M · needs RS-03 + a box with :25
+`n3x stalwart sync` provisions accounts and pushes each user's `data_pubkey`/`pgp_pubkey` as
+their encryption key via Stalwart's management API; webmail reads ciphertext over JMAP. Retires
+Email Routing, `email-gate` and Resend/Brevo. The fallback, if RS-03 says no, is an
+`n3xu5-mail-ingest` binary (`smtp-proto` + `mail-parser`) that mirrors `email-gate` exactly.
+
+## Phase 4 — data
+
+### RS-50 — `n3x import` / `n3x export` · O · M · needs RS-11, RS-13
+These are a product feature (north star: unkillable), not migration glue. `n3x export <tenant>`
+→ one encrypted archive; `n3x import` of that archive onto an empty instance must pass the
+tenant's scenarios.
+`n3x import d1 <export.sql>` loads a `wrangler d1 export` dump into the baseline schema (skipping
+excluded tables and reporting row counts per table). `n3x import r2 <dir>` loads a bucket dump into
+the store namespaces. Tests use a synthetic export generated from the ref-server's seeded DB.
+
+### RS-51 — Freeze and export the live data · N + C · S · needs RS-50
+Nova freezes the live site (or accepts the snapshot time). Claude runs `wrangler d1 export
+--remote` (read-only; it works from agent sessions per `DevOps/AGENTS.md`) and an R2 dump,
+into an encrypted location that is never the repo. Claude imports and runs every scenario
+against the imported DB, then Nova logs in as herself and reads her mail.
+**Secrets don't migrate.** `wrangler secret` values can't be read back. Every secret listed for
+these workers in `DevOps/SECRETS-MAP.md` gets **regenerated** on Box M. That includes the OIDC
+signing key: relying parties re-fetch `/oidc/jwks.json`, so a new key is fine, but any session or
+token signed under the old one dies at cutover. Expected, and nobody's using it yet.
+
+## Phase 5 — infra (nothing here runs before Nova says so)
+
+### RS-60 — Order Box M · N · S · needs D-3
+XMR. :25 isn't required during the hybrid phase, but ask about it in and out before paying: the
+answer decides when RS-42 can happen.
+
+### RS-61 — Provisioning runbook · C writes, N runs · M · needs RS-60
+Same pattern as `tasks/2026-10-chat-infra/RUNBOOK.md`: users, ssh hardening (and the root-vs-`nova`
+problem on Box I — fix it there too), ufw, Caddy, systemd units for `n3xu5d` (+ staging) and
+Stalwart, rustic schedule. Each step has a verify command.
+
+### RS-62 — Backups proven · N + C · S · needs RS-61
+rustic to the D-14 target, then a **restore test** that restores the DB plus one file and opens
+them. Recorded the way F5's `.restore-test-pass` is. Unproven backups don't count.
+
+### RS-63 — DNS / registrar · N · S · deferred during the hybrid phase (D-4, D-5)
+Persona domains first, `n3xu5.art` last. Lower TTLs a week before cutover.
+
+### RS-64 — Cutover · N-gated · after New Year
+Point DNS at Box M (**DNS-only, no proxy**); deploy the RS-41 `email-gate` dual-write; repoint
+Forsyth Zines `IDP_BASE` (their own repos; do not disturb
+their uncommitted work); watch logs; keep the Cloudflare deploy dormant (not deleted) for a
+rollback window Nova picks. Cloudflare then shrinks to DNS + Email Routing + `email-gate` until
+RS-42; Resend/Brevo stay until then.
+
+---
+
+## Parallelism map
+
+- After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.
+- RS-10, RS-12, RS-14 and RS-15 can follow in parallel.
+- Each area port in Phase 2 (and RS-36) is independent once RS-20 lands; run them two or three at a time
+  in separate worktrees (watch free-tier rate limits — parallel `opencode run` stalled in testing
+  on 2026-10-23).

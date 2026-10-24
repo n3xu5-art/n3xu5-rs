@@ -1,0 +1,6 @@
+/target/
+# Pinned read-only export of WebDev/n3xu5 (just ref-sync). Never committed, never edited.
+/reference
+/.reference/
+/tasks/spike-pgp/target/
+/tasks/spike-pgp/harness/work/

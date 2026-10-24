@@ -1,0 +1,12 @@
+[package]
+name = "n3x"
+description = "Operator CLI: migrate, import/export, smoke, stalwart sync, oidc client register, deploy."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

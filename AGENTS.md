@@ -1,0 +1,52 @@
+# n3xu5-rs — agent instructions
+
+The Rust rebuild of n3xu5: one server (`n3xu5d`), one operator CLI (`n3x`), and the crates they
+share. **Read `tasks/00-RESTACK.md` (why, constraints, design) and `tasks/TASKS.md` (the work)
+before touching anything.** If you were started with a task ID, do that task and nothing else.
+
+## Layout
+
+| Path | What | Rule |
+|---|---|---|
+| `crates/core`, `crates/api` | domain types, route contract | **No IO, no async, no tokio/sqlx/axum.** Must build for `wasm32-unknown-unknown` (`just wasm`) |
+| `crates/pgp` | OpenPGP via rPGP | must build for wasm32; crypto changes are re-verified line by line by Claude |
+| `crates/db`, `store`, `auth`, `web` | server-side libraries | IO allowed |
+| `bins/n3xu5d`, `bins/n3x` | the server, the CLI | thin: wiring and config, no business logic |
+| `scenarios/` | HTTP parity scenarios | a port is done when its scenarios pass on **both** servers |
+| `reference/` | pinned read-only export of `WebDev/n3xu5` (`just ref-sync`) | **read it, never edit it.** It's what the port is checked against |
+| `tasks/` | the round spec, `spike-pgp/` | read-only for agents |
+
+## The gate
+
+`just check` = fmt · clippy `-D warnings` · nextest · cargo-deny · typos · wasm build. A task is
+done when `just check` **and** that task's own *Done when* commands pass. Claude re-runs both,
+plus `just guard`, before anything counts as done. A self-report of "done" isn't evidence.
+
+## Rules
+
+- **Dependencies:** every allowed third-party crate is pinned in the root `Cargo.toml`
+  `[workspace.dependencies]`. A member crate uses one by adding `name = { workspace = true }`
+  (optionally with `features = [...]`) to **its own** `Cargo.toml`. **Never** add a crate that
+  isn't listed there; stop and say which crate you'd need and why. `cargo add` is blocked on
+  purpose.
+- **Guarded files** (root `Cargo.toml`, this file, `opencode.json`, `justfile`, `deny.toml`,
+  `typos.toml`, `rust-toolchain.toml`, `.gitignore`, `tasks/`, `reference/`) aren't edited by
+  OpenCode. The edit tool denies them, and `just guard` catches any other route.
+- **Port behaviour, not structure.** Match status codes, redirects, form fields and visible text
+  from `reference/`; don't transliterate the 5k-line JS file.
+- **No hardcoded tenant.** Never assume `n3xu5.art`; the tenant comes from `Host` plus config.
+- **Never commit, push or deploy.** Claude commits after review, only when Nova asks. Pushing goes
+  to `origin` = Gitea (`git.n3xu5.art/n0v4p4x/n3xu5-rs`), Nova-gated.
+- **Never print or log key material, passwords, session tokens or decrypted user data**, in
+  tests or otherwise. Test keys are generated inside the test.
+- `unsafe` is forbidden workspace-wide.
+- If something in a task contradicts this file or the spec, stop and report it. Don't pick
+  one silently.
+
+## OpenCode specifics
+
+- The default model is pinned in `opencode.json` (`deepseek-v4.1-flash-free`). `big-pickle` stalled
+  on repeated runs on 2026-10-23; pass `-m` to override.
+- Bash is an allowlist: anything unlisted is auto-rejected headless. No `sed -i`, `cp`, `mv` or
+  `echo >`; use the edit tool. When a task needs a command that isn't allowed, report it instead
+  of working around it.

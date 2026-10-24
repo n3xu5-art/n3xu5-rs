@@ -1,0 +1,9 @@
+[files]
+extend-exclude = ["reference", ".reference", "target", "Cargo.lock", "static/vendor", "tasks/spike-pgp/harness/work"]
+
+[default.extend-words]
+# project names and hex-ish identifiers that aren't typos
+n3xu5 = "n3xu5"
+n0v4 = "n0v4"
+# gpg's own term for fingerprint (`--with-colons` fpr records, the pgp_fpr column)
+fpr = "fpr"

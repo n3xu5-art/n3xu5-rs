@@ -1,0 +1,12 @@
+[package]
+name = "n3xu5d"
+description = "The n3xu5 server: every tenant, every route, one binary under systemd."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

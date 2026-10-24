@@ -1,0 +1,12 @@
+[package]
+name = "n3xu5-db"
+description = "SQLite via sqlx: baseline migration and per-area queries."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

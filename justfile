@@ -49,7 +49,7 @@ ref-sync:
 
 # JS reference server on :8787 (RS-02).
 ref-serve:
-    node scripts/ref-server.mjs
+    node --disable-warning=ExperimentalWarning scripts/ref-server.mjs
 
 # Parity scenarios against a running server (RS-02).
 smoke base="http://127.0.0.1:8787":

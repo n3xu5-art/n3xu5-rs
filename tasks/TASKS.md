@@ -51,6 +51,7 @@ location keeps a pointer README).
 OpenCode run is auto-rejected.
 
 ### RS-02 — Reference server + scenario format + runner · C · M · needs RS-01
+**✅ Done 2026-10-24.** `scripts/ref-server.mjs` (real worker @ `2a85790`, in-memory D1/R2, real rate limits, outbound fetch blocked, `POST /__test/reset`), `scenarios/README.md` + `seed.json`, `n3x smoke` (6 unit tests). 16 checks in 4 files green against the reference.
 - `scripts/ref-server.mjs` (in the workspace, run against `reference/`): lift the D1/R2/DO shims
   out of `web-smoke.mjs`, serve the real `src/index.js` `fetch` over `http://127.0.0.1:8787`,
   seeded with fixed test accounts (one user, one crew, one admin; test PGP keys generated at

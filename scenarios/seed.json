@@ -1,0 +1,24 @@
+{
+  "_comment": "Shared test fixture. Loaded by scripts/ref-server.mjs (JS reference) and, from RS-20 on, by n3xu5d in test mode, so both servers start from the same state. Test-only values; nothing here is a real account or secret. 'session' is the raw cookie value; servers store only its sha256.",
+  "session_cookie": "n3xu5_session",
+  "env": {
+    "SESSION_TTL_H": "24",
+    "PGP_CHALLENGE_TTL_M": "10",
+    "BTC_DONATION_ADDRESS": "bc1qtest0000000000000000000000000000000000",
+    "LTC_DONATION_ADDRESS": "ltc1qtest000000000000000000000000000000000",
+    "XMR_DONATION_ADDRESS": "4TEST"
+  },
+  "rate_limits": {
+    "RL_AUTH": { "limit": 5, "period": 60 },
+    "RL_MSG": { "limit": 3, "period": 60 }
+  },
+  "users": [
+    { "handle": "alice", "role": "crew", "session": "alice" },
+    { "handle": "bob", "role": "user", "session": "bob" },
+    { "handle": "root", "role": "admin", "session": "root" },
+    { "handle": "carol", "role": "user", "password": "correct-horse-battery" }
+  ],
+  "crew_emails": [
+    { "address": "alice@n3xu5.art", "handle": "alice", "forward_to": "alice@example.net" }
+  ]
+}

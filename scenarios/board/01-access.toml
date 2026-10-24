@@ -1,0 +1,30 @@
+name = "forum access by role"
+
+[[step]]
+name = "user sees Announcements + General, not the crew forum, plaintext warning"
+path = "/board"
+as = "bob"
+[step.expect]
+contains = ["Announcements", "General", "not encrypted"]
+not_contains = ["Crew room"]
+
+[[step]]
+name = "crew sees Crew room and the encrypted board link"
+path = "/board"
+as = "alice"
+[step.expect]
+contains = ["Crew room", "/board/crew"]
+
+[[step]]
+name = "user opening the crew forum gets 404"
+path = "/board/f/3"
+as = "bob"
+[step.expect]
+status = 404
+
+[[step]]
+name = "encrypted crew board: user is refused"
+path = "/board/crew"
+as = "bob"
+[step.expect]
+status = 403

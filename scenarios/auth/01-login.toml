@@ -1,0 +1,28 @@
+name = "login lands on /sso"
+
+[[step]]
+name = "login via /mail goes to /sso and sets the session cookie"
+method = "POST"
+path = "/mail/login"
+form = { handle = "carol", password = "correct-horse-battery" }
+[step.expect]
+status = [302, 303]
+location = "/sso"
+set_cookie = ["n3xu5_session"]
+
+[[step]]
+name = "login via /board goes to /sso"
+method = "POST"
+path = "/board/login"
+form = { handle = "carol", password = "correct-horse-battery" }
+[step.expect]
+location = "/sso"
+
+[[step]]
+name = "bad password does not redirect"
+method = "POST"
+path = "/mail/login"
+form = { handle = "carol", password = "wrong" }
+[step.expect]
+status = 200
+headers_absent = ["location"]

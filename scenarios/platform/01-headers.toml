@@ -1,0 +1,28 @@
+name = "security headers and static modules"
+
+[[step]]
+name = "HTML page carries nosniff, HSTS (no subdomains), frame, permissions, CSP"
+path = "/mail"
+[step.expect]
+headers = { "x-content-type-options" = "nosniff", "strict-transport-security" = "max-age=31536000", "x-frame-options" = "DENY", "permissions-policy" = "camera=()", "content-security-policy" = "script-src 'self'" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+
+[[step]]
+name = "/md.mjs is a plain ES module exporting renderMarkdown"
+path = "/md.mjs"
+[step.expect]
+status = 200
+body_prefix = "export function renderMarkdown("
+not_contains = ["__name"]
+
+[[step]]
+name = "matrix discovery is 404 until configured"
+path = "/.well-known/matrix/client"
+[step.expect]
+status = 404
+
+[[step]]
+name = "OIDC discovery answers 503 without a signing key"
+path = "/.well-known/openid-configuration"
+[step.expect]
+status = 503

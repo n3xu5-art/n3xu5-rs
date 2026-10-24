@@ -62,7 +62,9 @@ base64 = "0.23.1"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 clap = { version = "4.6.7", features = ["derive"] }
-reqwest = { version = "0.13.5", features = ["cookies"] }
+# n3x smoke: blocking client, no TLS stack (it talks plain HTTP to localhost test servers)
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "form"] }
+regex = "1.13.1"
 
 [profile.release]
 lto = true

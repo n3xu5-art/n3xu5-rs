@@ -122,6 +122,7 @@ any migration other than 0014 fails to apply, or a kept table references an excl
 **stop and report it**; don't paper over it.
 
 ### RS-12 — `n3xu5-core` types · C · S · needs RS-01
+**✅ Done 2026-10-25 by C (uncommitted):** `Handle` (case kept, compared `COLLATE NOCASE`-style), `GroupName`, `ProjectId`, `PageSlug`, `EmailAddress`, `Domain` (the tenant key), `Role` ladder with no path to admin, `InviteRole`/`GrantLevel`/`SessionStage`/`TicketStatus`/`Visibility`, typed ids, and `policy` (password length in **JS UTF-16 units**, PKCE, quotas). `CoreError`'s `Display` is the reference's own message. **Differential parity:** `scripts/core-parity.mjs` reads the 8 regexes verbatim from their cited reference lines and records JS verdicts on a 697-case adversarial corpus; Rust agrees on all 697, and a flipped verdict fails. **Finding:** the two group-name paths differ on the Kelvin sign `K` (admin path rejects; project path's Unicode `toLowerCase()` accepts it as `k`), so there are two constructors (`parse` / `parse_project`). Builds for wasm32.
 Handle, ids, Role ordering, Email, domain error enum. Validation rules are copied from the
 JS regexes and get one test per rule.
 

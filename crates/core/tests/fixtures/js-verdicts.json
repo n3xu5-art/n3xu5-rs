@@ -1,0 +1,3817 @@
+{
+ "generated_by": "scripts/core-parity.mjs",
+ "regexes": {
+  "handle": "/^[a-z0-9_\\-]{2,32}$/i  (index.js:298)",
+  "groupAdmin": "/^[a-z0-9_\\-]{2,32}$/i  (index.js:492)",
+  "groupProject": "/^[a-z0-9_\\-]{2,32}$/  (index.js:3015)",
+  "projectId": "/^[a-z0-9-]{2,40}$/  (index.js:3140)",
+  "slug": "/^[a-z0-9_-]{1,32}$/  (index.js:2262)",
+  "domain": "/^[a-z0-9.-]{1,253}$/i  (index.js:2007)",
+  "verifier": "/^[A-Za-z0-9._~-]{43,128}$/  (index.js:1548)",
+  "challenge": "/^[A-Za-z0-9_-]{43,128}$/  (index.js:1474)"
+ },
+ "cases": [
+  {
+   "rule": "handle",
+   "input": "",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "",
+   "js": true,
+   "home": true
+  },
+  {
+   "rule": "domain",
+   "input": "",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a",
+   "js": true,
+   "out": "a"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ab",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "ab",
+   "js": true,
+   "out": "ab"
+  },
+  {
+   "rule": "group_project",
+   "input": "ab",
+   "js": true,
+   "out": "ab"
+  },
+  {
+   "rule": "project_id",
+   "input": "ab",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "ab",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ab",
+   "js": true,
+   "out": "ab"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ab",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ab",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ab",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "abc",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "abc",
+   "js": true,
+   "out": "abc"
+  },
+  {
+   "rule": "group_project",
+   "input": "abc",
+   "js": true,
+   "out": "abc"
+  },
+  {
+   "rule": "project_id",
+   "input": "abc",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "abc",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "abc",
+   "js": true,
+   "out": "abc"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "abc",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "abc",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "abc",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": true,
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "Nova",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "Nova",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "group_project",
+   "input": "Nova",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "project_id",
+   "input": "Nova",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "Nova",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "Nova",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "Nova",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "Nova",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "Nova",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "nova",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "nova",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "group_project",
+   "input": "nova",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "project_id",
+   "input": "nova",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "nova",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "nova",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "nova",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "nova",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "nova",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "NOVA",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "NOVA",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "group_project",
+   "input": "NOVA",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "project_id",
+   "input": "NOVA",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "NOVA",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "NOVA",
+   "js": true,
+   "out": "nova"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "NOVA",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "NOVA",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "NOVA",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "n0v4",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "n0v4",
+   "js": true,
+   "out": "n0v4"
+  },
+  {
+   "rule": "group_project",
+   "input": "n0v4",
+   "js": true,
+   "out": "n0v4"
+  },
+  {
+   "rule": "project_id",
+   "input": "n0v4",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "n0v4",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "n0v4",
+   "js": true,
+   "out": "n0v4"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "n0v4",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "n0v4",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "n0v4",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a_b",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "a_b",
+   "js": true,
+   "out": "a_b"
+  },
+  {
+   "rule": "group_project",
+   "input": "a_b",
+   "js": true,
+   "out": "a_b"
+  },
+  {
+   "rule": "project_id",
+   "input": "a_b",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a_b",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a_b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a_b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a_b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a_b",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a-b",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "a-b",
+   "js": true,
+   "out": "a-b"
+  },
+  {
+   "rule": "group_project",
+   "input": "a-b",
+   "js": true,
+   "out": "a-b"
+  },
+  {
+   "rule": "project_id",
+   "input": "a-b",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "a-b",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a-b",
+   "js": true,
+   "out": "a-b"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a-b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a-b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a-b",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a.b",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a.b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a.b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a.b",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a.b",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a.b",
+   "js": true,
+   "out": "a.b"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a.b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a.b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a.b",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a b",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a b",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a b",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a b",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": " ab",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": " ab",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": " ab",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": " ab",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": " ab",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": " ab",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": " ab",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": " ab",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": " ab",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ab ",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ab ",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ab ",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ab ",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ab ",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ab ",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ab ",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ab ",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ab ",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ab\n",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ab\n",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ab\n",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ab\n",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ab\n",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ab\n",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ab\n",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ab\n",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ab\n",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "\nab",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "\nab",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "\nab",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "\nab",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "\nab",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "\nab",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "\nab",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "\nab",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "\nab",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a\tb",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a\tb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a\tb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a\tb",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a\tb",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a\tb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a\tb",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a\tb",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a\tb",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ab\u0000",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ab\u0000",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ab\u0000",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ab\u0000",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ab\u0000",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ab\u0000",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ab\u0000",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ab\u0000",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ab\u0000",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "../x",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "../x",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "../x",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "../x",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "../x",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "../x",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "../x",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "../x",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "../x",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a/b",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a/b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a/b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a/b",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a/b",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a/b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a/b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a/b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a/b",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a\\b",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a\\b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a\\b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a\\b",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a\\b",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a\\b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a\\b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a\\b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a\\b",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a@b",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a@b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a@b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a@b",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a@b",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a@b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a@b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a@b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a@b",
+   "js": true
+  },
+  {
+   "rule": "handle",
+   "input": "a@",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a@",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a@",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a@",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a@",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a@",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a@",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a@",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a@",
+   "js": true
+  },
+  {
+   "rule": "handle",
+   "input": "@b",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "@b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "@b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "@b",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "@b",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "@b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "@b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "@b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "@b",
+   "js": true
+  },
+  {
+   "rule": "handle",
+   "input": "a@b.c",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a@b.c",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a@b.c",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a@b.c",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a@b.c",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a@b.c",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a@b.c",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a@b.c",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a@b.c",
+   "js": true
+  },
+  {
+   "rule": "handle",
+   "input": "A@B.C",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "A@B.C",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "A@B.C",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "A@B.C",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "A@B.C",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "A@B.C",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "A@B.C",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "A@B.C",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "A@B.C",
+   "js": true
+  },
+  {
+   "rule": "handle",
+   "input": "nö",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "nö",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "nö",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "nö",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "nö",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "nö",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "nö",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "nö",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "nö",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ñandu",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ñandu",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ñandu",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ñandu",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ñandu",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ñandu",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ñandu",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ñandu",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ñandu",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "café",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "café",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "café",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "café",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "café",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "café",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "café",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "café",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "café",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "аb",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "аb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "аb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "аb",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "аb",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "аb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "аb",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "аb",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "аb",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ab​",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ab​",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ab​",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ab​",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ab​",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ab​",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ab​",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ab​",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ab​",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "Ⓐb",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "Ⓐb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "Ⓐb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "Ⓐb",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "Ⓐb",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "Ⓐb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "Ⓐb",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "Ⓐb",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "Ⓐb",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ab🙂",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ab🙂",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ab🙂",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ab🙂",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ab🙂",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ab🙂",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ab🙂",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ab🙂",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ab🙂",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ÅB",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ÅB",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ÅB",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ÅB",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ÅB",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ÅB",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ÅB",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ÅB",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ÅB",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ǅb",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ǅb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ǅb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ǅb",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ǅb",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ǅb",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ǅb",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ǅb",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ǅb",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "İstanbul",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "İstanbul",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "İstanbul",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "İstanbul",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "İstanbul",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "İstanbul",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "İstanbul",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "İstanbul",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "İstanbul",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "Kab",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "Kab",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "Kab",
+   "js": true,
+   "out": "kab"
+  },
+  {
+   "rule": "project_id",
+   "input": "Kab",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "Kab",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "Kab",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "Kab",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "Kab",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "Kab",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "abſ",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "abſ",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "abſ",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "abſ",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "abſ",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "abſ",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "abſ",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "abſ",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "abſ",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "KK",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "KK",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "KK",
+   "js": true,
+   "out": "kk"
+  },
+  {
+   "rule": "project_id",
+   "input": "KK",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "KK",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "KK",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "KK",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "KK",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "KK",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ß",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "ß",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "ß",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "ß",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ß",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ß",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ß",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ß",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ß",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ffi",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "ffi",
+   "js": true,
+   "out": "ffi"
+  },
+  {
+   "rule": "group_project",
+   "input": "ffi",
+   "js": true,
+   "out": "ffi"
+  },
+  {
+   "rule": "project_id",
+   "input": "ffi",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "ffi",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ffi",
+   "js": true,
+   "out": "ffi"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ffi",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ffi",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ffi",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "aaaaa-----",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "aaaaa-----",
+   "js": true,
+   "out": "aaaaa-----"
+  },
+  {
+   "rule": "group_project",
+   "input": "aaaaa-----",
+   "js": true,
+   "out": "aaaaa-----"
+  },
+  {
+   "rule": "project_id",
+   "input": "aaaaa-----",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "aaaaa-----",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "aaaaa-----",
+   "js": true,
+   "out": "aaaaa-----"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "aaaaa-----",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "aaaaa-----",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "aaaaa-----",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "__",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "__",
+   "js": true,
+   "out": "__"
+  },
+  {
+   "rule": "group_project",
+   "input": "__",
+   "js": true,
+   "out": "__"
+  },
+  {
+   "rule": "project_id",
+   "input": "__",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "__",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "__",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "__",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "__",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "__",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "--",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "--",
+   "js": true,
+   "out": "--"
+  },
+  {
+   "rule": "group_project",
+   "input": "--",
+   "js": true,
+   "out": "--"
+  },
+  {
+   "rule": "project_id",
+   "input": "--",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "--",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "--",
+   "js": true,
+   "out": "--"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "--",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "--",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "--",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "-a",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "-a",
+   "js": true,
+   "out": "-a"
+  },
+  {
+   "rule": "group_project",
+   "input": "-a",
+   "js": true,
+   "out": "-a"
+  },
+  {
+   "rule": "project_id",
+   "input": "-a",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "-a",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "-a",
+   "js": true,
+   "out": "-a"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "-a",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "-a",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "-a",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a-",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "a-",
+   "js": true,
+   "out": "a-"
+  },
+  {
+   "rule": "group_project",
+   "input": "a-",
+   "js": true,
+   "out": "a-"
+  },
+  {
+   "rule": "project_id",
+   "input": "a-",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "a-",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a-",
+   "js": true,
+   "out": "a-"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a-",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a-",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a-",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a_",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "a_",
+   "js": true,
+   "out": "a_"
+  },
+  {
+   "rule": "group_project",
+   "input": "a_",
+   "js": true,
+   "out": "a_"
+  },
+  {
+   "rule": "project_id",
+   "input": "a_",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a_",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a_",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a_",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a_",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a_",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "_a",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "_a",
+   "js": true,
+   "out": "_a"
+  },
+  {
+   "rule": "group_project",
+   "input": "_a",
+   "js": true,
+   "out": "_a"
+  },
+  {
+   "rule": "project_id",
+   "input": "_a",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "_a",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "_a",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "_a",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "_a",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "_a",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "n3xu5.art",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "n3xu5.art",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "n3xu5.art",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "n3xu5.art",
+   "js": true,
+   "out": "n3xu5.art"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "N3XU5.ART",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "N3XU5.ART",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "N3XU5.ART",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "N3XU5.ART",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "N3XU5.ART",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "N3XU5.ART",
+   "js": true,
+   "out": "n3xu5.art"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "N3XU5.ART",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "N3XU5.ART",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "N3XU5.ART",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "sub.n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "sub.n3xu5.art",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "sub.n3xu5.art",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "sub.n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "sub.n3xu5.art",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "sub.n3xu5.art",
+   "js": true,
+   "out": "sub.n3xu5.art"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "sub.n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "sub.n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "sub.n3xu5.art",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a..b",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a..b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a..b",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a..b",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a..b",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a..b",
+   "js": true,
+   "out": "a..b"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a..b",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a..b",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a..b",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": ".a",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": ".a",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": ".a",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": ".a",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": ".a",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": ".a",
+   "js": true,
+   "out": ".a"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": ".a",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": ".a",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": ".a",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "a.",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "a.",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "a.",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "a.",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "a.",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "a.",
+   "js": true,
+   "out": "a."
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "a.",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "a.",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "a.",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "xn--bcher-kva.example",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "xn--bcher-kva.example",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "xn--bcher-kva.example",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "xn--bcher-kva.example",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "xn--bcher-kva.example",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "xn--bcher-kva.example",
+   "js": true,
+   "out": "xn--bcher-kva.example"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "xn--bcher-kva.example",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "xn--bcher-kva.example",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "xn--bcher-kva.example",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "proj-1",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "proj-1",
+   "js": true,
+   "out": "proj-1"
+  },
+  {
+   "rule": "group_project",
+   "input": "proj-1",
+   "js": true,
+   "out": "proj-1"
+  },
+  {
+   "rule": "project_id",
+   "input": "proj-1",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "proj-1",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "proj-1",
+   "js": true,
+   "out": "proj-1"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "proj-1",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "proj-1",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "proj-1",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "proj_1",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "proj_1",
+   "js": true,
+   "out": "proj_1"
+  },
+  {
+   "rule": "group_project",
+   "input": "proj_1",
+   "js": true,
+   "out": "proj_1"
+  },
+  {
+   "rule": "project_id",
+   "input": "proj_1",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "proj_1",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "proj_1",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "proj_1",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "proj_1",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "proj_1",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "Proj-1",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "Proj-1",
+   "js": true,
+   "out": "proj-1"
+  },
+  {
+   "rule": "group_project",
+   "input": "Proj-1",
+   "js": true,
+   "out": "proj-1"
+  },
+  {
+   "rule": "project_id",
+   "input": "Proj-1",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "Proj-1",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "Proj-1",
+   "js": true,
+   "out": "proj-1"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "Proj-1",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "Proj-1",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "Proj-1",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "x-y-z",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "x-y-z",
+   "js": true,
+   "out": "x-y-z"
+  },
+  {
+   "rule": "group_project",
+   "input": "x-y-z",
+   "js": true,
+   "out": "x-y-z"
+  },
+  {
+   "rule": "project_id",
+   "input": "x-y-z",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "x-y-z",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "x-y-z",
+   "js": true,
+   "out": "x-y-z"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "x-y-z",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "x-y-z",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "x-y-z",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "abc123",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "abc123",
+   "js": true,
+   "out": "abc123"
+  },
+  {
+   "rule": "group_project",
+   "input": "abc123",
+   "js": true,
+   "out": "abc123"
+  },
+  {
+   "rule": "project_id",
+   "input": "abc123",
+   "js": true
+  },
+  {
+   "rule": "slug",
+   "input": "abc123",
+   "js": true,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "abc123",
+   "js": true,
+   "out": "abc123"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "abc123",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "abc123",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "abc123",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "ABC123",
+   "js": true
+  },
+  {
+   "rule": "group_admin",
+   "input": "ABC123",
+   "js": true,
+   "out": "abc123"
+  },
+  {
+   "rule": "group_project",
+   "input": "ABC123",
+   "js": true,
+   "out": "abc123"
+  },
+  {
+   "rule": "project_id",
+   "input": "ABC123",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "ABC123",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "ABC123",
+   "js": true,
+   "out": "abc123"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "ABC123",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "ABC123",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "ABC123",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": true,
+   "out": "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq"
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": true
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": true
+  },
+  {
+   "rule": "email",
+   "input": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": true
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCDEFG",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": true
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": true
+  },
+  {
+   "rule": "email",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789-_ABCDEFGHIJK",
+   "js": false
+  },
+  {
+   "rule": "handle",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false
+  },
+  {
+   "rule": "group_admin",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "group_project",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "project_id",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false
+  },
+  {
+   "rule": "slug",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false,
+   "home": false
+  },
+  {
+   "rule": "domain",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false,
+   "out": null
+  },
+  {
+   "rule": "pkce_verifier",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false
+  },
+  {
+   "rule": "pkce_challenge",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false
+  },
+  {
+   "rule": "email",
+   "input": "abcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJK",
+   "js": false
+  },
+  {
+   "rule": "password",
+   "input": "",
+   "js": false,
+   "js_len": 0
+  },
+  {
+   "rule": "password",
+   "input": "short",
+   "js": false,
+   "js_len": 5
+  },
+  {
+   "rule": "password",
+   "input": "aaaaaaaaaaa",
+   "js": false,
+   "js_len": 11
+  },
+  {
+   "rule": "password",
+   "input": "aaaaaaaaaaaa",
+   "js": true,
+   "js_len": 12
+  },
+  {
+   "rule": "password",
+   "input": "aaaaaaaaaaaaa",
+   "js": true,
+   "js_len": 13
+  },
+  {
+   "rule": "password",
+   "input": "🙂🙂🙂🙂🙂",
+   "js": false,
+   "js_len": 10
+  },
+  {
+   "rule": "password",
+   "input": "🙂🙂🙂🙂🙂🙂",
+   "js": true,
+   "js_len": 12
+  },
+  {
+   "rule": "password",
+   "input": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂",
+   "js": true,
+   "js_len": 22
+  },
+  {
+   "rule": "password",
+   "input": "ééééééééééé",
+   "js": false,
+   "js_len": 11
+  },
+  {
+   "rule": "password",
+   "input": "éééééééééééé",
+   "js": true,
+   "js_len": 12
+  },
+  {
+   "rule": "password",
+   "input": "́́́́́́́́́́́́",
+   "js": true,
+   "js_len": 12
+  },
+  {
+   "rule": "password",
+   "input": "aaaaaaaaaa🙂",
+   "js": true,
+   "js_len": 12
+  },
+  {
+   "rule": "password",
+   "input": "aaaaaaaaaaa🙂",
+   "js": true,
+   "js_len": 13
+  }
+ ]
+}

@@ -206,12 +206,60 @@ PHC strings; `needs_rehash(stored)`. Test vectors come from `node` running the r
 **Done when:** the vectors pass both directions and a wrong password fails.
 
 ### RS-15 — Route inventory → `n3xu5-api` (this is A1) · O draft → C review · M · needs RS-01
-O: walk `reference/workers/auth/src/index.js` (plus `pages`, `home`, `management-portal`) and
-produce `docs/ROUTES.md`: one row per method + path, with auth level (anon/user/crew/admin), form
-or JSON fields, response kind (page / redirect / JSON / bytes), tables and buckets touched, and
-source line. C reviews against the code, then writes the `n3xu5-api` types for the JSON routes.
-**Done when:** every `pathname` branch in the reference appears in ROUTES.md (C checks by grep
-count). Copy the finished table to the vault as the A1 artifact (`docs/API-MAP.md`).
+**◐ O draft done + C-reviewed 2026-10-24 (1st run, 7 non-fatal denials):** 227 routes (auth 220; port: 186 yes, 18 no:D-8, 23 no:D-9), zero `"?"`. Verified: guarded files, reference and registry untouched; `routes-check` fails on a deleted route and on a source line off by 40; `IGNORED` holds only `/ws`; all 83 `switch` cases listed verbatim; declared `auth` cross-checked against each handler's own role checks (170 direct handlers; every flag explained: login/authorize entry points, ICS crew gate, the admin-only `/status` entry). **Still C's:** the `n3xu5-api` types, and where the A1 artifact lives. Uncommitted.
+**Sharpened by C, 2026-10-24.** O builds the inventory as **data plus two checks**, so
+completeness and accuracy can be re-verified mechanically, not just eyeballed. C reviews it, then
+writes the `n3xu5-api` types and copies the A1 artifact (O does neither).
+
+**Where routing lives in `reference/workers/auth/src/index.js`** (read all five; a route can
+be in any of them):
+1. top-level `url.pathname === '…'` / `.startsWith('…')` checks in `handleRequest` (from ~5036);
+2. per-area sub-routers that do their own path parsing: `mailWeb`, `adminWeb`, `forumWeb`,
+   `chatWeb`, `accountWeb`, `fileWeb`, `ssoHub`, the calendar/project/support handlers, and the
+   OIDC functions (`oidc*`), often splitting into segments or using `.match(/^\/…/)` with ids;
+3. the `switch (route)` of `case 'METHOD /path':` lines (83 of them, from ~5123);
+4. `ADMIN_OPS` (~4374). Those routes are **also** reachable as form POSTs that redirect to
+   `/admin` (logic ~5104–5117); record that on each of them;
+5. the form-vs-JSON rule at ~5103: a `POST` under the JSON API is JSON-only (415) unless it's in
+   `publicForm` or `ADMIN_OPS`; record each route's accepted body type.
+
+Plus the other workers: `n3xu5-pages` (`*.n3xu5.art` user pages), `n3xu5-home` (apex landing),
+`management-portal` (Basic auth, ranged `/media/*`), `email-gate` (the `email()` handler: record it
+as method `EMAIL`, path `*`).
+
+Deliverables (all in this repo):
+1. **`docs/routes.json`**: an array, one object per method+path, with keys **in this order**:
+   `worker`, `method` (`GET`/`POST`/…/`ANY`/`EMAIL`), `path` (literal, or a pattern with `:name`
+   for ids, e.g. `/board/t/:tid`), `handler` (function name), `auth` (`anon` · `user` · `crew` ·
+   `admin` · `oidc-bearer` · `rp-secret` · `basic` · `pgp-stage` for mid-2FA), `body` (`none` ·
+   `form` · `json` · `form|json` · `multipart` · `bytes`), `inputs` (`{ "query": [...], "form":
+   [...], "json": [...] }` field names), `response` (`page` · `redirect` · `json` · `bytes` · `zip`
+   · `module` · `none`), `rate_limit` (`RL_AUTH` · `RL_MSG` · `null`), `tables` (D1 tables the
+   handler's own SQL touches, sorted), `buckets` (R2 bindings), `port` (`yes` · `no:D-8` for chat ·
+   `no:D-9` for SAVUG), `source` (`<worker>/src/index.js:<line>`, the line where the route is
+   matched), `notes` (string, may be empty). Sort by `worker`, then `path`, then `method`.
+   **Chat and SAVUG routes are listed too**, marked `no:D-8` / `no:D-9`, not left out.
+2. **`scripts/routes-check.mjs`** (node, no deps), exit 1 on any failure, printing every problem:
+   - **Completeness:** extract every path literal from the reference sources (`pathname ===
+     '…'`, `.startsWith('…')`, `case 'METHOD /…'`, `route === '…'`, `ADMIN_OPS` keys, and the other
+     workers' path checks). Each must be covered by a `routes.json` entry, either an exact path
+     or a pattern/prefix that matches it, **or** appear in an `IGNORED` list at the top of the
+     script with a one-line reason per entry (e.g. a path used only as a redirect target).
+   - **Accuracy:** for every entry, the cited `source` line must exist and contain the entry's
+     path literal (or its static prefix), its `case` string, or its handler name.
+   - **Shape:** every entry has every key, in order, with values from the allowed sets above.
+3. **`scripts/routes-md.mjs`**: renders `docs/ROUTES.md` from `routes.json` (a header with
+   counts per worker, per `auth` and per `port`, then one table per worker). Output is
+   deterministic: running it twice gives identical bytes.
+
+Work **one area at a time** and save `routes.json` as you go: it's long, and a crash
+mid-file must not lose everything.
+
+**Done when:** `node scripts/routes-check.mjs` exits 0; `node scripts/routes-md.mjs` run twice
+gives byte-identical `docs/ROUTES.md`; `just check` passes. Anything you couldn't classify:
+put `"?"` in that field plus a `notes` explanation. **Don't guess silently**; C reviews every `"?"`.
+**Not O's job:** the `n3xu5-api` types, and copying the A1 artifact to `WebDev/n3xu5/docs/API-MAP.md`
+or the vault (C does both after review).
 
 ## Phase 2 — server
 

@@ -79,6 +79,59 @@ final outcome. Fix those docs when this round is committed.
 
 ---
 
+## Identity lives at `sso.n3xu5.art` (Nova, 2026-10-25)
+
+**Decision:** every login, everywhere, happens at **`sso.n3xu5.art`**: in a full-page redirect,
+or in a popup window the way Google and Microsoft sign-in work. No other origin ever shows a
+password field. That includes the co-op's own apps on `n3xu5.art`, the persona sites, the
+user pages on `*.n3xu5.art`, and outside relying parties (Forsyth Zines, SAVUG). All of them
+become **OIDC relying parties** of one identity provider.
+
+**What the reference does today, and what goes:** nine separate login surfaces (`/mail/login`,
+`/board/login`, `/cal/login`, `/chat/login`, `/files/login`, `/project/login`, `/account/login`,
+`/admin/login`, plus the JSON `/auth/login` + `/auth/verify`), a login form embedded in
+`/oidc/authorize`, the `/sso` hub, and the older ticket scheme (`/sso/authorize` +
+`/sso/verify`), all on `n3xu5.art`, with the OIDC issuer taken from the request origin. In
+the port, each `…/login` on an app becomes a redirect into the IdP. That's a **deliberate
+divergence from the reference**, so those scenarios run against `n3xu5d` only (see
+"Parity" below).
+
+**Consequences that follow directly (recommended, not open questions):**
+
+1. **One place to type a password.** The phishing advice gets simple ("only ever on
+   `sso.n3xu5.art`"), and when OPAQUE lands (north star) it lands in exactly one place.
+2. **The IdP session cookie is host-only on `sso.n3xu5.art`, never `Domain=.n3xu5.art`.**
+   `*.n3xu5.art` serves *member-controlled* user pages; a parent-domain cookie would hand every
+   page author everyone's session. Each app origin gets its **own** session through the OIDC code
+   flow (PKCE, S256 only, as the reference already enforces).
+3. **The issuer becomes `https://sso.n3xu5.art`.** The JWKS, discovery and every RP
+   registration move with it; the `{handle}@n3xu5.art` email fallback reads from tenant config.
+   With no users and nothing deployed (constraint 3), that costs nothing now and would cost
+   real migrations later.
+4. **The redirect flow is the baseline, the popup an enhancement.** A popup needs JavaScript on
+   the RP (`window.open` + `postMessage` back to the opener), and the house rule says every
+   surface works in Tor Browser at Safest with no JS. So: a full redirect always works; with JS,
+   the RP may open the same `/authorize` URL in a popup, and the callback page posts the
+   result to its opener and closes. **No iframes, ever** (`frame-ancestors 'none'` stays;
+   browsers block third-party cookies in frames anyway).
+5. **PGP 2FA moves to the IdP**, because it's part of proving who you are: the IdP is the
+   only origin that ever sees a password or a PGP challenge. The **passphrase** is different. In
+   the reference it doesn't authenticate; it unlocks the User Data Key in the browser so mail
+   and files can be decrypted. Where that happens is D-15.
+6. **Logout is everywhere-at-once.** Signing out at the IdP ends every RP session, via OIDC
+   Back-Channel Logout to each registered client (first-party apps included). An RP's own
+   logout clears its session and offers "sign out everywhere".
+7. **A new tenant kind, `idp`**, in `n3xu5d`'s tenant table, so the IdP is a tenant like any
+   other (no hardcoded host). `n3xu5d` serves it from the same binary, but under its own
+   origin and cookie.
+
+**Answered by Nova, 2026-10-25 (all as recommended):** D-15, the passphrase unlock happens **at each app** and the key never crosses origins; D-16, **redirect is the baseline, popup when JS is on**; D-17, the ticket SSO is **retired, OIDC only**.
+
+**Parity:** the reference has no separate IdP, so login, SSO and OIDC scenarios get a
+`servers = ["n3xu5d"]` field (the runner skips them against the reference). Every *non-login*
+behaviour of those areas (session lookup, role checks, PKCE rules, token single-use, claims)
+is still checked against both servers, by signing in through each server's own mechanism first.
+
 ## 1. What leaving Cloudflare actually means
 
 Everything n3xu5 gets from Cloudflare today, from the five `wrangler.*` configs plus
@@ -293,6 +346,9 @@ anymore), leptos/dioxus for n3xu5 (no-JS/Tor-Safest pages are the house rule; as
 | **D-12** | Tor onion service for n3xu5d | optional; recommend yes at launch, not now |
 | **D-13** | OSS licence of the workspace | GPLv3 like the reference; `core`/`api` maybe MPL-2.0 or LGPL for wider reuse? Default GPLv3 unless you want otherwise |
 | **D-14** | Offsite backup target | rustic → the laptop now; the parents' node or a no-KYC storage box before launch |
+| **D-15** ✅ | Where does the **passphrase unlock** (the UDK key that decrypts mail and files in the browser) happen, now that login is on another origin? | **At each app, after SSO.** The IdP proves identity; the key that decrypts your data is derived in the origin that holds the data, and never crosses origins. Costs a second prompt ("unlock") per app origin per session. The alternative, deriving it at the IdP and `postMessage`-ing it to the app, moves key material between origins, which the operator-blind design exists to avoid |
+| **D-16** ✅ | Default sign-in UX | **Redirect as the baseline, popup when JS is on** (consequence 4). Alternative: popup-first, which breaks for no-JS/Tor users unless they're redirected anyway |
+| **D-17** ✅ | The old **ticket SSO** (`/sso/authorize` + `/sso/verify`) that Forsyth Zines uses | **Retire it; OIDC only.** Forsyth Zines moves to OIDC at cutover (its repo, its own change). Keeping both doubles the attack surface of the most security-critical code |
 
 ## 8. Sequence
 

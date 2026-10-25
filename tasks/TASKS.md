@@ -334,6 +334,7 @@ or the vault (C does both after review).
 ## Phase 2 — server
 
 ### RS-20 — `n3xu5d` skeleton · C · M · needs RS-11, RS-12, RS-14
+**✅ Done 2026-10-25 by C (uncommitted):** `n3xu5d` + `crates/web`: TOML config with tenants as data (`n3xu5d.test.toml`); `Host` → tenant (case folded, port stripped, unknown → 421); the reference's four always-on headers (set-if-absent, 101 untouched) and `htmlDoc` page headers/CSP verbatim; `{error}` responses (`internal error` 500); `bearer()`+`getSession()` session lookup; governor rate limits; browser modules served from `static/MANIFEST.json`; test mode (in-memory DB/store from `seed.json`, `POST /__test/reset`, absent outside test mode); `n3xu5-db::open_file` (WAL). `n3xu5-auth`: `Credential` seam (OPAQUE caveat documented) and ed25519 signed-request verifier (strict, skew, replay; forged requests don't burn nonces). **Parity:** new `platform/02-modules` (10) and `03-fallbacks` (3) pass on **both** servers; the 2 failures left in `platform/01-headers` need `/mail` (RS-33) and OIDC (RS-35). 6 web + 5 auth integration tests.
 Config (TOML + env), AppState, error → response mapping, askama base layout ported from the
 reference HTML shell, CSP and security headers matching `homepage/_headers` and the worker's
 responses, session cookie middleware, `governor` limits (auth 5/min/IP, guest message 3/min/IP),
@@ -387,7 +388,7 @@ visible text; don't transliterate the 5k-line file.
 
 | Task | Area | Notes |
 |---|---|---|
-| RS-22 | login, logout, sessions, **PGP challenge 2FA** | **C writes this one.** Security core; O drafts scenarios only |
+| RS-22 | login, logout, sessions, **PGP challenge 2FA**, **at the IdP tenant `sso.n3xu5.art`** (§ Identity, 10-25) | **C writes this one.** Security core; O drafts scenarios only. App `…/login` routes become redirects into the IdP. Passphrase unlock stays in each app (D-15); redirect baseline + popup with JS (D-16) |
 | RS-23 | join / invites | |
 | RS-24 | account (+ `/api/account/keyless`, `/api/account/udk`) | blobs are opaque to the server; store, don't interpret |
 | RS-25 | groups / projects, crew self-admin | |
@@ -400,7 +401,7 @@ visible text; don't transliterate the 5k-line file.
 | RS-32 | user pages (`*.n3xu5.art`) + n3xu5-home + management-portal | Host dispatch from RS-20 |
 | RS-33 | webmail UI (`/mail`, `/api/mail/read`) | reads ciphertext from wherever D-2 puts it |
 | RS-34 | **tenants + the first reusable module** | see RS-36; replaces the old SAVUG row (D-9) |
-| RS-35 | **SSO + OIDC provider** | **C writes this one.** Forsyth Zines and SAVUG depend on it; scenarios include the full code + PKCE flow from `tasks/2026-10-oidc-idp` |
+| RS-35 | **SSO + OIDC provider at `sso.n3xu5.art`**: issuer `https://sso.n3xu5.art`, first-party apps as RPs, host-only IdP cookie, back-channel logout, popup + `postMessage` callback page | **C writes this one.** Ticket SSO (`/sso/authorize`, `/sso/verify`) **retired** (D-17), so those routes aren't ported; Forsyth Zines and SAVUG depend on it; scenarios include the full code + PKCE flow from `tasks/2026-10-oidc-idp` |
 
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:

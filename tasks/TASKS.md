@@ -201,10 +201,74 @@ Tests (`crates/store/tests/store.rs`), each run against **both** `memory()` and 
 report which one and why**. Don't change the validation rules to make it pass.
 
 ### RS-14 — Passwords · O · S · needs RS-12
-`verify(pass, stored)` accepts the `pbkdf2$iters$b64salt$b64hash` format; new hashes are Argon2id
-PHC strings; `needs_rehash(stored)`. Test vectors come from `node` running the reference
-`hashPassword` (a script O writes under `scripts/`). Constant-time compare via `subtle`.
-**Done when:** the vectors pass both directions and a wrong password fails.
+**✅ Done 2026-10-25 by OpenCode (1st run, 3 non-fatal denials), verified by Claude:** guarded files, reference and registry untouched. `scripts/pbkdf2-vectors.mjs` evaluates the reference's own `hashPassword`/`verifyPassword` source (sliced from index.js, never re-implemented): 34 cases across every character class, a 1 000-iteration hash and all eight odd stored-value variants. Rust agrees on every case. A flipped verdict is caught by **both** the Rust test and the script's `--check`. An independent **Python `hashlib`** vector verifies too. Strict-vs-lenient base64 and non-canonical `iters` give identical verdicts because the reference compares the rebuilt canonical string. Noted, not fixed: an Argon2id hash with a huge `m` (tampered DB only) isn't capped like PBKDF2 iterations. Uncommitted.
+**Sharpened by C, 2026-10-25.** Dependencies are already declared in `crates/auth/Cargo.toml`
+and their APIs were compile-probed. Use exactly these (argon2 **0.6** changed its API):
+`pbkdf2::pbkdf2_hmac::<sha2::Sha256>(pw, salt, iters, &mut [u8; 32])`;
+`base64::engine::general_purpose::STANDARD` (padded, as the reference's `btoa`);
+`argon2::{Argon2, Algorithm, Version, Params, PasswordHasher, PasswordVerifier}` with
+`Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::new(19456, 2, 1, Some(32))?)`,
+`.hash_password_with_salt(pw, &salt16)?.to_string()` and `.verify_password(pw, stored_str)`;
+`getrandom::getrandom(&mut [u8; 16])`; `subtle::ConstantTimeEq`. **Don't add any crate.**
+
+**What the reference does** (`reference/workers/auth/src/index.js:24–56`): `hashPassword` is
+PBKDF2-HMAC-SHA256, 100 000 iterations, 16-byte random salt, 256-bit output, UTF-8 password,
+stored as `pbkdf2$<iters>$<base64 salt>$<base64 hash>`. **`verifyPassword` doesn't parse and
+compare hashes. It rebuilds the whole string** from the stored salt and `parseInt(iters)` and
+compares the complete strings. So a non-canonical `iters` (`0100000`, `100000abc`), a wrong
+prefix, non-canonical base64, or an empty hash all fail by not matching.
+
+Deliverables in `crates/auth/src/password.rs` (`pub mod password;` in `lib.rs`), exactly:
+```rust
+pub fn hash(password: &str) -> String;                 // new hashes: Argon2id PHC, m=19456 t=2 p=1, 32-byte output, 16-byte random salt
+pub fn verify(password: &str, stored: &str) -> bool;  // never panics; any malformed `stored` → false
+pub fn needs_rehash(stored: &str) -> bool;            // true for every pbkdf2$… hash, and for an argon2id hash with params below the current ones
+```
+- **`verify` for `pbkdf2$…`:** split on `$` into exactly 4 parts; parse `iters` like the
+  reference (leading decimal digits); base64-decode the salt; derive with PBKDF2; **build the
+  candidate string exactly as `hashPassword` would** and compare it with `stored` using
+  `subtle` over the full byte strings (length mismatch → false). It must reproduce the
+  reference's verdict in every case, including the odd ones above.
+- **Deliberate deviations from the reference** (put each in a doc comment): the reference
+  **crashes (HTTP 500)** on a stored value that isn't a valid hash (the seed's placeholder `x`,
+  bad base64, `iters` of 0 or NaN); Rust returns `false`. Rust also refuses (`false`) any
+  `iters` above 2 000 000 instead of running it: stored hashes are server-written, so a huge
+  count only means a tampered DB, and running it would be a denial-of-service lever.
+- **`verify` for `$argon2id$…`:** `Argon2::verify_password`; any error → false.
+- Anything else (neither prefix) → false.
+
+Test vectors **from the reference's own code**, not a re-implementation:
+1. `scripts/pbkdf2-vectors.mjs` (node, no deps): read
+   `reference/workers/auth/src/index.js`, take the **source text** of `enc`, `b64`, `unb64`,
+   `PBKDF2_ITERS`, `hashPassword` and `verifyPassword` (located by their definitions, lines
+   24–56; fail loudly if they're not found), and evaluate them, so the vectors come from the
+   reference's exact code. Write `crates/auth/tests/fixtures/pbkdf2-vectors.json` with, for
+   each case, `password`, `stored` and the reference's `verifyPassword` verdict:
+   - fresh hashes of: an ASCII password, an empty password, a 200-char password, one with `$`
+     and `:`, one with non-ASCII (`pässwörd`, `日本語パスワード`), one with an emoji, one with
+     a trailing space; for each, the right password (true), a wrong one (false), and a
+     case-flipped one (false);
+   - one hash at 1 000 iterations (verify honours the stored count);
+   - **odd stored values, as variants of one real hash:** `iters` as `0100000`, `100000abc`,
+     `+100000`; the prefix changed to `PBKDF2` and to `pbkdf3`; the salt re-encoded without
+     padding; the hash part emptied; an extra `$x` suffix. Record whatever the reference
+     returns, or `"throws"` when it throws.
+   `--check` mode writes nothing: it re-runs the reference's `verifyPassword` on every recorded
+   case and exits 1 if any verdict differs from the fixture. (Fresh salts make byte comparison
+   meaningless, so this checks verdicts.)
+2. `crates/auth/tests/password.rs`:
+   - **every** fixture case: Rust's `verify` == the reference's verdict, where `"throws"`
+     must become `false` in Rust;
+   - `verify("x", "x")`, `verify("pw", "")`, `verify("pw", "pbkdf2$")`, `verify("pw",
+     "pbkdf2$99999999$c2FsdA==$aGFzaA==")` are `false` and don't panic;
+   - `hash` → `verify` round trip true; wrong password false; two `hash` calls differ (salt);
+     the output starts with `$argon2id$v=19$m=19456,t=2,p=1$`;
+   - `needs_rehash`: true for a fixture PBKDF2 hash, false for a fresh `hash()`, true for an
+     argon2id string with `m=4096`.
+
+**Done when:** `node scripts/pbkdf2-vectors.mjs --check` exits 0; `cargo nextest run -p
+n3xu5-auth` passes; `just check` passes. If any fixture case disagrees, **stop and report
+it**. Don't adjust the fixture or special-case the input to make it pass.
 
 ### RS-15 — Route inventory → `n3xu5-api` (this is A1) · O draft → C review · M · needs RS-01
 **◐ O draft done + C-reviewed 2026-10-24 (1st run, 7 non-fatal denials):** 227 routes (auth 220; port: 186 yes, 18 no:D-8, 23 no:D-9), zero `"?"`. Verified: guarded files, reference and registry untouched; `routes-check` fails on a deleted route and on a source line off by 40; `IGNORED` holds only `/ws`; all 83 `switch` cases listed verbatim; declared `auth` cross-checked against each handler's own role checks (170 direct handlers; every flag explained: login/authorize entry points, ICS crew gate, the admin-only `/status` entry). **Committed `acd6cf5`.** A1 artifact = `docs/ROUTES.md` (Nova, 10-25; session map and DevOps AGENTS.md updated).

@@ -1,0 +1,218 @@
+{
+ "generated_by": "scripts/pbkdf2-vectors.mjs",
+ "reference": "reference/workers/auth/src/index.js",
+ "sources": {
+  "enc": "reference/workers/auth/src/index.js:24",
+  "b64": "reference/workers/auth/src/index.js:27",
+  "unb64": "reference/workers/auth/src/index.js:28",
+  "PBKDF2_ITERS": "reference/workers/auth/src/index.js:39",
+  "hashPassword": "reference/workers/auth/src/index.js:40",
+  "verifyPassword": "reference/workers/auth/src/index.js:46"
+ },
+ "cases": [
+  {
+   "id": "ascii:correct",
+   "password": "correct horse battery staple",
+   "stored": "pbkdf2$100000$kx4Dn9QSQleRUii1aewIkw==$XZFe3NxzZzpuqS8e+8KuPXuWBFfP8tmbDanJHqDdFsM=",
+   "verdict": true
+  },
+  {
+   "id": "ascii:wrong",
+   "password": "correct horse battery staple-wrong",
+   "stored": "pbkdf2$100000$kx4Dn9QSQleRUii1aewIkw==$XZFe3NxzZzpuqS8e+8KuPXuWBFfP8tmbDanJHqDdFsM=",
+   "verdict": false
+  },
+  {
+   "id": "ascii:case-flipped",
+   "password": "CORRECT HORSE BATTERY STAPLE",
+   "stored": "pbkdf2$100000$kx4Dn9QSQleRUii1aewIkw==$XZFe3NxzZzpuqS8e+8KuPXuWBFfP8tmbDanJHqDdFsM=",
+   "verdict": false
+  },
+  {
+   "id": "empty:correct",
+   "password": "",
+   "stored": "pbkdf2$100000$8UBFrNmxthXZ9iPVRnqPmw==$JtvZ2aa+o0FGMN6Vw34SQB8cy7wr7kp04gl+/ZIW8S8=",
+   "verdict": true
+  },
+  {
+   "id": "empty:wrong",
+   "password": "-wrong",
+   "stored": "pbkdf2$100000$8UBFrNmxthXZ9iPVRnqPmw==$JtvZ2aa+o0FGMN6Vw34SQB8cy7wr7kp04gl+/ZIW8S8=",
+   "verdict": false
+  },
+  {
+   "id": "empty:case-flipped",
+   "password": "",
+   "stored": "pbkdf2$100000$8UBFrNmxthXZ9iPVRnqPmw==$JtvZ2aa+o0FGMN6Vw34SQB8cy7wr7kp04gl+/ZIW8S8=",
+   "verdict": true
+  },
+  {
+   "id": "long-200:correct",
+   "password": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "stored": "pbkdf2$100000$Wa4QYoHDrxuxgZ8EevovJQ==$QwclfLyNHz/vlVDJFan8VRBKBbP0MHU8Q2hmvpjHU6A=",
+   "verdict": true
+  },
+  {
+   "id": "long-200:wrong",
+   "password": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-wrong",
+   "stored": "pbkdf2$100000$Wa4QYoHDrxuxgZ8EevovJQ==$QwclfLyNHz/vlVDJFan8VRBKBbP0MHU8Q2hmvpjHU6A=",
+   "verdict": false
+  },
+  {
+   "id": "long-200:case-flipped",
+   "password": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "stored": "pbkdf2$100000$Wa4QYoHDrxuxgZ8EevovJQ==$QwclfLyNHz/vlVDJFan8VRBKBbP0MHU8Q2hmvpjHU6A=",
+   "verdict": false
+  },
+  {
+   "id": "dollar-colon:correct",
+   "password": "pa$$w0rd:with$symbols:",
+   "stored": "pbkdf2$100000$0NCQXM1k2/pxSxV6/8P8Ng==$s8En487bBXujS3DxkxAvg8OFCL93bj/3XvWfwNJZGuo=",
+   "verdict": true
+  },
+  {
+   "id": "dollar-colon:wrong",
+   "password": "pa$$w0rd:with$symbols:-wrong",
+   "stored": "pbkdf2$100000$0NCQXM1k2/pxSxV6/8P8Ng==$s8En487bBXujS3DxkxAvg8OFCL93bj/3XvWfwNJZGuo=",
+   "verdict": false
+  },
+  {
+   "id": "dollar-colon:case-flipped",
+   "password": "PA$$W0RD:WITH$SYMBOLS:",
+   "stored": "pbkdf2$100000$0NCQXM1k2/pxSxV6/8P8Ng==$s8En487bBXujS3DxkxAvg8OFCL93bj/3XvWfwNJZGuo=",
+   "verdict": false
+  },
+  {
+   "id": "unicode:correct",
+   "password": "pässwörd",
+   "stored": "pbkdf2$100000$7HKL2m1AHptuIbmI9hgGJw==$k/HMgfuD4kjsIZm2GADUkcAy/W0EpZrV4KuEKCP0OaM=",
+   "verdict": true
+  },
+  {
+   "id": "unicode:wrong",
+   "password": "pässwörd-wrong",
+   "stored": "pbkdf2$100000$7HKL2m1AHptuIbmI9hgGJw==$k/HMgfuD4kjsIZm2GADUkcAy/W0EpZrV4KuEKCP0OaM=",
+   "verdict": false
+  },
+  {
+   "id": "unicode:case-flipped",
+   "password": "PÄSSWÖRD",
+   "stored": "pbkdf2$100000$7HKL2m1AHptuIbmI9hgGJw==$k/HMgfuD4kjsIZm2GADUkcAy/W0EpZrV4KuEKCP0OaM=",
+   "verdict": false
+  },
+  {
+   "id": "japanese:correct",
+   "password": "日本語パスワード",
+   "stored": "pbkdf2$100000$WrjLBIelNcARQ/990EgHRQ==$yPgJTn2je6AZNxcdVPaljQL+K4p25NgMbw5qeELhlXg=",
+   "verdict": true
+  },
+  {
+   "id": "japanese:wrong",
+   "password": "日本語パスワード-wrong",
+   "stored": "pbkdf2$100000$WrjLBIelNcARQ/990EgHRQ==$yPgJTn2je6AZNxcdVPaljQL+K4p25NgMbw5qeELhlXg=",
+   "verdict": false
+  },
+  {
+   "id": "japanese:case-flipped",
+   "password": "日本語パスワード",
+   "stored": "pbkdf2$100000$WrjLBIelNcARQ/990EgHRQ==$yPgJTn2je6AZNxcdVPaljQL+K4p25NgMbw5qeELhlXg=",
+   "verdict": true
+  },
+  {
+   "id": "emoji:correct",
+   "password": "n3xu5-🔐-🛡️",
+   "stored": "pbkdf2$100000$lZ9SZYUAap+QZLvXXRTBRQ==$PeKhzMelk48gOZhgIdd+m1pkYhjkUNboBxyWeRDunac=",
+   "verdict": true
+  },
+  {
+   "id": "emoji:wrong",
+   "password": "n3xu5-🔐-🛡️-wrong",
+   "stored": "pbkdf2$100000$lZ9SZYUAap+QZLvXXRTBRQ==$PeKhzMelk48gOZhgIdd+m1pkYhjkUNboBxyWeRDunac=",
+   "verdict": false
+  },
+  {
+   "id": "emoji:case-flipped",
+   "password": "N3XU5-🔐-🛡️",
+   "stored": "pbkdf2$100000$lZ9SZYUAap+QZLvXXRTBRQ==$PeKhzMelk48gOZhgIdd+m1pkYhjkUNboBxyWeRDunac=",
+   "verdict": false
+  },
+  {
+   "id": "trailing-space:correct",
+   "password": "trailing space ",
+   "stored": "pbkdf2$100000$zVTFJHnP06vJkhaZvSwIIA==$PXIlCUmpC7wV8HqiWbSEk6begG5dCLdotXCAPqXdeZ0=",
+   "verdict": true
+  },
+  {
+   "id": "trailing-space:wrong",
+   "password": "trailing space -wrong",
+   "stored": "pbkdf2$100000$zVTFJHnP06vJkhaZvSwIIA==$PXIlCUmpC7wV8HqiWbSEk6begG5dCLdotXCAPqXdeZ0=",
+   "verdict": false
+  },
+  {
+   "id": "trailing-space:case-flipped",
+   "password": "TRAILING SPACE ",
+   "stored": "pbkdf2$100000$zVTFJHnP06vJkhaZvSwIIA==$PXIlCUmpC7wV8HqiWbSEk6begG5dCLdotXCAPqXdeZ0=",
+   "verdict": false
+  },
+  {
+   "id": "iterations-1000:correct",
+   "password": "thousand-iterations",
+   "stored": "pbkdf2$1000$YOg4Z2/Qqshdy8D2+Lrtbw==$Q2DxR5B6ad15sNMlURd2Oc+fBaiuSqzE4BN/Cvg98OA=",
+   "verdict": true
+  },
+  {
+   "id": "iterations-1000:wrong",
+   "password": "thousand-iterations-wrong",
+   "stored": "pbkdf2$1000$YOg4Z2/Qqshdy8D2+Lrtbw==$Q2DxR5B6ad15sNMlURd2Oc+fBaiuSqzE4BN/Cvg98OA=",
+   "verdict": false
+  },
+  {
+   "id": "odd:iters-leading-zero",
+   "password": "odd variant password",
+   "stored": "pbkdf2$0100000$sYhsyNtvp8CPdhe3hwJrOw==$KNWpzU02njAbaNQ8hvlS75kBAikWK1map2pCE05m2Ts=",
+   "verdict": false
+  },
+  {
+   "id": "odd:iters-trailing-junk",
+   "password": "odd variant password",
+   "stored": "pbkdf2$100000abc$sYhsyNtvp8CPdhe3hwJrOw==$KNWpzU02njAbaNQ8hvlS75kBAikWK1map2pCE05m2Ts=",
+   "verdict": false
+  },
+  {
+   "id": "odd:iters-plus",
+   "password": "odd variant password",
+   "stored": "pbkdf2$+100000$sYhsyNtvp8CPdhe3hwJrOw==$KNWpzU02njAbaNQ8hvlS75kBAikWK1map2pCE05m2Ts=",
+   "verdict": false
+  },
+  {
+   "id": "odd:prefix-uppercase",
+   "password": "odd variant password",
+   "stored": "PBKDF2$100000$sYhsyNtvp8CPdhe3hwJrOw==$KNWpzU02njAbaNQ8hvlS75kBAikWK1map2pCE05m2Ts=",
+   "verdict": false
+  },
+  {
+   "id": "odd:prefix-pbkdf3",
+   "password": "odd variant password",
+   "stored": "pbkdf3$100000$sYhsyNtvp8CPdhe3hwJrOw==$KNWpzU02njAbaNQ8hvlS75kBAikWK1map2pCE05m2Ts=",
+   "verdict": false
+  },
+  {
+   "id": "odd:salt-unpadded",
+   "password": "odd variant password",
+   "stored": "pbkdf2$100000$sYhsyNtvp8CPdhe3hwJrOw$KNWpzU02njAbaNQ8hvlS75kBAikWK1map2pCE05m2Ts=",
+   "verdict": false
+  },
+  {
+   "id": "odd:hash-empty",
+   "password": "odd variant password",
+   "stored": "pbkdf2$100000$sYhsyNtvp8CPdhe3hwJrOw==$",
+   "verdict": false
+  },
+  {
+   "id": "odd:extra-suffix",
+   "password": "odd variant password",
+   "stored": "pbkdf2$100000$sYhsyNtvp8CPdhe3hwJrOw==$KNWpzU02njAbaNQ8hvlS75kBAikWK1map2pCE05m2Ts=$x",
+   "verdict": false
+  }
+ ]
+}

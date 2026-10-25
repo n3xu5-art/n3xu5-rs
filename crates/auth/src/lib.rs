@@ -1,6 +1,10 @@
 //! n3xu5-auth — Credentials (PBKDF2 verify, Argon2id, later OPAQUE), sessions, PGP challenge 2FA, rate limits, SSO, OIDC.
 //!
-//! [`password`] is the credential seam: PBKDF2 verify for legacy hashes, Argon2id for new
-//! ones. A future OPAQUE implementation replaces the trait behind it without touching routes.
+//! - [`password`]: the reference's PBKDF2 hashes (verify) and Argon2id (new hashes).
+//! - [`credential`]: the [`credential::Credential`] seam the login flow uses. OPAQUE would
+//!   also change the login *exchange* (see that module's docs), so it isn't a drop-in swap.
+//! - [`signed`]: ed25519-signed internal requests (the RS-41 mail bridge).
 
+pub mod credential;
 pub mod password;
+pub mod signed;

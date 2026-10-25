@@ -1,0 +1,133 @@
+//! Session lookup, as the reference's `bearer()` + `getSession()`:
+//! - the token is `Authorization: Bearer <t>`, else the session cookie (`n3xu5_session=<t>`);
+//! - the DB holds only `sha256(token)` as lowercase hex;
+//! - a session counts if it isn't expired, its user isn't disabled, and its stage is `full`
+//!   (or `pgp` where a route explicitly allows the mid-2FA stage).
+
+use axum::http::HeaderMap;
+use axum::http::header::{AUTHORIZATION, COOKIE};
+use n3xu5_core::{Role, SessionStage, UserId};
+use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
+
+/// The signed-in user as the handlers see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub user_id: UserId,
+    pub handle: String,
+    pub role: Role,
+    pub stage: SessionStage,
+    pub pgp_fpr: Option<String>,
+    pub pgp_pubkey: Option<String>,
+    pub js_enabled: bool,
+    pub udk_wrapped: Option<String>,
+    pub udk_created_at: Option<i64>,
+    pub data_pubkey: Option<String>,
+    pub files_quota: Option<i64>,
+}
+
+/// Which stages a route accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// Only completed logins (the default everywhere).
+    Full,
+    /// Also a password-accepted, PGP-challenge-outstanding session (`/auth/verify`).
+    AllowPgp,
+}
+
+pub fn sha256_hex(s: &str) -> String {
+    let digest = Sha256::digest(s.as_bytes());
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push(char::from(b"0123456789abcdef"[usize::from(b >> 4)]));
+        out.push(char::from(b"0123456789abcdef"[usize::from(b & 0xf)]));
+    }
+    out
+}
+
+/// The bearer token, then the cookie, like `bearer()`. The cookie match is the reference's
+/// regex, `(?:^|;\s*)<name>=([^;]+)`.
+pub fn token(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
+    if let Some(v) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok())
+        && let Some(t) = v.strip_prefix("Bearer ")
+    {
+        return Some(t.to_string());
+    }
+    let cookies = headers.get(COOKIE)?.to_str().ok()?;
+    let mut rest = cookies;
+    loop {
+        if let Some(v) = rest
+            .strip_prefix(cookie_name)
+            .and_then(|r| r.strip_prefix('='))
+            && let Some(value) = v.split(';').next().filter(|s| !s.is_empty())
+        {
+            return Some(value.to_string());
+        }
+        let next = rest.find(';')?;
+        rest = rest[next + 1..].trim_start();
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    user_id: i64,
+    stage: String,
+    handle: String,
+    role: String,
+    pgp_fpr: Option<String>,
+    pgp_pubkey: Option<String>,
+    disabled: i64,
+    js_enabled: Option<i64>,
+    udk_wrapped: Option<String>,
+    udk_created_at: Option<i64>,
+    data_pubkey: Option<String>,
+    files_quota: Option<i64>,
+}
+
+/// `getSession`: `None` when there's no token, it's unknown or expired, the user is
+/// disabled, or the stage isn't accepted.
+pub async fn lookup(
+    db: &SqlitePool,
+    headers: &HeaderMap,
+    cookie_name: &str,
+    stage: Stage,
+) -> sqlx::Result<Option<Session>> {
+    let Some(token) = token(headers, cookie_name) else {
+        return Ok(None);
+    };
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT s.user_id, s.stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey, u.disabled, u.js_enabled,
+                u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota
+           FROM sessions s JOIN users u ON u.id = s.user_id
+          WHERE s.token_hash = ? AND s.expires_at > unixepoch()",
+    )
+    .bind(sha256_hex(&token))
+    .fetch_optional(db)
+    .await?;
+    let Some(r) = row else { return Ok(None) };
+    if r.disabled != 0 {
+        return Ok(None);
+    }
+    let Ok(session_stage) = r.stage.parse::<SessionStage>() else {
+        return Ok(None);
+    };
+    if stage == Stage::Full && session_stage != SessionStage::Full {
+        return Ok(None);
+    }
+    let Ok(role) = r.role.parse::<Role>() else {
+        return Ok(None);
+    };
+    Ok(Some(Session {
+        user_id: UserId(r.user_id),
+        handle: r.handle,
+        role,
+        stage: session_stage,
+        pgp_fpr: r.pgp_fpr,
+        pgp_pubkey: r.pgp_pubkey,
+        js_enabled: r.js_enabled.unwrap_or(0) != 0,
+        udk_wrapped: r.udk_wrapped,
+        udk_created_at: r.udk_created_at,
+        data_pubkey: r.data_pubkey,
+        files_quota: r.files_quota,
+    }))
+}

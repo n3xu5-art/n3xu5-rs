@@ -51,6 +51,10 @@ ref-sync:
 ref-serve:
     node --disable-warning=ExperimentalWarning scripts/ref-server.mjs
 
+# n3xu5d in test mode on :8080 (in-memory, seeded; scenarios run against it like the reference).
+serve-test:
+    cargo run -q -p n3xu5d -- --config n3xu5d.test.toml
+
 # Parity scenarios against a running server (RS-02).
 smoke base="http://127.0.0.1:8787":
     cargo run -q -p n3x -- smoke --base {{base}} scenarios/

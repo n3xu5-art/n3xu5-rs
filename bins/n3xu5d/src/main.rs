@@ -1,7 +1,52 @@
 //! n3xu5d — The n3xu5 server: every tenant, every route, one binary under systemd.
 //!
-//! Stub. Built out in RS-20 (see `tasks/TASKS.md`).
+//! `n3xu5d --config n3xu5d.toml`. Logs go to stdout (journald picks them up); set the level
+//! with `RUST_LOG`, e.g. `RUST_LOG=n3xu5_web=debug`.
 
-fn main() {
-    println!("n3xu5d {}", env!("CARGO_PKG_VERSION"));
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use anyhow::Context;
+use clap::Parser;
+use n3xu5_web::config::Config;
+use n3xu5_web::state::AppState;
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Args {
+    /// Path to the TOML config.
+    #[arg(long, default_value = "n3xu5d.toml")]
+    config: PathBuf,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+    let args = Args::parse();
+    let text = std::fs::read_to_string(&args.config)
+        .with_context(|| format!("reading {}", args.config.display()))?;
+    let config = Config::from_toml(&text).context("parsing config")?;
+    let listen = config.listen;
+    if config.test_mode {
+        tracing::warn!("TEST MODE: in-memory data, seed loaded, POST /__test/reset enabled");
+    }
+    let state = AppState::build(config).await.context("starting")?;
+    let app = n3xu5_web::router(state);
+    let listener = tokio::net::TcpListener::bind(listen)
+        .await
+        .with_context(|| format!("binding {listen}"))?;
+    tracing::info!(%listen, "n3xu5d listening");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
+    Ok(())
 }

@@ -10,3 +10,24 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+n3xu5-auth = { workspace = true }
+n3xu5-core = { workspace = true }
+n3xu5-db = { workspace = true }
+n3xu5-store = { workspace = true }
+axum = { workspace = true }
+governor = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+tracing = { workspace = true }
+n3xu5-api = { workspace = true }
+bytes = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }
+tokio = { workspace = true }

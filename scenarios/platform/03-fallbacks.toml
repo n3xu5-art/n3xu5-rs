@@ -1,0 +1,27 @@
+name = "unknown paths: 404 with the global headers"
+
+# RS-20. Only status and the four always-on headers are asserted: the reference's 404 body for
+# an unknown path comes from the static-asset layer and isn't worth pinning.
+
+[[step]]
+name = "unknown JSON API path is 404"
+path = "/api/no-such-endpoint"
+[step.expect]
+status = 404
+headers = { "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+
+[[step]]
+name = "unknown /auth path is 404"
+method = "POST"
+path = "/auth/no-such-op"
+json = "{}"
+[step.expect]
+status = 404
+headers = { "x-content-type-options" = "nosniff" }
+
+[[step]]
+name = "matrix discovery is 404 while unconfigured"
+path = "/.well-known/matrix/client"
+[step.expect]
+status = 404
+headers = { "x-frame-options" = "DENY" }

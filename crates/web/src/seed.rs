@@ -1,0 +1,82 @@
+//! Loads `scenarios/seed.json`, the fixture both the JS reference and `n3xu5d` start from in
+//! test mode. Mirrors what `scripts/ref-server.mjs` inserts, so both servers hold the same
+//! state.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use sqlx::SqlitePool;
+
+use crate::config::RateLimits;
+use crate::session::sha256_hex;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Seed {
+    pub session_cookie: String,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    pub rate_limits: RateLimits,
+    pub users: Vec<SeedUser>,
+    #[serde(default)]
+    pub crew_emails: Vec<SeedEmail>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeedUser {
+    pub handle: String,
+    pub role: String,
+    pub session: Option<String>,
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeedEmail {
+    pub address: String,
+    pub handle: String,
+    pub forward_to: String,
+}
+
+impl Seed {
+    pub fn from_json(text: &str) -> serde_json::Result<Seed> {
+        serde_json::from_str(text)
+    }
+
+    /// Insert the seed's users, sessions and crew addresses. Users without a password get
+    /// the same unusable placeholder hash as the reference seed (`x`), which `verify` rejects.
+    pub async fn apply(&self, db: &SqlitePool) -> sqlx::Result<()> {
+        let mut ids = BTreeMap::new();
+        for u in &self.users {
+            let pass_hash = u
+                .password
+                .as_deref()
+                .map_or_else(|| "x".to_string(), n3xu5_auth::password::hash);
+            let id: i64 = sqlx::query_scalar(
+                "INSERT INTO users (handle, pass_hash, role) VALUES (?, ?, ?) RETURNING id",
+            )
+            .bind(&u.handle)
+            .bind(pass_hash)
+            .bind(&u.role)
+            .fetch_one(db)
+            .await?;
+            ids.insert(u.handle.clone(), id);
+            if let Some(token) = &u.session {
+                sqlx::query(
+                    "INSERT INTO sessions (token_hash, user_id, stage, expires_at) VALUES (?, ?, 'full', 9999999999)",
+                )
+                .bind(sha256_hex(token))
+                .bind(id)
+                .execute(db)
+                .await?;
+            }
+        }
+        for e in &self.crew_emails {
+            sqlx::query("INSERT INTO crew_emails (address, user_id, forward_to) VALUES (?, ?, ?)")
+                .bind(&e.address)
+                .bind(ids.get(&e.handle).copied())
+                .bind(&e.forward_to)
+                .execute(db)
+                .await?;
+        }
+        Ok(())
+    }
+}

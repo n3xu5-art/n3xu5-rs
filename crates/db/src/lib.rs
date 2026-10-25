@@ -21,3 +21,16 @@ pub async fn open_memory() -> sqlx::Result<SqlitePool> {
     MIGRATOR.run(&pool).await?;
     Ok(pool)
 }
+
+/// Open (creating if needed) the database file at `path`, with foreign keys enforced, WAL
+/// journaling, and the baseline applied.
+pub async fn open_file(path: &std::path::Path) -> sqlx::Result<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
+    let pool = SqlitePoolOptions::new().connect_with(options).await?;
+    MIGRATOR.run(&pool).await?;
+    Ok(pool)
+}

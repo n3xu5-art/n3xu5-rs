@@ -1,0 +1,144 @@
+//! Shared state. The DB, store and limiters sit behind a lock only so test mode can swap them
+//! wholesale on `POST /__test/reset`; in production they're set once at startup.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use n3xu5_core::Domain;
+use n3xu5_store::Store;
+use sqlx::SqlitePool;
+use tokio::sync::RwLock;
+
+use crate::config::{Config, RateLimits, TenantKind};
+use crate::modules::Modules;
+use crate::ratelimit::Limiters;
+use crate::seed::Seed;
+
+pub struct Live {
+    pub db: SqlitePool,
+    pub store: Store,
+    pub limiters: Arc<Limiters>,
+}
+
+pub struct Inner {
+    pub config: Config,
+    pub tenants: BTreeMap<Domain, TenantKind>,
+    pub modules: Modules,
+    /// The reference's `[vars]`: from the config, or the seed in test mode.
+    pub env: BTreeMap<String, String>,
+    pub cookie_name: String,
+    pub rate_limits: RateLimits,
+    pub seed: Option<Seed>,
+    pub live: RwLock<Live>,
+}
+
+#[derive(Clone)]
+pub struct AppState(pub Arc<Inner>);
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("config: {0}")]
+    Config(String),
+    #[error("database: {0}")]
+    Db(#[from] sqlx::Error),
+    #[error("store: {0}")]
+    Store(#[from] n3xu5_store::StoreError),
+    #[error("static files: {0}")]
+    Static(#[from] std::io::Error),
+}
+
+impl AppState {
+    pub async fn build(config: Config) -> Result<AppState, StartError> {
+        let mut tenants = BTreeMap::new();
+        for t in &config.tenants {
+            let d = Domain::parse(&t.domain)
+                .map_err(|e| StartError::Config(format!("tenant {:?}: {e}", t.domain)))?;
+            if tenants.insert(d, t.kind).is_some() {
+                return Err(StartError::Config(format!(
+                    "tenant {:?} listed twice",
+                    t.domain
+                )));
+            }
+        }
+        if tenants.is_empty() {
+            return Err(StartError::Config("no [[tenant]] configured".into()));
+        }
+        let modules = Modules::load(&config.static_dir)?;
+
+        let (seed, env, rate_limits, cookie_name) = if config.test_mode {
+            let path = config
+                .seed
+                .as_ref()
+                .ok_or_else(|| StartError::Config("test_mode needs `seed`".into()))?;
+            let seed = Seed::from_json(&std::fs::read_to_string(path)?)
+                .map_err(|e| StartError::Config(format!("seed: {e}")))?;
+            let (env, rl, cookie) = (
+                seed.env.clone(),
+                seed.rate_limits,
+                seed.session_cookie.clone(),
+            );
+            (Some(seed), env, rl, cookie)
+        } else {
+            (
+                None,
+                config.env.clone(),
+                config.rate_limits,
+                "n3xu5_session".to_string(),
+            )
+        };
+
+        let live = fresh_live(&config, seed.as_ref(), rate_limits).await?;
+        Ok(AppState(Arc::new(Inner {
+            config,
+            tenants,
+            modules,
+            env,
+            cookie_name,
+            rate_limits,
+            seed,
+            live: RwLock::new(live),
+        })))
+    }
+
+    /// Test mode only: rebuild DB, store and limiters from the seed.
+    pub async fn reset(&self) -> Result<(), StartError> {
+        let live = fresh_live(&self.0.config, self.0.seed.as_ref(), self.0.rate_limits).await?;
+        *self.0.live.write().await = live;
+        Ok(())
+    }
+
+    pub async fn db(&self) -> SqlitePool {
+        self.0.live.read().await.db.clone()
+    }
+
+    pub async fn store(&self) -> Store {
+        self.0.live.read().await.store.clone()
+    }
+
+    pub async fn limiters(&self) -> Arc<Limiters> {
+        self.0.live.read().await.limiters.clone()
+    }
+}
+
+async fn fresh_live(
+    config: &Config,
+    seed: Option<&Seed>,
+    limits: RateLimits,
+) -> Result<Live, StartError> {
+    let (db, store) = if config.test_mode {
+        let db = n3xu5_db::open_memory().await?;
+        if let Some(seed) = seed {
+            seed.apply(&db).await?;
+        }
+        (db, Store::memory())
+    } else {
+        std::fs::create_dir_all(&config.data_dir)?;
+        let db = n3xu5_db::open_file(&config.data_dir.join("n3xu5.db")).await?;
+        (db, Store::local(&config.data_dir.join("objects"))?)
+    };
+    Ok(Live {
+        db,
+        store,
+        limiters: Arc::new(Limiters::new(limits)),
+    })
+}

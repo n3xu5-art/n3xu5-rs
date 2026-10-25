@@ -1,0 +1,104 @@
+//! `n3xu5d` configuration (TOML). Nothing here names a tenant domain by default: tenants are
+//! data, so the binary can serve any instance (constraint 1, `tasks/00-RESTACK.md`).
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    /// Where to listen, e.g. `127.0.0.1:8080` (Caddy terminates TLS in front).
+    pub listen: SocketAddr,
+    /// Holds `n3xu5.db` and `objects/`. Ignored in test mode (everything is in memory).
+    #[serde(default = "default_data_dir")]
+    pub data_dir: PathBuf,
+    /// `static/` from this workspace: `js/`, `vendor/`, `MANIFEST.json`.
+    #[serde(default = "default_static_dir")]
+    pub static_dir: PathBuf,
+    /// Take the client IP from the left-most `X-Forwarded-For` entry. Only true behind a
+    /// proxy that sets it (Caddy); otherwise the peer address is used.
+    #[serde(default)]
+    pub trust_forwarded: bool,
+    /// Test mode: in-memory DB and store loaded from `seed`, and `POST /__test/reset`.
+    /// **Never** in production.
+    #[serde(default)]
+    pub test_mode: bool,
+    /// The shared fixture (`scenarios/seed.json`); required in test mode.
+    pub seed: Option<PathBuf>,
+    /// Instance variables the handlers read (the reference's wrangler `[vars]`). In test mode
+    /// the seed's `env` replaces these.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Requests per period, per client IP. In test mode the seed's `rate_limits` replace these.
+    #[serde(default)]
+    pub rate_limits: RateLimits,
+    #[serde(default, rename = "tenant")]
+    pub tenants: Vec<TenantConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TenantConfig {
+    /// The `Host` this tenant answers on, e.g. `n3xu5.art`.
+    pub domain: String,
+    pub kind: TenantKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TenantKind {
+    /// The co-op apex: accounts, mail, calendar, board, SSO/OIDC (the reference's auth worker).
+    Coop,
+    /// A persona homepage (e.g. `n0v4-n3xu5.art`); static sites and enabled modules (RS-36).
+    Persona,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limit {
+    pub limit: u32,
+    pub period: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RateLimits {
+    /// Login / verify / register / OIDC token (the reference's `RL_AUTH`).
+    #[serde(rename = "RL_AUTH")]
+    pub auth: Limit,
+    /// Guest contact messages (`RL_MSG`).
+    #[serde(rename = "RL_MSG")]
+    pub msg: Limit,
+}
+
+impl Default for RateLimits {
+    /// The reference's `wrangler.toml` values.
+    fn default() -> Self {
+        RateLimits {
+            auth: Limit {
+                limit: 5,
+                period: 60,
+            },
+            msg: Limit {
+                limit: 3,
+                period: 60,
+            },
+        }
+    }
+}
+
+fn default_data_dir() -> PathBuf {
+    PathBuf::from("data")
+}
+fn default_static_dir() -> PathBuf {
+    PathBuf::from("static")
+}
+
+impl Config {
+    pub fn from_toml(text: &str) -> Result<Config, toml::de::Error> {
+        toml::from_str(text)
+    }
+}

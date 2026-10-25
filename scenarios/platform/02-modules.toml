@@ -1,0 +1,93 @@
+name = "browser modules: bytes, content types, global headers"
+
+# RS-20. Every module the reference serves (static/MANIFEST.json), minus /chat.mjs (D-8).
+
+[[step]]
+name = "/argon2id.min.mjs is served as text/javascript; charset=utf-8"
+path = "/argon2id.min.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "text/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "function "   # minified vendor code; the identifier after it is meaningless
+
+[[step]]
+name = "/eff-wordlist.mjs is served as text/javascript; charset=utf-8"
+path = "/eff-wordlist.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "text/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "export const WORDS = [\"a"
+
+[[step]]
+name = "/files.mjs is served as application/javascript; charset=utf-8"
+path = "/files.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { udk, loadPrivat"
+
+[[step]]
+name = "/keys.mjs is served as application/javascript; charset=utf-8"
+path = "/keys.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { loadPrivateKey,"
+
+[[step]]
+name = "/login.mjs is served as application/javascript; charset=utf-8"
+path = "/login.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { loadPrivateKey,"
+
+[[step]]
+name = "/mail.mjs is served as application/javascript; charset=utf-8"
+path = "/mail.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { decrypt, readMe"
+
+[[step]]
+name = "/md.mjs is served as application/javascript; charset=utf-8"
+path = "/md.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "export function renderMa"
+
+[[step]]
+name = "/openpgp.min.mjs is served as text/javascript; charset=utf-8"
+path = "/openpgp.min.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "text/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "/*! OpenPGP.js v5.11.3 -"
+
+[[step]]
+name = "/rewrap.mjs is served as application/javascript; charset=utf-8"
+path = "/rewrap.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { loadPrivateKey,"
+
+[[step]]
+name = "/udk.mjs is served as application/javascript; charset=utf-8"
+path = "/udk.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { readPrivateKey,"

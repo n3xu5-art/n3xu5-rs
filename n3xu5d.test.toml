@@ -1,0 +1,15 @@
+# n3xu5d in test mode, for the parity scenarios: `just serve-test`, then
+# `just smoke http://127.0.0.1:8080`. Never use test_mode outside tests.
+listen = "127.0.0.1:8080"
+static_dir = "static"
+test_mode = true
+seed = "scenarios/seed.json"
+trust_forwarded = true   # the smoke runner sends X-Forwarded-For per scenario file
+
+[[tenant]]
+domain = "n3xu5.art"
+kind = "coop"
+
+[[tenant]]
+domain = "n0v4-n3xu5.art"
+kind = "persona"

@@ -35,6 +35,7 @@ use base64::Engine as _;
 use n3xu5_auth::credential::{Credential, PasswordCredential};
 use n3xu5_auth::{recovery, totp};
 use n3xu5_core::Role;
+use n3xu5_core::security::{AuthState, Method, Methods, SecondFactor};
 use n3xu5_pgp::{Cert, Format, Payload, PgpError};
 use serde::Deserialize;
 use sqlx::SqlitePool;
@@ -123,6 +124,14 @@ struct HomePage<'a> {
     recovery_low: bool,
     /// The factor list is hidden while a factor is still owed.
     show_factors: bool,
+    /// During a step-up: the app asking, and what it needs.
+    step_up_for: Option<String>,
+    needs: &'static str,
+    /// Which factors may be added now (a step-up narrows this).
+    can_totp: bool,
+    can_pgp: bool,
+    /// An admin, or a manager of some project: may edit security requirements.
+    manages_policies: bool,
 }
 
 #[derive(Template)]
@@ -132,28 +141,35 @@ struct VerifyPage<'a> {
     handle: &'a str,
     has_totp: bool,
     has_pgp: bool,
+    has_recovery: bool,
+    /// A step-up: the app asking for more (RS-22f).
+    step_up_for: Option<&'a str>,
     error: Option<&'a str>,
 }
 
-/// Which ways to confirm `/verify` offers (recovery codes always).
+/// Which ways to confirm `/verify` offers: the member's factors, narrowed during a step-up to
+/// the methods that would satisfy it.
 #[derive(Clone, Copy)]
 struct Offered {
     totp: bool,
     pgp: bool,
+    recovery: bool,
 }
 
 impl Offered {
-    fn of(factors: &[FactorRow]) -> Offered {
+    fn of(factors: &[FactorRow], s: &IdpSession) -> Offered {
+        let ok = |m: Method| s.permits(m);
         Offered {
-            totp: factors.iter().any(|f| f.method == "totp"),
-            pgp: factors.iter().any(|f| f.method == "pgp_challenge"),
+            totp: ok(Method::Totp) && factors.iter().any(|f| f.method == "totp"),
+            pgp: ok(Method::PgpChallenge) && factors.iter().any(|f| f.method == "pgp_challenge"),
+            recovery: ok(Method::RecoveryCode),
         }
     }
 }
 
 fn verify_page_with(
     host: &str,
-    handle: &str,
+    s: &IdpSession,
     offered: Offered,
     status: StatusCode,
     error: &str,
@@ -162,9 +178,11 @@ fn verify_page_with(
         status,
         VerifyPage {
             host,
-            handle,
+            handle: &s.handle,
             has_totp: offered.totp,
             has_pgp: offered.pgp,
+            has_recovery: offered.recovery,
+            step_up_for: s.step_up_for.as_deref(),
             error: Some(error),
         }
         .render(),
@@ -357,7 +375,30 @@ pub(crate) struct IdpSession {
     pub factors_used: String,
     pub failed_attempts: i64,
     pub auth_time: i64,
+    pub created_at: i64,
     pub return_to: Option<String>,
+    /// During a step-up: the methods that would satisfy it (comma-separated).
+    pub required_methods: Option<String>,
+    pub step_up_for: Option<String>,
+}
+
+impl IdpSession {
+    /// May `m` be used now? Always, except during a step-up that asks for other methods.
+    pub fn permits(&self, m: Method) -> bool {
+        self.required_methods
+            .as_deref()
+            .is_none_or(|r| Methods::from_used(r).contains(m))
+    }
+
+    /// What the session has proven, for [`n3xu5_core::security::check`].
+    pub fn auth_state(&self, enrolled: Methods) -> AuthState {
+        AuthState {
+            used: Methods::from_used(&self.factors_used),
+            enrolled,
+            auth_time: self.auth_time,
+            session_started: self.created_at,
+        }
+    }
 }
 
 pub(crate) async fn current(
@@ -369,7 +410,7 @@ pub(crate) async fn current(
     };
     Ok(sqlx::query_as(
         "SELECT s.token_hash, s.user_id, u.handle, u.role, s.stage, s.factors_used, s.failed_attempts,
-                s.auth_time, s.return_to
+                s.auth_time, s.created_at, s.return_to, s.required_methods, s.step_up_for
            FROM idp_sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch() AND u.disabled = 0",
     )
@@ -438,7 +479,8 @@ async fn complete(
     };
     sqlx::query(
         "UPDATE idp_sessions SET stage = 'full', factors_used = ?, failed_attempts = 0,
-                expires_at = unixepoch() + ?, return_to = NULL WHERE token_hash = ?",
+                expires_at = unixepoch() + ?, return_to = NULL, required_methods = NULL,
+                step_up_for = NULL WHERE token_hash = ?",
     )
     .bind(used)
     .bind(session_ttl_secs(state))
@@ -517,6 +559,14 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
     };
     let used_recovery = s.factors_used.split(',').any(|m| m == "recovery_code");
     let show_factors = !matches!(stage, HomeStage::SecondFactor);
+    let manages_policies = match crate::security::managed_scopes(&db, &s).await {
+        Ok(scopes) => s.role == "admin" || !scopes.is_empty(),
+        Err(e) => return e.into_response(),
+    };
+    let needs = match s.required_methods.as_deref().map(Methods::from_used) {
+        Some(m) if m == Methods::NONE.with(Method::Passkey) => "a passkey",
+        _ => "a second factor",
+    };
     page(
         StatusCode::OK,
         HomePage {
@@ -536,6 +586,11 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
             used_recovery_left: used_recovery.then_some(left),
             recovery_low: used_recovery && left < 3,
             show_factors,
+            step_up_for: s.step_up_for.clone(),
+            needs,
+            can_totp: s.permits(Method::Totp),
+            can_pgp: s.permits(Method::PgpChallenge),
+            manages_policies,
         }
         .render(),
     )
@@ -685,7 +740,7 @@ async fn login(
     let role: Role = user.role.parse().unwrap_or(Role::User);
     let (stage, ttl, next) = if has_factor {
         ("second_factor", PENDING_TTL_SECS, "/verify")
-    } else if role.is_crew() {
+    } else if state.floor(role).second_factor > SecondFactor::Optional {
         ("enroll", session_ttl_secs(&state), "/")
     } else {
         ("full", session_ttl_secs(&state), return_to.unwrap_or("/"))
@@ -744,7 +799,7 @@ async fn verify_page(
         Err(r) => return *r,
     };
     let offered = match confirmed_factors(&db, s.user_id).await {
-        Ok(f) => Offered::of(&f),
+        Ok(f) => Offered::of(&f, &s),
         Err(e) => return e.into_response(),
     };
     page(
@@ -754,6 +809,8 @@ async fn verify_page(
             handle: &s.handle,
             has_totp: offered.totp,
             has_pgp: offered.pgp,
+            has_recovery: offered.recovery,
+            step_up_for: s.step_up_for.as_deref(),
             error: None,
         }
         .render(),
@@ -786,7 +843,7 @@ async fn wrong_code_response(
             res.headers_mut().insert(SET_COOKIE, cookie("", 0));
             res
         }
-        Ok(false) => verify_page_with(host, &s.handle, offered, StatusCode::OK, msg),
+        Ok(false) => verify_page_with(host, s, offered, StatusCode::OK, msg),
         Err(e) => e.into_response(),
     }
 }
@@ -811,14 +868,23 @@ async fn verify_totp(
         Ok(f) => f,
         Err(e) => return e.into_response(),
     };
-    let offered = Offered::of(&factors);
+    let offered = Offered::of(&factors, &s);
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
         return verify_page_with(
             host,
-            &s.handle,
+            &s,
             offered,
             StatusCode::TOO_MANY_REQUESTS,
             "slow down",
+        );
+    }
+    if !offered.totp {
+        return verify_page_with(
+            host,
+            &s,
+            offered,
+            StatusCode::OK,
+            "That way of confirming isn't accepted here. Use one of the ways shown.",
         );
     }
     let now = now_secs();
@@ -883,16 +949,25 @@ async fn verify_recovery(
         Err(r) => return *r,
     };
     let offered = match confirmed_factors(&db, s.user_id).await {
-        Ok(f) => Offered::of(&f),
+        Ok(f) => Offered::of(&f, &s),
         Err(e) => return e.into_response(),
     };
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
         return verify_page_with(
             host,
-            &s.handle,
+            &s,
             offered,
             StatusCode::TOO_MANY_REQUESTS,
             "slow down",
+        );
+    }
+    if !offered.recovery {
+        return verify_page_with(
+            host,
+            &s,
+            offered,
+            StatusCode::OK,
+            "That way of confirming isn't accepted here. Use one of the ways shown.",
         );
     }
     let spent = sqlx::query(
@@ -1172,7 +1247,7 @@ async fn factor_delete(
         return AppError::not_found().into_response();
     }
     let role: Role = s.role.parse().unwrap_or(Role::User);
-    if role.is_crew() && factors.len() == 1 {
+    if state.floor(role).second_factor > SecondFactor::Optional && factors.len() == 1 {
         return message(
             host,
             StatusCode::CONFLICT,
@@ -1341,22 +1416,31 @@ async fn verify_pgp_challenge(
         Ok(f) => f,
         Err(e) => return e.into_response(),
     };
-    let offered = Offered::of(&factors);
+    let offered = Offered::of(&factors, &s);
     // Issuing costs an encryption: it shares the auth bucket like every other attempt.
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
         return verify_page_with(
             host,
-            &s.handle,
+            &s,
             offered,
             StatusCode::TOO_MANY_REQUESTS,
             "slow down",
+        );
+    }
+    if !offered.pgp {
+        return verify_page_with(
+            host,
+            &s,
+            offered,
+            StatusCode::OK,
+            "That way of confirming isn't accepted here. Use one of the ways shown.",
         );
     }
     let certs = usable_certs(&factors);
     if certs.is_empty() {
         return verify_page_with(
             host,
-            &s.handle,
+            &s,
             offered,
             StatusCode::OK,
             "Your PGP key has expired or been revoked, so we can't send it a challenge. Use another way below.",
@@ -1367,7 +1451,7 @@ async fn verify_pgp_challenge(
         Ok(Ok(armored)) => challenge_page(&state, host, "/verify/pgp", None, armored, &refs, None),
         Ok(Err(_)) => verify_page_with(
             host,
-            &s.handle,
+            &s,
             offered,
             StatusCode::OK,
             "We couldn't encrypt a challenge to your PGP key. Use another way below.",
@@ -1401,13 +1485,13 @@ async fn verify_pgp(
         Err(r) => return *r,
     };
     let offered = match confirmed_factors(&db, s.user_id).await {
-        Ok(f) => Offered::of(&f),
+        Ok(f) => Offered::of(&f, &s),
         Err(e) => return e.into_response(),
     };
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
         return verify_page_with(
             host,
-            &s.handle,
+            &s,
             offered,
             StatusCode::TOO_MANY_REQUESTS,
             "slow down",

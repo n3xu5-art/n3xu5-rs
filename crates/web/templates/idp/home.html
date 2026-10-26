@@ -12,9 +12,14 @@
 {% when HomeStage::Enroll %}
 <h1>One more step, <em>{{ handle }}</em></h1>
 <div class="panel" role="alert">
+  {% if let Some(app) = step_up_for %}
+  <p><b>{{ app }}</b> needs {{ needs }} before it lets you in. Set one up below.</p>
+  {% else %}
   <p>Your account needs a <b>second factor</b> before you can continue. An authenticator app
   on your phone is the quickest.</p>
+  {% endif %}
 </div>
+{% if step_up_for.is_some() %}<form method="post" action="/step-up/cancel"><button type="submit">Not now</button></form>{% endif %}
 {% when HomeStage::SecondFactor %}
 <h1>Confirm it's you, <em>{{ handle }}</em></h1>
 <p><a href="/verify">Continue signing in</a></p>
@@ -30,13 +35,14 @@
     <button type="submit">Remove</button>
   </form>
 {% endfor %}
-<p><a href="/factors/totp/new">+ Add an authenticator app</a></p>
-<p><a href="/factors/pgp/new">+ Add a PGP key</a></p>
+{% if can_totp %}<p><a href="/factors/totp/new">+ Add an authenticator app</a></p>{% endif %}
+{% if can_pgp %}<p><a href="/factors/pgp/new">+ Add a PGP key</a></p>{% endif %}
 {% if has_factor %}
 <p class="fine">Recovery codes left: {{ recovery_left }}</p>
 <form method="post" action="/factors/recovery/new"><button type="submit">Make new recovery codes</button></form>
 {% endif %}
 </div>
 {% endif %}
+{% if manages_policies %}<p><a href="/security">Security requirements for your projects</a></p>{% endif %}
 <form method="post" action="/logout"><button type="submit">Sign out</button></form>
 {% endblock %}

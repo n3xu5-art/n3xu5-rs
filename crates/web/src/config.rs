@@ -49,6 +49,97 @@ pub struct Config {
     pub rate_limits: RateLimits,
     #[serde(default, rename = "tenant")]
     pub tenants: Vec<TenantConfig>,
+    /// The global security floor (D-22): projects may only tighten it.
+    #[serde(default)]
+    pub security: SecurityConfig,
+}
+
+/// `[security.members]` and `[security.crew]` (crew and admins). Defaults: D-19 (crew and
+/// admins need a second factor, members don't) with the reference's 24 h sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecurityConfig {
+    #[serde(default = "FloorConfig::members")]
+    pub members: FloorConfig,
+    #[serde(default = "FloorConfig::crew")]
+    pub crew: FloorConfig,
+}
+
+impl Default for SecurityConfig {
+    fn default() -> Self {
+        SecurityConfig {
+            members: FloorConfig::members(),
+            crew: FloorConfig::crew(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FloorConfig {
+    /// `optional` · `required` · `phishing_resistant`.
+    pub second_factor: String,
+    /// Methods allowed at all; passkeys are always added. Default: every method.
+    #[serde(default)]
+    pub allowed: Option<Vec<String>>,
+    #[serde(default = "default_session_hours")]
+    pub max_session_hours: u32,
+    /// Sensitive access needs a sign-in at most this old. Default: none.
+    #[serde(default)]
+    pub reauth_within_minutes: Option<u32>,
+}
+
+fn default_session_hours() -> u32 {
+    24
+}
+
+impl FloorConfig {
+    fn members() -> FloorConfig {
+        FloorConfig {
+            second_factor: "optional".into(),
+            allowed: None,
+            max_session_hours: 24,
+            reauth_within_minutes: None,
+        }
+    }
+
+    fn crew() -> FloorConfig {
+        FloorConfig {
+            second_factor: "required".into(),
+            ..FloorConfig::members()
+        }
+    }
+
+    /// The floor as [`n3xu5_core::security::Requirements`], or why it's invalid.
+    pub fn requirements(&self) -> Result<n3xu5_core::security::Requirements, String> {
+        use n3xu5_core::security::{Method, Methods, Requirements};
+        let level = self
+            .second_factor
+            .parse()
+            .map_err(|e| format!("second_factor: {e}"))?;
+        let allowed = match &self.allowed {
+            None => Methods::all(),
+            Some(list) => {
+                let mut m = Methods::NONE;
+                for name in list {
+                    m = m.with(
+                        name.parse::<Method>()
+                            .map_err(|e| format!("allowed: {e}"))?,
+                    );
+                }
+                m
+            }
+        };
+        if self.max_session_hours == 0 {
+            return Err("max_session_hours must be at least 1".into());
+        }
+        Ok(Requirements::new(
+            level,
+            allowed,
+            self.max_session_hours * 3600,
+            self.reauth_within_minutes.map(|m| m * 60),
+        ))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

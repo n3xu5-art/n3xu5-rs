@@ -458,7 +458,7 @@ password verification, the PGP challenge's semantics) is still compared against 
 | **22c** ✅ 10-26 | PGP challenge as a factor (`n3xu5-pgp`), with the reference's semantics (nonce, TTL, single use) | Compared with the reference's `/auth/verify` behaviour |
 | **RS-35 core** ✅ 10-26 | OIDC provider at the IdP, first-party apps as clients | Needed before apps can hand login to the IdP |
 | **22g** ✅ 10-26 | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
-| **22f** | security policies: `security_policies` table, global floor in config, project-manager API/UI (validated with `Requirements::loosens`), suggestions, step-up at access | Logic already in `n3xu5-core::security` |
+| **22f** ✅ 10-26 | security policies: `security_policies` table, global floor in config, project-manager API/UI (validated with `Requirements::loosens`), suggestions, step-up at access | Logic already in `n3xu5-core::security` |
 | **22d** | passkeys (WebAuthn) | JS page; `webauthn-rs` |
 | **22e** | email codes: opt-in outside address, sent via the outbound relay | The PII cost is recorded in the spec |
 
@@ -596,6 +596,41 @@ and an `sso_client`, each of the reference's eight app logins (`/mail` `/board` 
   - **The JSON `/auth/login` + `/auth/verify` aren't ported.** Nothing outside the reference's
     auth worker calls them. An API or native client signs in as a public OIDC client instead.
   - **Persona sites** can opt in with the same two config keys once they have apps.
+
+**22f done (C, 2026-10-26):** D-22 wired in. `n3xu5-core::security` gains name/CSV
+conversions; the rules themselves were already there.
+- **Floor (config):** `[security.members]` and `[security.crew]` (crew and admins), with
+  defaults of D-19 and 24 h sessions. A bad floor stops startup. Login and "can't remove your
+  only factor" now read the floor instead of a hard-coded crew rule.
+- **Policies:** the `security_policies` table, keyed by grant scope (migration 0007, which also
+  adds `idp_sessions.required_methods` and `step_up_for`).
+  - Edited at the IdP (`/security`, `/security/policy?scope=…`, no JS) by the scope's
+    `manage` grant holders, and by admins for any scope the instance knows.
+  - Saved only if `Requirements::loosens(members floor)` is empty; otherwise the reasons are
+    shown and nothing is saved.
+  - Suggestions are drawn from facts: members, managers, bound OIDC clients. "Public mail
+    alias" and "encrypted space" are `false` until mail and files are ported.
+  - A stored row that no longer parses is an error, never "no policy" (fail closed).
+- **Enforcement at `/oidc/authorize`:** for the client's `require_scope`, the member's floor
+  and the project's policy combine, and `security::check` decides.
+  - **Re-auth:** the IdP session ends and the member signs in again with a `return_to`.
+  - **Step-up:** the session goes back to `second_factor` with only qualifying methods offered.
+  - **Enrol:** the session goes to `enroll` with only qualifying factor kinds offered.
+  - **Passkey-only:** a 403 explaining that passkeys aren't available yet (22d).
+  - The verify handlers refuse a method the step-up doesn't accept, so a recovery code isn't
+    spent for nothing. Authorize re-checks either way.
+  - **"Not now"** (`/step-up/cancel`) undoes a step-up only: the login-time second factor
+    (no `required_methods`) can't be skipped that way.
+- **Tests:** 8 in `crates/web/tests/security.rs`, plus a core test for the names. 6 guards
+  mutation-tested, each caught: cancel skipping the login factor, enforcement off, a looser
+  policy saved, a non-manager saving, recovery offered during a step-up, and the save
+  handler's scope check.
+- **Not yet:**
+  - **App resources:** project policy on app resources (e.g. `/project/<id>` on `n3xu5.art`).
+    When `/project` is ported, it should sign in for the project's client or scope and check
+    `amr`/`auth_time`.
+  - **Login nudge:** the "a membership will require more" nudge at login.
+  - **API:** a JSON API for policies, for native clients.
 
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:

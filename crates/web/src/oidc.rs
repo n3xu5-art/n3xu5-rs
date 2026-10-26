@@ -478,6 +478,21 @@ async fn authorize(
         }
         Err(e) => return e.into_response(),
     }
+    // The member's floor and the project's own requirements (RS-22f): step up if short.
+    match crate::security::enforce(
+        &state,
+        &db,
+        &s,
+        &client.require_scope,
+        label(&client, &p),
+        &return_to,
+    )
+    .await
+    {
+        Ok(None) => {}
+        Ok(Some(step_up)) => return step_up,
+        Err(e) => return e.into_response(),
+    }
     if !client.first_party && !consented {
         let scopes: Vec<&str> = p.scope.split(' ').collect();
         return page(

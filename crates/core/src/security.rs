@@ -52,6 +52,26 @@ impl Method {
     }
 }
 
+impl std::str::FromStr for Method {
+    type Err = UnknownName;
+    fn from_str(s: &str) -> Result<Method, UnknownName> {
+        Method::ALL
+            .into_iter()
+            .find(|m| m.as_str() == s)
+            .ok_or_else(|| UnknownName(s.to_string()))
+    }
+}
+
+/// A method or level name that isn't one of ours.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownName(pub String);
+
+impl fmt::Display for UnknownName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unknown name {:?}", self.0)
+    }
+}
+
 /// A set of methods. Always contains [`Method::Passkey`] when it's an *allowed* set (see
 /// [`Requirements::allowed`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -87,6 +107,29 @@ impl Methods {
     pub fn iter(self) -> impl Iterator<Item = Method> {
         Method::ALL.into_iter().filter(move |m| self.contains(*m))
     }
+
+    /// Comma-separated names, in [`Method::ALL`] order (how they're stored).
+    pub fn to_csv(self) -> String {
+        self.iter()
+            .map(Method::as_str)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    /// Parse a stored or configured list; any unknown name is an error.
+    pub fn parse_csv(s: &str) -> Result<Methods, UnknownName> {
+        let mut out = Methods::NONE;
+        for name in s.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            out = out.with(name.parse()?);
+        }
+        Ok(out)
+    }
+
+    /// The methods a session's `factors_used` record names (unknown entries are ignored, so
+    /// an old session never fails to load).
+    pub fn from_used(s: &str) -> Methods {
+        s.split(',').filter_map(|n| n.parse().ok()).collect()
+    }
 }
 
 impl FromIterator<Method> for Methods {
@@ -101,6 +144,41 @@ pub enum SecondFactor {
     Optional,
     Required,
     PhishingResistant,
+}
+
+impl SecondFactor {
+    pub const ALL: [SecondFactor; 3] = [
+        SecondFactor::Optional,
+        SecondFactor::Required,
+        SecondFactor::PhishingResistant,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SecondFactor::Optional => "optional",
+            SecondFactor::Required => "required",
+            SecondFactor::PhishingResistant => "phishing_resistant",
+        }
+    }
+
+    /// For people: what the level asks of them.
+    pub fn describe(self) -> &'static str {
+        match self {
+            SecondFactor::Optional => "no second factor",
+            SecondFactor::Required => "a second factor",
+            SecondFactor::PhishingResistant => "a passkey",
+        }
+    }
+}
+
+impl std::str::FromStr for SecondFactor {
+    type Err = UnknownName;
+    fn from_str(s: &str) -> Result<SecondFactor, UnknownName> {
+        SecondFactor::ALL
+            .into_iter()
+            .find(|l| l.as_str() == s)
+            .ok_or_else(|| UnknownName(s.to_string()))
+    }
 }
 
 /// One policy: the global floor, a project's, or the combination of several.
@@ -198,10 +276,7 @@ impl fmt::Display for Loosening {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Loosening::SecondFactor { floor } => {
-                write!(
-                    f,
-                    "the instance requires at least {floor:?} for the second factor"
-                )
+                write!(f, "the instance already requires {}", floor.describe())
             }
             Loosening::MethodNotAllowedGlobally(m) => {
                 write!(f, "{} isn't allowed on this instance", m.as_str())
@@ -364,6 +439,25 @@ mod tests {
 
     fn floor() -> Requirements {
         Requirements::new(SecondFactor::Optional, Methods::all(), DAY, None)
+    }
+
+    #[test]
+    fn names_round_trip_and_unknowns_are_refused() {
+        for m in Method::ALL {
+            assert_eq!(m.as_str().parse::<Method>(), Ok(m));
+        }
+        for l in SecondFactor::ALL {
+            assert_eq!(l.as_str().parse::<SecondFactor>(), Ok(l));
+        }
+        let set = Methods::NONE.with(Method::Totp).with(Method::Passkey);
+        assert_eq!(set.to_csv(), "passkey,totp");
+        assert_eq!(Methods::parse_csv(" totp, passkey ,"), Ok(set));
+        assert!(Methods::parse_csv("totp,sms").is_err());
+        assert_eq!(
+            Methods::from_used("totp,sms,"),
+            Methods::NONE.with(Method::Totp)
+        );
+        assert!("strong".parse::<SecondFactor>().is_err());
     }
 
     #[test]

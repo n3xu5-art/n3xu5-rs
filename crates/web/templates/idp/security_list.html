@@ -1,0 +1,14 @@
+{% extends "idp/base.html" %}
+{% block title %}security requirements{% endblock %}
+{% block body %}
+<h1>Security requirements</h1>
+<p class="sub">Projects can ask more of their members than the instance does, never less.</p>
+<div class="panel">
+{% if scopes.is_empty() %}<p class="fine">You don't manage any projects.</p>{% endif %}
+{% for (scope, has) in scopes %}
+  <p><a href="/security/policy?scope={{ scope|urlencode }}"><b>{{ scope }}</b></a>
+  {% if *has %}<span class="fine">(own requirements)</span>{% else %}<span class="fine">(instance defaults)</span>{% endif %}</p>
+{% endfor %}
+</div>
+<p><a href="/">Back</a></p>
+{% endblock %}

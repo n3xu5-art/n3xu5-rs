@@ -12,6 +12,7 @@ pub mod oidc;
 pub mod oidc_keys;
 pub mod ratelimit;
 pub mod rp;
+pub mod security;
 pub mod seed;
 pub mod session;
 pub mod state;
@@ -47,7 +48,8 @@ pub fn router(state: AppState) -> Router {
     let mut app = Router::new()
         .merge(idp::routes())
         .merge(oidc::routes())
-        .merge(rp::routes());
+        .merge(rp::routes())
+        .merge(security::routes());
     if state.0.config.test_mode {
         app = app.route("/__test/reset", post(test_reset));
     }

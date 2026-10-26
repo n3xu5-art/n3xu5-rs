@@ -1,0 +1,38 @@
+{% extends "idp/base.html" %}
+{% block title %}security requirements{% endblock %}
+{% block body %}
+<h1>Security requirements for <em>{{ scope }}</em></h1>
+<p class="sub">{{ floor }} This project can ask for more, never less.</p>
+{% if saved %}<p class="ok" role="status">Saved.</p>{% endif %}
+{% if !errors.is_empty() %}
+<div class="err" role="alert"><p>Not saved:</p><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if !suggestions.is_empty() %}
+<div class="panel"><p><b>Suggestions</b> (advice only):</p><ul>
+{% for s in suggestions %}<li><b>{{ s.advice }}</b>: {{ s.reason }}.</li>{% endfor %}
+</ul></div>
+{% endif %}
+<form method="post" action="/security/policy">
+  <input type="hidden" name="scope" value="{{ scope }}">
+  <label for="second_factor">Second factor</label>
+  <select id="second_factor" name="second_factor">
+  {% for (value, text) in levels %}<option value="{{ value }}"{% if *value == level %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+  <fieldset><legend>Ways members may confirm it's them</legend>
+    <label><input type="checkbox" checked disabled> Passkey (always allowed)</label>
+    {% for m in methods %}<label><input type="checkbox" name="allow_{{ m.name }}"{% if m.checked %} checked{% endif %}> {{ m.label }}</label>{% endfor %}
+  </fieldset>
+  <label for="max_session_hours">Longest session (hours)</label>
+  <input id="max_session_hours" name="max_session_hours" inputmode="numeric" value="{{ max_session_hours }}" required>
+  <label for="reauth_minutes">Ask for a recent sign-in (minutes; empty for never)</label>
+  <input id="reauth_minutes" name="reauth_minutes" inputmode="numeric" value="{{ reauth_minutes }}">
+  <button type="submit">Save</button>
+</form>
+{% if has_policy %}
+<form method="post" action="/security/policy/delete">
+  <input type="hidden" name="scope" value="{{ scope }}">
+  <button type="submit">Go back to the instance defaults</button>
+</form>
+{% endif %}
+<p><a href="/security">Back</a></p>
+{% endblock %}

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use n3xu5_auth::sealed::SealKey;
-use n3xu5_core::Domain;
+use n3xu5_core::security::Requirements;
+use n3xu5_core::{Domain, Role};
 use n3xu5_store::Store;
 use sqlx::SqlitePool;
 use tokio::sync::RwLock;
@@ -36,6 +37,9 @@ pub struct Inner {
     /// The OIDC signing key; `None` (outside test mode, without a key file) means the OIDC
     /// endpoints answer 503, as the reference does without `OIDC_SIGNING_KEY`.
     pub oidc: Option<OidcKeys>,
+    /// The security floor for plain members, and for crew and admins (`[security]`).
+    pub floor_members: Requirements,
+    pub floor_crew: Requirements,
     pub live: RwLock<Live>,
 }
 
@@ -96,6 +100,16 @@ impl AppState {
         let modules = Modules::load(&config.static_dir)?;
         let seal = load_seal_key(&config)?;
         let oidc = load_oidc_keys(&config)?;
+        let floor_members = config
+            .security
+            .members
+            .requirements()
+            .map_err(|e| StartError::Config(format!("[security.members] {e}")))?;
+        let floor_crew = config
+            .security
+            .crew
+            .requirements()
+            .map_err(|e| StartError::Config(format!("[security.crew] {e}")))?;
 
         let (seed, env, rate_limits, cookie_name) = if config.test_mode {
             let path = config
@@ -130,6 +144,8 @@ impl AppState {
             seed,
             seal,
             oidc,
+            floor_members,
+            floor_crew,
             live: RwLock::new(live),
         })))
     }
@@ -139,6 +155,15 @@ impl AppState {
         let live = fresh_live(&self.0.config, self.0.seed.as_ref(), self.0.rate_limits).await?;
         *self.0.live.write().await = live;
         Ok(())
+    }
+
+    /// The global floor for a role (D-19/D-22).
+    pub fn floor(&self, role: Role) -> Requirements {
+        if role.is_crew() {
+            self.0.floor_crew
+        } else {
+            self.0.floor_members
+        }
     }
 
     pub async fn db(&self) -> SqlitePool {

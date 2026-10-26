@@ -161,6 +161,37 @@ hybrid-phase outbound relay (Resend/Brevo), which then sees the address.
 and `totp-rs` (MIT). TOTP secrets are server-side secrets (the server must verify codes), so
 they're stored encrypted with an instance key, not in plaintext.
 
+## Security requirements per project (Nova's direction, 2026-10-25; design by C, D-22)
+
+**Direction (Nova):** group/project admins set security requirements, on top of global
+requirements, with basic context suggestions.
+
+**Design (C, can be overruled):**
+- **Who:** a project's managers (holders of a `crew:<project>` grant at level `manage`, which in
+  the reference *is* the ownership record) and instance admins. Mail groups stay admin-only, so
+  their policy is the global one.
+- **What a requirement says:** second factor (`optional` · `required` · `phishing_resistant`,
+  where only **passkeys** count as phishing-resistant: a PGP challenge or a code can be relayed
+  by a phishing page); **allowed methods** (a project may exclude, say, email codes, but
+  **passkeys can never be excluded**, so any combination stays satisfiable); **maximum session
+  length**; and optionally **"signed in within the last N minutes"** for sensitive access.
+- **Global floor:** set by instance admins in config (starts as D-19: crew/admins need a
+  second factor; sessions 24 h, the reference's `SESSION_TTL_H`). **Projects can only
+  tighten it.** Saving a weaker policy is refused, with the reasons shown.
+- **Combining:** a member under several policies gets the **strictest value of each field**
+  (second factor: strongest; allowed methods: intersection, always containing passkeys;
+  session length and re-auth window: shortest).
+- **Enforcement:** at the IdP, when someone reaches a project's resources or one of its OIDC
+  clients. If the session doesn't satisfy the project's requirements, they're asked to **step
+  up** (enrol or use a factor, or sign in again) rather than being refused. Login itself only
+  enforces the global floor, plus a nudge if any membership will require more.
+- **Suggestions (advice, never enforced):** derived from facts about the project, each with
+  its reason: many members → require 2FA; managers can add members → passkeys for managers;
+  a public mail alias → exclude email codes (whoever controls that mail could take accounts);
+  a linked external app (OIDC client) → require 2FA; and so on. Pure logic in `n3xu5-core`.
+- **Storage:** a new table (`security_policies`, keyed by scope) in the workspace's first
+  migration after the baseline, when RS-22 wires it in.
+
 ## 1. What leaving Cloudflare actually means
 
 Everything n3xu5 gets from Cloudflare today, from the five `wrangler.*` configs plus
@@ -382,6 +413,7 @@ anymore), leptos/dioxus for n3xu5 (no-JS/Tor-Safest pages are the house rule; as
 | **D-19** ✅ | Crew/admin requirement | **Any second factor**; a PGP key stays required for encrypted crew mail only (Nova, 10-25) |
 | **D-20** ✅ | Plain members | **2FA optional, encouraged** (Nova, 10-25) |
 | **D-21** ✅ | Do email codes count toward the crew/admin requirement? | **Yes** (Nova, 10-25; C had recommended no). Any of the five methods satisfies the crew/admin requirement |
+| **D-22** | Per-project security requirements: shape and combination rules | **C's design** (§ Security requirements): global floor, projects can only tighten, strictest field wins, passkeys never excludable, step-up at access. Overrule any part |
 
 ## 8. Sequence
 

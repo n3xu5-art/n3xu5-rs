@@ -9,6 +9,7 @@ pub mod ids;
 pub mod names;
 pub mod policy;
 pub mod roles;
+pub mod security;
 
 pub use error::CoreError;
 pub use ids::*;

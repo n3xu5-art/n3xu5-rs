@@ -1,4 +1,8 @@
+# The reference takes a password at every app's /login. The port never does: each one
+# redirects into the IdP (tasks/00-RESTACK.md § Identity, RS-22g), which auth/02 covers. So this
+# runs on the reference only.
 name = "login lands on /sso"
+servers = ["reference"]
 
 [[step]]
 name = "login via /mail goes to /sso and sets the session cookie"

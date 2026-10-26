@@ -61,7 +61,7 @@ pub fn routes() -> Router<AppState> {
         .route("/oidc/userinfo", get(userinfo))
 }
 
-fn issuer(t: &Tenant) -> String {
+pub(crate) fn issuer(t: &Tenant) -> String {
     format!("https://{}", t.domain.as_str())
 }
 
@@ -493,7 +493,7 @@ async fn authorize(
             .render(),
         );
     }
-    issue_code(&db, &iss, &p, &s).await
+    issue_code(&db, &iss, &p, &s, consented).await
 }
 
 fn label<'a>(client: &'a ClientRow, p: &'a AuthParams) -> &'a str {
@@ -504,7 +504,15 @@ fn label<'a>(client: &'a ClientRow, p: &'a AuthParams) -> &'a str {
     }
 }
 
-async fn issue_code(db: &SqlitePool, iss: &str, p: &AuthParams, s: &IdpSession) -> Response {
+/// `via_form`: answering the consent form's POST, so the way back to the client is a continue
+/// page (`form-action 'self'` would block a redirect to its origin).
+async fn issue_code(
+    db: &SqlitePool,
+    iss: &str,
+    p: &AuthParams,
+    s: &IdpSession,
+    via_form: bool,
+) -> Response {
     let code = crate::idp::new_token();
     if let Err(e) = sqlx::query(
         "INSERT INTO oidc_codes (code_hash, client_id, user_id, redirect_uri, scope, nonce,
@@ -537,16 +545,32 @@ async fn issue_code(db: &SqlitePool, iss: &str, p: &AuthParams, s: &IdpSession) 
         }
         q.append_pair("iss", iss);
     }
+    if via_form {
+        return no_store(crate::rp::continue_page("Signed in.", u.as_str()));
+    }
     see_other(u.as_str())
 }
 
 // ── token ────────────────────────────────────────────────────────────────────────────────
 
 #[derive(sqlx::FromRow)]
-struct TokenClient {
+pub(crate) struct TokenClient {
     secret_hash: String,
     pkce_optional: bool,
-    public: bool,
+    pub public: bool,
+}
+
+/// A registered OIDC client, for the token endpoint (and in-process first-party sites).
+pub(crate) async fn load_client(
+    db: &SqlitePool,
+    client_id: &str,
+) -> Result<Option<TokenClient>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT secret_hash, pkce_optional, public FROM sso_clients WHERE rp_id = ? AND oidc = 1",
+    )
+    .bind(client_id)
+    .fetch_optional(db)
+    .await?)
 }
 
 #[derive(sqlx::FromRow)]
@@ -584,9 +608,9 @@ async fn token(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let Some(keys) = &state.0.oidc else {
+    if state.0.oidc.is_none() {
         return unconfigured();
-    };
+    }
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
         return oauth_err(
             StatusCode::TOO_MANY_REQUESTS,
@@ -625,15 +649,9 @@ async fn token(
     let used_basic = basic.is_some();
     let (client_id, secret) = basic.unwrap_or_else(|| (field("client_id"), field("client_secret")));
     let db = state.db().await;
-    let client: Option<TokenClient> = match sqlx::query_as(
-        "SELECT secret_hash, pkce_optional, public FROM sso_clients WHERE rp_id = ? AND oidc = 1",
-    )
-    .bind(&client_id)
-    .fetch_optional(&db)
-    .await
-    {
+    let client = match load_client(&db, &client_id).await {
         Ok(c) => c,
-        Err(e) => return AppError::from(e).into_response(),
+        Err(e) => return e.into_response(),
     };
     let authenticated = match &client {
         // A public client sends no secret, by either method.
@@ -677,101 +695,117 @@ async fn token(
         );
     }
 
-    let result: Result<Response, AppError> = async {
-        sqlx::query("DELETE FROM oidc_codes WHERE expires_at < unixepoch() - 3600")
-            .execute(&db)
-            .await?;
-        sqlx::query("DELETE FROM oidc_tokens WHERE expires_at < unixepoch() - 3600")
-            .execute(&db)
-            .await?;
-        // Claim the code before checking anything else: whatever happens next, it can never
-        // be used twice.
-        let row: Option<CodeRow> = sqlx::query_as(
-            "UPDATE oidc_codes SET used = 1
-              WHERE code_hash = ? AND used = 0 AND expires_at > unixepoch()
-              RETURNING client_id, user_id, redirect_uri, scope, nonce, code_challenge, auth_time,
-                        factors_used",
-        )
-        .bind(sha256_hex(&code))
-        .fetch_optional(&db)
-        .await?;
-        let Some(row) = row else {
-            return Ok(oauth_err(
-                StatusCode::BAD_REQUEST,
-                "invalid_grant",
-                "code is invalid, expired or already used",
-            ));
-        };
-        if row.client_id != client_id || row.redirect_uri != field("redirect_uri") {
-            return Ok(oauth_err(
-                StatusCode::BAD_REQUEST,
-                "invalid_grant",
-                "client or redirect_uri does not match the authorization request",
-            ));
-        }
-        let pkce_ok = if row.code_challenge.is_empty() {
-            // Only a pkce_optional (confidential) client may redeem a code with no challenge,
-            // and then a stray verifier is refused.
-            client.pkce_optional && !client.public && verifier.is_empty()
-        } else {
-            !verifier.is_empty()
-                && ct_eq(
-                    &b64u(&sha2::Sha256::digest(verifier.as_bytes())),
-                    &row.code_challenge,
-                )
-        };
-        if !pkce_ok {
-            return Ok(oauth_err(
-                StatusCode::BAD_REQUEST,
-                "invalid_grant",
-                "PKCE verification failed",
-            ));
-        }
-        let scopes: Vec<&str> = row.scope.split(' ').collect();
-        let Some(claims) = claims(&state, &t, &db, row.user_id, &scopes).await? else {
-            return Ok(oauth_err(
-                StatusCode::BAD_REQUEST,
-                "invalid_grant",
-                "account is unavailable",
-            ));
-        };
-        let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
-        let mut id = serde_json::to_value(&claims).expect("claims serialise");
-        let obj = id.as_object_mut().expect("object");
-        obj.insert("iss".into(), issuer(&t).into());
-        obj.insert("aud".into(), client_id.clone().into());
-        obj.insert("iat".into(), now.into());
-        obj.insert("exp".into(), (now + ID_TTL).into());
-        obj.insert("auth_time".into(), row.auth_time.into());
-        obj.insert("amr".into(), amr(&row.factors_used).into());
-        if !row.nonce.is_empty() {
-            obj.insert("nonce".into(), row.nonce.clone().into());
-        }
-        let access = crate::idp::new_token();
-        sqlx::query(
-            "INSERT INTO oidc_tokens (token_hash, client_id, user_id, scope, expires_at)
-             VALUES (?, ?, ?, ?, unixepoch() + ?)",
-        )
-        .bind(sha256_hex(&access))
-        .bind(&client_id)
-        .bind(row.user_id)
-        .bind(&row.scope)
-        .bind(ACCESS_TTL)
+    match redeem(
+        &state,
+        &t,
+        &client,
+        &client_id,
+        &code,
+        &field("redirect_uri"),
+        &verifier,
+    )
+    .await
+    {
+        Ok(Ok(tokens)) => no_store(axum::Json(tokens).into_response()),
+        Ok(Err(why)) => oauth_err(StatusCode::BAD_REQUEST, "invalid_grant", why),
+        Err(e) => e.into_response(),
+    }
+}
+
+/// Redeem an authorization code for an authenticated `client`: the token endpoint's core,
+/// also called in-process by first-party sites (`crate::rp`). `Ok(Err(reason))` is an
+/// `invalid_grant`. The code is claimed before anything else is checked, so a failed
+/// redemption still uses it up.
+pub(crate) async fn redeem(
+    state: &AppState,
+    t: &Tenant,
+    client: &TokenClient,
+    client_id: &str,
+    code: &str,
+    redirect_uri: &str,
+    verifier: &str,
+) -> Result<Result<TokenResponse, &'static str>, AppError> {
+    let Some(keys) = &state.0.oidc else {
+        return Err(AppError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "OIDC is not configured",
+        ));
+    };
+    let db = state.db().await;
+    sqlx::query("DELETE FROM oidc_codes WHERE expires_at < unixepoch() - 3600")
         .execute(&db)
         .await?;
-        Ok(no_store(
-            axum::Json(TokenResponse {
-                access_token: access,
-                token_type: "Bearer".into(),
-                expires_in: ACCESS_TTL,
-                id_token: keys.sign(&id),
-                scope: row.scope,
-            })
-            .into_response(),
-        ))
+    sqlx::query("DELETE FROM oidc_tokens WHERE expires_at < unixepoch() - 3600")
+        .execute(&db)
+        .await?;
+    // Claim the code before checking anything else: whatever happens next, it can never
+    // be used twice.
+    let row: Option<CodeRow> = sqlx::query_as(
+        "UPDATE oidc_codes SET used = 1
+          WHERE code_hash = ? AND used = 0 AND expires_at > unixepoch()
+          RETURNING client_id, user_id, redirect_uri, scope, nonce, code_challenge, auth_time,
+                    factors_used",
+    )
+    .bind(sha256_hex(code))
+    .fetch_optional(&db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(Err("code is invalid, expired or already used"));
+    };
+    if row.client_id != client_id || row.redirect_uri != redirect_uri {
+        return Ok(Err(
+            "client or redirect_uri does not match the authorization request",
+        ));
     }
-    .await;
-    result.unwrap_or_else(IntoResponse::into_response)
+    let pkce_ok = if row.code_challenge.is_empty() {
+        // Only a pkce_optional (confidential) client may redeem a code with no challenge,
+        // and then a stray verifier is refused.
+        client.pkce_optional && !client.public && verifier.is_empty()
+    } else {
+        !verifier.is_empty()
+            && ct_eq(
+                &b64u(&sha2::Sha256::digest(verifier.as_bytes())),
+                &row.code_challenge,
+            )
+    };
+    if !pkce_ok {
+        return Ok(Err("PKCE verification failed"));
+    }
+    let scopes: Vec<&str> = row.scope.split(' ').collect();
+    let Some(claims) = claims(state, t, &db, row.user_id, &scopes).await? else {
+        return Ok(Err("account is unavailable"));
+    };
+    let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
+    let mut id = serde_json::to_value(&claims).expect("claims serialise");
+    let obj = id.as_object_mut().expect("object");
+    obj.insert("iss".into(), issuer(t).into());
+    obj.insert("aud".into(), client_id.into());
+    obj.insert("iat".into(), now.into());
+    obj.insert("exp".into(), (now + ID_TTL).into());
+    obj.insert("auth_time".into(), row.auth_time.into());
+    obj.insert("amr".into(), amr(&row.factors_used).into());
+    if !row.nonce.is_empty() {
+        obj.insert("nonce".into(), row.nonce.clone().into());
+    }
+    let access = crate::idp::new_token();
+    sqlx::query(
+        "INSERT INTO oidc_tokens (token_hash, client_id, user_id, scope, expires_at)
+         VALUES (?, ?, ?, ?, unixepoch() + ?)",
+    )
+    .bind(sha256_hex(&access))
+    .bind(client_id)
+    .bind(row.user_id)
+    .bind(&row.scope)
+    .bind(ACCESS_TTL)
+    .execute(&db)
+    .await?;
+    Ok(Ok(TokenResponse {
+        access_token: access,
+        token_type: "Bearer".into(),
+        expires_in: ACCESS_TTL,
+        id_token: keys.sign(&id),
+        scope: row.scope,
+    }))
 }
 
 use sha2::Digest as _;

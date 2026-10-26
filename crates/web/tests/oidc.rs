@@ -178,7 +178,7 @@ async fn code_flow_from_rp_redirect_to_verified_id_token() {
             ],
         )
         .await;
-    assert_eq!(l.location.as_deref(), Some(return_to.as_str()));
+    assert_eq!(l.next().as_deref(), Some(return_to.as_str()));
 
     // Signed in, first-party client: straight back to the RP with a code.
     let back = c.get(&return_to).await;
@@ -302,12 +302,7 @@ async fn sign_in_with_a_second_factor_returns_to_the_rp() {
     let v = c
         .post("/verify", &[("code", &totp::code_at(&secret, unix_now()))])
         .await;
-    assert_eq!(
-        v.location.as_deref(),
-        Some(return_to.as_str()),
-        "{}",
-        v.body
-    );
+    assert_eq!(v.next().as_deref(), Some(return_to.as_str()), "{}", v.body);
     let q = c.code_for(&return_to).await;
     let (status, tok) = c
         .token(
@@ -407,7 +402,11 @@ async fn outside_clients_get_a_consent_page_first() {
             ],
         )
         .await;
-    let q = query(accept.location.as_deref().unwrap());
+    assert!(
+        accept.location.is_none(),
+        "after a form POST: a continue page, not a redirect"
+    );
+    let q = query(&accept.next().unwrap());
     let (status, tok) = c
         .token(
             "zines",
@@ -637,7 +636,7 @@ async fn public_clients_use_pkce_and_a_loopback_port_without_a_secret() {
             ],
         )
         .await;
-    let loc = accept.location.unwrap();
+    let loc = accept.next().unwrap();
     assert!(loc.starts_with(cb), "{loc}");
     let code = query(&loc)["code"].clone();
     let fields = [
@@ -745,7 +744,7 @@ async fn pkce_optional_clients_may_skip_it_but_never_half_do_it() {
                 ],
             )
             .await;
-        query(&r.location.unwrap())["code"].clone()
+        query(&r.next().unwrap())["code"].clone()
     }
     let code = code_without(&mut c, cb).await;
     let stray = pkce().verifier;

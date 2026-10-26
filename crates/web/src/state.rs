@@ -67,6 +67,29 @@ impl AppState {
                 )));
             }
         }
+        for t in &config.tenants {
+            match (&t.idp, &t.sso_client) {
+                (None, None) => {}
+                (Some(idp), Some(_)) => {
+                    let ok = Domain::parse(idp)
+                        .ok()
+                        .and_then(|d| tenants.get(&d).copied())
+                        == Some(TenantKind::Idp);
+                    if !ok || t.kind == TenantKind::Idp {
+                        return Err(StartError::Config(format!(
+                            "tenant {:?}: idp {idp:?} must be a kind = \"idp\" tenant in this config",
+                            t.domain
+                        )));
+                    }
+                }
+                _ => {
+                    return Err(StartError::Config(format!(
+                        "tenant {:?}: set both `idp` and `sso_client`, or neither",
+                        t.domain
+                    )));
+                }
+            }
+        }
         if tenants.is_empty() {
             return Err(StartError::Config("no [[tenant]] configured".into()));
         }

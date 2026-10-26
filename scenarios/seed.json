@@ -23,6 +23,7 @@
     { "address": "alice@n3xu5.art", "handle": "alice", "forward_to": "alice@example.net" }
   ],
   "oidc_clients": [
+    { "client_id": "n3xu5-apex", "redirects": ["https://n3xu5.art/auth/callback"], "label": "n3xu5", "first_party": true },
     { "client_id": "mail", "secret": "mail-client-secret-0123456789", "redirects": ["https://n3xu5.art/mail/callback"], "label": "n3xu5 mail", "first_party": true },
     { "client_id": "zines", "secret": "zines-client-secret-0123456789", "redirects": ["https://zines.example/callback"], "label": "Forsyth Zines" },
     { "client_id": "crewgit", "secret": "crewgit-client-secret-0123456", "redirects": ["https://git.example/callback"], "label": "Crew Git", "require_scope": "crew:git", "first_party": true },

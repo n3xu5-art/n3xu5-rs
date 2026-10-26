@@ -179,6 +179,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "idp_sessions",   // 0002, RS-22a
     "user_factors",   // 0003, RS-22b
     "recovery_codes", // 0003, RS-22b
+    "rp_logins",      // 0006, RS-22g
 ];
 
 #[tokio::test]

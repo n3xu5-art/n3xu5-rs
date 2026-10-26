@@ -13,9 +13,13 @@ use tower::ServiceExt;
 
 pub const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 pub const HOST: &str = "sso.n3xu5.art";
+/// The co-op site, a first-party relying party of the IdP.
+pub const COOP: &str = "n3xu5.art";
 
 pub struct Client {
     app: axum::Router,
+    /// The `Host` requests go to (default: the IdP).
+    pub host: String,
     pub jar: BTreeMap<String, String>,
 }
 
@@ -24,6 +28,18 @@ pub struct Res {
     pub location: Option<String>,
     pub headers: axum::http::HeaderMap,
     pub body: String,
+}
+
+impl Res {
+    /// Where the browser goes next: a redirect's `Location`, or a continue page's meta refresh.
+    pub fn next(&self) -> Option<String> {
+        self.location.clone().or_else(|| {
+            Regex::new(r#"http-equiv="refresh" content="0;url=([^"]+)""#)
+                .unwrap()
+                .captures(&self.body)
+                .map(|c| c[1].to_string())
+        })
+    }
 }
 
 impl Client {
@@ -45,6 +61,11 @@ impl Client {
             domain = "{HOST}"
             kind = "idp"
             email_domain = "n3xu5.art"
+            [[tenant]]
+            domain = "{COOP}"
+            kind = "coop"
+            idp = "{HOST}"
+            sso_client = "n3xu5-apex"
             "#,
             seed = relaxed_seed(rate_limit).display()
         ))
@@ -55,6 +76,7 @@ impl Client {
         (
             Client {
                 app,
+                host: HOST.into(),
                 jar: BTreeMap::new(),
             },
             state,
@@ -65,6 +87,7 @@ impl Client {
     pub fn on(state: &AppState) -> Client {
         Client {
             app: n3xu5_web::router(state.clone()),
+            host: HOST.into(),
             jar: BTreeMap::new(),
         }
     }
@@ -76,7 +99,7 @@ impl Client {
             .filter(|(_, v)| !v.is_empty())
             .map(|(k, v)| format!("{k}={v}"))
             .collect();
-        let mut req = req.header("host", HOST);
+        let mut req = req.header("host", self.host.as_str());
         if !cookies.is_empty() {
             req = req.header("cookie", cookies.join("; "));
         }

@@ -457,7 +457,7 @@ password verification, the PGP challenge's semantics) is still compared against 
 | **22b** ✅ 10-26 | TOTP + recovery codes: enrol, verify, disable; factor table; TOTP secrets encrypted with an instance key | No-JS; `totp-rs` |
 | **22c** ✅ 10-26 | PGP challenge as a factor (`n3xu5-pgp`), with the reference's semantics (nonce, TTL, single use) | Compared with the reference's `/auth/verify` behaviour |
 | **RS-35 core** ✅ 10-26 | OIDC provider at the IdP, first-party apps as clients | Needed before apps can hand login to the IdP |
-| **22g** | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
+| **22g** ✅ 10-26 | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
 | **22f** | security policies: `security_policies` table, global floor in config, project-manager API/UI (validated with `Requirements::loosens`), suggestions, step-up at access | Logic already in `n3xu5-core::security` |
 | **22d** | passkeys (WebAuthn) | JS page; `webauthn-rs` |
 | **22e** | email codes: opt-in outside address, sent via the outbound relay | The PII cost is recorded in the spec |
@@ -551,6 +551,51 @@ paths, using the `n3xu5-api` wire types. `crates/web/src/oidc_keys.rs` handles t
     once);
   - the device grant (RFC 8628);
   - `prompt` / `max_age`.
+
+**22g done (C, 2026-10-26):** `crates/web/src/rp.rs`. On a site whose tenant config names an `idp`
+and an `sso_client`, each of the reference's eight app logins (`/mail` `/board` `/cal` `/chat`
+`/files` `/project` `/account` `/admin` + `/login`) redirects into the IdP's
+`/oidc/authorize`.
+- **No passwords:** an app login never reads a password, including from an old form that POSTs
+  one.
+- **One callback per origin** (`/auth/callback`). It completes only in the browser that
+  started the sign-in: the raw `state` sits in a host-only `n3xu5_rp` cookie and must match,
+  which blocks login CSRF. It also checks `iss` (RFC 9207), redeems the code **in-process** with
+  the PKCE verifier, and verifies the ID token as an outside RP would (signature against the
+  JWKS, `iss`, `aud`, `nonce`, `exp`). Then it starts the reference's own `n3xu5_session`
+  (host-only, `SameSite=Strict`) and continues to the app the sign-in started from.
+- **Client and storage:** the site is a **public, first-party** client, so there's no secret
+  on disk. Pending sign-ins live in `rp_logins` (migration 0006, 10 minutes, single use).
+- **Logout:** `/<app>/logout` ends this origin's session only, as in the reference; signing out
+  everywhere is RS-35's back-channel logout.
+- **Startup check:** `idp` must name a `kind = "idp"` tenant in the same config, and `idp` and
+  `sso_client` are set together or not at all.
+- **Refactor:** the token endpoint's core is now `oidc::redeem` (shared). `OidcKeys::verify`
+  was added and tested against tampering, a foreign key and `alg: none`.
+- **Bug fixed in RS-35 core:** the IdP's pages send CSP `form-action 'self'`, and browsers apply
+  it to every redirect after a form POST. So "POST /login → 303 /oidc/authorize → 303 to the
+  RP" (and the same after `/verify` and the consent POST) would be blocked in a real browser.
+  The integration tests can't see this because no browser runs them; the reference has the same
+  chain. Where a POST's next stop leads off-origin, the response is now a **continue page**
+  (meta refresh plus a link, no JS). The same page is the RP's landing step, because a
+  `SameSite=Strict` cookie set inside a cross-site redirect chain isn't sent on the next hop.
+- **Tests:**
+  - 6 in `crates/web/tests/rp.rs` (the shared client can now switch `Host`).
+  - 4 RP guards mutation-tested (browser binding, `iss`, `nonce`, pending expiry), each caught
+    by its own test. A deleted single-use check on `rp_logins` would be masked by the code's own
+    single use.
+- **Scenarios:**
+  - `auth/01-login` (in-app password) is now reference-only.
+  - New `auth/02-login-via-idp` (n3xu5d-only, 7 steps), and `idp/03` updated for the continue
+    page.
+  - n3xu5d smoke: 56 pass; the 8 failures left are unported routes (`/board`, the `/mail`
+    page's headers, the `/sso` hub). Reference: 29/29.
+- **Left:**
+  - **The `/sso` hub, when ported, diverges:** its signed-out view has no password form, only
+    a sign-in link, so `sso/01-hub` step 1 becomes n3xu5d-specific.
+  - **The JSON `/auth/login` + `/auth/verify` aren't ported.** Nothing outside the reference's
+    auth worker calls them. An API or native client signs in as a public OIDC client instead.
+  - **Persona sites** can opt in with the same two config keys once they have apps.
 
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:

@@ -1,0 +1,69 @@
+# RS-22g: an app's /login sends the browser to the IdP, and the OIDC code coming back starts
+# the site's own session. The reference has a password form here instead (auth/01), so this
+# runs on n3xu5d only.
+name = "app login goes through the IdP and comes back with a session"
+servers = ["n3xu5d"]
+
+[[step]]
+name = "a password POSTed to an app's login is ignored: it's a redirect to the IdP"
+method = "POST"
+path = "/mail/login"
+form = { handle = "carol", password = "correct-horse-battery" }
+[step.expect]
+status = 303
+location_prefix = "https://sso.n3xu5.art/oidc/authorize?response_type=code&client_id=n3xu5-apex&redirect_uri=https%3A%2F%2Fn3xu5.art%2Fauth%2Fcallback&"
+set_cookie = ["n3xu5_rp"]
+[step.capture]
+authorize = { from = "location", regex = '^https://sso\.n3xu5\.art(/oidc/authorize\?.*)$' }
+
+[[step]]
+name = "at the IdP, signed out: on to its login page"
+path = "${authorize}"
+headers = { Host = "sso.n3xu5.art" }
+[step.expect]
+status = 303
+location_prefix = "/login?return_to="
+
+[[step]]
+name = "signing in at the IdP continues to /oidc/authorize by a page, not a redirect (form-action)"
+method = "POST"
+path = "/login"
+headers = { Host = "sso.n3xu5.art" }
+form = { handle = "carol", password = "correct-horse-battery", return_to = "${authorize}" }
+[step.expect]
+status = 200
+headers_absent = ["location"]
+contains = ['http-equiv="refresh"']
+set_cookie = ["n3xu5_idp"]
+
+[[step]]
+name = "the IdP sends the code back to the co-op site"
+path = "${authorize}"
+headers = { Host = "sso.n3xu5.art" }
+[step.expect]
+status = 303
+location_regex = '^https://n3xu5\.art/auth/callback\?code=[A-Za-z0-9_-]+&state=[A-Za-z0-9_-]+&iss=https%3A%2F%2Fsso\.n3xu5\.art$'
+[step.capture]
+callback = { from = "location", regex = '^https://n3xu5\.art(/auth/callback\?.*)$' }
+
+[[step]]
+name = "the callback starts the site's own session and continues to the app"
+path = "${callback}"
+[step.expect]
+status = 200
+set_cookie = ["n3xu5_session"]
+contains = ['url=/mail"']
+headers = { "set-cookie" = "SameSite=Strict" }
+
+[[step]]
+name = "the same callback twice does nothing"
+path = "${callback}"
+[step.expect]
+status = 400
+
+[[step]]
+name = "logout ends the site's session and goes back to the app"
+path = "/mail/logout"
+[step.expect]
+status = 303
+location = "/mail"

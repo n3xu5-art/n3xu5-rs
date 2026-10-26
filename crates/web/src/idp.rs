@@ -230,6 +230,17 @@ pub(crate) fn page(status: StatusCode, html: Result<String, askama::Error>) -> R
     }
 }
 
+/// Where a form POST goes next. On to `/oidc/authorize` (which may redirect to another
+/// origin) it's a continue page, since `form-action 'self'` also covers redirects after a form
+/// submission; anything else is an ordinary redirect.
+fn go(next: &str) -> Response {
+    if next.starts_with("/oidc/authorize?") {
+        crate::rp::continue_page("Signed in.", next)
+    } else {
+        redirect(next)
+    }
+}
+
 pub(crate) fn redirect(to: &str) -> Response {
     let to = HeaderValue::from_str(to).unwrap_or(HeaderValue::from_static("/"));
     (StatusCode::SEE_OTHER, [(LOCATION, to)]).into_response()
@@ -696,7 +707,7 @@ async fn login(
     {
         return AppError::from(e).into_response();
     }
-    let mut res = redirect(next);
+    let mut res = go(next);
     res.headers_mut().insert(SET_COOKIE, cookie(&tok, ttl));
     res
 }
@@ -837,7 +848,7 @@ async fn verify_totp(
         match claimed {
             Ok(r) if r.rows_affected() == 1 => {
                 return match complete(&state, &db, &s, "totp").await {
-                    Ok(next) => redirect(&next),
+                    Ok(next) => go(&next),
                     Err(e) => e.into_response(),
                 };
             }
@@ -894,7 +905,7 @@ async fn verify_recovery(
     .await;
     match spent {
         Ok(r) if r.rows_affected() == 1 => match complete(&state, &db, &s, "recovery_code").await {
-            Ok(next) => redirect(&next),
+            Ok(next) => go(&next),
             Err(e) => e.into_response(),
         },
         Ok(_) => {
@@ -1092,7 +1103,7 @@ async fn enrolled(
     .await;
     match result {
         Ok((next, Some(codes))) => page(StatusCode::OK, CodesPage { host, codes, next }.render()),
-        Ok((next, None)) => redirect(&next),
+        Ok((next, None)) => go(&next),
         Err(e) => e.into_response(),
     }
 }
@@ -1407,7 +1418,7 @@ async fn verify_pgp(
     }
     match spend_challenge(&db, s.user_id, None, &form.nonce).await {
         Ok(true) => match complete(&state, &db, &s, "pgp_challenge").await {
-            Ok(next) => redirect(&next),
+            Ok(next) => go(&next),
             Err(e) => e.into_response(),
         },
         Ok(false) => {

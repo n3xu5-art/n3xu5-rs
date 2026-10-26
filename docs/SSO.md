@@ -40,6 +40,14 @@ current answer.**
    the browser, the passphrase "unlock" prompt is yours, and the key never leaves your
    origin (D-15).
 
+## n3xu5's own sites
+
+The co-op's own apps sign in the same way (RS-22g, in `n3xu5d`): every app's `…/login` on
+`n3xu5.art` redirects to `sso.n3xu5.art`, and `https://n3xu5.art/auth/callback` turns the code
+into that origin's own host-only session. No n3xu5 site takes a password anymore. Signing out
+of an app ends that origin's session only. Signing out at `sso.n3xu5.art` ends the IdP
+session, but **not yet** the app sessions: that needs back-channel logout (planned, RS-35).
+
 ## Integrating a website
 
 1. **Register a client.** You get a `client_id` and a `client_secret`. You give the **exact**

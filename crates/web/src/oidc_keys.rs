@@ -17,6 +17,8 @@ pub struct OidcKeys {
     signing: SigningKey,
     kid: String,
     jwks: Jwks,
+    /// Every key in the JWKS, by `kid`, for [`OidcKeys::verify`].
+    verifying: Vec<(String, VerifyingKey)>,
 }
 
 impl std::fmt::Debug for OidcKeys {
@@ -102,6 +104,7 @@ impl OidcKeys {
         }
         let kid = j.kid.clone().unwrap_or_else(|| thumbprint(&j.x, &j.y));
         let mut keys = vec![public_jwk(signing.verifying_key(), &kid)];
+        let mut verifying = vec![(kid.clone(), *signing.verifying_key())];
         if let Some(prev) = previous {
             let p: JwkFile =
                 serde_json::from_str(prev).map_err(|e| format!("previous key: not a JWK: {e}"))?;
@@ -109,12 +112,15 @@ impl OidcKeys {
             if pkid == kid {
                 return Err("previous key has the same `kid` as the current one".into());
             }
-            keys.push(public_jwk(&verifying_key(&p)?, &pkid));
+            let pk = verifying_key(&p)?;
+            keys.push(public_jwk(&pk, &pkid));
+            verifying.push((pkid, pk));
         }
         Ok(OidcKeys {
             signing,
             kid,
             jwks: Jwks { keys },
+            verifying,
         })
     }
 
@@ -126,7 +132,13 @@ impl OidcKeys {
         let jwks = Jwks {
             keys: vec![public_jwk(signing.verifying_key(), &kid)],
         };
-        OidcKeys { signing, kid, jwks }
+        let verifying = vec![(kid.clone(), *signing.verifying_key())];
+        OidcKeys {
+            signing,
+            kid,
+            jwks,
+            verifying,
+        }
     }
 
     pub fn kid(&self) -> &str {
@@ -148,6 +160,28 @@ impl OidcKeys {
         );
         let sig: Signature = self.signing.sign(input.as_bytes());
         format!("{input}.{}", b64u(&sig.to_bytes()))
+    }
+}
+
+impl OidcKeys {
+    /// The claims of a compact JWS this provider signed (ES256, a `kid` in the JWKS), or
+    /// `None`. Checks the signature only; the caller checks `iss`, `aud`, `nonce`, `exp`.
+    pub fn verify(&self, jwt: &str) -> Option<serde_json::Value> {
+        use p256::ecdsa::signature::Verifier;
+        let mut parts = jwt.split('.');
+        let (h, c, sig) = (parts.next()?, parts.next()?, parts.next()?);
+        if parts.next().is_some() {
+            return None;
+        }
+        let header: serde_json::Value = serde_json::from_slice(&unb64u(h).ok()?).ok()?;
+        if header["alg"] != "ES256" {
+            return None;
+        }
+        let kid = header["kid"].as_str()?;
+        let (_, vk) = self.verifying.iter().find(|(k, _)| k == kid)?;
+        let sig = Signature::from_slice(&unb64u(sig).ok()?).ok()?;
+        vk.verify(format!("{h}.{c}").as_bytes(), &sig).ok()?;
+        serde_json::from_slice(&unb64u(c).ok()?).ok()
     }
 }
 
@@ -189,6 +223,13 @@ mod tests {
         vk.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig)
             .unwrap();
         assert!(!format!("{keys:?}").contains(&b64u(&sk.to_bytes())));
+        assert_eq!(keys.verify(&jwt).unwrap()["sub"], "7");
+        // Tampered claims, a foreign key, `alg: none`: all refused.
+        let forged = format!("{}.{}.{}", parts[0], b64u(br#"{"sub":"1"}"#), parts[2]);
+        assert!(keys.verify(&forged).is_none());
+        assert!(OidcKeys::generate().verify(&jwt).is_none());
+        let none = format!("{}.{}.", b64u(br#"{"alg":"none"}"#), parts[1]);
+        assert!(keys.verify(&none).is_none());
     }
 
     /// RFC 7638 §3.1 uses an RSA key; this checks the P-256 member order against a value

@@ -61,6 +61,14 @@ pub struct TenantConfig {
     /// `email` claim when they have no mailbox. Unset: no derived address is claimed.
     #[serde(default)]
     pub email_domain: Option<String>,
+    /// `coop`/`persona`: the IdP tenant (a `kind = "idp"` domain in this config) whose sign-in
+    /// this site uses. Every `/<app>/login` here redirects there (RS-22g).
+    #[serde(default)]
+    pub idp: Option<String>,
+    /// This site's OIDC `client_id` at that IdP: a public, first-party client whose redirect is
+    /// `https://<domain>/auth/callback`.
+    #[serde(default)]
+    pub sso_client: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

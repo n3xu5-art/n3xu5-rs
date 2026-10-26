@@ -1,0 +1,380 @@
+//! First-party sites as OIDC relying parties of the IdP (RS-22g).
+//!
+//! The reference has a password form at each app's `…/login` (`authStep`). Here every one of
+//! them redirects into the IdP instead, and **never reads a password**, even from an old form
+//! that still POSTs one (`tasks/00-RESTACK.md` § Identity, consequence 1). The flow:
+//!
+//! 1. `/<app>/login` starts a sign-in: a random `state`, PKCE verifier and `nonce` are stored
+//!    server-side (`rp_logins`, 10 minutes), the raw `state` goes into a host-only cookie, and
+//!    the browser is sent to the IdP's `/oidc/authorize`.
+//! 2. `/auth/callback` (one per origin) completes it only in the browser that started it (the
+//!    cookie must match `state`, so nobody can sign a victim into the attacker's account),
+//!    checks `iss` (RFC 9207), redeems the code with the verifier, and verifies the ID token
+//!    (signature, `iss`, `aud`, `nonce`, `exp`) as any relying party would.
+//! 3. It then starts this origin's own session, the reference's `n3xu5_session` (host-only,
+//!    `SameSite=Strict`), and forwards to the app.
+//!
+//! The site is a **public** first-party client: it redeems in-process with the PKCE verifier,
+//! so there's no client secret to store. The landing step is a page, not a redirect, because a
+//! `Strict` cookie set during a cross-site redirect chain isn't sent on the next hop.
+//!
+//! `/<app>/logout` ends this origin's session only, as in the reference. Signing out of the IdP
+//! (and so of every site) is the IdP's own logout; back-channel logout comes with RS-35.
+
+use askama::Template;
+use axum::Router;
+use axum::extract::{FromRequestParts, OriginalUri, Query, State};
+use axum::http::header::{LOCATION, SET_COOKIE};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use base64::Engine as _;
+use serde::Deserialize;
+use sha2::Digest as _;
+use subtle::ConstantTimeEq;
+
+use crate::config::TenantKind;
+use crate::error::AppError;
+use crate::headers::page_headers;
+use crate::idp::{message, new_token, now_secs};
+use crate::session::{sha256_hex, token};
+use crate::state::AppState;
+use crate::{Tenant, oidc};
+
+/// The reference's login surfaces (`authStep` bases). `/auth/login` (JSON) isn't here: it's
+/// retired with the rest of in-app password handling.
+pub const APPS: [&str; 8] = [
+    "mail", "board", "cal", "chat", "files", "project", "account", "admin",
+];
+const STATE_COOKIE: &str = "n3xu5_rp";
+const PENDING_TTL: i64 = 600;
+
+pub fn routes() -> Router<AppState> {
+    let mut r = Router::new().route("/auth/callback", get(callback));
+    for app in APPS {
+        r = r
+            .route(&format!("/{app}/login"), get(login).post(login))
+            .route(&format!("/{app}/logout"), get(logout).post(logout));
+    }
+    r
+}
+
+/// A site that signs in through an IdP: its tenant, the IdP tenant, and its client id.
+pub struct RpSite {
+    tenant: Tenant,
+    idp: Tenant,
+    client_id: String,
+}
+
+impl FromRequestParts<AppState> for RpSite {
+    type Rejection = AppError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<RpSite, AppError> {
+        let t = parts
+            .extensions
+            .get::<Tenant>()
+            .cloned()
+            .ok_or_else(AppError::not_found)?;
+        let cfg = state
+            .0
+            .config
+            .tenants
+            .iter()
+            .find(|c| c.domain.eq_ignore_ascii_case(t.domain.as_str()));
+        let (Some(idp), Some(client_id)) = (
+            cfg.and_then(|c| c.idp.as_deref()),
+            cfg.and_then(|c| c.sso_client.clone()),
+        ) else {
+            return Err(AppError::not_found());
+        };
+        let idp = n3xu5_core::Domain::parse(idp)
+            .map_err(|_| AppError::Internal("idp domain checked at startup".into()))?;
+        Ok(RpSite {
+            tenant: t,
+            idp: Tenant {
+                domain: idp,
+                kind: TenantKind::Idp,
+            },
+            client_id,
+        })
+    }
+}
+
+impl RpSite {
+    fn redirect_uri(&self) -> String {
+        format!("https://{}/auth/callback", self.tenant.domain.as_str())
+    }
+}
+
+fn b64u(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn cookie(name: &str, value: &str, max_age: i64, path: &str, same_site: &str) -> HeaderValue {
+    HeaderValue::from_str(&format!(
+        "{name}={value}; Max-Age={max_age}; Path={path}; Secure; HttpOnly; SameSite={same_site}"
+    ))
+    .expect("tokens are base64url")
+}
+
+fn see_other(location: &str) -> Response {
+    match HeaderValue::from_str(location) {
+        Ok(l) => (StatusCode::SEE_OTHER, [(LOCATION, l)]).into_response(),
+        Err(_) => AppError::Internal("unencodable location".into()).into_response(),
+    }
+}
+
+/// `/<app>/login`, GET or POST: start a sign-in at the IdP. A POSTed password is ignored.
+async fn login(
+    site: RpSite,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Response {
+    let app_base = uri
+        .path()
+        .strip_suffix("/login")
+        .filter(|b| APPS.iter().any(|a| b.strip_prefix('/') == Some(a)))
+        .unwrap_or("/")
+        .to_string();
+    let (st, verifier, nonce) = (new_token(), new_token(), new_token());
+    let challenge = b64u(&sha2::Sha256::digest(verifier.as_bytes()));
+    let db = state.db().await;
+    let stored: Result<(), AppError> = async {
+        sqlx::query("DELETE FROM rp_logins WHERE expires_at < unixepoch()")
+            .execute(&db)
+            .await?;
+        sqlx::query(
+            "INSERT INTO rp_logins (state_hash, tenant, verifier, nonce, return_to, expires_at)
+             VALUES (?, ?, ?, ?, ?, unixepoch() + ?)",
+        )
+        .bind(sha256_hex(&st))
+        .bind(site.tenant.domain.as_str())
+        .bind(&verifier)
+        .bind(&nonce)
+        .bind(&app_base)
+        .bind(PENDING_TTL)
+        .execute(&db)
+        .await?;
+        Ok(())
+    }
+    .await;
+    if let Err(e) = stored {
+        return e.into_response();
+    }
+    let mut q = url::form_urlencoded::Serializer::new(String::new());
+    q.append_pair("response_type", "code")
+        .append_pair("client_id", &site.client_id)
+        .append_pair("redirect_uri", &site.redirect_uri())
+        .append_pair("scope", "openid profile")
+        .append_pair("state", &st)
+        .append_pair("nonce", &nonce)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256");
+    let mut res = see_other(&format!(
+        "{}/oidc/authorize?{}",
+        oidc::issuer(&site.idp),
+        q.finish()
+    ));
+    // Lax, not Strict: it must come back on the IdP's top-level redirect to the callback.
+    res.headers_mut().insert(
+        SET_COOKIE,
+        cookie(STATE_COOKIE, &st, PENDING_TTL, "/auth/callback", "Lax"),
+    );
+    res
+}
+
+#[derive(Deserialize)]
+struct CallbackQuery {
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    iss: String,
+    #[serde(default)]
+    error: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct Pending {
+    tenant: String,
+    verifier: String,
+    nonce: String,
+    return_to: String,
+    expires_at: i64,
+}
+
+#[derive(Template)]
+#[template(path = "continue.html")]
+struct ContinuePage<'a> {
+    text: &'a str,
+    next: &'a str,
+}
+
+/// A page that moves on to `next` by meta refresh (no JS) with a link as fallback. Used where
+/// a redirect won't do:
+/// - after a form POST whose next stop leads to another origin, because browsers check CSP
+///   `form-action 'self'` against every redirect that follows a form submission;
+/// - after setting a `SameSite=Strict` cookie in a cross-site redirect chain.
+pub(crate) fn continue_page(text: &str, next: &str) -> Response {
+    match (ContinuePage { text, next }).render() {
+        Ok(body) => (StatusCode::OK, page_headers(), body).into_response(),
+        Err(e) => AppError::Internal(format!("template: {e}")).into_response(),
+    }
+}
+
+async fn callback(
+    site: RpSite,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CallbackQuery>,
+) -> Response {
+    let host = site.tenant.domain.as_str();
+    let fail = |msg: &str| {
+        let mut r = message(
+            host,
+            StatusCode::BAD_REQUEST,
+            "Sign-in didn't finish",
+            msg,
+            "/",
+        );
+        r.headers_mut().insert(
+            SET_COOKIE,
+            cookie(STATE_COOKIE, "", 0, "/auth/callback", "Lax"),
+        );
+        r
+    };
+    // Only the browser that started this sign-in may finish it.
+    let started_here = token(&headers, STATE_COOKIE)
+        .is_some_and(|c| !q.state.is_empty() && bool::from(c.as_bytes().ct_eq(q.state.as_bytes())));
+    if !started_here {
+        return fail("This sign-in wasn't started in this browser, or it expired. Start again.");
+    }
+    let db = state.db().await;
+    let pending: Option<Pending> = match sqlx::query_as(
+        "DELETE FROM rp_logins WHERE state_hash = ?
+         RETURNING tenant, verifier, nonce, return_to, expires_at",
+    )
+    .bind(sha256_hex(&q.state))
+    .fetch_optional(&db)
+    .await
+    {
+        Ok(p) => p,
+        Err(e) => return AppError::from(e).into_response(),
+    };
+    let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
+    let Some(p) = pending.filter(|p| p.tenant == host && p.expires_at > now) else {
+        return fail("This sign-in expired or was already used. Start again.");
+    };
+    let issuer = oidc::issuer(&site.idp);
+    if q.iss != issuer {
+        return fail("The sign-in response came from the wrong place.");
+    }
+    if !q.error.is_empty() || q.code.is_empty() {
+        return fail("Sign-in was cancelled or refused.");
+    }
+    let client = match oidc::load_client(&db, &site.client_id).await {
+        Ok(Some(c)) if c.public => c,
+        Ok(_) => {
+            return AppError::Internal(format!(
+                "sso_client {:?} must be a registered public OIDC client",
+                site.client_id
+            ))
+            .into_response();
+        }
+        Err(e) => return e.into_response(),
+    };
+    let tokens = match oidc::redeem(
+        &state,
+        &site.idp,
+        &client,
+        &site.client_id,
+        &q.code,
+        &site.redirect_uri(),
+        &p.verifier,
+    )
+    .await
+    {
+        Ok(Ok(t)) => t,
+        Ok(Err(_)) => return fail("The sign-in code didn't work. Start again."),
+        Err(e) => return e.into_response(),
+    };
+    // Verify the ID token as an outside relying party would.
+    let claims = state
+        .0
+        .oidc
+        .as_ref()
+        .and_then(|k| k.verify(&tokens.id_token));
+    let valid = claims.as_ref().is_some_and(|c| {
+        c["iss"] == issuer.as_str()
+            && c["aud"] == site.client_id.as_str()
+            && c["nonce"] == p.nonce.as_str()
+            && c["exp"].as_i64().is_some_and(|exp| exp > now)
+    });
+    let user_id = claims
+        .as_ref()
+        .and_then(|c| c["sub"].as_str())
+        .and_then(|s| s.parse::<i64>().ok());
+    let (true, Some(user_id)) = (valid, user_id) else {
+        return AppError::Internal("ID token failed verification".into()).into_response();
+    };
+    let ttl = state
+        .0
+        .env
+        .get("SESSION_TTL_H")
+        .and_then(|h| h.parse::<i64>().ok())
+        .unwrap_or(24)
+        * 3600;
+    let session = new_token();
+    if let Err(e) = sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, stage, expires_at)
+         VALUES (?, ?, 'full', unixepoch() + ?)",
+    )
+    .bind(sha256_hex(&session))
+    .bind(user_id)
+    .bind(ttl)
+    .execute(&db)
+    .await
+    {
+        return AppError::from(e).into_response();
+    }
+    let mut res = continue_page("You're signed in.", &p.return_to);
+    let h = res.headers_mut();
+    h.append(
+        SET_COOKIE,
+        cookie(&state.0.cookie_name, &session, ttl, "/", "Strict"),
+    );
+    h.append(
+        SET_COOKIE,
+        cookie(STATE_COOKIE, "", 0, "/auth/callback", "Lax"),
+    );
+    res
+}
+
+/// `/<app>/logout`: end this origin's session and go back to the app, as the reference does.
+async fn logout(
+    _site: RpSite, // only on sites that sign in through an IdP
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+) -> Response {
+    if let Some(t) = token(&headers, &state.0.cookie_name)
+        && let Err(e) = sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+            .bind(sha256_hex(&t))
+            .execute(&state.db().await)
+            .await
+    {
+        return AppError::from(e).into_response();
+    }
+    let base = uri
+        .path()
+        .strip_suffix("/logout")
+        .unwrap_or("/")
+        .to_string();
+    let mut res = see_other(&base);
+    res.headers_mut().insert(
+        SET_COOKIE,
+        cookie(&state.0.cookie_name, "", 0, "/", "Strict"),
+    );
+    res
+}

@@ -52,20 +52,21 @@ status = 200
 contains = ["n3xu5 mail", "wants you to sign in", 'name="return_to"']
 
 [[step]]
-name = "signing in goes back to /oidc/authorize"
+name = "signing in continues to /oidc/authorize"
 method = "POST"
 path = "/login"
 form = { handle = "carol", password = "correct-horse-battery", return_to = "/oidc/authorize?response_type=code&client_id=mail&redirect_uri=https%3A%2F%2Fn3xu5.art%2Fmail%2Fcallback&scope=openid+profile&state=s2&nonce=n2&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" }
 [step.expect]
-status = 303
-location_prefix = "/oidc/authorize?"
+# A page that continues to /oidc/authorize, not a redirect: CSP form-action 'self' also
+# applies to redirects after a form POST, and this chain ends on the client's origin.
+status = 200
+headers_absent = ["location"]
+contains = ['http-equiv="refresh"', "/oidc/authorize?"]
 set_cookie = ["n3xu5_idp"]
-[step.capture]
-back = { from = "location", regex = '^(.*)$' }
 
 [[step]]
 name = "signed in, a first-party client gets a code straight away"
-path = "${back}"
+path = "/oidc/authorize?response_type=code&client_id=mail&redirect_uri=https%3A%2F%2Fn3xu5.art%2Fmail%2Fcallback&scope=openid+profile&state=s2&nonce=n2&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
 [step.expect]
 status = 303
 location_regex = '^https://n3xu5\.art/mail/callback\?code=[A-Za-z0-9_-]+&state=s2&iss=https%3A%2F%2Fsso\.n3xu5\.art$'

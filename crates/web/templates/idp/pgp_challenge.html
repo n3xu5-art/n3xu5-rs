@@ -1,0 +1,20 @@
+{% extends "idp/base.html" %}
+{% block title %}pgp challenge{% endblock %}
+{% block body %}
+<h1>Decrypt this challenge</h1>
+<div class="panel">
+  <p>This message is encrypted to your key
+  {% for f in fingerprints %}<code>{{ f }}</code>{% if !loop.last %}, {% endif %}{% endfor %}.
+  Copy it into a file, then run:</p>
+  <p><code>gpg --decrypt challenge.asc</code></p>
+  <p class="fine">Or paste it into your PGP app's "decrypt" box. It expires in {{ ttl_minutes }} minutes and works once.</p>
+  <textarea rows="12" readonly spellcheck="false" aria-label="Encrypted challenge">{{ challenge }}</textarea>
+</div>
+<form method="post" action="{{ action }}">
+  {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+  {% if let Some(id) = factor_id %}<input type="hidden" name="factor_id" value="{{ id }}">{% endif %}
+  <label for="nonce">Paste what it decrypts to</label>
+  <input id="nonce" name="nonce" autocomplete="off" spellcheck="false" required autofocus>
+  <button type="submit">Confirm</button>
+</form>
+{% endblock %}

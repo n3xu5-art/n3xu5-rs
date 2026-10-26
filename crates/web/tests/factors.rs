@@ -2,204 +2,11 @@
 //! brute-force guards, recovery codes, the crew floor, and that TOTP seeds are sealed at rest.
 //! Codes are computed from the secret shown on the enrolment page, as a phone would.
 
-use std::collections::BTreeMap;
+mod common;
 
-use axum::body::{Body, to_bytes};
-use axum::http::{Request, StatusCode};
+use axum::http::StatusCode;
+use common::*;
 use n3xu5_auth::totp;
-use n3xu5_web::config::Config;
-use n3xu5_web::state::AppState;
-use regex::Regex;
-use tower::ServiceExt;
-
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-const HOST: &str = "sso.n3xu5.art";
-
-struct Client {
-    app: axum::Router,
-    jar: BTreeMap<String, String>,
-}
-
-struct Res {
-    status: StatusCode,
-    location: Option<String>,
-    body: String,
-}
-
-impl Client {
-    /// Flow tests: a high limit, since every step comes from one client IP and enrolment,
-    /// verification and login share the auth bucket (that sharing is itself tested below).
-    async fn new() -> (Client, AppState) {
-        Client::with_limit(1000).await
-    }
-
-    /// `rate_limit`: login/verify attempts allowed per minute from the test's single client IP.
-    async fn with_limit(rate_limit: u32) -> (Client, AppState) {
-        let config = Config::from_toml(&format!(
-            r#"
-            listen = "127.0.0.1:0"
-            static_dir = "{ROOT}/static"
-            test_mode = true
-            seed = "{seed}"
-            [[tenant]]
-            domain = "{HOST}"
-            kind = "idp"
-            "#,
-            seed = relaxed_seed(rate_limit).display()
-        ))
-        .unwrap();
-        let state = AppState::build(config).await.unwrap();
-        let _ = std::fs::remove_file(relaxed_seed_path(rate_limit)); // read at build; not needed after
-        let app = n3xu5_web::router(state.clone());
-        (
-            Client {
-                app,
-                jar: BTreeMap::new(),
-            },
-            state,
-        )
-    }
-
-    async fn send(&mut self, req: axum::http::request::Builder, body: Body) -> Res {
-        let cookies: Vec<_> = self
-            .jar
-            .iter()
-            .filter(|(_, v)| !v.is_empty())
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect();
-        let mut req = req.header("host", HOST);
-        if !cookies.is_empty() {
-            req = req.header("cookie", cookies.join("; "));
-        }
-        let res = self
-            .app
-            .clone()
-            .oneshot(req.body(body).unwrap())
-            .await
-            .unwrap();
-        for c in res.headers().get_all("set-cookie") {
-            let c = c.to_str().unwrap();
-            let (k, v) = c.split(';').next().unwrap().split_once('=').unwrap();
-            let v = if c.contains("Max-Age=0") { "" } else { v };
-            self.jar.insert(k.to_string(), v.to_string());
-        }
-        let status = res.status();
-        let location = res
-            .headers()
-            .get("location")
-            .map(|l| l.to_str().unwrap().to_string());
-        let body =
-            String::from_utf8(to_bytes(res.into_body(), 1 << 22).await.unwrap().to_vec()).unwrap();
-        // Match on what a person reads: askama HTML-escapes (e.g. "didn't" → "didn&#39;t").
-        let body = body
-            .replace("&#39;", "'")
-            .replace("&quot;", "\"")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&");
-        Res {
-            status,
-            location,
-            body,
-        }
-    }
-
-    async fn get(&mut self, path: &str) -> Res {
-        self.send(Request::get(path), Body::empty()).await
-    }
-
-    async fn post(&mut self, path: &str, form: &[(&str, &str)]) -> Res {
-        let body: Vec<String> = form
-            .iter()
-            .map(|(k, v)| format!("{k}={}", enc(v)))
-            .collect();
-        self.send(
-            Request::post(path).header("content-type", "application/x-www-form-urlencoded"),
-            Body::from(body.join("&")),
-        )
-        .await
-    }
-
-    async fn login(&mut self, handle: &str, password: &str) -> Res {
-        self.post("/login", &[("handle", handle), ("password", password)])
-            .await
-    }
-
-    /// Enrol an authenticator app; returns (secret, the step used, the recovery codes shown).
-    async fn enrol_totp(&mut self) -> (Vec<u8>, u64, Vec<String>) {
-        let page = self.get("/factors/totp/new").await;
-        assert_eq!(page.status, StatusCode::OK);
-        assert!(
-            page.body.contains("data:image/svg+xml;base64,"),
-            "QR code rendered without JS"
-        );
-        let secret_b32 = cap(&page.body, r"<code>([A-Z2-7]{16,})</code>");
-        let factor_id = cap(&page.body, r#"name="factor_id" value="(\d+)""#);
-        let secret = totp::secret_from_base32(&secret_b32).unwrap();
-
-        let wrong = self
-            .post(
-                "/factors/totp/new",
-                &[
-                    ("factor_id", &factor_id),
-                    ("code", "000000"),
-                    ("label", "x"),
-                ],
-            )
-            .await;
-        assert!(
-            wrong.body.contains("didn't match"),
-            "a wrong code doesn't turn it on"
-        );
-
-        let now = unix_now();
-        let code = totp::code_at(&secret, now);
-        let ok = self
-            .post(
-                "/factors/totp/new",
-                &[
-                    ("factor_id", &factor_id),
-                    ("code", &code),
-                    ("label", "my phone"),
-                ],
-            )
-            .await;
-        assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
-        let codes: Vec<String> =
-            Regex::new(r"<code>([0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4})</code>")
-                .unwrap()
-                .captures_iter(&ok.body)
-                .map(|c| c[1].to_string())
-                .collect();
-        (secret, now / totp::STEP_SECS, codes)
-    }
-}
-
-fn enc(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
-fn cap(body: &str, re: &str) -> String {
-    Regex::new(re)
-        .unwrap()
-        .captures(body)
-        .unwrap_or_else(|| panic!("{re} not in page"))[1]
-        .to_string()
-}
-
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
 
 #[tokio::test]
 async fn enrol_then_sign_in_with_a_code_and_replays_fail() {
@@ -360,10 +167,7 @@ async fn members_can_remove_factors_and_cannot_touch_someone_elses() {
     let danas_pending = cap(&page.body, r#"name="factor_id" value="(\d+)""#);
 
     // carol in the same instance (shares state via a second client on the same router)
-    let mut carol = Client {
-        app: n3xu5_web::router(state.clone()),
-        jar: BTreeMap::new(),
-    };
+    let mut carol = Client::on(&state);
     carol.login("carol", "correct-horse-battery").await;
     let r = carol
         .post(
@@ -411,21 +215,6 @@ async fn members_can_remove_factors_and_cannot_touch_someone_elses() {
     assert_eq!(left, 0, "recovery codes go with the last factor");
 }
 
-/// The shared seed with a different auth rate limit, written to a temp file per test process.
-fn relaxed_seed(limit: u32) -> std::path::PathBuf {
-    let mut seed: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(format!("{ROOT}/scenarios/seed.json")).unwrap(),
-    )
-    .unwrap();
-    seed["rate_limits"]["RL_AUTH"]["limit"] = limit.into();
-    let p = std::env::temp_dir().join(format!(
-        "n3xu5-factors-seed-{}-{limit}.json",
-        std::process::id()
-    ));
-    std::fs::write(&p, seed.to_string()).unwrap();
-    p
-}
-
 #[tokio::test]
 async fn code_attempts_share_the_login_rate_limit() {
     let (mut c, _) = Client::with_limit(5).await;
@@ -449,11 +238,4 @@ async fn code_attempts_share_the_login_rate_limit() {
         r.body.contains("slow down"),
         "the 6th auth attempt in a minute is refused, whichever form"
     );
-}
-
-fn relaxed_seed_path(limit: u32) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "n3xu5-factors-seed-{}-{limit}.json",
-        std::process::id()
-    ))
 }

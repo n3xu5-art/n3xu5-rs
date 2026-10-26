@@ -3,8 +3,11 @@
 //!
 //! - RS-22a: password login, IdP sessions, logout.
 //! - RS-22b: authenticator-app codes (TOTP) and recovery codes: enrol, verify at login,
-//!   remove, regenerate. PGP challenge (22c), passkeys (22d), email codes (22e), OIDC (RS-35)
-//!   and security policies (22f) build on this.
+//!   remove, regenerate. Passkeys (22d), email codes (22e), OIDC (RS-35) and security policies
+//!   (22f) build on this.
+//! - RS-22c: the PGP challenge. A random nonce is encrypted to the member's key; decrypting it
+//!   (`gpg --decrypt`) and pasting it back proves they hold the private key. The server only
+//!   ever sees public keys.
 //!
 //! The session cookie (`n3xu5_idp`) is **host-only** (no `Domain`), `Secure`, `HttpOnly`, and
 //! `SameSite=Lax`, so it's sent when a relying party sends the user here by top-level
@@ -13,7 +16,9 @@
 //! Second-factor codes are guarded three ways: the per-IP auth rate limit; a per-session
 //! limit ([`MAX_CODE_ATTEMPTS`] wrong codes destroy the half-finished session, so the password
 //! must be entered again); and, for TOTP, a replay guard (an accepted 30 s step is never accepted
-//! again, enforced by a conditional `UPDATE` so concurrent requests can't both win).
+//! again, enforced by a conditional `UPDATE` so concurrent requests can't both win). PGP
+//! challenges are 256-bit, single use (also a conditional `UPDATE`) and expire after
+//! `PGP_CHALLENGE_TTL_M` minutes (default 10, as in the reference).
 
 use askama::Template;
 use axum::Form;
@@ -28,6 +33,7 @@ use base64::Engine as _;
 use n3xu5_auth::credential::{Credential, PasswordCredential};
 use n3xu5_auth::{recovery, totp};
 use n3xu5_core::Role;
+use n3xu5_pgp::{Cert, Format, Payload, PgpError};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
@@ -67,6 +73,10 @@ pub fn routes() -> Router<AppState> {
         .route("/verify", get(verify_page).post(verify_totp))
         .route("/verify/recovery", post(verify_recovery))
         .route("/factors/totp/new", get(totp_new_page).post(totp_confirm))
+        .route("/verify/pgp", post(verify_pgp))
+        .route("/verify/pgp/challenge", post(verify_pgp_challenge))
+        .route("/factors/pgp/new", get(pgp_new_page).post(pgp_enrol))
+        .route("/factors/pgp/confirm", post(pgp_confirm))
         .route("/factors/recovery/new", post(recovery_regenerate))
         .route("/factors/{id}/delete", post(factor_delete))
 }
@@ -115,6 +125,67 @@ struct VerifyPage<'a> {
     host: &'a str,
     handle: &'a str,
     has_totp: bool,
+    has_pgp: bool,
+    error: Option<&'a str>,
+}
+
+/// Which ways to confirm `/verify` offers (recovery codes always).
+#[derive(Clone, Copy)]
+struct Offered {
+    totp: bool,
+    pgp: bool,
+}
+
+impl Offered {
+    fn of(factors: &[FactorRow]) -> Offered {
+        Offered {
+            totp: factors.iter().any(|f| f.method == "totp"),
+            pgp: factors.iter().any(|f| f.method == "pgp_challenge"),
+        }
+    }
+}
+
+fn verify_page_with(
+    host: &str,
+    handle: &str,
+    offered: Offered,
+    status: StatusCode,
+    error: &str,
+) -> Response {
+    page(
+        status,
+        VerifyPage {
+            host,
+            handle,
+            has_totp: offered.totp,
+            has_pgp: offered.pgp,
+            error: Some(error),
+        }
+        .render(),
+    )
+}
+
+#[derive(Template)]
+#[template(path = "idp/pgp_new.html")]
+struct PgpNewPage<'a> {
+    host: &'a str,
+    public_key: &'a str,
+    label: &'a str,
+    error: Option<&'a str>,
+}
+
+/// An encrypted challenge to decrypt and paste back, at enrolment or at sign-in.
+#[derive(Template)]
+#[template(path = "idp/pgp_challenge.html")]
+struct PgpChallengePage<'a> {
+    host: &'a str,
+    /// Where the answer is posted.
+    action: &'a str,
+    /// Set at enrolment: the pending factor.
+    factor_id: Option<i64>,
+    challenge: String,
+    fingerprints: Vec<String>,
+    ttl_minutes: i64,
     error: Option<&'a str>,
 }
 
@@ -296,11 +367,12 @@ struct FactorRow {
     label: String,
     secret_sealed: Option<Vec<u8>>,
     last_used_step: Option<i64>,
+    public_key: Option<String>,
 }
 
 async fn confirmed_factors(db: &SqlitePool, user_id: i64) -> Result<Vec<FactorRow>, AppError> {
     Ok(sqlx::query_as(
-        "SELECT id, method, label, secret_sealed, last_used_step FROM user_factors
+        "SELECT id, method, label, secret_sealed, last_used_step, public_key FROM user_factors
           WHERE user_id = ? AND confirmed = 1 ORDER BY id",
     )
     .bind(user_id)
@@ -590,8 +662,8 @@ async fn verify_page(
         Ok(s) => s,
         Err(r) => return *r,
     };
-    let has_totp = match confirmed_factors(&db, s.user_id).await {
-        Ok(f) => f.iter().any(|f| f.method == "totp"),
+    let offered = match confirmed_factors(&db, s.user_id).await {
+        Ok(f) => Offered::of(&f),
         Err(e) => return e.into_response(),
     };
     page(
@@ -599,7 +671,8 @@ async fn verify_page(
         VerifyPage {
             host: t.domain.as_str(),
             handle: &s.handle,
-            has_totp,
+            has_totp: offered.totp,
+            has_pgp: offered.pgp,
             error: None,
         }
         .render(),
@@ -617,7 +690,7 @@ async fn wrong_code_response(
     host: &str,
     db: &SqlitePool,
     s: &IdpSession,
-    has_totp: bool,
+    offered: Offered,
     msg: &str,
 ) -> Response {
     match wrong_code(db, s).await {
@@ -632,16 +705,7 @@ async fn wrong_code_response(
             res.headers_mut().insert(SET_COOKIE, cookie("", 0));
             res
         }
-        Ok(false) => page(
-            StatusCode::OK,
-            VerifyPage {
-                host,
-                handle: &s.handle,
-                has_totp,
-                error: Some(msg),
-            }
-            .render(),
-        ),
+        Ok(false) => verify_page_with(host, &s.handle, offered, StatusCode::OK, msg),
         Err(e) => e.into_response(),
     }
 }
@@ -662,22 +726,20 @@ async fn verify_totp(
         Ok(s) => s,
         Err(r) => return *r,
     };
-    if !state.limiters().await.allow(Bucket::Auth, &ip) {
-        return page(
-            StatusCode::TOO_MANY_REQUESTS,
-            VerifyPage {
-                host,
-                handle: &s.handle,
-                has_totp: true,
-                error: Some("slow down"),
-            }
-            .render(),
-        );
-    }
     let factors = match confirmed_factors(&db, s.user_id).await {
         Ok(f) => f,
         Err(e) => return e.into_response(),
     };
+    let offered = Offered::of(&factors);
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return verify_page_with(
+            host,
+            &s.handle,
+            offered,
+            StatusCode::TOO_MANY_REQUESTS,
+            "slow down",
+        );
+    }
     let now = now_secs();
     for f in factors.iter().filter(|f| f.method == "totp") {
         let Some(secret) = f
@@ -717,7 +779,7 @@ async fn verify_totp(
         host,
         &db,
         &s,
-        true,
+        offered,
         "That code didn't work. Check your app and try again.",
     )
     .await
@@ -739,17 +801,17 @@ async fn verify_recovery(
         Ok(s) => s,
         Err(r) => return *r,
     };
-    let has_totp = matches!(confirmed_factors(&db, s.user_id).await, Ok(f) if f.iter().any(|f| f.method == "totp"));
+    let offered = match confirmed_factors(&db, s.user_id).await {
+        Ok(f) => Offered::of(&f),
+        Err(e) => return e.into_response(),
+    };
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
-        return page(
+        return verify_page_with(
+            host,
+            &s.handle,
+            offered,
             StatusCode::TOO_MANY_REQUESTS,
-            VerifyPage {
-                host,
-                handle: &s.handle,
-                has_totp,
-                error: Some("slow down"),
-            }
-            .render(),
+            "slow down",
         );
     }
     let spent = sqlx::query(
@@ -770,7 +832,7 @@ async fn verify_recovery(
                 host,
                 &db,
                 &s,
-                has_totp,
+                offered,
                 "That recovery code didn't work, or it's been used.",
             )
             .await
@@ -918,7 +980,7 @@ async fn totp_confirm(
         .await;
     };
     let label: String = form.label.trim().chars().take(40).collect();
-    let result: Result<Option<Vec<String>>, AppError> = async {
+    let result: Result<(), AppError> = async {
         sqlx::query(
             "UPDATE user_factors SET confirmed = 1, last_used_step = ?, label = ? WHERE id = ?",
         )
@@ -927,12 +989,30 @@ async fn totp_confirm(
         .bind(form.factor_id)
         .execute(&db)
         .await?;
+        Ok(())
+    }
+    .await;
+    match result {
+        Ok(()) => enrolled(&state, &db, host, &s, "totp").await,
+        Err(e) => e.into_response(),
+    }
+}
+
+/// After a factor is confirmed: an enrol-only session is now signed in with it, and a first
+/// factor gets recovery codes, shown now while the member is paying attention.
+async fn enrolled(
+    state: &AppState,
+    db: &SqlitePool,
+    host: &str,
+    s: &IdpSession,
+    method: &str,
+) -> Response {
+    let result: Result<Option<Vec<String>>, AppError> = async {
         if s.stage == "enroll" {
-            complete(&state, &db, &s, "totp").await?;
+            complete(state, db, s, method).await?;
         }
-        // First factor: hand out recovery codes now, while the member is paying attention.
-        if recovery_left(&db, s.user_id).await? == 0 {
-            Ok(Some(store_recovery_codes(&db, s.user_id).await?))
+        if recovery_left(db, s.user_id).await? == 0 {
+            Ok(Some(store_recovery_codes(db, s.user_id).await?))
         } else {
             Ok(None)
         }
@@ -1030,4 +1110,449 @@ async fn factor_delete(
         Ok(()) => redirect("/"),
         Err(e) => e.into_response(),
     }
+}
+
+// ── PGP challenge (22c) ──────────────────────────────────────────────────────────────────
+
+/// Pasted keys larger than this are refused before parsing (a real public key with a few
+/// subkeys and signatures is a few KiB).
+const MAX_PUBLIC_KEY_BYTES: usize = 64 * 1024;
+
+fn now_i64() -> i64 {
+    i64::try_from(now_secs()).unwrap_or(i64::MAX)
+}
+
+fn pgp_ttl_minutes(state: &AppState) -> i64 {
+    state
+        .0
+        .env
+        .get("PGP_CHALLENGE_TTL_M")
+        .and_then(|m| m.parse().ok())
+        .filter(|m: &i64| *m > 0)
+        .unwrap_or(10)
+}
+
+/// The nonce as people paste it back: surrounding whitespace dropped (gpg prints a newline).
+fn nonce_hash(nonce: &str) -> String {
+    sha256_hex(nonce.trim())
+}
+
+/// Store a fresh challenge for `user_id` (replacing any outstanding one for the same purpose:
+/// sign-in when `factor_id` is `None`, else that pending factor) and encrypt its nonce to
+/// `certs`. Returns the armored message.
+async fn issue_challenge(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+    factor_id: Option<i64>,
+    certs: &[&Cert],
+) -> Result<Result<String, PgpError>, AppError> {
+    let nonce = new_token();
+    let armored = match n3xu5_pgp::encrypt(certs, Payload::Text(&nonce), Format::Armored, now_i64())
+    {
+        Ok(bytes) => String::from_utf8(bytes).map_err(|_| AppError::Internal("armor".into()))?,
+        Err(e) => return Ok(Err(e)),
+    };
+    let mut tx = db.begin().await?;
+    sqlx::query("DELETE FROM pgp_challenges WHERE user_id = ? AND factor_id IS ?")
+        .bind(user_id)
+        .bind(factor_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO pgp_challenges (user_id, nonce_hash, expires_at, factor_id)
+         VALUES (?, ?, unixepoch() + ?, ?)",
+    )
+    .bind(user_id)
+    .bind(nonce_hash(&nonce))
+    .bind(pgp_ttl_minutes(state) * 60)
+    .bind(factor_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Ok(armored))
+}
+
+/// Spend the matching live challenge. True only for the one request that spends it.
+async fn spend_challenge(
+    db: &SqlitePool,
+    user_id: i64,
+    factor_id: Option<i64>,
+    nonce: &str,
+) -> Result<bool, AppError> {
+    let r = sqlx::query(
+        "UPDATE pgp_challenges SET used = 1
+          WHERE user_id = ? AND factor_id IS ? AND nonce_hash = ? AND used = 0
+            AND expires_at > unixepoch()",
+    )
+    .bind(user_id)
+    .bind(factor_id)
+    .bind(nonce_hash(nonce))
+    .execute(db)
+    .await?;
+    Ok(r.rows_affected() == 1)
+}
+
+fn challenge_page(
+    state: &AppState,
+    host: &str,
+    action: &str,
+    factor_id: Option<i64>,
+    challenge: String,
+    certs: &[&Cert],
+    error: Option<&str>,
+) -> Response {
+    page(
+        StatusCode::OK,
+        PgpChallengePage {
+            host,
+            action,
+            factor_id,
+            challenge,
+            fingerprints: certs.iter().map(|c| c.fingerprint()).collect(),
+            ttl_minutes: pgp_ttl_minutes(state),
+            error,
+        }
+        .render(),
+    )
+}
+
+/// The member's confirmed PGP factors' keys that can be encrypted to right now.
+fn usable_certs(factors: &[FactorRow]) -> Vec<Cert> {
+    let now = now_i64();
+    factors
+        .iter()
+        .filter(|f| f.method == "pgp_challenge")
+        .filter_map(|f| f.public_key.as_deref())
+        .filter_map(|k| Cert::from_armored(k).ok())
+        .filter(|c| c.can_encrypt(now))
+        .collect()
+}
+
+/// Sign-in: a challenge encrypted to every usable PGP factor key the member has, so any one
+/// of their keys can answer it.
+async fn verify_pgp_challenge(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    headers: HeaderMap,
+) -> Response {
+    let host = t.domain.as_str();
+    if !origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    let db = state.db().await;
+    let s = match require(&db, &headers, &["second_factor"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    let factors = match confirmed_factors(&db, s.user_id).await {
+        Ok(f) => f,
+        Err(e) => return e.into_response(),
+    };
+    let offered = Offered::of(&factors);
+    // Issuing costs an encryption: it shares the auth bucket like every other attempt.
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return verify_page_with(
+            host,
+            &s.handle,
+            offered,
+            StatusCode::TOO_MANY_REQUESTS,
+            "slow down",
+        );
+    }
+    let certs = usable_certs(&factors);
+    if certs.is_empty() {
+        return verify_page_with(
+            host,
+            &s.handle,
+            offered,
+            StatusCode::OK,
+            "Your PGP key has expired or been revoked, so we can't send it a challenge. Use another way below.",
+        );
+    }
+    let refs: Vec<&Cert> = certs.iter().collect();
+    match issue_challenge(&state, &db, s.user_id, None, &refs).await {
+        Ok(Ok(armored)) => challenge_page(&state, host, "/verify/pgp", None, armored, &refs, None),
+        Ok(Err(_)) => verify_page_with(
+            host,
+            &s.handle,
+            offered,
+            StatusCode::OK,
+            "We couldn't encrypt a challenge to your PGP key. Use another way below.",
+        ),
+        Err(e) => e.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct NonceForm {
+    #[serde(default)]
+    factor_id: Option<i64>,
+    #[serde(default)]
+    nonce: String,
+}
+
+async fn verify_pgp(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    headers: HeaderMap,
+    Form(form): Form<NonceForm>,
+) -> Response {
+    let host = t.domain.as_str();
+    if !origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    let db = state.db().await;
+    let s = match require(&db, &headers, &["second_factor"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    let offered = match confirmed_factors(&db, s.user_id).await {
+        Ok(f) => Offered::of(&f),
+        Err(e) => return e.into_response(),
+    };
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return verify_page_with(
+            host,
+            &s.handle,
+            offered,
+            StatusCode::TOO_MANY_REQUESTS,
+            "slow down",
+        );
+    }
+    if !offered.pgp {
+        return redirect("/verify");
+    }
+    match spend_challenge(&db, s.user_id, None, &form.nonce).await {
+        Ok(true) => match complete(&state, &db, &s, "pgp_challenge").await {
+            Ok(()) => redirect("/"),
+            Err(e) => e.into_response(),
+        },
+        Ok(false) => {
+            wrong_code_response(
+                host,
+                &db,
+                &s,
+                offered,
+                "That didn't match the challenge, or the challenge expired. Ask for a new one.",
+            )
+            .await
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn pgp_new_page(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let db = state.db().await;
+    let s = match require(&db, &headers, &["full", "enroll"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    // Prefill with the mail key, if the member has one: most people use the same key.
+    let mail_key: Option<Option<String>> =
+        match sqlx::query_scalar("SELECT pgp_pubkey FROM users WHERE id = ?")
+            .bind(s.user_id)
+            .fetch_optional(&db)
+            .await
+        {
+            Ok(k) => k,
+            Err(e) => return AppError::from(e).into_response(),
+        };
+    let mail_key = mail_key.flatten().unwrap_or_default();
+    page(
+        StatusCode::OK,
+        PgpNewPage {
+            host: t.domain.as_str(),
+            public_key: &mail_key,
+            label: "",
+            error: None,
+        }
+        .render(),
+    )
+}
+
+#[derive(Deserialize)]
+struct PgpEnrolForm {
+    #[serde(default)]
+    public_key: String,
+    #[serde(default)]
+    label: String,
+}
+
+/// Check the pasted key, store it as a pending factor, and send it a challenge.
+async fn pgp_enrol(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    headers: HeaderMap,
+    Form(form): Form<PgpEnrolForm>,
+) -> Response {
+    let host = t.domain.as_str();
+    if !origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    let db = state.db().await;
+    let s = match require(&db, &headers, &["full", "enroll"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    let label: String = form.label.trim().chars().take(40).collect();
+    let refuse = |key: &str, msg: &str| {
+        page(
+            StatusCode::OK,
+            PgpNewPage {
+                host,
+                public_key: key,
+                label: &label,
+                error: Some(msg),
+            }
+            .render(),
+        )
+    };
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return refuse(&form.public_key, "slow down");
+    }
+    if form.public_key.len() > MAX_PUBLIC_KEY_BYTES {
+        return refuse("", "That's too large to be a public key.");
+    }
+    let cert = match Cert::from_armored(form.public_key.trim()) {
+        Ok(c) => c,
+        // Never echo a private key back into the page.
+        Err(PgpError::WrongKeyKind) => {
+            return refuse(
+                "",
+                "That's a PRIVATE key. Never paste your private key anywhere, here included. It \
+                 wasn't saved. If you think anyone else could have seen it, revoke it and make a new \
+                 one. Paste the PUBLIC key (gpg --armor --export you@example.org).",
+            );
+        }
+        Err(_) => {
+            return refuse(
+                &form.public_key,
+                "That isn't a readable PGP public key. Paste the whole block, from -----BEGIN PGP PUBLIC KEY BLOCK----- to the END line.",
+            );
+        }
+    };
+    if !cert.can_encrypt(now_i64()) {
+        return refuse(
+            &form.public_key,
+            "That key has no usable encryption key: it may have expired or been revoked, or have no encryption subkey.",
+        );
+    }
+    let result: Result<i64, AppError> = async {
+        sqlx::query(
+            "DELETE FROM user_factors WHERE user_id = ? AND method = 'pgp_challenge' AND confirmed = 0",
+        )
+        .bind(s.user_id)
+        .execute(&db)
+        .await?;
+        Ok(sqlx::query_scalar(
+            "INSERT INTO user_factors (user_id, method, label, public_key)
+             VALUES (?, 'pgp_challenge', ?, ?) RETURNING id",
+        )
+        .bind(s.user_id)
+        .bind(&label)
+        .bind(cert.to_armored())
+        .fetch_one(&db)
+        .await?)
+    }
+    .await;
+    let factor_id = match result {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+    match issue_challenge(&state, &db, s.user_id, Some(factor_id), &[&cert]).await {
+        Ok(Ok(armored)) => challenge_page(
+            &state,
+            host,
+            "/factors/pgp/confirm",
+            Some(factor_id),
+            armored,
+            &[&cert],
+            None,
+        ),
+        Ok(Err(_)) => refuse(&form.public_key, "We couldn't encrypt to that key."),
+        Err(e) => e.into_response(),
+    }
+}
+
+/// The pasted nonce proves the member can decrypt with the pending key: turn it on.
+async fn pgp_confirm(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    headers: HeaderMap,
+    Form(form): Form<NonceForm>,
+) -> Response {
+    let host = t.domain.as_str();
+    if !origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    let db = state.db().await;
+    let s = match require(&db, &headers, &["full", "enroll"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    let Some(factor_id) = form.factor_id else {
+        return redirect("/factors/pgp/new");
+    };
+    let key: Option<Option<String>> = match sqlx::query_scalar(
+        "SELECT public_key FROM user_factors
+          WHERE id = ? AND user_id = ? AND method = 'pgp_challenge' AND confirmed = 0",
+    )
+    .bind(factor_id)
+    .bind(s.user_id)
+    .fetch_optional(&db)
+    .await
+    {
+        Ok(k) => k,
+        Err(e) => return AppError::from(e).into_response(),
+    };
+    let Some(cert) = key.flatten().and_then(|k| Cert::from_armored(&k).ok()) else {
+        return redirect("/factors/pgp/new");
+    };
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return message(
+            host,
+            StatusCode::TOO_MANY_REQUESTS,
+            "slow down",
+            "Too many tries in a minute. Wait a moment, then start again.",
+            "/factors/pgp/new",
+        );
+    }
+    let spent = match spend_challenge(&db, s.user_id, Some(factor_id), &form.nonce).await {
+        Ok(v) => v,
+        Err(e) => return e.into_response(),
+    };
+    if !spent {
+        // A fresh challenge each miss: the old one may have expired, and a guess teaches nothing.
+        let msg = "That didn't match, or the challenge expired. Here's a new one.";
+        return match issue_challenge(&state, &db, s.user_id, Some(factor_id), &[&cert]).await {
+            Ok(Ok(armored)) => challenge_page(
+                &state,
+                host,
+                "/factors/pgp/confirm",
+                Some(factor_id),
+                armored,
+                &[&cert],
+                Some(msg),
+            ),
+            Ok(Err(_)) => redirect("/factors/pgp/new"),
+            Err(e) => e.into_response(),
+        };
+    }
+    if let Err(e) = sqlx::query("UPDATE user_factors SET confirmed = 1 WHERE id = ?")
+        .bind(factor_id)
+        .execute(&db)
+        .await
+    {
+        return AppError::from(e).into_response();
+    }
+    enrolled(&state, &db, host, &s, "pgp_challenge").await
 }

@@ -11,6 +11,11 @@
   <button type="submit">Confirm</button>
 </form>
 {% endif %}
+{% if has_pgp %}
+<form method="post" action="/verify/pgp/challenge">
+  <button type="submit">Use your PGP key</button>
+</form>
+{% endif %}
 <form method="post" action="/verify/recovery">
   <label for="recovery">Lost your phone? Use a recovery code</label>
   <input id="recovery" name="code" autocomplete="off" spellcheck="false" required>

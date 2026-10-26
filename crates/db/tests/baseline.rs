@@ -142,6 +142,20 @@ async fn baseline_matches_reference_schema() {
     let mut actual = introspect(&pool).await;
     // Tables added by migrations after the baseline. Each is listed by name, so a new table
     // must be acknowledged here deliberately; the baseline part stays an exact match.
+    // Columns later migrations add to baseline tables, also listed by name.
+    for (table, column) in POST_BASELINE_COLUMNS {
+        let t = actual
+            .tables
+            .get_mut(*table)
+            .unwrap_or_else(|| panic!("{table} missing"));
+        let before = t.columns.len();
+        t.columns.retain(|c| c.name != *column);
+        assert_eq!(
+            t.columns.len() + 1,
+            before,
+            "{table}.{column} is listed as post-baseline but no migration adds it"
+        );
+    }
     for later in POST_BASELINE_TABLES {
         assert!(
             actual.tables.remove(*later).is_some(),
@@ -151,6 +165,11 @@ async fn baseline_matches_reference_schema() {
 
     assert_eq!(actual, expected);
 }
+
+/// Columns migrations 0002+ add to reference tables.
+const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
+    ("pgp_challenges", "factor_id"), // 0004, RS-22c
+];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).
 const POST_BASELINE_TABLES: &[&str] = &[

@@ -31,6 +31,7 @@
   </form>
 {% endfor %}
 <p><a href="/factors/totp/new">+ Add an authenticator app</a></p>
+<p><a href="/factors/pgp/new">+ Add a PGP key</a></p>
 {% if has_factor %}
 <p class="fine">Recovery codes left: {{ recovery_left }}</p>
 <form method="post" action="/factors/recovery/new"><button type="submit">Make new recovery codes</button></form>

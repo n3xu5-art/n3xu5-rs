@@ -13,6 +13,7 @@ workspace = true
 n3xu5-auth = { workspace = true }
 n3xu5-core = { workspace = true }
 n3xu5-db = { workspace = true }
+n3xu5-pgp = { workspace = true }
 n3xu5-store = { workspace = true }
 axum = { workspace = true }
 askama = { workspace = true }
@@ -33,6 +34,8 @@ n3xu5-api = { workspace = true }
 bytes = { workspace = true }
 
 [dev-dependencies]
+pgp = { workspace = true }
+rand = { workspace = true }
 regex = { workspace = true }
 tower = { workspace = true, features = ["util"] }
 tokio = { workspace = true }

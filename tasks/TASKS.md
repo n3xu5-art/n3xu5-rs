@@ -453,9 +453,9 @@ password verification, the PGP challenge's semantics) is still compared against 
 
 | Slice | What | Notes |
 |---|---|---|
-| **22a** ✅ 10-25 (uncommitted) | runner `servers` field; `idp` tenant kind; IdP sessions (own table, own host-only cookie); no-JS password login page + `POST /login` (rate-limited, `Credential` verify, rehash-on-login); signed-in home; logout | Crew/admins without a factor land in an **enrol-only** state (global floor, D-19) |
-| **22b** ✅ 10-26 (uncommitted) | TOTP + recovery codes: enrol, verify, disable; factor table; TOTP secrets encrypted with an instance key | No-JS; `totp-rs` |
-| **22c** | PGP challenge as a factor (`n3xu5-pgp`), with the reference's semantics (nonce, TTL, single use) | Compared with the reference's `/auth/verify` behaviour |
+| **22a** ✅ 10-25 | runner `servers` field; `idp` tenant kind; IdP sessions (own table, own host-only cookie); no-JS password login page + `POST /login` (rate-limited, `Credential` verify, rehash-on-login); signed-in home; logout | Crew/admins without a factor land in an **enrol-only** state (global floor, D-19) |
+| **22b** ✅ 10-26 | TOTP + recovery codes: enrol, verify, disable; factor table; TOTP secrets encrypted with an instance key | No-JS; `totp-rs` |
+| **22c** ✅ 10-26 | PGP challenge as a factor (`n3xu5-pgp`), with the reference's semantics (nonce, TTL, single use) | Compared with the reference's `/auth/verify` behaviour |
 | **RS-35 core** | OIDC provider at the IdP, first-party apps as clients | Needed before apps can hand login to the IdP |
 | **22g** | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
 | **22f** | security policies: `security_policies` table, global floor in config, project-manager API/UI (validated with `Requirements::loosens`), suggestions, step-up at access | Logic already in `n3xu5-core::security` |
@@ -477,6 +477,26 @@ conditional `UPDATE` (mutation-tested: disabling it fails the replay test). Crew
 their only factor; enrolling lifts them out of enrol-only. **Production now needs
 `secrets_key_file`** (64 hex chars, kept outside `data_dir`); test mode uses a random key.
 6 integration tests in `crates/web/tests/factors.rs`.
+
+**22c done (C, 2026-10-26):** migration `0004_pgp_factor` (`user_factors.public_key`, the
+factor's own key, kept apart from the mail key `users.pgp_pubkey`, which only prefills the
+form; `pgp_challenges.factor_id`). The reference's challenge semantics are kept: 32-byte
+nonce, only `sha256` stored, `PGP_CHALLENGE_TTL_M` (default 10), single use, spent by a
+conditional `UPDATE`. A challenge is bound to its purpose: sign-in challenges have
+`factor_id IS NULL` and are encrypted to every usable PGP factor key the member has, while an
+enrolment challenge only confirms its own pending key and can't sign anyone in. Pasted private
+keys are refused, never stored and never echoed back. Keys with no usable encryption key, or
+over 64 KiB, are refused. Issuing a challenge spends an auth rate-limit token, since it costs an
+encryption. Wrong answers at sign-in count toward the 5-attempt limit; a wrong answer at
+enrolment gets a fresh challenge. 8 tests in `crates/web/tests/pgp_factor.rs`, with keys made
+in-test and challenges decrypted with `n3xu5_pgp::decrypt_text`. Mutation-tested: removing the
+purpose binding, single use, the expiry check, or the no-echo rule each fails its own test.
+The shared test client moved to `crates/web/tests/common/`. **RS-50 import:** a reference
+user with `pgp_pubkey` (who signs in with the PGP stage today) should get a confirmed
+`pgp_challenge` factor with that key, or they would lose their second factor in the move.
+`n3x smoke --server n3xu5d`: IdP scenarios pass. The 12 failures are reference routes not
+ported yet (`/sso` hub, `/mail`, `/board` logins, the full CSP and OIDC discovery). Those
+scenarios still run against both servers.
 
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:

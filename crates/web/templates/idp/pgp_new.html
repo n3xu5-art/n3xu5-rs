@@ -1,0 +1,20 @@
+{% extends "idp/base.html" %}
+{% block title %}pgp key{% endblock %}
+{% block body %}
+<h1>Add a PGP key</h1>
+<div class="panel">
+  <p>Signing in will send your key a short encrypted message. You decrypt it on your own
+  computer and paste the result back. Only your <b>public</b> key goes here; your private
+  key never leaves your machine.</p>
+  <p class="fine">To print your public key: <code>gpg --armor --export you@example.org</code></p>
+</div>
+<form method="post" action="/factors/pgp/new">
+  {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+  <label for="public_key">Your PGP public key</label>
+  <textarea id="public_key" name="public_key" rows="12" spellcheck="false" autocomplete="off" required placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----">{{ public_key }}</textarea>
+  <label for="label">Name this key (optional)</label>
+  <input id="label" name="label" maxlength="40" value="{{ label }}" placeholder="e.g. laptop key">
+  <button type="submit">Send it a challenge</button>
+</form>
+<p><a href="/">Back</a></p>
+{% endblock %}

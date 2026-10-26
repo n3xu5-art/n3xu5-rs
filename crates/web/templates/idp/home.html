@@ -5,16 +5,37 @@
 {% when HomeStage::Full %}
 <h1>Signed in as <em>{{ handle }}</em></h1>
 <p class="sub ok">You're signed in to n3xu5.</p>
+{% if let Some(n) = used_recovery_left %}
+<div class="panel" role="alert"><p>You signed in with a recovery code. You have <b>{{ n }}</b> left.
+{% if recovery_low %}Make new ones below.{% endif %}</p></div>
+{% endif %}
 {% when HomeStage::Enroll %}
 <h1>One more step, <em>{{ handle }}</em></h1>
 <div class="panel" role="alert">
-  <p>Your account needs a <b>second factor</b> before you can continue: a passkey, an
-  authenticator app, a code by email, or a PGP key.</p>
-  <p class="fine">Setting one up is coming in the next update.</p>
+  <p>Your account needs a <b>second factor</b> before you can continue. An authenticator app
+  on your phone is the quickest.</p>
 </div>
 {% when HomeStage::SecondFactor %}
 <h1>Confirm it's you, <em>{{ handle }}</em></h1>
-<div class="panel"><p>Use your second factor to finish signing in.</p></div>
+<p><a href="/verify">Continue signing in</a></p>
 {% endmatch %}
+
+{% if show_factors %}
+<h2 style="font-size:1rem;margin:1.4rem 0 .5rem">Second factors</h2>
+<div class="panel">
+{% if factors.is_empty() %}<p class="fine">None yet.</p>{% endif %}
+{% for f in factors %}
+  <form method="post" action="/factors/{{ f.id }}/delete" style="padding:.6rem;margin:.4rem 0">
+    <p><b>{{ f.kind }}</b>{% if !f.label.is_empty() %}: {{ f.label }}{% endif %}</p>
+    <button type="submit">Remove</button>
+  </form>
+{% endfor %}
+<p><a href="/factors/totp/new">+ Add an authenticator app</a></p>
+{% if has_factor %}
+<p class="fine">Recovery codes left: {{ recovery_left }}</p>
+<form method="post" action="/factors/recovery/new"><button type="submit">Make new recovery codes</button></form>
+{% endif %}
+</div>
+{% endif %}
 <form method="post" action="/logout"><button type="submit">Sign out</button></form>
 {% endblock %}

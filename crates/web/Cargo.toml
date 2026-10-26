@@ -18,6 +18,7 @@ axum = { workspace = true }
 askama = { workspace = true }
 base64 = { workspace = true }
 getrandom = { workspace = true }
+qrcodegen = { workspace = true }
 governor = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -32,5 +33,6 @@ n3xu5-api = { workspace = true }
 bytes = { workspace = true }
 
 [dev-dependencies]
+regex = { workspace = true }
 tower = { workspace = true, features = ["util"] }
 tokio = { workspace = true }

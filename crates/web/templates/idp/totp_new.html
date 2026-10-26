@@ -1,0 +1,19 @@
+{% extends "idp/base.html" %}
+{% block title %}authenticator app{% endblock %}
+{% block body %}
+<h1>Add an authenticator app</h1>
+<div class="panel">
+  <p>1. Open your authenticator app (for example Aegis, Google Authenticator or 2FAS) and scan this code:</p>
+  <p><img src="{{ qr_data_uri }}" alt="QR code for your authenticator app" width="232" height="232" style="background:#fff;padding:8px;margin:.8rem 0"></p>
+  <p class="fine">Can't scan? Type this key instead: <code>{{ secret_b32 }}</code></p>
+</div>
+<form method="post" action="/factors/totp/new">
+  {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+  <input type="hidden" name="factor_id" value="{{ factor_id }}">
+  <label for="code">2. Type the 6-digit code it shows</label>
+  <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" required autofocus>
+  <label for="label">Name this device (optional)</label>
+  <input id="label" name="label" maxlength="40" placeholder="e.g. my phone">
+  <button type="submit">Turn it on</button>
+</form>
+{% endblock %}

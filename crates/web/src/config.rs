@@ -22,6 +22,10 @@ pub struct Config {
     /// proxy that sets it (Caddy); otherwise the peer address is used.
     #[serde(default)]
     pub trust_forwarded: bool,
+    /// File holding the instance sealing key (64 hex characters = 32 bytes) that seals TOTP
+    /// secrets at rest. Keep it **outside** `data_dir`, so a copy of the database alone doesn't
+    /// reveal them. Required outside test mode; in test mode a random key is used when absent.
+    pub secrets_key_file: Option<PathBuf>,
     /// Test mode: in-memory DB and store loaded from `seed`, and `POST /__test/reset`.
     /// **Never** in production.
     #[serde(default)]

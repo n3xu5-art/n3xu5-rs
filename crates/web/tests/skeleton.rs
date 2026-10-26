@@ -18,6 +18,7 @@ fn config(test_mode: bool) -> Config {
         test_mode = {test_mode}
         seed = "{ROOT}/scenarios/seed.json"
         data_dir = "{dir}"
+        {key}
         [[tenant]]
         domain = "n3xu5.art"
         kind = "coop"
@@ -27,9 +28,22 @@ fn config(test_mode: bool) -> Config {
         "#,
         dir = std::env::temp_dir()
             .join(format!("n3xu5d-test-{}", std::process::id()))
-            .display()
+            .display(),
+        // only production mode needs a key file; test mode uses a random key
+        key = if test_mode {
+            String::new()
+        } else {
+            format!("secrets_key_file = \"{}\"", key_file().display())
+        }
     ))
     .unwrap()
+}
+
+/// A throwaway sealing-key file for the production-mode config (64 hex chars).
+fn key_file() -> std::path::PathBuf {
+    let p = std::env::temp_dir().join(format!("n3xu5d-test-key-{}", std::process::id()));
+    std::fs::write(&p, "11".repeat(32)).unwrap();
+    p
 }
 
 async fn app() -> (AppState, axum::Router) {
@@ -153,6 +167,7 @@ async fn reset_exists_only_in_test_mode() {
         "no reset endpoint outside test mode"
     );
     std::fs::remove_dir_all(&data_dir).unwrap(); // the file DB + objects this test created
+    let _ = std::fs::remove_file(key_file()); // the throwaway sealing key
 }
 
 fn cookie(token: &str) -> axum::http::HeaderMap {

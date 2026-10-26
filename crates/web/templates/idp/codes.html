@@ -1,0 +1,13 @@
+{% extends "idp/base.html" %}
+{% block title %}recovery codes{% endblock %}
+{% block body %}
+<h1>Save your recovery codes</h1>
+<div class="panel" role="alert">
+  <p>If you lose your phone, each of these lets you sign in <b>once</b>. Print them or write
+  them down and keep them somewhere safe. <b>They won't be shown again.</b></p>
+  <ul class="codes" style="list-style:none;font-size:1.1rem;margin:.8rem 0;line-height:1.9">
+  {% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}
+  </ul>
+</div>
+<p><a href="/">I've saved them, continue</a></p>
+{% endblock %}

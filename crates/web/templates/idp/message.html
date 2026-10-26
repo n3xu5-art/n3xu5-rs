@@ -1,0 +1,7 @@
+{% extends "idp/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<h1>{{ title }}</h1>
+<div class="panel" role="alert"><p>{{ message }}</p></div>
+<p><a href="{{ back }}">Back</a></p>
+{% endblock %}

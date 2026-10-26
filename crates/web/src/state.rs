@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use n3xu5_auth::sealed::SealKey;
 use n3xu5_core::Domain;
 use n3xu5_store::Store;
 use sqlx::SqlitePool;
@@ -29,6 +30,8 @@ pub struct Inner {
     pub cookie_name: String,
     pub rate_limits: RateLimits,
     pub seed: Option<Seed>,
+    /// Seals TOTP secrets at rest (`config.secrets_key_file`).
+    pub seal: SealKey,
     pub live: RwLock<Live>,
 }
 
@@ -64,6 +67,7 @@ impl AppState {
             return Err(StartError::Config("no [[tenant]] configured".into()));
         }
         let modules = Modules::load(&config.static_dir)?;
+        let seal = load_seal_key(&config)?;
 
         let (seed, env, rate_limits, cookie_name) = if config.test_mode {
             let path = config
@@ -96,6 +100,7 @@ impl AppState {
             cookie_name,
             rate_limits,
             seed,
+            seal,
             live: RwLock::new(live),
         })))
     }
@@ -141,4 +146,31 @@ async fn fresh_live(
         store,
         limiters: Arc::new(Limiters::new(limits)),
     })
+}
+
+/// The instance sealing key: 64 hex characters in `secrets_key_file`. Required outside test
+/// mode; test mode falls back to a random key (sealed data then lasts one process).
+fn load_seal_key(config: &Config) -> Result<SealKey, StartError> {
+    let Some(path) = &config.secrets_key_file else {
+        return if config.test_mode {
+            Ok(SealKey::from_bytes(&SealKey::generate_bytes()))
+        } else {
+            Err(StartError::Config(
+                "secrets_key_file is required (64 hex chars; keep it outside data_dir)".into(),
+            ))
+        };
+    };
+    let text = std::fs::read_to_string(path)?;
+    let hex = text.trim();
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(StartError::Config(format!(
+            "{}: expected 64 hex characters",
+            path.display()
+        )));
+    }
+    let mut key = [0u8; 32];
+    for (i, k) in key.iter_mut().enumerate() {
+        *k = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).expect("checked hex");
+    }
+    Ok(SealKey::from_bytes(&key))
 }

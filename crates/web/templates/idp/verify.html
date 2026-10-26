@@ -1,0 +1,20 @@
+{% extends "idp/base.html" %}
+{% block title %}confirm it's you{% endblock %}
+{% block body %}
+<h1>Confirm it's you</h1>
+<p class="sub">Signing in as <b>{{ handle }}</b>.</p>
+{% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+{% if has_totp %}
+<form method="post" action="/verify">
+  <label for="code">Code from your authenticator app</label>
+  <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" required autofocus>
+  <button type="submit">Confirm</button>
+</form>
+{% endif %}
+<form method="post" action="/verify/recovery">
+  <label for="recovery">Lost your phone? Use a recovery code</label>
+  <input id="recovery" name="code" autocomplete="off" spellcheck="false" required>
+  <button type="submit">Use recovery code</button>
+</form>
+<form method="post" action="/logout"><button type="submit">Cancel</button></form>
+{% endblock %}

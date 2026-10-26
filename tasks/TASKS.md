@@ -454,7 +454,7 @@ password verification, the PGP challenge's semantics) is still compared against 
 | Slice | What | Notes |
 |---|---|---|
 | **22a** ✅ 10-25 (uncommitted) | runner `servers` field; `idp` tenant kind; IdP sessions (own table, own host-only cookie); no-JS password login page + `POST /login` (rate-limited, `Credential` verify, rehash-on-login); signed-in home; logout | Crew/admins without a factor land in an **enrol-only** state (global floor, D-19) |
-| **22b** | TOTP + recovery codes: enrol, verify, disable; factor table; TOTP secrets encrypted with an instance key | No-JS; `totp-rs` |
+| **22b** ✅ 10-26 (uncommitted) | TOTP + recovery codes: enrol, verify, disable; factor table; TOTP secrets encrypted with an instance key | No-JS; `totp-rs` |
 | **22c** | PGP challenge as a factor (`n3xu5-pgp`), with the reference's semantics (nonce, TTL, single use) | Compared with the reference's `/auth/verify` behaviour |
 | **RS-35 core** | OIDC provider at the IdP, first-party apps as clients | Needed before apps can hand login to the IdP |
 | **22g** | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
@@ -467,6 +467,16 @@ test with a real reference PBKDF2 hash; migration `0002_idp_sessions`; `crates/d
 new migrations always rebuild (without it, n3xu5d shipped without 0002's table). Per-project
 security policy logic is in `n3xu5-core::security` (D-22), ready for 22f. askama's `config` feature is off
 (it only pulled in the unmaintained `basic-toml`, RUSTSEC-2026-0374, at compile time).
+
+**22b done (C, 2026-10-26):** `n3xu5-auth::{totp, recovery, sealed}` (RFC 6238 vectors;
+XChaCha20-Poly1305 sealing bound to `totp:<user>:<factor>`); migration `0003_second_factors`;
+IdP pages to enrol (server-rendered QR, no JS), verify at login, use a recovery code, remove a
+factor and regenerate codes. Guards: the auth rate limit (shared by login, enrolment and
+verification), 5 wrong codes destroy the half-finished session, and a replay guard backed by a
+conditional `UPDATE` (mutation-tested: disabling it fails the replay test). Crew can't drop
+their only factor; enrolling lifts them out of enrol-only. **Production now needs
+`secrets_key_file`** (64 hex chars, kept outside `data_dir`); test mode uses a random key.
+6 integration tests in `crates/web/tests/factors.rs`.
 
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:

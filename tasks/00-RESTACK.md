@@ -132,6 +132,35 @@ divergence from the reference**, so those scenarios run against `n3xu5d` only (s
 behaviour of those areas (session lookup, role checks, PKCE rules, token single-use, claims)
 is still checked against both servers, by signing in through each server's own mechanism first.
 
+## Second factors at `sso.n3xu5.art` (Nova, 2026-10-25)
+
+**Why:** members like Nova's parents will see a PGP key and think they've been hacked. PGP
+can't be the only second factor.
+
+**Decided (D-18 to D-20):**
+- **Offered:** **passkeys** (WebAuthn: face, fingerprint, phone or security key; phishing-proof;
+  needs JavaScript, so never the *only* option), **authenticator-app codes** (TOTP; works with
+  no JS and offline), **recovery codes** (one-time, shown once at setup, stored hashed; required
+  alongside any other method), **email codes**, and the existing **PGP challenge** (still
+  available, no longer the default).
+- **Crew and admins:** must have *some* second factor, any of them. A PGP key stays required
+  for **encrypted crew mail**, but signing in no longer means decrypting a challenge with gpg.
+  Mail encryption and 2FA are separate concerns now.
+- **Plain members:** 2FA is **optional and encouraged** (offered at signup and in settings,
+  never forced).
+
+**The cost of email codes, accepted with this decision:** the reference deliberately stores
+**no email address** ("accounts collect zero PII", `users` schema), and a member's own n3xu5
+mailbox can't receive the code because it sits behind the login. So email codes mean
+storing an **outside address, opt-in, only for members who choose this method**. It's also
+the weakest factor (whoever controls the mailbox controls the account). **D-21 (Nova): email codes
+**do** count toward the crew/admin requirement** (C had recommended against it). Sending uses the
+hybrid-phase outbound relay (Resend/Brevo), which then sees the address.
+
+**Crates (added when RS-22 is built):** `webauthn-rs` (MPL-2.0, already allowed by `deny.toml`)
+and `totp-rs` (MIT). TOTP secrets are server-side secrets (the server must verify codes), so
+they're stored encrypted with an instance key, not in plaintext.
+
 ## 1. What leaving Cloudflare actually means
 
 Everything n3xu5 gets from Cloudflare today, from the five `wrangler.*` configs plus
@@ -349,6 +378,10 @@ anymore), leptos/dioxus for n3xu5 (no-JS/Tor-Safest pages are the house rule; as
 | **D-15** ✅ | Where does the **passphrase unlock** (the UDK key that decrypts mail and files in the browser) happen, now that login is on another origin? | **At each app, after SSO.** The IdP proves identity; the key that decrypts your data is derived in the origin that holds the data, and never crosses origins. Costs a second prompt ("unlock") per app origin per session. The alternative, deriving it at the IdP and `postMessage`-ing it to the app, moves key material between origins, which the operator-blind design exists to avoid |
 | **D-16** ✅ | Default sign-in UX | **Redirect as the baseline, popup when JS is on** (consequence 4). Alternative: popup-first, which breaks for no-JS/Tor users unless they're redirected anyway |
 | **D-17** ✅ | The old **ticket SSO** (`/sso/authorize` + `/sso/verify`) that Forsyth Zines uses | **Retire it; OIDC only.** Forsyth Zines moves to OIDC at cutover (its repo, its own change). Keeping both doubles the attack surface of the most security-critical code |
+| **D-18** ✅ | Which second factors | **Passkeys, authenticator-app codes, recovery codes, email codes**, plus the existing PGP challenge (Nova, 10-25) |
+| **D-19** ✅ | Crew/admin requirement | **Any second factor**; a PGP key stays required for encrypted crew mail only (Nova, 10-25) |
+| **D-20** ✅ | Plain members | **2FA optional, encouraged** (Nova, 10-25) |
+| **D-21** ✅ | Do email codes count toward the crew/admin requirement? | **Yes** (Nova, 10-25; C had recommended no). Any of the five methods satisfies the crew/admin requirement |
 
 ## 8. Sequence
 

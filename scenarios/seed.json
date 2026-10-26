@@ -16,7 +16,8 @@
     { "handle": "alice", "role": "crew", "session": "alice" },
     { "handle": "bob", "role": "user", "session": "bob" },
     { "handle": "root", "role": "admin", "session": "root" },
-    { "handle": "carol", "role": "user", "password": "correct-horse-battery" }
+    { "handle": "carol", "role": "user", "password": "correct-horse-battery" },
+    { "handle": "dana", "role": "crew", "password": "dana-crew-passphrase" }
   ],
   "crew_emails": [
     { "address": "alice@n3xu5.art", "handle": "alice", "forward_to": "alice@example.net" }

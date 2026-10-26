@@ -139,10 +139,23 @@ async fn baseline_matches_reference_schema() {
     let pool = n3xu5_db::open_memory().await.expect("open in-memory db");
     let expected: Schema =
         serde_json::from_str(include_str!("fixtures/expected-schema.json")).expect("parse fixture");
-    let actual = introspect(&pool).await;
+    let mut actual = introspect(&pool).await;
+    // Tables added by migrations after the baseline. Each is listed by name, so a new table
+    // must be acknowledged here deliberately; the baseline part stays an exact match.
+    for later in POST_BASELINE_TABLES {
+        assert!(
+            actual.tables.remove(*later).is_some(),
+            "{later} is listed as post-baseline but no migration creates it"
+        );
+    }
 
     assert_eq!(actual, expected);
 }
+
+/// Tables created by migrations 0002+ (not part of the reference schema).
+const POST_BASELINE_TABLES: &[&str] = &[
+    "idp_sessions", // 0002, RS-22a
+];
 
 #[tokio::test]
 async fn baseline_has_no_excluded_tables() {

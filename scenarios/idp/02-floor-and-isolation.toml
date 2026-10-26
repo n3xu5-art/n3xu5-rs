@@ -1,0 +1,84 @@
+name = "IdP: global floor for crew, host isolation, rate limit"
+host = "sso.n3xu5.art"
+servers = ["n3xu5d"]
+
+[[step]]
+name = "crew with no second factor sign in to an enrol-only state (D-19)"
+method = "POST"
+path = "/login"
+form = { handle = "dana", password = "dana-crew-passphrase" }
+[step.expect]
+status = 303
+location = "/"
+set_cookie = ["n3xu5_idp"]
+
+[[step]]
+name = "and are asked to set up a second factor, not shown as signed in"
+path = "/"
+[step.expect]
+status = 200
+contains = ["second factor"]
+not_contains = ["Signed in as"]
+
+[[step]]
+name = "the sign-in page exists only on the IdP host"
+path = "/login"
+headers = { Host = "n3xu5.art" }
+[step.expect]
+status = 404
+
+[[step]]
+name = "attempt 1"
+method = "POST"
+path = "/login"
+client_ip = "10.99.0.1"
+form = { handle = "carol", password = "wrong-1" }
+[step.expect]
+status = 200
+
+[[step]]
+name = "attempt 2"
+method = "POST"
+path = "/login"
+client_ip = "10.99.0.1"
+form = { handle = "carol", password = "wrong-2" }
+[step.expect]
+status = 200
+
+[[step]]
+name = "attempt 3"
+method = "POST"
+path = "/login"
+client_ip = "10.99.0.1"
+form = { handle = "carol", password = "wrong-3" }
+[step.expect]
+status = 200
+
+[[step]]
+name = "attempt 4"
+method = "POST"
+path = "/login"
+client_ip = "10.99.0.1"
+form = { handle = "carol", password = "wrong-4" }
+[step.expect]
+status = 200
+
+[[step]]
+name = "attempt 5"
+method = "POST"
+path = "/login"
+client_ip = "10.99.0.1"
+form = { handle = "carol", password = "wrong-5" }
+[step.expect]
+status = 200
+
+[[step]]
+name = "the 6th attempt in a minute from one address is refused, even with the right password"
+method = "POST"
+path = "/login"
+client_ip = "10.99.0.1"
+form = { handle = "carol", password = "correct-horse-battery" }
+[step.expect]
+status = 429
+contains = ["slow down"]
+headers_absent = ["set-cookie"]

@@ -13,3 +13,7 @@ kind = "coop"
 [[tenant]]
 domain = "n0v4-n3xu5.art"
 kind = "persona"
+
+[[tenant]]
+domain = "sso.n3xu5.art"
+kind = "idp"

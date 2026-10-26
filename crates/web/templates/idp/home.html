@@ -1,0 +1,20 @@
+{% extends "idp/base.html" %}
+{% block title %}account{% endblock %}
+{% block body %}
+{% match stage %}
+{% when HomeStage::Full %}
+<h1>Signed in as <em>{{ handle }}</em></h1>
+<p class="sub ok">You're signed in to n3xu5.</p>
+{% when HomeStage::Enroll %}
+<h1>One more step, <em>{{ handle }}</em></h1>
+<div class="panel" role="alert">
+  <p>Your account needs a <b>second factor</b> before you can continue: a passkey, an
+  authenticator app, a code by email, or a PGP key.</p>
+  <p class="fine">Setting one up is coming in the next update.</p>
+</div>
+{% when HomeStage::SecondFactor %}
+<h1>Confirm it's you, <em>{{ handle }}</em></h1>
+<div class="panel"><p>Use your second factor to finish signing in.</p></div>
+{% endmatch %}
+<form method="post" action="/logout"><button type="submit">Sign out</button></form>
+{% endblock %}

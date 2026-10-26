@@ -1,0 +1,14 @@
+{% extends "idp/base.html" %}
+{% block title %}sign in{% endblock %}
+{% block body %}
+<h1>Sign in</h1>
+<p class="sub">One n3xu5 account for every n3xu5 site.</p>
+<form method="post" action="/login">
+  {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+  <label for="handle">Handle</label>
+  <input id="handle" name="handle" autocomplete="username" required value="{{ handle }}">
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit">Sign in</button>
+</form>
+{% endblock %}

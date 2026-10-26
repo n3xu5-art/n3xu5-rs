@@ -34,7 +34,9 @@ axum = "0.8.9"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["fs", "set-header", "trace"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs"] }
-askama = "0.16.1"
+# no `config` feature: it only reads an askama.toml (we use the default templates/ dir) and
+# pulls in basic-toml, which is unmaintained (RUSTSEC-2026-0374).
+askama = { version = "0.16.1", default-features = false, features = ["derive", "std", "urlencode"] }
 governor = "0.10.4"
 tower_governor = "0.8.0"
 # data

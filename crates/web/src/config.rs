@@ -54,6 +54,9 @@ pub enum TenantKind {
     Coop,
     /// A persona homepage (e.g. `n0v4-n3xu5.art`); static sites and enabled modules (RS-36).
     Persona,
+    /// The identity provider (`sso.n3xu5.art`): the only origin that shows a password field
+    /// (`tasks/00-RESTACK.md` § Identity).
+    Idp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

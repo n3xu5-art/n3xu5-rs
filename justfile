@@ -56,8 +56,12 @@ serve-test:
     cargo run -q -p n3xu5d -- --config n3xu5d.test.toml
 
 # Parity scenarios against a running server (RS-02).
-smoke base="http://127.0.0.1:8787":
-    cargo run -q -p n3x -- smoke --base {{base}} scenarios/
+smoke base="http://127.0.0.1:8787" server="reference":
+    cargo run -q -p n3x -- smoke --base {{base}} --server {{server}} scenarios/
+
+# Parity scenarios against n3xu5d in test mode (just serve-test).
+smoke-rs:
+    cargo run -q -p n3x -- smoke --base http://127.0.0.1:8080 --server n3xu5d scenarios/
 
 # After every OpenCode run: guarded files unchanged vs HEAD, reference byte-identical to its manifest
 guard:

@@ -17,6 +17,9 @@ struct Scenario {
     host: String,
     #[serde(default = "default_true")]
     reset: bool,
+    /// Which servers this scenario applies to (`reference`, `n3xu5d`). Default: both.
+    /// Used where the port deliberately diverges, e.g. login at the IdP (RS-22).
+    servers: Option<Vec<String>>,
     #[serde(rename = "step")]
     steps: Vec<Step>,
 }
@@ -141,7 +144,7 @@ impl Got {
     }
 }
 
-pub fn run(base: &str, dir: &Path, only: Option<&str>) -> Result<bool> {
+pub fn run(base: &str, server: &str, dir: &Path, only: Option<&str>) -> Result<bool> {
     let base = base.trim_end_matches('/');
     let seed: Seed = serde_json::from_str(
         &std::fs::read_to_string(dir.join("seed.json")).context("reading seed.json")?,
@@ -165,6 +168,17 @@ pub fn run(base: &str, dir: &Path, only: Option<&str>) -> Result<bool> {
             .with_context(|| format!("parsing {rel}"))?;
         if only.is_some_and(|o| !rel.contains(o) && !sc.name.contains(o)) {
             continue;
+        }
+        if let Some(servers) = &sc.servers {
+            for s in servers {
+                if s != "reference" && s != "n3xu5d" {
+                    bail!("{rel}: unknown server {s:?} in `servers`");
+                }
+            }
+            if !servers.iter().any(|s| s == server) {
+                println!("{rel} — {} (skipped: not for {server})", sc.name);
+                continue;
+            }
         }
         println!("{rel} — {}", sc.name);
         if sc.reset {

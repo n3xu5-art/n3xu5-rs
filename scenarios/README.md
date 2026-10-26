@@ -18,6 +18,7 @@ on both.** Run: `just smoke` (reference) or `just smoke http://127.0.0.1:8080` (
 name = "login lands on /sso"     # shown in output
 host = "n3xu5.art"               # optional; the Host header (= tenant). Default n3xu5.art
 reset = true                     # optional; default true
+servers = ["n3xu5d"]             # optional; default both. For deliberate divergences (e.g. IdP login)
 
 [[step]]
 name = "login via /mail goes to /sso"
@@ -45,6 +46,10 @@ json = { "/m.homeserver/base_url" = "https://x" }  # JSON Pointer (RFC 6901) →
 [step.capture]                   # saved for later steps as ${name}
 tid = { from = "location", regex = '/board/t/(\d+)' }   # from = location | body | header:<name>
 ```
+
+**Servers.** Run with `--server reference` (default) or `--server n3xu5d` (`just smoke-rs`). A
+scenario with `servers = [...]` is skipped on any server not listed, and says so in the output.
+Use it only where the port deliberately diverges, and say why in a comment.
 
 **Cookies.** Each scenario keeps its own cookie jar. `Set-Cookie` values from responses are
 sent on later steps, attributes aside (`Secure` is honoured by the servers, not the runner,

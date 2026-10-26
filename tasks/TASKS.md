@@ -445,6 +445,29 @@ visible text; don't transliterate the 5k-line file.
 | RS-34 | **tenants + the first reusable module** | see RS-36; replaces the old SAVUG row (D-9) |
 | RS-35 | **SSO + OIDC provider at `sso.n3xu5.art`**: issuer `https://sso.n3xu5.art`, first-party apps as RPs, host-only IdP cookie, back-channel logout, popup + `postMessage` callback page | **C writes this one.** Ticket SSO (`/sso/authorize`, `/sso/verify`) **retired** (D-17), so those routes aren't ported. **Also: public clients for native apps/games** (PKCE, no secret, loopback redirect per RFC 8252; the reference's token endpoint always demands a secret), with the device grant (RFC 8628) as a candidate. Integration doc: `docs/SSO.md`; Forsyth Zines and SAVUG depend on it; scenarios include the full code + PKCE flow from `tasks/2026-10-oidc-idp` |
 
+### RS-22 slices (C, 2026-10-25). Login, second factors and security policy at `sso.n3xu5.art`
+RS-22 is too big for one task. Each slice is finished and tested on its own, in this order.
+The reference has no separate IdP, so these scenarios carry `servers = ["n3xu5d"]` (RS-22a
+adds that to the runner); behaviour the reference *does* have (session rules, rate limits,
+password verification, the PGP challenge's semantics) is still compared against it.
+
+| Slice | What | Notes |
+|---|---|---|
+| **22a** ✅ 10-25 (uncommitted) | runner `servers` field; `idp` tenant kind; IdP sessions (own table, own host-only cookie); no-JS password login page + `POST /login` (rate-limited, `Credential` verify, rehash-on-login); signed-in home; logout | Crew/admins without a factor land in an **enrol-only** state (global floor, D-19) |
+| **22b** | TOTP + recovery codes: enrol, verify, disable; factor table; TOTP secrets encrypted with an instance key | No-JS; `totp-rs` |
+| **22c** | PGP challenge as a factor (`n3xu5-pgp`), with the reference's semantics (nonce, TTL, single use) | Compared with the reference's `/auth/verify` behaviour |
+| **RS-35 core** | OIDC provider at the IdP, first-party apps as clients | Needed before apps can hand login to the IdP |
+| **22g** | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
+| **22f** | security policies: `security_policies` table, global floor in config, project-manager API/UI (validated with `Requirements::loosens`), suggestions, step-up at access | Logic already in `n3xu5-core::security` |
+| **22d** | passkeys (WebAuthn) | JS page; `webauthn-rs` |
+| **22e** | email codes: opt-in outside address, sent via the outbound relay | The PII cost is recorded in the spec |
+
+**22a done (C, 2026-10-25):** `scenarios/idp/` (18 checks, n3xu5d-only) pass; rehash-on-login
+test with a real reference PBKDF2 hash; migration `0002_idp_sessions`; `crates/db/build.rs` so
+new migrations always rebuild (without it, n3xu5d shipped without 0002's table). Per-project
+security policy logic is in `n3xu5-core::security` (D-22), ready for 22f. askama's `config` feature is off
+(it only pulled in the unmaintained `basic-toml`, RUSTSEC-2026-0374, at compile time).
+
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:
 - **`n0v4-n3xu5.art`** as a tenant: the operator homepage, same pages as the reference.

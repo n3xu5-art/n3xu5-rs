@@ -456,7 +456,7 @@ password verification, the PGP challenge's semantics) is still compared against 
 | **22a** ✅ 10-25 | runner `servers` field; `idp` tenant kind; IdP sessions (own table, own host-only cookie); no-JS password login page + `POST /login` (rate-limited, `Credential` verify, rehash-on-login); signed-in home; logout | Crew/admins without a factor land in an **enrol-only** state (global floor, D-19) |
 | **22b** ✅ 10-26 | TOTP + recovery codes: enrol, verify, disable; factor table; TOTP secrets encrypted with an instance key | No-JS; `totp-rs` |
 | **22c** ✅ 10-26 | PGP challenge as a factor (`n3xu5-pgp`), with the reference's semantics (nonce, TTL, single use) | Compared with the reference's `/auth/verify` behaviour |
-| **RS-35 core** | OIDC provider at the IdP, first-party apps as clients | Needed before apps can hand login to the IdP |
+| **RS-35 core** ✅ 10-26 | OIDC provider at the IdP, first-party apps as clients | Needed before apps can hand login to the IdP |
 | **22g** | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
 | **22f** | security policies: `security_policies` table, global floor in config, project-manager API/UI (validated with `Requirements::loosens`), suggestions, step-up at access | Logic already in `n3xu5-core::security` |
 | **22d** | passkeys (WebAuthn) | JS page; `webauthn-rs` |
@@ -497,6 +497,60 @@ user with `pgp_pubkey` (who signs in with the PGP stage today) should get a conf
 `n3x smoke --server n3xu5d`: IdP scenarios pass. The 12 failures are reference routes not
 ported yet (`/sso` hub, `/mail`, `/board` logins, the full CSP and OIDC discovery). Those
 scenarios still run against both servers.
+
+**RS-35 core done (C, 2026-10-26):** `crates/web/src/oidc.rs` serves discovery, JWKS,
+`/oidc/authorize`, `/oidc/token` and `/oidc/userinfo` on the IdP tenant only, at the reference's
+paths, using the `n3xu5-api` wire types. `crates/web/src/oidc_keys.rs` handles the ES256 key.
+- **The reference's rules are kept:**
+  - exact `redirect_uri` match;
+  - no redirect until the client and its `redirect_uri` are trusted;
+  - S256 only, and `pkce_optional` kept for compatibility;
+  - 60 s codes, claimed by `UPDATE … RETURNING` before any other check, so they're single-use
+    even when redemption fails;
+  - SHA-256 client secrets compared in constant time;
+  - `require_scope` via the reference's `scopeOK`;
+  - 1 h access tokens, 10 min ID tokens, no refresh tokens;
+  - 503 when there's no key.
+- **What changed (00-RESTACK § Identity):**
+  - The issuer is `https://<idp tenant>`, set by config.
+  - There's no login form inside authorize. Sign-in happens on the IdP's own pages and comes back
+    through `idp_sessions.return_to`, which only ever accepts `/oidc/authorize?…`. That holds
+    through the password, the second factor and crew enrolment. The login page names the
+    client that's asking.
+  - Clients that aren't first-party get a consent page. It can only be accepted by a same-origin
+    POST.
+  - **Public clients** (RFC 8252): no secret, PKCE always (even if marked `pkce_optional`), and a
+    registered `http://127.0.0.1/…` or `[::1]` redirect matches on any port. This closes the
+    native-app gap `docs/SSO.md` recorded.
+  - ID tokens carry `amr` (RFC 8176).
+  - The `email` fallback domain is the IdP tenant's `email_domain`; when it's unset, no derived
+    address is claimed.
+  - The signing key is `oidc_signing_key_file`, a private JWK in the reference's
+    `oidc-keygen.mjs` format (generated offline by Nova), plus `oidc_signing_key_prev_file` for
+    rotation. A bad file stops startup.
+- **Migration `0005_oidc_idp`:** `idp_sessions.return_to`, `sso_clients.first_party`/`public`,
+  `oidc_codes.factors_used`. `seed.json` gains `oidc_clients` (the reference's loader ignores it).
+- **Tests:**
+  - 11 in `crates/web/tests/oidc.rs`: a full flow verified against the JWKS, the second factor
+    and crew enrolment mid-flow, consent, untrusted vs trusted errors, burned codes, public
+    clients, `require_scope`, `pkce_optional`, and production with and without a key file.
+  - 6 unit tests, including the RFC 7636 S256 vector.
+  - 8 guards mutation-tested, each caught by its own test. One mutation first survived (public
+    client + `pkce_optional`), and a test now covers it.
+  - New scenario `idp/03-oidc-code-flow` (14 steps, n3xu5d-only).
+- **Apex discovery:** the "OIDC discovery answers 503" step moved to
+  `platform/04-oidc-at-the-apex` (reference only), because on n3xu5d discovery lives at the IdP
+  for good. Reference smoke: 29/29. n3xu5d smoke: 49 pass; the 11 failures left are unported
+  routes.
+- **Runner fix:** `n3x smoke` now lists a missed capture alongside the step's other failures
+  instead of aborting the step. It had hidden a wrong PKCE vector in the new scenario.
+- **Left for later RS-35 slices:**
+  - back-channel logout (needs a `sid`);
+  - the popup callback page;
+  - `n3x oidc client register` (OpenCode-sized: insert into `sso_clients`, print the secret
+    once);
+  - the device grant (RFC 8628);
+  - `prompt` / `max_age`.
 
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:

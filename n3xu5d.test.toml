@@ -17,3 +17,4 @@ kind = "persona"
 [[tenant]]
 domain = "sso.n3xu5.art"
 kind = "idp"
+email_domain = "n3xu5.art"

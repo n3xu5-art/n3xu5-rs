@@ -8,6 +8,8 @@ pub mod error;
 pub mod headers;
 pub mod idp;
 pub mod modules;
+pub mod oidc;
+pub mod oidc_keys;
 pub mod ratelimit;
 pub mod seed;
 pub mod session;
@@ -41,7 +43,7 @@ pub struct Tenant {
 pub struct ClientIp(pub String);
 
 pub fn router(state: AppState) -> Router {
-    let mut app = Router::new().merge(idp::routes());
+    let mut app = Router::new().merge(idp::routes()).merge(oidc::routes());
     if state.0.config.test_mode {
         app = app.route("/__test/reset", post(test_reset));
     }

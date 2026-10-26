@@ -1,0 +1,125 @@
+# The reference serves OIDC at the co-op origin with a login form inside /oidc/authorize; the
+# port serves it at the IdP with sign-in on the IdP's own pages (tasks/00-RESTACK.md
+# § Identity), so this flow runs on n3xu5d only. PKCE values are RFC 7636 Appendix B's.
+name = "IdP: OIDC code flow with PKCE, from RP redirect to tokens"
+host = "sso.n3xu5.art"
+servers = ["n3xu5d"]
+
+[[step]]
+name = "discovery names the configured issuer"
+path = "/.well-known/openid-configuration"
+[step.expect]
+status = 200
+headers = { "cache-control" = "max-age=300" }
+json = { "/issuer" = "https://sso.n3xu5.art", "/token_endpoint" = "https://sso.n3xu5.art/oidc/token" }
+
+[[step]]
+name = "the JWKS has an ES256 key"
+path = "/oidc/jwks.json"
+[step.expect]
+status = 200
+json = { "/keys/0/alg" = "ES256", "/keys/0/crv" = "P-256" }
+not_contains = ['"d"']
+
+[[step]]
+name = "an unregistered redirect_uri is refused on the IdP, never redirected"
+path = "/oidc/authorize?response_type=code&client_id=mail&redirect_uri=https%3A%2F%2Fevil.example%2Fcb&scope=openid&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
+[step.expect]
+status = 400
+headers_absent = ["location"]
+
+[[step]]
+name = "a missing PKCE challenge goes back to the client as an error"
+path = "/oidc/authorize?response_type=code&client_id=mail&redirect_uri=https%3A%2F%2Fn3xu5.art%2Fmail%2Fcallback&scope=openid&state=s1"
+[step.expect]
+status = 303
+location_regex = '^https://n3xu5\.art/mail/callback\?error=invalid_request&.*state=s1&iss=https%3A%2F%2Fsso\.n3xu5\.art$'
+
+[[step]]
+name = "signed out: sent to the IdP's login page with a return_to"
+path = "/oidc/authorize?response_type=code&client_id=mail&redirect_uri=https%3A%2F%2Fn3xu5.art%2Fmail%2Fcallback&scope=openid%20profile&state=s2&nonce=n2&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
+[step.expect]
+status = 303
+location_prefix = "/login?return_to=%2Foidc%2Fauthorize%3F"
+[step.capture]
+login = { from = "location", regex = '^(.*)$' }
+
+[[step]]
+name = "the login page says which app is asking"
+path = "${login}"
+[step.expect]
+status = 200
+contains = ["n3xu5 mail", "wants you to sign in", 'name="return_to"']
+
+[[step]]
+name = "signing in goes back to /oidc/authorize"
+method = "POST"
+path = "/login"
+form = { handle = "carol", password = "correct-horse-battery", return_to = "/oidc/authorize?response_type=code&client_id=mail&redirect_uri=https%3A%2F%2Fn3xu5.art%2Fmail%2Fcallback&scope=openid+profile&state=s2&nonce=n2&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" }
+[step.expect]
+status = 303
+location_prefix = "/oidc/authorize?"
+set_cookie = ["n3xu5_idp"]
+[step.capture]
+back = { from = "location", regex = '^(.*)$' }
+
+[[step]]
+name = "signed in, a first-party client gets a code straight away"
+path = "${back}"
+[step.expect]
+status = 303
+location_regex = '^https://n3xu5\.art/mail/callback\?code=[A-Za-z0-9_-]+&state=s2&iss=https%3A%2F%2Fsso\.n3xu5\.art$'
+[step.capture]
+code = { from = "location", regex = 'code=([A-Za-z0-9_-]+)' }
+
+[[step]]
+name = "the code and the PKCE verifier buy tokens"
+method = "POST"
+path = "/oidc/token"
+form = { grant_type = "authorization_code", code = "${code}", redirect_uri = "https://n3xu5.art/mail/callback", code_verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", client_id = "mail", client_secret = "mail-client-secret-0123456789" }
+[step.expect]
+status = 200
+headers = { "cache-control" = "no-store" }
+json = { "/token_type" = "Bearer", "/scope" = "openid profile", "/expires_in" = 3600 }
+[step.capture]
+access = { from = "body", regex = '"access_token":"([^"]+)"' }
+
+[[step]]
+name = "the same code twice is refused"
+method = "POST"
+path = "/oidc/token"
+form = { grant_type = "authorization_code", code = "${code}", redirect_uri = "https://n3xu5.art/mail/callback", code_verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", client_id = "mail", client_secret = "mail-client-secret-0123456789" }
+[step.expect]
+status = 400
+json = { "/error" = "invalid_grant" }
+
+[[step]]
+name = "userinfo answers for the access token"
+path = "/oidc/userinfo"
+headers = { Authorization = "Bearer ${access}" }
+[step.expect]
+status = 200
+json = { "/preferred_username" = "carol", "/n3xu5_role" = "user" }
+
+[[step]]
+name = "and not without one"
+path = "/oidc/userinfo"
+[step.expect]
+status = 401
+headers = { "www-authenticate" = "invalid_token" }
+
+[[step]]
+name = "a wrong client secret is invalid_client"
+method = "POST"
+path = "/oidc/token"
+form = { grant_type = "authorization_code", code = "x", redirect_uri = "https://n3xu5.art/mail/callback", client_id = "mail", client_secret = "nope" }
+[step.expect]
+status = 401
+json = { "/error" = "invalid_client" }
+
+[[step]]
+name = "OIDC lives only on the IdP host"
+path = "/oidc/jwks.json"
+headers = { Host = "n3xu5.art" }
+[step.expect]
+status = 404

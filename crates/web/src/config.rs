@@ -26,6 +26,14 @@ pub struct Config {
     /// secrets at rest. Keep it **outside** `data_dir`, so a copy of the database alone doesn't
     /// reveal them. Required outside test mode; in test mode a random key is used when absent.
     pub secrets_key_file: Option<PathBuf>,
+    /// The OIDC signing key: a private ES256 JWK (`{"kty":"EC","crv":"P-256","x","y","d"}`,
+    /// optional `kid`), the format the reference's `scripts/oidc-keygen.mjs` writes. Generated
+    /// offline by Nova, never by an assistant. Without it the OIDC endpoints answer 503 (test
+    /// mode uses a random key instead).
+    pub oidc_signing_key_file: Option<PathBuf>,
+    /// The previous signing key's public JWK (with its `kid`), kept in the JWKS during a
+    /// rotation so tokens it signed still verify.
+    pub oidc_signing_key_prev_file: Option<PathBuf>,
     /// Test mode: in-memory DB and store loaded from `seed`, and `POST /__test/reset`.
     /// **Never** in production.
     #[serde(default)]
@@ -49,6 +57,10 @@ pub struct TenantConfig {
     /// The `Host` this tenant answers on, e.g. `n3xu5.art`.
     pub domain: String,
     pub kind: TenantKind,
+    /// `idp` only: the domain of members' derived addresses (`{handle}@…`) for the OIDC
+    /// `email` claim when they have no mailbox. Unset: no derived address is claimed.
+    #[serde(default)]
+    pub email_domain: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -12,6 +12,7 @@ use tokio::sync::RwLock;
 
 use crate::config::{Config, RateLimits, TenantKind};
 use crate::modules::Modules;
+use crate::oidc_keys::OidcKeys;
 use crate::ratelimit::Limiters;
 use crate::seed::Seed;
 
@@ -32,6 +33,9 @@ pub struct Inner {
     pub seed: Option<Seed>,
     /// Seals TOTP secrets at rest (`config.secrets_key_file`).
     pub seal: SealKey,
+    /// The OIDC signing key; `None` (outside test mode, without a key file) means the OIDC
+    /// endpoints answer 503, as the reference does without `OIDC_SIGNING_KEY`.
+    pub oidc: Option<OidcKeys>,
     pub live: RwLock<Live>,
 }
 
@@ -68,6 +72,7 @@ impl AppState {
         }
         let modules = Modules::load(&config.static_dir)?;
         let seal = load_seal_key(&config)?;
+        let oidc = load_oidc_keys(&config)?;
 
         let (seed, env, rate_limits, cookie_name) = if config.test_mode {
             let path = config
@@ -101,6 +106,7 @@ impl AppState {
             rate_limits,
             seed,
             seal,
+            oidc,
             live: RwLock::new(live),
         })))
     }
@@ -173,4 +179,20 @@ fn load_seal_key(config: &Config) -> Result<SealKey, StartError> {
         *k = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).expect("checked hex");
     }
     Ok(SealKey::from_bytes(&key))
+}
+
+/// The OIDC signing key from `oidc_signing_key_file` (+ the previous public key). A file that
+/// is present but wrong stops startup; no file means OIDC is off (test mode: a random key).
+fn load_oidc_keys(config: &Config) -> Result<Option<OidcKeys>, StartError> {
+    let Some(path) = &config.oidc_signing_key_file else {
+        return Ok(config.test_mode.then(OidcKeys::generate));
+    };
+    let private = std::fs::read_to_string(path)?;
+    let previous = match &config.oidc_signing_key_prev_file {
+        Some(p) => Some(std::fs::read_to_string(p)?),
+        None => None,
+    };
+    OidcKeys::from_jwk(&private, previous.as_deref())
+        .map(Some)
+        .map_err(|e| StartError::Config(format!("{}: {e}", path.display())))
 }

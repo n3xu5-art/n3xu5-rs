@@ -1,0 +1,970 @@
+//! The OpenID Connect provider at the IdP (RS-35 core): discovery, JWKS, authorize, token,
+//! userinfo. Authorization Code + PKCE (S256) only: no implicit, no hybrid, no password grant,
+//! no refresh tokens.
+//!
+//! It's the reference's provider (`oidc*` in `reference/workers/auth/src/index.js`) with the
+//! decisions in `tasks/00-RESTACK.md` § Identity applied:
+//! - **Issuer `https://<idp tenant>`**, fixed by config, not taken from the request.
+//! - **No login form inside `/oidc/authorize`.** Signing in happens on the IdP's own pages
+//!   (password, then any second factor) and comes back here through `return_to`.
+//! - **Consent:** first-party clients skip it, every other client gets a consent page
+//!   ("which service is asking" is also shown on the login page).
+//! - **Public clients** (native apps, games; RFC 8252): no secret, PKCE always, and a loopback
+//!   redirect (`http://127.0.0.1/…`, `http://[::1]/…`) matches on any port. The reference had
+//!   no way for them to sign in at all.
+//! - ID tokens also carry `amr` (`pwd`, plus `mfa` and the factor's RFC 8176 value).
+//!
+//! As in the reference: exact `redirect_uri` match; errors are shown on the IdP until the
+//! client and `redirect_uri` are trusted, and only then redirected back (RFC 6749 §4.1.2.1);
+//! codes live 60 s and are claimed atomically before anything else is checked, so they're
+//! single-use even when redemption fails; client secrets are stored as SHA-256 and compared
+//! in constant time; `require_scope` gates who may sign in to a client; 503 everywhere without
+//! a signing key.
+
+use askama::Template;
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Form, Query, State};
+use axum::http::header::{
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, LOCATION, PRAGMA, WWW_AUTHENTICATE,
+};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use base64::Engine as _;
+use n3xu5_api::federation::{Claims, Discovery, TokenResponse};
+use n3xu5_api::wire::OAuthError;
+use serde::Deserialize;
+use sqlx::SqlitePool;
+use subtle::ConstantTimeEq;
+
+use crate::error::AppError;
+use crate::idp::{
+    IdpHost, IdpSession, current, message, now_secs, origin_ok, page, redirect, valid_return_to,
+};
+use crate::ratelimit::Bucket;
+use crate::session::sha256_hex;
+use crate::state::AppState;
+use crate::{ClientIp, Tenant};
+
+const SCOPES: [&str; 4] = ["openid", "profile", "email", "groups"];
+const CODE_TTL: i64 = 60;
+const ACCESS_TTL: i64 = 3600;
+const ID_TTL: i64 = 600;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/.well-known/openid-configuration", get(discovery))
+        .route("/oidc/jwks.json", get(jwks))
+        .route("/oidc/authorize", get(authorize_get).post(authorize_post))
+        .route("/oidc/token", axum::routing::post(token))
+        .route("/oidc/userinfo", get(userinfo))
+}
+
+fn issuer(t: &Tenant) -> String {
+    format!("https://{}", t.domain.as_str())
+}
+
+fn no_store(mut res: Response) -> Response {
+    let h = res.headers_mut();
+    h.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(PRAGMA, HeaderValue::from_static("no-cache"));
+    res
+}
+
+fn oauth_err(status: StatusCode, error: &str, description: &str) -> Response {
+    no_store(
+        (
+            status,
+            axum::Json(OAuthError {
+                error: error.into(),
+                error_description: Some(description.into()),
+            }),
+        )
+            .into_response(),
+    )
+}
+
+fn unconfigured() -> Response {
+    oauth_err(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "temporarily_unavailable",
+        "OIDC is not configured",
+    )
+}
+
+fn public_cache(mut res: Response) -> Response {
+    res.headers_mut().insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=300"),
+    );
+    res
+}
+
+fn b64u(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn ct_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len() && bool::from(a.as_bytes().ct_eq(b.as_bytes()))
+}
+
+// ── discovery and keys ───────────────────────────────────────────────────────────────────
+
+async fn discovery(IdpHost(t): IdpHost, State(state): State<AppState>) -> Response {
+    if state.0.oidc.is_none() {
+        return unconfigured();
+    }
+    let iss = issuer(&t);
+    let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    public_cache(
+        axum::Json(Discovery {
+            authorization_endpoint: format!("{iss}/oidc/authorize"),
+            token_endpoint: format!("{iss}/oidc/token"),
+            userinfo_endpoint: format!("{iss}/oidc/userinfo"),
+            jwks_uri: format!("{iss}/oidc/jwks.json"),
+            issuer: iss,
+            response_types_supported: v(&["code"]),
+            grant_types_supported: v(&["authorization_code"]),
+            subject_types_supported: v(&["public"]),
+            id_token_signing_alg_values_supported: v(&["ES256"]),
+            scopes_supported: v(&SCOPES),
+            token_endpoint_auth_methods_supported: v(&[
+                "client_secret_basic",
+                "client_secret_post",
+                "none",
+            ]),
+            code_challenge_methods_supported: v(&["S256"]),
+            claims_supported: v(&[
+                "sub",
+                "iss",
+                "aud",
+                "exp",
+                "iat",
+                "auth_time",
+                "nonce",
+                "amr",
+                "preferred_username",
+                "name",
+                "n3xu5_role",
+                "email",
+                "email_verified",
+                "groups",
+            ]),
+        })
+        .into_response(),
+    )
+}
+
+async fn jwks(IdpHost(_): IdpHost, State(state): State<AppState>) -> Response {
+    match &state.0.oidc {
+        Some(k) => public_cache(axum::Json(k.jwks()).into_response()),
+        None => unconfigured(),
+    }
+}
+
+// ── authorize ────────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct AuthParams {
+    #[serde(default)]
+    response_type: String,
+    #[serde(default)]
+    client_id: String,
+    #[serde(default)]
+    redirect_uri: String,
+    #[serde(default)]
+    scope: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    nonce: String,
+    #[serde(default)]
+    code_challenge: String,
+    #[serde(default)]
+    code_challenge_method: String,
+    /// `consent` on the consent form's POST.
+    #[serde(default)]
+    step: String,
+}
+
+impl AuthParams {
+    /// This request as a same-origin `/oidc/authorize?…` URL (the `return_to` for sign-in).
+    fn self_url(&self) -> String {
+        let mut q = url::form_urlencoded::Serializer::new(String::new());
+        q.append_pair("response_type", &self.response_type)
+            .append_pair("client_id", &self.client_id)
+            .append_pair("redirect_uri", &self.redirect_uri)
+            .append_pair("scope", &self.scope);
+        for (k, v) in [
+            ("state", &self.state),
+            ("nonce", &self.nonce),
+            ("code_challenge", &self.code_challenge),
+            ("code_challenge_method", &self.code_challenge_method),
+        ] {
+            if !v.is_empty() {
+                q.append_pair(k, v);
+            }
+        }
+        format!("/oidc/authorize?{}", q.finish())
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ClientRow {
+    redirects: String,
+    require_scope: String,
+    label: String,
+    pkce_optional: bool,
+    first_party: bool,
+    public: bool,
+}
+
+/// RFC 8252 §7.3: for a public client, a registered `http://127.0.0.1/path` (or `[::1]`)
+/// matches the same URL on any port, since the app picks a free port at run time.
+fn loopback_match(registered: &str, given: &str) -> bool {
+    let (Ok(r), Ok(g)) = (url::Url::parse(registered), url::Url::parse(given)) else {
+        return false;
+    };
+    let loopback = |u: &url::Url| {
+        u.scheme() == "http"
+            && matches!(u.host_str(), Some("127.0.0.1") | Some("[::1]"))
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.fragment().is_none()
+    };
+    loopback(&r)
+        && loopback(&g)
+        && r.port().is_none()
+        && r.host_str() == g.host_str()
+        && r.path() == g.path()
+        && r.query() == g.query()
+}
+
+fn redirect_allowed(client: &ClientRow, given: &str) -> bool {
+    let list: Vec<String> = serde_json::from_str(&client.redirects).unwrap_or_default();
+    list.iter()
+        .any(|r| r == given || (client.public && loopback_match(r, given)))
+}
+
+/// An error sent back to the (trusted) client, RFC 6749 §4.1.2.1 + RFC 9207 `iss`.
+fn redirect_err(p: &AuthParams, iss: &str, error: &str, description: &str) -> Response {
+    let Ok(mut u) = url::Url::parse(&p.redirect_uri) else {
+        return bad(iss, StatusCode::BAD_REQUEST, "redirect_uri is not a URL");
+    };
+    {
+        let mut q = u.query_pairs_mut();
+        q.append_pair("error", error)
+            .append_pair("error_description", description);
+        if !p.state.is_empty() {
+            q.append_pair("state", &p.state);
+        }
+        q.append_pair("iss", iss);
+    }
+    see_other(u.as_str())
+}
+
+fn see_other(location: &str) -> Response {
+    match HeaderValue::from_str(location) {
+        Ok(l) => no_store((StatusCode::SEE_OTHER, [(LOCATION, l)]).into_response()),
+        Err(_) => AppError::new(StatusCode::BAD_REQUEST, "bad redirect").into_response(),
+    }
+}
+
+/// An error shown on the IdP, never redirected (the client or its `redirect_uri` isn't trusted).
+fn bad(iss: &str, status: StatusCode, msg: &str) -> Response {
+    let host = iss.trim_start_matches("https://");
+    message(host, status, "Can't sign in", msg, "/")
+}
+
+struct Checked {
+    params: AuthParams,
+    client: ClientRow,
+}
+
+/// Everything the reference checks before it looks at the session, in the same order.
+fn refuse(r: Response) -> Result<Checked, Box<Response>> {
+    Err(Box::new(r))
+}
+
+async fn check(db: &SqlitePool, iss: &str, mut p: AuthParams) -> Result<Checked, Box<Response>> {
+    if p.client_id.is_empty() || p.redirect_uri.is_empty() {
+        return refuse(bad(
+            iss,
+            StatusCode::BAD_REQUEST,
+            "missing client_id or redirect_uri",
+        ));
+    }
+    let client: Option<ClientRow> = sqlx::query_as(
+        "SELECT redirects, require_scope, label, pkce_optional, first_party, public
+           FROM sso_clients WHERE rp_id = ? AND oidc = 1",
+    )
+    .bind(&p.client_id)
+    .fetch_optional(db)
+    .await
+    .map_err(|e| Box::new(AppError::from(e).into_response()))?;
+    let Some(client) = client else {
+        return refuse(bad(iss, StatusCode::NOT_FOUND, "unknown client"));
+    };
+    if !redirect_allowed(&client, &p.redirect_uri) {
+        return refuse(bad(
+            iss,
+            StatusCode::BAD_REQUEST,
+            "redirect_uri is not registered for this client",
+        ));
+    }
+    // From here on the redirect_uri is trusted: errors go back to the client.
+    if p.response_type != "code" {
+        return refuse(redirect_err(
+            &p,
+            iss,
+            "unsupported_response_type",
+            "only response_type=code is supported",
+        ));
+    }
+    let pkce_required = || {
+        redirect_err(
+            &p,
+            iss,
+            "invalid_request",
+            "PKCE with code_challenge_method=S256 is required",
+        )
+    };
+    if !p.code_challenge.is_empty() || !p.code_challenge_method.is_empty() {
+        let well_formed = (43..=128).contains(&p.code_challenge.len())
+            && p.code_challenge
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if p.code_challenge_method != "S256" || !well_formed {
+            return refuse(pkce_required());
+        }
+    } else if !client.pkce_optional || client.public {
+        return refuse(pkce_required());
+    }
+    let mut scopes: Vec<&str> = Vec::new();
+    for s in p.scope.split_ascii_whitespace() {
+        if SCOPES.contains(&s) && !scopes.contains(&s) {
+            scopes.push(s);
+        }
+    }
+    if !scopes.contains(&"openid") {
+        return refuse(redirect_err(
+            &p,
+            iss,
+            "invalid_scope",
+            "scope must include openid",
+        ));
+    }
+    p.scope = scopes.join(" ");
+    if p.nonce.len() > 256 || p.state.len() > 1024 {
+        return refuse(bad(iss, StatusCode::BAD_REQUEST, "state or nonce too long"));
+    }
+    Ok(Checked { params: p, client })
+}
+
+/// The reference's `scopeOK`: no requirement, admin, crew for `crew:*`, or an explicit grant.
+async fn scope_ok(db: &SqlitePool, s: &IdpSession, scope: &str) -> Result<bool, AppError> {
+    if scope.is_empty() || s.role == "admin" || (s.role == "crew" && scope.starts_with("crew:")) {
+        return Ok(true);
+    }
+    Ok(
+        sqlx::query_scalar::<_, i64>("SELECT 1 FROM grants WHERE user_id = ? AND scope = ?")
+            .bind(s.user_id)
+            .bind(scope)
+            .fetch_optional(db)
+            .await?
+            .is_some(),
+    )
+}
+
+#[derive(Template)]
+#[template(path = "idp/consent.html")]
+struct ConsentPage<'a> {
+    host: &'a str,
+    handle: &'a str,
+    label: &'a str,
+    p: &'a AuthParams,
+    shares_email: bool,
+    shares_groups: bool,
+}
+
+async fn authorize_get(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(p): Query<AuthParams>,
+) -> Response {
+    authorize(t, state, headers, p, false).await
+}
+
+async fn authorize_post(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(p): Form<AuthParams>,
+) -> Response {
+    if !origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    let consented = p.step == "consent";
+    authorize(t, state, headers, p, consented).await
+}
+
+async fn authorize(
+    t: Tenant,
+    state: AppState,
+    headers: HeaderMap,
+    p: AuthParams,
+    consented: bool,
+) -> Response {
+    let iss = issuer(&t);
+    let host = t.domain.as_str();
+    if state.0.oidc.is_none() {
+        return bad(
+            &iss,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "OIDC is not configured on this server.",
+        );
+    }
+    let db = state.db().await;
+    let Checked { params: p, client } = match check(&db, &iss, p).await {
+        Ok(c) => c,
+        Err(r) => return *r,
+    };
+    let return_to = p.self_url();
+    let s = match current(&db, &headers).await {
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            let mut q = url::form_urlencoded::Serializer::new(String::new());
+            if valid_return_to(&return_to) {
+                q.append_pair("return_to", &return_to);
+            }
+            return redirect(&format!("/login?{}", q.finish()));
+        }
+        Err(e) => return e.into_response(),
+    };
+    if s.stage != "full" {
+        // Half signed in: finish the factor (or enrolment) first, then come back here.
+        if valid_return_to(&return_to)
+            && let Err(e) =
+                sqlx::query("UPDATE idp_sessions SET return_to = ? WHERE token_hash = ?")
+                    .bind(&return_to)
+                    .bind(&s.token_hash)
+                    .execute(&db)
+                    .await
+        {
+            return AppError::from(e).into_response();
+        }
+        return redirect(if s.stage == "second_factor" {
+            "/verify"
+        } else {
+            "/"
+        });
+    }
+    match scope_ok(&db, &s, &client.require_scope).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return message(
+                host,
+                StatusCode::FORBIDDEN,
+                "Not authorized",
+                &format!(
+                    "Your n3xu5 account ({}) isn't authorized for {}. Ask an admin to grant access.",
+                    s.handle,
+                    label(&client, &p)
+                ),
+                "/",
+            );
+        }
+        Err(e) => return e.into_response(),
+    }
+    if !client.first_party && !consented {
+        let scopes: Vec<&str> = p.scope.split(' ').collect();
+        return page(
+            StatusCode::OK,
+            ConsentPage {
+                host,
+                handle: &s.handle,
+                label: label(&client, &p),
+                p: &p,
+                shares_email: scopes.contains(&"email"),
+                shares_groups: scopes.contains(&"groups"),
+            }
+            .render(),
+        );
+    }
+    issue_code(&db, &iss, &p, &s).await
+}
+
+fn label<'a>(client: &'a ClientRow, p: &'a AuthParams) -> &'a str {
+    if client.label.is_empty() {
+        &p.client_id
+    } else {
+        &client.label
+    }
+}
+
+async fn issue_code(db: &SqlitePool, iss: &str, p: &AuthParams, s: &IdpSession) -> Response {
+    let code = crate::idp::new_token();
+    if let Err(e) = sqlx::query(
+        "INSERT INTO oidc_codes (code_hash, client_id, user_id, redirect_uri, scope, nonce,
+                                 code_challenge, auth_time, expires_at, factors_used)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?, ?)",
+    )
+    .bind(sha256_hex(&code))
+    .bind(&p.client_id)
+    .bind(s.user_id)
+    .bind(&p.redirect_uri)
+    .bind(&p.scope)
+    .bind(&p.nonce)
+    .bind(&p.code_challenge)
+    .bind(s.auth_time)
+    .bind(CODE_TTL)
+    .bind(&s.factors_used)
+    .execute(db)
+    .await
+    {
+        return AppError::from(e).into_response();
+    }
+    let Ok(mut u) = url::Url::parse(&p.redirect_uri) else {
+        return bad(iss, StatusCode::BAD_REQUEST, "redirect_uri is not a URL");
+    };
+    {
+        let mut q = u.query_pairs_mut();
+        q.append_pair("code", &code);
+        if !p.state.is_empty() {
+            q.append_pair("state", &p.state);
+        }
+        q.append_pair("iss", iss);
+    }
+    see_other(u.as_str())
+}
+
+// ── token ────────────────────────────────────────────────────────────────────────────────
+
+#[derive(sqlx::FromRow)]
+struct TokenClient {
+    secret_hash: String,
+    pkce_optional: bool,
+    public: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct CodeRow {
+    client_id: String,
+    user_id: i64,
+    redirect_uri: String,
+    scope: String,
+    nonce: String,
+    code_challenge: String,
+    auth_time: i64,
+    factors_used: String,
+}
+
+/// `client_secret_basic`: `Basic base64(urlencode(id) ":" urlencode(secret))` (RFC 6749 §2.3.1).
+fn basic_credentials(headers: &HeaderMap) -> Option<(String, String)> {
+    let v = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(v.strip_prefix("Basic ")?)
+        .ok()?;
+    let raw = String::from_utf8(raw).ok()?;
+    let (id, secret) = raw.split_once(':')?;
+    let dec = |s: &str| {
+        url::form_urlencoded::parse(format!("x={s}").as_bytes())
+            .next()
+            .map(|(_, v)| v.into_owned())
+    };
+    Some((dec(id)?, dec(secret)?))
+}
+
+async fn token(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(keys) = &state.0.oidc else {
+        return unconfigured();
+    };
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return oauth_err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "temporarily_unavailable",
+            "slow down",
+        );
+    }
+    let form_encoded = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.to_ascii_lowercase()
+                .starts_with("application/x-www-form-urlencoded")
+        });
+    if !form_encoded {
+        return oauth_err(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "form-encoded body required",
+        );
+    }
+    // RFC 6749 §3.2: parameters must not repeat.
+    let mut f = std::collections::BTreeMap::new();
+    for (k, v) in url::form_urlencoded::parse(&body) {
+        if f.insert(k.into_owned(), v.into_owned()).is_some() {
+            return oauth_err(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "repeated parameter",
+            );
+        }
+    }
+    let field = |k: &str| f.get(k).cloned().unwrap_or_default();
+
+    let basic = basic_credentials(&headers);
+    let used_basic = basic.is_some();
+    let (client_id, secret) = basic.unwrap_or_else(|| (field("client_id"), field("client_secret")));
+    let db = state.db().await;
+    let client: Option<TokenClient> = match sqlx::query_as(
+        "SELECT secret_hash, pkce_optional, public FROM sso_clients WHERE rp_id = ? AND oidc = 1",
+    )
+    .bind(&client_id)
+    .fetch_optional(&db)
+    .await
+    {
+        Ok(c) => c,
+        Err(e) => return AppError::from(e).into_response(),
+    };
+    let authenticated = match &client {
+        // A public client sends no secret, by either method.
+        Some(c) if c.public => secret.is_empty() && !used_basic,
+        Some(c) => !secret.is_empty() && ct_eq(&sha256_hex(&secret), &c.secret_hash),
+        None => false,
+    };
+    let Some(client) = client.filter(|_| authenticated && !client_id.is_empty()) else {
+        let mut r = oauth_err(
+            StatusCode::UNAUTHORIZED,
+            "invalid_client",
+            "client authentication failed",
+        );
+        r.headers_mut().insert(
+            WWW_AUTHENTICATE,
+            HeaderValue::from_static("Basic realm=\"n3xu5\""),
+        );
+        return r;
+    };
+    if field("grant_type") != "authorization_code" {
+        return oauth_err(
+            StatusCode::BAD_REQUEST,
+            "unsupported_grant_type",
+            "only authorization_code is supported",
+        );
+    }
+    let code = field("code");
+    if code.is_empty() {
+        return oauth_err(StatusCode::BAD_REQUEST, "invalid_grant", "code is required");
+    }
+    let verifier = field("code_verifier");
+    let verifier_ok = (43..=128).contains(&verifier.len())
+        && verifier
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b));
+    if !verifier.is_empty() && !verifier_ok {
+        return oauth_err(
+            StatusCode::BAD_REQUEST,
+            "invalid_grant",
+            "malformed code_verifier",
+        );
+    }
+
+    let result: Result<Response, AppError> = async {
+        sqlx::query("DELETE FROM oidc_codes WHERE expires_at < unixepoch() - 3600")
+            .execute(&db)
+            .await?;
+        sqlx::query("DELETE FROM oidc_tokens WHERE expires_at < unixepoch() - 3600")
+            .execute(&db)
+            .await?;
+        // Claim the code before checking anything else: whatever happens next, it can never
+        // be used twice.
+        let row: Option<CodeRow> = sqlx::query_as(
+            "UPDATE oidc_codes SET used = 1
+              WHERE code_hash = ? AND used = 0 AND expires_at > unixepoch()
+              RETURNING client_id, user_id, redirect_uri, scope, nonce, code_challenge, auth_time,
+                        factors_used",
+        )
+        .bind(sha256_hex(&code))
+        .fetch_optional(&db)
+        .await?;
+        let Some(row) = row else {
+            return Ok(oauth_err(
+                StatusCode::BAD_REQUEST,
+                "invalid_grant",
+                "code is invalid, expired or already used",
+            ));
+        };
+        if row.client_id != client_id || row.redirect_uri != field("redirect_uri") {
+            return Ok(oauth_err(
+                StatusCode::BAD_REQUEST,
+                "invalid_grant",
+                "client or redirect_uri does not match the authorization request",
+            ));
+        }
+        let pkce_ok = if row.code_challenge.is_empty() {
+            // Only a pkce_optional (confidential) client may redeem a code with no challenge,
+            // and then a stray verifier is refused.
+            client.pkce_optional && !client.public && verifier.is_empty()
+        } else {
+            !verifier.is_empty()
+                && ct_eq(
+                    &b64u(&sha2::Sha256::digest(verifier.as_bytes())),
+                    &row.code_challenge,
+                )
+        };
+        if !pkce_ok {
+            return Ok(oauth_err(
+                StatusCode::BAD_REQUEST,
+                "invalid_grant",
+                "PKCE verification failed",
+            ));
+        }
+        let scopes: Vec<&str> = row.scope.split(' ').collect();
+        let Some(claims) = claims(&state, &t, &db, row.user_id, &scopes).await? else {
+            return Ok(oauth_err(
+                StatusCode::BAD_REQUEST,
+                "invalid_grant",
+                "account is unavailable",
+            ));
+        };
+        let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
+        let mut id = serde_json::to_value(&claims).expect("claims serialise");
+        let obj = id.as_object_mut().expect("object");
+        obj.insert("iss".into(), issuer(&t).into());
+        obj.insert("aud".into(), client_id.clone().into());
+        obj.insert("iat".into(), now.into());
+        obj.insert("exp".into(), (now + ID_TTL).into());
+        obj.insert("auth_time".into(), row.auth_time.into());
+        obj.insert("amr".into(), amr(&row.factors_used).into());
+        if !row.nonce.is_empty() {
+            obj.insert("nonce".into(), row.nonce.clone().into());
+        }
+        let access = crate::idp::new_token();
+        sqlx::query(
+            "INSERT INTO oidc_tokens (token_hash, client_id, user_id, scope, expires_at)
+             VALUES (?, ?, ?, ?, unixepoch() + ?)",
+        )
+        .bind(sha256_hex(&access))
+        .bind(&client_id)
+        .bind(row.user_id)
+        .bind(&row.scope)
+        .bind(ACCESS_TTL)
+        .execute(&db)
+        .await?;
+        Ok(no_store(
+            axum::Json(TokenResponse {
+                access_token: access,
+                token_type: "Bearer".into(),
+                expires_in: ACCESS_TTL,
+                id_token: keys.sign(&id),
+                scope: row.scope,
+            })
+            .into_response(),
+        ))
+    }
+    .await;
+    result.unwrap_or_else(IntoResponse::into_response)
+}
+
+use sha2::Digest as _;
+
+/// RFC 8176 authentication method references for `factors_used`.
+fn amr(factors_used: &str) -> Vec<String> {
+    let mut out = vec!["pwd".to_string()];
+    let factors: Vec<&str> = factors_used.split(',').filter(|f| !f.is_empty()).collect();
+    if !factors.is_empty() {
+        out.push("mfa".into());
+    }
+    for f in factors {
+        let v = match f {
+            "totp" => "otp",
+            "pgp_challenge" => "swk",
+            "passkey" => "hwk",
+            _ => continue,
+        };
+        if !out.iter().any(|o| o == v) {
+            out.push(v.into());
+        }
+    }
+    out
+}
+
+/// The reference's `oidcClaims`, with the derived-address domain from the tenant config.
+async fn claims(
+    state: &AppState,
+    t: &Tenant,
+    db: &SqlitePool,
+    user_id: i64,
+    scopes: &[&str],
+) -> Result<Option<Claims>, AppError> {
+    let user: Option<(i64, String, String)> =
+        sqlx::query_as("SELECT id, handle, role FROM users WHERE id = ? AND disabled = 0")
+            .bind(user_id)
+            .fetch_optional(db)
+            .await?;
+    let Some((id, handle, role)) = user else {
+        return Ok(None);
+    };
+    let mut c = Claims {
+        sub: id.to_string(),
+        preferred_username: None,
+        name: None,
+        n3xu5_role: None,
+        email: None,
+        email_verified: None,
+        groups: None,
+    };
+    if scopes.contains(&"profile") {
+        c.preferred_username = Some(handle.clone());
+        c.name = Some(handle.clone());
+        c.n3xu5_role = Some(role.clone());
+    }
+    if scopes.contains(&"email") {
+        let mailbox: Option<String> = sqlx::query_scalar(
+            "SELECT address FROM crew_emails WHERE user_id = ? ORDER BY rowid LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+        let email_domain = state
+            .0
+            .config
+            .tenants
+            .iter()
+            .find(|tc| tc.domain.eq_ignore_ascii_case(t.domain.as_str()))
+            .and_then(|tc| tc.email_domain.clone());
+        match (mailbox, email_domain) {
+            (Some(a), _) => {
+                c.email = Some(a);
+                c.email_verified = Some(true);
+            }
+            (None, Some(d)) => {
+                c.email = Some(format!("{handle}@{d}"));
+                c.email_verified = Some(false);
+            }
+            (None, None) => {}
+        }
+    }
+    if scopes.contains(&"groups") {
+        let grants: Vec<String> = sqlx::query_scalar("SELECT scope FROM grants WHERE user_id = ?")
+            .bind(id)
+            .fetch_all(db)
+            .await?;
+        let mut g = vec![role];
+        g.extend(grants);
+        c.groups = Some(g);
+    }
+    Ok(Some(c))
+}
+
+// ── userinfo ─────────────────────────────────────────────────────────────────────────────
+
+async fn userinfo(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let unauth = || {
+        let mut r = no_store(
+            (
+                StatusCode::UNAUTHORIZED,
+                axum::Json(OAuthError {
+                    error: "invalid_token".into(),
+                    error_description: None,
+                }),
+            )
+                .into_response(),
+        );
+        r.headers_mut().insert(
+            WWW_AUTHENTICATE,
+            HeaderValue::from_static("Bearer error=\"invalid_token\""),
+        );
+        r
+    };
+    let Some(tok) = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .filter(|t| !t.is_empty() && !t.contains(' '))
+    else {
+        return unauth();
+    };
+    let db = state.db().await;
+    let row: Option<(i64, String)> = match sqlx::query_as(
+        "SELECT user_id, scope FROM oidc_tokens WHERE token_hash = ? AND expires_at > unixepoch()",
+    )
+    .bind(sha256_hex(tok))
+    .fetch_optional(&db)
+    .await
+    {
+        Ok(r) => r,
+        Err(e) => return AppError::from(e).into_response(),
+    };
+    let Some((user_id, scope)) = row else {
+        return unauth();
+    };
+    let scopes: Vec<&str> = scope.split(' ').collect();
+    match claims(&state, &t, &db, user_id, &scopes).await {
+        Ok(Some(c)) => no_store(axum::Json(c).into_response()),
+        Ok(None) => unauth(),
+        Err(e) => e.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_redirects_match_any_port_only_for_loopback() {
+        let reg = "http://127.0.0.1/callback";
+        assert!(loopback_match(reg, "http://127.0.0.1:49152/callback"));
+        assert!(loopback_match(reg, "http://127.0.0.1/callback"));
+        assert!(loopback_match("http://[::1]/cb", "http://[::1]:5000/cb"));
+        for bad in [
+            "http://127.0.0.1:49152/other",
+            "http://localhost:49152/callback",
+            "https://127.0.0.1:49152/callback",
+            "http://127.0.0.2:49152/callback",
+            "http://user@127.0.0.1:49152/callback",
+            "http://127.0.0.1:49152/callback?x=1",
+            "http://127.0.0.1:49152/callback#frag",
+        ] {
+            assert!(!loopback_match(reg, bad), "{bad}");
+        }
+        assert!(
+            !loopback_match("https://app.example/cb", "https://app.example:444/cb"),
+            "only loopback"
+        );
+        assert!(
+            !loopback_match("http://127.0.0.1:8000/cb", "http://127.0.0.1:9000/cb"),
+            "a registered port is exact"
+        );
+    }
+
+    /// RFC 7636 Appendix B: the S256 challenge for its example verifier.
+    #[test]
+    fn s256_matches_rfc_7636() {
+        let v = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert_eq!(
+            b64u(&sha2::Sha256::digest(v.as_bytes())),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    #[test]
+    fn amr_lists_password_then_factors() {
+        assert_eq!(amr(""), ["pwd"]);
+        assert_eq!(amr("totp"), ["pwd", "mfa", "otp"]);
+        assert_eq!(amr("pgp_challenge"), ["pwd", "mfa", "swk"]);
+        assert_eq!(amr("recovery_code"), ["pwd", "mfa"]);
+    }
+}

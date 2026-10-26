@@ -1,0 +1,11 @@
+# The reference serves OIDC at the co-op apex, with the issuer taken from the request; the port
+# serves it only at the IdP (issuer https://sso.n3xu5.art, tasks/00-RESTACK.md § Identity
+# consequence 3), where idp/03-oidc-code-flow covers it. So this runs on the reference only.
+name = "OIDC at the co-op apex (reference only)"
+servers = ["reference"]
+
+[[step]]
+name = "OIDC discovery answers 503 without a signing key"
+path = "/.well-known/openid-configuration"
+[step.expect]
+status = 503

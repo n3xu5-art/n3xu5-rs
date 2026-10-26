@@ -314,7 +314,7 @@ fn run_step(
     for (k, v) in got.set_cookies() {
         jar.insert(k, v);
     }
-    let failures = check(&step.expect, &got)?;
+    let mut failures = check(&step.expect, &got)?;
     for (name, cap) in &step.capture {
         let source = match cap.from.as_str() {
             "location" => got.header("location").unwrap_or_default(),
@@ -323,11 +323,14 @@ fn run_step(
             other => bail!("capture {name}: unknown source {other:?}"),
         };
         let re = Regex::new(&cap.regex)?;
-        let value = re
-            .captures(&source)
-            .and_then(|c| c.get(1))
-            .with_context(|| format!("capture {name}: {:?} didn't match", cap.regex))?;
-        vars.insert(name.clone(), value.as_str().to_string());
+        // A missed capture is reported with the step's other failures, so the cause (often a
+        // wrong status) shows instead of only "didn't match".
+        match re.captures(&source).and_then(|c| c.get(1)) {
+            Some(value) => {
+                vars.insert(name.clone(), value.as_str().to_string());
+            }
+            None => failures.push(format!("capture {name}: {:?} didn't match", cap.regex)),
+        }
     }
     Ok(failures)
 }

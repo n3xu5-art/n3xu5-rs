@@ -74,18 +74,23 @@ and the `state`. If the popup is blocked, fall back to a full redirect.
 
 ## Native apps and games
 
-**Gap, being fixed in RS-35:** the current token endpoint **always requires a client secret**,
-which an installed app or game can't keep secret. So right now there's no correct way for a
-native client to use n3xu5 login. Don't ship a secret inside a binary. The plan:
+The live JS provider **always requires a client secret**, which an installed app or game can't
+keep secret, so there's no correct native flow there today. Don't ship a secret inside a
+binary. **The Rust provider supports public clients** (built and tested in RS-35 core, live at
+cutover):
 
-- **Public clients with PKCE** (RFC 8252): open the **system browser** (not a webview) at the
-  authorize URL, with a **loopback redirect** (`http://127.0.0.1:<port>/callback`), and redeem
-  the code with the PKCE verifier and no secret.
-- **Device authorization grant** (RFC 8628) is a candidate for consoles, TVs and full-screen
-  games: the game shows a short code, the player approves it on their phone at
-  `sso.n3xu5.art`.
+- Register the client as **public**. It has no secret, and the token request sends `client_id`
+  with no `client_secret` (`token_endpoint_auth_method` `none`).
+- Open the **system browser** (not a webview) at the authorize URL with PKCE S256 (always
+  required for public clients) and a **loopback redirect**. Register
+  `http://127.0.0.1/callback` (or `http://[::1]/…`) **without a port**; at run time, listen on
+  any free port and send `http://127.0.0.1:<port>/callback`, which matches it (RFC 8252 §7.3).
+  `localhost` doesn't match. Use the IP literal.
+- Redeem the code with the PKCE verifier and no secret.
+- **Device authorization grant** (RFC 8628) is still only a candidate, for consoles, TVs and
+  full-screen games.
 
-If you're building a native client now, structure it for the loopback flow and keep the issuer
+If you're building a native client now, build the loopback flow and keep the issuer
 configurable.
 
 ## Scopes and claims
@@ -96,6 +101,12 @@ configurable.
 | `profile` | `preferred_username`, `name` (the handle), `n3xu5_role` (`user` · `crew` · `admin`) |
 | `email` | `email`, `email_verified` (`false` = a derived address with no mailbox behind it yet) |
 | `groups` | `groups`: the role, then every grant the member holds |
+
+ID tokens from the Rust provider also carry `auth_time` and **`amr`** (RFC 8176). It is `pwd`,
+plus `mfa` when a second factor was used, plus `otp` (authenticator app) or `swk` (PGP key).
+Use it if your app needs to know a second factor was used. Clients that aren't
+first-party get a consent page naming them and their `redirect_uri` on every authorization
+(nothing is remembered yet).
 
 Access tokens last an hour, with no refresh tokens. Get a new code when the token expires.
 

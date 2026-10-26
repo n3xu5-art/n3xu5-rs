@@ -22,6 +22,7 @@ pub struct Client {
 pub struct Res {
     pub status: StatusCode,
     pub location: Option<String>,
+    pub headers: axum::http::HeaderMap,
     pub body: String,
 }
 
@@ -43,6 +44,7 @@ impl Client {
             [[tenant]]
             domain = "{HOST}"
             kind = "idp"
+            email_domain = "n3xu5.art"
             "#,
             seed = relaxed_seed(rate_limit).display()
         ))
@@ -91,6 +93,7 @@ impl Client {
             self.jar.insert(k.to_string(), v.to_string());
         }
         let status = res.status();
+        let headers = res.headers().clone();
         let location = res
             .headers()
             .get("location")
@@ -100,13 +103,18 @@ impl Client {
         // Match on what a person reads: askama HTML-escapes (e.g. "didn't" → "didn&#39;t").
         let body = body
             .replace("&#39;", "'")
+            .replace("&#34;", "\"")
+            .replace("&#60;", "<")
+            .replace("&#62;", ">")
             .replace("&quot;", "\"")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
-            .replace("&amp;", "&");
+            .replace("&amp;", "&")
+            .replace("&#38;", "&");
         Res {
             status,
             location,
+            headers,
             body,
         }
     }

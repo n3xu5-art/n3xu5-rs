@@ -19,6 +19,25 @@ pub struct Seed {
     pub users: Vec<SeedUser>,
     #[serde(default)]
     pub crew_emails: Vec<SeedEmail>,
+    /// OIDC clients (n3xu5d only; the reference's seed loader ignores this key).
+    #[serde(default)]
+    pub oidc_clients: Vec<SeedClient>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeedClient {
+    pub client_id: String,
+    /// Absent for a public client.
+    pub secret: Option<String>,
+    pub redirects: Vec<String>,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub require_scope: String,
+    #[serde(default)]
+    pub first_party: bool,
+    #[serde(default)]
+    pub pkce_optional: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -76,6 +95,23 @@ impl Seed {
                 .bind(&e.forward_to)
                 .execute(db)
                 .await?;
+        }
+        for c in &self.oidc_clients {
+            sqlx::query(
+                "INSERT INTO sso_clients (rp_id, secret_hash, redirects, require_scope, label,
+                                          oidc, pkce_optional, first_party, public)
+                 VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
+            )
+            .bind(&c.client_id)
+            .bind(c.secret.as_deref().map(sha256_hex).unwrap_or_default())
+            .bind(serde_json::to_string(&c.redirects).expect("strings"))
+            .bind(&c.require_scope)
+            .bind(&c.label)
+            .bind(c.pkce_optional)
+            .bind(c.first_party)
+            .bind(c.secret.is_none())
+            .execute(db)
+            .await?;
         }
         Ok(())
     }

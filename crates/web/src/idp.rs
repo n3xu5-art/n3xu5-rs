@@ -8,6 +8,8 @@
 //! - RS-22c: the PGP challenge. A random nonce is encrypted to the member's key; decrypting it
 //!   (`gpg --decrypt`) and pasting it back proves they hold the private key. The server only
 //!   ever sees public keys.
+//! - RS-35: sign-in started by `/oidc/authorize` (`crate::oidc`) carries a `return_to` back
+//!   to it through login, the second factor and enrolment.
 //!
 //! The session cookie (`n3xu5_idp`) is **host-only** (no `Domain`), `Secure`, `HttpOnly`, and
 //! `SameSite=Lax`, so it's sent when a relying party sends the user here by top-level
@@ -23,7 +25,7 @@
 use askama::Template;
 use axum::Form;
 use axum::Router;
-use axum::extract::{FromRequestParts, Path, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::header::{HOST, LOCATION, ORIGIN, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -89,6 +91,10 @@ struct LoginPage<'a> {
     host: &'a str,
     handle: &'a str,
     error: Option<&'a str>,
+    /// Where to go after signing in (validated by [`valid_return_to`]); empty for none.
+    return_to: &'a str,
+    /// The registered label of the app that sent the user here, so a look-alike is noticeable.
+    asking: Option<String>,
 }
 
 pub enum HomeStage {
@@ -204,6 +210,8 @@ struct TotpNewPage<'a> {
 struct CodesPage<'a> {
     host: &'a str,
     codes: Vec<String>,
+    /// Where "continue" goes.
+    next: String,
 }
 
 #[derive(Template)]
@@ -215,22 +223,25 @@ struct MessagePage<'a> {
     back: &'a str,
 }
 
-fn page(status: StatusCode, html: Result<String, askama::Error>) -> Response {
+pub(crate) fn page(status: StatusCode, html: Result<String, askama::Error>) -> Response {
     match html {
         Ok(body) => (status, page_headers(), body).into_response(),
         Err(e) => AppError::Internal(format!("template: {e}")).into_response(),
     }
 }
 
-fn redirect(to: &str) -> Response {
-    (
-        StatusCode::SEE_OTHER,
-        [(LOCATION, HeaderValue::from_str(to).expect("static path"))],
-    )
-        .into_response()
+pub(crate) fn redirect(to: &str) -> Response {
+    let to = HeaderValue::from_str(to).unwrap_or(HeaderValue::from_static("/"));
+    (StatusCode::SEE_OTHER, [(LOCATION, to)]).into_response()
 }
 
-fn message(host: &str, status: StatusCode, title: &str, message: &str, back: &str) -> Response {
+pub(crate) fn message(
+    host: &str,
+    status: StatusCode,
+    title: &str,
+    message: &str,
+    back: &str,
+) -> Response {
     page(
         status,
         MessagePage {
@@ -247,7 +258,7 @@ fn message(host: &str, status: StatusCode, title: &str, message: &str, back: &st
 
 /// The reference's `originOk`: a missing or `null` Origin passes; otherwise its host must be
 /// this request's host.
-fn origin_ok(headers: &HeaderMap) -> bool {
+pub(crate) fn origin_ok(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(ORIGIN).and_then(|v| v.to_str().ok()) else {
         return true;
     };
@@ -279,13 +290,13 @@ fn cookie(token: &str, max_age: i64) -> HeaderValue {
     .expect("token is base64url")
 }
 
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     let mut b = [0u8; 32];
     getrandom::getrandom(&mut b).expect("OS RNG");
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -320,23 +331,34 @@ fn qr_data_uri(text: &str) -> Option<String> {
     ))
 }
 
-#[derive(sqlx::FromRow, Clone)]
-struct IdpSession {
-    token_hash: String,
-    user_id: i64,
-    handle: String,
-    role: String,
-    stage: String,
-    factors_used: String,
-    failed_attempts: i64,
+/// Only `/oidc/authorize?…` on this host: a `return_to` can never send anyone off-site.
+pub(crate) fn valid_return_to(s: &str) -> bool {
+    s.starts_with("/oidc/authorize?") && s.len() <= 4096 && !s.bytes().any(|b| b.is_ascii_control())
 }
 
-async fn current(db: &SqlitePool, headers: &HeaderMap) -> Result<Option<IdpSession>, AppError> {
+#[derive(sqlx::FromRow, Clone)]
+pub(crate) struct IdpSession {
+    pub token_hash: String,
+    pub user_id: i64,
+    pub handle: String,
+    pub role: String,
+    pub stage: String,
+    pub factors_used: String,
+    pub failed_attempts: i64,
+    pub auth_time: i64,
+    pub return_to: Option<String>,
+}
+
+pub(crate) async fn current(
+    db: &SqlitePool,
+    headers: &HeaderMap,
+) -> Result<Option<IdpSession>, AppError> {
     let Some(t) = token(headers, COOKIE) else {
         return Ok(None);
     };
     Ok(sqlx::query_as(
-        "SELECT s.token_hash, s.user_id, u.handle, u.role, s.stage, s.factors_used, s.failed_attempts
+        "SELECT s.token_hash, s.user_id, u.handle, u.role, s.stage, s.factors_used, s.failed_attempts,
+                s.auth_time, s.return_to
            FROM idp_sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch() AND u.disabled = 0",
     )
@@ -390,13 +412,14 @@ async fn recovery_left(db: &SqlitePool, user_id: i64) -> Result<i64, AppError> {
 }
 
 /// Finish signing in with `method`: stage `full`, the method recorded, the attempt counter
-/// cleared, and the full session lifetime from now.
+/// cleared, and the full session lifetime from now. Returns where to go next (the pending
+/// `return_to`, now cleared, or home).
 async fn complete(
     state: &AppState,
     db: &SqlitePool,
     s: &IdpSession,
     method: &str,
-) -> Result<(), AppError> {
+) -> Result<String, AppError> {
     let used = if s.factors_used.is_empty() {
         method.to_string()
     } else {
@@ -404,14 +427,14 @@ async fn complete(
     };
     sqlx::query(
         "UPDATE idp_sessions SET stage = 'full', factors_used = ?, failed_attempts = 0,
-                expires_at = unixepoch() + ? WHERE token_hash = ?",
+                expires_at = unixepoch() + ?, return_to = NULL WHERE token_hash = ?",
     )
     .bind(used)
     .bind(session_ttl_secs(state))
     .bind(&s.token_hash)
     .execute(db)
     .await?;
-    Ok(())
+    Ok(s.return_to.clone().unwrap_or_else(|| "/".into()))
 }
 
 /// Count a wrong code. True if that was the last allowed and the session is now gone.
@@ -507,13 +530,48 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
     )
 }
 
-async fn login_page(IdpHost(t): IdpHost) -> Response {
+#[derive(Deserialize)]
+struct ReturnTo {
+    #[serde(default)]
+    return_to: String,
+}
+
+/// The label of the OIDC client a `return_to` names, if it's a registered one.
+async fn asking_label(db: &SqlitePool, return_to: &str) -> Option<String> {
+    let query = return_to.split_once('?')?.1;
+    let client_id = url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == "client_id")?
+        .1
+        .into_owned();
+    sqlx::query_scalar::<_, String>(
+        "SELECT CASE label WHEN '' THEN rp_id ELSE label END FROM sso_clients WHERE rp_id = ? AND oidc = 1",
+    )
+    .bind(client_id)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten()
+}
+
+async fn login_page(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    Query(q): Query<ReturnTo>,
+) -> Response {
+    let return_to = if valid_return_to(&q.return_to) {
+        q.return_to.as_str()
+    } else {
+        ""
+    };
+    let asking = asking_label(&state.db().await, return_to).await;
     page(
         StatusCode::OK,
         LoginPage {
             host: t.domain.as_str(),
             handle: "",
             error: None,
+            return_to,
+            asking,
         }
         .render(),
     )
@@ -525,6 +583,8 @@ struct LoginForm {
     handle: String,
     #[serde(default)]
     password: String,
+    #[serde(default)]
+    return_to: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -550,6 +610,12 @@ async fn login(
     if !origin_ok(&headers) {
         return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
     }
+    let db = state.db().await;
+    let return_to = valid_return_to(&form.return_to).then_some(form.return_to.as_str());
+    let asking = match return_to {
+        Some(r) => asking_label(&db, r).await,
+        None => None,
+    };
     let fail = |status: StatusCode, msg: &str| {
         page(
             status,
@@ -557,6 +623,8 @@ async fn login(
                 host,
                 handle: &form.handle,
                 error: Some(msg),
+                return_to: return_to.unwrap_or(""),
+                asking: asking.clone(),
             }
             .render(),
         )
@@ -567,7 +635,6 @@ async fn login(
     if form.handle.is_empty() || form.password.is_empty() {
         return fail(StatusCode::OK, "handle, password required");
     }
-    let db = state.db().await;
     let user: Option<UserRow> = match sqlx::query_as(
         "SELECT id, pass_hash, role FROM users WHERE handle = ? AND disabled = 0",
     )
@@ -610,17 +677,20 @@ async fn login(
     } else if role.is_crew() {
         ("enroll", session_ttl_secs(&state), "/")
     } else {
-        ("full", session_ttl_secs(&state), "/")
+        ("full", session_ttl_secs(&state), return_to.unwrap_or("/"))
     };
+    // A pending session keeps the return_to until the factor is done.
+    let pending_return = (stage != "full").then_some(return_to).flatten();
     let tok = new_token();
     if let Err(e) = sqlx::query(
-        "INSERT INTO idp_sessions (token_hash, user_id, stage, auth_time, expires_at)
-         VALUES (?, ?, ?, unixepoch(), unixepoch() + ?)",
+        "INSERT INTO idp_sessions (token_hash, user_id, stage, auth_time, expires_at, return_to)
+         VALUES (?, ?, ?, unixepoch(), unixepoch() + ?, ?)",
     )
     .bind(sha256_hex(&tok))
     .bind(user.id)
     .bind(stage)
     .bind(ttl)
+    .bind(pending_return)
     .execute(&db)
     .await
     {
@@ -767,7 +837,7 @@ async fn verify_totp(
         match claimed {
             Ok(r) if r.rows_affected() == 1 => {
                 return match complete(&state, &db, &s, "totp").await {
-                    Ok(()) => redirect("/"),
+                    Ok(next) => redirect(&next),
                     Err(e) => e.into_response(),
                 };
             }
@@ -824,7 +894,7 @@ async fn verify_recovery(
     .await;
     match spent {
         Ok(r) if r.rows_affected() == 1 => match complete(&state, &db, &s, "recovery_code").await {
-            Ok(()) => redirect("/"),
+            Ok(next) => redirect(&next),
             Err(e) => e.into_response(),
         },
         Ok(_) => {
@@ -1007,20 +1077,22 @@ async fn enrolled(
     s: &IdpSession,
     method: &str,
 ) -> Response {
-    let result: Result<Option<Vec<String>>, AppError> = async {
-        if s.stage == "enroll" {
-            complete(state, db, s, method).await?;
-        }
-        if recovery_left(db, s.user_id).await? == 0 {
-            Ok(Some(store_recovery_codes(db, s.user_id).await?))
+    let result: Result<(String, Option<Vec<String>>), AppError> = async {
+        let next = if s.stage == "enroll" {
+            complete(state, db, s, method).await?
         } else {
-            Ok(None)
+            "/".into()
+        };
+        if recovery_left(db, s.user_id).await? == 0 {
+            Ok((next, Some(store_recovery_codes(db, s.user_id).await?)))
+        } else {
+            Ok((next, None))
         }
     }
     .await;
     match result {
-        Ok(Some(codes)) => page(StatusCode::OK, CodesPage { host, codes }.render()),
-        Ok(None) => redirect("/"),
+        Ok((next, Some(codes))) => page(StatusCode::OK, CodesPage { host, codes, next }.render()),
+        Ok((next, None)) => redirect(&next),
         Err(e) => e.into_response(),
     }
 }
@@ -1053,7 +1125,15 @@ async fn recovery_regenerate(
         Err(e) => return e.into_response(),
     }
     match store_recovery_codes(&db, s.user_id).await {
-        Ok(codes) => page(StatusCode::OK, CodesPage { host, codes }.render()),
+        Ok(codes) => page(
+            StatusCode::OK,
+            CodesPage {
+                host,
+                codes,
+                next: "/".into(),
+            }
+            .render(),
+        ),
         Err(e) => e.into_response(),
     }
 }
@@ -1327,7 +1407,7 @@ async fn verify_pgp(
     }
     match spend_challenge(&db, s.user_id, None, &form.nonce).await {
         Ok(true) => match complete(&state, &db, &s, "pgp_challenge").await {
-            Ok(()) => redirect("/"),
+            Ok(next) => redirect(&next),
             Err(e) => e.into_response(),
         },
         Ok(false) => {

@@ -1,0 +1,24 @@
+{% extends "idp/base.html" %}
+{% block title %}allow sign-in{% endblock %}
+{% block body %}
+<h1>Sign in to <em>{{ label }}</em>?</h1>
+<p class="sub">You're signed in to n3xu5 as <b>{{ handle }}</b>.</p>
+<div class="panel">
+  <p><b>{{ label }}</b> will get your member id, your handle and your role{% if shares_email %}, your n3xu5 address{% endif %}{% if shares_groups %}, and the access grants you hold{% endif %}.
+  Never your password or your keys.</p>
+  <p class="fine">It will send you back to <code>{{ p.redirect_uri }}</code>. If that isn't the site you came from, don't continue.</p>
+</div>
+<form method="post" action="/oidc/authorize">
+  <input type="hidden" name="step" value="consent">
+  <input type="hidden" name="response_type" value="{{ p.response_type }}">
+  <input type="hidden" name="client_id" value="{{ p.client_id }}">
+  <input type="hidden" name="redirect_uri" value="{{ p.redirect_uri }}">
+  <input type="hidden" name="scope" value="{{ p.scope }}">
+  <input type="hidden" name="state" value="{{ p.state }}">
+  <input type="hidden" name="nonce" value="{{ p.nonce }}">
+  <input type="hidden" name="code_challenge" value="{{ p.code_challenge }}">
+  <input type="hidden" name="code_challenge_method" value="{{ p.code_challenge_method }}">
+  <button type="submit">Continue to {{ label }}</button>
+</form>
+<p><a href="/">Cancel</a></p>
+{% endblock %}

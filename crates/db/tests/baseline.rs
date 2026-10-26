@@ -169,6 +169,9 @@ async fn baseline_matches_reference_schema() {
 /// Columns migrations 0002+ add to reference tables.
 const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("pgp_challenges", "factor_id"), // 0004, RS-22c
+    ("sso_clients", "first_party"),  // 0005, RS-35
+    ("sso_clients", "public"),       // 0005
+    ("oidc_codes", "factors_used"),  // 0005
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).

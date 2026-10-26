@@ -20,9 +20,3 @@ name = "matrix discovery is 404 until configured"
 path = "/.well-known/matrix/client"
 [step.expect]
 status = 404
-
-[[step]]
-name = "OIDC discovery answers 503 without a signing key"
-path = "/.well-known/openid-configuration"
-[step.expect]
-status = 503

@@ -4,6 +4,16 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+# Each ignore is a reviewed decision (Claude, 2026-10-25, RS-10), revisited on every rPGP release.
+ignore = [
+    # crypto-bigint 0.5.5 timing variability, under rPGP 0.21's NIST/secp256k1/X448 curves
+    # (elliptic-curve 0.13). n3xu5-generated keys are ed25519/cv25519 (curve25519-dalek), which
+    # never touch it; the fix needs rPGP on elliptic-curve 0.14, which doesn't exist yet.
+    { id = "RUSTSEC-2026-0387", reason = "rPGP 0.21 transitive; our keys are curve25519; no upstream fix in rPGP yet" },
+    # RSA "Marvin" timing attack on private-key operations through a network oracle. The server
+    # only encrypts TO RSA public keys; clients decrypt locally with no remote timing oracle.
+    { id = "RUSTSEC-2023-0071", reason = "server never uses RSA private keys; no remote decryption oracle anywhere" },
+]
 
 [licenses]
 allow = [

@@ -9,8 +9,20 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Cross-implementation tests that shell out to node (openpgp.js 5.11.3 from reference/) and gpg.
+interop = []
+
 [dependencies]
+pgp = { workspace = true }
+rand = { workspace = true }
+thiserror = { workspace = true }
 
 # rPGP pulls getrandom 0.2, which needs the js backend on wasm32-unknown-unknown (spike-pgp FINDINGS §3).
 [target.wasm32-unknown-unknown.dependencies]
 getrandom = { workspace = true, features = ["js"] }
+# rPGP's own wasm support: getrandom/js plus web-time, so Timestamp::now() works in browsers.
+pgp = { workspace = true, features = ["wasm"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

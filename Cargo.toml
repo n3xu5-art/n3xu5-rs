@@ -41,7 +41,9 @@ tower_governor = "0.8.0"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 object_store = "0.14.2"
 # crypto (rPGP 0.21 is on rand 0.8 — don't bump rand independently)
-pgp = "0.21.0"
+# default-features off: drops bzip2 (decompression only; gpg defaults to ZLIB/ZIP, openpgp.js
+# doesn't compress, and the server never decrypts). crates/pgp turns on `wasm` for wasm32.
+pgp = { version = "0.21.0", default-features = false }
 rand = "0.8"
 getrandom = "0.2"
 argon2 = "0.6.0"

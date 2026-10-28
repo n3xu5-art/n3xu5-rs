@@ -35,6 +35,7 @@
     <button type="submit">Remove</button>
   </form>
 {% endfor %}
+{% if can_passkey %}<p><a href="/factors/passkey/new">+ Add a passkey</a></p>{% endif %}
 {% if can_totp %}<p><a href="/factors/totp/new">+ Add an authenticator app</a></p>{% endif %}
 {% if can_pgp %}<p><a href="/factors/pgp/new">+ Add a PGP key</a></p>{% endif %}
 {% if has_factor %}

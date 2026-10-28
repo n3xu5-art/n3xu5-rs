@@ -130,6 +130,7 @@ struct HomePage<'a> {
     /// Which factors may be added now (a step-up narrows this).
     can_totp: bool,
     can_pgp: bool,
+    can_passkey: bool,
     /// An admin, or a manager of some project: may edit security requirements.
     manages_policies: bool,
 }
@@ -141,6 +142,7 @@ struct VerifyPage<'a> {
     handle: &'a str,
     has_totp: bool,
     has_pgp: bool,
+    has_passkey: bool,
     has_recovery: bool,
     /// A step-up: the app asking for more (RS-22f).
     step_up_for: Option<&'a str>,
@@ -153,6 +155,7 @@ struct VerifyPage<'a> {
 struct Offered {
     totp: bool,
     pgp: bool,
+    passkey: bool,
     recovery: bool,
 }
 
@@ -162,6 +165,7 @@ impl Offered {
         Offered {
             totp: ok(Method::Totp) && factors.iter().any(|f| f.method == "totp"),
             pgp: ok(Method::PgpChallenge) && factors.iter().any(|f| f.method == "pgp_challenge"),
+            passkey: ok(Method::Passkey) && factors.iter().any(|f| f.method == "passkey"),
             recovery: ok(Method::RecoveryCode),
         }
     }
@@ -181,6 +185,7 @@ fn verify_page_with(
             handle: &s.handle,
             has_totp: offered.totp,
             has_pgp: offered.pgp,
+            has_passkey: offered.passkey,
             has_recovery: offered.recovery,
             step_up_for: s.step_up_for.as_deref(),
             error: Some(error),
@@ -420,7 +425,7 @@ pub(crate) async fn current(
 }
 
 /// The session, if it's in one of `stages`; otherwise a response sending the user on.
-async fn require(
+pub(crate) async fn require(
     db: &SqlitePool,
     headers: &HeaderMap,
     stages: &[&str],
@@ -590,6 +595,7 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
             needs,
             can_totp: s.permits(Method::Totp),
             can_pgp: s.permits(Method::PgpChallenge),
+            can_passkey: s.permits(Method::Passkey),
             manages_policies,
         }
         .render(),
@@ -809,6 +815,7 @@ async fn verify_page(
             handle: &s.handle,
             has_totp: offered.totp,
             has_pgp: offered.pgp,
+            has_passkey: offered.passkey,
             has_recovery: offered.recovery,
             step_up_for: s.step_up_for.as_deref(),
             error: None,
@@ -821,6 +828,33 @@ async fn verify_page(
 struct CodeForm {
     #[serde(default)]
     code: String,
+}
+
+/// A failed second factor outside the code forms (a passkey): counted like a wrong code.
+pub(crate) async fn wrong_factor(
+    _state: &AppState,
+    db: &SqlitePool,
+    host: &str,
+    s: &IdpSession,
+    msg: &str,
+) -> Response {
+    match confirmed_factors(db, s.user_id).await {
+        Ok(f) => wrong_code_response(host, db, s, Offered::of(&f, s), msg).await,
+        Err(e) => e.into_response(),
+    }
+}
+
+/// Finish signing in with `method` and go on (see [`complete`]).
+pub(crate) async fn complete_response(
+    state: &AppState,
+    db: &SqlitePool,
+    s: &IdpSession,
+    method: &str,
+) -> Response {
+    match complete(state, db, s, method).await {
+        Ok(next) => go(&next),
+        Err(e) => e.into_response(),
+    }
 }
 
 /// Shared tail of a wrong code at `/verify`: count it; at the limit the session is gone.
@@ -1156,7 +1190,7 @@ async fn totp_confirm(
 
 /// After a factor is confirmed: an enrol-only session is now signed in with it, and a first
 /// factor gets recovery codes, shown now while the member is paying attention.
-async fn enrolled(
+pub(crate) async fn enrolled(
     state: &AppState,
     db: &SqlitePool,
     host: &str,

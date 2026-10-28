@@ -1,0 +1,33 @@
+{% extends "idp/base.html" %}
+{% block title %}passkey{% endblock %}
+{% block body %}
+{% if register %}
+<h1>Add a passkey</h1>
+<div class="panel">
+  <p>A passkey lives on your phone, your computer or a security key, and unlocks with your
+  fingerprint, face or device PIN. It only works on the real <b>{{ host }}</b>, so a fake
+  sign-in page can't steal it.</p>
+</div>
+{% else %}
+<h1>Use your passkey</h1>
+{% if let Some(app) = step_up_for %}
+<div class="panel" role="alert"><p><b>{{ app }}</b> needs you to confirm it's you with a passkey.</p></div>
+{% endif %}
+{% endif %}
+<noscript><p class="err">Passkeys need JavaScript in this browser. Turn it on for {{ host }}, or use another way to confirm it's you.</p></noscript>
+<form id="passkey-form" method="post" action="{{ action }}" data-mode="{% if register %}register{% else %}authenticate{% endif %}">
+  {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+  <p class="err" id="passkey-error" role="alert" hidden></p>
+  <input type="hidden" id="passkey-options" value="{{ options }}">
+  <input type="hidden" name="credential" value="">
+  {% if register %}
+  <label for="label">Name this passkey (optional)</label>
+  <input id="label" name="label" maxlength="40" placeholder="e.g. my phone">
+  <button type="submit">Create passkey</button>
+  {% else %}
+  <button type="submit">Use passkey</button>
+  {% endif %}
+</form>
+<p><a href="{% if register %}/{% else %}/verify{% endif %}">Use another way</a></p>
+<script type="module" src="/idp/passkey.mjs"></script>
+{% endblock %}

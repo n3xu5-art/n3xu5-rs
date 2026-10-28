@@ -10,6 +10,7 @@ pub mod idp;
 pub mod modules;
 pub mod oidc;
 pub mod oidc_keys;
+pub mod passkey;
 pub mod ratelimit;
 pub mod rp;
 pub mod security;
@@ -49,7 +50,8 @@ pub fn router(state: AppState) -> Router {
         .merge(idp::routes())
         .merge(oidc::routes())
         .merge(rp::routes())
-        .merge(security::routes());
+        .merge(security::routes())
+        .merge(passkey::routes());
     if state.0.config.test_mode {
         app = app.route("/__test/reset", post(test_reset));
     }

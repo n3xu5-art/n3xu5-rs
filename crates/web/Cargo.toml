@@ -24,6 +24,8 @@ p256 = { workspace = true }
 rand = { workspace = true }
 subtle = { workspace = true }
 url = { workspace = true }
+uuid = { workspace = true }
+webauthn-rs = { workspace = true }
 governor = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

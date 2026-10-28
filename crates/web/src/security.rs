@@ -9,7 +9,7 @@
 //! - **Enforcement** (`enforce`): at `/oidc/authorize`, for the client's `require_scope`. The
 //!   member's floor and the project's policy combine (strictest of each field), and a session
 //!   that falls short is asked to **step up** (use or enrol a qualifying factor, or sign in
-//!   again), not refused. A step-up can be abandoned ("Not now"), which only undoes the step-up.
+//!   again), not refused. Every requirement is satisfiable: passkeys are never excluded. A step-up can be abandoned ("Not now"), which only undoes the step-up.
 //! - **Suggestions** come from facts about the project and are never enforced. Two facts, a
 //!   public mail alias and an encrypted space, aren't known until mail and files are ported, so
 //!   they're `false` for now.
@@ -29,7 +29,7 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use crate::error::AppError;
-use crate::idp::{IdpHost, IdpSession, current, message, now_secs, origin_ok, page, redirect};
+use crate::idp::{IdpHost, IdpSession, current, now_secs, origin_ok, page, redirect};
 use crate::session::sha256_hex;
 use crate::state::AppState;
 
@@ -199,35 +199,10 @@ pub(crate) async fn enforce(
             Ok(Some(redirect("/verify")))
         }
         Decision::Enroll(methods) => {
-            // Passkeys arrive with 22d; until then a passkey-only requirement can't be met here.
-            let can_enrol =
-                methods.contains(Method::Totp) || methods.contains(Method::PgpChallenge);
-            if !can_enrol {
-                return Ok(Some(message(
-                    &s_host(state),
-                    StatusCode::FORBIDDEN,
-                    "A passkey is required",
-                    &format!(
-                        "{asking} requires a passkey, and n3xu5 can't register passkeys yet. Ask the project's managers, or try again once passkeys are available."
-                    ),
-                    "/",
-                )));
-            }
             demote(db, s, "enroll", methods, asking, return_to).await?;
             Ok(Some(redirect("/")))
         }
     }
-}
-
-fn s_host(state: &AppState) -> String {
-    state
-        .0
-        .config
-        .tenants
-        .iter()
-        .find(|t| t.kind == crate::config::TenantKind::Idp)
-        .map(|t| t.domain.clone())
-        .unwrap_or_default()
 }
 
 /// Put a full session into a step-up: `stage` until a qualifying factor is used or enrolled.

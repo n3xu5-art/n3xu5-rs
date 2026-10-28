@@ -7,3 +7,5 @@ n3xu5 = "n3xu5"
 n0v4 = "n0v4"
 # gpg's own term for fingerprint (`--with-colons` fpr records, the pgp_fpr column)
 fpr = "fpr"
+# COSE (RFC 9052), the key format WebAuthn credentials use
+cose = "cose"

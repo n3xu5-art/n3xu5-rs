@@ -459,7 +459,7 @@ password verification, the PGP challenge's semantics) is still compared against 
 | **RS-35 core** ✅ 10-26 | OIDC provider at the IdP, first-party apps as clients | Needed before apps can hand login to the IdP |
 | **22g** ✅ 10-26 | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
 | **22f** ✅ 10-26 | security policies: `security_policies` table, global floor in config, project-manager API/UI (validated with `Requirements::loosens`), suggestions, step-up at access | Logic already in `n3xu5-core::security` |
-| **22d** | passkeys (WebAuthn) | JS page; `webauthn-rs` |
+| **22d** ✅ 10-26 | passkeys (WebAuthn) | JS page; `webauthn-rs` |
 | **22e** | email codes: opt-in outside address, sent via the outbound relay | The PII cost is recorded in the spec |
 
 **22a done (C, 2026-10-25):** `scenarios/idp/` (18 checks, n3xu5d-only) pass; rehash-on-login
@@ -631,6 +631,41 @@ conversions; the rules themselves were already there.
     `amr`/`auth_time`.
   - **Login nudge:** the "a membership will require more" nudge at login.
   - **API:** a JSON API for policies, for native clients.
+
+**22d done (C, 2026-10-26):** passkeys as a second factor at the IdP, via **webauthn-rs 0.5.5**
+(default features off).
+- **Dependency cost:** it links **OpenSSL**, so `n3xu5d` now needs the system
+  `libssl.so.3` / `libcrypto.so.3` (Debian's `libssl3`). It's the first C library in the
+  stack. The pure-Rust `webauthn_rp` was considered: about 41k downloads against about 8.3M
+  for Kanidm's webauthn-rs. Maturity won for the most security-critical code; revisit if the
+  OpenSSL link becomes a problem.
+- **Relying party:** the IdP tenant (rp id = its domain, origin `https://` it). User
+  verification is required.
+- **User handle:** a random UUID per member (`users.webauthn_id`, migration 0008), never their
+  id or handle.
+- **Storage:** the `Passkey` JSON (public key, credential id, counter) sits in
+  `user_factors.public_key`; the counter is saved after every sign-in.
+- **Ceremony state** lives in server memory per IdP session, one per kind, single use, 5
+  minutes, so the state-serialisation feature stays off.
+- **The pages are ordinary forms:** `/factors/passkey/new` and `/verify/passkey` carry their
+  options in a hidden field. `/idp/passkey.mjs` (compiled into the binary, not `static/`, which
+  mirrors the reference) runs the ceremony and submits the form. Without JS the page says so,
+  and the other methods remain.
+- **Wrong assertions** count toward the 5-try limit.
+- **22f's passkey-only case** now leads to enrolling a passkey, not a dead end.
+- **Tests:**
+  - 5 in `crates/web/tests/passkeys.rs`, against a **software authenticator written in the
+    test from the WebAuthn spec** (CBOR, COSE key, authenticator data, P-256 signatures),
+    independent of webauthn-rs: add then sign in, a look-alike origin, replay, counter rollback,
+    a foreign key presenting the member's credential id (with a positive control), and a
+    phishing-resistant project policy met by a passkey.
+  - A unit test for ceremony expiry and single use.
+  - Mutation-tested: counter not saved, and no ceremony expiry, each caught.
+  - `typos.toml` learned "cose".
+- **Not verified:** `passkey.mjs` in a real browser. WebAuthn needs the real
+  `https://sso.n3xu5.art` origin and an authenticator, so it was only syntax-checked
+  (`node --check`). Check it on first deploy with a phone and a security key.
+- **Not yet:** passkeys as the *first* factor (usernameless sign-in).
 
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:

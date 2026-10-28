@@ -307,7 +307,7 @@ async fn not_now_undoes_a_step_up_but_never_skips_the_login_factor() {
 }
 
 #[tokio::test]
-async fn stale_logins_sign_in_again_and_passkey_only_is_explained() {
+async fn stale_logins_sign_in_again_and_passkey_only_means_adding_one() {
     let (mut c, state) = Client::new().await;
     let _ = carol_with_totp(&mut c, &state).await;
     policy(
@@ -348,8 +348,18 @@ async fn stale_logins_sign_in_again_and_passkey_only_is_explained() {
         .await
         .unwrap();
     let r = c.get(&authorize_url()).await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
-    assert!(r.body.contains("requires a passkey"), "{}", r.body);
+    assert_eq!(r.location.as_deref(), Some("/"), "{}", r.body);
+    let home = c.get("/").await;
+    assert!(
+        home.body.contains("Crew Git</b> needs a passkey"),
+        "{}",
+        home.body
+    );
+    assert!(home.body.contains("Add a passkey"));
+    assert!(
+        !home.body.contains("Add an authenticator app"),
+        "TOTP doesn't qualify"
+    );
 }
 
 #[tokio::test]

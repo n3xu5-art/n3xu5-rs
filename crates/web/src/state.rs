@@ -40,6 +40,8 @@ pub struct Inner {
     /// The security floor for plain members, and for crew and admins (`[security]`).
     pub floor_members: Requirements,
     pub floor_crew: Requirements,
+    /// Passkey ceremonies in flight (RS-22d).
+    pub ceremonies: crate::passkey::Ceremonies,
     pub live: RwLock<Live>,
 }
 
@@ -146,6 +148,7 @@ impl AppState {
             oidc,
             floor_members,
             floor_crew,
+            ceremonies: Default::default(),
             live: RwLock::new(live),
         })))
     }

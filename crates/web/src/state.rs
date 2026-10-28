@@ -42,6 +42,8 @@ pub struct Inner {
     pub floor_crew: Requirements,
     /// Passkey ceremonies in flight (RS-22d).
     pub ceremonies: crate::passkey::Ceremonies,
+    /// Outbound mail (email sign-in codes); an outbox in test mode.
+    pub mailer: crate::mailer::Mailer,
     pub live: RwLock<Live>,
 }
 
@@ -102,6 +104,8 @@ impl AppState {
         let modules = Modules::load(&config.static_dir)?;
         let seal = load_seal_key(&config)?;
         let oidc = load_oidc_keys(&config)?;
+        let mailer = crate::mailer::Mailer::from_config(config.mail.as_ref(), config.test_mode)
+            .map_err(|e| StartError::Config(format!("[mail] {e}")))?;
         let floor_members = config
             .security
             .members
@@ -149,6 +153,7 @@ impl AppState {
             floor_members,
             floor_crew,
             ceremonies: Default::default(),
+            mailer,
             live: RwLock::new(live),
         })))
     }

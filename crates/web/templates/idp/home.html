@@ -38,6 +38,7 @@
 {% if can_passkey %}<p><a href="/factors/passkey/new">+ Add a passkey</a></p>{% endif %}
 {% if can_totp %}<p><a href="/factors/totp/new">+ Add an authenticator app</a></p>{% endif %}
 {% if can_pgp %}<p><a href="/factors/pgp/new">+ Add a PGP key</a></p>{% endif %}
+{% if can_email %}<p><a href="/factors/email/new">+ Get codes by email</a></p>{% endif %}
 {% if has_factor %}
 <p class="fine">Recovery codes left: {{ recovery_left }}</p>
 <form method="post" action="/factors/recovery/new"><button type="submit">Make new recovery codes</button></form>

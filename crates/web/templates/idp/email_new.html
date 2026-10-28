@@ -1,0 +1,22 @@
+{% extends "idp/base.html" %}
+{% block title %}email codes{% endblock %}
+{% block body %}
+<h1>Get sign-in codes by email</h1>
+<div class="panel">
+  <p>We'll email you a code each time you sign in. Use an address <b>outside n3xu5</b>: your
+  n3xu5 mailbox needs this sign-in to open.</p>
+  <p class="fine"><b>Good to know:</b> this address is the one piece of personal information
+  n3xu5 keeps about you, and only while you use email codes. It's stored encrypted, and the mail
+  service that delivers the codes sees it. Anyone who can read that inbox and knows your password
+  can sign in as you, so a passkey or an authenticator app is safer if you can use one.</p>
+</div>
+<form method="post" action="/factors/email/new">
+  {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+  <label for="address">Email address</label>
+  <input id="address" name="address" type="email" autocomplete="email" required value="{{ address }}">
+  <label for="label">Name it (optional)</label>
+  <input id="label" name="label" maxlength="40" value="{{ label }}" placeholder="e.g. personal mail">
+  <button type="submit">Send a code</button>
+</form>
+<p><a href="/">Back</a></p>
+{% endblock %}

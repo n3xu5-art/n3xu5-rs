@@ -4,9 +4,11 @@
 //! routers from RS-22 on.
 
 pub mod config;
+pub mod email_code;
 pub mod error;
 pub mod headers;
 pub mod idp;
+pub mod mailer;
 pub mod modules;
 pub mod oidc;
 pub mod oidc_keys;
@@ -51,7 +53,8 @@ pub fn router(state: AppState) -> Router {
         .merge(oidc::routes())
         .merge(rp::routes())
         .merge(security::routes())
-        .merge(passkey::routes());
+        .merge(passkey::routes())
+        .merge(email_code::routes());
     if state.0.config.test_mode {
         app = app.route("/__test/reset", post(test_reset));
     }

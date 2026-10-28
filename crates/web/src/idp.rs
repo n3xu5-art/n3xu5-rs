@@ -131,6 +131,7 @@ struct HomePage<'a> {
     can_totp: bool,
     can_pgp: bool,
     can_passkey: bool,
+    can_email: bool,
     /// An admin, or a manager of some project: may edit security requirements.
     manages_policies: bool,
 }
@@ -143,6 +144,7 @@ struct VerifyPage<'a> {
     has_totp: bool,
     has_pgp: bool,
     has_passkey: bool,
+    has_email: bool,
     has_recovery: bool,
     /// A step-up: the app asking for more (RS-22f).
     step_up_for: Option<&'a str>,
@@ -156,6 +158,7 @@ struct Offered {
     totp: bool,
     pgp: bool,
     passkey: bool,
+    email: bool,
     recovery: bool,
 }
 
@@ -166,6 +169,7 @@ impl Offered {
             totp: ok(Method::Totp) && factors.iter().any(|f| f.method == "totp"),
             pgp: ok(Method::PgpChallenge) && factors.iter().any(|f| f.method == "pgp_challenge"),
             passkey: ok(Method::Passkey) && factors.iter().any(|f| f.method == "passkey"),
+            email: ok(Method::EmailCode) && factors.iter().any(|f| f.method == "email_code"),
             recovery: ok(Method::RecoveryCode),
         }
     }
@@ -186,6 +190,7 @@ fn verify_page_with(
             has_totp: offered.totp,
             has_pgp: offered.pgp,
             has_passkey: offered.passkey,
+            has_email: offered.email,
             has_recovery: offered.recovery,
             step_up_for: s.step_up_for.as_deref(),
             error: Some(error),
@@ -535,7 +540,7 @@ fn kind_label(method: &str) -> &'static str {
     match method {
         "totp" => "Authenticator app",
         "passkey" => "Passkey",
-        "email_code" => "Email code",
+        "email_code" => "Email codes",
         "pgp_challenge" => "PGP key",
         _ => "Second factor",
     }
@@ -596,6 +601,7 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
             can_totp: s.permits(Method::Totp),
             can_pgp: s.permits(Method::PgpChallenge),
             can_passkey: s.permits(Method::Passkey),
+            can_email: s.permits(Method::EmailCode) && state.0.mailer.is_on(),
             manages_policies,
         }
         .render(),
@@ -816,6 +822,7 @@ async fn verify_page(
             has_totp: offered.totp,
             has_pgp: offered.pgp,
             has_passkey: offered.passkey,
+            has_email: offered.email,
             has_recovery: offered.recovery,
             step_up_for: s.step_up_for.as_deref(),
             error: None,

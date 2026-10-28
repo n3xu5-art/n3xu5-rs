@@ -460,7 +460,7 @@ password verification, the PGP challenge's semantics) is still compared against 
 | **22g** ✅ 10-26 | every app's `…/login` → redirect into the IdP; app sessions issued from the OIDC code | Depends on RS-35 core |
 | **22f** ✅ 10-26 | security policies: `security_policies` table, global floor in config, project-manager API/UI (validated with `Requirements::loosens`), suggestions, step-up at access | Logic already in `n3xu5-core::security` |
 | **22d** ✅ 10-26 | passkeys (WebAuthn) | JS page; `webauthn-rs` |
-| **22e** | email codes: opt-in outside address, sent via the outbound relay | The PII cost is recorded in the spec |
+| **22e** ✅ 10-28 | email codes: opt-in outside address, sent via the outbound relay | The PII cost is recorded in the spec |
 
 **22a done (C, 2026-10-25):** `scenarios/idp/` (18 checks, n3xu5d-only) pass; rehash-on-login
 test with a real reference PBKDF2 hash; migration `0002_idp_sessions`; `crates/db/build.rs` so
@@ -666,6 +666,38 @@ conversions; the rules themselves were already there.
   `https://sso.n3xu5.art` origin and an authenticator, so it was only syntax-checked
   (`node --check`). Check it on first deploy with a phone and a security key.
 - **Not yet:** passkeys as the *first* factor (usernameless sign-in).
+
+**22e done (C, 2026-10-28), and with it every RS-22 slice:** email sign-in codes.
+- **Outbound mail** (`crates/web/src/mailer.rs`): the reference's Resend and Brevo requests
+  (same JSON shapes), set in `[mail]` with the API key read from `api_key_file`. It uses
+  reqwest with `native-tls`, i.e. the OpenSSL already linked for webauthn-rs, so there's one C
+  TLS/crypto library, not two.
+  - **Test mode never sends:** mail goes to an in-memory outbox.
+  - **No `[mail]`:** email codes aren't offered.
+  - **Relay errors** never echo the key.
+- **The factor** (`crates/web/src/email_code.rs`, migration 0009 `email_codes`):
+  - **The address:** an outside address, opt-in, one per member. It's **sealed at rest**
+    (AAD `email:<user>:<factor>`), shown masked, and deleted with the factor. The instance's own
+    mail domain and its subdomains are refused, since those mailboxes sit behind this login. The
+    form tells the member plainly that this is the only personal data kept, that the relay sees
+    it, and that it's the weakest method.
+  - **Codes:** 6 digits (rejection-sampled), stored as `sha256("<factor>:<code>")`, 10 minutes,
+    single use, 5 tries each. One outstanding per factor, a 60 s resend cooldown, and each send
+    spends an auth rate-limit token, so nobody's inbox can be flooded. At sign-in, wrong codes
+    also count toward the session's 5-try limit.
+  - **No crossing:** an enrolment code (pending factor) can't sign in.
+  - **`amr`** is `mfa` only, not `otp`, so a relying party can't mistake it for an
+    authenticator app.
+- **Tests:**
+  - 5 in `crates/web/tests/email_codes.rs`, including the relay requests checked against a
+    local stand-in for Resend and Brevo, plus unit tests for addresses and codes.
+  - Mutation-tested: unlimited tries, no expiry, no cooldown, the own domain allowed, and a
+    pending factor signing in, each caught.
+- **For Nova at cutover:** a Resend key in a file for `[mail] api_key_file` (the JS worker's
+  `RESEND_API_KEY` is still missing per `SECRETS-MAP.md`; the n3xu5d key file needs adding
+  there).
+- **Not verified:** a real send through Resend or Brevo. Nothing deploys before New Year, and
+  there's no key.
 
 ### RS-36 — Test tenants + `draft-feedback` module · C design → O build · M · needs RS-20, RS-13
 The proof that modules are reusable:

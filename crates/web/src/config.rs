@@ -52,6 +52,36 @@ pub struct Config {
     /// The global security floor (D-22): projects may only tighten it.
     #[serde(default)]
     pub security: SecurityConfig,
+    /// Outbound mail (email sign-in codes). Absent: nothing is sent and email codes aren't
+    /// offered. Test mode never sends: everything goes to an in-memory outbox.
+    pub mail: Option<MailConfig>,
+}
+
+/// `[mail]`: the hybrid-phase relay (`tasks/00-RESTACK.md`, D-6), as the reference uses it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailConfig {
+    pub relay: Relay,
+    /// The relay API key, alone in a file (never in this config).
+    pub api_key_file: PathBuf,
+    /// The sending address; must be verified at the relay (the reference: `@n3xu5.art`).
+    pub from: String,
+    #[serde(default = "default_from_name")]
+    pub from_name: String,
+    /// Override the relay's API URL (tests point it at a local server).
+    #[serde(default)]
+    pub endpoint: Option<String>,
+}
+
+fn default_from_name() -> String {
+    "n3xu5".into()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Relay {
+    Resend,
+    Brevo,
 }
 
 /// `[security.members]` and `[security.crew]` (crew and admins). Defaults: D-19 (crew and

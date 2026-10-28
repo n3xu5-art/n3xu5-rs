@@ -78,6 +78,8 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 clap = { version = "4.6.7", features = ["derive"] }
 # n3x smoke: blocking client, no TLS stack (it talks plain HTTP to localhost test servers)
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "form"] }
+# (n3xu5-web adds `json` + `native-tls` for the outbound mail relay: native-tls is OpenSSL,
+# already linked for webauthn-rs, so there's one TLS/crypto C library, not two.)
 regex = "1.13.1"
 
 [profile.release]

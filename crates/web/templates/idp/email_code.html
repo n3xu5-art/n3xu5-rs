@@ -1,0 +1,22 @@
+{% extends "idp/base.html" %}
+{% block title %}email code{% endblock %}
+{% block body %}
+<h1>Check your email</h1>
+{% if let Some(app) = step_up_for %}
+<div class="panel" role="alert"><p><b>{{ app }}</b> needs you to confirm it's you.</p></div>
+{% endif %}
+<p class="sub">We sent a 6-digit code to <b>{{ masked }}</b>. It works once, for 10 minutes.</p>
+<form method="post" action="{{ action }}">
+  {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+  {% if let Some(id) = factor_id %}<input type="hidden" name="factor_id" value="{{ id }}">{% endif %}
+  <label for="code">Code</label>
+  <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" required autofocus>
+  <button type="submit">Confirm</button>
+</form>
+{% if let Some(again) = resend %}
+<form method="post" action="{{ again }}"><button type="submit">Send another code</button></form>
+<p><a href="/verify">Use another way</a></p>
+{% else %}
+<p><a href="/factors/email/new">Start again</a></p>
+{% endif %}
+{% endblock %}

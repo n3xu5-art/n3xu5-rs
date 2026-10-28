@@ -182,6 +182,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "recovery_codes",    // 0003, RS-22b
     "rp_logins",         // 0006, RS-22g
     "security_policies", // 0007, RS-22f
+    "email_codes",       // 0009, RS-22e
 ];
 
 #[tokio::test]

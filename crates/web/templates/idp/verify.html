@@ -17,6 +17,9 @@
 {% if has_passkey %}
 <p><a href="/verify/passkey"><b>Use your passkey</b></a></p>
 {% endif %}
+{% if has_email %}
+<form method="post" action="/verify/email/send"><button type="submit">Email me a code</button></form>
+{% endif %}
 {% if has_pgp %}
 <form method="post" action="/verify/pgp/challenge">
   <button type="submit">Use your PGP key</button>

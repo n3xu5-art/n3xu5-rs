@@ -1,0 +1,73 @@
+# RS-28 support tickets: public (guests welcome), byte-identical to the reference.
+# Each server makes its own random ticket token; `capture` takes it from that server's own
+# response, `{token}` in a later path uses it, and both bodies show it as `{token}`.
+
+[[page]]
+path = "/support"
+as = ["", "bob"]
+
+[[page]]
+path = "/support"
+method = "POST"
+form = { subject = "", body = "x" }
+as = [""]
+
+[[page]]
+path = "/support"
+method = "POST"
+form = { subject = "it's <broken>", body = "steps:\n1. open\n2. cry", contact = "signal: @me" }
+as = ["", "bob"]
+capture = { token = '/support/t/([A-Za-z0-9_-]+)' }
+
+[[page]]
+path = "/support/t/{token}"
+as = ["", "bob", "root"]
+[[page.setup]]
+method = "POST"
+path = "/support"
+as = "bob"
+form = { subject = "a & b", body = "line 1\nline <2>" }
+capture = { token = '/support/t/([A-Za-z0-9_-]+)' }
+[[page.setup]]
+method = "POST"
+path = "/support/t/{token}/reply"
+as = "root"
+form = { body = "looking into it" }
+[[page.setup]]
+method = "POST"
+path = "/support/t/{token}/status"
+as = "root"
+form = { status = "resolved" }
+[[page.setup]]
+method = "POST"
+path = "/support/t/{token}/reply"
+as = ""
+form = { body = "still broken (reopens)" }
+
+[[page]]
+path = "/support/t/{token}/status"
+method = "POST"
+form = { status = "closed" }
+as = ["bob", ""]
+[[page.setup]]
+method = "POST"
+path = "/support"
+as = ""
+form = { subject = "s", body = "b" }
+capture = { token = '/support/t/([A-Za-z0-9_-]+)' }
+
+[[page]]
+path = "/support/t/{token}/reply"
+method = "POST"
+form = { body = "" }
+as = [""]
+[[page.setup]]
+method = "POST"
+path = "/support"
+as = ""
+form = { subject = "s", body = "b" }
+capture = { token = '/support/t/([A-Za-z0-9_-]+)' }
+
+[[page]]
+path = "/support/t/no-such-token"
+as = [""]

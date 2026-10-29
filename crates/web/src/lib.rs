@@ -3,6 +3,7 @@
 //! reset endpoint the parity scenarios use. Areas (login, mail, calendar, …) plug in as
 //! routers from RS-22 on.
 
+pub mod apps;
 pub mod config;
 pub mod email_code;
 pub mod error;
@@ -54,7 +55,8 @@ pub fn router(state: AppState) -> Router {
         .merge(rp::routes())
         .merge(security::routes())
         .merge(passkey::routes())
-        .merge(email_code::routes());
+        .merge(email_code::routes())
+        .merge(apps::routes());
     if state.0.config.test_mode {
         app = app.route("/__test/reset", post(test_reset));
     }

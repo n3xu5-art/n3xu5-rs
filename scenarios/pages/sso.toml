@@ -1,0 +1,4 @@
+# The /sso hub (signed in). Signed out it deliberately differs: no password form (sso/03).
+[[page]]
+path = "/sso"
+as = ["bob", "alice", "root"]

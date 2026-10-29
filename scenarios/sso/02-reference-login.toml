@@ -1,0 +1,20 @@
+# The reference's hub shows a password form and serves the ticket-SSO API. The port does
+# neither: sign-in happens only at the IdP (tasks/00-RESTACK.md § Identity) and ticket SSO is
+# retired (D-17). sso/03 covers the port's signed-out hub. Reference only.
+name = "/sso hub: in-app sign-in and ticket SSO (reference only)"
+servers = ["reference"]
+
+[[step]]
+name = "signed out: sign-in form posting to /account/login"
+path = "/sso"
+[step.expect]
+status = 200
+contains = ['action="/account/login"']
+
+[[step]]
+name = "POST /sso/verify is the relying-party JSON API"
+method = "POST"
+path = "/sso/verify"
+json = "{}"
+[step.expect]
+headers = { "content-type" = "json" }

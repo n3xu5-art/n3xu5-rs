@@ -1,0 +1,62 @@
+# RS-29 finances: the public ledger (no login) and its admin writes. No donation addresses in
+# the test seed, so no block-explorer calls. The ledger rows pin JS number formatting:
+# toFixed(2) for USD, and Number#toString for native amounts (1e-7 prints as "1e-7").
+
+[[page]]
+path = "/finances"
+as = ["", "bob"]
+
+[[page]]
+path = "/api/finances/ledger"
+as = ["root", "bob", ""]
+
+[[page]]
+path = "/finances"
+as = [""]
+[[page.setup]]
+method = "POST"
+path = "/auth/ledger"
+as = "root"
+json = '{"entry_date":"2026-10-01","description":"VPS <October> & DNS","direction":"out","amount_usd":"12.5"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/ledger"
+as = "root"
+json = '{"entry_date":"2026-10-02","description":"donation","direction":"in","amount_usd":"50","currency":"BTC","amount_native":"0.0015"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/ledger"
+as = "root"
+json = '{"entry_date":"2026-10-02","description":"tiny","direction":"in","amount_usd":"19.99","currency":"XMR","amount_native":"0.0000001"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/ledger"
+as = "root"
+json = '{"entry_date":"2026-09-30","description":"domain","direction":"out","amount_usd":"3"}'
+
+[[page]]
+path = "/api/finances/ledger"
+as = ["root"]
+normalize = ['"created_by":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/ledger"
+as = "root"
+json = '{"entry_date":"2026-10-02","description":"donation","direction":"in","amount_usd":"50","currency":"BTC","amount_native":"0.0015"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/ledger"
+as = "root"
+json = '{"entry_date":"2026-10-01","description":"half","direction":"out","amount_usd":"12.5"}'
+
+[[page]]
+path = "/auth/ledger"
+method = "POST"
+json = '{"entry_date":"2026-10-01","description":"x","direction":"sideways","amount_usd":"1"}'
+as = ["root", "bob"]
+
+[[page]]
+path = "/auth/ledger"
+method = "POST"
+json = '{"entry_date":"2026-10-01","description":"ok","direction":"in","amount_usd":"1"}'
+as = ["root"]

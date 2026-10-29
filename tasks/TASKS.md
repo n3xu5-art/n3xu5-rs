@@ -445,6 +445,135 @@ visible text; don't transliterate the 5k-line file.
 | RS-34 | **tenants + the first reusable module** | see RS-36; replaces the old SAVUG row (D-9) |
 | RS-35 | **SSO + OIDC provider at `sso.n3xu5.art`**: issuer `https://sso.n3xu5.art`, first-party apps as RPs, host-only IdP cookie, back-channel logout, popup + `postMessage` callback page | **C writes this one.** Ticket SSO (`/sso/authorize`, `/sso/verify`) **retired** (D-17), so those routes aren't ported. **Also: public clients for native apps/games** (PKCE, no secret, loopback redirect per RFC 8252; the reference's token endpoint always demands a secret), with the device grant (RFC 8628) as a candidate. Integration doc: `docs/SSO.md`; Forsyth Zines and SAVUG depend on it; scenarios include the full code + PKCE flow from `tasks/2026-10-oidc-idp` |
 
+### RS-28 + RS-29 — support tickets and finances · O · M · brief (C, 2026-10-29) · ✅ done 10-29 by C
+
+**OpenCode stalled:** the run read the reference and then hung until its 2-hour timeout,
+with nothing written (checked against the snapshot). C ported both instead, to the same spec.
+- **Parity:** `scenarios/pages/support.toml` and `finances.toml` are 22 checks, all
+  byte-identical. The harness gained JSON bodies and per-server captures (each server's own
+  random ticket token).
+- **JS number formatting:** `apps/js.rs` has `to_fixed` (JS rounds an exact tie up, Rust rounds
+  to even) and `number_to_string` (exponent form outside 1e-7…1e21), unit-tested against values
+  node printed. A mutation (Rust's own float formatting) is caught by parity.
+- **Shell fix:** `doc()` now escapes the page title the reference's way. askama wrote `&#38;`,
+  which a ticket titled "a & b" exposed.
+- **Not yet:** the admin form path of `/auth/ledger` (RS-31). Live block-explorer balances are
+  ported but untested here; the seed sets no addresses.
+
+Port both, **byte-identical**, in one run. They work like RS-30: read
+`crates/web/src/apps/board.rs` and `crates/web/src/apps/mod.rs` for the pattern (`App`, `esc`,
+`doc`, `redirect`, `json_only`, `sign_in`).
+
+**Reference** (`reference/workers/auth/src/index.js`): `ticketForm`, `ticketSubmit`,
+`ticketThreadPage`, `ticketThread`; `financialsWeb`, `cachedJsonFetch`, `btcBalance`,
+`ltcBalance`, `apiFinancesLedger`, `addLedgerEntry`. The routing for these is around the
+`/support`, `/finances`, `/api/finances/ledger` and `/auth/ledger` lines of the main fetch
+handler.
+
+**Routes:**
+- `GET|POST /support`.
+- `GET /support/t/{token}`, `POST /support/t/{token}/reply`, `POST /support/t/{token}/status`.
+- `GET /finances`.
+- `GET /api/finances/ledger` (admin, JSON).
+- `POST /auth/ledger`, **JSON bodies only in this task**: a non-JSON POST gets
+  `super::json_only`'s 415. The admin *form* path, which redirects to `/admin`, comes with RS-31.
+
+**Notes:**
+- **These pages are public.** Guests use them signed out, so don't send signed-out visitors to
+  `sign_in`; the page just has no session (`app.session` is `None`). Guest tickets record the
+  author as `guest`.
+- **Origin:** the "submitted" page shows the site's origin. Use `https://<tenant domain>` (the
+  reference test server builds `https://{host}`).
+- **Rate limit:** `POST /support` spends a `Bucket::Msg` token (the reference's `RL_MSG`).
+- **Ticket tokens:** random, like the reference's `randToken` (32 bytes, base64url, no
+  padding). `crate::idp::new_token()` does that.
+- **Finances numbers:** the formatting must match JavaScript exactly. USD uses `toFixed(2)`.
+  Native amounts use `Number#toString`, which prints `1e-7` for 0.0000001. In the JSON ledger,
+  whole floats print as `50`, not `50.0`, as JSON from JavaScript does. Write small helpers for
+  these, with unit tests on the edge cases.
+- **Donation addresses:** `BTC_DONATION_ADDRESS`, `LTC_DONATION_ADDRESS` and
+  `XMR_DONATION_ADDRESS` come from `state.0.env`. When BTC or LTC is set, fetch the balance with
+  `reqwest`, using the reference's URLs and `User-Agent`, and cache it in memory for 300 s. Any
+  error shows `balance unavailable`. The test seed sets none, so tests make no network calls.
+- **Files:** new `crates/web/src/apps/support.rs` and `crates/web/src/apps/finances.rs`. In
+  `crates/web/src/apps/mod.rs` add only the two `pub mod` lines and the two `.merge(...)` calls.
+  No other files, no new crates, no `unwrap()` on request data.
+
+**Done when:**
+```
+PARITY_ONLY=support,finances cargo nextest run -p n3xu5-web --test parity
+just check
+```
+both pass. **Don't edit `scenarios/pages/*`, `crates/web/tests/parity.rs`, `tasks/` or
+`reference/`.** If a page genuinely can't match, stop and say which one and why.
+
+### RS-30 — board / forum · O · M · brief (C, 2026-10-29) · ✅ done 10-29
+
+**Verified by C:**
+- **Parity:** `scenarios/pages/board.toml` is 52 checks across every route and role, all
+  byte-identical to the reference (`crates/web/tests/parity.rs`).
+- **Scope:** checksums taken before the run show OpenCode touched only `apps/board.rs` (new),
+  the two allowed lines in `apps/mod.rs`, and `regex` in `crates/web/Cargo.toml`. Guarded
+  files, specs and `reference/` are unchanged.
+- **Review:** no SQL built from strings, no panics on request data, form POSTs origin-checked,
+  and author/role checks as in the reference.
+- **C's fix:** the reference's JSON-API gate (`415 json only` for a non-JSON `/api/*` POST, its
+  CSRF stance) was missing from my spec and from the port. Now `apps::json_only` provides it,
+  and two parity pages pin it (mutation-checked).
+- **OpenCode's run:** it stopped correctly on a `typos` failure in my own `parity.rs`, without
+  working around it.
+
+Port the reference's board to `n3xu5d`, **byte-identical**. Read in `reference/workers/auth/src/index.js`:
+`forumWeb` (from `ROLE_RANK` / `renderPost` to the end of `forumWeb`), `boardVault`, `boardPost`,
+`boardList`, `apiBoardList` / `apiBoardPostH` / `apiBoardObj`, `allCrewKeys`, `memberKeys`,
+`fmtTs`, `forumPaging`, `forumPager`. Also read `crates/web/src/apps/mod.rs` and
+`crates/web/src/apps/hub.rs`, which show the pattern.
+
+**Routes** (all on the co-op site, via the `App` extractor): `GET /board` and `/board/`,
+`GET|POST /board/f/{fid}`, `GET|POST /board/t/{tid}`, `POST /board/t/{tid}/mod`,
+`GET|POST /board/t/{tid}/delete`, `GET|POST /board/p/{pid}/edit`,
+`GET|POST /board/p/{pid}/delete`, `POST /board/forum`, any other `/board/...` path → the
+reference's "no such page" 404 page, `GET|POST /board/crew`, `GET /board/dl`,
+`GET /api/board/list`, `POST /api/board/post`, `GET /api/board/obj`.
+**Not yours:** `/board/login`, `/board/logout`, `/board/verify`. `crate::rp` already handles
+login and logout, and verify is gone.
+
+**How:**
+- New file `crates/web/src/apps/board.rs`. In `crates/web/src/apps/mod.rs` add only
+  `pub mod board;` and `.merge(board::routes())`.
+- Build each page body as a string with `format!`, the same HTML as the reference's template
+  literal, passing **every** interpolated value through `super::esc` (the reference's `escHtml`).
+  Wrap it with `super::doc(title, body, status, Some(&session), "")`, the reference's
+  `htmlDoc`. Its `page(...)` closure is `doc("board", "<style>.wrap{max-width:900px}</style>" + body, …)`.
+  Use `super::redirect` for `redirectCookie` (303).
+- **Signed out:** every board route returns `super::sign_in(&app.site, "/board")` (the API returns
+  the reference's JSON 403 instead). That's a deliberate divergence; the parity file has no
+  signed-out pages.
+- `renderPost`, `fmtTs`, paging and the pager must give exactly the reference's output. Port
+  `renderPost` step by step, keeping the same order of regex passes. `regex` is already a
+  dependency of `n3xu5-web`.
+- Queries: sqlx against the baseline tables (`forum_forums`, `forum_threads`, `forum_posts`,
+  `board_posts`, `users`). Same columns and the same `ORDER BY`. Keep the 4-second per-author
+  throttle (`MAX(created_at)` check), and the same soft deletes.
+- Form POSTs check `crate::idp::origin_ok` like the reference's `originOk`.
+- **Crew board encryption** (`boardPost`): if the text already starts with
+  `-----BEGIN PGP MESSAGE-----`, store it as-is; otherwise encrypt the text to every crew key
+  with `n3xu5_pgp::encrypt(&certs, Payload::Text(..), Format::Armored, now)`, using
+  `Cert::from_armored` on each crew member's `pgp_pubkey` (and `data_pubkey` when present, as
+  `memberKeys` does). No keys gives the reference's exact error. Add `n3xu5-pgp = { workspace = true }`
+  to `crates/web/Cargo.toml` if it isn't there yet.
+- No new crates, no edits to any other file, no `unwrap()` on request data.
+
+**Done when:**
+```
+PARITY_ONLY=board cargo nextest run -p n3xu5-web --test parity
+just check
+```
+both pass. The parity test runs the JS reference itself (it needs `node`) and prints `DIFF` with
+the first differing bytes for any page that isn't identical. **Don't edit
+`scenarios/pages/board.toml`, `crates/web/tests/parity.rs` or anything under `tasks/` or
+`reference/`.** If a page genuinely can't match, stop and say which one and why.
+
 ### RS-22 slices (C, 2026-10-25). Login, second factors and security policy at `sso.n3xu5.art`
 RS-22 is too big for one task. Each slice is finished and tested on its own, in this order.
 The reference has no separate IdP, so these scenarios carry `servers = ["n3xu5d"]` (RS-22a

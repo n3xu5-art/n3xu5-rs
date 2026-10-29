@@ -1,0 +1,297 @@
+# RS-30 board / forum: every page must be byte-identical to the reference (crates/web/tests/parity.rs).
+# Seed: bob = user, alice = crew, root = admin. Forums 1 Announcements (post: admin),
+# 2 General (user), 3 Crew room (read + post: crew). Signed-out pages are a deliberate
+# divergence (sign-in at the IdP, not a password form) and aren't listed.
+# Timestamps print to the minute; they're normalized so a minute boundary can't flake a run.
+
+# ── index ────────────────────────────────────────────────────────────────────────────────
+[[page]]
+path = "/board"
+as = ["bob", "alice", "root"]
+
+[[page]]
+path = "/board?msg=forum%20created"
+as = ["bob"]
+
+[[page]]
+path = "/board"
+as = ["bob", "root"]
+normalize = ['\d{4}-\d\d-\d\d \d\d:\d\d UTC']
+[[page.setup]]
+method = "POST"
+path = "/board/forum"
+as = "root"
+form = { category = "Projects", title = "Show & tell <3", descr = "what you're making", read_role = "user", post_role = "user" }
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "hello there", body = "first!" }
+
+# ── forum views ──────────────────────────────────────────────────────────────────────────
+[[page]]
+path = "/board/f/1"
+as = ["bob", "root"]
+
+[[page]]
+path = "/board/f/2"
+as = ["bob"]
+
+[[page]]
+path = "/board/f/3"
+as = ["bob", "alice"]
+
+[[page]]
+path = "/board/f/99"
+as = ["bob"]
+
+[[page]]
+path = "/board/f/2"
+as = ["alice"]
+normalize = ['\d{4}-\d\d-\d\d \d\d:\d\d UTC']
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "one", body = "a" }
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "alice"
+form = { title = "two <i>not html</i>", body = "b" }
+[[page.setup]]
+method = "POST"
+path = "/board/t/1/mod"
+as = "root"
+form = { action = "pin" }
+[[page.setup]]
+method = "POST"
+path = "/board/t/2/mod"
+as = "root"
+form = { action = "lock" }
+
+# ── a thread with everything the renderer does ──────────────────────────────────────────
+[[page]]
+path = "/board/t/1"
+as = ["bob", "alice", "root"]
+normalize = ['\d{4}-\d\d-\d\d \d\d:\d\d UTC']
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "renderer test", body = """[b]bold[/b] [i]it[/i] [u]u[/u] [s]s[/s]
+[url=https://example.org/a?b=1&c=2]a link[/url] and [url]https://example.org/x[/url]
+bare https://example.org/y, and (https://example.org/z).
+[quote=alice]outer [quote]inner[/quote] back out[/quote]
+[code]<script>alert(1)</script>
+  indented [b]not bold[/b][/code]
+<b>escaped</b> & "quotes" 'single'
+[url=javascript:alert(1)]no[/url]
+line one
+line two""" }
+[[page.setup]]
+method = "POST"
+path = "/board/t/1"
+as = "alice"
+form = { body = "a reply from alice" }
+
+[[page]]
+path = "/board/t/1?quote=1"
+as = ["alice"]
+normalize = ['\d{4}-\d\d-\d\d \d\d:\d\d UTC']
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "quote me", body = "[b]said[/b] it" }
+
+[[page]]
+path = "/board/t/99"
+as = ["bob"]
+
+# ── moderation ───────────────────────────────────────────────────────────────────────────
+[[page]]
+path = "/board/t/1?msg=thread%20locked"
+as = ["bob", "root"]
+normalize = ['\d{4}-\d\d-\d\d \d\d:\d\d UTC']
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "lock me", body = "x" }
+[[page.setup]]
+method = "POST"
+path = "/board/t/1/mod"
+as = "root"
+form = { action = "lock" }
+
+[[page]]
+path = "/board/t/1/mod"
+method = "POST"
+form = { action = "pin" }
+as = ["bob"]
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "t", body = "x" }
+
+[[page]]
+path = "/board/t/1/mod"
+method = "POST"
+form = { action = "explode" }
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "t", body = "x" }
+
+[[page]]
+path = "/board/t/1/delete"
+as = ["root", "bob"]
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "doomed <thread>", body = "x" }
+
+[[page]]
+path = "/board/f/2?msg=thread%20deleted"
+as = ["bob"]
+normalize = ['\d{4}-\d\d-\d\d \d\d:\d\d UTC']
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "gone soon", body = "x" }
+[[page.setup]]
+method = "POST"
+path = "/board/t/1/delete"
+as = "root"
+
+# ── edit / delete posts ──────────────────────────────────────────────────────────────────
+[[page]]
+path = "/board/p/1/edit"
+as = ["bob", "alice", "root"]
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "editable", body = "original <text> & [b]bb[/b]" }
+
+[[page]]
+path = "/board/p/1/delete"
+as = ["bob", "alice"]
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "deletable", body = "[i]bye[/i]" }
+
+[[page]]
+path = "/board/t/1"
+as = ["bob"]
+normalize = ['\d{4}-\d\d-\d\d \d\d:\d\d UTC']
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "edited and deleted", body = "first" }
+[[page.setup]]
+method = "POST"
+path = "/board/t/1"
+as = "alice"
+form = { body = "second, will be deleted" }
+[[page.setup]]
+method = "POST"
+path = "/board/p/1/edit"
+as = "bob"
+form = { body = "first, edited" }
+[[page.setup]]
+method = "POST"
+path = "/board/p/2/delete"
+as = "alice"
+
+# ── validation and permission errors (POST pages) ───────────────────────────────────────
+[[page]]
+path = "/board/f/2"
+method = "POST"
+form = { title = "", body = "x" }
+as = ["bob"]
+
+[[page]]
+path = "/board/f/2"
+method = "POST"
+form = { title = "no body", body = "   " }
+as = ["bob"]
+
+[[page]]
+path = "/board/f/1"
+method = "POST"
+form = { title = "not an admin", body = "x" }
+as = ["bob"]
+
+[[page]]
+path = "/board/f/2"
+method = "POST"
+form = { title = "too fast", body = "x" }
+as = ["bob"]
+[[page.setup]]
+method = "POST"
+path = "/board/f/2"
+as = "bob"
+form = { title = "first", body = "x" }
+
+[[page]]
+path = "/board/forum"
+method = "POST"
+form = { category = "x", title = "y" }
+as = ["bob"]
+
+[[page]]
+path = "/board/forum"
+method = "POST"
+form = { category = "", title = "y" }
+as = ["root"]
+
+[[page]]
+path = "/board/nowhere"
+as = ["bob"]
+
+# ── the encrypted crew board (no crew has a key in the seed) ────────────────────────────
+[[page]]
+path = "/board/crew"
+as = ["alice", "bob"]
+
+[[page]]
+path = "/board/crew"
+method = "POST"
+form = { body = "hello crew" }
+as = ["alice"]
+
+[[page]]
+path = "/board/dl?id=1"
+as = ["alice", "bob"]
+
+# ── the JSON API (crew) ──────────────────────────────────────────────────────────────────
+[[page]]
+path = "/api/board/list"
+as = ["alice", "bob"]
+
+[[page]]
+path = "/api/board/obj?id=1"
+as = ["alice", "bob"]
+
+[[page]]
+path = "/api/board/post"
+method = "POST"
+json = '{"body":"hi crew"}'
+as = ["alice", "bob", ""]
+
+# The JSON API takes JSON only: a form POST (the CSRF-shaped request) is a 415.
+[[page]]
+path = "/api/board/post"
+method = "POST"
+form = { body = "from a form" }
+as = ["alice", ""]

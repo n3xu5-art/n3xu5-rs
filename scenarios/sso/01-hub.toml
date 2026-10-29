@@ -1,13 +1,6 @@
 name = "/sso hub by role"
 
 [[step]]
-name = "signed out: sign-in form posting to /account/login"
-path = "/sso"
-[step.expect]
-status = 200
-contains = ['action="/account/login"']
-
-[[step]]
 name = "user sees mail + board tiles, no chat or admin tiles"
 path = "/sso"
 as = "bob"
@@ -33,11 +26,3 @@ as = "root"
 [step.expect]
 region = '<div class="hub">([\s\S]*?)</div>'
 contains = ['href="/admin"']
-
-[[step]]
-name = "POST /sso/verify is the relying-party JSON API"
-method = "POST"
-path = "/sso/verify"
-json = "{}"
-[step.expect]
-headers = { "content-type" = "json" }

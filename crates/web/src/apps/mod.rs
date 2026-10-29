@@ -1,0 +1,229 @@
+//! The co-op's own apps on a site that signs in through the IdP (RS-23 … RS-33): the shared
+//! page shell, the session extractor, and one module per area.
+//!
+//! Every page goes through the reference's `htmlDoc` shell, ported here as
+//! `templates/app/base.html`: the same style block (copied byte for byte into
+//! `templates/app/style.css`), the same top nav for signed-in members, and the reference's page
+//! headers. Sessions are the site's own `n3xu5_session`, started by `/auth/callback` (RS-22g); an
+//! app never sees a password.
+
+use askama::Template;
+use axum::Router;
+use axum::extract::FromRequestParts;
+use axum::http::StatusCode;
+use axum::http::request::Parts;
+use axum::response::{IntoResponse, Response};
+use n3xu5_core::Role;
+
+use crate::error::AppError;
+use crate::headers::page_headers;
+use crate::rp::RpSite;
+use crate::session::{Session, Stage, lookup};
+use crate::state::AppState;
+
+pub mod board;
+pub mod finances;
+pub mod hub;
+pub mod js;
+pub mod support;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .merge(hub::routes())
+        .merge(board::routes())
+        .merge(support::routes())
+        .merge(finances::routes())
+}
+
+/// The reference's `appNav`: the bar on every signed-in page, with the current section marked.
+pub struct Nav {
+    pub items: Vec<(&'static str, &'static str)>,
+    pub active: &'static str,
+    pub handle: String,
+}
+
+impl Nav {
+    pub fn new(s: &Session, active: &'static str) -> Nav {
+        let mut items = vec![
+            ("home", "/sso"),
+            ("mail", "/mail"),
+            ("files", "/files"),
+            ("board", "/board"),
+            ("chat", "/chat"),
+            ("cal", "/cal"),
+            ("account", "/account"),
+            ("project", "/project"),
+            ("finances", "/finances"),
+            ("support", "/support"),
+        ];
+        if s.role == Role::Admin {
+            items.push(("admin", "/admin"));
+        }
+        Nav {
+            items,
+            active,
+            handle: s.handle.clone(),
+        }
+    }
+}
+
+/// The reference's `escHtml`: `& < > " '` → `&amp; &lt; &gt; &quot; &#39;`. Use it on every
+/// value interpolated into HTML built with `format!` (askama's own escaping writes `&#38;`
+/// etc., which isn't byte-identical to the reference).
+pub fn esc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[derive(askama::Template)]
+#[template(path = "app/doc.html")]
+struct Doc<'a> {
+    title: &'a str,
+    body: &'a str,
+    scripts: &'a str,
+    nav: Option<Nav>,
+}
+
+/// The reference's `htmlDoc(title, body, status, {}, sess, scripts)`: the shell around `body`
+/// (already-escaped HTML), with the nav when `sess` is given. The active nav entry is the
+/// reference's `NAV_TITLE_MAP[title] || title`.
+pub fn doc(
+    title: &str,
+    body: &str,
+    status: StatusCode,
+    sess: Option<&Session>,
+    scripts: &str,
+) -> Response {
+    let active: &'static str = match title {
+        "webmail" => "mail",
+        "crew board" => "board",
+        "chat" => "chat",
+        "calendar" => "cal",
+        "account" => "account",
+        "admin" => "admin",
+        "home" => "home",
+        "mail" => "mail",
+        "files" => "files",
+        "board" => "board",
+        "cal" => "cal",
+        "project" => "project",
+        "finances" => "finances",
+        "support" => "support",
+        _ => "",
+    };
+    // The reference interpolates `escHtml(title)` into <title>; askama's escaping differs.
+    let title_html = esc(title);
+    page(
+        status,
+        Doc {
+            title: &title_html,
+            body,
+            scripts,
+            nav: sess.map(|s| Nav::new(s, active)),
+        }
+        .render(),
+    )
+}
+
+/// The reference's JSON-API gate for an app endpoint: a POST that isn't `application/json`
+/// gets `415 {"error":"json only"}` (with the `SameSite=Strict` session cookie, this is the API's
+/// CSRF defence). `None` means go ahead.
+pub fn json_only(headers: &axum::http::HeaderMap) -> Option<Response> {
+    let ct = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let essence = ct
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    (essence != "application/json")
+        .then(|| AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only").into_response())
+}
+
+/// The reference's `redirectCookie(location)` without a cookie: a `303` to `location`.
+pub fn redirect(location: &str) -> Response {
+    match axum::http::HeaderValue::from_str(location) {
+        Ok(l) => (StatusCode::SEE_OTHER, [(axum::http::header::LOCATION, l)]).into_response(),
+        Err(_) => AppError::Internal("unencodable location".into()).into_response(),
+    }
+}
+
+/// A rendered app page with the reference's page headers.
+pub fn page(status: StatusCode, html: Result<String, askama::Error>) -> Response {
+    match html {
+        Ok(body) => (status, page_headers(), body).into_response(),
+        Err(e) => AppError::Internal(format!("template: {e}")).into_response(),
+    }
+}
+
+#[derive(askama::Template)]
+#[template(path = "app/signin.html")]
+struct SignInPage<'a> {
+    nav: Option<Nav>,
+    idp: &'a str,
+    login: String,
+}
+
+/// What a signed-out member sees on any app page: a way to sign in at the IdP. The reference
+/// shows its password form here; the port never does (RS-22g).
+pub fn sign_in(site: &RpSite, app_base: &str) -> Response {
+    page(
+        StatusCode::OK,
+        SignInPage {
+            nav: None,
+            idp: site.idp_domain(),
+            login: format!("{app_base}/login"),
+        }
+        .render(),
+    )
+}
+
+/// The request is for a site that signs in through an IdP, with the member's session if they
+/// have one. Elsewhere (the IdP itself, a persona site without apps) the app routes are 404s.
+pub struct App {
+    pub site: RpSite,
+    pub session: Option<Session>,
+}
+
+impl FromRequestParts<AppState> for App {
+    type Rejection = AppError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<App, AppError> {
+        let site = RpSite::from_request_parts(parts, state).await?;
+        let session = lookup(
+            &state.db().await,
+            &parts.headers,
+            &state.0.cookie_name,
+            Stage::Full,
+        )
+        .await
+        .map_err(AppError::from)?;
+        Ok(App { site, session })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn esc_matches_the_reference_esc_html() {
+        assert_eq!(
+            esc(r#"<a href="x">Tom & Jerry's</a>"#),
+            "&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;"
+        );
+        assert_eq!(esc("plain ✓"), "plain ✓");
+    }
+}

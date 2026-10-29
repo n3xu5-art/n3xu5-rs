@@ -1,0 +1,9 @@
+{% extends "app/base.html" %}
+{% block title %}home{% endblock %}
+{% block body %}
+{%- if let Some(s) = who -%}
+<h1>n3xu5 — {{ s.0 }}</h1>
+<p class="sub">signed in as {{ s.1 }}. pick a place to go.</p>
+<div class="hub">{% for (href, name, blurb) in tiles %}<a href="{{ href }}"><strong>{{ name }}</strong><span>{{ blurb }}</span></a>{% endfor %}</div>
+{%- endif %}
+{%- endblock %}

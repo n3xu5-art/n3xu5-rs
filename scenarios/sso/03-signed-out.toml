@@ -1,0 +1,26 @@
+# RS-22g: signed out, the hub offers sign-in at the IdP; it never shows a password field.
+name = "/sso hub signed out: sign in at the IdP"
+servers = ["n3xu5d"]
+
+[[step]]
+name = "signed out: a sign-in link, no password field"
+path = "/sso"
+[step.expect]
+status = 200
+contains = ['href="/sso/login"', "sso.n3xu5.art"]
+not_contains = ['type="password"', 'class="app-nav"']
+
+[[step]]
+name = "and that link starts sign-in at the IdP"
+path = "/sso/login"
+[step.expect]
+status = 303
+location_prefix = "https://sso.n3xu5.art/oidc/authorize?"
+
+[[step]]
+name = "signed in: the nav bar marks home"
+path = "/sso"
+as = "bob"
+[step.expect]
+status = 200
+contains = ['<a href="/sso" class="active">home</a>', "bob · "]

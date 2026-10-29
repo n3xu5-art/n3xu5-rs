@@ -1,0 +1,7 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<title>n3xu5 // {% block title %}{% endblock %}</title><style>{% include "app/style.css" %}
+</style></head><body><div class="wrap">
+{%- if let Some(n) = nav %}<nav class="app-nav">{% for (label, href) in n.items %}<a href="{{ href }}"{% if *label == n.active %} class="active"{% endif %}>{{ label }}</a>{% endfor %}<span class="who">{{ n.handle }} · <a href="/mail/logout">sign out</a></span></nav>{% endif -%}
+{% block body %}{% endblock %}</div>{% block scripts %}{% endblock %}</body></html>

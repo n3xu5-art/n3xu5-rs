@@ -42,10 +42,11 @@ use crate::session::{sha256_hex, token};
 use crate::state::AppState;
 use crate::{Tenant, oidc};
 
-/// The reference's login surfaces (`authStep` bases). `/auth/login` (JSON) isn't here: it's
+/// The reference's login surfaces (`authStep` bases), plus `sso` so the `/sso` hub can send a
+/// signed-out member to sign in and back to the hub. `/auth/login` (JSON) isn't here: it's
 /// retired with the rest of in-app password handling.
-pub const APPS: [&str; 8] = [
-    "mail", "board", "cal", "chat", "files", "project", "account", "admin",
+pub const APPS: [&str; 9] = [
+    "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso",
 ];
 const STATE_COOKIE: &str = "n3xu5_rp";
 const PENDING_TTL: i64 = 600;
@@ -101,6 +102,16 @@ impl FromRequestParts<AppState> for RpSite {
 }
 
 impl RpSite {
+    /// This site's own domain.
+    pub fn domain(&self) -> &str {
+        self.tenant.domain.as_str()
+    }
+
+    /// The IdP this site signs in through.
+    pub fn idp_domain(&self) -> &str {
+        self.idp.domain.as_str()
+    }
+
     fn redirect_uri(&self) -> String {
         format!("https://{}/auth/callback", self.tenant.domain.as_str())
     }

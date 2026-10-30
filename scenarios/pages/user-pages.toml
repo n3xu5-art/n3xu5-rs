@@ -1,0 +1,104 @@
+# RS-32 public pages: the apex landing page (the reference's n3xu5-home worker) and members'
+# sites at <handle>.n3xu5.art (n3xu5-pages), written through /api/account/page. The reference
+# server routes the zone as Cloudflare did: auth routes on the apex, n3xu5-home for the rest
+# of it, n3xu5-pages for *.n3xu5.art.
+
+[[page]]
+path = "/"
+host = "n3xu5.art"
+as = ["", "bob"]
+
+[[page]]
+path = "/index.html"
+host = "n3xu5.art"
+as = [""]
+
+[[page]]
+path = "/nope"
+host = "n3xu5.art"
+as = [""]
+
+[[page]]
+path = "/"
+host = "bob.n3xu5.art"
+as = [""]
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
+
+[[page]]
+path = "/"
+host = "BOB.n3xu5.art"
+as = [""]
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
+
+[[page]]
+path = "/p/zines"
+host = "bob.n3xu5.art"
+as = [""]
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"Zines","title":"Zines & <friends>","format":"html","content":"<p>raw <b>html</b></p>"}'
+
+[[page]]
+path = "/p/ZINES/"
+host = "bob.n3xu5.art"
+as = [""]
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"Zines","title":"Zines & <friends>","format":"html","content":"<p>raw <b>html</b></p>"}'
+
+[[page]]
+path = "/p/a"
+host = "bob.n3xu5.art"
+as = [""]
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"a","title":"","content":"plain"}'
+
+[[page]]
+path = "/p/none"
+host = "bob.n3xu5.art"
+as = [""]
+
+[[page]]
+path = "/"
+host = "bob.n3xu5.art"
+as = [""]
+
+[[page]]
+path = "/"
+host = "nobody.n3xu5.art"
+as = [""]
+
+[[page]]
+path = "/elsewhere"
+host = "bob.n3xu5.art"
+as = [""]
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
+
+[[page]]
+path = "/p/"
+host = "bob.n3xu5.art"
+as = [""]
+
+[[page]]
+path = "/p/a/b"
+host = "bob.n3xu5.art"
+as = [""]

@@ -190,6 +190,10 @@ pub struct TenantConfig {
     /// `https://<domain>/auth/callback`.
     #[serde(default)]
     pub sso_client: Option<String>,
+    /// `coop` only: serve members' public pages at `<handle>.<domain>` (the reference's
+    /// `n3xu5-pages` worker on `*.n3xu5.art`). Exact tenants (`sso.…`, `beta.…`) still win.
+    #[serde(default)]
+    pub user_pages: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -202,6 +206,10 @@ pub enum TenantKind {
     /// The identity provider (`sso.n3xu5.art`): the only origin that shows a password field
     /// (`tasks/00-RESTACK.md` § Identity).
     Idp,
+    /// A member's public site, `<handle>.<coop domain>` (RS-32). Not configured directly: a
+    /// `coop` tenant with `user_pages = true` makes every host one label under it one of these.
+    #[serde(skip)]
+    UserPages,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

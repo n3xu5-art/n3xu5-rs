@@ -11,6 +11,7 @@ domain = "n3xu5.art"
 kind = "coop"
 idp = "sso.n3xu5.art"
 sso_client = "n3xu5-apex"
+user_pages = true
 
 [[tenant]]
 domain = "n0v4-n3xu5.art"

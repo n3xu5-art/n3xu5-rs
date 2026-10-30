@@ -26,6 +26,8 @@ pub struct Live {
 pub struct Inner {
     pub config: Config,
     pub tenants: BTreeMap<Domain, TenantKind>,
+    /// Coop domains whose one-label subdomains are members' sites (`user_pages = true`).
+    pub user_pages: std::collections::BTreeSet<Domain>,
     pub modules: Modules,
     /// The reference's `[vars]`: from the config, or the seed in test mode.
     pub env: BTreeMap<String, String>,
@@ -101,6 +103,17 @@ impl AppState {
         if tenants.is_empty() {
             return Err(StartError::Config("no [[tenant]] configured".into()));
         }
+        let mut user_pages = std::collections::BTreeSet::new();
+        for t in config.tenants.iter().filter(|t| t.user_pages) {
+            if t.kind != TenantKind::Coop {
+                return Err(StartError::Config(format!(
+                    "tenant {:?}: user_pages is for kind = \"coop\" tenants",
+                    t.domain
+                )));
+            }
+            user_pages
+                .insert(Domain::parse(&t.domain).map_err(|e| StartError::Config(e.to_string()))?);
+        }
         let modules = Modules::load(&config.static_dir)?;
         let seal = load_seal_key(&config)?;
         let oidc = load_oidc_keys(&config)?;
@@ -143,6 +156,7 @@ impl AppState {
         Ok(AppState(Arc::new(Inner {
             config,
             tenants,
+            user_pages,
             modules,
             env,
             cookie_name,

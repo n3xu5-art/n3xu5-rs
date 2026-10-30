@@ -508,6 +508,39 @@ immutable once set.
 
 **Not yet:** the public user pages (`*.n3xu5.art`, RS-32).
 
+### RS-32 — public pages (user sites + apex landing) · C · ✅ done 10-30 (management-portal not yet)
+
+`user_pages.rs` ports two reference workers:
+- **`n3xu5-pages`:** a member's site at `<handle>.<coop domain>`, plus up to three project
+  pages at `/p/<slug>`, written through `/api/account/page`.
+- **`n3xu5-home`:** the apex landing page at `/` and `/index.html`, byte for byte.
+
+Routing:
+- **Config:** a `coop` tenant opts in with `user_pages = true`. A host one label under it is
+  answered whole by `user_pages`, as the separate worker answered it; exact tenants such as
+  `sso.` or `beta.` still win.
+- **Apex fallback:** on the apex, paths outside the auth worker's route list get the home
+  worker's plain-text 404.
+- **The IdP's `/`** now dispatches by tenant kind.
+
+**Markdown** is the reference's subset, with JS regex semantics (`\s`, `\d`, and `.` stopping at
+`\r`). It's unit-tested against the reference's `renderMarkdown` under node, quirks included: a
+link href is escaped twice, and `)` ends a URL.
+
+**Harness:** the reference server now routes the zone as Cloudflare did (auth routes on the
+apex, `n3xu5-home` for the rest of it, `n3xu5-pages` for `*.n3xu5.art`), sharing D1 and the
+PAGES bucket.
+
+**Verification:** `scenarios/pages/user-pages.toml` has 17 checks, all byte-identical (pages
+saved through the account API, then served on the member's host).
+
+**Open question for Nova:** an HTML page is served as stored, with no CSP, as the reference
+does. A member's page on a same-site subdomain can run scripts. The apps' Origin checks, the
+JSON-only gate and host-only `SameSite=Strict` cookies keep it from acting as the member, but a
+`script-src 'none'` CSP on member pages would remove the question.
+
+**Not yet:** `management-portal` (Basic-auth media portal, ranged R2 reads).
+
 ### RS-27 — files · C · ✅ done 10-30
 
 `/files` and `/api/files*` (`apps/files.rs`) are the reference's encrypted file store:

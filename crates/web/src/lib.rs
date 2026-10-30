@@ -22,6 +22,7 @@ pub mod security;
 pub mod seed;
 pub mod session;
 pub mod state;
+pub mod user_pages;
 
 use std::net::SocketAddr;
 
@@ -87,13 +88,28 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
             host
         }
     });
-    let tenant = Domain::parse(host).ok().and_then(|d| {
-        state.0.tenants.get(&d).map(|k| Tenant {
-            domain: d,
+    let domain = Domain::parse(host).ok();
+    let tenant = domain.as_ref().and_then(|d| {
+        state.0.tenants.get(d).map(|k| Tenant {
+            domain: d.clone(),
             kind: *k,
         })
     });
     let Some(tenant) = tenant else {
+        // `<handle>.<coop domain>`: a member's site, answered whole by `user_pages` (the
+        // reference's separate `n3xu5-pages` worker).
+        let member_site = domain.as_ref().and_then(|d| {
+            let (label, parent) = d.as_str().split_once('.')?;
+            let parent = Domain::parse(parent).ok()?;
+            state
+                .0
+                .user_pages
+                .contains(&parent)
+                .then(|| label.to_string())
+        });
+        if let Some(label) = member_site {
+            return user_pages::serve(&state, &label, req.uri().path()).await;
+        }
         return AppError::new(StatusCode::MISDIRECTED_REQUEST, "unknown host").into_response();
     };
     let ip = client_ip(
@@ -129,7 +145,70 @@ async fn fallback(State(state): State<AppState>, req: Request) -> Response {
     if let Some((ct, body)) = state.0.modules.get(req.uri().path()) {
         return ([(CONTENT_TYPE, ct.clone())], body.clone()).into_response();
     }
+    let coop = req
+        .extensions()
+        .get::<Tenant>()
+        .is_some_and(|t| t.kind == TenantKind::Coop);
+    if coop && !auth_routed(req.uri().path()) {
+        // On the reference's apex, Cloudflare sent these to `n3xu5-home`, which 404s in text.
+        return (
+            StatusCode::NOT_FOUND,
+            [(CONTENT_TYPE, "text/plain;charset=UTF-8")],
+            "not found",
+        )
+            .into_response();
+    }
     AppError::not_found().into_response()
+}
+
+/// The auth worker's routes on the reference's apex (`workers/auth/wrangler.toml`, production):
+/// everything else there belonged to `n3xu5-home`.
+const AUTH_ROUTES: &[&str] = &[
+    "/auth/*",
+    "/api/*",
+    "/join",
+    "/mail",
+    "/mail/*",
+    "/admin",
+    "/admin/*",
+    "/board",
+    "/board/*",
+    "/chat",
+    "/chat/*",
+    "/sso",
+    "/sso/*",
+    "/oidc/*",
+    "/.well-known/openid-configuration",
+    "/account",
+    "/account/*",
+    "/project",
+    "/project/*",
+    "/cal",
+    "/cal/*",
+    "/finances",
+    "/support",
+    "/support/*",
+    "/openpgp.min.mjs",
+    "/mail.mjs",
+    "/chat.mjs",
+    "/udk.mjs",
+    "/keys.mjs",
+    "/md.mjs",
+    "/.well-known/matrix/*",
+    "/argon2id.min.mjs",
+    "/eff-wordlist.mjs",
+    "/login.mjs",
+    "/rewrap.mjs",
+    "/files.mjs",
+    "/files",
+    "/files/*",
+];
+
+fn auth_routed(path: &str) -> bool {
+    AUTH_ROUTES.iter().any(|r| match r.strip_suffix('*') {
+        Some(prefix) => path.starts_with(prefix),
+        None => path == *r,
+    })
 }
 
 async fn test_reset(State(state): State<AppState>) -> Response {

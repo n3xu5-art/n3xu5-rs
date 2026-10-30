@@ -116,6 +116,11 @@ const env = () => ({
 
 reset();
 const worker = (await import(new URL('src/index.js', W).href)).default;
+// The two public workers on the same zone (RS-32), routed as Cloudflare does: the auth
+// worker's routes on the apex, n3xu5-home for the rest of the apex, n3xu5-pages for
+// `*.n3xu5.art`. They share the auth worker's D1 and PAGES bucket.
+const homeWorker = (await import(new URL('../n3xu5-home/src/index.js', W).href)).default;
+const pagesWorker = (await import(new URL('../n3xu5-pages/src/index.js', W).href)).default;
 
 createServer(async (req, res) => {
   try {
@@ -124,8 +129,11 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/__test/reset') { reset(); res.writeHead(204).end(); return; }
     const host = (req.headers.host || 'n3xu5.art').replace(/:\d+$/, '');
     const path = req.url.split('?')[0];
-    if (host !== 'n3xu5.art' || !routed(path)) {
-      res.writeHead(404, { 'content-type': 'text/plain' }).end(`not routed to the auth worker in the reference server: ${host}${path}\n`);
+    const apex = host === 'n3xu5.art';
+    const memberSite = /^[^.]+\.n3xu5\.art$/.test(host) && host !== 'sso.n3xu5.art';
+    const target = apex && routed(path) ? worker : apex ? homeWorker : memberSite ? pagesWorker : null;
+    if (!target) {
+      res.writeHead(404, { 'content-type': 'text/plain' }).end(`not routed to a worker in the reference server: ${host}${path}\n`);
       return;
     }
     const headers = new Headers();
@@ -134,7 +142,7 @@ createServer(async (req, res) => {
       method: req.method, headers, redirect: 'manual',
       body: ['GET', 'HEAD'].includes(req.method) ? undefined : body,
     });
-    const r = await worker.fetch(request, env(), { waitUntil: p => Promise.resolve(p).catch(() => {}), passThroughOnException() {} });
+    const r = await target.fetch(request, env(), { waitUntil: p => Promise.resolve(p).catch(() => {}), passThroughOnException() {} });
     const out = {};
     r.headers.forEach((v, k) => { if (k !== 'set-cookie') out[k] = v; });
     const cookies = r.headers.getSetCookie();

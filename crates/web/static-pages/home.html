@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="n3xu5 — a co-op, not a company. federated homepages, encrypted mail, and a crew board for hacker/punk/art personas.">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>n3xu5.art</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --ink:#14110F; --pitch:#01200F; --bone:#F2F2F2;
+    --verdigris:#0AA64D; --amethyst:#643B8C; --lift:#B491DC; --bronze:#7A6C5D;
+    --border:rgba(100,59,140,0.45); --glow:rgba(10,166,77,0.14);
+    --font-display:'Cinzel',serif;
+    --font-body:'Share Tech Mono',ui-monospace,'Courier New',monospace;
+  }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--ink); color: var(--bone);
+    font-family: var(--font-body); font-size: 1.05rem; line-height: 1.55;
+    min-height: 100vh; padding: 0 1rem;
+  }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 3rem 0 6rem; }
+  a { color: var(--verdigris); }
+  a:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
+  nav { display:flex; gap:1.4rem; margin-bottom:2.5rem; font-size:0.95rem; align-items:baseline; flex-wrap:wrap; }
+  nav a { color:var(--bronze); text-decoration:none; text-transform:lowercase; letter-spacing:0.05em; }
+  nav a:hover { color:var(--verdigris); }
+  nav .auth { margin-left:auto; border:1px solid var(--border); padding:0.1rem 0.7rem; }
+  nav .auth:hover { border-color:var(--amethyst); background:var(--glow); }
+  .tagline { font-family:var(--font-display); font-weight:400; text-transform:uppercase; letter-spacing:0.22em; color:var(--verdigris); font-size:0.95rem; margin-bottom:0.4rem; }
+  h1 { font-family:var(--font-display); font-size:2rem; margin-bottom:1rem; letter-spacing:0.02em; }
+  section { margin-bottom:2.6rem; }
+  .section-label { font-family:var(--font-display); font-size:0.8rem; text-transform:uppercase; letter-spacing:0.2em; color:var(--lift); margin-bottom:0.9rem; display:flex; align-items:center; gap:0.6rem; }
+  .section-label::after { content:''; flex:1; height:1px; background:var(--border); }
+  p + p { margin-top:0.6rem; }
+  .lede { color:var(--bone); }
+  .muted { color:var(--bronze); font-size:0.92rem; }
+  .services { display:grid; gap:0.6rem; }
+  .service { border:1px solid var(--border); padding:0.8rem 1rem; }
+  .service h3 { font-family:var(--font-display); font-weight:400; font-size:1rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--bone); margin-bottom:0.15rem; }
+  .service p { color:var(--bronze); font-size:0.92rem; }
+  .service .status { float:right; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.08em; }
+  .status.live { color:var(--verdigris); }
+  .status.wip { color:var(--bronze); }
+  footer { border-top:1px solid var(--border); padding-top:1.5rem; font-size:0.85rem; color:var(--bronze); }
+  footer a { color:var(--bronze); }
+  footer a:hover { color:var(--verdigris); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a href="/" class="active">home</a>
+    <a href="/join">join</a>
+    <a href="/finances">finances</a>
+    <a href="/support">support</a>
+    <a href="/mail/" class="auth">sign in</a>
+  </nav>
+
+  <header>
+    <p class="tagline">a co-op, not a company</p>
+    <h1>n3xu5.art</h1>
+    <p class="lede">Federated homepages for hacker/punk/art personas. Friends pool
+    resources and audiences without pooling identities — each domain is
+    administratively self-contained, PGP is the trust root, and the operator
+    never sees plaintext mail.</p>
+  </header>
+
+  <section>
+    <p class="section-label">what's here</p>
+    <div class="services">
+      <div class="service">
+        <span class="status live">live</span>
+        <h3>encrypted webmail</h3>
+        <p>Crew mail is PGP-encrypted at the gateway. The operator sees timestamps
+        and sizes, never content.</p>
+      </div>
+      <div class="service">
+        <span class="status live">live</span>
+        <h3>crew board</h3>
+        <p>A shared, multi-recipient-encrypted channel for things that shouldn't
+        live in a mainstream chat app.</p>
+      </div>
+      <div class="service">
+        <span class="status live">live</span>
+        <h3>calendar</h3>
+        <p>Shared and personal events, tasks, and rituals. Publishes read-only
+        ICS feeds for your own calendar app.</p>
+      </div>
+      <div class="service">
+        <span class="status wip">in progress</span>
+        <h3>per-person homepage deploy</h3>
+        <p>Push markdown or static files, get a page at your own corner of the
+        federation. No JS, no trackers, by default.</p>
+      </div>
+      <div class="service">
+        <span class="status wip">in progress</span>
+        <h3>irc</h3>
+        <p>A real-time channel on our own VPS, for the stuff that's too quick for
+        encrypted mail or the crew board. Server's up; connection details go here
+        once DNS + TLS are finished.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="section-label">how it works</p>
+    <p>Roles are <em>user &lt; crew &lt; admin</em>. Crew get an
+    <code>@domain</code> address and must have a PGP key on file — that key is
+    the whole trust model, checked on your own machine, never on a server.
+    Admin is seed-only per persona; there's no path to elevate into it.</p>
+    <p class="muted">Every infrastructure decision we make — providers, cost,
+    what we chose and rejected and why — gets written down and published.
+    Minimum cost, maximum transparency, free-tier until self-hosting is a
+    deliberate choice.</p>
+  </section>
+
+  <section>
+    <p class="section-label">join</p>
+    <p>n3xu5 is invite-only. If someone here has already sent you a link, use
+    it — otherwise <a href="/join">request one</a> and we'll follow up.</p>
+  </section>
+
+  <footer>
+    <p><a href="/join">join</a> · <a href="/mail/">sign in</a> ·
+    <a href="/finances">finances</a> · <a href="/support">support</a> ·
+    built on Cloudflare's free tier, paid for out of pocket and small
+    donations from the crew.</p>
+  </footer>
+</div>
+</body>
+</html>

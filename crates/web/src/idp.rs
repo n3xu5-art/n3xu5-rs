@@ -70,7 +70,8 @@ impl<S: Send + Sync> FromRequestParts<S> for IdpHost {
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/", get(home))
+        .route("/", axum::routing::any(root))
+        .route("/index.html", axum::routing::any(root))
         .route("/login", get(login_page).post(login))
         .route("/logout", post(logout))
         .route("/password", get(password_page).post(password_change))
@@ -548,6 +549,25 @@ fn kind_label(method: &str) -> &'static str {
 }
 
 // ── handlers ─────────────────────────────────────────────────────────────────────────────
+
+/// `/` for every tenant: the IdP's home here (GET only, as before), and on a coop tenant the
+/// co-op landing page at `/` and `/index.html` (the reference's `n3xu5-home` worker, which
+/// answered any method).
+async fn root(State(state): State<AppState>, req: axum::extract::Request) -> Response {
+    let tenant = req.extensions().get::<Tenant>().cloned();
+    match tenant {
+        Some(t) if t.kind == TenantKind::Idp && req.uri().path() == "/" => {
+            let m = req.method();
+            if m == axum::http::Method::GET || m == axum::http::Method::HEAD {
+                home(IdpHost(t), State(state), req.headers().clone()).await
+            } else {
+                StatusCode::METHOD_NOT_ALLOWED.into_response()
+            }
+        }
+        Some(t) if t.kind == TenantKind::Coop => crate::user_pages::home(),
+        _ => AppError::not_found().into_response(),
+    }
+}
 
 async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: HeaderMap) -> Response {
     let db = state.db().await;

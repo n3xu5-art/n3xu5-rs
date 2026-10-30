@@ -399,7 +399,7 @@ anymore), leptos/dioxus for n3xu5 (no-JS/Tor-Safest pages are the house rule; as
 | **D-5** | Authoritative DNS | **Deferred (hybrid):** Cloudflare DNS stays; hickory-dns is cosmetic |
 | **D-6** | Outbound mail | ✅ **No longer blocking:** Resend/Brevo stay during the hybrid phase. Box M no longer needs :25; ask about it anyway, since it decides when Stalwart can land |
 | **D-7** | Reverse proxy | keep Caddy (exception 3) |
-| **D-8** | In-site chat | **drop it** (DO + `chat_*` tables not ported); Matrix covers it per M1 |
+| **D-8** | In-site chat | ✅ **Answered 10-30 (Nova): dropped.** The DO and `chat_*` tables aren't ported; Matrix covers it per M1. Until something replaces it, the nav's `chat` link (kept for parity) leads to a 404 |
 | **D-9** | `savug_*` tables | ✅ **Answered 10-23:** SAVUG is a draft, so **its tables aren't ported**. SAVUG comes back later as a tenant built on the module system, which is the test of whether the modules are actually reusable |
 | **D-10** | Browser crypto | keep the vendored JS this round (exception 2); wasm next round |
 | **D-11** | Session map | mark **P1** (Cloudflare prod/beta split) **superseded**; fold **A1** into RS-15. F1 (UDK browser QA) still applies, just against `n3xu5d` |

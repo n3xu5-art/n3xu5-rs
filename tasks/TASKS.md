@@ -1170,7 +1170,19 @@ Email Routing, `email-gate` and Resend/Brevo. The fallback, if RS-03 says no, is
 ### RS-70 — Office: ArtCraft's apps on n3xu5, and co-editing upstream · C · design first · D-23
 
 **Decision D-23** (`tasks/00-RESTACK.md`): ArtCraft's office apps replace the Nextcloud +
-Collabora plan. Order of work:
+Collabora plan.
+
+**Step 1, the survey, is done (10-30).** Findings and the design for steps 2–5 are in
+`docs/design/OFFICE.md`:
+- WordCraft, GridCraft and PdfCraft already have a `postMessage` host bridge (`?host=parent`),
+  so the first slice needs no upstream change. DeckCraft has none.
+- The bridge is same-origin only. The apps therefore run on their own locked-down origin
+  (`office.<coop>`, no cookies, strict CSP) behind a small relay page of ours, so a
+  third-party WebAssembly app never shares an origin with the member's session or keys.
+- Each release ships a pinned web zip with `SHA256SUMS`. There's no CLA, and cross-app changes
+  go through `craft-contrib` RFCs (a draft is in OFFICE.md §5).
+
+Original order of work:
 1. **Survey** (read-only): how WordCraft, GridCraft and DeckCraft's web builds load and save a
    document (file pickers, URLs, any storage API), their embedding story, release cadence and
    tags, and `craft-contrib`'s RFC process and any CLA.

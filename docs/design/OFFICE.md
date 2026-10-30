@@ -1,0 +1,157 @@
+# Office documents on n3xu5: ArtCraft's apps (RS-70, D-23)
+
+**Status:** step 1 (survey) done 2026-10-30, and this is the step 2–3 design. Nothing is
+built, downloaded or deployed yet. The decision is D-23 in `tasks/00-RESTACK.md`.
+
+## 1. What the apps give us (surveyed 2026-10-30, read-only)
+
+Surveyed by reading WordCraft's source at `5b5810f`, and the other repos and releases through
+the GitHub API. Nothing was built or run.
+
+| App | Latest release | Web build in the release | Host bridge (`?host=parent`) |
+|---|---|---|---|
+| WordCraft (Word) | v0.12.0 | `wordcraft-web-0.12.0.zip`, 18.6 MB | yes |
+| GridCraft (Excel) | v0.13.0 | `gridcraft-web-0.13.0.zip`, 8.0 MB | yes |
+| DeckCraft (PowerPoint) | v0.12.0 | `deckcraft-web-0.12.0.zip`, 11.5 MB | **no** |
+| PdfCraft (Acrobat) | v0.15.0 | `pdfcraft-web-0.15.0.zip`, 17.1 MB | yes |
+
+Every release has a `SHA256SUMS.txt`. Releases come every few days (alpha). All four are
+MIT or Apache-2.0, so there's no CLA: contributions are ordinary pull requests, and work that
+affects several apps goes through an RFC in `storytold/craft-contrib` (RFC-0000: anyone may
+open one, there's a 3-day comment period, and a second maintainer approves).
+
+**The host bridge already exists**, and it's what n3xu5 needs. An app opened in an `<iframe>`
+with `?host=parent` talks to its parent page over `postMessage`:
+- `<app>:ready {version}` goes up once it's listening;
+- `<app>:open {name, bytes}` comes down with a document;
+- `<app>:save {name, saveAs, bytes}` goes up for every file it would otherwise download
+  (Save, Save As, exports);
+- `<app>:dirty {dirty}` reports unsaved changes;
+- `<app>:failed {error}` reports a failed start.
+
+`&author=` names the user for comments and tracked changes. It was built for a Nextcloud app
+or a personal file server, so the host keeps the files, which is exactly our case.
+
+**One restriction:** the bridge only talks to a parent page on the **same origin** as the app.
+
+**No network use:** there's no HTTP client in WordCraft's crates. Hyperlinks open new tabs,
+and the self-updater is desktop-only. The app needs only its own files.
+
+## 2. The design question: where the app runs
+
+**Same origin as the co-op site (rejected).** If `n3xu5.art/office/wordcraft/` served the app
+next to `/files`, the browser would treat a large third-party WebAssembly app as fully trusted
+by the co-op site. It could call `/api/*` with the member's session, and read the parent
+page's JavaScript, including the unlocked user data key. A compromised release, or a bug,
+would reach everything. Pinning and checksums prove we got the file we meant; they don't make
+it safe to trust.
+
+**Its own origin, `office.<coop domain>` (chosen).**
+- **Nothing to steal there:** no cookies, no sessions, no APIs. It serves only the pinned app
+  files.
+- **Locked down:**
+  ```
+  default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self';
+  style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:;
+  worker-src 'self' blob:; frame-ancestors https://<coop domain>; form-action 'none';
+  base-uri 'none'
+  ```
+  `connect-src 'self'` covers loading its own WebAssembly, and that origin answers nothing
+  else.
+- **What the app sees:** only the one document the member opened, already decrypted in the
+  member's tab. It sees no keys and can't reach the co-op site's session.
+
+### The relay that makes this work today
+
+Because the bridge requires the same origin, the co-op page can't talk to an app on
+`office.<coop>` directly yet. So `office.<coop>` also serves a **tiny relay page of our own**
+(`/relay.html`, a few dozen lines that we write and review), and the chain runs:
+
+```
+n3xu5.art/files (decrypts with the UDK)  ⇄ postMessage, origin-pinned ⇄
+  office.<coop>/relay.html                ⇄ postMessage, same origin  ⇄
+    office.<coop>/wordcraft/0.12.0/?host=parent&author=<handle>
+```
+
+- The relay only accepts messages whose `event.origin` is the configured co-op origin, and
+  only posts to that origin.
+- It passes `open`, `save`, `dirty`, `ready` and `failed` through unchanged.
+- This needs **no upstream change**. Upstream support for a cross-origin parent (§4) later just
+  removes the middle hop.
+
+## 3. n3xu5's side of the work
+
+1. **An `office` tenant kind.** It serves `static/office/<app>/<version>/` with the CSP above,
+   plus `relay.html`, and 404s everything else. It's configured like the others
+   (`[[tenant]] kind = "office"`) and named on the co-op tenant as `office = "office.n3xu5.art"`.
+   It needs a DNS record and a Caddy route (Nova's step, like `beta`).
+2. **`scripts/fetch-office.sh <app> <version>`.** It downloads the release's web zip and
+   `SHA256SUMS.txt`, refuses on a mismatch, unpacks into `static/office/<app>/<version>/`, and
+   records the version and checksum in `static/office/MANIFEST.json`. Upgrades are deliberate:
+   bump, test, commit.
+3. **Files: save over a file.** `POST /api/files?replace=<id>` stores a new ciphertext for an
+   existing file, owner only, inside the quota. Today a save could only add a second copy. It
+   could keep the previous version for an undo window (a choice for later).
+4. **`office.mjs` on the co-op site** (JavaScript path; members without JS keep downloading and
+   using desktop apps or `gpg`):
+   - From the files list, "edit" decrypts the file with the UDK and picks the app from the
+     extension (`.docx` `.odt` `.rtf` → WordCraft, `.xlsx` → GridCraft, `.pptx` → DeckCraft,
+     `.pdf` → PdfCraft).
+   - It opens the relay in an iframe, sends `open` after `ready`, encrypts each `save` and uploads
+     it (replacing for a Save, a new file for Save As or an export), and keeps a leave-the-page
+     guard while `dirty`.
+5. **Shared documents** come with group-key files (files-explorer spec, round 6). They're the
+   same flow with the group key instead of the UDK, plus the apps' own comments and tracked
+   changes for asynchronous review.
+
+**First slice "done when":** a member opens a DOCX from `/files` in WordCraft, edits and saves,
+and the server's copy is still ciphertext that decrypts to the edited document. The
+`office.<coop>` page can't reach `/api/*` (its CSP refuses, and a test checks the header).
+
+## 4. Upstream contributions, in order
+
+1. **A cross-origin parent for the host bridge.** Something like `?host=parent&parent=<origin>`:
+   messages go to that origin and are accepted only from it. It's small, removes our relay
+   hop, and helps any host that keeps its editor on a separate origin for the same reasons we
+   do. It touches WordCraft, GridCraft and PdfCraft, so it's an **RFC** (draft in §5).
+2. **A host bridge for DeckCraft**, ported from the other three (a pull request to DeckCraft
+   alone).
+3. **End-to-end-encrypted live co-editing**, the big one, also an RFC:
+   - each app's command registry (already the single path for the UI, the CLI, the JSON
+     control channel and MCP) emits operations;
+   - the host encrypts them with the document's group key;
+   - a relay forwards ciphertext only;
+   - a CRDT or operational-transform layer in a shared crate (`craft-libs`) merges them, so
+     every app gets multiplayer and no server ever reads a document.
+   It fits `docs/design/TIME.md` §6's object model (signed, content-addressed, mergeable). We'd
+   propose it, build it with them, and run it on n3xu5 first.
+
+Posting an RFC or opening a pull request publishes under Nova's GitHub account, so each is
+**Nova's go-ahead**, with the text reviewed first.
+
+## 5. RFC draft: cross-origin hosts for the web bridge
+
+> **Title:** Let the web apps' host bridge talk to a parent on another origin
+>
+> **Motivation.** WordCraft, GridCraft and PdfCraft can be embedded by a page that keeps their
+> files (`?host=parent`), but only by a page on the app's own origin. A host that serves the
+> editor from a separate origin, so the editor can't reach the host's sessions, APIs or keys
+> (a file server with end-to-end encryption, for example), has to add a same-origin relay page
+> in between today.
+>
+> **Proposal.** Add an optional `parent=<origin>` query parameter. When it's present, and the
+> page is framed:
+> - the bridge posts every message with `targetOrigin` set to that origin;
+> - it accepts only messages whose `event.origin` equals it;
+> - `parent` must be an `https://` origin (scheme, host, optional port, nothing more) or the
+>   bridge refuses to start (`<app>:failed`);
+> - without `parent`, behaviour is exactly as today.
+>
+> The messages themselves don't change. A malicious parent gains nothing new: it can already
+> hand the app any file and receive what the app saves.
+>
+> **Scope.** The three apps with a bridge, plus DeckCraft's new one. Shared parsing and
+> validation could live in a small `craft-libs` crate.
+>
+> **Prior use.** n3xu5 (a co-op's self-hosted, end-to-end-encrypted services) embeds the apps
+> this way and would contribute the implementation.

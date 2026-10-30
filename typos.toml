@@ -1,6 +1,10 @@
 [files]
 extend-exclude = ["reference", ".reference", "target", "Cargo.lock", "static/vendor", "static/js", "tasks/spike-pgp/harness/work"]
 
+[default]
+# armored PGP blocks (test keys in scenarios) are base64, not words
+extend-ignore-re = ["-----BEGIN PGP [A-Z ]+-----[\\s\\S]*?-----END PGP [A-Z ]+-----"]
+
 [default.extend-words]
 # project names and hex-ish identifiers that aren't typos
 n3xu5 = "n3xu5"

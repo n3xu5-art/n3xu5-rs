@@ -1,0 +1,200 @@
+# RS-24 account JSON API: the routes that behave as the reference's (user pages, the user data
+# key, keyless-unlock blobs). /api/account/password, /handle, /key and /key/verify differ by
+# design (no password is typed on an app; a fresh IdP sign-in instead) and are covered by
+# crates/web/tests/account.rs. A delete with no slug crashes the reference (it binds
+# `undefined`: 500); n3xu5d answers `no such page`, so that case isn't listed. The data key is a throwaway public test key (cv25519 subkey).
+
+[[page]]
+path = "/api/account/pages"
+as = ["bob", ""]
+
+[[page]]
+path = "/api/account/page"
+method = "POST"
+json = '{"slug":"Zines","title":"Zines <3","format":"html","content":"<p>hi</p>"}'
+as = ["bob", ""]
+
+[[page]]
+path = "/api/account/page"
+method = "POST"
+json = '{"slug":"bad slug","content":"x"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/page"
+method = "POST"
+json = '{"title":"home","content":"# hello"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/pages"
+as = ["bob", "alice"]
+normalize = ['"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"b","content":"two"}'
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"a","title":"A","format":"md","content":"one ✓"}'
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"content":"home"}'
+
+[[page]]
+path = "/api/account/page"
+method = "POST"
+json = '{"slug":"d","content":"x"}'
+as = ["bob"]
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"a","content":"x"}'
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"b","content":"x"}'
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"c","content":"x"}'
+
+[[page]]
+path = "/api/account/page/delete"
+method = "POST"
+json = '{"slug":"a"}'
+as = ["bob", "alice"]
+[[page.setup]]
+method = "POST"
+path = "/api/account/page"
+as = "bob"
+json = '{"slug":"a","content":"x"}'
+
+[[page]]
+path = "/api/account/udk"
+as = ["bob", "alice", ""]
+
+[[page]]
+path = "/api/account/udk"
+method = "POST"
+json = '{"udk_wrapped":"short"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/udk"
+method = "POST"
+json = '{"udk_wrapped":7}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/udk"
+method = "POST"
+json = '{"udk_wrapped":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/udk"
+method = "POST"
+json = '{"udk_wrapped":"-----BEGIN PGP MESSAGE-----\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PGP MESSAGE-----"}'
+as = ["bob", ""]
+
+[[page]]
+path = "/api/account/udk"
+as = ["bob"]
+normalize = ['"udk_created_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/api/account/udk"
+as = "bob"
+json = '{"udk_wrapped":"-----BEGIN PGP MESSAGE-----\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PGP MESSAGE-----"}'
+
+[[page]]
+path = "/api/account/keyless"
+as = ["bob", ""]
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob", ""]
+
+[[page]]
+path = "/api/account/keyless"
+as = ["bob"]
+[[page.setup]]
+method = "POST"
+path = "/api/account/keyless"
+as = "bob"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob"]
+[[page.setup]]
+method = "POST"
+path = "/api/account/keyless"
+as = "bob"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"argon2id","t":"4","m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBBHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob"]
+[[page.setup]]
+method = "POST"
+path = "/api/account/keyless"
+as = "bob"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"argon2id","t":1,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"scrypt","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"short"},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"!!","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEauQZiRYJKwYBBAHaRw8BAQdAksFxiQ0ZICa55tES9fRrNoobiJdRLNIZVFbP\n1VqR3AW0JHBhcml0eS10ZXN0IDxwYXJpdHlAZXhhbXBsZS5pbnZhbGlkPoiQBBMW\nCgA4FiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwMFCwkIBwIGFQoJCAsC\nBBYCAwECHgECF4AACgkQgK+M4HhfULqs3gD/SMPiCbJxg6qxgsBT2ghVS1rGAx8k\nxJsgdFj1qbbM+vIA/1QYDRj230IgbtJOUCZE5NSYpJSx5EF0E3TrEiuJqtICuDgE\nauQZiRIKKwYBBAGXVQEFAQEHQKYpKXcDLmtPcCeH3B/7L4G/F9TLrujpARP+6Cty\nSCZaAwEIB4h4BBgWCgAgFiEEYhyJXT5eD3B5QgB7gK+M4HhfULoFAmrkGYkCGwwA\nCgkQgK+M4HhfULpWFAD/ZYBhTz6lSuKZ47rh4ABmkK2k6mfmvezR9zwQsPEcTtAB\nANpUddJb6K1vaDzN9w2DGP4LXKrM/d6GFWkTme7BdWQO\n=YTKA\n-----END PGP PUBLIC KEY BLOCK-----\n","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"-----BEGIN PGP PUBLIC KEY BLOCK-----\nnope","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{"kdf":{"alg":"argon2id","t":3,"m":65536,"p":1,"salt":"c2FsdHNhbHRzYWx0c2FsdA=="},"udk_pass_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","data_pubkey":"not a key","data_privkey_wrapped":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/account/keyless"
+method = "POST"
+json = '{}'
+as = ["bob"]

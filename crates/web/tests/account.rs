@@ -218,3 +218,90 @@ async fn the_password_lives_at_the_idp() {
         "signed out: sign in at the IdP"
     );
 }
+
+async fn post_json(c: &mut Client, path: &str, json: &str) -> Res {
+    c.send(
+        axum::http::Request::post(path).header("content-type", "application/json"),
+        axum::body::Body::from(json.to_string()),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_json_api_follows_the_same_rules() {
+    let (_, state) = Client::new().await;
+
+    // Passwords are changed at the IdP; the API says where.
+    let mut bob = member(&state, "bob", Some(30)).await;
+    let r = post_json(
+        &mut bob,
+        "/api/account/password",
+        r#"{"current":"x","next":"y","confirm":"y"}"#,
+    )
+    .await;
+    assert!(
+        r.body.contains("https://sso.n3xu5.art/password"),
+        "{}",
+        r.body
+    );
+
+    // A handle change needs a fresh sign-in; the old password field is ignored.
+    let mut stale = member(&state, "alice", Some(601)).await;
+    let r = post_json(
+        &mut stale,
+        "/api/account/handle",
+        r#"{"current":"anything","new_handle":"alicia"}"#,
+    )
+    .await;
+    assert!(r.body.contains("confirm it's you first"), "{}", r.body);
+    assert_eq!(handle_of(&state, "alice").await.as_deref(), Some("alice"));
+    let mut alice = member(&state, "alice", Some(30)).await;
+    let r = post_json(
+        &mut alice,
+        "/api/account/handle",
+        r#"{"new_handle":"alicia"}"#,
+    )
+    .await;
+    assert_eq!(
+        r.body,
+        r#"{"ok":true,"handle":"alicia","oldHandle":"alice"}"#
+    );
+
+    // Key rotation: challenge, then the decrypted nonce.
+    let (secret, public) = new_key();
+    let body = serde_json::json!({ "new_pubkey": public }).to_string();
+    let r = post_json(&mut alice, "/api/account/key", &body).await;
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let challenge = v["challenge"].as_str().expect(&r.body);
+    let nonce = decrypt_text(challenge.as_bytes(), &secret, PASS).unwrap();
+    let r = post_json(
+        &mut alice,
+        "/api/account/key/verify",
+        r#"{"nonce":"wrong"}"#,
+    )
+    .await;
+    assert!(r.body.contains("wrong nonce"));
+    let r = post_json(
+        &mut alice,
+        "/api/account/key/verify",
+        &serde_json::json!({ "nonce": nonce }).to_string(),
+    )
+    .await;
+    assert_eq!(
+        r.body,
+        format!(r#"{{"ok":true,"fpr":"{}"}}"#, v["fpr"].as_str().unwrap())
+    );
+
+    // A stale session can't rotate either (alice's one seeded session, made stale again), and
+    // every POST is JSON-only.
+    sqlx::query("UPDATE sessions SET auth_time = unixepoch() - 601")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let r = post_json(&mut alice, "/api/account/key", &body).await;
+    assert!(r.body.contains("confirm it's you first"));
+    let r = alice
+        .post("/api/account/handle", &[("new_handle", "x")])
+        .await;
+    assert_eq!(r.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}

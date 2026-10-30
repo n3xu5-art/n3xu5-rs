@@ -20,7 +20,7 @@ use axum::body::Bytes;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::Response;
-use axum::routing::any;
+use axum::routing::{any, get, post};
 use n3xu5_pgp::{Cert, Format, Payload};
 use n3xu5_store::{Key, Namespace};
 use sqlx::SqlitePool;
@@ -41,6 +41,18 @@ pub fn routes() -> Router<AppState> {
         .route("/account", any(account))
         .route("/account/", any(account))
         .route("/account/{*rest}", any(account))
+        .route("/api/account/password", post(api::password))
+        .route("/api/account/handle", post(api::handle))
+        .route("/api/account/key", post(api::key))
+        .route("/api/account/key/verify", post(api::key_verify))
+        .route("/api/account/pages", get(api::pages))
+        .route("/api/account/page", post(api::page))
+        .route("/api/account/page/delete", post(api::page_delete))
+        .route("/api/account/udk", get(api::udk_get).post(api::udk_post))
+        .route(
+            "/api/account/keyless",
+            get(api::keyless_get).post(api::keyless_post),
+        )
 }
 
 fn now() -> i64 {
@@ -735,6 +747,402 @@ fn udk_rewrap_page(sess: &Session, fpr: &str) -> Response {
         Some(sess),
         "",
     )
+}
+
+/// The account JSON API (`/api/account/*`, for C2-Panel and the browser modules), with the
+/// page's rules: no password is typed here. `password` points at the IdP; a handle change or
+/// a key rotation needs a sign-in proven at the IdP in the last [`FRESH_SECS`] (the reference
+/// took the current password in the body, which is ignored). Everything else is the
+/// reference's: the user data key and the keyless-unlock blobs are stored, shape-checked, and
+/// never opened.
+mod api {
+    use axum::body::Bytes;
+    use axum::extract::State;
+    use axum::http::{HeaderMap, StatusCode, header};
+    use axum::response::{IntoResponse, Response};
+    use serde_json::{Map, Value};
+
+    use super::super::admin::{raw, text, truthy};
+    use super::super::rows::{json_str, rows_json};
+    use super::{Ctx, fresh};
+    use crate::apps::App;
+    use crate::error::AppError;
+    use crate::session::Session;
+    use crate::state::AppState;
+
+    fn json(body: String) -> Response {
+        (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            body,
+        )
+            .into_response()
+    }
+
+    /// `{"error": …}` with 200, as the reference's self-service ops answer.
+    fn refusal(msg: &str) -> Response {
+        json(format!("{{\"error\":{}}}", json_str(msg)))
+    }
+
+    const NOT_FRESH: &str =
+        "confirm it's you first: sign in again at the IdP, then try again within 10 minutes";
+
+    /// The JSON-only gate, the session, and the body (`{}` if it isn't a JSON object).
+    fn gate(
+        app: &App,
+        headers: &HeaderMap,
+        body: &Bytes,
+    ) -> Result<(Session, Map<String, Value>), Box<Response>> {
+        if let Some(r) = super::super::json_only(headers) {
+            return Err(Box::new(r));
+        }
+        let Some(sess) = app.session.clone() else {
+            return Err(Box::new(
+                AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response(),
+            ));
+        };
+        Ok((sess, serde_json::from_slice(body).unwrap_or_default()))
+    }
+
+    fn session(app: &App) -> Result<Session, Box<Response>> {
+        app.session.clone().ok_or_else(|| {
+            Box::new(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response())
+        })
+    }
+
+    macro_rules! try_r {
+        ($e:expr) => {
+            match $e {
+                Ok(v) => v,
+                Err(r) => return Ok(*r),
+            }
+        };
+    }
+
+    fn ctx<'a>(state: &'a AppState, db: &'a sqlx::SqlitePool, app: &'a App) -> Ctx<'a> {
+        Ctx {
+            state,
+            db,
+            site: app.site.domain(),
+            idp: app.site.idp_domain(),
+        }
+    }
+
+    pub async fn password(app: App, headers: HeaderMap, body: Bytes) -> Result<Response, AppError> {
+        let _ = try_r!(gate(&app, &headers, &body));
+        Ok(refusal(&format!(
+            "passwords are changed at https://{}/password",
+            app.site.idp_domain()
+        )))
+    }
+
+    pub async fn handle(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        if !fresh(&sess) {
+            return Ok(refusal(NOT_FRESH));
+        }
+        let db = state.db().await;
+        Ok(
+            match super::change_handle(&db, &sess, &text(b.get("new_handle"))).await? {
+                Ok((old, new)) => json(format!(
+                    "{{\"ok\":true,\"handle\":{},\"oldHandle\":{}}}",
+                    json_str(&new),
+                    json_str(&old)
+                )),
+                Err(e) => refusal(e),
+            },
+        )
+    }
+
+    pub async fn key(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        if !fresh(&sess) {
+            return Ok(refusal(NOT_FRESH));
+        }
+        let db = state.db().await;
+        let pubkey = if truthy(b.get("new_pubkey")) {
+            text(b.get("new_pubkey"))
+        } else {
+            String::new()
+        };
+        Ok(
+            match super::start_rotation(&ctx(&state, &db, &app), &sess, &pubkey).await? {
+                Ok((challenge, fpr)) => json(format!(
+                    "{{\"ok\":true,\"challenge\":{},\"fpr\":{}}}",
+                    json_str(&challenge),
+                    json_str(&fpr)
+                )),
+                Err(e) => refusal(e),
+            },
+        )
+    }
+
+    pub async fn key_verify(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        if !fresh(&sess) {
+            return Ok(refusal(NOT_FRESH));
+        }
+        let db = state.db().await;
+        let nonce = if truthy(b.get("nonce")) {
+            text(b.get("nonce"))
+        } else {
+            String::new()
+        };
+        Ok(match super::commit_rotation(&db, &sess, &nonce).await? {
+            Ok(fpr) => json(format!("{{\"ok\":true,\"fpr\":{}}}", json_str(&fpr))),
+            Err(e) => refusal(e),
+        })
+    }
+
+    pub async fn pages(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+        let sess = try_r!(session(&app));
+        let rows = sqlx::query(
+            "SELECT slug, title, format, bytes, updated_at FROM user_pages WHERE user_id = ? ORDER BY slug",
+        )
+        .bind(sess.user_id.0)
+        .fetch_all(&state.db().await)
+        .await?;
+        Ok(json(rows_json(&rows)))
+    }
+
+    /// `x || ''` as a string.
+    fn or_empty(v: Option<&Value>) -> String {
+        if truthy(v) { text(v) } else { String::new() }
+    }
+
+    pub async fn page(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        let db = state.db().await;
+        let format = match b.get("format") {
+            Some(Value::String(f)) => f.clone(),
+            _ => String::new(),
+        };
+        let r = super::save_page(
+            &ctx(&state, &db, &app),
+            sess.user_id.0,
+            &or_empty(b.get("slug")),
+            &or_empty(b.get("title")),
+            &format,
+            &or_empty(b.get("content")),
+        )
+        .await?;
+        Ok(match r {
+            Ok(slug) => json(format!("{{\"ok\":true,\"slug\":{}}}", json_str(&slug))),
+            Err(e) => refusal(&e),
+        })
+    }
+
+    pub async fn page_delete(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        let db = state.db().await;
+        Ok(
+            match super::delete_page(
+                &ctx(&state, &db, &app),
+                sess.user_id.0,
+                &text(b.get("slug")),
+            )
+            .await?
+            {
+                Ok(()) => json("{\"ok\":true}".into()),
+                Err(e) => refusal(e),
+            },
+        )
+    }
+
+    fn opt_str(v: Option<&str>) -> String {
+        v.filter(|s| !s.is_empty())
+            .map_or_else(|| "null".into(), json_str)
+    }
+
+    pub async fn udk_get(app: App) -> Result<Response, AppError> {
+        let sess = try_r!(session(&app));
+        Ok(json(format!(
+            "{{\"udk_wrapped\":{},\"udk_created_at\":{},\"has_pgp\":{}}}",
+            opt_str(sess.udk_wrapped.as_deref()),
+            sess.udk_created_at
+                .filter(|&t| t != 0)
+                .map_or_else(|| "null".into(), |t| t.to_string()),
+            sess.pgp_pubkey.as_deref().is_some_and(|k| !k.is_empty())
+        )))
+    }
+
+    pub async fn udk_post(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        let blob = match b.get("udk_wrapped") {
+            Some(Value::String(s)) => s.as_str(),
+            _ => "",
+        };
+        if let Some(bad) = super::udk_problem(blob) {
+            return Ok(AppError::new(StatusCode::BAD_REQUEST, bad).into_response());
+        }
+        sqlx::query("UPDATE users SET udk_wrapped = ?, udk_created_at = COALESCE(udk_created_at, unixepoch()) WHERE id = ?")
+            .bind(blob)
+            .bind(sess.user_id.0)
+            .execute(&state.db().await)
+            .await?;
+        Ok(json("{\"ok\":true}".into()))
+    }
+
+    pub async fn keyless_get(
+        app: App,
+        State(state): State<AppState>,
+    ) -> Result<Response, AppError> {
+        let sess = try_r!(session(&app));
+        let (kdf, udk, data_pub, data_priv): (Option<String>, Option<String>, Option<String>, Option<String>) =
+            sqlx::query_as(
+                "SELECT udk_pass_kdf, udk_pass_wrapped, data_pubkey, data_privkey_wrapped FROM users WHERE id = ?",
+            )
+            .bind(sess.user_id.0)
+            .fetch_one(&state.db().await)
+            .await?;
+        // `JSON.parse(kdf)`, re-serialized: the column holds `JSON.stringify` output already,
+        // so a value that parses is written back as stored (keeping its key order).
+        let kdf = kdf
+            .filter(|k| !k.is_empty() && serde_json::from_str::<Value>(k).is_ok())
+            .unwrap_or_else(|| "null".into());
+        Ok(json(format!(
+            "{{\"kdf\":{kdf},\"udk_pass_wrapped\":{},\"data_pubkey\":{},\"data_privkey_wrapped\":{}}}",
+            opt_str(udk.as_deref()),
+            opt_str(data_pub.as_deref()),
+            opt_str(data_priv.as_deref())
+        )))
+    }
+
+    /// The reference's `B64_RE`: `^[A-Za-z0-9+/]+={0,2}$`.
+    fn b64(s: &str) -> bool {
+        let body = s.trim_end_matches('=');
+        s.len() - body.len() <= 2
+            && !body.is_empty()
+            && body
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+    }
+
+    /// JS `>=`/`<=` against a number: `ToNumber(v)` (strings that read as numbers count).
+    fn num(v: Option<&Value>) -> f64 {
+        match v {
+            Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
+            Some(Value::String(s)) if s.trim().is_empty() => 0.0,
+            Some(Value::String(s)) => s.trim().parse().unwrap_or(f64::NAN),
+            Some(Value::Bool(b)) => f64::from(u8::from(*b)),
+            Some(Value::Null) => 0.0,
+            _ => f64::NAN,
+        }
+    }
+
+    pub async fn keyless_post(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        let bad = |m: &str| AppError::new(StatusCode::BAD_REQUEST, m).into_response();
+        let kdf = b.get("kdf").and_then(Value::as_object);
+        let k = |f: &str| kdf.and_then(|o| o.get(f));
+        let in_range = |f: &str, lo: f64, hi: f64| {
+            let x = num(k(f));
+            x >= lo && x <= hi
+        };
+        let salt_ok =
+            matches!(k("salt"), Some(Value::String(s)) if b64(s) && (20..=64).contains(&s.len()));
+        let kdf_ok = truthy(b.get("kdf"))
+            && k("alg") == Some(&Value::String("argon2id".into()))
+            && in_range("t", 2.0, 10.0)
+            && in_range("m", 19_456.0, 262_144.0)
+            && in_range("p", 1.0, 4.0)
+            && salt_ok;
+        if !kdf_ok {
+            return Ok(bad(
+                "kdf: argon2id with t 2-10, m 19456-262144 KiB, p 1-4 and a >=16-byte salt required",
+            ));
+        }
+        for n in ["udk_pass_wrapped", "data_privkey_wrapped"] {
+            let ok = matches!(b.get(n), Some(Value::String(v)) if b64(v) && (40..=32 * 1024).contains(&v.len()));
+            if !ok {
+                return Ok(bad(&format!("{n}: not a plausible wrapped blob")));
+            }
+        }
+        let pubkey = match b.get("data_pubkey") {
+            Some(Value::String(p))
+                if p.starts_with("-----BEGIN PGP PUBLIC KEY BLOCK-----")
+                    && p.encode_utf16().count() <= 16 * 1024 =>
+            {
+                p
+            }
+            _ => return Ok(bad("data_pubkey: armored PGP PUBLIC key required")),
+        };
+        let encryptable = n3xu5_pgp::Cert::from_armored(pubkey)
+            .is_ok_and(|c| c.can_encrypt(crate::idp::now_secs() as i64));
+        if !encryptable {
+            return Ok(bad("data_pubkey: unreadable or has no encryption subkey"));
+        }
+        let db = state.db().await;
+        let current: Option<String> =
+            sqlx::query_scalar("SELECT data_pubkey FROM users WHERE id = ?")
+                .bind(sess.user_id.0)
+                .fetch_one(&db)
+                .await?;
+        if current
+            .as_deref()
+            .is_some_and(|c| !c.is_empty() && c != pubkey)
+        {
+            return Ok(AppError::new(
+                StatusCode::CONFLICT,
+                "data key already set — it cannot be replaced",
+            )
+            .into_response());
+        }
+        let null = Value::Null;
+        let stored = format!(
+            "{{\"alg\":\"argon2id\",\"t\":{},\"m\":{},\"p\":{},\"salt\":{}}}",
+            raw(k("t").unwrap_or(&null)),
+            raw(k("m").unwrap_or(&null)),
+            raw(k("p").unwrap_or(&null)),
+            raw(k("salt").unwrap_or(&null))
+        );
+        sqlx::query(
+            "UPDATE users SET udk_pass_kdf = ?, udk_pass_wrapped = ?, data_pubkey = ?, data_privkey_wrapped = ? WHERE id = ?",
+        )
+        .bind(stored)
+        .bind(text(b.get("udk_pass_wrapped")))
+        .bind(pubkey)
+        .bind(text(b.get("data_privkey_wrapped")))
+        .bind(sess.user_id.0)
+        .execute(&db)
+        .await?;
+        Ok(json("{\"ok\":true}".into()))
+    }
 }
 
 #[cfg(test)]

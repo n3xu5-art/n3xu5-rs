@@ -495,8 +495,18 @@ re-rendered from the stale session, so the page showed the old state.
 outright after the parity commit. It now skips `pages/`. Smoke: n3xu5d 64/65 (the one failure
 is `/mail` headers, which isn't ported), reference 29/29.
 
-**Not yet:** the JSON `/api/account/*` routes, and the public user pages (`*.n3xu5.art`,
-RS-32).
+**JSON API (`/api/account/*`, done 10-30):** the same rules apply. `password` answers with the
+IdP's password page. `handle`, `key` and `key/verify` need the fresh sign-in, and the
+reference's `current` password field is ignored. `pages`, `page`, `page/delete`, `udk` and
+`keyless` are the reference's: blobs are shape-checked, never opened, and the data key is
+immutable once set.
+- **Parity:** `scenarios/pages/account-api.toml` has 34 checks, all byte-identical. One case
+  isn't listed: a page delete with no slug crashes the reference (500); n3xu5d answers `no such
+  page`.
+- **Tests:** `tests/account.rs` adds the JSON password, handle and rotation flows, stale versus
+  fresh.
+
+**Not yet:** the public user pages (`*.n3xu5.art`, RS-32).
 
 ### RS-27 — files · C · ✅ done 10-30
 

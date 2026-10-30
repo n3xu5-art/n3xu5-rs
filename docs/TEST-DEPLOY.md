@@ -45,8 +45,17 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
   `localhost/n3xu5d:prev` (`e2a7131cb186`). The container was recreated with the same mounts
   and stopped cleanly in 385 ms. Accounts, factors and board threads survived.
 - **Redeployed 2026-10-30 again:** image `c44fb2414b43` (`4847227`: join at the IdP, admin).
-  `:prev` is now `3b378c8b8892`. The container stopped in 407 ms. The IdP's `/join` and the
-  co-op site's `/admin` answer, and the co-op site's `/join?code=` redirects to the IdP.
+  The container stopped in 407 ms. The IdP's `/join` and the co-op site's `/admin` answer, and
+  the co-op site's `/join?code=` redirects to the IdP.
+- **Redeployed 2026-10-30, third time:** image `1b78daa1c557` (`be1581f`: every area port, so
+  projects, calendar, files, the account API, public pages, the portal, the mail bridge and
+  webmail). `:prev` is now `c44fb2414b43`. Loaded compressed in 21 s.
+  - **Checked signed out over HTTPS:** every app offers sign-in at the IdP; support and
+    finances are public; `/` is the landing page; unknown paths get the text 404;
+    `/api/mail/list` wants a session.
+  - **Not configured here:** `/internal/mail` is off (no `[mail_bridge]`), `user_pages` isn't
+    on for `beta`, and there's no portal tenant. The live database has no projects or mail
+    yet.
   - **To roll back:** `docker rm -f n3xu5d`, then the step-4 `docker run` with
     `localhost/n3xu5d:prev`.
   - **To redeploy:** `just image`, then tag the running image `:prev`, then

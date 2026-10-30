@@ -3,6 +3,7 @@
 
 use askama::Template;
 use axum::Router;
+use axum::extract::OriginalUri;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::get;
@@ -69,9 +70,12 @@ const TILES: [(&str, &str, &str, bool, bool); 10] = [
     ),
 ];
 
-async fn hub(app: App) -> Response {
+async fn hub(app: App, OriginalUri(uri): OriginalUri) -> Response {
     let Some(s) = app.session else {
-        return super::sign_in(&app.site, "/sso");
+        let signed_out = uri.query().is_some_and(|q| {
+            url::form_urlencoded::parse(q.as_bytes()).any(|(k, v)| k == "signed_out" && v == "1")
+        });
+        return super::sign_in_page(&app.site, "/sso", signed_out);
     };
     let crew = s.role.is_crew();
     let admin = s.role == n3xu5_core::Role::Admin;

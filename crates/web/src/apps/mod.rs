@@ -177,17 +177,25 @@ struct SignInPage<'a> {
     nav: Option<Nav>,
     idp: &'a str,
     login: String,
+    /// Just signed out of this site (`/sso?signed_out=1`).
+    signed_out: bool,
 }
 
 /// What a signed-out member sees on any app page: a way to sign in at the IdP. The reference
 /// shows its password form here; the port never does (RS-22g).
 pub fn sign_in(site: &RpSite, app_base: &str) -> Response {
+    sign_in_page(site, app_base, false)
+}
+
+/// [`sign_in`], optionally with the "you're signed out of this site" notice.
+pub fn sign_in_page(site: &RpSite, app_base: &str, signed_out: bool) -> Response {
     page(
         StatusCode::OK,
         SignInPage {
             nav: None,
             idp: site.idp_domain(),
             login: format!("{app_base}/login"),
+            signed_out,
         }
         .render(),
     )

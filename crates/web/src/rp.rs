@@ -370,12 +370,14 @@ async fn callback(
     res
 }
 
-/// `/<app>/logout`: end this origin's session and go back to the app, as the reference does.
+/// `/<app>/logout`: end this origin's session. Unlike the reference (back to that app), it
+/// lands on `/sso`, which always exists, and that page says the IdP session may still be open
+/// and links to signing out there too: "sign out everywhere" until back-channel logout
+/// (RS-35) does it for you.
 async fn logout(
     _site: RpSite, // only on sites that sign in through an IdP
     State(state): State<AppState>,
     headers: HeaderMap,
-    OriginalUri(uri): OriginalUri,
 ) -> Response {
     if let Some(t) = token(&headers, &state.0.cookie_name)
         && let Err(e) = sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
@@ -385,12 +387,7 @@ async fn logout(
     {
         return AppError::from(e).into_response();
     }
-    let base = uri
-        .path()
-        .strip_suffix("/logout")
-        .unwrap_or("/")
-        .to_string();
-    let mut res = see_other(&base);
+    let mut res = see_other("/sso?signed_out=1");
     res.headers_mut().insert(
         SET_COOKIE,
         cookie(&state.0.cookie_name, "", 0, "/", "Strict"),

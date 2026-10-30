@@ -128,10 +128,26 @@ async fn app_login_goes_through_the_idp_and_comes_back_with_a_session() {
     let again = c.visit(&callback).await;
     assert_eq!(again.status, StatusCode::BAD_REQUEST);
 
-    // Logout ends this site's session and goes back to the app.
+    // Logout ends this site's session and lands on /sso, which always exists, and that page
+    // offers signing out at the IdP too (its session may still be open).
     let out = c.get("/mail/logout").await;
-    assert_eq!(out.location.as_deref(), Some("/mail"));
+    assert_eq!(out.location.as_deref(), Some("/sso?signed_out=1"));
     assert_eq!(whose(&state, &token).await, None);
+    let landing = c.get("/sso?signed_out=1").await;
+    assert!(
+        landing.body.contains("signed out of this site"),
+        "{}",
+        landing.body
+    );
+    assert!(
+        landing
+            .body
+            .contains(r#"href="https://sso.n3xu5.art/">Sign out there too"#)
+    );
+    assert!(
+        !c.get("/sso").await.body.contains("signed out of this site"),
+        "only right after"
+    );
 }
 
 #[tokio::test]

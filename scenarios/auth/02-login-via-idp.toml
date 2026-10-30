@@ -62,8 +62,15 @@ path = "${callback}"
 status = 400
 
 [[step]]
-name = "logout ends the site's session and goes back to the app"
+name = "logout ends the site's session and lands on /sso, which offers signing out at the IdP"
 path = "/mail/logout"
 [step.expect]
 status = 303
-location = "/mail"
+location = "/sso?signed_out=1"
+
+[[step]]
+name = "the landing page links to signing out at sso.n3xu5.art too"
+path = "/sso?signed_out=1"
+[step.expect]
+status = 200
+contains = ["signed out of this site", 'href="https://sso.n3xu5.art/">Sign out there too']

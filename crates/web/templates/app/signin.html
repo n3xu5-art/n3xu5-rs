@@ -1,6 +1,10 @@
 {% extends "app/base.html" %}
 {% block title %}sign in{% endblock %}
 {% block body %}
+{%- if signed_out %}
+<p class="ok" role="status">You're signed out of this site.</p>
+<p class="hint">If you're still signed in at <b>{{ idp }}</b>, signing in again here won't ask for your password. <a href="https://{{ idp }}/">Sign out there too →</a></p>
+{%- endif %}
 <h1>sign in</h1>
 <p class="sub">One n3xu5 account for every n3xu5 site. You sign in at <b>{{ idp }}</b>.</p>
 <p><a class="cta" href="{{ login }}">sign in →</a></p>

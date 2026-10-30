@@ -445,6 +445,17 @@ visible text; don't transliterate the 5k-line file.
 | RS-34 | **tenants + the first reusable module** | see RS-36; replaces the old SAVUG row (D-9) |
 | RS-35 | **SSO + OIDC provider at `sso.n3xu5.art`**: issuer `https://sso.n3xu5.art`, first-party apps as RPs, host-only IdP cookie, back-channel logout, popup + `postMessage` callback page | **C writes this one.** Ticket SSO (`/sso/authorize`, `/sso/verify`) **retired** (D-17), so those routes aren't ported. **Also: public clients for native apps/games** (PKCE, no secret, loopback redirect per RFC 8252; the reference's token endpoint always demands a secret), with the device grant (RFC 8628) as a candidate. Integration doc: `docs/SSO.md`; Forsyth Zines and SAVUG depend on it; scenarios include the full code + PKCE flow from `tasks/2026-10-oidc-idp` |
 
+### Test deployment prep · C · ✅ 10-30
+
+The pre-weekend work in `docs/TEST-DEPLOY.md`:
+- **Commands:** `n3x user add`, `n3x oidc client add` (the RS-35 "client register") and
+  `n3x oidc keygen`. The logic is in `n3xu5_web::admin` and `OidcKeys::new_private_jwk`, with
+  unit tests.
+- **Image:** `deploy/Dockerfile` and `just image`, untested until Podman is installed.
+- **Config:** `deploy/n3xu5d.test-deploy.toml`.
+- **`scripts/deploy-check.py`** checks the deployment end to end.
+- **Rehearsal:** production mode on the laptop passed all 15 checks and survived a restart.
+
 ### RS-24 — account · C · ✅ done 10-30
 
 The identity decision applied: **no password is typed on an app**.

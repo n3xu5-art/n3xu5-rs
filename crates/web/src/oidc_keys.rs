@@ -141,6 +141,20 @@ impl OidcKeys {
         }
     }
 
+    /// A new private signing key as a JWK (`kty`, `crv`, `x`, `y`, `d`, `kid`): the format
+    /// [`OidcKeys::from_jwk`] reads and the reference's `oidc-keygen.mjs` writes. For
+    /// `n3x oidc keygen`, run by the operator on the machine that will use it.
+    pub fn new_private_jwk() -> String {
+        let signing = SigningKey::random(&mut rand::thread_rng());
+        let (x, y) = coords(signing.verifying_key());
+        let kid = thumbprint(&x, &y);
+        serde_json::json!({
+            "kty": "EC", "crv": "P-256", "x": x, "y": y,
+            "d": b64u(&signing.to_bytes()), "kid": kid,
+        })
+        .to_string()
+    }
+
     pub fn kid(&self) -> &str {
         &self.kid
     }
@@ -234,6 +248,17 @@ mod tests {
 
     /// RFC 7638 §3.1 uses an RSA key; this checks the P-256 member order against a value
     /// computed independently (`jose` / openssl on the same coordinates).
+    #[test]
+    fn a_new_private_jwk_loads_and_signs() {
+        let jwk = OidcKeys::new_private_jwk();
+        let keys = OidcKeys::from_jwk(&jwk, None).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&jwk).unwrap();
+        assert_eq!(v["kid"], keys.kid());
+        let jwt = keys.sign(&serde_json::json!({ "sub": "1" }));
+        assert_eq!(keys.verify(&jwt).unwrap()["sub"], "1");
+        assert_ne!(OidcKeys::new_private_jwk(), jwk, "fresh every time");
+    }
+
     #[test]
     fn kid_is_the_rfc_7638_thumbprint_unless_given() {
         let sk = SigningKey::random(&mut rand::thread_rng());

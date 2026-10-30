@@ -11,6 +11,10 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+n3xu5-core = { workspace = true }
+n3xu5-db = { workspace = true }
+n3xu5-web = { workspace = true }
+tokio = { workspace = true }
 clap = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }

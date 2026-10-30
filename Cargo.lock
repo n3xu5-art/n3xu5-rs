@@ -2098,10 +2098,14 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "n3xu5-core",
+ "n3xu5-db",
+ "n3xu5-web",
  "regex",
  "reqwest",
  "serde",
  "serde_json",
+ "tokio",
  "toml",
 ]
 

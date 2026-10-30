@@ -1,0 +1,5 @@
+# Only what deploy/Dockerfile copies.
+*
+!static
+!target/bookworm/release/n3xu5d
+!target/bookworm/release/n3x

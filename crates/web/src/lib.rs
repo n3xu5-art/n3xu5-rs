@@ -3,6 +3,7 @@
 //! reset endpoint the parity scenarios use. Areas (login, mail, calendar, …) plug in as
 //! routers from RS-22 on.
 
+pub mod admin;
 pub mod apps;
 pub mod config;
 pub mod email_code;

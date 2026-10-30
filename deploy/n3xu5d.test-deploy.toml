@@ -1,0 +1,23 @@
+# n3xu5d for the private test deployment (docs/TEST-DEPLOY.md): production mode, test accounts
+# only. Paths are inside the container: /app/config.toml (this file), /data, /keys (read-only).
+listen = "0.0.0.0:8080"          # only Caddy reaches it, over the Docker network; no published port
+data_dir = "/data"
+static_dir = "/app/static"
+trust_forwarded = true           # Caddy sets X-Forwarded-For
+secrets_key_file = "/keys/seal.key"
+oidc_signing_key_file = "/keys/oidc.jwk"
+
+[env]
+SESSION_TTL_H = "24"
+PGP_CHALLENGE_TTL_M = "10"
+
+[[tenant]]
+domain = "sso.n3xu5.art"
+kind = "idp"
+email_domain = "n3xu5.art"
+
+[[tenant]]
+domain = "beta.n3xu5.art"
+kind = "coop"
+idp = "sso.n3xu5.art"
+sso_client = "n3xu5-beta"

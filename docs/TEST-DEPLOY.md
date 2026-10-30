@@ -1,0 +1,197 @@
+# Private test deployment: `sso.n3xu5.art` + `beta.n3xu5.art`
+
+*Plan written 2026-10-30 by Claude. **Decisions answered 2026-10-30 (Nova): the recommended
+ones**: Podman on the laptop, `sso.` + `beta.` DNS-only, no email codes, Nova plus a user and a
+crew test account. The pre-weekend work is done and rehearsed on the laptop (below). Nothing on
+the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
+
+## What it is, and what it isn't
+
+A **private test**: n3xu5d running on the VPS with **test accounts only**, so we can check what
+code alone can't prove.
+- **Passkeys in a real browser,** with a phone and a security key (22d was only syntax-checked).
+- **The full sign-in round trip over real HTTPS:** an app redirects to the IdP, the IdP sends
+  the code back, and the app starts its session. Plus TOTP, the PGP challenge and recovery codes.
+- **The five ported apps on a real origin:** hub, board, support, finances, account.
+- **A rehearsal** of the real provisioning (RS-61) and cutover (RS-64).
+
+It is **not** the cutover:
+- **The live site stays exactly as it is.** `n3xu5.art` (the Cloudflare JS worker), its users
+  and its mail are untouched.
+- **No real accounts are imported** (RS-50 isn't run).
+- **Everything in it is disposable,** wiped at the real cutover. Nothing here goes public
+  beyond the two hostnames.
+
+## Facts this plan rests on (checked 2026-10-29/30, read-only)
+
+| | |
+|---|---|
+| **VPS** | `78.17.70.128`. Debian 12 bookworm, glibc 2.36, `libssl3` 3.0.22. 2 GB RAM (about 1.1 GB available), **no swap**, 14 GB disk free. No Rust installed. |
+| **Laptop** | Debian 13 trixie, glibc 2.41, OpenSSL 3.5. No Docker or Podman. |
+| **Web front** | One Caddy container (`headscale-caddy`, `caddy:2-alpine`) owns ports 80/443. Its config is `/opt/caddy/Caddyfile` (bind-mounted). It proxies by container name on the Docker network `headscale-net` (Gitea, Matrix, Element, Headscale, 5dw). |
+| **Firewall** | ufw allows SSH, RustDesk 21115–21119, 2222 and IRC. 80/443 are published by Docker, so ufw doesn't apply to them. |
+| **DNS** | No `sso` or `beta` records. A **proxied wildcard** `*.n3xu5.art → 192.0.2.1` makes both names answer 522 today; an explicit record overrides it for that name only. Backups of both zones: `~/DevOps/_backups/dns/` (2026-10-29). |
+| **Lifeline** | RustDesk (hbbs/hbbr) has its own ports and **isn't behind Caddy**. Headscale **is**, so a broken Caddy reload would hit the mesh, not RustDesk. Nothing in this plan restarts Docker or the VPS. |
+
+**A laptop build won't run on the VPS:** built against glibc 2.41 and OpenSSL 3.5, it needs
+newer symbols than Debian 12 has. So the binary is built **in a Debian 12 container**, and runs
+as a container like everything else there.
+
+## Decisions for Nova
+
+1. **Where to build the Debian 12 binary** (recommended: **a**).
+   - **a.** Install Podman on the laptop (`sudo apt install podman`) and build in the official
+     `rust:bookworm` image. It keeps the VPS untouched, it's fast, and it's repeatable for the
+     real cutover.
+   - **b.** Build on the VPS in a `rust:bookworm` container. That needs a temporary 2–4 GB
+     swapfile first (2 GB RAM, no swap: the build would likely be killed), takes 30–60 min, and
+     competes with Matrix and Gitea for memory while it runs.
+2. **Hostnames** (recommended as written).
+   - `sso.n3xu5.art` is the IdP. It's the real issuer name; the test signing key is thrown away
+     at cutover and a fresh one generated.
+   - `beta.n3xu5.art` is the test co-op site, since `n3xu5.art` itself is the live worker.
+   - Both are **DNS-only** (grey cloud): a Cloudflare proxy would see passwords, which the spec
+     rules out.
+3. **Email codes** (recommended: **skip** for this test). They need a Resend key in a file.
+   Without `[mail]` the option simply isn't offered, and everything else works.
+4. **Who gets accounts** (recommended): you as `admin`, plus two throwaway test accounts (a
+   `user` and a `crew`) for checking roles. Passwords are typed by you at the prompt, never
+   chosen by or shown to an assistant.
+
+## Work before the weekend: ✅ done 2026-10-30 (Claude, in the repo; nothing deployed)
+
+**Status:**
+- **The three `n3x` commands** below are built and tested. Passwords are read without echo and
+  asked for twice. `keygen` writes mode 600 and never overwrites a file.
+- **The image recipe:** `deploy/Dockerfile`, `.dockerignore` and `just image`. They're
+  **untested until Podman is installed**: `sudo apt install podman`, **N**.
+- **`deploy/n3xu5d.test-deploy.toml`** is checked in.
+- **The rehearsal passed.** n3xu5d ran in production mode on the laptop with keys and a database
+  made by those commands. It refuses to start without its key file, `/__test/reset` is a 404,
+  and `scripts/deploy-check.py` passed all 15 checks: the sign-in round trip through the IdP,
+  the hub, a board post and a guest ticket. The data and signing key survived a restart.
+- **`scripts/deploy-check.py`** is the same check for the weekend, run against the real
+  hostnames (`DEPLOY_CHECK_PASSWORD=… scripts/deploy-check.py --handle <a plain member>`).
+- **Found in the rehearsal (expected, not a bug):** an `admin` or `crew` account without a
+  second factor lands in enrol-only first (the D-19 floor). Set up your factor in a browser on
+  the first sign-in; the script checks a plain member.
+
+Production mode currently has **no way to create the first account or register the site as an
+OIDC client.** Test mode does both from the seed, but the seed is in-memory and test mode must
+never face the internet (`/__test/reset`). So, three small `n3x` commands that work on the
+database directly:
+
+- `n3x user add --db <path> --handle <h> --role user|crew|admin`. It reads the password from the
+  terminal without echo, twice, and refuses under 12 characters.
+- `n3x oidc client add --db <path> --id n3xu5-beta --redirect https://beta.n3xu5.art/auth/callback --public --first-party`
+  (the `n3x oidc client register` RS-35 left open).
+- `n3x oidc keygen --out <file>`. It writes a private P-256 JWK in the reference's
+  `oidc-keygen.mjs` format, mode 600. **You** run it, on the VPS, so the key never leaves there
+  or passes through an assistant.
+
+Plus:
+- **The image:** a `Dockerfile` (`debian:bookworm-slim` with `ca-certificates`, `libssl3`, the
+  binary and `static/`) and a `just image` recipe for decision 1.
+- **A rehearsal on the laptop:** n3xu5d in **production mode** with a temp data dir and keys,
+  created with those commands, then a scripted sign-in, board post and passkey test against it.
+  This proves the production path before anything touches the VPS.
+- **`deploy/n3xu5d.test-deploy.toml`:** the production config below, checked in.
+
+## The deploy, step by step (each **N** step is yours, or done only with your go-ahead)
+
+All paths on the VPS are under `/opt/n3xu5d/` (`700`, root). The container runs as uid
+**10001**, so `data/` must be owned by it (`chown 10001 /opt/n3xu5d/data`), and the two key
+files must be readable by it (`chown 10001` + `600`).
+
+0. **N:** `sudo apt install podman` on the laptop (once).
+1. **Build:** `just image` builds the `n3xu5d:test` image, which goes to the VPS with
+   `podman save n3xu5d:test | ssh n3xu5-vps docker load`.
+2. **N: keys, on the VPS,** never copied anywhere:
+   - `openssl rand -hex 32 > /opt/n3xu5d/keys/seal.key` (the sealing key for TOTP seeds and
+     email addresses);
+   - `n3x oidc keygen --out /opt/n3xu5d/keys/oidc.jwk` (the ID-token signing key);
+   - both `chmod 600`.
+3. **Config** `/opt/n3xu5d/config.toml`:
+   ```toml
+   listen = "0.0.0.0:8080"          # inside the container; only Caddy reaches it (no published port)
+   data_dir = "/data"
+   static_dir = "/app/static"
+   trust_forwarded = true           # Caddy sets X-Forwarded-For
+   secrets_key_file = "/keys/seal.key"
+   oidc_signing_key_file = "/keys/oidc.jwk"
+   [env]
+   SESSION_TTL_H = "24"
+   PGP_CHALLENGE_TTL_M = "10"
+   [[tenant]]
+   domain = "sso.n3xu5.art"
+   kind = "idp"
+   email_domain = "n3xu5.art"
+   [[tenant]]
+   domain = "beta.n3xu5.art"
+   kind = "coop"
+   idp = "sso.n3xu5.art"
+   sso_client = "n3xu5-beta"
+   ```
+4. **Start** the container on `headscale-net`, with **no published port**:
+   `docker run -d --name n3xu5d --restart unless-stopped --network headscale-net -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro -v /opt/n3xu5d/config.toml:/app/config.toml:ro n3xu5d:test`.
+   Then the database, run **inside the container** (it has `n3x` too):
+   - **N:** `docker exec -it n3xu5d n3x user add --db /data/n3xu5.db --handle <you> --role admin`,
+     and the same for a `user` and a `crew` test account (you type each password);
+   - `docker exec n3xu5d n3x oidc client add --db /data/n3xu5.db --id n3xu5-beta --redirect https://beta.n3xu5.art/auth/callback --label n3xu5 --public --first-party`.
+   The key commands in step 2 are also run through the container, so they need no install on
+   the host: `docker run --rm -v /opt/n3xu5d/keys:/keys n3xu5d:test …` with `--entrypoint n3x`.
+5. **Caddy.** Back up the config (`cp /opt/caddy/Caddyfile /opt/caddy/Caddyfile.bak-<date>`),
+   then append:
+   ```
+   sso.n3xu5.art {
+   	reverse_proxy n3xu5d:8080
+   }
+   beta.n3xu5.art {
+   	reverse_proxy n3xu5d:8080
+   }
+   ```
+   (No `import secure`: n3xu5d sends its own security headers, and doubling them would be
+   wrong.) Then `docker exec headscale-caddy caddy validate --config /etc/caddy/Caddyfile`, and
+   **only if that passes**, `caddy reload`. A reload with a bad file keeps the old config, so
+   Headscale keeps working either way.
+6. **N: DNS.** Two A records, `sso` and `beta`, pointing at `78.17.70.128`, **DNS-only**, using
+   the DNS-edit token. Exports of the zones are already saved. Caddy gets the TLS certificates on
+   the first request.
+7. **Check, from outside:**
+   - `https://sso.n3xu5.art/.well-known/openid-configuration` answers with the issuer;
+   - `https://beta.n3xu5.art/sso` shows "sign in";
+   - then the full sign-in.
+
+## The weekend test list
+
+- [ ] Sign in at `beta.n3xu5.art` → `sso.n3xu5.art` → back, **with JavaScript off** (Tor
+      Browser Safest) and on.
+- [ ] Add a **passkey** with a phone, then a **security key**; sign in with each. Check the
+      "look-alike origin" story by eye: passkeys only appear on `sso.n3xu5.art`.
+- [ ] TOTP and recovery codes; the PGP challenge with your real key.
+- [ ] Crew enrol-only (the `crew` test account has no factor at first).
+- [ ] Board: post, reply, quote, edit, delete, pin and lock as admin; the crew board as `crew`.
+- [ ] Support: open a ticket signed out, then reply as admin.
+- [ ] Account: change the handle (it should ask you to sign in again), and the password change
+      at `sso.n3xu5.art/password`.
+- [ ] A project security policy that requires a passkey, checked through a test OIDC client
+      (optional).
+
+Anything that fails gets written up in `tasks/TASKS.md` and fixed in the repo, then rebuilt.
+Nothing is hot-patched on the VPS.
+
+## Rollback (any step, any time)
+
+1. Remove the two Caddy blocks (or restore the `.bak`), then validate and reload.
+2. `docker rm -f n3xu5d`.
+3. Delete the `sso` and `beta` DNS records (both names fall back to the old wildcard 522).
+4. `/opt/n3xu5d/` can stay (it's inert) or go. **Nothing else on the VPS changes**, so nothing
+   else needs undoing.
+
+## Not in this test
+
+- **Mail:** RS-41 and RS-33 aren't built, so `/mail` is a 404.
+- **The other apps:** calendar, files, chat, projects, admin and join.
+- **Members' public pages** (`*.n3xu5.art`).
+- **Back-channel logout:** signing out at the IdP doesn't sign you out of `beta`.
+- **Backups:** RS-62; test data is disposable.

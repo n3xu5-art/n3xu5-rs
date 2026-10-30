@@ -75,3 +75,9 @@ guard:
     manifest="$PWD/.reference/{{ref_sha}}.sha256"
     (cd reference && sha256sum -c --quiet "$manifest") || { echo "GUARD FAIL: reference export modified"; exit 1; }
     echo "guard ok"
+
+# The test-deployment image (docs/TEST-DEPLOY.md): n3xu5d + n3x built for Debian 12 (the VPS) in
+# a rust:bookworm container, then deploy/Dockerfile around them. Needs podman.
+image:
+    podman run --rm -v "$PWD":/src -v "$HOME/.cargo/registry":/usr/local/cargo/registry -w /src -e CARGO_TARGET_DIR=/src/target/bookworm docker.io/library/rust:bookworm cargo build --release --locked -p n3xu5d -p n3x
+    podman build -t n3xu5d:test -f deploy/Dockerfile .

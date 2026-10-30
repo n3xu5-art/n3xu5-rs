@@ -1,7 +1,9 @@
 //! n3x — Operator CLI: migrate, import/export, smoke, stalwart sync, oidc client register, deploy.
 //!
-//! Only `smoke` exists so far (RS-02); the rest land with their tasks (see `tasks/TASKS.md`).
+//! So far: `smoke` (RS-02), and the bootstrap commands `user add`, `oidc client add` and
+//! `oidc keygen` (`docs/TEST-DEPLOY.md`). The rest land with their tasks (`tasks/TASKS.md`).
 
+mod admin;
 mod smoke;
 
 use clap::{Parser, Subcommand};
@@ -33,6 +35,71 @@ enum Cmd {
         #[arg(default_value = "scenarios")]
         dir: PathBuf,
     },
+    /// Members.
+    User {
+        #[command(subcommand)]
+        cmd: UserCmd,
+    },
+    /// The OIDC provider.
+    Oidc {
+        #[command(subcommand)]
+        cmd: OidcCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum UserCmd {
+    /// Add a member. The password is read from the terminal (not echoed), twice.
+    Add {
+        /// The n3xu5d database (`<data_dir>/n3xu5.db`).
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        handle: String,
+        /// user, crew or admin.
+        #[arg(long, default_value = "user")]
+        role: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum OidcCmd {
+    /// Register a client (a site or app that signs in with n3xu5).
+    Client {
+        #[command(subcommand)]
+        cmd: ClientCmd,
+    },
+    /// Write a new ID-token signing key (a private P-256 JWK) to a new file, mode 600.
+    Keygen {
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum ClientCmd {
+    /// Add a client. A confidential client's secret is printed once; a --public one has none.
+    Add {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        id: String,
+        /// Exact redirect URI (repeatable).
+        #[arg(long = "redirect", required = true)]
+        redirects: Vec<String>,
+        /// Shown on the sign-in and consent pages.
+        #[arg(long, default_value = "")]
+        label: String,
+        /// No secret (native apps, games, and n3xu5's own sites, which redeem in-process).
+        #[arg(long)]
+        public: bool,
+        /// One of n3xu5's own sites: no consent page.
+        #[arg(long)]
+        first_party: bool,
+        /// Only members holding this grant may sign in (e.g. crew:git).
+        #[arg(long, default_value = "")]
+        require_scope: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -44,6 +111,36 @@ fn main() -> ExitCode {
             only,
             dir,
         } => smoke::run(&base, &server, &dir, only.as_deref()),
+        Cmd::User {
+            cmd: UserCmd::Add { db, handle, role },
+        } => admin::user_add(&db, &handle, &role).map(|()| true),
+        Cmd::Oidc {
+            cmd: OidcCmd::Keygen { out },
+        } => admin::keygen(&out).map(|()| true),
+        Cmd::Oidc {
+            cmd:
+                OidcCmd::Client {
+                    cmd:
+                        ClientCmd::Add {
+                            db,
+                            id,
+                            redirects,
+                            label,
+                            public,
+                            first_party,
+                            require_scope,
+                        },
+                },
+        } => admin::client_add(
+            &db,
+            &id,
+            &redirects,
+            &label,
+            public,
+            first_party,
+            &require_scope,
+        )
+        .map(|()| true),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,

@@ -5,7 +5,40 @@ ones**: Podman on the laptop, `sso.` + `beta.` DNS-only, no email codes, Nova pl
 crew test account. The pre-weekend work is done and rehearsed on the laptop (below). Nothing on
 the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
 
-## What it is, and what it isn't
+## ✅ Deployed 2026-10-30 (UTC 01:12–01:30)
+
+- **Image:** `localhost/n3xu5d:test` (`e2a7131cb186`) on the VPS, the rehearsed image.
+- **Container:** `n3xu5d` on `headscale-net`, no published port, production mode (no test reset
+  endpoint).
+- **Files:** `/opt/n3xu5d/` with `config.toml` (identical to `deploy/n3xu5d.test-deploy.toml`),
+  `data/`, and `keys/`. Nova made the keys there.
+- **Accounts** (passwords typed by Nova): `nova` (admin), `tester` (user), `crewtest` (crew).
+  **Client:** `n3xu5-beta` (public, first-party).
+- **DNS:** `sso` and `beta` A records → `78.17.70.128`, **proxied=false**. A fresh export of
+  the zone was taken first: `~/DevOps/_backups/dns/n3xu5.art-20261029-212519-before-sso-beta.zone`.
+- **Caddy:** two sites appended. The backup is `/opt/caddy/Caddyfile.bak-20261030-n3xu5d`; the
+  config was validated, then reloaded.
+- **TLS:** Let's Encrypt certificates for both names (until 2027-01-28). `beta`'s first
+  TLS-ALPN attempt timed out once and the fallback succeeded, one failure against the 5/hour
+  limit.
+- **Checked from outside:**
+  - discovery names `https://sso.n3xu5.art`;
+  - `beta` offers sign-in at the IdP;
+  - n3xu5d's own security headers are present;
+  - Headscale, Gitea, Matrix and Element all answer 200, and the tailnet still lists the
+    laptop and the stick.
+- **Order change:** DNS went first, so Caddy's certificate requests succeeded at once (Nova,
+  2026-10-30).
+- **`scripts/deploy-check.py` against the live hostnames: 15/15** (run by Nova as `tester`,
+  2026-10-30). It left a "deploy-check post" thread on the test board.
+- **Browser test (Nova, 2026-10-30):**
+  - Sign-in in a real browser works. So does setting up a second factor at first sign-in (the
+    admin floor).
+  - The board "works great".
+  - **Not yet tested:** Tor Browser at Safest (the no-JS path), and the rest of the list below
+    (each factor type individually, support, account handle/password changes).
+
+
 
 A **private test**: n3xu5d running on the VPS with **test accounts only**, so we can check what
 code alone can't prove.

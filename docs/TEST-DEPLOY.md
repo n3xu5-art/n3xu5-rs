@@ -35,8 +35,19 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
   - Sign-in in a real browser works. So does setting up a second factor at first sign-in (the
     admin floor).
   - The board "works great".
-  - **Not yet tested:** Tor Browser at Safest (the no-JS path), and the rest of the list below
-    (each factor type individually, support, account handle/password changes).
+  - **Then, the same day:** Tor Browser at Safest works, 2FA works, and handle change and
+    password change work.
+  - **Found:** signing out of `beta` landed on the unported `/mail`, and the IdP session
+    outlived the site's. **Fixed** in `ed9a52f`: sign-out lands on `/sso` with a "sign out
+    there too" link to the IdP. Support replies wait on the admin port (RS-31), since admins
+    find tickets through `/admin`.
+- **Redeployed 2026-10-30:** image `3b378c8b8892` (`ed9a52f`). The previous image is kept as
+  `localhost/n3xu5d:prev` (`e2a7131cb186`). The container was recreated with the same mounts
+  and stopped cleanly in 385 ms. Accounts, factors and board threads survived.
+  - **To roll back:** `docker rm -f n3xu5d`, then the step-4 `docker run` with
+    `localhost/n3xu5d:prev`.
+  - **To redeploy:** `just image` → `podman save localhost/n3xu5d:test | ssh n3xu5-vps docker load`
+    (tag the running one `:prev` first) → recreate the container as in step 4.
 
 
 

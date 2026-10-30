@@ -28,6 +28,9 @@ pub struct Inner {
     pub tenants: BTreeMap<Domain, TenantKind>,
     /// Coop domains whose one-label subdomains are members' sites (`user_pages = true`).
     pub user_pages: std::collections::BTreeSet<Domain>,
+    /// Office hosts by domain (`kind = "office"`), and the office domain of each co-op that has one.
+    pub offices: BTreeMap<Domain, crate::office::OfficeSite>,
+    pub office_of: BTreeMap<Domain, Domain>,
     /// Private portals by host (`[tenant.portal]`).
     pub portals: BTreeMap<Domain, crate::config::PortalConfig>,
     pub modules: Modules,
@@ -175,6 +178,40 @@ impl AppState {
             user_pages
                 .insert(Domain::parse(&t.domain).map_err(|e| StartError::Config(e.to_string()))?);
         }
+        let mut offices = BTreeMap::new();
+        let mut office_of = BTreeMap::new();
+        for t in config
+            .tenants
+            .iter()
+            .filter(|t| t.kind == TenantKind::Office)
+        {
+            let Some(o) = &t.office else {
+                return Err(StartError::Config(format!(
+                    "tenant {:?}: kind = \"office\" needs [tenant.office]",
+                    t.domain
+                )));
+            };
+            let parent = Domain::parse(&o.parent).map_err(|e| StartError::Config(e.to_string()))?;
+            if tenants.get(&parent) != Some(&TenantKind::Coop) {
+                return Err(StartError::Config(format!(
+                    "tenant {:?}: office parent {:?} must be a kind = \"coop\" tenant",
+                    t.domain, o.parent
+                )));
+            }
+            let parent_origin = o
+                .parent_origin
+                .clone()
+                .unwrap_or_else(|| format!("https://{}", parent.as_str()));
+            let origin = o
+                .origin
+                .clone()
+                .unwrap_or_else(|| format!("https://{}", t.domain));
+            let site = crate::office::OfficeSite::load(&o.assets, parent_origin, origin)
+                .map_err(|e| StartError::Config(format!("tenant {:?}: {e}", t.domain)))?;
+            let d = Domain::parse(&t.domain).map_err(|e| StartError::Config(e.to_string()))?;
+            office_of.insert(parent, d.clone());
+            offices.insert(d, site);
+        }
         let mut portals = BTreeMap::new();
         for t in &config.tenants {
             let Some(p) = &t.portal else { continue };
@@ -254,6 +291,8 @@ impl AppState {
             tenants,
             user_pages,
             portals,
+            offices,
+            office_of,
             modules,
             env,
             cookie_name,

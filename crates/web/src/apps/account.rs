@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/account", any(account))
         .route("/account/", any(account))
         .route("/account/{*rest}", any(account))
+        .route("/auth/session", get(api::whoami))
         .route("/api/account/password", post(api::password))
         .route("/api/account/handle", post(api::handle))
         .route("/api/account/key", post(api::key))
@@ -917,6 +918,34 @@ mod api {
             Ok(fpr) => json(format!("{{\"ok\":true,\"fpr\":{}}}", json_str(&fpr))),
             Err(e) => refusal(e),
         })
+    }
+
+    /// `whoami`: the member's own session, as the browser modules read it (`files.mjs`,
+    /// `mail.mjs` and `keys.mjs` fetch it while unlocking the user data key).
+    pub async fn whoami(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+        let sess = try_r!(session(&app));
+        let grants = sqlx::query("SELECT scope, level FROM grants WHERE user_id = ?")
+            .bind(sess.user_id.0)
+            .fetch_all(&state.db().await)
+            .await?;
+        let opt = |v: Option<&str>| {
+            v.filter(|s| !s.is_empty())
+                .map_or_else(|| "null".into(), json_str)
+        };
+        Ok(json(format!(
+            "{{\"handle\":{},\"role\":{},\"pgp_fpr\":{},\"pgp_pubkey\":{},\"udk_created_at\":{},\"has_data_key\":{},\"grants\":{}}}",
+            json_str(&sess.handle),
+            json_str(sess.role.as_str()),
+            sess.pgp_fpr
+                .as_deref()
+                .map_or_else(|| "null".into(), json_str),
+            opt(sess.pgp_pubkey.as_deref()),
+            sess.udk_created_at
+                .filter(|&t| t != 0)
+                .map_or_else(|| "null".into(), |t| t.to_string()),
+            sess.data_pubkey.as_deref().is_some_and(|k| !k.is_empty()),
+            rows_json(&grants)
+        )))
     }
 
     pub async fn pages(app: App, State(state): State<AppState>) -> Result<Response, AppError> {

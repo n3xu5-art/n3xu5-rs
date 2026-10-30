@@ -1,0 +1,143 @@
+// Office documents on n3xu5 (RS-70, docs/design/OFFICE.md): open a file from /files in one of
+// ArtCraft's apps, edit, and save back, with the server only ever holding ciphertext.
+//
+// The user data key never leaves this page. A file is decrypted here and handed (as bytes) to
+// the app, which runs on the office origin behind our relay (no cookies, no keys, no network).
+// Each save comes back as bytes and is encrypted here before upload: Save replaces the file,
+// Save As and exports add new files.
+import { udk, udkAesGcm, encryptBlob, decryptBlob, b64urlEncode } from '/udk.mjs';
+
+const box = document.getElementById('office');
+const officeOrigin = box.dataset.office;
+const author = box.dataset.author || '';
+const apps = Object.fromEntries(
+  (box.dataset.apps || '').split(' ').filter(Boolean).map((a) => a.split('/')),
+);
+const EXTENSIONS = {
+  wordcraft: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'odt', 'rtf', 'txt', 'md'],
+  gridcraft: ['xlsx', 'xlsm', 'xls', 'ods', 'csv'],
+  deckcraft: ['pptx', 'pptm', 'ppt', 'odp'],
+  pdfcraft: ['pdf'],
+};
+const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft' };
+
+function appFor(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  for (const [app, exts] of Object.entries(EXTENSIONS)) {
+    if (apps[app] && exts.includes(ext)) return app;
+  }
+  return null;
+}
+
+function b64urlDecode(s) {
+  return Uint8Array.from(
+    atob(s.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - (s.length % 4)) % 4)),
+    (c) => c.charCodeAt(0),
+  );
+}
+
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const c of children) e.append(c);
+  return e;
+}
+
+const status = el('span', { className: 'hint', role: 'status' });
+const list = el('div');
+box.append(el('h2', {}, 'edit documents'), status, list);
+status.textContent = 'unlock your data key above to edit documents here.';
+
+async function waitForKey() {
+  while (!udk) await new Promise((r) => setTimeout(r, 400));
+}
+
+async function upload(key, name, plain, replaceId) {
+  const nameCt = b64urlEncode(await encryptBlob(key, new TextEncoder().encode(name)));
+  const body = await encryptBlob(key, plain);
+  const q = new URLSearchParams({ name: nameCt });
+  if (replaceId) q.set('replace', String(replaceId));
+  const r = await fetch('/api/files?' + q, { method: 'POST', body });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'upload failed (' + r.status + ')');
+  return j.id;
+}
+
+async function render() {
+  const key = await udkAesGcm();
+  const r = await (await fetch('/api/files')).json();
+  list.textContent = '';
+  const rows = [];
+  for (const f of r.files) {
+    let name;
+    try {
+      name = new TextDecoder().decode(await decryptBlob(key, b64urlDecode(f.name_ct)));
+    } catch {
+      continue;
+    }
+    const app = appFor(name);
+    if (!app) continue;
+    const open = el('button', { type: 'button' }, 'open in ' + LABELS[app]);
+    open.addEventListener('click', () => edit(key, { id: f.id, name }, app));
+    rows.push(el('p', {}, el('strong', {}, name), ' ', open));
+  }
+  status.textContent = rows.length
+    ? 'documents open in your browser; the server only stores them encrypted.'
+    : 'no documents to edit yet (upload a .docx above).';
+  list.append(...rows);
+}
+
+function edit(key, file, app) {
+  let current = { ...file };
+  let dirty = false;
+  const note = el('span', { className: 'hint', role: 'status' }, 'opening ' + current.name + '…');
+  const close = el('button', { type: 'button' }, 'close');
+  const frame = el('iframe', {
+    title: LABELS[app],
+    src: `${officeOrigin}/relay.html?app=${app}&v=${apps[app]}&author=${encodeURIComponent(author)}`,
+    allow: 'clipboard-read; clipboard-write; fullscreen',
+  });
+  frame.style.cssText = 'flex:1;border:0;width:100%';
+  const overlay = el('div', {}, el('div', { className: 'mail-tools' }, close, ' ', note), frame);
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:var(--bg,#111)';
+  document.body.append(overlay);
+  const guard = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', guard);
+
+  const onMessage = async (e) => {
+    if (e.origin !== officeOrigin || e.source !== frame.contentWindow) return;
+    const d = e.data || {};
+    try {
+      if (d.type === app + ':ready') {
+        const res = await fetch('/api/files/dl?id=' + current.id);
+        if (!res.ok) throw new Error('download failed (' + res.status + ')');
+        const plain = await decryptBlob(key, new Uint8Array(await res.arrayBuffer()));
+        frame.contentWindow.postMessage({ type: app + ':open', name: current.name, bytes: plain.buffer }, officeOrigin, [plain.buffer]);
+        note.textContent = current.name;
+      } else if (d.type === app + ':save') {
+        const bytes = new Uint8Array(d.bytes);
+        const sameFile = !d.saveAs && d.name === current.name;
+        note.textContent = 'encrypting and saving ' + d.name + '…';
+        const id = await upload(key, d.name, bytes, sameFile ? current.id : null);
+        if (d.saveAs) current = { id, name: d.name };
+        note.textContent = (sameFile ? 'saved ' : 'saved a new file: ') + d.name;
+      } else if (d.type === app + ':dirty') {
+        dirty = !!d.dirty;
+      } else if (d.type === app + ':failed' || d.type === 'office:failed') {
+        note.textContent = 'the editor couldn\'t start: ' + (d.error || 'unknown error');
+      }
+    } catch (err) {
+      note.textContent = 'error: ' + err.message;
+    }
+  };
+  window.addEventListener('message', onMessage);
+  close.addEventListener('click', async () => {
+    if (dirty && !confirm('Close without saving your changes?')) return;
+    window.removeEventListener('message', onMessage);
+    window.removeEventListener('beforeunload', guard);
+    overlay.remove();
+    await render();
+  });
+}
+
+await waitForKey();
+await render();

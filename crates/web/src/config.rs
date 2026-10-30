@@ -279,6 +279,29 @@ pub struct TenantConfig {
     /// `management-portal`): static pages plus `/media/*`, for members holding a grant.
     #[serde(default)]
     pub portal: Option<PortalConfig>,
+    /// `office` only: which co-op site may use these apps, and where they are.
+    #[serde(default)]
+    pub office: Option<OfficeConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfficeConfig {
+    /// The co-op tenant (its domain) whose pages may frame the apps.
+    pub parent: String,
+    /// What `scripts/fetch-office.sh` unpacked (`MANIFEST.json` plus `<app>/<version>/`).
+    #[serde(default = "default_office_assets")]
+    pub assets: PathBuf,
+    /// Local testing over `http://*.localhost` only: the origins browsers see for the co-op
+    /// site and this host (default `https://<domain>`).
+    #[serde(default)]
+    pub parent_origin: Option<String>,
+    #[serde(default)]
+    pub origin: Option<String>,
+}
+
+fn default_office_assets() -> PathBuf {
+    PathBuf::from("static/office")
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -305,6 +328,9 @@ pub enum TenantKind {
     /// The identity provider (`sso.n3xu5.art`): the only origin that shows a password field
     /// (`tasks/00-RESTACK.md` § Identity).
     Idp,
+    /// The office origin (RS-70): ArtCraft's pinned web apps and our relay, nothing else
+    /// (`crate::office`). Needs `[tenant.office]`.
+    Office,
     /// A member's public site, `<handle>.<coop domain>` (RS-32). Not configured directly: a
     /// `coop` tenant with `user_pages = true` makes every host one label under it one of these.
     #[serde(skip)]

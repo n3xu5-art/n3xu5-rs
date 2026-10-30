@@ -3,6 +3,9 @@
 //! it's sent: a file is `IV || AES-GCM ciphertext` under the member's user data key, and its
 //! name travels as base64url ciphertext in `?name=`. Nothing here can read either.
 //!
+//! **An addition:** `POST /api/files?replace=<id>` stores a new ciphertext for one of the
+//! member's own files, which is how an office app's Save lands (RS-70).
+//!
 //! **One deliberate fix:** the reference's own upload never worked. Its browser module
 //! (`files.mjs`) POSTs the raw ciphertext with no `Content-Type`, and the API's JSON-only gate
 //! refused that with `415 json only`; only a body mislabelled `application/json` got through.
@@ -36,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/files", get(api_list).post(api_upload))
         .route("/api/files/dl", get(api_download))
         .route("/api/files/del", post(api_delete))
+        .route("/office.mjs", get(office_module))
 }
 
 /// 100 MB per upload.
@@ -182,10 +186,20 @@ async fn api_upload(
     let Some(sess) = app.session.as_ref() else {
         return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
     };
-    let name = url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
-        .find(|(k, _)| k == "name")
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_default();
+    let query: Vec<(String, String)> =
+        url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
+            .into_owned()
+            .collect();
+    let param = |k: &str| {
+        query
+            .iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v.clone())
+    };
+    let name = param("name").unwrap_or_default();
+    // `?replace=<id>`: a new ciphertext for one of the member's own files (an office app's
+    // Save, RS-70). Not in the reference, which could only add files.
+    let replace = param("replace");
     if name.is_empty() || name.chars().count() < 16 || name.chars().count() > 4096 {
         return Ok(err(
             StatusCode::BAD_REQUEST,
@@ -209,7 +223,24 @@ async fn api_upload(
     }
     let db = state.db().await;
     let uid = sess.user_id.0;
-    if used(&db, uid).await? + body.len() as i64 > quota(&state, sess) {
+    let replaced: Option<(i64, String, i64)> = match &replace {
+        None => None,
+        Some(id) => {
+            let row = sqlx::query_as(
+                "SELECT id, r2_key, size FROM user_files WHERE id = ? AND user_id = ?",
+            )
+            .bind(id)
+            .bind(uid)
+            .fetch_optional(&db)
+            .await?;
+            if row.is_none() {
+                return Ok(err(StatusCode::NOT_FOUND, "not found"));
+            }
+            row
+        }
+    };
+    let freed = replaced.as_ref().map_or(0, |(_, _, size)| *size);
+    if used(&db, uid).await? - freed + body.len() as i64 > quota(&state, sess) {
         return Ok(err(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
     }
     let key = n3xu5_store::keys::file(uid);
@@ -220,6 +251,26 @@ async fn api_upload(
         .put(Namespace::Files, &key, body)
         .await
         .map_err(|e| AppError::Internal(format!("store: {e}")))?;
+    if let Some((id, old_key, _)) = replaced {
+        sqlx::query(
+            "UPDATE user_files SET r2_key = ?, name_ct = ?, size = ?, uploaded_at = unixepoch() WHERE id = ? AND user_id = ?",
+        )
+        .bind(key.as_str())
+        .bind(&name)
+        .bind(size)
+        .bind(id)
+        .bind(uid)
+        .execute(&db)
+        .await?;
+        // The row now points at the new object; the old one goes (a missing one isn't an error).
+        if let Ok(k) = Key::parse(&old_key) {
+            let _ = state.store().await.delete(Namespace::Files, &k).await;
+        }
+        return Ok(json(
+            StatusCode::OK,
+            format!("{{\"ok\":true,\"id\":{id},\"replaced\":true}}"),
+        ));
+    }
     let id = sqlx::query(
         "INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at) VALUES (?, ?, ?, ?, unixepoch())",
     )
@@ -331,7 +382,13 @@ const JS_PANEL: &str = "<div class=\"panel\" id=\"files-pgp-panel\">
 
 const NO_JS_NOTE: &str = "<p class=\"note\">Uploading and inline reading need JavaScript (it encrypts in your browser with your user data key — never on the server). With it off, this page shows ciphertext only: download a file and decrypt it off-line with your own tooling (<code>openssl enc -d -aes-256-gcm -K &lt;udk hex&gt; -iv &lt;first 12 bytes of the file as hex&gt; -in file.bin</code>). Files are encrypted with your user data key — create one at <a href=\"/account\">/account</a> or by visiting <a href=\"/mail\">webmail</a>.</p>";
 
-fn file_page(state: &AppState, sess: &Session, msg: &str, rows: &[FileRow]) -> Response {
+fn file_page(
+    state: &AppState,
+    site: &str,
+    sess: &Session,
+    msg: &str,
+    rows: &[FileRow],
+) -> Response {
     let total: i64 = rows.iter().map(|r| r.size).sum();
     let list = if rows.is_empty() {
         "<p class=\"hint\">no files yet.</p>".to_string()
@@ -375,7 +432,54 @@ fn file_page(state: &AppState, sess: &Session, msg: &str, rows: &[FileRow]) -> R
         quota = fmt_size(quota(state, sess)),
         js = if sess.js_enabled { JS_PANEL } else { NO_JS_NOTE },
     );
-    super::doc("files", &body, StatusCode::OK, Some(sess), "")
+    // Office documents (RS-70): with JS on and an office host for this site, add the editor
+    // panel, and let this page frame that host.
+    let office = state
+        .0
+        .office_of
+        .iter()
+        .find(|(coop, _)| coop.as_str() == site)
+        .and_then(|(_, office)| state.0.offices.get(office).map(|o| (office, o)))
+        .filter(|(_, o)| sess.js_enabled && !o.apps.is_empty());
+    let Some((_, site_cfg)) = office else {
+        return super::doc("files", &body, StatusCode::OK, Some(sess), "");
+    };
+    let apps: Vec<String> = site_cfg
+        .apps
+        .iter()
+        .map(|(name, a)| format!("{name}/{}", a.version))
+        .collect();
+    let body = body.replacen(
+        "<script src=\"/files.mjs\" type=\"module\"></script>",
+        &format!(
+            "<script src=\"/files.mjs\" type=\"module\"></script>
+<div class=\"panel\" id=\"office\" data-office=\"{}\" data-apps=\"{}\" data-author=\"{}\"></div>
+<script src=\"/office.mjs\" type=\"module\"></script>",
+            esc(&site_cfg.origin),
+            esc(&apps.join(" ")),
+            esc(&sess.handle)
+        ),
+        1,
+    );
+    let mut r = super::doc("files", &body, StatusCode::OK, Some(sess), "");
+    let csp = format!(
+        "{}; frame-src {}",
+        crate::headers::PAGE_CSP,
+        site_cfg.origin
+    );
+    if let Ok(v) = axum::http::HeaderValue::from_str(&csp) {
+        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
+    }
+    r
+}
+
+/// The office editor script for the files page (`crate::office`, RS-70).
+async fn office_module() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../../static-pages/office.mjs"),
+    )
+        .into_response()
 }
 
 async fn web(
@@ -407,6 +511,7 @@ async fn web(
         let msg = bad.map_or_else(|| "deleted.".to_string(), |e| format!("error: {e}"));
         return Ok(file_page(
             &state,
+            app.site.domain(),
             sess,
             &msg,
             &rows(&db, sess.user_id.0).await?,
@@ -418,6 +523,7 @@ async fn web(
         .unwrap_or_default();
     Ok(file_page(
         &state,
+        app.site.domain(),
         sess,
         &msg,
         &rows(&db, sess.user_id.0).await?,

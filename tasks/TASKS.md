@@ -1182,6 +1182,11 @@ Collabora plan.
 - Each release ships a pinned web zip with `SHA256SUMS`. There's no CLA, and cross-app changes
   go through `craft-contrib` RFCs (a draft is in OFFICE.md §5).
 
+**The first slice is built (10-30) and checked in a real browser:** the office tenant, the
+relay, the pinned WordCraft, saving over a file, and `office.mjs`. It isn't deployed: that
+needs `office.n3xu5.art` DNS and Caddy (Nova). Details are in OFFICE.md §6, including the
+`/auth/session` port this work turned up.
+
 Original order of work:
 1. **Survey** (read-only): how WordCraft, GridCraft and DeckCraft's web builds load and save a
    document (file pickers, URLs, any storage API), their embedding story, release cadence and

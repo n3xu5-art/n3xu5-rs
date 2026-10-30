@@ -1,7 +1,7 @@
 # Office documents on n3xu5: ArtCraft's apps (RS-70, D-23)
 
-**Status:** step 1 (survey) done 2026-10-30, and this is the step 2–3 design. Nothing is
-built, downloaded or deployed yet. The decision is D-23 in `tasks/00-RESTACK.md`.
+**Status (2026-10-30):** the survey is done, and the **first slice is built and checked in a
+browser** (§6). Not deployed. The decision is D-23 in `tasks/00-RESTACK.md`.
 
 ## 1. What the apps give us (surveyed 2026-10-30, read-only)
 
@@ -155,3 +155,32 @@ Posting an RFC or opening a pull request publishes under Nova's GitHub account, 
 >
 > **Prior use.** n3xu5 (a co-op's self-hosted, end-to-end-encrypted services) embeds the apps
 > this way and would contribute the implementation.
+
+## 6. The first slice, as built (2026-10-30)
+
+- **`scripts/fetch-office.sh`** pins WordCraft v0.12.0, verified against the release's
+  `SHA256SUMS` (`4cf6808b…`) and recorded in `static/office/MANIFEST.json`. The 49 MB of unpacked
+  files are gitignored; `just image` re-fetches and re-checks them.
+- **`crate::office`** is the office tenant (`kind = "office"`, `[tenant.office] parent = …`).
+  It serves the pinned files and our relay (`/relay.html`, `/relay.js`) and nothing else.
+  - **The app's CSP** allows Trunk's inline loader by SHA-256, hashed at startup from the
+    pinned `index.html`, so a version bump needs no CSP edit.
+  - **Caching** and the `.wasm` MIME type follow the build's `HOSTING.md`.
+- **Files:** `POST /api/files?replace=<id>` saves over a member's own file.
+- **`/office.mjs` on the files page** (with JS on and an office host configured) uses the data
+  key `files.mjs` unlocked, lists the documents an app can open, and runs the editor full-window.
+  Each save is encrypted before upload: Save replaces the file, Save As and exports add one.
+- **Found on the way:** `GET /auth/session` (`whoami`) had never been ported, and `files.mjs`,
+  `mail.mjs` and `keys.mjs` all call it while unlocking the data key. So browser unlock failed on
+  n3xu5d. It's ported and checked against the reference (`account-api.toml`).
+- **Checked in a real browser** (local test mode on `*.localhost`, the real WordCraft build):
+  - WordCraft starts under the strict CSP with no violations.
+  - From the co-op files page through the relay: `ready` arrives, the document opens, an edit
+    reports `dirty`, and Save returns the edited bytes to the co-op page (`saveAs: false`, the
+    replace case).
+  - The co-op page can't read the office frame (`SecurityError`).
+- **Not yet checked in a browser:** `office.mjs`'s own encrypt and upload with a real unlocked
+  key (the replace API itself is covered by `tests/office.rs`). That's for the first real test
+  on the deployment.
+- **To switch it on:** an `office.n3xu5.art` A record and Caddy route, then the tenant block in
+  `deploy/n3xu5d.test-deploy.toml` (commented out there).

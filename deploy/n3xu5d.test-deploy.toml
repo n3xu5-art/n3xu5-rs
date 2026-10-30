@@ -26,3 +26,12 @@ sso_client = "n3xu5-beta"
 # otherwise. The reference's 10 GiB assumed R2's free tier; this VPS has ~14 GB free in total.
 [files]
 default_quota = 536870912   # 512 MiB
+
+# Office documents (RS-70, docs/design/OFFICE.md): ArtCraft's apps on their own origin. Needs
+# an A record and a Caddy route for office.n3xu5.art (Nova's steps), and the pinned builds
+# (`just image` fetches them). Until then it stays commented out.
+# [[tenant]]
+# domain = "office.n3xu5.art"
+# kind = "office"
+# [tenant.office]
+# parent = "beta.n3xu5.art"

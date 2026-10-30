@@ -1,0 +1,10 @@
+{
+  "apps": {
+    "wordcraft": {
+      "sha256": "4cf6808b762e6d1211a569dd0cac831b7f1e7eb1a41f70cae90bceeb2c6a6acf",
+      "source": "https://github.com/storytold/wordcraft/releases/tag/v0.12.0",
+      "version": "0.12.0",
+      "zip": "wordcraft-web-0.12.0.zip"
+    }
+  }
+}

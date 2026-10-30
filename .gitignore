@@ -4,3 +4,6 @@
 /.reference/
 /tasks/spike-pgp/target/
 /tasks/spike-pgp/harness/work/
+
+# ArtCraft web builds (RS-70): fetched and verified by scripts/fetch-office.sh; MANIFEST.json is the record
+/static/office/*/

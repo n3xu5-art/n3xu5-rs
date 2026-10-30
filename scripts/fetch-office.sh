@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Fetch a pinned ArtCraft web build for the office origin (RS-70, docs/design/OFFICE.md).
+#
+#   scripts/fetch-office.sh <app> <version>   # pin a new version: download, verify, record
+#   scripts/fetch-office.sh                   # re-fetch everything static/office/MANIFEST.json pins
+#
+# Downloads `<app>-web-<version>.zip` and `SHA256SUMS.txt` from the app's GitHub release into a
+# fresh temporary directory. Refuses unless the zip's SHA-256 matches the release's list, and,
+# when re-fetching, the hash already recorded in the manifest. Unpacks into
+# static/office/<app>/<version>/. The unpacked apps are build inputs (gitignored); the manifest
+# is the record of what we serve. Nothing from the download is executed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=static/office
+MANIFEST=$OUT/MANIFEST.json
+mkdir -p "$OUT"
+[ -f "$MANIFEST" ] || echo '{"apps": {}}' > "$MANIFEST"
+
+fetch() {
+  local app=$1 version=$2 pinned=${3:-}
+  [[ $app =~ ^[a-z]+craft$ ]] || { echo "app: lowercase, ending in craft" >&2; exit 2; }
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version: x.y.z" >&2; exit 2; }
+  local zip="$app-web-$version.zip"
+  local base="https://github.com/storytold/$app/releases/download/v$version"
+  local tmp
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' RETURN
+  curl -fsSL --proto '=https' -o "$tmp/$zip" "$base/$zip"
+  curl -fsSL --proto '=https' -o "$tmp/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
+  local want got
+  want=$(awk -v f="$zip" '$2 == f || $2 == "*"f {print $1}' "$tmp/SHA256SUMS.txt")
+  got=$(sha256sum "$tmp/$zip" | cut -d' ' -f1)
+  [ -n "$want" ] || { echo "$zip isn't in the release's SHA256SUMS.txt" >&2; exit 1; }
+  [ "$want" = "$got" ] || { echo "$zip: checksum mismatch (release says $want, got $got)" >&2; exit 1; }
+  if [ -n "$pinned" ] && [ "$pinned" != "$got" ]; then
+    echo "$zip: the release changed since it was pinned (manifest $pinned, now $got)" >&2; exit 1
+  fi
+  local dest="$OUT/$app/$version"
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  python3 -I - "$tmp/$zip" "$dest" <<'PY'
+import sys, zipfile, pathlib
+zpath, dest = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
+with zipfile.ZipFile(zpath) as z:
+    names = [n for n in z.namelist() if not n.endswith('/')]
+    # A release zip may wrap everything in one folder; serve that folder's contents.
+    roots = {n.split('/', 1)[0] for n in names}
+    strip = len(roots) == 1 and all('/' in n for n in names)
+    for n in names:
+        rel = n.split('/', 1)[1] if strip else n
+        target = (dest / rel).resolve()
+        if dest not in target.parents:
+            sys.exit(f"refusing a path outside the target: {n}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(z.read(n))
+if not (dest / 'index.html').is_file():
+    sys.exit("no index.html at the top of the web build")
+PY
+  python3 -I - "$MANIFEST" "$app" "$version" "$got" "$zip" <<'PY'
+import json, sys
+path, app, version, sha, zip_name = sys.argv[1:]
+m = json.load(open(path))
+m.setdefault("apps", {})[app] = {"version": version, "sha256": sha, "source": f"https://github.com/storytold/{app}/releases/tag/v{version}", "zip": zip_name}
+json.dump(m, open(path, "w"), indent=2, sort_keys=True)
+open(path, "a").write("\n")
+PY
+  echo "$app $version: verified ($got), unpacked into $dest"
+}
+
+if [ $# -eq 2 ]; then
+  fetch "$1" "$2"
+elif [ $# -eq 0 ]; then
+  python3 -I -c 'import json,sys; [print(a, v["version"], v["sha256"]) for a, v in json.load(open(sys.argv[1]))["apps"].items()]' "$MANIFEST" |
+    while read -r app version sha; do fetch "$app" "$version" "$sha"; done
+else
+  echo "usage: $0 [<app> <version>]" >&2; exit 2
+fi

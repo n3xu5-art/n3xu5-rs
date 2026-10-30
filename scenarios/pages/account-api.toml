@@ -198,3 +198,20 @@ path = "/api/account/keyless"
 method = "POST"
 json = '{}'
 as = ["bob"]
+
+# GET /auth/session (`whoami`): the browser modules (files.mjs, mail.mjs, keys.mjs) read it while
+# unlocking the data key. Found missing in the review of 2026-10-30.
+[[page]]
+path = "/auth/session"
+as = ["alice", "bob", "root", ""]
+normalize = ['"udk_created_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:zines","level":"manage"}'
+[[page.setup]]
+method = "POST"
+path = "/api/account/udk"
+as = "bob"
+json = '{"udk_wrapped":"-----BEGIN PGP MESSAGE-----\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PGP MESSAGE-----"}'

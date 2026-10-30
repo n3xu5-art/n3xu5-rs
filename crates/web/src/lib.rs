@@ -16,6 +16,7 @@ pub mod mail_bridge;
 pub mod mailer;
 pub mod modules;
 pub mod net;
+pub mod office;
 pub mod oidc;
 pub mod oidc_keys;
 pub mod passkey;
@@ -124,6 +125,9 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
         req.headers(),
         req.extensions().get::<ConnectInfo<SocketAddr>>(),
     );
+    if let Some(site) = state.0.offices.get(&tenant.domain) {
+        return office::serve(site, req).await;
+    }
     let portal = state.0.portals.get(&tenant.domain).cloned();
     req.extensions_mut().insert(tenant);
     req.extensions_mut().insert(ClientIp(ip));

@@ -79,5 +79,7 @@ guard:
 # The test-deployment image (docs/TEST-DEPLOY.md): n3xu5d + n3x built for Debian 12 (the VPS) in
 # a rust:bookworm container, then deploy/Dockerfile around them. Needs podman.
 image:
+    # The pinned ArtCraft web builds (RS-70): re-fetched and checked against static/office/MANIFEST.json.
+    scripts/fetch-office.sh
     podman run --rm -v "$PWD":/src -v "$HOME/.cargo/registry":/usr/local/cargo/registry -w /src -e CARGO_TARGET_DIR=/src/target/bookworm docker.io/library/rust:bookworm cargo build --release --locked -p n3xu5d -p n3x
     podman build -t n3xu5d:test -f deploy/Dockerfile .

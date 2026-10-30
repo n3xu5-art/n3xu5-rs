@@ -63,8 +63,19 @@ as a container like everything else there.
 **Status:**
 - **The three `n3x` commands** below are built and tested. Passwords are read without echo and
   asked for twice. `keygen` writes mode 600 and never overwrites a file.
-- **The image recipe:** `deploy/Dockerfile`, `.dockerignore` and `just image`. They're
-  **untested until Podman is installed**: `sudo apt install podman`, **N**.
+- **The image:** `deploy/Dockerfile`, `.dockerignore` and `just image`. **Built and verified
+  2026-10-30** (Podman installed by Nova).
+  - It's 108 MB, Debian 12, and runs as uid 10001.
+  - The binaries need at most **GLIBC_2.34** and **OPENSSL_3.0.0**; the VPS has 2.36 and
+    3.0.22.
+  - **Rehearsed as a container, VPS-style:** fresh `data/` and `keys/` owned by 10001, the key
+    made with `n3x oidc keygen` through the container, an account and the client added with
+    `exec`, the checked-in config. `deploy-check.py` passed 15/15.
+  - Podman tags it **`localhost/n3xu5d:test`**, and Docker keeps that name after `docker load`,
+    so the commands below use it.
+  - **Found and fixed in the rehearsal:** n3xu5d only shut down on Ctrl-C. As a container's
+    PID 1 it ignored the SIGTERM that `docker stop` sends, and was killed after 10 s. It now
+    stops cleanly on SIGTERM (container stop: 234 ms).
 - **`deploy/n3xu5d.test-deploy.toml`** is checked in.
 - **The rehearsal passed.** n3xu5d ran in production mode on the laptop with keys and a database
   made by those commands. It refuses to start without its key file, `/__test/reset` is a 404,
@@ -104,8 +115,8 @@ All paths on the VPS are under `/opt/n3xu5d/` (`700`, root). The container runs 
 files must be readable by it (`chown 10001` + `600`).
 
 0. **N:** `sudo apt install podman` on the laptop (once).
-1. **Build:** `just image` builds the `n3xu5d:test` image, which goes to the VPS with
-   `podman save n3xu5d:test | ssh n3xu5-vps docker load`.
+1. **Build:** `just image` builds the `localhost/n3xu5d:test` image, which goes to the VPS with
+   `podman save localhost/n3xu5d:test | ssh n3xu5-vps docker load`.
 2. **N: keys, on the VPS,** never copied anywhere:
    - `openssl rand -hex 32 > /opt/n3xu5d/keys/seal.key` (the sealing key for TOTP seeds and
      email addresses);
@@ -133,13 +144,13 @@ files must be readable by it (`chown 10001` + `600`).
    sso_client = "n3xu5-beta"
    ```
 4. **Start** the container on `headscale-net`, with **no published port**:
-   `docker run -d --name n3xu5d --restart unless-stopped --network headscale-net -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro -v /opt/n3xu5d/config.toml:/app/config.toml:ro n3xu5d:test`.
+   `docker run -d --name n3xu5d --restart unless-stopped --network headscale-net -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro -v /opt/n3xu5d/config.toml:/app/config.toml:ro localhost/n3xu5d:test`.
    Then the database, run **inside the container** (it has `n3x` too):
    - **N:** `docker exec -it n3xu5d n3x user add --db /data/n3xu5.db --handle <you> --role admin`,
      and the same for a `user` and a `crew` test account (you type each password);
    - `docker exec n3xu5d n3x oidc client add --db /data/n3xu5.db --id n3xu5-beta --redirect https://beta.n3xu5.art/auth/callback --label n3xu5 --public --first-party`.
    The key commands in step 2 are also run through the container, so they need no install on
-   the host: `docker run --rm -v /opt/n3xu5d/keys:/keys n3xu5d:test …` with `--entrypoint n3x`.
+   the host: `docker run --rm --entrypoint n3x -v /opt/n3xu5d/keys:/keys localhost/n3xu5d:test oidc keygen --out /keys/oidc.jwk` (the `keys/` directory must be owned by uid 10001 first).
 5. **Caddy.** Back up the config (`cp /opt/caddy/Caddyfile /opt/caddy/Caddyfile.bak-<date>`),
    then append:
    ```

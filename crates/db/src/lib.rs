@@ -1,4 +1,5 @@
-//! n3xu5-db — SQLite via sqlx: baseline migration and per-area queries.
+//! n3xu5-db — SQLite via sqlx: pool setup and the migrations (baseline plus one per feature).
+//! Queries live next to their handlers in `n3xu5-web`.
 //!
 //! The baseline in `migrations/0001_baseline.sql` is generated from the pinned reference
 //! schema by `scripts/build-baseline.mjs`; don't hand-edit it.

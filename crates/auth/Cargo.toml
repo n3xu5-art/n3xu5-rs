@@ -1,6 +1,6 @@
 [package]
 name = "n3xu5-auth"
-description = "Credentials (PBKDF2 verify, Argon2id, later OPAQUE), sessions, PGP challenge 2FA, rate limits, SSO, OIDC."
+description = "Credentials (PBKDF2 verify, Argon2id, later OPAQUE), authenticator codes, recovery codes, signed internal requests."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "n3xu5-db"
-description = "SQLite via sqlx: baseline migration and per-area queries."
+description = "SQLite via sqlx: pool setup and the migrations (baseline plus one per feature)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

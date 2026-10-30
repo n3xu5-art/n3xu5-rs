@@ -1,4 +1,5 @@
-//! n3xu5-auth — Credentials (PBKDF2 verify, Argon2id, later OPAQUE), sessions, PGP challenge 2FA, rate limits, SSO, OIDC.
+//! n3xu5-auth — Credentials (PBKDF2 verify, Argon2id, later OPAQUE), authenticator codes, recovery codes, signed internal requests.
+//! Sessions, rate limits, the PGP challenge, SSO and OIDC live in `n3xu5-web`.
 //!
 //! - [`password`]: the reference's PBKDF2 hashes (verify) and Argon2id (new hashes).
 //! - [`credential`]: the [`credential::Credential`] seam the login flow uses. OPAQUE would

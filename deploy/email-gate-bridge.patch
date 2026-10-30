@@ -1,0 +1,47 @@
+--- a/workers/email-gate/src/index.js	2026-10-30 01:07:12.190582680 -0400
++++ b/workers/email-gate/src/index.js	2026-10-30 01:07:12.198582807 -0400
+@@ -17,6 +17,8 @@
+ //      forward the plaintext to that destination for device convenience.
+ //
+ // Bindings: DB (D1, shared with auth worker), MAIL (R2 bucket n3xu5-mail).
++// Hybrid phase (RS-41): with N3XU5D_MAIL_URL (a var) and MAIL_BRIDGE_KEY (a secret) set, each
++// stored ciphertext is also POSTed, signed, to n3xu5d's /internal/mail.
+ 
+ import PostalMime from 'postal-mime';
+ import * as openpgp from 'openpgp';
+@@ -212,4 +214,35 @@
+   await env.DB.prepare(
+     `INSERT INTO mail_objects (user_id, r2_key, enc_meta, size) VALUES (?, ?, ?, ?)`)
+     .bind(userId, r2key, metaCipher, cipherBytes.length).run();
++  // RS-41 dual-write (hybrid phase): the same ciphertext, signed, to n3xu5d. Never fatal:
++  // R2 + D1 above stay the record until cutover, so a failed POST only logs.
++  if (env.N3XU5D_MAIL_URL && env.MAIL_BRIDGE_KEY) {
++    try {
++      await bridgeToN3xu5d(env, { user_id: userId, key: r2key, enc_meta: metaCipher, body: b64(cipherBytes) });
++    } catch (e) { console.error('n3xu5d mail bridge failed:', e && e.message); }
++  }
++}
++
++function b64(bytes) {
++  let s = '';
++  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
++  return btoa(s);
++}
++
++// Signed with the ed25519 key only this worker holds (the MAIL_BRIDGE_KEY secret, a JWK made by
++// `n3x mail-bridge keygen`), over n3xu5d's canonical message for internal requests
++// (crates/auth/src/signed.rs in n3xu5-rs): method, path, time, nonce and the body's SHA-256.
++async function bridgeToN3xu5d(env, payload) {
++  const body = JSON.stringify(payload);
++  const ts = Math.floor(Date.now() / 1000);
++  const nonce = b64(crypto.getRandomValues(new Uint8Array(16))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
++  const message = `n3xu5-internal-v1\nPOST\n/internal/mail\n${ts}\n${nonce}\n${await sha256hex(body)}`;
++  const key = await crypto.subtle.importKey('jwk', JSON.parse(env.MAIL_BRIDGE_KEY), { name: 'Ed25519' }, false, ['sign']);
++  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', key, enc.encode(message)));
++  const res = await fetch(env.N3XU5D_MAIL_URL, {
++    method: 'POST',
++    headers: { 'Content-Type': 'application/json', 'X-N3xu5-Timestamp': String(ts), 'X-N3xu5-Nonce': nonce, 'X-N3xu5-Signature': b64(sig) },
++    body,
++  });
++  if (!res.ok) throw new Error(`n3xu5d answered ${res.status}`);
+ }

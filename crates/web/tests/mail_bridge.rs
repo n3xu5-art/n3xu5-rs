@@ -1,0 +1,357 @@
+//! RS-41: the hybrid mail bridge. Done when the reference `email-gate`, with
+//! `deploy/email-gate-bridge.patch` applied, delivers into a running `n3xu5d`; the stored blob
+//! decrypts with the recipient's key; and a bad signature, a stale timestamp and a replayed
+//! nonce are all refused. Also: duplicates, key shapes, plaintext bodies and unknown users.
+
+mod common;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use base64::Engine as _;
+use common::*;
+use ed25519_dalek::{Signer as _, SigningKey};
+use n3xu5_pgp::SecretCert;
+use n3xu5_store::{Key, Namespace};
+use n3xu5_web::config::Config;
+use n3xu5_web::state::AppState;
+use pgp::composed::{
+    ArmorOptions, EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedPublicKey,
+    SubkeyParamsBuilder,
+};
+use pgp::crypto::ecc_curve::ECCCurve;
+
+const PASS: &str = "bridge test passphrase";
+
+fn b64() -> base64::engine::GeneralPurpose {
+    base64::engine::general_purpose::STANDARD
+}
+
+/// An instance with the bridge on: (state, its signing key, the JWK `email-gate` would hold).
+async fn bridged() -> (AppState, SigningKey, String) {
+    let (jwk, public) = n3xu5_web::admin::new_mail_bridge_key();
+    let v: serde_json::Value = serde_json::from_str(&jwk).unwrap();
+    let seed: [u8; 32] = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(v["d"].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let config = Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        test_mode = true
+        seed = "{ROOT}/scenarios/seed.json"
+        [[tenant]]
+        domain = "{HOST}"
+        kind = "idp"
+        [[tenant]]
+        domain = "{COOP}"
+        kind = "coop"
+        idp = "{HOST}"
+        sso_client = "n3xu5-apex"
+        [mail_bridge]
+        public_key = "{public}"
+        "#
+    ))
+    .unwrap();
+    (
+        AppState::build(config).await.unwrap(),
+        SigningKey::from_bytes(&seed),
+        jwk,
+    )
+}
+
+fn recipient() -> (SecretCert, String) {
+    let sk = SecretKeyParamsBuilder::default()
+        .key_type(KeyType::Ed25519Legacy)
+        .can_certify(true)
+        .can_sign(true)
+        .primary_user_id("bob <bob@n3xu5.art>".into())
+        .passphrase(Some(PASS.into()))
+        .subkeys(vec![
+            SubkeyParamsBuilder::default()
+                .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
+                .can_encrypt(EncryptionCaps::All)
+                .passphrase(Some(PASS.into()))
+                .build()
+                .unwrap(),
+        ])
+        .build()
+        .unwrap()
+        .generate(rand::thread_rng())
+        .unwrap();
+    let secret =
+        SecretCert::from_armored(&sk.to_armored_string(ArmorOptions::default()).unwrap()).unwrap();
+    let public = SignedPublicKey::from(sk)
+        .to_armored_string(ArmorOptions::default())
+        .unwrap();
+    (secret, public)
+}
+
+async fn user_id(state: &AppState, handle: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
+        .bind(handle)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+/// POST `body` to the bridge, signed by `key` at `ts` with `nonce`.
+async fn post(state: &AppState, key: &SigningKey, ts: i64, nonce: &str, body: &str) -> Res {
+    let msg = n3xu5_auth::signed::SignedRequest {
+        method: "POST",
+        path: "/internal/mail",
+        timestamp: ts,
+        nonce,
+        body: body.as_bytes(),
+    }
+    .message();
+    let sig = b64().encode(key.sign(&msg).to_bytes());
+    let mut c = Client::on(state);
+    c.host = COOP.into();
+    c.send(
+        Request::post("/internal/mail")
+            .header("content-type", "application/json")
+            .header("x-n3xu5-timestamp", ts.to_string())
+            .header("x-n3xu5-nonce", nonce)
+            .header("x-n3xu5-signature", sig),
+        Body::from(body.to_string()),
+    )
+    .await
+}
+
+fn delivery(user_id: i64, uuid: &str, body: &[u8]) -> String {
+    serde_json::json!({
+        "user_id": user_id,
+        "key": format!("{user_id}/{uuid}"),
+        "enc_meta": "-----BEGIN PGP MESSAGE-----\n\nxx\n-----END PGP MESSAGE-----",
+        "body": b64().encode(body),
+    })
+    .to_string()
+}
+
+const UUID: &str = "2b1e8f0c-6a4d-4c1e-9b7a-0f3d5e6a7b8c";
+
+#[tokio::test]
+async fn forged_stale_and_replayed_requests_are_refused() {
+    let (state, key, _) = bridged().await;
+    let bob = user_id(&state, "bob").await;
+    let now = unix_now() as i64;
+    let body = delivery(bob, UUID, &[0xC1, 1, 2, 3]);
+
+    let r = post(&state, &key, now, "nonce-aaaaaaaaaaaaaaaa", &body).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body, r#"{"ok":true}"#);
+    let k = Key::parse(&format!("{bob}/{UUID}")).unwrap();
+    let stored = state
+        .store()
+        .await
+        .get(Namespace::Mail, &k)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&stored[..], &[0xC1, 1, 2, 3]);
+    let size: i64 = sqlx::query_scalar("SELECT size FROM mail_objects WHERE r2_key = ?")
+        .bind(k.as_str())
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(size, 4);
+
+    // Replayed (same nonce), stale, from the future, and forged: one answer for all.
+    let forger = SigningKey::from_bytes(&[7; 32]);
+    for (k, ts, nonce) in [
+        (&key, now, "nonce-aaaaaaaaaaaaaaaa"),
+        (&key, now - 301, "nonce-bbbbbbbbbbbbbbbb"),
+        (&key, now + 301, "nonce-cccccccccccccccc"),
+        (&forger, now, "nonce-dddddddddddddddd"),
+        (&key, now, "short"),
+    ] {
+        let r = post(&state, k, ts, nonce, &body).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{ts} {nonce}");
+    }
+    // A signature over different bytes doesn't carry over to a changed body.
+    let msg = n3xu5_auth::signed::SignedRequest {
+        method: "POST",
+        path: "/internal/mail",
+        timestamp: now,
+        nonce: "nonce-eeeeeeeeeeeeeeee",
+        body: body.as_bytes(),
+    }
+    .message();
+    let mut c = Client::on(&state);
+    c.host = COOP.into();
+    let r = c
+        .send(
+            Request::post("/internal/mail")
+                .header("x-n3xu5-timestamp", now.to_string())
+                .header("x-n3xu5-nonce", "nonce-eeeeeeeeeeeeeeee")
+                .header("x-n3xu5-signature", b64().encode(key.sign(&msg).to_bytes())),
+            Body::from(delivery(bob, UUID, &[0xC1, 9])),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+
+    // A fresh nonce for an already-stored key is a duplicate, not a second copy.
+    let r = post(&state, &key, now, "nonce-ffffffffffffffff", &body).await;
+    assert_eq!(r.body, r#"{"ok":true,"duplicate":true}"#);
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM mail_objects")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[tokio::test]
+async fn only_ciphertext_for_a_real_member_under_its_own_key() {
+    let (state, key, _) = bridged().await;
+    let bob = user_id(&state, "bob").await;
+    let now = unix_now() as i64;
+    let mut n = 0;
+    let mut send = async |body: String| {
+        n += 1;
+        post(&state, &key, now, &format!("nonce-{n:016}"), &body).await
+    };
+    for (body, status) in [
+        (delivery(bob, UUID, b"plain text"), StatusCode::BAD_REQUEST),
+        (delivery(bob, "not-a-uuid", &[0xC1]), StatusCode::BAD_REQUEST),
+        (
+            serde_json::json!({"user_id": bob, "key": format!("{}/{UUID}", bob + 1), "enc_meta": "-----BEGIN PGP MESSAGE-----", "body": "wQ=="}).to_string(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (delivery(9999, UUID, &[0xC1]), StatusCode::NOT_FOUND),
+        ("{}".to_string(), StatusCode::BAD_REQUEST),
+    ] {
+        let r = send(body).await;
+        assert_eq!(r.status, status, "{}", r.body);
+    }
+
+    // Off unless configured, and only on a co-op tenant.
+    let (_, plain) = Client::new().await;
+    let mut c = Client::on(&plain);
+    c.host = COOP.into();
+    assert_eq!(
+        c.post("/internal/mail", &[]).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let mut idp = Client::on(&state);
+    idp.host = HOST.into();
+    assert_eq!(
+        idp.post("/internal/mail", &[]).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn the_patched_reference_email_gate_delivers_end_to_end() {
+    let (state, _, jwk) = bridged().await;
+    let (secret, public) = recipient();
+    let bob = user_id(&state, "bob").await;
+
+    // A live n3xu5d on a port.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = n3xu5_web::router(state.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    // The reference email-gate, patched in a scratch copy (the reference itself is untouched).
+    let root = std::path::Path::new(ROOT);
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("email-gate-{port}"));
+    let src = work.join("workers/email-gate/src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::copy(
+        root.join("reference/workers/email-gate/src/index.js"),
+        src.join("index.js"),
+    )
+    .unwrap();
+    let modules = work.join("workers/email-gate/node_modules");
+    if !modules.exists() {
+        std::os::unix::fs::symlink(
+            root.join("reference/workers/email-gate/node_modules"),
+            &modules,
+        )
+        .unwrap();
+    }
+    let patched = std::process::Command::new("patch")
+        .args(["-p1", "-s", "-d"])
+        .arg(&work)
+        .arg("-i")
+        .arg(root.join("deploy/email-gate-bridge.patch"))
+        .status()
+        .unwrap();
+    assert!(
+        patched.success(),
+        "the patch applies to the pinned reference"
+    );
+
+    let args = work.join("args.json");
+    std::fs::write(
+        &args,
+        serde_json::json!({
+            "url": format!("http://127.0.0.1:{port}/internal/mail"),
+            "host": COOP,
+            "jwk": jwk,
+            "user_id": bob,
+            "address": "bob@n3xu5.art",
+            "pgp_pubkey": public,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    // On a blocking thread: the server above runs on this test's runtime.
+    let (script, driver_args) = (src.join("index.js"), args.clone());
+    let out = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("node")
+            .args([
+                "--disable-warning=ExperimentalWarning",
+                "scripts/mail-bridge-drive.mjs",
+            ])
+            .arg(script)
+            .arg(driver_args)
+            .current_dir(ROOT)
+            .output()
+            .expect("node runs the reference email-gate")
+    })
+    .await
+    .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let result: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(result["reject"].is_null(), "{result}");
+    assert_eq!(
+        result["logged"],
+        serde_json::json!([]),
+        "the POST succeeded"
+    );
+    let r2key = result["r2key"].as_str().unwrap();
+
+    // n3xu5d holds the same object email-gate wrote, and only the recipient can read it.
+    let k = Key::parse(r2key).unwrap();
+    let blob = state
+        .store()
+        .await
+        .get(Namespace::Mail, &k)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        !String::from_utf8_lossy(&blob).contains("Hello bridge"),
+        "ciphertext at rest"
+    );
+    let plain = n3xu5_pgp::decrypt_text(&blob, &secret, PASS).unwrap();
+    assert!(
+        plain.starts_with("Subject: Hello bridge\nFrom: someone@example.org\n"),
+        "{plain}"
+    );
+    assert!(plain.contains("The body, only ever plaintext inside email-gate."));
+    let meta: String = sqlx::query_scalar("SELECT enc_meta FROM mail_objects WHERE r2_key = ?")
+        .bind(r2key)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let meta = n3xu5_pgp::decrypt_text(meta.as_bytes(), &secret, PASS).unwrap();
+    assert!(meta.contains("\"subject\":\"Hello bridge\""), "{meta}");
+}

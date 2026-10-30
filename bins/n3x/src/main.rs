@@ -45,6 +45,21 @@ enum Cmd {
         #[command(subcommand)]
         cmd: OidcCmd,
     },
+    /// The hybrid mail bridge from `email-gate` (RS-41).
+    MailBridge {
+        #[command(subcommand)]
+        cmd: MailBridgeCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum MailBridgeCmd {
+    /// Make `email-gate`'s signing key: the private JWK goes to `--out` (mode 600, for
+    /// `wrangler secret put MAIL_BRIDGE_KEY`), the public key is printed for `[mail_bridge]`.
+    Keygen {
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -117,6 +132,9 @@ fn main() -> ExitCode {
         Cmd::Oidc {
             cmd: OidcCmd::Keygen { out },
         } => admin::keygen(&out).map(|()| true),
+        Cmd::MailBridge {
+            cmd: MailBridgeCmd::Keygen { out },
+        } => admin::mail_bridge_keygen(&out).map(|()| true),
         Cmd::Oidc {
             cmd:
                 OidcCmd::Client {

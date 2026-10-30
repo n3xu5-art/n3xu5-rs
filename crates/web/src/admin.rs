@@ -1,5 +1,5 @@
 //! Operator actions on the database, for `n3x` (bootstrap before anyone can sign in): add a
-//! member, register an OIDC client. Production mode has no seed, so the first admin and the
+//! member, register an OIDC client; and the mail bridge's key pair. Production mode has no seed, so the first admin and the
 //! first-party sites' clients come from here (`docs/TEST-DEPLOY.md`).
 //!
 //! The same rules as the running server: handles as the reference's `doChangeHandle`, passwords
@@ -132,9 +132,55 @@ pub async fn add_oidc_client(
     Ok(secret)
 }
 
+/// A new ed25519 key pair for the mail bridge (RS-41): the private key as the JWK that
+/// `email-gate` imports with WebCrypto (`wrangler secret put MAIL_BRIDGE_KEY`), and the
+/// public key, base64, for `[mail_bridge] public_key`.
+pub fn new_mail_bridge_key() -> (String, String) {
+    use base64::Engine as _;
+    let mut seed = [0u8; 32];
+    getrandom::getrandom(&mut seed).expect("OS RNG unavailable");
+    let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
+    let public = signing.verifying_key().to_bytes();
+    let url = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let jwk = serde_json::json!({
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "d": url.encode(seed),
+        "x": url.encode(public),
+    })
+    .to_string();
+    (
+        jwk,
+        base64::engine::general_purpose::STANDARD.encode(public),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mail_bridge_key_pair_signs_and_verifies() {
+        use base64::Engine as _;
+        use ed25519_dalek::Signer as _;
+        let (jwk, public) = new_mail_bridge_key();
+        let v: serde_json::Value = serde_json::from_str(&jwk).unwrap();
+        let url = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let seed: [u8; 32] = url
+            .decode(v["d"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
+        let public: [u8; 32] = base64::engine::general_purpose::STANDARD
+            .decode(public)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let verifying = ed25519_dalek::VerifyingKey::from_bytes(&public).unwrap();
+        assert_eq!(url.decode(v["x"].as_str().unwrap()).unwrap(), public);
+        verifying.verify_strict(b"m", &signing.sign(b"m")).unwrap();
+    }
 
     #[tokio::test]
     async fn users_and_clients() {

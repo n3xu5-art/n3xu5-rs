@@ -55,6 +55,23 @@ pub struct Config {
     /// Outbound mail (email sign-in codes). Absent: nothing is sent and email codes aren't
     /// offered. Test mode never sends: everything goes to an in-memory outbox.
     pub mail: Option<MailConfig>,
+    /// The hybrid mail bridge (RS-41): `email-gate` POSTs each stored ciphertext to
+    /// `/internal/mail`, signed with the ed25519 key only it holds. Absent: the route is a 404.
+    pub mail_bridge: Option<MailBridgeConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailBridgeConfig {
+    /// `email-gate`'s ed25519 public key: 32 bytes, base64 (`n3x mail-bridge keygen` prints it).
+    pub public_key: String,
+    /// How far a request's timestamp may be from now, in seconds.
+    #[serde(default = "default_bridge_skew")]
+    pub max_skew: i64,
+}
+
+fn default_bridge_skew() -> i64 {
+    300
 }
 
 /// `[mail]`: the hybrid-phase relay (`tasks/00-RESTACK.md`, D-6), as the reference uses it.

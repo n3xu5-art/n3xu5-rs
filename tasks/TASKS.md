@@ -1086,6 +1086,30 @@ is **deployed only at cutover, by Nova**. The encryption still happens in `email
 into a local `n3xu5d`; the stored blob decrypts with the test user's key; a bad signature, a
 stale timestamp and a replayed nonce are all rejected.
 
+**✅ Done 10-30 (C):**
+- **The endpoint:** `POST /internal/mail` (`mail_bridge.rs`), on co-op tenants, on only with
+  `[mail_bridge] public_key`. It verifies `n3xu5_auth::signed` (ed25519 over method, path, time,
+  nonce and body hash, ±`max_skew` 300 s, nonce cache), answering one `401` for every refusal.
+  It stores the binary ciphertext under `email-gate`'s own key (`<user_id>/<uuid v4>`) in the
+  `mail` namespace, with the same `mail_objects` row.
+- **Restart safety:** a key that's already stored answers `duplicate`, so a replay after a
+  restart (which empties the nonce cache) can't add a copy.
+- **Refused payloads:** plaintext bodies (no OpenPGP packet tag), mismatched key shapes and
+  unknown users.
+- **The key:** `n3x mail-bridge keygen --out <file>` writes the private JWK (mode 600) for
+  `wrangler secret put MAIL_BRIDGE_KEY` and prints the `[mail_bridge]` public key. **Nova runs
+  it**; keys aren't made in an assistant session.
+- **The `email-gate` side is a patch, not a commit to the reference:**
+  `deploy/email-gate-bridge.patch` (checked with `git apply --check` against `WebDev/n3xu5`,
+  not applied). After the existing R2 and D1 write it POSTs the same ciphertext, signed, when
+  `N3XU5D_MAIL_URL` and `MAIL_BRIDGE_KEY` are set. A failure only logs. **Nova applies and
+  deploys it at cutover.**
+- **Tests** (`tests/mail_bridge.rs`): replay, stale, future, forged and body-swapped requests
+  refused; duplicates; key shapes; plaintext; unknown user; off unless configured. **End to end:**
+  `scripts/mail-bridge-drive.mjs` runs the pinned reference `email-gate`, patched in a scratch
+  copy, against a D1/R2 shim. It encrypts a message and POSTs it to a live in-process n3xu5d,
+  and the stored blob and its metadata decrypt with the recipient's key.
+
 ### RS-42 — Stalwart (end state) · C design → O build · M · needs RS-03 + a box with :25
 `n3x stalwart sync` provisions accounts and pushes each user's `data_pubkey`/`pgp_pubkey` as
 their encryption key via Stalwart's management API; webmail reads ciphertext over JMAP. Retires

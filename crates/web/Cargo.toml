@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 n3xu5-auth = { workspace = true }
+ed25519-dalek = { workspace = true }
 n3xu5-core = { workspace = true }
 n3xu5-db = { workspace = true }
 n3xu5-pgp = { workspace = true }

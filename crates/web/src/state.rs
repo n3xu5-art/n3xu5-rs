@@ -48,6 +48,12 @@ pub struct Inner {
     pub ceremonies: crate::passkey::Ceremonies,
     /// Outbound mail (email sign-in codes); an outbox in test mode.
     pub mailer: crate::mailer::Mailer,
+    /// The mail bridge's verifying key and replay cache (`[mail_bridge]`).
+    pub mail_bridge: Option<(
+        ed25519_dalek::VerifyingKey,
+        i64,
+        n3xu5_auth::signed::NonceCache,
+    )>,
     pub live: RwLock<Live>,
 }
 
@@ -134,6 +140,22 @@ impl AppState {
             let d = Domain::parse(&t.domain).map_err(|e| StartError::Config(e.to_string()))?;
             portals.insert(d, p.clone());
         }
+        let mail_bridge = match &config.mail_bridge {
+            None => None,
+            Some(b) => {
+                use base64::Engine as _;
+                let raw = base64::engine::general_purpose::STANDARD
+                    .decode(b.public_key.trim())
+                    .ok()
+                    .and_then(|v| <[u8; 32]>::try_from(v).ok())
+                    .ok_or_else(|| {
+                        StartError::Config("[mail_bridge] public_key: 32 bytes, base64".into())
+                    })?;
+                let key = ed25519_dalek::VerifyingKey::from_bytes(&raw)
+                    .map_err(|e| StartError::Config(format!("[mail_bridge] public_key: {e}")))?;
+                Some((key, b.max_skew, n3xu5_auth::signed::NonceCache::default()))
+            }
+        };
         let modules = Modules::load(&config.static_dir)?;
         let seal = load_seal_key(&config)?;
         let oidc = load_oidc_keys(&config)?;
@@ -189,6 +211,7 @@ impl AppState {
             floor_crew,
             ceremonies: Default::default(),
             mailer,
+            mail_bridge,
             live: RwLock::new(live),
         })))
     }

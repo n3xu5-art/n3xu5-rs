@@ -1,4 +1,4 @@
-//! `n3x user add`, `n3x oidc client add`, `n3x oidc keygen`: bootstrapping a production
+//! `n3x user add`, `n3x oidc client add`, `n3x oidc keygen`, `n3x mail-bridge keygen`: bootstrapping a production
 //! database (the logic is `n3xu5_web::admin`; this only reads arguments and the terminal).
 
 use std::io::{BufRead, IsTerminal, Write};
@@ -92,6 +92,24 @@ pub fn client_add(
 }
 
 /// Write a new signing key to `out` (mode 600, never over an existing file). Prints only its kid.
+pub fn mail_bridge_keygen(out: &Path) -> Result<()> {
+    let (jwk, public) = n3xu5_web::admin::new_mail_bridge_key();
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(out)
+        .with_context(|| format!("{} (it must not exist yet)", out.display()))?;
+    f.write_all(jwk.as_bytes())?;
+    f.sync_all()?;
+    eprintln!(
+        "wrote {} (mode 600): the private key, for `wrangler secret put MAIL_BRIDGE_KEY`",
+        out.display()
+    );
+    println!("[mail_bridge]\npublic_key = \"{public}\"");
+    Ok(())
+}
+
 pub fn keygen(out: &Path) -> Result<()> {
     let jwk = OidcKeys::new_private_jwk();
     let kid = OidcKeys::from_jwk(&jwk, None)

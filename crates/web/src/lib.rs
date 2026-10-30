@@ -11,6 +11,7 @@ pub mod error;
 pub mod headers;
 pub mod idp;
 pub mod join;
+pub mod mail_bridge;
 pub mod mailer;
 pub mod modules;
 pub mod oidc;
@@ -61,6 +62,7 @@ pub fn router(state: AppState) -> Router {
         .merge(passkey::routes())
         .merge(email_code::routes())
         .merge(join::routes())
+        .merge(mail_bridge::routes())
         .merge(apps::routes());
     if state.0.config.test_mode {
         app = app.route("/__test/reset", post(test_reset));

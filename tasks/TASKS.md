@@ -1167,6 +1167,31 @@ their encryption key via Stalwart's management API; webmail reads ciphertext ove
 Email Routing, `email-gate` and Resend/Brevo. The fallback, if RS-03 says no, is an
 `n3xu5-mail-ingest` binary (`smtp-proto` + `mail-parser`) that mirrors `email-gate` exactly.
 
+### RS-70 — Office: ArtCraft's apps on n3xu5, and co-editing upstream · C · design first · D-23
+
+**Decision D-23** (`tasks/00-RESTACK.md`): ArtCraft's office apps replace the Nextcloud +
+Collabora plan. Order of work:
+1. **Survey** (read-only): how WordCraft, GridCraft and DeckCraft's web builds load and save a
+   document (file pickers, URLs, any storage API), their embedding story, release cadence and
+   tags, and `craft-contrib`'s RFC process and any CLA.
+2. **Serve the pinned web builds** from n3xu5d as static assets (like `static/js`), one route
+   per app. Record versions and checksums; never track `main`.
+3. **Open and save n3xu5 files.** Decrypt in the browser with the UDK (the files module's
+   client), hand the bytes to the app, and re-encrypt and upload on save. The server only ever
+   sees ciphertext. Where the apps lack a hook for this, that's the **first upstream
+   contribution** (a host/embedding API), proposed as an RFC.
+4. **Shared documents:** group-key encrypted files (files-explorer spec round 6), using the
+   apps' own comments and tracked changes for asynchronous review.
+5. **End-to-end-encrypted live co-editing, upstream.** An RFC in `storytold/craft-contrib` for a
+   shared sync layer: each app's command registry emits ops, ops are encrypted with the
+   document's group key, a relay (n3xu5) forwards ciphertext only, and a CRDT or operational-transform layer
+   merges. It fits `docs/design/TIME.md` §6's object model (signed, content-addressed,
+   mergeable). Build it with them, not as a fork.
+
+**Done when** (first slice): a member opens a DOCX from `/files` in WordCraft in the browser,
+edits, and saves, and the server's copy is still ciphertext that decrypts to the edited
+document.
+
 ## Phase 4 — data
 
 ### RS-50 — `n3x import` / `n3x export` · O · M · needs RS-11, RS-13

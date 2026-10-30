@@ -498,6 +498,41 @@ is `/mail` headers, which isn't ported), reference 29/29.
 **Not yet:** the JSON `/api/account/*` routes, and the public user pages (`*.n3xu5.art`,
 RS-32).
 
+### RS-23 + RS-31 — join and admin · C · ✅ done 10-30
+
+**Join moved to the IdP.** `sso.n3xu5.art/join` (`src/join.rs`) is the only place a new member
+types a password:
+- It keeps the reference's `doRegister` rules: the handle pattern, a 12+ character password,
+  an unused and unexpired invite, a PGP key optional for members and required for crew, with
+  an encryption subkey.
+- The invite's scope becomes a `read` grant and its group a membership.
+- Unlike the reference, it shares the login rate limit and is Origin-checked. The invite is
+  claimed with `used_by IS NULL`, so two joins racing on one code can't both win. Joining
+  doesn't sign you in.
+- On an app site `/join` redirects to the IdP with its query, so links the reference minted
+  still work.
+
+**Admin** (`apps/admin.rs`) is the reference's page, the `ADMIN_OPS` (form → `303
+/admin?msg=…`, JSON → JSON) and the admin ticket API, except:
+- invite links point at the IdP's `/join`;
+- **"onboard crew" and "reset credentials" aren't ported.** They generated the member's PGP
+  private key on the server and showed the admin a temporary password. The page says so.
+  Their replacement (e.g. a one-time reset link opened at the IdP) is Nova's call.
+
+**No elevation path to admin:** an invite can't name `admin` (parity asserts the refusal), and
+`elevate` only makes crew.
+
+`/auth/ledger` moved from finances into the shared op runner, so its form path works now.
+
+**Test seed:** n3xu5d now inserts the two rows the reference's harness gets from seed migrations
+the baseline excludes (the `agents` group, the `savannah-underground` project).
+
+**Verification:**
+- **Parity:** `scenarios/pages/admin.toml` has 48 checks, all byte-identical outside the two
+  normalized sections and invite codes.
+- **Tests:** `tests/join.rs` (4): the full invite → join → sign-in flow, crew key rules, the
+  reference's refusals plus expiry and Origin, the co-op redirect, and the admin form's link.
+
 ### RS-28 + RS-29 — support tickets and finances · O · M · brief (C, 2026-10-29) · ✅ done 10-29 by C
 
 **OpenCode stalled:** the run read the reference and then hung until its 2-hour timeout,
@@ -510,7 +545,7 @@ with nothing written (checked against the snapshot). C ported both instead, to t
   node printed. A mutation (Rust's own float formatting) is caught by parity.
 - **Shell fix:** `doc()` now escapes the page title the reference's way. askama wrote `&#38;`,
   which a ticket titled "a & b" exposed.
-- **Not yet:** the admin form path of `/auth/ledger` (RS-31). Live block-explorer balances are
+- **Not yet:** the admin form path of `/auth/ledger` (done with RS-31). Live block-explorer balances are
   ported but untested here; the seed sets no addresses.
 
 Port both, **byte-identical**, in one run. They work like RS-30: read

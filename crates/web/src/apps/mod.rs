@@ -22,6 +22,7 @@ use crate::session::{Session, Stage, lookup};
 use crate::state::AppState;
 
 pub mod account;
+pub mod admin;
 pub mod board;
 pub mod finances;
 pub mod hub;
@@ -35,6 +36,7 @@ pub fn routes() -> Router<AppState> {
         .merge(support::routes())
         .merge(finances::routes())
         .merge(account::routes())
+        .merge(admin::routes())
 }
 
 /// The reference's `appNav`: the bar on every signed-in page, with the current section marked.
@@ -153,6 +155,29 @@ pub fn json_only(headers: &axum::http::HeaderMap) -> Option<Response> {
         .to_ascii_lowercase();
     (essence != "application/json")
         .then(|| AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only").into_response())
+}
+
+/// JavaScript's `encodeURIComponent`.
+pub fn encode_uri_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'!'
+            | b'~'
+            | b'*'
+            | b'\''
+            | b'('
+            | b')' => out.push(char::from(b)),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 /// The reference's `redirectCookie(location)` without a cookie: a `303` to `location`.

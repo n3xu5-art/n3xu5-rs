@@ -1,0 +1,242 @@
+//! `/join`: redeeming an invite (RS-23). The reference's `joinPage` / `doRegister` rules, moved
+//! to the IdP, because a password is only ever typed there (`tasks/00-RESTACK.md` § Identity).
+//! On an app site `/join` redirects here with its query, so invite links minted by the
+//! reference (`https://<site>/join?code=…`) keep working.
+//!
+//! The rules are the reference's: handle `^[a-z0-9_-]{2,32}$`, password 12+ characters, an
+//! unused unexpired invite, a PGP public key optional for members but required for crew and
+//! needing an encryption subkey (the crew sign-in challenge is encrypted to it). The invite's
+//! scope becomes a `read` grant and its group a membership. Unlike the reference, the form
+//! shares the login rate limit, and a successful join doesn't sign you in: you sign in next,
+//! the ordinary way.
+
+use askama::Template;
+use axum::Router;
+use axum::extract::{FromRequestParts, Request, State};
+use axum::http::{Method, StatusCode};
+use axum::response::Response;
+use axum::routing::any;
+use n3xu5_auth::credential::{Credential, PasswordCredential};
+
+use crate::config::TenantKind;
+use crate::error::AppError;
+use crate::idp::{now_secs, origin_ok, page};
+use crate::ratelimit::Bucket;
+use crate::session::sha256_hex;
+use crate::state::AppState;
+use crate::{ClientIp, Tenant};
+
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/join", any(join))
+}
+
+struct Welcome {
+    handle: String,
+    role: String,
+}
+
+#[derive(Template)]
+#[template(path = "idp/join.html")]
+struct JoinPage<'a> {
+    host: &'a str,
+    code: &'a str,
+    error: Option<&'a str>,
+    welcome: Option<Welcome>,
+}
+
+#[derive(Default)]
+struct JoinForm {
+    invite: String,
+    handle: String,
+    password: String,
+    pgp_pubkey: String,
+}
+
+async fn join(State(state): State<AppState>, req: Request) -> Result<Response, AppError> {
+    let (mut parts, body) = req.into_parts();
+    let tenant = parts.extensions.get::<Tenant>().cloned();
+    let Some(t) = tenant.filter(|t| t.kind == TenantKind::Idp) else {
+        // An app site: invites are redeemed at its IdP.
+        let site = crate::rp::RpSite::from_request_parts(&mut parts, &state).await?;
+        let query = parts
+            .uri
+            .query()
+            .map(|q| format!("?{q}"))
+            .unwrap_or_default();
+        return Ok(crate::apps::redirect(&format!(
+            "https://{}/join{query}",
+            site.idp_domain()
+        )));
+    };
+    let host = t.domain.as_str();
+    let render = |status: StatusCode, code: &str, error: Option<&str>, welcome: Option<Welcome>| {
+        page(
+            status,
+            JoinPage {
+                host,
+                code,
+                error,
+                welcome,
+            }
+            .render(),
+        )
+    };
+    if parts.method == Method::GET || parts.method == Method::HEAD {
+        let code = url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes())
+            .find(|(k, _)| k == "code")
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default();
+        return Ok(render(StatusCode::OK, &code, None, None));
+    }
+    if parts.method != Method::POST {
+        return Err(AppError::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method not allowed",
+        ));
+    }
+    if !origin_ok(&parts.headers) {
+        return Err(AppError::new(StatusCode::FORBIDDEN, "bad origin"));
+    }
+    let ip = parts
+        .extensions
+        .get::<ClientIp>()
+        .map(|c| c.0.clone())
+        .unwrap_or_default();
+    let bytes = axum::body::to_bytes(body, 64 * 1024)
+        .await
+        .map_err(|_| AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too large"))?;
+    let mut f = JoinForm::default();
+    for (k, v) in url::form_urlencoded::parse(&bytes) {
+        match k.as_ref() {
+            "invite" => f.invite = v.into_owned(),
+            "handle" => f.handle = v.into_owned(),
+            "password" => f.password = v.into_owned(),
+            "pgp_pubkey" => f.pgp_pubkey = v.into_owned(),
+            _ => {}
+        }
+    }
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return Ok(render(
+            StatusCode::TOO_MANY_REQUESTS,
+            &f.invite,
+            Some("slow down"),
+            None,
+        ));
+    }
+    match register(&state, &f).await? {
+        Ok(welcome) => Ok(render(StatusCode::OK, "", None, Some(welcome))),
+        Err(e) => Ok(render(StatusCode::OK, &f.invite, Some(e), None)),
+    }
+}
+
+const NO_ENCRYPTION_SUBKEY: &str = "this pgp key has no encryption subkey — it can sign but the login challenge can't be encrypted to it. Generate one with `gpg --quick-generate-key \"you <you@example.com>\" default default 2y` (or add an encryption subkey to this one) and try again.";
+
+fn valid_handle(h: &str) -> bool {
+    (2..=32).contains(&h.len())
+        && h.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+#[derive(sqlx::FromRow)]
+struct Invite {
+    code_hash: String,
+    role: String,
+    scope: Option<String>,
+    group_id: Option<i64>,
+    created_by: Option<i64>,
+}
+
+/// `doRegister`: the member, or the reference's error message.
+async fn register(
+    state: &AppState,
+    f: &JoinForm,
+) -> Result<Result<Welcome, &'static str>, AppError> {
+    if f.invite.is_empty() || f.handle.is_empty() || f.password.is_empty() {
+        return Ok(Err("invite, handle, password required"));
+    }
+    if !valid_handle(&f.handle) {
+        return Ok(Err("handle: 2-32 chars, alnum/_/-"));
+    }
+    // JS `length` counts UTF-16 units; for the 12-character floor, chars is the stricter count.
+    if f.password.chars().count() < 12 {
+        return Ok(Err("password: 12+ chars"));
+    }
+    let db = state.db().await;
+    let inv: Option<Invite> = sqlx::query_as(
+        "SELECT code_hash, role, scope, group_id, created_by FROM invites
+          WHERE code_hash = ? AND used_by IS NULL
+            AND (expires_at IS NULL OR expires_at > unixepoch())",
+    )
+    .bind(sha256_hex(f.invite.trim()))
+    .fetch_optional(&db)
+    .await?;
+    let Some(inv) = inv else {
+        return Ok(Err("invalid or used invite"));
+    };
+    let pubkey = f.pgp_pubkey.trim();
+    let mut fpr = None;
+    if !pubkey.is_empty() {
+        let Ok(cert) = n3xu5_pgp::Cert::from_armored(pubkey) else {
+            return Ok(Err("unreadable pgp key"));
+        };
+        if !cert.can_encrypt(now_secs() as i64) {
+            return Ok(Err(NO_ENCRYPTION_SUBKEY));
+        }
+        fpr = Some(cert.fingerprint());
+    }
+    if inv.role == "crew" && fpr.is_none() {
+        return Ok(Err("crew invites require a pgp public key"));
+    }
+
+    let mut tx = db.begin().await?;
+    let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
+        "INSERT INTO users (handle, pass_hash, role, pgp_pubkey, pgp_fpr, invited_by)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(&f.handle)
+    .bind(PasswordCredential.enroll(&f.password))
+    .bind(&inv.role)
+    .bind((!pubkey.is_empty()).then_some(pubkey))
+    .bind(&fpr)
+    .bind(inv.created_by)
+    .fetch_one(&mut *tx)
+    .await;
+    let id = match inserted {
+        Ok(id) => id,
+        Err(e) if e.to_string().contains("UNIQUE") => return Ok(Err("handle taken")),
+        Err(e) => return Err(e.into()),
+    };
+    // Claimed only if still unused, so two joins racing on one code can't both succeed (the
+    // loser's transaction, and its new account, are rolled back).
+    let claimed =
+        sqlx::query("UPDATE invites SET used_by = ? WHERE code_hash = ? AND used_by IS NULL")
+            .bind(id)
+            .bind(&inv.code_hash)
+            .execute(&mut *tx)
+            .await?;
+    if claimed.rows_affected() == 0 {
+        return Ok(Err("invalid or used invite"));
+    }
+    if let Some(scope) = inv.scope.as_ref().filter(|s| !s.is_empty()) {
+        sqlx::query(
+            "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (?, ?, 'read', ?)",
+        )
+        .bind(id)
+        .bind(scope)
+        .bind(inv.created_by)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(group) = inv.group_id {
+        sqlx::query("INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)")
+            .bind(group)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(Ok(Welcome {
+        handle: f.handle.clone(),
+        role: inv.role,
+    }))
+}

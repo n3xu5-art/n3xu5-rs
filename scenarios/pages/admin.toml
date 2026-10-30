@@ -1,0 +1,303 @@
+# RS-31 admin: the admin page, its ops (form → 303 /admin?msg=…, JSON → JSON) and the admin
+# ticket API, byte-identical to the reference except two deliberate differences, normalized
+# here: the onboard and reset sections (they generated a member's PGP private key and a
+# temporary password on the server, so they aren't ported) and invite links (they point at the
+# IdP's /join; see crates/web/tests/join.rs).
+# The `agents` group and the `savannah-underground` project come from the reference's seed
+# migrations, which n3xu5d's test seed mirrors (crates/web/src/seed.rs).
+
+[[page]]
+path = "/admin"
+as = ["root", "bob"]
+normalize = ['<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>']
+
+# The page after a round of form ops: groups with members and aliases, a ticket, a flash.
+[[page]]
+path = "/admin?msg=zines%40n3xu5.art%20%26%20%3Cmore%3E"
+as = ["root"]
+normalize = ['<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>', '/support/t/[A-Za-z0-9_-]+']
+[[page.setup]]
+method = "POST"
+path = "/auth/group"
+as = "root"
+form = { name = "Zines" }
+[[page.setup]]
+method = "POST"
+path = "/auth/group"
+as = "root"
+form = { name = "empty" }
+[[page.setup]]
+method = "POST"
+path = "/auth/group/alias"
+as = "root"
+form = { address = "Zines@n3xu5.art", group = "zines" }
+[[page.setup]]
+method = "POST"
+path = "/support"
+as = ""
+form = { subject = "help <me>", body = "x" }
+
+# Form ops: each redirects back with the reference's flash message.
+[[page]]
+path = "/auth/group"
+method = "POST"
+form = { name = "x" }
+as = ["root", "bob", ""]
+
+[[page]]
+path = "/auth/group"
+method = "POST"
+form = { name = "Crew-Ops" }
+as = ["root"]
+
+[[page]]
+path = "/auth/group/member"
+method = "POST"
+form = { handle = "bob", group = "nope" }
+as = ["root"]
+
+[[page]]
+path = "/auth/elevate"
+method = "POST"
+form = { handle = "bob" }
+as = ["root"]
+
+[[page]]
+path = "/auth/grant"
+method = "POST"
+form = { handle = "bob", scope = "crew:zines", level = "write" }
+as = ["root"]
+
+[[page]]
+path = "/auth/grant/revoke"
+method = "POST"
+form = { handle = "bob", scope = "crew:zines" }
+as = ["root"]
+
+[[page]]
+path = "/auth/email"
+method = "POST"
+form = { handle = "bob", address = "bob@n3xu5.art", forward_to = "bob@example.net" }
+as = ["root"]
+
+[[page]]
+path = "/auth/email"
+method = "POST"
+form = { handle = "dana", address = "dana@n3xu5.art", forward_to = "dana@example.net" }
+as = ["root"]
+
+[[page]]
+path = "/auth/project"
+method = "POST"
+form = { id = "Savannah", name = "x" }
+as = ["root"]
+
+[[page]]
+path = "/auth/project"
+method = "POST"
+form = { id = "zine-fair", name = "Zine Fair" }
+as = ["root", "bob"]
+
+[[page]]
+path = "/auth/project"
+method = "POST"
+form = { id = "zine-fair" }
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/auth/project"
+as = "root"
+form = { id = "zine-fair" }
+
+[[page]]
+path = "/auth/ledger"
+method = "POST"
+form = { entry_date = "2026-10-01", description = "VPS", direction = "out", amount_usd = "12.5", currency = "USD", amount_native = "" }
+as = ["root"]
+
+[[page]]
+path = "/auth/ledger"
+method = "POST"
+form = { entry_date = "2026-10-01", description = "VPS", direction = "up", amount_usd = "12.5" }
+as = ["root"]
+
+# JSON ops.
+[[page]]
+path = "/auth/group"
+method = "POST"
+json = '{"name":"Zines"}'
+as = ["root", "bob"]
+
+[[page]]
+path = "/auth/group"
+method = "POST"
+json = '{"name":"zines"}'
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/auth/group"
+as = "root"
+json = '{"name":"zines"}'
+
+[[page]]
+path = "/auth/group/alias"
+method = "POST"
+json = '{"address":"Crew@N3xu5.art","group":"zines"}'
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/auth/group"
+as = "root"
+json = '{"name":"zines"}'
+
+[[page]]
+path = "/auth/group/alias"
+method = "POST"
+json = '{"address":"nope","group":"zines"}'
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/auth/group"
+as = "root"
+json = '{"name":"zines"}'
+
+[[page]]
+path = "/auth/group/member"
+method = "POST"
+json = '{"handle":"bob","group":"zines"}'
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/auth/group"
+as = "root"
+json = '{"name":"zines"}'
+
+[[page]]
+path = "/auth/elevate"
+method = "POST"
+json = '{"handle":"nobody"}'
+as = ["root", "bob"]
+
+[[page]]
+path = "/auth/grant"
+method = "POST"
+json = '{"handle":"bob","scope":"crew:zines"}'
+as = ["root"]
+
+[[page]]
+path = "/auth/grant"
+method = "POST"
+json = '{"handle":"bob","scope":"crew:zines","level":"manage"}'
+as = ["root"]
+
+[[page]]
+path = "/auth/grant/revoke"
+method = "POST"
+json = '{"handle":"bob","scope":"crew:zines"}'
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"bob","scope":"crew:zines"}'
+
+[[page]]
+path = "/auth/grant/revoke"
+method = "POST"
+json = '{"handle":"bob","scope":"none"}'
+as = ["root"]
+
+[[page]]
+path = "/auth/project"
+method = "POST"
+json = '{"id":"zine-fair"}'
+as = ["root"]
+
+[[page]]
+path = "/auth/email"
+method = "POST"
+json = '{"handle":"dana","address":"dana@n3xu5.art","forward_to":"dana@example.net"}'
+as = ["root"]
+
+[[page]]
+path = "/auth/email"
+method = "POST"
+json = '{"handle":"bob","address":"bob@n3xu5.art","forward_to":"bob@example.net"}'
+as = ["root"]
+
+[[page]]
+path = "/auth/email"
+method = "POST"
+json = '{"handle":"bob"}'
+as = ["root", "bob"]
+
+[[page]]
+path = "/auth/invite"
+method = "POST"
+json = '{"role":"admin"}'
+as = ["root", "bob"]
+
+[[page]]
+path = "/auth/invite"
+method = "POST"
+json = '{"role":"user","group":"nope"}'
+as = ["root"]
+
+[[page]]
+path = "/auth/invite"
+method = "POST"
+json = '{"role":"crew","scope":"crew:zines","ttl_days":2}'
+as = ["root"]
+normalize = ['"code":"[A-Za-z0-9_-]+","link":"[^"]+"']
+
+# The admin ticket API.
+[[page]]
+path = "/api/admin/tickets"
+as = ["root", "bob", ""]
+normalize = ['"token":"[A-Za-z0-9_-]+"', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/support"
+as = ""
+form = { subject = "first", body = "x" }
+[[page.setup]]
+method = "POST"
+path = "/support"
+as = ""
+form = { subject = "second <b>", body = "y", contact = "signal: @me" }
+
+[[page]]
+path = "/api/admin/ticket/reply"
+method = "POST"
+json = '{"token":"{token}","body":"on it"}'
+as = ["root", "bob"]
+[[page.setup]]
+method = "POST"
+path = "/support"
+as = ""
+form = { subject = "first", body = "x" }
+capture = { token = '/support/t/([A-Za-z0-9_-]+)' }
+
+[[page]]
+path = "/api/admin/ticket/status"
+method = "POST"
+json = '{"token":"{token}","status":"closed"}'
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/support"
+as = ""
+form = { subject = "first", body = "x" }
+capture = { token = '/support/t/([A-Za-z0-9_-]+)' }
+
+[[page]]
+path = "/api/admin/ticket/status"
+method = "POST"
+json = '{"token":"nope","status":"sideways"}'
+as = ["root"]
+
+[[page]]
+path = "/api/admin/ticket/reply"
+method = "POST"
+json = '{"token":"nope","body":"x"}'
+as = ["root"]

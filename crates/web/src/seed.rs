@@ -113,6 +113,14 @@ impl Seed {
             .execute(db)
             .await?;
         }
+        // Rows the reference's harness gets from seed migrations the baseline leaves out
+        // (0003_savug_seed, 0014_agent_credentials), so pages listing groups and projects match.
+        sqlx::query("INSERT OR IGNORE INTO projects (id, name) VALUES ('savannah-underground', 'Savannah Underground Tours')")
+            .execute(db)
+            .await?;
+        sqlx::query("INSERT OR IGNORE INTO mail_groups (name) VALUES ('agents')")
+            .execute(db)
+            .await?;
         Ok(())
     }
 }

@@ -98,28 +98,6 @@ fn vault_page(body: &str, status: StatusCode, sess: Option<&Session>) -> Respons
     super::doc("board", body, status, sess, "")
 }
 
-fn encode_uri_component(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z'
-            | b'a'..=b'z'
-            | b'0'..=b'9'
-            | b'-'
-            | b'_'
-            | b'.'
-            | b'!'
-            | b'~'
-            | b'*'
-            | b'\''
-            | b'('
-            | b')' => out.push(char::from(b)),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
 /// JS `parseInt(value, 10)`, for `?page=` and `?quote=`.
 fn parse_int(value: Option<&String>) -> i64 {
     let s = value.map_or("", String::as_str).trim_start();
@@ -721,7 +699,7 @@ async fn forum(
         .await?;
         return Ok(super::redirect(&format!(
             "/board?msg={}",
-            encode_uri_component("forum created")
+            super::encode_uri_component("forum created")
         )));
     }
 
@@ -774,7 +752,7 @@ async fn forum(
         };
         return Ok(super::redirect(&format!(
             "/board/t/{id}?msg={}",
-            encode_uri_component(&format!("thread {word}"))
+            super::encode_uri_component(&format!("thread {word}"))
         )));
     }
     if let Some(id) = path
@@ -807,7 +785,7 @@ async fn forum(
             return Ok(super::redirect(&format!(
                 "/board/f/{}?msg={}",
                 th.forum_id,
-                encode_uri_component("thread deleted")
+                super::encode_uri_component("thread deleted")
             )));
         }
         let page = format!(
@@ -1263,7 +1241,7 @@ async fn post_action(
         let base = back.split('#').next().unwrap_or(&back);
         return Ok(super::redirect(&format!(
             "{base}?msg={}",
-            encode_uri_component("post deleted")
+            super::encode_uri_component("post deleted")
         )));
     }
     let page = format!(

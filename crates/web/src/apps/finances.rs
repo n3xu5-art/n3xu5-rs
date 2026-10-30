@@ -7,19 +7,17 @@
 //! (the reference's URLs, cached 5 minutes) only when a donation address is configured. XMR is
 //! logged by hand on purpose; see the page's own text.
 //!
-//! **Not yet:** the admin *form* path of `/auth/ledger` (it redirects back to `/admin`) comes
-//! with the admin port (RS-31). Here a form POST gets the API's `415 json only`.
+//! The ledger write itself is an admin op, so its route (form and JSON) lives in `super::admin`.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use n3xu5_core::Role;
 use serde_json::Value;
 
@@ -32,7 +30,6 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/finances", get(page))
         .route("/api/finances/ledger", get(api_ledger))
-        .route("/auth/ledger", post(add_entry))
 }
 
 // The page text, cut from the reference's template literal around its interpolations.
@@ -296,20 +293,13 @@ fn parse_float(v: &Value) -> f64 {
     }
 }
 
-async fn add_entry(
-    app: App,
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, AppError> {
-    if let Some(refused) = super::json_only(&headers) {
-        return Ok(refused);
-    }
-    let Some(admin) = app.session.filter(|s| s.role == Role::Admin) else {
-        return Ok(AppError::new(StatusCode::FORBIDDEN, "admin only").into_response());
-    };
-    // `req.json().catch(() => ({}))`: a body that isn't a JSON object reads as empty.
-    let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
+/// `addLedgerEntry`, for an admin (the caller checks), on the request's fields.
+pub(crate) async fn add_entry(
+    state: &AppState,
+    admin: &crate::session::Session,
+    b: &serde_json::Map<String, Value>,
+) -> Result<super::admin::Op, AppError> {
+    use super::admin::Op;
     let get = |k: &str| b.get(k).cloned().unwrap_or(Value::Null);
     let (entry_date, description, direction, amount_usd) = (
         get("entry_date"),
@@ -319,11 +309,10 @@ async fn add_entry(
     );
     let dir_ok = matches!(&direction, Value::String(d) if d == "in" || d == "out");
     if !truthy(&entry_date) || !truthy(&description) || !dir_ok || !truthy(&amount_usd) {
-        return Ok(AppError::new(
+        return Ok(Op::Err(
             StatusCode::BAD_REQUEST,
             "entry_date, description, direction (in/out), amount_usd required",
-        )
-        .into_response());
+        ));
     }
     let usd = parse_float(&amount_usd);
     if !usd.is_finite() {
@@ -355,7 +344,7 @@ async fn add_entry(
     .bind(admin.user_id.0)
     .execute(&state.db().await)
     .await?;
-    Ok(json_response("{\"ok\":true}".into()))
+    Ok(Op::Ok("{\"ok\":true}".into()))
 }
 
 #[cfg(test)]

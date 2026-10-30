@@ -44,10 +44,16 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
 - **Redeployed 2026-10-30:** image `3b378c8b8892` (`ed9a52f`). The previous image is kept as
   `localhost/n3xu5d:prev` (`e2a7131cb186`). The container was recreated with the same mounts
   and stopped cleanly in 385 ms. Accounts, factors and board threads survived.
+- **Redeployed 2026-10-30 again:** image `c44fb2414b43` (`4847227`: join at the IdP, admin).
+  `:prev` is now `3b378c8b8892`. The container stopped in 407 ms. The IdP's `/join` and the
+  co-op site's `/admin` answer, and the co-op site's `/join?code=` redirects to the IdP.
   - **To roll back:** `docker rm -f n3xu5d`, then the step-4 `docker run` with
     `localhost/n3xu5d:prev`.
-  - **To redeploy:** `just image` → `podman save localhost/n3xu5d:test | ssh n3xu5-vps docker load`
-    (tag the running one `:prev` first) → recreate the container as in step 4.
+  - **To redeploy:** `just image`, then tag the running image `:prev`, then
+    `podman save localhost/n3xu5d:test | gzip | ssh n3xu5-vps docker load`, then recreate the
+    container as in step 4. **Compress it:** the first attempt this time sent the 108 MB
+    uncompressed over a link with heavy packet loss and stalled at about 2 KB/s. Compressed,
+    over a recovered link, it took 14 s.
 
 
 

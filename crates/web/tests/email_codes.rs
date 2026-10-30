@@ -274,6 +274,7 @@ async fn the_relay_requests_match_the_reference() {
         to: ADDR.into(),
         subject: "s".into(),
         text: "t".into(),
+        ..Message::default()
     };
 
     let (url, seen) = stand_in(StatusCode::OK).await;

@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared test fixture. Loaded by scripts/ref-server.mjs (JS reference) and, from RS-20 on, by n3xu5d in test mode, so both servers start from the same state. Test-only values; nothing here is a real account or secret. 'session' is the raw cookie value; servers store only its sha256.",
+  "_comment": "Shared test fixture. Loaded by scripts/ref-server.mjs (JS reference) and, from RS-20 on, by n3xu5d in test mode, so both servers start from the same state. Test-only values; nothing here is a real account or secret. 'session' is the raw cookie value; servers store only its sha256. 'mail' and 'mail_bulk' are mail_objects rows (plus their stored ciphertext) for the webmail pages; bodies are base64 bytes standing in for OpenPGP messages, enc_meta a placeholder armor block.",
   "session_cookie": "n3xu5_session",
   "env": {
     "SESSION_TTL_H": "24",
@@ -9,25 +9,132 @@
     "XMR_DONATION_ADDRESS": "4TEST"
   },
   "rate_limits": {
-    "RL_AUTH": { "limit": 5, "period": 60 },
-    "RL_MSG": { "limit": 3, "period": 60 }
+    "RL_AUTH": {
+      "limit": 5,
+      "period": 60
+    },
+    "RL_MSG": {
+      "limit": 3,
+      "period": 60
+    }
   },
   "users": [
-    { "handle": "alice", "role": "crew", "session": "alice" },
-    { "handle": "bob", "role": "user", "session": "bob" },
-    { "handle": "root", "role": "admin", "session": "root" },
-    { "handle": "carol", "role": "user", "password": "correct-horse-battery" },
-    { "handle": "dana", "role": "crew", "password": "dana-crew-passphrase" }
+    {
+      "handle": "alice",
+      "role": "crew",
+      "session": "alice"
+    },
+    {
+      "handle": "bob",
+      "role": "user",
+      "session": "bob"
+    },
+    {
+      "handle": "root",
+      "role": "admin",
+      "session": "root"
+    },
+    {
+      "handle": "carol",
+      "role": "user",
+      "password": "correct-horse-battery"
+    },
+    {
+      "handle": "dana",
+      "role": "crew",
+      "password": "dana-crew-passphrase"
+    }
   ],
   "crew_emails": [
-    { "address": "alice@n3xu5.art", "handle": "alice", "forward_to": "alice@example.net" }
+    {
+      "address": "alice@n3xu5.art",
+      "handle": "alice",
+      "forward_to": "alice@example.net"
+    }
   ],
   "oidc_clients": [
-    { "client_id": "n3xu5-apex", "redirects": ["https://n3xu5.art/auth/callback"], "label": "n3xu5", "first_party": true },
-    { "client_id": "mail", "secret": "mail-client-secret-0123456789", "redirects": ["https://n3xu5.art/mail/callback"], "label": "n3xu5 mail", "first_party": true },
-    { "client_id": "zines", "secret": "zines-client-secret-0123456789", "redirects": ["https://zines.example/callback"], "label": "Forsyth Zines" },
-    { "client_id": "crewgit", "secret": "crewgit-client-secret-0123456", "redirects": ["https://git.example/callback"], "label": "Crew Git", "require_scope": "crew:git", "first_party": true },
-    { "client_id": "oldapp", "secret": "oldapp-client-secret-01234567", "redirects": ["https://old.example/callback"], "label": "Old app", "pkce_optional": true },
-    { "client_id": "game", "redirects": ["http://127.0.0.1/callback"], "label": "A game" }
+    {
+      "client_id": "n3xu5-apex",
+      "redirects": [
+        "https://n3xu5.art/auth/callback"
+      ],
+      "label": "n3xu5",
+      "first_party": true
+    },
+    {
+      "client_id": "mail",
+      "secret": "mail-client-secret-0123456789",
+      "redirects": [
+        "https://n3xu5.art/mail/callback"
+      ],
+      "label": "n3xu5 mail",
+      "first_party": true
+    },
+    {
+      "client_id": "zines",
+      "secret": "zines-client-secret-0123456789",
+      "redirects": [
+        "https://zines.example/callback"
+      ],
+      "label": "Forsyth Zines"
+    },
+    {
+      "client_id": "crewgit",
+      "secret": "crewgit-client-secret-0123456",
+      "redirects": [
+        "https://git.example/callback"
+      ],
+      "label": "Crew Git",
+      "require_scope": "crew:git",
+      "first_party": true
+    },
+    {
+      "client_id": "oldapp",
+      "secret": "oldapp-client-secret-01234567",
+      "redirects": [
+        "https://old.example/callback"
+      ],
+      "label": "Old app",
+      "pkce_optional": true
+    },
+    {
+      "client_id": "game",
+      "redirects": [
+        "http://127.0.0.1/callback"
+      ],
+      "label": "A game"
+    }
+  ],
+  "mail": [
+    {
+      "handle": "alice",
+      "received_at": 1793000000,
+      "read": true,
+      "body": "wWFsaWNlIG9uZQ=="
+    },
+    {
+      "handle": "alice",
+      "received_at": 1793003600,
+      "body": "wWFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIGFsaWNlIHR3bywgYSBsaXR0bGUgbG9uZ2VyIA=="
+    },
+    {
+      "handle": "alice",
+      "received_at": 1793007200,
+      "deleted_at": 1793010000,
+      "body": "wWFsaWNlIHRyYXNoZWQ="
+    },
+    {
+      "handle": "bob",
+      "received_at": 1793100000,
+      "body": "wWJvYiBvbmx5"
+    }
+  ],
+  "mail_bulk": [
+    {
+      "handle": "root",
+      "count": 57,
+      "start": 1792000000,
+      "step": 3600
+    }
   ]
 }

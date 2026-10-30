@@ -215,3 +215,21 @@ fn a_private_key_block_is_not_a_cert() {
         Some(PgpError::WrongKeyKind)
     );
 }
+
+#[test]
+fn a_binary_key_as_wkd_serves_it_parses_to_the_same_cert() {
+    use pgp::composed::Deserializable as _;
+    use pgp::ser::Serialize as _;
+    let (secret, cert) = make_key(&[1_700_000_100]);
+    let armored = cert.to_armored();
+    let (pk, _) = SignedPublicKey::from_armor_single(std::io::Cursor::new(armored)).unwrap();
+    let binary = pk.to_bytes().unwrap();
+    let from_bin = Cert::from_bytes(&binary).unwrap();
+    assert_eq!(from_bin.fingerprint(), cert.fingerprint());
+    let ct = encrypt(&[&from_bin], Payload::Text("via wkd"), Format::Armored, NOW).unwrap();
+    assert_eq!(decrypt_text(&ct, &secret, PASS).unwrap(), "via wkd");
+    assert!(matches!(
+        Cert::from_bytes(b"not a key"),
+        Err(PgpError::UnreadableKey)
+    ));
+}

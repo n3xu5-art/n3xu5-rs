@@ -13,3 +13,5 @@ n0v4 = "n0v4"
 fpr = "fpr"
 # COSE (RFC 9052), the key format WebAuthn credentials use
 cose = "cose"
+# z-base-32 (the WKD hash): the spec's test vector for "Joe.Doe" starts with it
+iy = "iy"

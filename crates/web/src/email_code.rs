@@ -176,6 +176,7 @@ async fn send_code(
             to: to.to_string(),
             subject,
             text,
+            ..Message::default()
         })
         .await
     {

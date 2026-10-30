@@ -13,11 +13,18 @@ use serde_json::json;
 use crate::config::{MailConfig, Relay};
 
 /// A message as handed to the relay (or the test outbox).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Message {
     pub to: String,
     pub subject: String,
     pub text: String,
+    /// The sender, when it isn't the configured `[mail] from` (webmail sends as the member).
+    pub from: Option<String>,
+    /// The display name, when it isn't the configured `from_name`.
+    pub from_name: Option<String>,
+    pub reply_to: Option<String>,
+    /// A styled HTML part alongside the text (webmail's Markdown, unencrypted mail only).
+    pub html: Option<String>,
 }
 
 pub enum Mailer {
@@ -89,6 +96,15 @@ impl Mailer {
         })
     }
 
+    /// The domain members send as (`<handle>@<domain>`): the configured `[mail] from`'s.
+    /// `None` when nothing is configured, and in test mode.
+    pub fn sending_domain(&self) -> Option<&str> {
+        match self {
+            Mailer::Relay { from, .. } => from.split_once('@').map(|(_, d)| d),
+            _ => None,
+        }
+    }
+
     /// Can anything be sent at all? (Email codes are offered only if so.)
     pub fn is_on(&self) -> bool {
         !matches!(self, Mailer::Off)
@@ -118,19 +134,39 @@ impl Mailer {
                 client,
             } => (relay, key, from, from_name, endpoint, client),
         };
+        let from = m.from.as_deref().unwrap_or(from);
+        let from_name = m.from_name.as_deref().unwrap_or(from_name);
         let req = match relay {
-            Relay::Resend => client.post(endpoint).bearer_auth(key).json(&json!({
-                "from": format!("\"{}\" <{from}>", from_name.replace('"', "'")),
-                "to": m.to, "subject": m.subject, "text": m.text,
-            })),
-            Relay::Brevo => client
-                .post(endpoint)
-                .header("api-key", key)
-                .header("accept", "application/json")
-                .json(&json!({
+            Relay::Resend => {
+                let mut payload = json!({
+                    "from": format!("\"{}\" <{from}>", from_name.replace('"', "'")),
+                    "to": m.to, "subject": m.subject, "text": m.text,
+                });
+                if let Some(html) = &m.html {
+                    payload["html"] = json!(html);
+                }
+                if let Some(r) = &m.reply_to {
+                    payload["reply_to"] = json!(r);
+                }
+                client.post(endpoint).bearer_auth(key).json(&payload)
+            }
+            Relay::Brevo => {
+                let mut payload = json!({
                     "sender": { "email": from, "name": from_name },
                     "to": [{ "email": m.to }], "subject": m.subject, "textContent": m.text,
-                })),
+                });
+                if let Some(html) = &m.html {
+                    payload["htmlContent"] = json!(html);
+                }
+                if let Some(r) = &m.reply_to {
+                    payload["replyTo"] = json!({ "email": r });
+                }
+                client
+                    .post(endpoint)
+                    .header("api-key", key)
+                    .header("accept", "application/json")
+                    .json(&payload)
+            }
         };
         let res = req
             .send()

@@ -1,0 +1,248 @@
+# RS-33 webmail: the inbox (paging, unread, trash, sort, flash + undo), bulk actions, the
+# .gpg download, the passphrase-unlock page, compose -> preview, and the JSON API. Mail comes
+# from seed.json's `mail` / `mail_bulk` fixtures, which both servers load identically. Not
+# listed: signed-out pages (the IdP sign-in divergence), and actually sending (the reference
+# harness has no relay key; n3xu5d's test outbox) -- see crates/web/tests/mail.rs.
+
+[[page]]
+path = "/mail"
+as = ["alice", "bob", "root"]
+
+[[page]]
+path = "/mail/"
+as = ["alice"]
+[[page.setup]]
+method = "POST"
+path = "/account/js"
+as = "alice"
+form = { value = "1" }
+
+[[page]]
+path = "/mail?view=trash"
+as = ["alice", "bob"]
+
+[[page]]
+path = "/mail?filter=unread"
+as = ["alice", "root"]
+
+[[page]]
+path = "/mail?sort=oldest&page=2"
+as = ["root"]
+
+[[page]]
+path = "/mail?page=2"
+as = ["root"]
+
+[[page]]
+path = "/mail?page=99&filter=unread"
+as = ["root"]
+
+[[page]]
+path = "/mail?page=-3&sort=oldest"
+as = ["root"]
+
+[[page]]
+path = "/mail?view=trash&filter=unread"
+as = ["alice"]
+
+[[page]]
+path = "/mail?msg=2%20messages%20moved%20to%20trash&undo=3,x,5"
+as = ["alice"]
+
+[[page]]
+path = "/mail?msg=hi%20%3Cthere%3E"
+as = ["bob"]
+
+[[page]]
+path = "/mail/nope"
+as = ["bob"]
+
+[[page]]
+path = "/mail/keys"
+as = ["bob"]
+
+[[page]]
+path = "/mail/keys"
+as = ["alice"]
+[[page.setup]]
+method = "POST"
+path = "/account/js"
+as = "alice"
+form = { value = "1" }
+
+[[page]]
+path = "/mail/act"
+method = "POST"
+form = { action = "trash", id = "2" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/act"
+method = "POST"
+form = { action = "restore", id = "3", view = "trash" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/act"
+method = "POST"
+form = { action = "read", id = "2" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/act"
+method = "POST"
+form = { action = "unread", id = "4" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/act"
+method = "POST"
+form = { action = "explode", id = "1" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/act"
+method = "POST"
+form = { action = "read" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/act"
+method = "POST"
+form = { action = "read", id = "abc" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/act"
+as = ["alice"]
+
+[[page]]
+path = "/mail?view=trash"
+as = ["alice"]
+[[page.setup]]
+method = "POST"
+path = "/mail/act"
+as = "alice"
+form = { action = "trash", id = "1" }
+
+[[page]]
+path = "/mail/dl?id=1"
+as = ["alice", "bob"]
+
+[[page]]
+path = "/mail/dl?id=999"
+as = ["alice"]
+
+[[page]]
+path = "/mail/dl?id=1"
+as = [""]
+
+[[page]]
+path = "/mail"
+as = ["alice"]
+[[page.setup]]
+method = "GET"
+path = "/mail/dl?id=2"
+as = "alice"
+
+[[page]]
+path = "/mail/compose"
+as = ["alice", "bob"]
+
+[[page]]
+path = "/mail/compose?to=a%40b.example&subject=re%3A%20%3Cx%3E"
+as = ["alice"]
+
+[[page]]
+path = "/mail/compose"
+method = "POST"
+form = { to = "", body = "x" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/compose"
+method = "POST"
+form = { to = "x@example.org", body = "hi" }
+as = ["bob"]
+
+[[page]]
+path = "/mail/compose"
+method = "POST"
+form = { to = "someone@example.org", subject = "Hi <there>", body = "# Hello\n\n**bold** & [l](https://example.org)\n- a\n- b", fmt = "md" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/compose"
+method = "POST"
+form = { to = "someone@example.org", subject = "", body = "plain\nlines & <tags>" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/compose"
+method = "POST"
+form = { to = "alice@n3xu5.art", body = "to crew without a key" }
+as = ["alice"]
+
+[[page]]
+path = "/mail/send"
+as = ["alice"]
+
+[[page]]
+path = "/api/mail/list"
+as = ["alice", "root", ""]
+
+[[page]]
+path = "/api/mail/obj?id=1"
+as = ["alice", "bob"]
+
+[[page]]
+path = "/api/mail/obj"
+as = ["alice"]
+
+[[page]]
+path = "/api/mail/read"
+method = "POST"
+json = '{"id":2}'
+as = ["alice", ""]
+
+[[page]]
+path = "/api/mail/read"
+method = "POST"
+json = '{}'
+as = ["alice"]
+
+[[page]]
+path = "/api/mail/preview"
+method = "POST"
+json = '{"to":"someone@example.org"}'
+as = ["alice", "bob"]
+
+[[page]]
+path = "/api/mail/preview"
+method = "POST"
+json = '{"to":"Alice@N3xu5.art"}'
+as = ["alice"]
+
+[[page]]
+path = "/api/mail/preview"
+method = "POST"
+json = '{}'
+as = ["alice"]
+
+[[page]]
+path = "/api/mail/send"
+method = "POST"
+json = '{"to":"x@y.example"}'
+as = ["alice"]
+
+[[page]]
+path = "/api/mail/send"
+method = "POST"
+json = '{"to":"x@y.example","body":"b"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/mail/send"
+method = "POST"
+json = '{"to":"alice@n3xu5.art","body":"b"}'
+as = ["alice"]

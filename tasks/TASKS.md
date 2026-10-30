@@ -508,6 +508,43 @@ immutable once set.
 
 **Not yet:** the public user pages (`*.n3xu5.art`, RS-32).
 
+### RS-33 — webmail · C · ✅ done 10-30
+
+`/mail` and `/api/mail/*` (`apps/mail.rs` for reading, `apps/mail_send.rs` for sending) are the
+reference's webmail. The server holds only ciphertext; reading happens in the browser or with
+`gpg`.
+- **Reading:** the inbox (50 a page, unread filter, trash, sort, flash with undo), bulk
+  read/unread/trash/restore, the `.gpg` download (marks read), the passphrase-unlock page, and
+  the JSON list, object and read routes.
+- **Sending:** compose, then a preview and confirm, then send; and the JSON preview and send.
+  Encryption is to the recipient's key: their member record for a crew address, else WKD. Crew
+  mail without a key is refused. Unencrypted Markdown gets a styled HTML part.
+- **Markdown:** the email renderer is ported with JS regex semantics. Its two negative
+  lookaheads are emulated by retrying one character on. `tests/mail_markdown.rs` checks 18
+  tricky inputs against the reference's own `/md.mjs` under node.
+
+**Deliberate differences:**
+- **One relay** (`[mail]`), instead of the reference's Resend-or-Brevo by domain. Members send as
+  `<handle>@<relay from-domain>` (the reference: `@n3xu5.art`), Reply-To their real address.
+- **WKD only for public DNS names** (dotted, no IP literal or port, HTTPS, no redirects). On the
+  VPS a member-chosen domain could otherwise aim at the internal network. Test mode makes no
+  lookups, as the reference harness blocks fetches.
+
+**Plumbing:**
+- The mailer's `Message` gained optional from, display name, Reply-To and HTML.
+- `n3xu5_pgp::Cert::from_bytes` parses binary (WKD) keys.
+- The `sha1` dependency is used for the WKD hash, checked against the spec's example.
+- `seed.json` has mail fixtures (`mail`, `mail_bulk`), loaded identically by
+  `scripts/ref-server.mjs` and `seed.rs`.
+
+**Verification:**
+- **Parity:** `scenarios/pages/mail.toml` has 57 checks, all byte-identical (signed-out pages
+  and real sends aren't listed).
+- **Tests:** `tests/mail.rs` covers multi-id bulk actions (deduplicated, other members' ids
+  ignored). It also covers sends through the test outbox: encrypted to a crew key (decrypted in
+  the test, no HTML part) and unencrypted Markdown (with its HTML part), the JSON send, and the
+  GET bounce.
+
 ### RS-32 — public pages (user sites, apex landing, management portal) · C · ✅ done 10-30
 
 `user_pages.rs` ports two reference workers:

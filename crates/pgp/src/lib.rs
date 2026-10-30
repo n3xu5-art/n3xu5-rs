@@ -171,6 +171,13 @@ impl Cert {
         Ok(Cert(key))
     }
 
+    /// Parse a binary (unarmored) public key, as WKD serves it. Verifies the self-signatures.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Cert, PgpError> {
+        let key = SignedPublicKey::from_bytes(bytes).map_err(|_| PgpError::UnreadableKey)?;
+        key.verify_bindings().map_err(|_| PgpError::UnreadableKey)?;
+        Ok(Cert(key))
+    }
+
     /// Primary-key fingerprint, uppercase hex (40 chars for v4 keys).
     pub fn fingerprint(&self) -> String {
         hex_digits(&self.0.fingerprint().to_string())

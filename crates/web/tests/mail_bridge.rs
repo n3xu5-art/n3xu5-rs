@@ -195,7 +195,8 @@ async fn forged_stale_and_replayed_requests_are_refused() {
     // A fresh nonce for an already-stored key is a duplicate, not a second copy.
     let r = post(&state, &key, now, "nonce-ffffffffffffffff", &body).await;
     assert_eq!(r.body, r#"{"ok":true,"duplicate":true}"#);
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM mail_objects")
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM mail_objects WHERE r2_key = ?")
+        .bind(format!("{bob}/{UUID}"))
         .fetch_one(&state.db().await)
         .await
         .unwrap();

@@ -252,10 +252,11 @@ async fn fresh_live(
 ) -> Result<Live, StartError> {
     let (db, store) = if config.test_mode {
         let db = n3xu5_db::open_memory().await?;
+        let store = Store::memory();
         if let Some(seed) = seed {
-            seed.apply(&db).await?;
+            seed.apply(&db, &store).await?;
         }
-        (db, Store::memory())
+        (db, store)
     } else {
         std::fs::create_dir_all(&config.data_dir)?;
         let db = n3xu5_db::open_file(&config.data_dir.join("n3xu5.db")).await?;

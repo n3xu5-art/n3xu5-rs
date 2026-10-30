@@ -54,6 +54,18 @@ function reset() {
   }
   for (const c of seed.crew_emails || []) ins('crew_emails', { address: c.address, user_id: ids[c.handle], forward_to: c.forward_to });
   buckets = { MAIL: new Map(), PAGES: new Map(), FILES: new Map() };
+  // Mail fixtures (webmail, RS-33): the same rows and objects seed.rs gives n3xu5d.
+  const mail = (handle, i, receivedAt, read, deletedAt, body) => {
+    const key = `${ids[handle]}/seed-${String(i).padStart(4, '0')}`;
+    buckets.MAIL.set(key, { bytes: new Uint8Array(body), httpMetadata: {}, customMetadata: {}, uploaded: new Date() });
+    ins('mail_objects', { user_id: ids[handle], r2_key: key, size: body.length, received_at: receivedAt,
+      read: read ? 1 : 0, deleted_at: deletedAt ?? null,
+      enc_meta: `-----BEGIN PGP MESSAGE-----\n\nseed ${i}\n-----END PGP MESSAGE-----` });
+  };
+  let n = 0;
+  for (const m of seed.mail || []) mail(m.handle, n++, m.received_at, m.read, m.deleted_at, Buffer.from(m.body, 'base64'));
+  for (const b of seed.mail_bulk || [])
+    for (let j = 0; j < b.count; j++) mail(b.handle, n++, b.start + j * b.step, j % 3 === 0, null, Buffer.from(`\xc1bulk ${j}`, 'latin1'));
   windows = new Map();
 }
 

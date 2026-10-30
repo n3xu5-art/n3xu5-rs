@@ -508,7 +508,7 @@ immutable once set.
 
 **Not yet:** the public user pages (`*.n3xu5.art`, RS-32).
 
-### RS-32 — public pages (user sites + apex landing) · C · ✅ done 10-30 (management-portal not yet)
+### RS-32 — public pages (user sites, apex landing, management portal) · C · ✅ done 10-30
 
 `user_pages.rs` ports two reference workers:
 - **`n3xu5-pages`:** a member's site at `<handle>.<coop domain>`, plus up to three project
@@ -539,7 +539,26 @@ does. A member's page on a same-site subdomain can run scripts. The apps' Origin
 JSON-only gate and host-only `SameSite=Strict` cookies keep it from acting as the member, but a
 `script-src 'none'` CSP on member pages would remove the question.
 
-**Not yet:** `management-portal` (Basic-auth media portal, ranged R2 reads).
+**Management portal (`portal.rs`, done 10-30):** the reference's `management-portal`:
+- **Contents:** static pages plus `/media/*` streamed from the store's `media` namespace, with
+  its byte-range rules.
+- **Sign-in through the IdP (Nova, 10-30)**, replacing the hard-coded username and shared
+  Basic-auth password. The portal is a `persona` tenant with `idp`, `sso_client` and
+  `[tenant.portal]` (`assets` directory, `scope` default `portal:management`). Members holding
+  that grant, and admins, get in.
+- **Gate:** every request on the host is answered by the portal except `/portal/login`,
+  `/portal/logout` and `/auth/callback`.
+- **Static paths:** `x` also tries `x.html` and `x/index.html`, like Cloudflare's assets.
+- **Media headers:** the store keeps no per-object metadata, so the content type comes from the
+  file extension and there's no ETag.
+- **Tests:** `tests/portal.rs`: the IdP redirect with no password field, grant/admin/none,
+  asset resolution and traversal refused, ranges (exact, suffix, clamped, multi refused), full
+  GET headers and `?download`, and startup refusing a misconfigured portal.
+- **To switch it on** (whenever the portal moves):
+  1. Register an OIDC client for `https://management.n0v4-n3xu5.art/auth/callback`.
+  2. Add the tenant.
+  3. Copy `public/` across and the `management-media` bucket into `media/` (RS-50).
+  4. Invite its user and grant them `portal:management`.
 
 ### RS-27 — files · C · ✅ done 10-30
 

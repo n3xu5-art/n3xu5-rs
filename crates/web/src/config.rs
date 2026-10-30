@@ -194,6 +194,24 @@ pub struct TenantConfig {
     /// `n3xu5-pages` worker on `*.n3xu5.art`). Exact tenants (`sso.…`, `beta.…`) still win.
     #[serde(default)]
     pub user_pages: bool,
+    /// `persona` with `idp` only: this host is a private portal (RS-32, the reference's
+    /// `management-portal`): static pages plus `/media/*`, for members holding a grant.
+    #[serde(default)]
+    pub portal: Option<PortalConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortalConfig {
+    /// The portal's static pages (the reference's `public/`).
+    pub assets: PathBuf,
+    /// The grant scope that opens it (issued from `/admin`); admins always can.
+    #[serde(default = "default_portal_scope")]
+    pub scope: String,
+}
+
+fn default_portal_scope() -> String {
+    "portal:management".into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

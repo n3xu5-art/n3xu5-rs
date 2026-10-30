@@ -43,10 +43,11 @@ use crate::state::AppState;
 use crate::{Tenant, oidc};
 
 /// The reference's login surfaces (`authStep` bases), plus `sso` so the `/sso` hub can send a
-/// signed-out member to sign in and back to the hub. `/auth/login` (JSON) isn't here: it's
+/// signed-out member to sign in and back to the hub, and `portal` for private portals
+/// (`crate::portal`). `/auth/login` (JSON) isn't here: it's
 /// retired with the rest of in-app password handling.
-pub const APPS: [&str; 9] = [
-    "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso",
+pub const APPS: [&str; 10] = [
+    "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso", "portal",
 ];
 const STATE_COOKIE: &str = "n3xu5_rp";
 const PENDING_TTL: i64 = 600;

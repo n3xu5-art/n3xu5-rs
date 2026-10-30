@@ -16,6 +16,7 @@ pub mod modules;
 pub mod oidc;
 pub mod oidc_keys;
 pub mod passkey;
+pub mod portal;
 pub mod ratelimit;
 pub mod rp;
 pub mod security;
@@ -117,8 +118,14 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
         req.headers(),
         req.extensions().get::<ConnectInfo<SocketAddr>>(),
     );
+    let portal = state.0.portals.get(&tenant.domain).cloned();
     req.extensions_mut().insert(tenant);
     req.extensions_mut().insert(ClientIp(ip));
+    if let Some(p) = portal
+        && !portal::routed(req.uri().path())
+    {
+        return portal::serve(&state, &p, req).await;
+    }
     next.run(req).await
 }
 

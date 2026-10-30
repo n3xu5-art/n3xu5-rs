@@ -28,6 +28,8 @@ pub struct Inner {
     pub tenants: BTreeMap<Domain, TenantKind>,
     /// Coop domains whose one-label subdomains are members' sites (`user_pages = true`).
     pub user_pages: std::collections::BTreeSet<Domain>,
+    /// Private portals by host (`[tenant.portal]`).
+    pub portals: BTreeMap<Domain, crate::config::PortalConfig>,
     pub modules: Modules,
     /// The reference's `[vars]`: from the config, or the seed in test mode.
     pub env: BTreeMap<String, String>,
@@ -114,6 +116,24 @@ impl AppState {
             user_pages
                 .insert(Domain::parse(&t.domain).map_err(|e| StartError::Config(e.to_string()))?);
         }
+        let mut portals = BTreeMap::new();
+        for t in &config.tenants {
+            let Some(p) = &t.portal else { continue };
+            if t.kind != TenantKind::Persona || t.idp.is_none() {
+                return Err(StartError::Config(format!(
+                    "tenant {:?}: a portal is a kind = \"persona\" tenant with `idp` and `sso_client`",
+                    t.domain
+                )));
+            }
+            if !p.assets.is_dir() {
+                return Err(StartError::Config(format!(
+                    "tenant {:?}: portal assets {:?} is not a directory",
+                    t.domain, p.assets
+                )));
+            }
+            let d = Domain::parse(&t.domain).map_err(|e| StartError::Config(e.to_string()))?;
+            portals.insert(d, p.clone());
+        }
         let modules = Modules::load(&config.static_dir)?;
         let seal = load_seal_key(&config)?;
         let oidc = load_oidc_keys(&config)?;
@@ -157,6 +177,7 @@ impl AppState {
             config,
             tenants,
             user_pages,
+            portals,
             modules,
             env,
             cookie_name,

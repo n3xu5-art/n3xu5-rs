@@ -498,6 +498,28 @@ is `/mail` headers, which isn't ported), reference 29/29.
 **Not yet:** the JSON `/api/account/*` routes, and the public user pages (`*.n3xu5.art`,
 RS-32).
 
+### RS-27 — files · C · ✅ done 10-30
+
+`/files` and `/api/files*` (`apps/files.rs`) are the reference's encrypted file store:
+- the page (ciphertext list, delete form, and the unlock and upload panel when JS is on);
+- list, upload, download and delete.
+
+The server only ever holds `IV || ciphertext` and an encrypted name, in the store's `files`
+namespace.
+
+**Reference bug fixed:** its own upload never worked. `files.mjs` POSTs raw ciphertext with
+no Content-Type, and the JSON-only gate answered `415 json only` (checked against the
+reference). Here `POST /api/files` also accepts no Content-Type or `application/octet-stream`,
+from this site's Origin, so `files.mjs` stays byte-identical. CSRF defence is unchanged: the
+session cookie is `SameSite=Strict`.
+
+**Verification:**
+- **Parity:** `scenarios/pages/files.toml` has 25 checks, all byte-identical. Uploads use
+  the reference's one working path, a JSON-labelled body.
+- **Tests:** `tests/files.rs` covers the raw upload from this Origin and refused from another,
+  other content types refused, the bytes round trip, owner-only download, deletion removing
+  the stored object, the quota, and the JS page.
+
 ### RS-26 — calendar · C · ✅ done 10-30
 
 `/cal`, the `.ics` feeds and `/api/cal/*` (`apps/calendar.rs`) are the reference's:

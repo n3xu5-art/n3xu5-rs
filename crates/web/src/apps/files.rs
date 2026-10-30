@@ -1,0 +1,427 @@
+//! `/files` and `/api/files*` (RS-27): each member's encrypted file storage, byte-identical to
+//! the reference's `fileWeb` / `filePage` and the files API. The server stores exactly what
+//! it's sent: a file is `IV || AES-GCM ciphertext` under the member's user data key, and its
+//! name travels as base64url ciphertext in `?name=`. Nothing here can read either.
+//!
+//! **One deliberate fix:** the reference's own upload never worked. Its browser module
+//! (`files.mjs`) POSTs the raw ciphertext with no `Content-Type`, and the API's JSON-only gate
+//! refused that with `415 json only`; only a body mislabelled `application/json` got through.
+//! Here `POST /api/files` also takes no `Content-Type` or `application/octet-stream`, from this
+//! site's own Origin, so the served `files.mjs` stays byte-identical. The CSRF defence is
+//! unchanged: the session cookie is `SameSite=Strict`, so a cross-site request carries no
+//! session.
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{OriginalUri, Request, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get, post};
+use bytes::Bytes;
+use n3xu5_store::{Key, Namespace};
+use serde_json::Value;
+use sqlx::SqlitePool;
+
+use super::{App, esc};
+use crate::error::AppError;
+use crate::idp::origin_ok;
+use crate::session::Session;
+use crate::state::AppState;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/files", any(web))
+        .route("/files/", any(web))
+        .route("/files/{*rest}", any(web))
+        .route("/api/files", get(api_list).post(api_upload))
+        .route("/api/files/dl", get(api_download))
+        .route("/api/files/del", post(api_delete))
+}
+
+/// 10 GB per member unless the account sets its own quota.
+const DEFAULT_QUOTA: i64 = 10_737_418_240;
+/// 100 MB per upload.
+const MAX_UPLOAD: usize = 100 * 1024 * 1024;
+
+fn quota(sess: &Session) -> i64 {
+    sess.files_quota.filter(|&q| q > 0).unwrap_or(DEFAULT_QUOTA)
+}
+
+fn json(status: StatusCode, body: String) -> Response {
+    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+}
+
+fn err(status: StatusCode, msg: &str) -> Response {
+    AppError::new(status, msg).into_response()
+}
+
+async fn used(db: &SqlitePool, user_id: i64) -> Result<i64, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(SUM(size), 0) AS used FROM user_files WHERE user_id = ?",
+    )
+    .bind(user_id)
+    .fetch_one(db)
+    .await?)
+}
+
+#[derive(sqlx::FromRow)]
+struct FileRow {
+    id: i64,
+    name_ct: String,
+    size: i64,
+    uploaded_at: i64,
+}
+
+async fn rows(db: &SqlitePool, user_id: i64) -> Result<Vec<FileRow>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT id, name_ct, size, uploaded_at FROM user_files WHERE user_id = ? ORDER BY id DESC LIMIT 500",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?)
+}
+
+/// `deleteFileRow`: `Some("not found")`, or `None` once the row (and its object) is gone.
+async fn delete_row(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+    id: Option<&Value>,
+) -> Result<Option<&'static str>, AppError> {
+    let q = super::rows::bind(
+        sqlx::query("SELECT r2_key FROM user_files WHERE id = ? AND user_id = ?"),
+        id,
+    )
+    .map_err(AppError::Internal)?;
+    let Some(row) = q.bind(user_id).fetch_optional(db).await? else {
+        return Ok(Some("not found"));
+    };
+    let key: String = sqlx::Row::try_get(&row, "r2_key")?;
+    super::rows::bind(
+        sqlx::query("DELETE FROM user_files WHERE id = ? AND user_id = ?"),
+        id,
+    )
+    .map_err(AppError::Internal)?
+    .bind(user_id)
+    .execute(db)
+    .await?;
+    // `env.FILES.delete(key).catch(() => {})`: a missing object isn't an error.
+    if let Ok(k) = Key::parse(&key) {
+        let _ = state.store().await.delete(Namespace::Files, &k).await;
+    }
+    Ok(None)
+}
+
+// ── the API ───────────────────────────────────────────────────────────────────────────────
+
+async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let db = state.db().await;
+    let files: Vec<String> = rows(&db, sess.user_id.0)
+        .await?
+        .iter()
+        .map(|f| {
+            format!(
+                "{{\"id\":{},\"name_ct\":{},\"size\":{},\"uploaded_at\":{}}}",
+                f.id,
+                super::rows::json_str(&f.name_ct),
+                f.size,
+                f.uploaded_at
+            )
+        })
+        .collect();
+    Ok(json(
+        StatusCode::OK,
+        format!(
+            "{{\"quota\":{},\"used\":{},\"files\":[{}]}}",
+            quota(sess),
+            used(&db, sess.user_id.0).await?,
+            files.join(",")
+        ),
+    ))
+}
+
+/// The upload's own gate (see the module docs): JSON as the reference allowed, or the raw
+/// ciphertext its client actually sends, from this site.
+fn upload_refused(headers: &HeaderMap) -> Option<Response> {
+    let essence = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|ct| {
+            ct.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase()
+        });
+    match essence.as_deref() {
+        Some("application/json") => None,
+        None | Some("") | Some("application/octet-stream") if origin_ok(headers) => None,
+        _ => Some(err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only")),
+    }
+}
+
+/// `b64urlDecode` succeeds: base64(url) characters, and not one stray character past a group.
+fn b64url_ok(s: &str) -> bool {
+    s.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'+' | b'/'))
+        && s.len() % 4 != 1
+}
+
+async fn api_upload(
+    app: App,
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<Response, AppError> {
+    if let Some(r) = upload_refused(req.headers()) {
+        return Ok(r);
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let name = url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
+        .find(|(k, _)| k == "name")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
+    if name.is_empty() || name.chars().count() < 16 || name.chars().count() > 4096 {
+        return Ok(err(
+            StatusCode::BAD_REQUEST,
+            "name (base64url IV||ciphertext) required",
+        ));
+    }
+    if !b64url_ok(&name) {
+        return Ok(err(StatusCode::BAD_REQUEST, "name is not valid base64url"));
+    }
+    let too_big = || {
+        err(
+            StatusCode::BAD_REQUEST,
+            "body must be IV||ciphertext, 16 bytes..100 MB",
+        )
+    };
+    let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_UPLOAD).await else {
+        return Ok(too_big());
+    };
+    if body.len() < 16 {
+        return Ok(too_big());
+    }
+    let db = state.db().await;
+    let uid = sess.user_id.0;
+    if used(&db, uid).await? + body.len() as i64 > quota(sess) {
+        return Ok(err(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
+    }
+    let key = n3xu5_store::keys::file(uid);
+    let size = body.len() as i64;
+    state
+        .store()
+        .await
+        .put(Namespace::Files, &key, body)
+        .await
+        .map_err(|e| AppError::Internal(format!("store: {e}")))?;
+    let id = sqlx::query(
+        "INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at) VALUES (?, ?, ?, ?, unixepoch())",
+    )
+    .bind(uid)
+    .bind(key.as_str())
+    .bind(&name)
+    .bind(size)
+    .execute(&db)
+    .await?
+    .last_insert_rowid();
+    Ok(json(StatusCode::OK, format!("{{\"ok\":true,\"id\":{id}}}")))
+}
+
+async fn api_download(
+    app: App,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let id = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+        .find(|(k, _)| k == "id")
+        .map(|(_, v)| Value::String(v.into_owned()));
+    let db = state.db().await;
+    let row = super::rows::bind(
+        sqlx::query("SELECT r2_key FROM user_files WHERE id = ? AND user_id = ?"),
+        id.as_ref(),
+    )
+    .map_err(AppError::Internal)?
+    .bind(sess.user_id.0)
+    .fetch_optional(&db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    let key: String = sqlx::Row::try_get(&row, "r2_key")?;
+    let obj: Option<Bytes> = match Key::parse(&key) {
+        Ok(k) => state
+            .store()
+            .await
+            .get(Namespace::Files, &k)
+            .await
+            .map_err(|e| AppError::Internal(format!("store: {e}")))?,
+        Err(_) => None,
+    };
+    let Some(obj) = obj else {
+        return Ok(err(StatusCode::GONE, "object missing"));
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (header::CONTENT_DISPOSITION, "attachment"),
+        ],
+        Body::from(obj),
+    )
+        .into_response())
+}
+
+async fn api_delete(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    if let Some(r) = super::json_only(&headers) {
+        return Ok(r);
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
+    let db = state.db().await;
+    Ok(
+        match delete_row(&state, &db, sess.user_id.0, b.get("id")).await? {
+            Some(e) => err(StatusCode::NOT_FOUND, e),
+            None => json(StatusCode::OK, "{\"ok\":true}".into()),
+        },
+    )
+}
+
+// ── the page ──────────────────────────────────────────────────────────────────────────────
+
+/// `fmt`: MB to one decimal from 1 MiB up, else whole KB (never under 1).
+fn fmt_size(n: i64) -> String {
+    if n >= 1_048_576 {
+        format!("{} MB", super::js::to_fixed(n as f64 / 1_048_576.0, 1))
+    } else {
+        format!("{} KB", ((n as f64 / 1024.0).round() as i64).max(1))
+    }
+}
+
+const JS_PANEL: &str = "<div class=\"panel\" id=\"files-pgp-panel\">
+<label>your private key (armored, in-memory only — unlocks your user data key)</label>
+<textarea id=\"files-pgp-key\" autocomplete=\"off\" placeholder=\"-----BEGIN PGP PRIVATE KEY BLOCK-----
+...
+-----END PGP PRIVATE KEY BLOCK-----\" rows=\"4\"></textarea>
+<label>passphrase (leave blank if your key is not passphrase-protected)</label>
+<input type=\"password\" id=\"files-pgp-pass\" autocomplete=\"off\" placeholder=\"key passphrase\">
+<button id=\"files-pgp-load\" type=\"button\">unlock data key</button>
+<span id=\"files-pgp-status\" class=\"hint\"></span>
+</div>
+<div class=\"panel\" id=\"files-upload\">
+<label>add a file</label><input type=\"file\" id=\"files-input\" multiple>
+<button id=\"files-upload-go\" type=\"button\">encrypt &amp; upload →</button>
+<span id=\"files-upload-status\" class=\"hint\"></span>
+</div>
+<script src=\"/files.mjs\" type=\"module\"></script>";
+
+const NO_JS_NOTE: &str = "<p class=\"note\">Uploading and inline reading need JavaScript (it encrypts in your browser with your user data key — never on the server). With it off, this page shows ciphertext only: download a file and decrypt it off-line with your own tooling (<code>openssl enc -d -aes-256-gcm -K &lt;udk hex&gt; -iv &lt;first 12 bytes of the file as hex&gt; -in file.bin</code>). Files are encrypted with your user data key — create one at <a href=\"/account\">/account</a> or by visiting <a href=\"/mail\">webmail</a>.</p>";
+
+fn file_page(sess: &Session, msg: &str, rows: &[FileRow]) -> Response {
+    let total: i64 = rows.iter().map(|r| r.size).sum();
+    let list = if rows.is_empty() {
+        "<p class=\"hint\">no files yet.</p>".to_string()
+    } else {
+        let body: String = rows
+            .iter()
+            .map(|r| {
+                let d = super::jsdate::parts(r.uploaded_at);
+                format!(
+                    "<tr>
+<td>#{id}</td><td>{size}</td><td>{y:04}-{m:02}-{day:02}</td>
+<td><a href=\"/api/files/dl?id={id}\">download</a> · <form method=\"post\" action=\"/files/del\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"submit\" value=\"delete\"></form></td>
+</tr>",
+                    id = r.id,
+                    size = fmt_size(r.size),
+                    y = d.year,
+                    m = d.month0 + 1,
+                    day = d.day,
+                )
+            })
+            .collect();
+        format!(
+            "<table>
+<thead><tr><th>file</th><th>size (ciphertext)</th><th>uploaded</th><th></th></tr></thead>
+<tbody>{body}</tbody></table>"
+        )
+    };
+    let note = if msg.is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"ok\">{}</p>", esc(msg))
+    };
+    let body = format!(
+        "<h1><em>n3xu5</em> // files</h1>
+<p class=\"sub\" id=\"files-summary\">{used} of {quota} used — everything is encrypted with your user data key in the browser; the server stores only ciphertext.</p>
+{note}
+{js}
+<h2>files</h2>
+<div id=\"files-list\">{list}</div>",
+        used = fmt_size(total),
+        quota = fmt_size(quota(sess)),
+        js = if sess.js_enabled { JS_PANEL } else { NO_JS_NOTE },
+    );
+    super::doc("files", &body, StatusCode::OK, Some(sess), "")
+}
+
+async fn web(
+    app: App,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(super::sign_in(&app.site, "/files"));
+    };
+    let db = state.db().await;
+    if method == Method::POST && uri.path() == "/files/del" {
+        if !origin_ok(&headers) {
+            return Ok(super::doc(
+                "files",
+                "<p class=\"err\">bad origin</p>",
+                StatusCode::FORBIDDEN,
+                None,
+                "",
+            ));
+        }
+        let id = url::form_urlencoded::parse(&body)
+            .find(|(k, _)| k == "id")
+            .map(|(_, v)| Value::String(v.into_owned()));
+        let bad = delete_row(&state, &db, sess.user_id.0, id.as_ref()).await?;
+        let msg = bad.map_or_else(|| "deleted.".to_string(), |e| format!("error: {e}"));
+        return Ok(file_page(sess, &msg, &rows(&db, sess.user_id.0).await?));
+    }
+    let msg = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+        .find(|(k, _)| k == "msg")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
+    Ok(file_page(sess, &msg, &rows(&db, sess.user_id.0).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_like_the_reference() {
+        assert_eq!(fmt_size(0), "1 KB");
+        assert_eq!(fmt_size(1536), "2 KB");
+        assert_eq!(fmt_size(1_048_576), "1.0 MB");
+        assert_eq!(fmt_size(DEFAULT_QUOTA), "10240.0 MB");
+    }
+}

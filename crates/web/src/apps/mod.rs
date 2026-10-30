@@ -25,6 +25,7 @@ pub mod account;
 pub mod admin;
 pub mod board;
 pub mod calendar;
+pub mod files;
 pub mod finances;
 pub mod hub;
 pub mod js;
@@ -43,6 +44,7 @@ pub fn routes() -> Router<AppState> {
         .merge(admin::routes())
         .merge(project::routes())
         .merge(calendar::routes())
+        .merge(files::routes())
 }
 
 /// The reference's `appNav`: the bar on every signed-in page, with the current section marked.

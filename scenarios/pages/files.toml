@@ -1,0 +1,123 @@
+# RS-27 files: the page (JS on and off), the list/download/delete API and the reference's one
+# working upload path (a body labelled application/json; its own client's raw upload is refused
+# there and accepted here, see crates/web/tests/files.rs). Signed-out pages are the known
+# sign-in divergence. Bodies are ciphertext to the server, so any bytes do.
+
+[[page]]
+path = "/files"
+as = ["bob", "alice"]
+
+[[page]]
+path = "/files/?msg=hi%20%3Cthere%3E"
+as = ["bob"]
+[[page.setup]]
+method = "POST"
+path = "/account/js"
+as = "bob"
+form = { value = "1" }
+
+[[page]]
+path = "/api/files"
+as = ["bob", ""]
+
+[[page]]
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA"
+method = "POST"
+json = '{"pretend":"ciphertext bytes"}'
+as = ["bob", ""]
+
+[[page]]
+path = "/api/files?name=short"
+method = "POST"
+json = '{"pretend":"ciphertext bytes"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA*"
+method = "POST"
+json = '{"pretend":"ciphertext bytes"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAAA"
+method = "POST"
+json = '{"pretend":"ciphertext bytes"}'
+as = ["bob"]
+
+[[page]]
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA"
+method = "POST"
+json = '{"x":1}'
+as = ["bob"]
+
+[[page]]
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA"
+method = "POST"
+form = { a = "0123456789abcdef" }
+as = ["bob"]
+
+# Two uploads, then everything that reads them.
+[[page]]
+path = "/files"
+as = ["bob", "alice"]
+[[page.setup]]
+method = "POST"
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA"
+as = "bob"
+json = '{"pretend":"ciphertext bytes"}'
+[[page.setup]]
+method = "POST"
+path = "/api/files?name=BBBBBBBBBBBBBBBBBBBBBBBB-_"
+as = "bob"
+json = '{"pretend":"more ciphertext bytes, a little longer"}'
+
+[[page]]
+path = "/api/files"
+as = ["bob", "alice"]
+normalize = ['"uploaded_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA"
+as = "bob"
+json = '{"pretend":"ciphertext bytes"}'
+
+[[page]]
+path = "/api/files/dl?id=1"
+as = ["bob", "alice", ""]
+[[page.setup]]
+method = "POST"
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA"
+as = "bob"
+json = '{"pretend":"ciphertext bytes"}'
+
+[[page]]
+path = "/api/files/dl"
+as = ["bob"]
+
+[[page]]
+path = "/api/files/del"
+method = "POST"
+json = '{"id":1}'
+as = ["alice", "bob"]
+[[page.setup]]
+method = "POST"
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA"
+as = "bob"
+json = '{"pretend":"ciphertext bytes"}'
+
+[[page]]
+path = "/files/del"
+method = "POST"
+form = { id = "1" }
+as = ["alice", "bob"]
+[[page.setup]]
+method = "POST"
+path = "/api/files?name=AAAAAAAAAAAAAAAAAAAAAAAA"
+as = "bob"
+json = '{"pretend":"ciphertext bytes"}'
+
+[[page]]
+path = "/files/del"
+method = "POST"
+form = { id = "7" }
+as = ["bob"]

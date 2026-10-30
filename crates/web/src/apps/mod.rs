@@ -21,6 +21,7 @@ use crate::rp::RpSite;
 use crate::session::{Session, Stage, lookup};
 use crate::state::AppState;
 
+pub mod account;
 pub mod board;
 pub mod finances;
 pub mod hub;
@@ -33,6 +34,7 @@ pub fn routes() -> Router<AppState> {
         .merge(board::routes())
         .merge(support::routes())
         .merge(finances::routes())
+        .merge(account::routes())
 }
 
 /// The reference's `appNav`: the bar on every signed-in page, with the current section marked.

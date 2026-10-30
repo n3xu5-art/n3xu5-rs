@@ -118,6 +118,11 @@ first-party get a consent page naming them and their `redirect_uri` on every aut
 
 Access tokens last an hour, with no refresh tokens. Get a new code when the token expires.
 
+**Asking for a fresh sign-in:** add `prompt=login` (always sign in again) or `max_age=<seconds>`
+(sign in again if the last sign-in is older) to the authorize request. Check the ID token's
+`auth_time` before a sensitive action. n3xu5's own account page does this for handle and key
+changes. Members change their password only at `https://sso.n3xu5.art/password`.
+
 ## Where it's specified
 
 - Decision and consequences: `tasks/00-RESTACK.md` § "Identity lives at `sso.n3xu5.art`".

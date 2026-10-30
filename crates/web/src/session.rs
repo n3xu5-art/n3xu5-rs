@@ -24,6 +24,8 @@ pub struct Session {
     pub udk_created_at: Option<i64>,
     pub data_pubkey: Option<String>,
     pub files_quota: Option<i64>,
+    /// When this session's sign-in was proven at the IdP (unix seconds); `None` if unknown.
+    pub auth_time: Option<i64>,
 }
 
 /// Which stages a route accepts.
@@ -82,6 +84,7 @@ struct Row {
     udk_created_at: Option<i64>,
     data_pubkey: Option<String>,
     files_quota: Option<i64>,
+    auth_time: Option<i64>,
 }
 
 /// `getSession`: `None` when there's no token, it's unknown or expired, the user is
@@ -97,7 +100,7 @@ pub async fn lookup(
     };
     let row: Option<Row> = sqlx::query_as(
         "SELECT s.user_id, s.stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey, u.disabled, u.js_enabled,
-                u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota
+                u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota, s.auth_time
            FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch()",
     )
@@ -129,5 +132,6 @@ pub async fn lookup(
         udk_created_at: r.udk_created_at,
         data_pubkey: r.data_pubkey,
         files_quota: r.files_quota,
+        auth_time: r.auth_time,
     }))
 }

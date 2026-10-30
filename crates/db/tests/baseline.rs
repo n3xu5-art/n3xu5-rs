@@ -173,6 +173,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("sso_clients", "public"),       // 0005
     ("oidc_codes", "factors_used"),  // 0005
     ("users", "webauthn_id"),        // 0008, RS-22d
+    ("sessions", "auth_time"),       // 0010, RS-24
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).

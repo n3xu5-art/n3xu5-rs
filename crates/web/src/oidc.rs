@@ -186,6 +186,12 @@ struct AuthParams {
     /// `consent` on the consent form's POST.
     #[serde(default)]
     step: String,
+    /// OIDC `prompt`: `login` forces a fresh sign-in (RS-24: sensitive account actions).
+    #[serde(default)]
+    prompt: String,
+    /// OIDC `max_age` (seconds): sign in again if the last sign-in is older.
+    #[serde(default)]
+    max_age: String,
 }
 
 impl AuthParams {
@@ -460,6 +466,36 @@ async fn authorize(
         } else {
             "/"
         });
+    }
+    // `prompt=login` / `max_age`: the client wants a fresh sign-in. End this IdP session and sign
+    // in again (with any second factor), then come back. `return_to` carries neither parameter,
+    // so the fresh session satisfies the request instead of asking again.
+    let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
+    let wants_login = p.prompt.split_ascii_whitespace().any(|v| v == "login");
+    let too_old =
+        p.max_age.trim().parse::<u64>().ok().is_some_and(|m| {
+            now.saturating_sub(s.auth_time) > i64::try_from(m).unwrap_or(i64::MAX)
+        });
+    if wants_login || too_old {
+        if let Err(e) = sqlx::query("DELETE FROM idp_sessions WHERE token_hash = ?")
+            .bind(&s.token_hash)
+            .execute(&db)
+            .await
+        {
+            return AppError::from(e).into_response();
+        }
+        let mut q = url::form_urlencoded::Serializer::new(String::new());
+        if valid_return_to(&return_to) {
+            q.append_pair("return_to", &return_to);
+        }
+        let mut res = redirect(&format!("/login?{}", q.finish()));
+        res.headers_mut().insert(
+            axum::http::header::SET_COOKIE,
+            HeaderValue::from_static(
+                "n3xu5_idp=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax",
+            ),
+        );
+        return res;
     }
     match scope_ok(&db, &s, &client.require_scope).await {
         Ok(true) => {}

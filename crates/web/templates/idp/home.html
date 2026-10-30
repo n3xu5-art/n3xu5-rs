@@ -45,6 +45,7 @@
 {% endif %}
 </div>
 {% endif %}
+{% if show_factors %}<p><a href="/password">Change your password</a></p>{% endif %}
 {% if manages_policies %}<p><a href="/security">Security requirements for your projects</a></p>{% endif %}
 <form method="post" action="/logout"><button type="submit">Sign out</button></form>
 {% endblock %}

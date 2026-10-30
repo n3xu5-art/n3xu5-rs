@@ -445,6 +445,48 @@ visible text; don't transliterate the 5k-line file.
 | RS-34 | **tenants + the first reusable module** | see RS-36; replaces the old SAVUG row (D-9) |
 | RS-35 | **SSO + OIDC provider at `sso.n3xu5.art`**: issuer `https://sso.n3xu5.art`, first-party apps as RPs, host-only IdP cookie, back-channel logout, popup + `postMessage` callback page | **C writes this one.** Ticket SSO (`/sso/authorize`, `/sso/verify`) **retired** (D-17), so those routes aren't ported. **Also: public clients for native apps/games** (PKCE, no secret, loopback redirect per RFC 8252; the reference's token endpoint always demands a secret), with the device grant (RFC 8628) as a candidate. Integration doc: `docs/SSO.md`; Forsyth Zines and SAVUG depend on it; scenarios include the full code + PKCE flow from `tasks/2026-10-oidc-idp` |
 
+### RS-24 — account · C · ✅ done 10-30
+
+The identity decision applied: **no password is typed on an app**.
+
+**At the IdP:**
+- A **password change** page (`/password`): the current password plus 12+ characters,
+  confirmed, rate-limited like login. On success it ends the member's other IdP sessions,
+  which the reference didn't.
+- **OIDC `prompt=login` and `max_age`:** the IdP session ends and the member signs in again,
+  including any second factor. Neither parameter is carried into `return_to`, so it can't loop.
+
+**App sessions** record `auth_time` from the ID token (migration 0010), and
+`/<app>/login?fresh=1` asks the IdP for `prompt=login`.
+
+**`/account`** (`apps/account.rs`) is the reference's page and POSTs, except:
+- "change password" links to the IdP, and an old `POST /account/password` is sent there;
+- **change handle** and **rotate PGP key** need a sign-in proven within 10 minutes, checked on
+  the POST. They have no password field and offer "sign in again";
+- rotation's text no longer says it changes 2FA (the PGP sign-in factor is separate, 22c).
+
+**Two reference bugs fixed:** after the JS toggle and after storing a data key, the reference
+re-rendered from the stale session, so the page showed the old state.
+
+**Verification:**
+- **Parity:** `scenarios/pages/account.toml` has 16 checks, byte-identical outside the
+  intended sections and the two bug fixes, which are normalized. A full-page diff for user and
+  crew showed nothing else differs.
+- **Tests:** `tests/account.rs` (4: stale vs fresh, handle rename moving addresses, a real key
+  rotation by decrypting the challenge, the password redirect) and `tests/fresh_signin.rs` (4:
+  password change, `prompt=login`, `max_age`, app `?fresh=1` recording `auth_time`).
+- **Mutation checks:** POST-side fresh checks, the 10-minute window, the current-password
+  check, ending other sessions, `prompt` and `max_age`. Each is caught.
+- **Not covered:** the key-verify step's own fresh check (it only matters if a rotation starts
+  fresh and ends more than 10 minutes later).
+
+**Fixed in passing:** `n3x smoke` read `scenarios/pages/*.toml` as scenarios and failed
+outright after the parity commit. It now skips `pages/`. Smoke: n3xu5d 64/65 (the one failure
+is `/mail` headers, which isn't ported), reference 29/29.
+
+**Not yet:** the JSON `/api/account/*` routes, and the public user pages (`*.n3xu5.art`,
+RS-32).
+
 ### RS-28 + RS-29 — support tickets and finances · O · M · brief (C, 2026-10-29) · ✅ done 10-29 by C
 
 **OpenCode stalled:** the run read the reference and then hung until its 2-hour timeout,

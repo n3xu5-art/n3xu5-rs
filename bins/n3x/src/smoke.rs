@@ -232,6 +232,11 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let p = entry?.path();
         if p.is_dir() {
+            // `scenarios/pages/` holds page-parity specs for crates/web/tests/parity.rs, a
+            // different format; they're not smoke scenarios.
+            if p.file_name().is_some_and(|n| n == "pages") {
+                continue;
+            }
             collect(&p, out)?;
         } else if p.extension().is_some_and(|e| e == "toml") {
             out.push(p);

@@ -1,0 +1,135 @@
+# RS-24 account. The page matches the reference except, deliberately, three sections (the
+# identity decision: no password typed on an app): "change password" (a link to the IdP),
+# "change handle" and "rotate PGP key" (need a fresh IdP sign-in, no password field). Those are
+# normalized away below; everything else must be byte-identical. The diverging flows are
+# covered by crates/web/tests/account.rs.
+
+[[page]]
+path = "/account"
+as = ["bob", "alice", "root"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+
+[[page]]
+path = "/account?msg=hello%20%3Cb%3Ethere%3C%2Fb%3E"
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+
+# Fixed reference bug: after the toggle, the reference re-renders from the session as it was
+# before, so the button still offers the old state. The port shows the new state, so that one
+# form is normalized here (the next GET, below, agrees on both servers).
+[[page]]
+path = "/account/js"
+method = "POST"
+form = { value = "1" }
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*', '<form method="post" action="/account/js">[\s\S]*?</form>']
+
+[[page]]
+path = "/account"
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+[[page.setup]]
+method = "POST"
+path = "/account/js"
+as = "bob"
+form = { value = "1" }
+
+[[page]]
+path = "/account/udk"
+method = "POST"
+form = { udk_wrapped = "not a pgp message at all, but long enough to pass the length check here" }
+as = ["alice"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+
+# Fixed reference bug, as above: after storing a data key the reference still says there's
+# none. The data-key section is normalized; the stored state is checked by the next page.
+[[page]]
+path = "/account/udk"
+method = "POST"
+form = { udk_wrapped = "-----BEGIN PGP MESSAGE-----\n\nwcBMA0exampleexampleexampleexampleexampleexampleexampleexample=\n-----END PGP MESSAGE-----" }
+as = ["alice"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*', '<h2>user data key</h2>[\s\S]*?<h2>my pages</h2>']
+
+[[page]]
+path = "/account/udk"
+method = "POST"
+form = { udk_wrapped = "" }
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+
+[[page]]
+path = "/account/page"
+method = "POST"
+form = { slug = "", title = "home", format = "md", content = "# hi <there>" }
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+
+[[page]]
+path = "/account/page"
+method = "POST"
+form = { slug = "Bad Slug!", title = "x", format = "md", content = "x" }
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+
+[[page]]
+path = "/account/page"
+method = "POST"
+form = { slug = "four", title = "too many", format = "html", content = "<p>4</p>" }
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+[[page.setup]]
+method = "POST"
+path = "/account/page"
+as = "bob"
+form = { slug = "zines", title = "zines", format = "md", content = "zine list" }
+[[page.setup]]
+method = "POST"
+path = "/account/page"
+as = "bob"
+form = { slug = "art", title = "art", format = "html", content = "<p>art ✓</p>" }
+[[page.setup]]
+method = "POST"
+path = "/account/page"
+as = "bob"
+form = { slug = "music", title = "music", format = "weird", content = "" }
+
+[[page]]
+path = "/account/page/delete"
+method = "POST"
+form = { slug = "zines" }
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+[[page.setup]]
+method = "POST"
+path = "/account/page"
+as = "bob"
+form = { slug = "zines", title = "zines", format = "md", content = "zine list" }
+[[page.setup]]
+method = "POST"
+path = "/account/page"
+as = "bob"
+form = { slug = "", title = "home", format = "md", content = "home" }
+
+[[page]]
+path = "/account/page/delete"
+method = "POST"
+form = { slug = "nope" }
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+
+[[page]]
+path = "/account/key"
+method = "POST"
+form = { new_pubkey = "x" }
+as = ["bob"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*', '<p class="ok">error: [^<]*</p>']
+
+[[page]]
+path = "/account"
+as = ["alice"]
+normalize = ['<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', '<h2>rotate PGP key</h2>[\s\S]*']
+[[page.setup]]
+method = "POST"
+path = "/account/udk"
+as = "alice"
+form = { udk_wrapped = "-----BEGIN PGP MESSAGE-----\n\nwcBMA0exampleexampleexampleexampleexampleexampleexampleexample=\n-----END PGP MESSAGE-----" }

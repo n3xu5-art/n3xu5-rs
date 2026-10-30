@@ -73,6 +73,7 @@ pub fn routes() -> Router<AppState> {
         .route("/", get(home))
         .route("/login", get(login_page).post(login))
         .route("/logout", post(logout))
+        .route("/password", get(password_page).post(password_change))
         .route("/verify", get(verify_page).post(verify_totp))
         .route("/verify/recovery", post(verify_recovery))
         .route("/factors/totp/new", get(totp_new_page).post(totp_confirm))
@@ -1315,6 +1316,137 @@ async fn factor_delete(
     .await;
     match result {
         Ok(()) => redirect("/"),
+        Err(e) => e.into_response(),
+    }
+}
+
+// ── password change (RS-24: the only place a password is changed) ───────────────────
+
+#[derive(Template)]
+#[template(path = "idp/password.html")]
+struct PasswordPage<'a> {
+    host: &'a str,
+    handle: &'a str,
+    done: bool,
+    error: Option<&'a str>,
+}
+
+async fn password_page(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let db = state.db().await;
+    let s = match require(&db, &headers, &["full"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    page(
+        StatusCode::OK,
+        PasswordPage {
+            host: t.domain.as_str(),
+            handle: &s.handle,
+            done: false,
+            error: None,
+        }
+        .render(),
+    )
+}
+
+#[derive(Deserialize)]
+struct PasswordForm {
+    #[serde(default)]
+    current: String,
+    #[serde(default)]
+    next: String,
+    #[serde(default)]
+    confirm: String,
+}
+
+/// The reference's `doChangePassword` rules (12+ characters, confirmed, current password
+/// checked), moved to the IdP. The current-password check shares the login rate limit, and a
+/// change ends this member's other IdP sessions (the reference didn't).
+async fn password_change(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    headers: HeaderMap,
+    Form(f): Form<PasswordForm>,
+) -> Response {
+    let host = t.domain.as_str();
+    if !origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    let db = state.db().await;
+    let s = match require(&db, &headers, &["full"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    let fail = |status: StatusCode, msg: &str| {
+        page(
+            status,
+            PasswordPage {
+                host,
+                handle: &s.handle,
+                done: false,
+                error: Some(msg),
+            }
+            .render(),
+        )
+    };
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return fail(StatusCode::TOO_MANY_REQUESTS, "slow down");
+    }
+    if f.current.is_empty() || f.next.is_empty() {
+        return fail(StatusCode::OK, "current and new password required");
+    }
+    if f.next.chars().count() < 12 {
+        return fail(StatusCode::OK, "new password: 12+ chars");
+    }
+    if f.next != f.confirm {
+        return fail(StatusCode::OK, "new passwords do not match");
+    }
+    let stored: Option<String> =
+        match sqlx::query_scalar("SELECT pass_hash FROM users WHERE id = ?")
+            .bind(s.user_id)
+            .fetch_optional(&db)
+            .await
+        {
+            Ok(h) => h,
+            Err(e) => return AppError::from(e).into_response(),
+        };
+    let cred = PasswordCredential;
+    if !stored.is_some_and(|h| cred.verify(&f.current, &h)) {
+        return fail(StatusCode::OK, "current password is wrong");
+    }
+    let result: Result<(), AppError> = async {
+        let mut tx = db.begin().await?;
+        sqlx::query("UPDATE users SET pass_hash = ? WHERE id = ?")
+            .bind(cred.enroll(&f.next))
+            .bind(s.user_id)
+            .execute(&mut *tx)
+            .await?;
+        // Anyone else signed in with the old password is signed out here.
+        sqlx::query("DELETE FROM idp_sessions WHERE user_id = ? AND token_hash != ?")
+            .bind(s.user_id)
+            .bind(&s.token_hash)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    match result {
+        Ok(()) => page(
+            StatusCode::OK,
+            PasswordPage {
+                host,
+                handle: &s.handle,
+                done: true,
+                error: None,
+            }
+            .render(),
+        ),
         Err(e) => e.into_response(),
     }
 }

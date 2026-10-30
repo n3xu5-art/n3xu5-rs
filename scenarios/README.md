@@ -12,6 +12,9 @@ on both.** Run: `just smoke` (reference) or `just smoke http://127.0.0.1:8080` (
   seed (the runner calls `POST /__test/reset`, a test-mode-only endpoint) unless it sets
   `reset = false`.
 
+**`pages/` is different:** page-parity specs (`[[page]]`) for `crates/web/tests/parity.rs`,
+which runs the reference itself and compares whole pages byte for byte. `n3x smoke` skips it.
+
 ## Format
 
 ```toml

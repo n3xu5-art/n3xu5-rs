@@ -4,7 +4,7 @@
 //! them redirects into the IdP instead, and **never reads a password**, even from an old form
 //! that still POSTs one (`tasks/00-RESTACK.md` § Identity, consequence 1). The flow:
 //!
-//! 1. `/<app>/login` starts a sign-in: a random `state`, PKCE verifier and `nonce` are stored
+//! 1. `/<app>/login` (with `?fresh=1`: force a fresh sign-in, `prompt=login`) starts a sign-in: a random `state`, PKCE verifier and `nonce` are stored
 //!    server-side (`rp_logins`, 10 minutes), the raw `state` goes into a host-only cookie, and
 //!    the browser is sent to the IdP's `/oidc/authorize`.
 //! 2. `/auth/callback` (one per origin) completes it only in the browser that started it (the
@@ -181,6 +181,13 @@ async fn login(
         .append_pair("nonce", &nonce)
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256");
+    // `?fresh=1`: the app needs proof it's really the member right now (RS-24), so the IdP
+    // asks for the password (and any second factor) again even if already signed in there.
+    if uri.query().is_some_and(|q| {
+        url::form_urlencoded::parse(q.as_bytes()).any(|(k, v)| k == "fresh" && v == "1")
+    }) {
+        q.append_pair("prompt", "login");
+    }
     let mut res = see_other(&format!(
         "{}/oidc/authorize?{}",
         oidc::issuer(&site.idp),
@@ -338,12 +345,13 @@ async fn callback(
         * 3600;
     let session = new_token();
     if let Err(e) = sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, stage, expires_at)
-         VALUES (?, ?, 'full', unixepoch() + ?)",
+        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time)
+         VALUES (?, ?, 'full', unixepoch() + ?, ?)",
     )
     .bind(sha256_hex(&session))
     .bind(user_id)
     .bind(ttl)
+    .bind(claims.as_ref().and_then(|c| c["auth_time"].as_i64()))
     .execute(&db)
     .await
     {

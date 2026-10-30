@@ -10,6 +10,7 @@ extend-ignore-re = [
 ]
 
 [default.extend-words]
+ODF = "ODF"
 # project names and hex-ish identifiers that aren't typos
 n3xu5 = "n3xu5"
 n0v4 = "n0v4"

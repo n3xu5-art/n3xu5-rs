@@ -2,8 +2,12 @@
 extend-exclude = ["reference", ".reference", "target", "Cargo.lock", "static/vendor", "static/js", "tasks/spike-pgp/harness/work"]
 
 [default]
-# armored PGP blocks (test keys in scenarios) are base64, not words
-extend-ignore-re = ["-----BEGIN PGP [A-Z ]+-----[\\s\\S]*?-----END PGP [A-Z ]+-----"]
+extend-ignore-re = [
+  # armored PGP blocks (test keys in scenarios) are base64, not words
+  "-----BEGIN PGP [A-Z ]+-----[\\s\\S]*?-----END PGP [A-Z ]+-----",
+  # image and commit ids (docs/TEST-DEPLOY.md): 12-64 hex digits
+  "\\b[0-9a-f]{12,64}\\b",
+]
 
 [default.extend-words]
 # project names and hex-ish identifiers that aren't typos

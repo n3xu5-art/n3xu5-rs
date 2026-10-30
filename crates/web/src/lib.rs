@@ -14,6 +14,7 @@ pub mod join;
 pub mod mail_bridge;
 pub mod mailer;
 pub mod modules;
+pub mod net;
 pub mod oidc;
 pub mod oidc_keys;
 pub mod passkey;

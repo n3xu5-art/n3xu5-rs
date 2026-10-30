@@ -38,13 +38,14 @@ pub fn routes() -> Router<AppState> {
         .route("/api/files/del", post(api_delete))
 }
 
-/// 10 GB per member unless the account sets its own quota.
-const DEFAULT_QUOTA: i64 = 10_737_418_240;
 /// 100 MB per upload.
 const MAX_UPLOAD: usize = 100 * 1024 * 1024;
 
-fn quota(sess: &Session) -> i64 {
-    sess.files_quota.filter(|&q| q > 0).unwrap_or(DEFAULT_QUOTA)
+/// The member's own quota, else `[files] default_quota`.
+fn quota(state: &AppState, sess: &Session) -> i64 {
+    sess.files_quota
+        .filter(|&q| q > 0)
+        .unwrap_or(state.0.config.files.default_quota)
 }
 
 fn json(status: StatusCode, body: String) -> Response {
@@ -136,7 +137,7 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
         StatusCode::OK,
         format!(
             "{{\"quota\":{},\"used\":{},\"files\":[{}]}}",
-            quota(sess),
+            quota(&state, sess),
             used(&db, sess.user_id.0).await?,
             files.join(",")
         ),
@@ -208,7 +209,7 @@ async fn api_upload(
     }
     let db = state.db().await;
     let uid = sess.user_id.0;
-    if used(&db, uid).await? + body.len() as i64 > quota(sess) {
+    if used(&db, uid).await? + body.len() as i64 > quota(&state, sess) {
         return Ok(err(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
     }
     let key = n3xu5_store::keys::file(uid);
@@ -330,7 +331,7 @@ const JS_PANEL: &str = "<div class=\"panel\" id=\"files-pgp-panel\">
 
 const NO_JS_NOTE: &str = "<p class=\"note\">Uploading and inline reading need JavaScript (it encrypts in your browser with your user data key — never on the server). With it off, this page shows ciphertext only: download a file and decrypt it off-line with your own tooling (<code>openssl enc -d -aes-256-gcm -K &lt;udk hex&gt; -iv &lt;first 12 bytes of the file as hex&gt; -in file.bin</code>). Files are encrypted with your user data key — create one at <a href=\"/account\">/account</a> or by visiting <a href=\"/mail\">webmail</a>.</p>";
 
-fn file_page(sess: &Session, msg: &str, rows: &[FileRow]) -> Response {
+fn file_page(state: &AppState, sess: &Session, msg: &str, rows: &[FileRow]) -> Response {
     let total: i64 = rows.iter().map(|r| r.size).sum();
     let list = if rows.is_empty() {
         "<p class=\"hint\">no files yet.</p>".to_string()
@@ -371,7 +372,7 @@ fn file_page(sess: &Session, msg: &str, rows: &[FileRow]) -> Response {
 <h2>files</h2>
 <div id=\"files-list\">{list}</div>",
         used = fmt_size(total),
-        quota = fmt_size(quota(sess)),
+        quota = fmt_size(quota(state, sess)),
         js = if sess.js_enabled { JS_PANEL } else { NO_JS_NOTE },
     );
     super::doc("files", &body, StatusCode::OK, Some(sess), "")
@@ -404,13 +405,23 @@ async fn web(
             .map(|(_, v)| Value::String(v.into_owned()));
         let bad = delete_row(&state, &db, sess.user_id.0, id.as_ref()).await?;
         let msg = bad.map_or_else(|| "deleted.".to_string(), |e| format!("error: {e}"));
-        return Ok(file_page(sess, &msg, &rows(&db, sess.user_id.0).await?));
+        return Ok(file_page(
+            &state,
+            sess,
+            &msg,
+            &rows(&db, sess.user_id.0).await?,
+        ));
     }
     let msg = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
         .find(|(k, _)| k == "msg")
         .map(|(_, v)| v.into_owned())
         .unwrap_or_default();
-    Ok(file_page(sess, &msg, &rows(&db, sess.user_id.0).await?))
+    Ok(file_page(
+        &state,
+        sess,
+        &msg,
+        &rows(&db, sess.user_id.0).await?,
+    ))
 }
 
 #[cfg(test)]
@@ -422,6 +433,6 @@ mod tests {
         assert_eq!(fmt_size(0), "1 KB");
         assert_eq!(fmt_size(1536), "2 KB");
         assert_eq!(fmt_size(1_048_576), "1.0 MB");
-        assert_eq!(fmt_size(DEFAULT_QUOTA), "10240.0 MB");
+        assert_eq!(fmt_size(10_737_418_240), "10240.0 MB");
     }
 }

@@ -19,8 +19,9 @@
 //! Times are unix seconds passed in by the caller (`now`), never read from the clock here,
 //! so behaviour is deterministic in tests and on wasm.
 //!
-//! **Status:** API and contract tests by Claude (RS-10); implementation by OpenCode from
-//! `tasks/spike-pgp/src/main.rs`. Every `unimplemented!` below is the task.
+//! **Status:** API and contract tests by Claude (RS-10); implemented by OpenCode from
+//! `tasks/spike-pgp/src/main.rs`, and in use (board, account key rotation, the PGP sign-in
+//! factor, webmail sending, WKD keys via [`Cert::from_bytes`]).
 
 use std::io::BufReader;
 

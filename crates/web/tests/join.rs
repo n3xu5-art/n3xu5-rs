@@ -242,3 +242,60 @@ async fn the_coop_site_sends_joins_to_the_idp_and_admins_get_the_link() {
     assert_eq!(row.1, None);
     assert_eq!(row.0.as_deref(), Some(""), "as the reference stores it");
 }
+
+#[tokio::test]
+async fn reserved_handles_are_refused_at_join_and_on_rename() {
+    let (mut idp, state) = Client::new().await;
+    let code = code_of(&invite(&state, r#"{"role":"user"}"#).await);
+    for handle in ["admin", "WWW", "sso", "postmaster"] {
+        let r = join(&mut idp, &code, handle, PASSWORD, "").await;
+        assert!(
+            r.body.contains("that handle is reserved"),
+            "{handle}: {}",
+            r.body
+        );
+    }
+    // The invite survived the refusals.
+    let r = join(&mut idp, &code, "erin", PASSWORD, "").await;
+    assert!(r.body.contains("Welcome, erin"), "{}", r.body);
+
+    // Renaming into one is refused too (a fresh sign-in, so only the name stops it).
+    sqlx::query("UPDATE sessions SET auth_time = unixepoch() WHERE user_id = (SELECT id FROM users WHERE handle = 'bob')")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let mut bob = Client::on(&state);
+    bob.host = COOP.into();
+    bob.jar.insert("n3xu5_session".into(), "bob".into());
+    let r = bob
+        .post("/account/handle", &[("new_handle", "Matrix")])
+        .await;
+    assert!(r.body.contains("that handle is reserved"), "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_configured_site_under_member_pages_reserves_its_label() {
+    let config = n3xu5_web::config::Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        test_mode = true
+        seed = "{ROOT}/scenarios/seed.json"
+        [[tenant]]
+        domain = "{HOST}"
+        kind = "idp"
+        [[tenant]]
+        domain = "{COOP}"
+        kind = "coop"
+        user_pages = true
+        [[tenant]]
+        domain = "studio.{COOP}"
+        kind = "persona"
+        "#
+    ))
+    .unwrap();
+    let state = AppState::build(config).await.unwrap();
+    assert!(state.reserved_handle("Studio"), "a real site's label");
+    assert!(!state.reserved_handle("studios"));
+    assert!(state.reserved_handle("sso"), "the fixed list");
+}

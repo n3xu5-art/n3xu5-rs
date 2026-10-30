@@ -4,16 +4,25 @@ The Rust rebuild of n3xu5: one self-hosted server and the reusable crates behind
 
 ## Status
 
-**In progress (as of 2026-10-30).** Built and tested: the shared crates (`core`, `api`, `pgp`,
-`db`, `store`, password hashing), the `n3xu5d` server, and the identity provider at
-`sso.n3xu5.art` (RS-22a–g and RS-35 core: password login, authenticator and recovery codes, PGP
-challenge, passkeys, email codes, per-project security policies, OIDC, and joining by invite).
-Ported apps: the hub, board, support, finances, account and admin. Not yet done: the remaining
-area ports, the mail bridge, data import/export, infra and cutover. Per-task status is in
-[`tasks/TASKS.md`](tasks/TASKS.md). A private test deployment with test accounts only runs at
-`sso`/`beta.n3xu5.art` ([`docs/TEST-DEPLOY.md`](docs/TEST-DEPLOY.md)); no real users before
-about New Year 2027. The live site is still the JS version in `WebDev/n3xu5`, which is this
-repo's frozen reference.
+**In progress (as of 2026-10-30).** Built and tested:
+- **Shared crates:** `core`, `api`, `pgp`, `db`, `store`, password hashing.
+- **The `n3xu5d` server.**
+- **The identity provider at `sso.n3xu5.art`:** password login, authenticator and recovery
+  codes, PGP challenge, passkeys, email codes, per-project security policies, OIDC, and joining
+  by invite.
+- **Every area of the JS site:** hub, board, support, finances, account (pages and JSON API),
+  admin, projects, calendar and feeds, files, webmail, members' pages, the landing page and the
+  management portal. Chat is dropped (D-8) in favour of Matrix and IRC.
+- **The signed hybrid mail bridge from `email-gate`.**
+
+Not yet done: data import/export, the remaining OIDC follow-ups, the module system, infra and
+cutover.
+
+Per-task status is in [`tasks/TASKS.md`](tasks/TASKS.md); open questions and next steps from the
+latest review are in [`tasks/REVIEW-2026-10-30.md`](tasks/REVIEW-2026-10-30.md). A private test
+deployment with test accounts only runs at `sso`/`beta.n3xu5.art`
+([`docs/TEST-DEPLOY.md`](docs/TEST-DEPLOY.md)); no real users before about New Year 2027. The
+live site is still the JS version in `WebDev/n3xu5`, which is this repo's frozen reference.
 
 ## What it is
 

@@ -14,10 +14,12 @@
 //!   Brevo once `BREVO_ACTIVE`; n3xu5d has the one `[mail]` relay. Members send as
 //!   `<handle>@<that relay's from domain>` (the reference: `@n3xu5.art`), with their real
 //!   address as Reply-To and named in the display name, exactly as the reference does.
-//! - **WKD only for public DNS names.** On Cloudflare a lookup couldn't reach anything
-//!   private; on the VPS a member-chosen domain could aim at the internal network. So the
-//!   domain must be a dotted DNS name (no IP literal, no port), over HTTPS only. Test mode
-//!   makes no lookups, as the reference's harness blocks every outbound fetch.
+//! - **WKD only to public addresses.** On Cloudflare a lookup couldn't reach anything private;
+//!   on the VPS a member-chosen domain could aim at the internal network. So the domain must
+//!   be a dotted DNS name (no IP literal, no port), fetched over HTTPS with `crate::net`'s
+//!   client, which resolves it itself and connects only to public addresses (a name pointed
+//!   at `127.0.0.1` or the tailnet gets nothing). Test mode makes no lookups, as the
+//!   reference's harness blocks every outbound fetch.
 
 use std::sync::LazyLock;
 
@@ -172,11 +174,7 @@ async fn recipient_keys(
         super::encode_uri_component(local)
     );
     let fetched = async {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .ok()?;
+        let client = crate::net::public_client(std::time::Duration::from_secs(10)).ok()?;
         let res = client.get(url).send().await.ok()?;
         if !res.status().is_success() {
             return None;

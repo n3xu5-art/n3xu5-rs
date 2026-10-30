@@ -157,6 +157,9 @@ async fn register(
     if !valid_handle(&f.handle) {
         return Ok(Err("handle: 2-32 chars, alnum/_/-"));
     }
+    if state.reserved_handle(&f.handle) {
+        return Ok(Err("that handle is reserved"));
+    }
     // JS `length` counts UTF-16 units; for the 12-character floor, chars is the stricter count.
     if f.password.chars().count() < 12 {
         return Ok(Err("password: 12+ chars"));

@@ -25,6 +25,7 @@ pub mod account;
 pub mod admin;
 pub mod board;
 pub mod calendar;
+pub mod chat;
 pub mod files;
 pub mod finances;
 pub mod hub;
@@ -46,6 +47,7 @@ pub fn routes() -> Router<AppState> {
         .merge(admin::routes())
         .merge(project::routes())
         .merge(calendar::routes())
+        .merge(chat::routes())
         .merge(files::routes())
         .merge(mail::routes())
         .merge(mail_send::routes())

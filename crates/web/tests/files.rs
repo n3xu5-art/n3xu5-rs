@@ -135,3 +135,38 @@ async fn the_quota_and_the_js_page() {
     );
     assert!(page.body.contains("1 KB of 1 KB used"), "{}", page.body);
 }
+
+#[tokio::test]
+async fn the_default_quota_comes_from_config() {
+    let config = n3xu5_web::config::Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        test_mode = true
+        seed = "{ROOT}/scenarios/seed.json"
+        [[tenant]]
+        domain = "{HOST}"
+        kind = "idp"
+        [[tenant]]
+        domain = "{COOP}"
+        kind = "coop"
+        idp = "{HOST}"
+        sso_client = "n3xu5-apex"
+        [files]
+        default_quota = 50
+        "#
+    ))
+    .unwrap();
+    let state = AppState::build(config).await.unwrap();
+    let mut bob = member(&state, "bob");
+    let r = upload(&mut bob, None, None, &[7; 60]).await;
+    assert_eq!(
+        r.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "over the configured default"
+    );
+    assert_eq!(
+        upload(&mut bob, None, None, &[7; 40]).await.status,
+        StatusCode::OK
+    );
+}

@@ -72,6 +72,59 @@ pub enum StartError {
     Static(#[from] std::io::Error),
 }
 
+/// Handles a member can't take: each would be `<handle>.<coop domain>` for a member's page,
+/// and these are infrastructure, roles or other services' names (or would impersonate one).
+const RESERVED_HANDLES: &[&str] = &[
+    "abuse",
+    "admin",
+    "administrator",
+    "api",
+    "auth",
+    "beta",
+    "cal",
+    "calendar",
+    "cdn",
+    "chat",
+    "dev",
+    "element",
+    "files",
+    "ftp",
+    "git",
+    "gitea",
+    "headscale",
+    "help",
+    "hostmaster",
+    "hs",
+    "imap",
+    "info",
+    "irc",
+    "mail",
+    "management",
+    "matrix",
+    "moderator",
+    "n3xu5",
+    "no-reply",
+    "noreply",
+    "operator",
+    "pop",
+    "portal",
+    "postmaster",
+    "root",
+    "security",
+    "smtp",
+    "sso",
+    "staff",
+    "staging",
+    "static",
+    "status",
+    "support",
+    "sysadmin",
+    "system",
+    "test",
+    "webmaster",
+    "www",
+];
+
 impl AppState {
     pub async fn build(config: Config) -> Result<AppState, StartError> {
         let mut tenants = BTreeMap::new();
@@ -234,6 +287,22 @@ impl AppState {
 
     pub async fn db(&self) -> SqlitePool {
         self.0.live.read().await.db.clone()
+    }
+
+    /// Is `handle` reserved for a new member or a rename? The fixed list above, plus the first
+    /// label of every configured tenant that sits one level under a member-pages domain (so a
+    /// member's page can never shadow `sso.`, `beta.` or a portal). Existing accounts keep
+    /// whatever handle they have.
+    pub fn reserved_handle(&self, handle: &str) -> bool {
+        let h = handle.to_ascii_lowercase();
+        RESERVED_HANDLES.contains(&h.as_str())
+            || self.0.tenants.keys().any(|d| {
+                d.as_str().split_once('.').is_some_and(|(label, parent)| {
+                    label == h
+                        && n3xu5_core::Domain::parse(parent)
+                            .is_ok_and(|p| self.0.user_pages.contains(&p))
+                })
+            })
     }
 
     pub async fn store(&self) -> Store {

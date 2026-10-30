@@ -58,6 +58,30 @@ pub struct Config {
     /// The hybrid mail bridge (RS-41): `email-gate` POSTs each stored ciphertext to
     /// `/internal/mail`, signed with the ed25519 key only it holds. Absent: the route is a 404.
     pub mail_bridge: Option<MailBridgeConfig>,
+    /// Encrypted file storage (RS-27).
+    #[serde(default)]
+    pub files: FilesConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesConfig {
+    /// Bytes each member may store unless their account sets its own quota (`users.files_quota`).
+    /// The reference's 10 GiB matched R2's free tier; on a VPS, size it to the disk.
+    #[serde(default = "default_files_quota")]
+    pub default_quota: i64,
+}
+
+impl Default for FilesConfig {
+    fn default() -> FilesConfig {
+        FilesConfig {
+            default_quota: default_files_quota(),
+        }
+    }
+}
+
+fn default_files_quota() -> i64 {
+    10_737_418_240
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

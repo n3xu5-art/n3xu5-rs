@@ -21,3 +21,8 @@ domain = "beta.n3xu5.art"
 kind = "coop"
 idp = "sso.n3xu5.art"
 sso_client = "n3xu5-beta"
+
+# Encrypted file storage: what each member may keep (bytes) unless their account says
+# otherwise. The reference's 10 GiB assumed R2's free tier; this VPS has ~14 GB free in total.
+[files]
+default_quota = 536870912   # 512 MiB

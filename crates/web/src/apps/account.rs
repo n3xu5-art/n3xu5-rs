@@ -148,7 +148,7 @@ async fn account(
                 if !fresh(&sess) {
                     return account_page(&ctx, &sess, NOT_FRESH).await;
                 }
-                let msg = match change_handle(&db, &sess, &field("new_handle")).await? {
+                let msg = match change_handle(&state, &db, &sess, &field("new_handle")).await? {
                     Ok((old, new)) => {
                         sess.handle = new.clone();
                         format!(
@@ -251,6 +251,7 @@ struct Ctx<'a> {
 
 /// `doChangeHandle`, without its password check (a fresh sign-in replaces it).
 async fn change_handle(
+    state: &AppState,
     db: &SqlitePool,
     sess: &Session,
     new_handle: &str,
@@ -261,6 +262,9 @@ async fn change_handle(
         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     if !(2..=32).contains(&new_handle.len()) || !ok_chars {
         return Ok(Err("handle: 2-32 chars, alnum/_/-"));
+    }
+    if state.reserved_handle(new_handle) {
+        return Ok(Err("that handle is reserved"));
     }
     let old: String = sqlx::query_scalar("SELECT handle FROM users WHERE id = ?")
         .bind(sess.user_id.0)
@@ -848,7 +852,7 @@ mod api {
         }
         let db = state.db().await;
         Ok(
-            match super::change_handle(&db, &sess, &text(b.get("new_handle"))).await? {
+            match super::change_handle(&state, &db, &sess, &text(b.get("new_handle"))).await? {
                 Ok((old, new)) => json(format!(
                     "{{\"ok\":true,\"handle\":{},\"oldHandle\":{}}}",
                     json_str(&new),

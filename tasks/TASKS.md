@@ -431,17 +431,17 @@ visible text; don't transliterate the 5k-line file.
 | Task | Area | Notes |
 |---|---|---|
 | RS-22 | login, logout, sessions, **second factors (passkeys, TOTP, recovery codes, email codes, PGP challenge; D-18 to D-21)**, **at the IdP tenant `sso.n3xu5.art`** (§ Identity, § Second factors, 10-25) | **C writes this one.** Security core; O drafts scenarios only. App `…/login` routes become redirects into the IdP. Passphrase unlock stays in each app (D-15); redirect baseline + popup with JS (D-16) |
-| RS-23 | join / invites | |
-| RS-24 | account (+ `/api/account/keyless`, `/api/account/udk`) | blobs are opaque to the server; store, don't interpret |
-| RS-25 | groups / projects, crew self-admin | |
-| RS-26 | calendar (+ shares, events, actions) | |
-| RS-27 | files (`/files`, `/api/files`, `/api/files/del`) | ciphertext in / out only |
-| RS-28 | support tickets | |
-| RS-29 | finances (ledger page; donation addresses from config) | |
-| RS-30 | board / forum | encrypt-to-recipients uses `n3xu5-pgp` |
-| RS-31 | admin | admin is seed-only; there must be no elevation path. Scenario asserts it |
-| RS-32 | user pages (`*.n3xu5.art`) + n3xu5-home + management-portal | Host dispatch from RS-20 |
-| RS-33 | webmail UI (`/mail`, `/api/mail/read`) | reads ciphertext from wherever D-2 puts it |
+| RS-23 | join / invites · ✅ 10-30 |  |
+| RS-24 | account (+ `/api/account/keyless`, `/api/account/udk`) · ✅ 10-30 | blobs are opaque to the server; store, don't interpret  |
+| RS-25 | groups / projects, crew self-admin · ✅ 10-30 |  |
+| RS-26 | calendar (+ shares, events, actions) · ✅ 10-30 |  |
+| RS-27 | files (`/files`, `/api/files`, `/api/files/del`) · ✅ 10-30 | ciphertext in / out only  |
+| RS-28 | support tickets · ✅ 10-29 |  |
+| RS-29 | finances (ledger page; donation addresses from config) · ✅ 10-29 |  |
+| RS-30 | board / forum · ✅ 10-29 | encrypt-to-recipients uses `n3xu5-pgp`  |
+| RS-31 | admin · ✅ 10-30 (onboard/reset open) | admin is seed-only; there must be no elevation path. Scenario asserts it  |
+| RS-32 | user pages (`*.n3xu5.art`) + n3xu5-home + management-portal · ✅ 10-30 | Host dispatch from RS-20  |
+| RS-33 | webmail UI (`/mail`, `/api/mail/read`) · ✅ 10-30 | reads ciphertext from wherever D-2 puts it  |
 | RS-34 | **tenants + the first reusable module** | see RS-36; replaces the old SAVUG row (D-9) |
 | RS-35 | **SSO + OIDC provider at `sso.n3xu5.art`**: issuer `https://sso.n3xu5.art`, first-party apps as RPs, host-only IdP cookie, back-channel logout, popup + `postMessage` callback page | **C writes this one.** Ticket SSO (`/sso/authorize`, `/sso/verify`) **retired** (D-17), so those routes aren't ported. **Also: public clients for native apps/games** (PKCE, no secret, loopback redirect per RFC 8252; the reference's token endpoint always demands a secret), with the device grant (RFC 8628) as a candidate. Integration doc: `docs/SSO.md`; Forsyth Zines and SAVUG depend on it; scenarios include the full code + PKCE flow from `tasks/2026-10-oidc-idp` |
 

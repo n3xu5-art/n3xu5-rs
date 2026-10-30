@@ -71,7 +71,8 @@ code alone can't prove.
 - **Passkeys in a real browser,** with a phone and a security key (22d was only syntax-checked).
 - **The full sign-in round trip over real HTTPS:** an app redirects to the IdP, the IdP sends
   the code back, and the app starts its session. Plus TOTP, the PGP challenge and recovery codes.
-- **The five ported apps on a real origin:** hub, board, support, finances, account.
+- **The ported apps on a real origin:** at first hub, board, support, finances and account; since
+  the third redeploy (`be1581f`), every area.
 - **A rehearsal** of the real provisioning (RS-61) and cutover (RS-64).
 
 It is **not** the cutover:

@@ -1,0 +1,428 @@
+# RS-25 projects: crew self-administration, byte-identical to the reference. Signed-out pages
+# are a deliberate divergence (sign-in at the IdP) and aren't listed. `savannah-underground` is
+# the reference's seeded project (n3xu5d mirrors it, crates/web/src/seed.rs); alice manages it
+# through a `crew:<project>` grant at level `manage`, set up as root.
+
+[[page]]
+path = "/project"
+as = ["root", "alice", "bob"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/"
+as = ["alice"]
+
+[[page]]
+path = "/project/savannah-underground"
+as = ["root", "alice", "bob"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground?msg=hi%20%3Cthere%3E"
+as = ["alice"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/nope"
+as = ["root"]
+
+[[page]]
+path = "/project/Bad-Id"
+as = ["root"]
+
+[[page]]
+path = "/project/%zz"
+as = ["root"]
+
+[[page]]
+path = "/project/%73avannah-underground"
+as = ["root"]
+
+[[page]]
+path = "/project/savannah-underground/member"
+as = ["alice"]
+method = "POST"
+form = { handle = "bob", level = "write" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/member"
+as = ["alice"]
+method = "POST"
+form = { handle = "bob", level = "manage" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/member"
+as = ["alice"]
+method = "POST"
+form = { handle = "nobody", level = "read" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/member/remove"
+as = ["alice"]
+method = "POST"
+form = { handle = "alice" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/member/remove"
+as = ["alice"]
+method = "POST"
+form = { handle = "carol" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/group"
+as = ["alice"]
+method = "POST"
+form = { name = "Savannah-Underground-Events" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/group"
+as = ["alice"]
+method = "POST"
+form = { name = "zines" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/group"
+as = ["alice"]
+method = "POST"
+form = { name = "x" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/group/member"
+as = ["alice"]
+method = "POST"
+form = { handle = "bob", group = "savannah-underground" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/group/member"
+as = ["alice"]
+method = "POST"
+form = { handle = "bob", group = "agents" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/group/member/remove"
+as = ["alice"]
+method = "POST"
+form = { handle = "bob", group = "savannah-underground-x" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/alias"
+as = ["alice"]
+method = "POST"
+form = { address = "x@n3xu5.art", group = "agents" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/alias/delete"
+as = ["alice"]
+method = "POST"
+form = { address = "agents@n3xu5.art" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/alias/delete"
+as = ["alice"]
+method = "POST"
+form = { address = "savannah-underground@n3xu5.art" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/nope"
+as = ["alice"]
+method = "POST"
+form = { handle = "bob" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground/member"
+as = ["bob"]
+method = "POST"
+form = { handle = "bob", level = "write" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+
+[[page]]
+path = "/project/savannah-underground"
+as = ["alice", "root"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "bob", level = "read" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "Carol", level = "write" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "Savannah-Underground-Events@n3xu5.art", group = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "savannah-underground@n3xu5.art", group = "savannah-underground" }
+
+[[page]]
+path = "/project/savannah-underground/alias/delete"
+as = ["alice"]
+method = "POST"
+form = { address = "savannah-underground@n3xu5.art" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "bob", level = "read" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "Carol", level = "write" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "Savannah-Underground-Events@n3xu5.art", group = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "savannah-underground@n3xu5.art", group = "savannah-underground" }
+
+[[page]]
+path = "/project/savannah-underground/alias"
+as = ["alice"]
+method = "POST"
+form = { address = "savannah-underground@n3xu5.art", group = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "bob", level = "read" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "Carol", level = "write" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "Savannah-Underground-Events@n3xu5.art", group = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "savannah-underground@n3xu5.art", group = "savannah-underground" }
+
+[[page]]
+path = "/project/savannah-underground/member/remove"
+as = ["alice"]
+method = "POST"
+form = { handle = "carol" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "bob", level = "read" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "Carol", level = "write" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "Savannah-Underground-Events@n3xu5.art", group = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "savannah-underground@n3xu5.art", group = "savannah-underground" }
+
+[[page]]
+path = "/project"
+as = ["alice"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"manage"}'
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "bob", level = "read" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/member"
+as = "alice"
+form = { handle = "Carol", level = "write" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/group"
+as = "alice"
+form = { name = "savannah-underground" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "Savannah-Underground-Events@n3xu5.art", group = "savannah-underground-events" }
+[[page.setup]]
+method = "POST"
+path = "/project/savannah-underground/alias"
+as = "alice"
+form = { address = "savannah-underground@n3xu5.art", group = "savannah-underground" }

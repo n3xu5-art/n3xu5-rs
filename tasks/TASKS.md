@@ -498,6 +498,28 @@ is `/mail` headers, which isn't ported), reference 29/29.
 **Not yet:** the JSON `/api/account/*` routes, and the public user pages (`*.n3xu5.art`,
 RS-32).
 
+### RS-25 — projects (crew self-admin) · C · ✅ done 10-30
+
+`/project` (`apps/project.rs`) is the reference's `projectWeb`: the index of projects you
+manage, each project's page, and its seven manager forms (members, groups, group members,
+aliases).
+
+A manager holds `crew:<project>` at `manage`; admins manage every project. The boundaries hold
+by construction:
+- members are added at `read` or `write` only;
+- a `manage` grant can't be removed here;
+- nothing touches `users.role`;
+- groups and aliases must be named `<project>` or `<project>-<sub>`.
+
+`/project/login` and `/project/logout` are the IdP sign-in routes.
+
+**Verification:**
+- **Parity:** `scenarios/pages/project.toml` has 34 checks, all byte-identical (signed-out and
+  crew-reauth pages are the known sign-in divergence and aren't listed).
+- **Tests:** `tests/project.rs` covers what the keyless seed can't reach: a group member with a
+  key, the role staying unchanged, another project's ops refused, and a `write` member not being
+  a manager.
+
 ### RS-23 + RS-31 — join and admin · C · ✅ done 10-30
 
 **Join moved to the IdP.** `sso.n3xu5.art/join` (`src/join.rs`) is the only place a new member

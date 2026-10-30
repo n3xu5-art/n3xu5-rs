@@ -56,6 +56,27 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
   - **Not configured here:** `/internal/mail` is off (no `[mail_bridge]`), `user_pages` isn't
     on for `beta`, and there's no portal tenant. The live database has no projects or mail
     yet.
+- **Redeployed 2026-10-30, fourth time:** image `de16e9fe1cf5` (`a43a77e`). It carries the
+  review round, member-chosen recovery, the admin directory, sandboxed member pages with
+  `__Host-` cookies (every test account signs in once more), and **office documents** (RS-70).
+  `:prev` is now `1b78daa1c557`. Migrations 0011 and 0012 applied.
+  - **New host `office.n3xu5.art`:**
+    - a DNS-only A record to `78.17.70.128`, created through the Cloudflare API;
+    - a Caddy block with `encode zstd gzip`, validated before each reload (backups
+      `Caddyfile.bak-20261030175712-office` and `…180209-office-encode`), after which every
+      other Caddy host still answered;
+    - an `[[tenant]] kind = "office"` block (parent `beta.n3xu5.art`) appended to
+      `/opt/n3xu5d/config.toml` (backup `config.toml.bak-20261030175744-office`).
+  - **Checked over HTTPS:**
+    - WordCraft v0.12.0 starts under its CSP;
+    - `.wasm` is served as `application/wasm`, cached immutably, and zstd-compressed (50 MB
+      raw, 18 MB on the wire);
+    - a repeat visit loads from cache in under a second;
+    - the relay names `https://beta.n3xu5.art`;
+    - anything else on the office host is a 404.
+  - **Not checked yet:** a member editing a real file there, which needs a test account with a
+    data key and JS switched on. `[files] default_quota` is still the default in the live
+    config.
   - **To roll back:** `docker rm -f n3xu5d`, then the step-4 `docker run` with
     `localhost/n3xu5d:prev`.
   - **To redeploy:** `just image`, then tag the running image `:prev`, then

@@ -1183,9 +1183,10 @@ Collabora plan.
   go through `craft-contrib` RFCs (a draft is in OFFICE.md §5).
 
 **The first slice is built (10-30) and checked in a real browser:** the office tenant, the
-relay, the pinned WordCraft, saving over a file, and `office.mjs`. It isn't deployed: that
-needs `office.n3xu5.art` DNS and Caddy (Nova). Details are in OFFICE.md §6, including the
-`/auth/session` port this work turned up.
+relay, the pinned WordCraft, saving over a file, and `office.mjs`. **Deployed the same day** to
+`office.n3xu5.art` for the beta site (DNS, Caddy with compression, the live config; see
+`docs/TEST-DEPLOY.md`). Details are in OFFICE.md §6, including the `/auth/session` port this
+work turned up.
 
 Original order of work:
 1. **Survey** (read-only): how WordCraft, GridCraft and DeckCraft's web builds load and save a

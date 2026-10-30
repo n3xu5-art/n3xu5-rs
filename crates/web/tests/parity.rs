@@ -134,6 +134,9 @@ async fn start_reference() -> Reference {
         ])
         .arg(format!("--port={port}"))
         .current_dir(ROOT)
+        // Workers run in UTC; without this, node reads a `datetime-local` value as the
+        // laptop's local time.
+        .env("TZ", "UTC")
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
         .spawn()

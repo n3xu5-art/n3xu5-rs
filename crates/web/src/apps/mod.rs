@@ -24,10 +24,13 @@ use crate::state::AppState;
 pub mod account;
 pub mod admin;
 pub mod board;
+pub mod calendar;
 pub mod finances;
 pub mod hub;
 pub mod js;
+pub mod jsdate;
 pub mod project;
+pub mod rows;
 pub mod support;
 
 pub fn routes() -> Router<AppState> {
@@ -39,6 +42,7 @@ pub fn routes() -> Router<AppState> {
         .merge(account::routes())
         .merge(admin::routes())
         .merge(project::routes())
+        .merge(calendar::routes())
 }
 
 /// The reference's `appNav`: the bar on every signed-in page, with the current section marked.

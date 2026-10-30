@@ -75,7 +75,7 @@ pub(crate) fn obj(fields: &[(&str, J<'_>)]) -> String {
 }
 
 /// A JSON value as `JSON.stringify` writes it (numbers the JavaScript way).
-fn raw(v: &Value) -> String {
+pub(crate) fn raw(v: &Value) -> String {
     match v {
         Value::Number(n) => match n.as_i64() {
             Some(i) => i.to_string(),

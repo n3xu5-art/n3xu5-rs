@@ -1,0 +1,1479 @@
+//! `/cal`, the `.ics` feeds and `/api/cal/*` (RS-26), byte-identical to the reference's
+//! `calWeb` (month grid, list, create, RSVP, feed-link regeneration), `eventICS` / `feedICS` /
+//! `myFeedICS` and the JSON calendar API.
+//!
+//! Times are UTC epoch seconds, laid out with `super::jsdate` (JavaScript's `Date` rules,
+//! including its month overflow, which recurrence expansion depends on). "Crew" is per
+//! project: a `crew:<project>` grant at any level, and admins are crew everywhere. Crew events
+//! are visible to that project's crew; public ones to every member, and in the feeds.
+//!
+//! Dynamic SQL here (`AssertSqlSafe`) only ever interpolates constants: [`EV_COLS`], `?`
+//! placeholders, and column names from this file. Request values are always bound.
+//!
+//! The API returns `SELECT *` rows, so it goes through `super::rows` (column order, stored
+//! types). `/cal/login` and `/cal/logout` are the IdP sign-in routes.
+//!
+//! This is the parity baseline, not the target. The rebuilt time model is in
+//! `docs/design/TIME.md`. Note that `full-moon` and `new-moon` step a calendar month, exactly
+//! as the reference does; no moon is computed.
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{OriginalUri, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get, post};
+use n3xu5_core::Role;
+use serde_json::{Map, Value};
+use sqlx::SqlitePool;
+use sqlx::sqlite::SqliteRow;
+use sqlx::{Row, Sqlite};
+
+use super::jsdate::{self, Parts};
+use super::rows::{self, row_json, row_json_with, rows_json};
+use super::{App, esc};
+use crate::error::AppError;
+use crate::idp::origin_ok;
+use crate::session::Session;
+use crate::state::AppState;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/cal", any(web))
+        .route("/cal/", any(web))
+        .route("/cal/{*rest}", any(web))
+        .route("/api/cal/events", get(api_events))
+        .route(
+            "/api/cal/event",
+            get(api_event_get)
+                .post(api_event_create)
+                .put(api_event_update)
+                .delete(api_event_delete),
+        )
+        .route("/api/cal/action", post(api_action))
+        .route("/api/cal/projects", get(api_projects))
+        .route("/api/cal/share", post(api_share))
+        .route("/api/cal/unshare", post(api_unshare))
+}
+
+const TYPES: [&str; 4] = ["task", "event", "quest", "ritual"];
+const RECURRENCES: [&str; 6] = [
+    "daily",
+    "weekly",
+    "monthly",
+    "yearly",
+    "full-moon",
+    "new-moon",
+];
+const MONTHS: [&str; 13] = [
+    "", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+// ── shared rules ──────────────────────────────────────────────────────────────────────────
+
+/// `userProjectIds`: every project for an admin, else the ones with a `crew:` grant.
+async fn project_ids(db: &SqlitePool, user_id: i64, role: Role) -> Result<Vec<String>, AppError> {
+    Ok(if role == Role::Admin {
+        sqlx::query_scalar("SELECT id FROM projects ORDER BY id")
+            .fetch_all(db)
+            .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT substr(scope, 6) AS id FROM grants WHERE user_id = ? AND scope LIKE 'crew:%' ORDER BY scope",
+        )
+        .bind(user_id)
+        .fetch_all(db)
+        .await?
+    })
+}
+
+/// `isProjectCrew`.
+async fn is_crew(db: &SqlitePool, sess: Option<&Session>, project: &str) -> Result<bool, AppError> {
+    let Some(s) = sess else { return Ok(false) };
+    if s.role == Role::Admin {
+        return Ok(true);
+    }
+    let g: Option<i64> = sqlx::query_scalar("SELECT 1 FROM grants WHERE user_id = ? AND scope = ?")
+        .bind(s.user_id.0)
+        .bind(format!("crew:{project}"))
+        .fetch_optional(db)
+        .await?;
+    Ok(g.is_some())
+}
+
+/// `project IN (…)` as the reference writes it: `IN ('')` for nobody's projects.
+fn in_list(ids: &[String]) -> String {
+    if ids.is_empty() {
+        "''".into()
+    } else {
+        vec!["?"; ids.len()].join(",")
+    }
+}
+
+/// `'evt-' + randToken().slice(0, 16) + '@n3xu5.art'`.
+fn new_uid() -> String {
+    let t = crate::idp::new_token();
+    format!("evt-{}@n3xu5.art", &t[..16])
+}
+
+fn now() -> i64 {
+    crate::idp::now_secs() as i64
+}
+
+fn pad(n: i64) -> String {
+    format!("{n:02}")
+}
+
+fn day_key(p: &Parts) -> String {
+    format!("{}-{}-{}", p.year, pad(p.month0 + 1), pad(p.day))
+}
+
+/// `fmtWhen`.
+fn fmt_when(secs: i64) -> String {
+    let p = jsdate::parts(secs);
+    format!(
+        "{}-{}-{} {}:{} UTC",
+        p.year,
+        pad(p.month0 + 1),
+        pad(p.day),
+        pad(p.hour),
+        pad(p.minute)
+    )
+}
+
+/// `getOrCreateCalToken`.
+async fn cal_token(db: &SqlitePool, user_id: i64) -> Result<String, AppError> {
+    let t: Option<Option<String>> = sqlx::query_scalar("SELECT cal_token FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?;
+    if let Some(t) = t.flatten().filter(|t| !t.is_empty()) {
+        return Ok(t);
+    }
+    let token = crate::idp::new_token();
+    sqlx::query("UPDATE users SET cal_token = ? WHERE id = ?")
+        .bind(&token)
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(token)
+}
+
+fn query_param(uri: &axum::http::Uri, key: &str) -> Option<String> {
+    url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
+}
+
+// ── events as the pages see them ──────────────────────────────────────────────────────────
+
+#[derive(sqlx::FromRow, Clone)]
+struct Ev {
+    id: i64,
+    project: String,
+    title: String,
+    descr: String,
+    location: String,
+    starts_at: i64,
+    ends_at: Option<i64>,
+    visibility: String,
+    chat_url: String,
+    uid: String,
+    #[sqlx(rename = "type")]
+    kind: String,
+    recurrence: Option<String>,
+}
+
+const EV_COLS: &str = "id, project, title, descr, location, starts_at, ends_at, visibility, chat_url, uid, type, recurrence";
+
+/// `expandRecurrence`: instances from `ev`'s start, stepping by its rule, that start inside
+/// `[from, ..]` while the cursor is at most `to` (400 steps at most, as the reference).
+fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
+    let Some(rule) = ev.recurrence.as_deref().filter(|r| !r.is_empty()) else {
+        return vec![ev.clone()];
+    };
+    let start = ev.starts_at;
+    let duration = ev.ends_at.filter(|&e| e != 0).unwrap_or(start) - start;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut cursor = start;
+    for _ in 0..400 {
+        if cursor > to {
+            break;
+        }
+        if cursor >= from && seen.insert(cursor) {
+            out.push(Ev {
+                starts_at: cursor,
+                ends_at: Some(cursor + duration),
+                ..ev.clone()
+            });
+        }
+        cursor = match rule {
+            "daily" => cursor + 86_400,
+            "weekly" => cursor + 7 * 86_400,
+            "monthly" | "full-moon" | "new-moon" => jsdate::add_months(cursor, 1),
+            "yearly" => jsdate::add_years(cursor, 1),
+            _ => return out,
+        };
+    }
+    out
+}
+
+/// Visible events (`project IN (mine) OR visibility='public'`) with extra conditions.
+async fn visible(
+    db: &SqlitePool,
+    mine: &[String],
+    cond: &str,
+    binds: &[i64],
+) -> Result<Vec<Ev>, AppError> {
+    let sql = format!(
+        "SELECT {EV_COLS} FROM events WHERE (project IN ({}) OR visibility='public') {cond} ORDER BY starts_at",
+        in_list(mine)
+    );
+    let mut q = sqlx::query_as::<_, Ev>(sqlx::AssertSqlSafe(sql));
+    for id in mine {
+        q = q.bind(id);
+    }
+    for b in binds {
+        q = q.bind(b);
+    }
+    Ok(q.fetch_all(db).await?)
+}
+
+// ── the pages ─────────────────────────────────────────────────────────────────────────────
+
+fn cal_page(body: &str, status: StatusCode, sess: Option<&Session>) -> Response {
+    super::doc("calendar", body, status, sess, "")
+}
+
+fn json(status: StatusCode, body: String) -> Response {
+    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+}
+
+fn err(status: StatusCode, msg: &str) -> Response {
+    AppError::new(status, msg).into_response()
+}
+
+async fn web(
+    app: App,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let path = uri.path();
+    let db = state.db().await;
+    let origin = format!("https://{}", app.site.domain());
+    if path.ends_with(".ics") {
+        if path.starts_with("/cal/event/") {
+            return event_ics(&db, app.session.as_ref(), path, &origin).await;
+        }
+        if path.starts_with("/cal/me/") {
+            return my_feed_ics(&db, path, &origin).await;
+        }
+        if path.starts_with("/cal/") {
+            return feed_ics(&db, path, &origin).await;
+        }
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(super::sign_in(&app.site, "/cal"));
+    };
+    if method == Method::POST {
+        let form = || -> std::collections::HashMap<String, String> {
+            let mut f = std::collections::HashMap::new();
+            for (k, v) in url::form_urlencoded::parse(&body) {
+                f.insert(k.into_owned(), v.into_owned());
+            }
+            f
+        };
+        match path {
+            "/cal/event" => return create(&db, sess, &headers, form()).await,
+            "/cal/action" => return action(&db, sess, &headers, form()).await,
+            "/cal/token" if query_param(&uri, "regen").as_deref() == Some("1") => {
+                if !origin_ok(&headers) {
+                    return Ok(cal_page(
+                        "<p class=\"err\">bad origin</p>",
+                        StatusCode::FORBIDDEN,
+                        None,
+                    ));
+                }
+                sqlx::query("UPDATE users SET cal_token = NULL WHERE id = ?")
+                    .bind(sess.user_id.0)
+                    .execute(&db)
+                    .await?;
+                cal_token(&db, sess.user_id.0).await?;
+                return Ok(super::redirect(&format!(
+                    "/cal/?msg={}",
+                    super::encode_uri_component(
+                        "Feed link regenerated. Update your calendar subscription."
+                    )
+                )));
+            }
+            _ => {}
+        }
+    }
+    if query_param(&uri, "regen").as_deref() == Some("confirm") {
+        return Ok(cal_page(
+            "<h1>regenerate feed link?</h1>
+<p class=\"err\">Your current <code>/cal/me/&lt;token&gt;.ics</code> link stops working the instant you do this.</p>
+<p>Any calendar app already subscribed to it — phone, desktop, Obsidian — will quietly stop
+receiving updates until you paste the new link in. Only do this if the old one leaked.</p>
+<form method=\"post\" action=\"/cal/token?regen=1\"><input type=\"submit\" value=\"yes, regenerate →\"></form>
+<p class=\"hint\"><a href=\"/cal/?view=list\">← cancel, keep my current link</a></p>",
+            StatusCode::OK,
+            Some(sess),
+        ));
+    }
+    if query_param(&uri, "view").as_deref() == Some("list") {
+        return list(&db, &uri, sess, &origin).await;
+    }
+    month(&db, &uri, sess).await
+}
+
+async fn month(
+    db: &SqlitePool,
+    uri: &axum::http::Uri,
+    sess: &Session,
+) -> Result<Response, AppError> {
+    let today_p = jsdate::parts(now());
+    let int = |k: &str| {
+        query_param(uri, k)
+            .and_then(|v| jsdate::parse_int(&v))
+            .filter(|&n| n != 0)
+    };
+    let y = int("y").unwrap_or(today_p.year);
+    let m = int("m").unwrap_or(today_p.month0 + 1);
+    let first = jsdate::utc(y, m - 1, 1, 0, 0, 0);
+    let grid_start = first - jsdate::parts(first).weekday * 86_400;
+    let grid_end = grid_start + 41 * 86_400;
+    let mine = project_ids(db, sess.user_id.0, sess.role).await?;
+    let rows = visible(db, &mine, "AND starts_at < ?", &[grid_end]).await?;
+    let mut expanded = Vec::new();
+    for ev in &rows {
+        if ev.recurrence.as_deref().is_some_and(|r| !r.is_empty()) {
+            expanded.extend(expand(ev, grid_start, grid_end));
+        } else {
+            let end = ev.ends_at.filter(|&e| e != 0).unwrap_or(ev.starts_at);
+            if end >= grid_start && ev.starts_at <= grid_end {
+                expanded.push(ev.clone());
+            }
+        }
+    }
+    let mut by_day: std::collections::HashMap<String, Vec<&Ev>> = std::collections::HashMap::new();
+    for ev in &expanded {
+        by_day
+            .entry(day_key(&jsdate::parts(ev.starts_at)))
+            .or_default()
+            .push(ev);
+    }
+    let today = day_key(&today_p);
+    let mut grid = String::new();
+    for i in 0..42 {
+        let d = jsdate::parts(grid_start + i * 86_400);
+        let key = day_key(&d);
+        let mut cls = vec!["cd"];
+        if d.month0 != m - 1 {
+            cls.push("empty");
+        }
+        if key == today {
+            cls.push("today");
+        }
+        let evts: String = by_day
+            .get(&key)
+            .map(|evs| {
+                evs.iter()
+                    .map(|ev| {
+                        let recurring = ev.recurrence.as_deref().is_some_and(|r| !r.is_empty());
+                        format!(
+                            "<a class=\"de{}\" href=\"/cal/?view=list&y={y}&m={m}{}\" title=\"{t}\">{t}</a>",
+                            if ev.visibility == "public" { " pub" } else { "" },
+                            if recurring { String::new() } else { format!("#e{}", ev.id) },
+                            t = esc(&ev.title),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        grid.push_str(&format!(
+            "<div class=\"{}\"><div class=\"dn\">{}</div>{evts}</div>",
+            cls.join(" "),
+            d.day
+        ));
+    }
+    let (prev_m, prev_y) = if m == 1 { (12, y - 1) } else { (m - 1, y) };
+    let (next_m, next_y) = if m == 12 { (1, y + 1) } else { (m + 1, y) };
+    let name = |i: i64| {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| MONTHS.get(i).copied())
+            .unwrap_or("undefined")
+    };
+    let note = match query_param(uri, "msg").filter(|s| !s.is_empty()) {
+        Some(msg) => format!("<p class=\"ok\">{}</p>", esc(&msg)),
+        None => String::new(),
+    };
+    let body = format!(
+        "<style>.wrap{{max-width:980px}}</style><h1>calendar — {handle}</h1>
+{note}
+<div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a></div>
+<div class=\"cal-nav\">
+  <a href=\"/cal/?view=month&y={prev_y}&m={prev_m}\">← {prev_name} {prev_y}</a>
+  <span class=\"month-label\">{month_name} {y}</span>
+  <a href=\"/cal/?view=month&y={next_y}&m={next_m}\">{next_name} {next_y} →</a>
+</div>
+<div class=\"cal-grid\">
+  <div class=\"ch\">Sun</div><div class=\"ch\">Mon</div><div class=\"ch\">Tue</div><div class=\"ch\">Wed</div><div class=\"ch\">Thu</div><div class=\"ch\">Fri</div><div class=\"ch\">Sat</div>
+  {grid}
+</div>
+<p class=\"hint\">click an event to see details and RSVP · <a href=\"/cal/?view=list\">list view with full details →</a></p>",
+        handle = esc(&sess.handle),
+        prev_name = name(prev_m),
+        month_name = name(m),
+        next_name = name(next_m),
+    );
+    Ok(cal_page(&body, StatusCode::OK, Some(sess)))
+}
+
+async fn list(
+    db: &SqlitePool,
+    uri: &axum::http::Uri,
+    sess: &Session,
+    origin: &str,
+) -> Result<Response, AppError> {
+    let mine = project_ids(db, sess.user_id.0, sess.role).await?;
+    let grid_y = query_param(uri, "y").and_then(|v| jsdate::parse_int(&v));
+    let grid_m = query_param(uri, "m").and_then(|v| jsdate::parse_int(&v));
+    let events = match (grid_y.filter(|&y| y != 0), grid_m.filter(|&m| m != 0)) {
+        (Some(y), Some(m)) => {
+            let m_start = jsdate::utc(y, m - 1, 1, 0, 0, 0);
+            let m_end = jsdate::utc(y, m, 0, 23, 59, 59);
+            let rows = visible(
+                db,
+                &mine,
+                "AND starts_at <= ? AND (ends_at >= ? OR (ends_at IS NULL AND starts_at >= ?))",
+                &[m_end, m_start, m_start],
+            )
+            .await?;
+            rows.iter()
+                .flat_map(|ev| expand(ev, m_start, m_end))
+                .collect::<Vec<_>>()
+        }
+        _ => visible(db, &mine, "AND starts_at >= ?", &[now() - 86_400]).await?,
+    };
+    let mut list = String::new();
+    for ev in &events {
+        let (a, d, g): (Option<i64>, Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT SUM(stance='approve') a, SUM(stance='disapprove') d, SUM(rsvp='going') g
+               FROM event_actions WHERE event_id = ?",
+        )
+        .bind(ev.id)
+        .fetch_one(db)
+        .await?;
+        let me: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT stance, rsvp FROM event_actions WHERE event_id = ? AND user_id = ?",
+        )
+        .bind(ev.id)
+        .bind(sess.user_id.0)
+        .fetch_optional(db)
+        .await?;
+        let (stance, rsvp) = me.unwrap_or_default();
+        let act = |name: &str, val: &str, cur: Option<&str>| {
+            format!(
+                "<form method=\"post\" action=\"/cal/action\" style=\"display:inline\"><input type=\"hidden\" name=\"event_id\" value=\"{}\"><input type=\"hidden\" name=\"{name}\" value=\"{val}\"><input type=\"submit\" value=\"{val}{}\"></form>",
+                ev.id,
+                if cur == Some(val) { " ✓" } else { "" }
+            )
+        };
+        let (st, rs) = (stance.as_deref(), rsvp.as_deref());
+        let ends = ev
+            .ends_at
+            .filter(|&e| e != 0)
+            .map(|e| format!(" – {}", fmt_when(e)))
+            .unwrap_or_default();
+        let location = if ev.location.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", esc(&ev.location))
+        };
+        let descr = if ev.descr.is_empty() {
+            String::new()
+        } else {
+            format!("<p>{}</p>", esc(&ev.descr))
+        };
+        let chat = if ev.chat_url.is_empty() {
+            String::new()
+        } else {
+            format!("<a href=\"{}\">join chat →</a> · ", esc(&ev.chat_url))
+        };
+        list.push_str(&format!(
+            "<div class=\"panel event-card\" id=\"e{id}\">
+<div class=\"event-head\"><strong>{title}</strong> <span class=\"badge {vis}\">{vis}</span> <span class=\"hint\">{project}</span></div>
+<span class=\"hint\">{when}{ends}{location}</span>
+{descr}
+<p class=\"tally\">👍 {a} · 👎 {d} · going {g}</p>
+<div class=\"event-actions\">{s1} {s2}
+   {r1} {r2} {r3}</div>
+<p class=\"hint\">{chat}<a href=\"/cal/event/{id}.ics\">subscribe to this event (.ics) →</a></p>
+</div>",
+            id = ev.id,
+            title = esc(&ev.title),
+            vis = ev.visibility,
+            project = esc(&ev.project),
+            when = fmt_when(ev.starts_at),
+            a = a.unwrap_or(0),
+            d = d.unwrap_or(0),
+            g = g.unwrap_or(0),
+            s1 = act("stance", "approve", st),
+            s2 = act("stance", "disapprove", st),
+            r1 = act("rsvp", "going", rs),
+            r2 = act("rsvp", "maybe", rs),
+            r3 = act("rsvp", "no", rs),
+        ));
+    }
+    let opts: String = mine
+        .iter()
+        .map(|p| format!("<option>{}</option>", esc(p)))
+        .collect();
+    let create = if mine.is_empty() {
+        "<p class=\"hint\">you are not crew on any project yet — ask an admin for a <code>crew:&lt;project&gt;</code> grant.</p>".to_string()
+    } else {
+        format!(
+            "<h2>propose an event</h2>
+<form method=\"post\" action=\"/cal/event\">
+  <label>project</label><select name=\"project\">{opts}</select>
+  <label>title</label><input name=\"title\" required>
+  <label>starts</label><input name=\"starts_at\" type=\"datetime-local\" required>
+  <label>ends (optional)</label><input name=\"ends_at\" type=\"datetime-local\">
+  <label>location</label><input name=\"location\">
+  <label>description</label><textarea name=\"descr\"></textarea>
+  <label>chat link (optional)</label><input name=\"chat_url\" placeholder=\"matrix/board URL\">
+  <label>visibility</label><select name=\"visibility\"><option>crew</option><option>public</option></select>
+  <input type=\"submit\" value=\"create →\"></form>"
+        )
+    };
+    let feeds: Vec<String> = mine
+        .iter()
+        .map(|p| format!("<a href=\"/cal/{0}.ics\">{0}.ics</a>", esc(p)))
+        .collect();
+    let feeds = if feeds.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<p class=\"hint\">public-only feeds per project, safe to share: {}</p>",
+            feeds.join(" · ")
+        )
+    };
+    let token = cal_token(db, sess.user_id.0).await?;
+    let my_feed = format!("{origin}/cal/me/{token}.ics");
+    let note = match query_param(uri, "msg").filter(|s| !s.is_empty()) {
+        Some(msg) => format!("<p class=\"ok\">{}</p>", esc(&msg)),
+        None => String::new(),
+    };
+    // `gridY ? '&y='+gridY+'&m='+gridM : ''`, NaN included.
+    let ym = match grid_y.filter(|&y| y != 0) {
+        Some(y) => format!(
+            "&y={y}&m={}",
+            grid_m.map_or_else(|| "NaN".to_string(), |m| m.to_string())
+        ),
+        None => String::new(),
+    };
+    let list = if list.is_empty() {
+        "<p class=\"hint\">no upcoming events.</p>".to_string()
+    } else {
+        list
+    };
+    let body = format!(
+        "<h1>calendar — {handle}</h1>
+{note}
+<div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a></div>
+<div class=\"note\"><strong>subscribe in Google/Apple Calendar (or any app):</strong> paste this link in as
+a URL/\"from URL\" calendar subscription — it includes every crew event you can see, not just public ones,
+so it's the closest thing to \"replacing\" a normal calendar app right now.<br>
+<code>{feed}</code><br>
+<span class=\"err\">Treat this link like a password — anyone who has it can read your crew events without
+logging in.</span>
+<a class=\"cta\" href=\"/cal/?view=list&amp;regen=confirm\">regenerate feed link</a></div>
+{feeds}
+{list}
+{create}",
+        handle = esc(&sess.handle),
+        feed = esc(&my_feed),
+    );
+    Ok(cal_page(&body, StatusCode::OK, Some(sess)))
+}
+
+type Form = std::collections::HashMap<String, String>;
+
+/// `calCreate`.
+async fn create(
+    db: &SqlitePool,
+    sess: &Session,
+    headers: &HeaderMap,
+    f: Form,
+) -> Result<Response, AppError> {
+    if !origin_ok(headers) {
+        return Ok(super::doc(
+            "cal",
+            "<p class=\"err\">bad origin</p>",
+            StatusCode::FORBIDDEN,
+            None,
+            "",
+        ));
+    }
+    let get = |k: &str| f.get(k).map(String::as_str).unwrap_or("");
+    if !is_crew(db, Some(sess), get("project")).await? {
+        return Ok(cal_page(
+            "<h1>calendar</h1><p class=\"err\">you are not crew on that project.</p><p><a href=\"/cal\">← back</a></p>",
+            StatusCode::FORBIDDEN,
+            None,
+        ));
+    }
+    let starts = jsdate::parse(get("starts_at"));
+    let (Some(starts), false) = (starts, get("title").is_empty()) else {
+        return Ok(cal_page(
+            "<h1>calendar</h1><p class=\"err\">title and start time required.</p><p><a href=\"/cal\">← back</a></p>",
+            StatusCode::BAD_REQUEST,
+            None,
+        ));
+    };
+    let ends = jsdate::parse(get("ends_at")).map(|ms| ms.div_euclid(1000));
+    sqlx::query(
+        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,visibility,chat_url,uid,created_by)
+         VALUES (?,?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(get("project"))
+    .bind(get("title"))
+    .bind(get("descr"))
+    .bind(get("location"))
+    .bind(starts.div_euclid(1000))
+    .bind(ends)
+    .bind(if get("visibility") == "public" { "public" } else { "crew" })
+    .bind(get("chat_url"))
+    .bind(new_uid())
+    .bind(sess.user_id.0)
+    .execute(db)
+    .await?;
+    Ok(super::redirect(&format!(
+        "/cal/?msg={}",
+        super::encode_uri_component("event created")
+    )))
+}
+
+const UPSERT_ACTION: &str =
+    "INSERT INTO event_actions (event_id,user_id,handle,stance,rsvp,updated_at)
+     VALUES (?,?,?,?,?,unixepoch())
+     ON CONFLICT(event_id,user_id) DO UPDATE SET
+       stance = COALESCE(excluded.stance, event_actions.stance),
+       rsvp   = COALESCE(excluded.rsvp,   event_actions.rsvp),
+       updated_at = unixepoch()";
+
+fn stance_of(v: &str) -> Option<&str> {
+    ["approve", "disapprove"].contains(&v).then_some(v)
+}
+
+fn rsvp_of(v: &str) -> Option<&str> {
+    ["going", "maybe", "no"].contains(&v).then_some(v)
+}
+
+/// `calAction`.
+async fn action(
+    db: &SqlitePool,
+    sess: &Session,
+    headers: &HeaderMap,
+    f: Form,
+) -> Result<Response, AppError> {
+    if !origin_ok(headers) {
+        return Ok(super::doc(
+            "cal",
+            "<p class=\"err\">bad origin</p>",
+            StatusCode::FORBIDDEN,
+            None,
+            "",
+        ));
+    }
+    let get = |k: &str| f.get(k).map(String::as_str).unwrap_or("");
+    let ev: Option<(i64, String, String)> =
+        sqlx::query_as("SELECT id, project, visibility FROM events WHERE id = ?")
+            .bind(get("event_id"))
+            .fetch_optional(db)
+            .await?;
+    let Some((id, project, visibility)) = ev else {
+        return Ok(super::redirect("/cal"));
+    };
+    if visibility != "public" && !is_crew(db, Some(sess), &project).await? {
+        return Ok(cal_page(
+            "<h1>calendar</h1><p class=\"err\">forbidden.</p>",
+            StatusCode::FORBIDDEN,
+            None,
+        ));
+    }
+    sqlx::query(UPSERT_ACTION)
+        .bind(id)
+        .bind(sess.user_id.0)
+        .bind(&sess.handle)
+        .bind(stance_of(get("stance")))
+        .bind(rsvp_of(get("rsvp")))
+        .execute(db)
+        .await?;
+    Ok(super::redirect(&format!("/cal#e{id}")))
+}
+
+// ── iCalendar ─────────────────────────────────────────────────────────────────────────────
+
+/// `icsEsc`.
+fn ics_esc(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace("\r\n", "\\n")
+        .replace('\n', "\\n")
+}
+
+fn ics_parts(secs: i64) -> String {
+    let p = jsdate::parts(secs);
+    format!(
+        "{}{}{}T{}{}{}",
+        p.year,
+        pad(p.month0 + 1),
+        pad(p.day),
+        pad(p.hour),
+        pad(p.minute),
+        pad(p.second)
+    )
+}
+
+fn vevent(ev: &Ev, base: &str) -> String {
+    let mut l = vec![
+        "BEGIN:VEVENT".to_string(),
+        format!("UID:{}", ev.uid),
+        format!("DTSTAMP:{}Z", ics_parts(now())),
+        format!("DTSTART:{}", ics_parts(ev.starts_at)),
+    ];
+    if let Some(e) = ev.ends_at.filter(|&e| e != 0) {
+        l.push(format!("DTEND:{}", ics_parts(e)));
+    }
+    l.push(format!("SUMMARY:{}", ics_esc(&ev.title)));
+    if !ev.descr.is_empty() {
+        l.push(format!("DESCRIPTION:{}", ics_esc(&ev.descr)));
+    }
+    if !ev.location.is_empty() {
+        l.push(format!("LOCATION:{}", ics_esc(&ev.location)));
+    }
+    if !ev.kind.is_empty() {
+        l.push(format!("CATEGORIES:{}", ics_esc(&ev.kind)));
+    }
+    l.push(format!("URL:{base}/cal"));
+    l.push("END:VEVENT".into());
+    l.join("\r\n")
+}
+
+fn vcalendar(vevents: &str, name: &str) -> String {
+    let mut l = vec![
+        "BEGIN:VCALENDAR".to_string(),
+        "VERSION:2.0".into(),
+        "PRODID:-//n3xu5//calendar//EN".into(),
+        "CALSCALE:GREGORIAN".into(),
+        "METHOD:PUBLISH".into(),
+    ];
+    if !name.is_empty() {
+        l.push(format!("X-WR-CALNAME:{}", ics_esc(name)));
+    }
+    l.push(vevents.to_string());
+    l.push("END:VCALENDAR".into());
+    l.join("\r\n")
+}
+
+fn ics(body: String, filename: Option<String>) -> Response {
+    let mut r = (
+        [(header::CONTENT_TYPE, "text/calendar; charset=utf-8")],
+        body,
+    )
+        .into_response();
+    if let Some(f) = filename
+        && let Ok(v) = format!("attachment; filename=\"{f}\"").parse()
+    {
+        r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    r
+}
+
+/// `GET /cal/event/<id>.ics`: public events to anyone, crew events to that project's crew.
+async fn event_ics(
+    db: &SqlitePool,
+    sess: Option<&Session>,
+    path: &str,
+    origin: &str,
+) -> Result<Response, AppError> {
+    let id = path
+        .strip_prefix("/cal/event/")
+        .and_then(|r| r.strip_suffix(".ics"))
+        .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+    let Some(id) = id else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    let ev: Option<Ev> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {EV_COLS} FROM events WHERE id = ?"
+    )))
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    let Some(ev) = ev else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    if ev.visibility != "public" && !is_crew(db, sess, &ev.project).await? {
+        return Ok(err(StatusCode::FORBIDDEN, "forbidden"));
+    }
+    Ok(ics(
+        vcalendar(&vevent(&ev, origin), &ev.title),
+        Some(format!("event-{}.ics", ev.id)),
+    ))
+}
+
+fn feed_name_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// `GET /cal/<project>.ics`: a project's public events.
+async fn feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Response, AppError> {
+    let Some(id) = path
+        .strip_prefix("/cal/")
+        .and_then(|r| r.strip_suffix(".ics"))
+        .filter(|s| feed_name_ok(s))
+    else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM projects WHERE id = ?")
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    let Some(name) = name else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    let rows: Vec<Ev> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {EV_COLS} FROM events WHERE project = ? AND visibility = 'public' ORDER BY starts_at"
+    )))
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+    let v: Vec<String> = rows.iter().map(|e| vevent(e, origin)).collect();
+    Ok(ics(vcalendar(&v.join("\r\n"), &name), None))
+}
+
+/// `GET /cal/me/<token>.ics`: everything the token's owner can see.
+async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Response, AppError> {
+    let Some(token) = path
+        .strip_prefix("/cal/me/")
+        .and_then(|r| r.strip_suffix(".ics"))
+        .filter(|s| feed_name_ok(s))
+    else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    let user: Option<(i64, String, String)> =
+        sqlx::query_as("SELECT id, handle, role FROM users WHERE cal_token = ? AND disabled = 0")
+            .bind(token)
+            .fetch_optional(db)
+            .await?;
+    let Some((id, handle, role)) = user else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    let role = if role == "admin" {
+        Role::Admin
+    } else {
+        Role::User
+    };
+    let mine = project_ids(db, id, role).await?;
+    let sql = format!(
+        "SELECT {EV_COLS} FROM events WHERE project IN ({}) OR visibility = 'public' ORDER BY starts_at",
+        in_list(&mine)
+    );
+    let mut q = sqlx::query_as::<_, Ev>(sqlx::AssertSqlSafe(sql));
+    for p in &mine {
+        q = q.bind(p);
+    }
+    let rows = q.fetch_all(db).await?;
+    let v: Vec<String> = rows.iter().map(|e| vevent(e, origin)).collect();
+    Ok(ics(
+        vcalendar(&v.join("\r\n"), &format!("n3xu5 — {handle}")),
+        Some(format!("n3xu5-{handle}.ics")),
+    ))
+}
+
+// ── the JSON API ──────────────────────────────────────────────────────────────────────────
+
+type Body = Map<String, Value>;
+
+/// The reference's `body(req)`: form fields when the request is a form, else the JSON object
+/// (anything else reads as `{}`). POSTs only get here as JSON (`json_only`); `PUT` and `DELETE`
+/// aren't gated, as in the reference.
+fn body_of(headers: &HeaderMap, bytes: &Bytes) -> Body {
+    let form = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|c| c.contains("application/x-www-form-urlencoded"));
+    if form {
+        url::form_urlencoded::parse(bytes)
+            .into_owned()
+            .map(|(k, v)| (k, Value::String(v)))
+            .collect()
+    } else {
+        serde_json::from_slice(bytes).unwrap_or_default()
+    }
+}
+
+use super::admin::{text, truthy};
+
+/// `v || fallback`.
+fn or<'a>(v: Option<&'a Value>, fallback: &'a Value) -> &'a Value {
+    if truthy(v) {
+        v.unwrap_or(fallback)
+    } else {
+        fallback
+    }
+}
+
+fn one_of<'a>(v: Option<&'a Value>, list: &[&str]) -> Option<&'a str> {
+    match v {
+        Some(Value::String(s)) if list.contains(&s.as_str()) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// `Date.parse(v)` (which reads `String(v)`).
+fn date_of(v: Option<&Value>) -> Option<i64> {
+    match v {
+        None => None,
+        Some(v) => jsdate::parse(&text(Some(v))),
+    }
+}
+
+async fn select_event(db: &SqlitePool, id: Option<&Value>) -> Result<Option<SqliteRow>, AppError> {
+    let q = rows::bind(sqlx::query("SELECT * FROM events WHERE id = ?"), id)
+        .map_err(AppError::Internal)?;
+    Ok(q.fetch_optional(db).await?)
+}
+
+fn col_i64(row: &SqliteRow, c: &str) -> Option<i64> {
+    row.try_get::<Option<i64>, _>(c).ok().flatten()
+}
+
+fn col_str(row: &SqliteRow, c: &str) -> String {
+    row.try_get::<Option<String>, _>(c)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+async fn api_events(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let db = state.db().await;
+    let uid = sess.user_id.0;
+    let mine = project_ids(&db, uid, sess.role).await?;
+    let since = now() - 86_400;
+    let shared = sqlx::query(
+        "SELECT e.* FROM events e JOIN calendar_shares cs ON cs.event_id = e.id
+          WHERE cs.shared_with = ? AND e.starts_at >= ? ORDER BY e.starts_at",
+    )
+    .bind(uid)
+    .bind(since)
+    .fetch_all(&db)
+    .await?;
+    let owned = sqlx::query(
+        "SELECT * FROM events WHERE created_by = ? AND starts_at >= ? ORDER BY starts_at",
+    )
+    .bind(uid)
+    .bind(since)
+    .fetch_all(&db)
+    .await?;
+    let mut project_events = Vec::new();
+    if !mine.is_empty() {
+        let sql = format!(
+            "SELECT * FROM events WHERE (project IN ({}) OR visibility = 'public')
+               AND starts_at >= ? AND created_by != ? ORDER BY starts_at",
+            in_list(&mine)
+        );
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for p in &mine {
+            q = q.bind(p);
+        }
+        project_events = q.bind(since).bind(uid).fetch_all(&db).await?;
+    }
+    // A Map keyed by id: first insertion keeps its place, the last row for an id wins.
+    let mut order: Vec<i64> = Vec::new();
+    let mut by_id: std::collections::HashMap<i64, &SqliteRow> = std::collections::HashMap::new();
+    for r in owned.iter().chain(&shared).chain(&project_events) {
+        let id = col_i64(r, "id").unwrap_or_default();
+        if by_id.insert(id, r).is_none() {
+            order.push(id);
+        }
+    }
+    let mut rows: Vec<&SqliteRow> = order.iter().map(|id| by_id[id]).collect();
+    rows.sort_by_key(|r| col_i64(r, "starts_at").unwrap_or_default());
+    let items: Vec<String> = rows.into_iter().map(row_json).collect();
+    Ok(json(StatusCode::OK, format!("[{}]", items.join(","))))
+}
+
+async fn api_event_get(
+    app: App,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let Some(id) = query_param(&uri, "id").filter(|s| !s.is_empty()) else {
+        return Ok(err(StatusCode::BAD_REQUEST, "id required"));
+    };
+    let db = state.db().await;
+    let Some(ev) = select_event(&db, Some(&Value::String(id.clone()))).await? else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    let ev_id = col_i64(&ev, "id").unwrap_or_default();
+    if col_str(&ev, "visibility") != "public"
+        && !is_crew(&db, Some(sess), &col_str(&ev, "project")).await?
+        && col_i64(&ev, "created_by") != Some(sess.user_id.0)
+    {
+        let shared: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM calendar_shares WHERE event_id = ? AND shared_with = ?",
+        )
+        .bind(&id)
+        .bind(sess.user_id.0)
+        .fetch_optional(&db)
+        .await?;
+        if shared.is_none() {
+            return Ok(err(StatusCode::FORBIDDEN, "forbidden"));
+        }
+    }
+    let actions = sqlx::query("SELECT handle, stance, rsvp FROM event_actions WHERE event_id = ?")
+        .bind(ev_id)
+        .fetch_all(&db)
+        .await?;
+    let children = sqlx::query("SELECT * FROM events WHERE parent_id = ? ORDER BY starts_at")
+        .bind(ev_id)
+        .fetch_all(&db)
+        .await?;
+    let shares = sqlx::query(
+        "SELECT cs.*, u.handle FROM calendar_shares cs JOIN users u ON u.id = cs.shared_with WHERE cs.event_id = ?",
+    )
+    .bind(ev_id)
+    .fetch_all(&db)
+    .await?;
+    Ok(json(
+        StatusCode::OK,
+        row_json_with(
+            &ev,
+            &[
+                ("actions", rows_json(&actions)),
+                ("children", rows_json(&children)),
+                ("shares", rows_json(&shares)),
+            ],
+        ),
+    ))
+}
+
+async fn api_event_create(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, AppError> {
+    if let Some(r) = super::json_only(&headers) {
+        return Ok(r);
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b = body_of(&headers, &bytes);
+    let f = |k: &str| b.get(k);
+    if !truthy(f("project")) || !truthy(f("title")) || !truthy(f("starts_at")) {
+        return Ok(err(
+            StatusCode::BAD_REQUEST,
+            "project, title, starts_at required",
+        ));
+    }
+    let db = state.db().await;
+    if !is_crew(&db, Some(sess), &text(f("project"))).await? {
+        return Ok(err(StatusCode::FORBIDDEN, "not project crew"));
+    }
+    let Some(starts) = date_of(f("starts_at")) else {
+        return Ok(err(StatusCode::BAD_REQUEST, "invalid starts_at"));
+    };
+    let ends = truthy(f("ends_at"))
+        .then(|| date_of(f("ends_at")))
+        .flatten()
+        .map(|ms| ms.div_euclid(1000));
+    let kind = one_of(f("type"), &TYPES).unwrap_or("event");
+    let empty = Value::String(String::new());
+    let null = Value::Null;
+    let mut q = sqlx::query(
+        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,visibility,chat_url,uid,created_by,
+                             type,parent_id,duration_minutes,recurrence)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    );
+    let bind_err = |e: String| AppError::Internal(e);
+    q = rows::bind(q, f("project")).map_err(bind_err)?;
+    q = rows::bind(q, f("title")).map_err(bind_err)?;
+    q = rows::bind(q, Some(or(f("descr"), &empty))).map_err(bind_err)?;
+    q = rows::bind(q, Some(or(f("location"), &empty))).map_err(bind_err)?;
+    q = q.bind(starts.div_euclid(1000)).bind(ends);
+    q = q.bind(if one_of(f("visibility"), &["public"]).is_some() {
+        "public"
+    } else {
+        "crew"
+    });
+    q = rows::bind(q, Some(or(f("chat_url"), &empty))).map_err(bind_err)?;
+    q = q.bind(new_uid()).bind(sess.user_id.0).bind(kind);
+    q = rows::bind(q, Some(or(f("parent_id"), &null))).map_err(bind_err)?;
+    q = rows::bind(q, Some(or(f("duration_minutes"), &null))).map_err(bind_err)?;
+    q = q.bind(one_of(f("recurrence"), &RECURRENCES));
+    let id = q.execute(&db).await?.last_insert_rowid();
+    let ev = select_event(&db, Some(&Value::from(id))).await?;
+    let ev = ev.as_ref().map_or_else(|| "null".into(), row_json);
+    Ok(json(
+        StatusCode::OK,
+        format!("{{\"ok\":true,\"event\":{ev}}}"),
+    ))
+}
+
+async fn api_event_update(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b = body_of(&headers, &bytes);
+    let f = |k: &str| b.get(k);
+    if !truthy(f("id")) {
+        return Ok(err(StatusCode::BAD_REQUEST, "id required"));
+    }
+    let db = state.db().await;
+    let Some(ev) = select_event(&db, f("id")).await? else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    if !is_crew(&db, Some(sess), &col_str(&ev, "project")).await? {
+        return Ok(err(StatusCode::FORBIDDEN, "not project crew"));
+    }
+    // Each present key (`!== undefined`, so a JSON null counts) becomes a SET.
+    enum V<'a> {
+        Raw(Option<&'a Value>),
+        Int(Option<i64>),
+        Str(Option<&'a str>),
+    }
+    let mut sets: Vec<(&str, V<'_>)> = Vec::new();
+    let null = Value::Null;
+    for k in ["title", "descr", "location"] {
+        if b.contains_key(k) {
+            sets.push((k, V::Raw(f(k))));
+        }
+    }
+    if b.contains_key("starts_at") {
+        let Some(s) = date_of(f("starts_at")) else {
+            return Ok(err(StatusCode::BAD_REQUEST, "invalid starts_at"));
+        };
+        sets.push(("starts_at", V::Int(Some(s.div_euclid(1000)))));
+    }
+    if b.contains_key("ends_at") {
+        let e = if truthy(f("ends_at")) {
+            date_of(f("ends_at"))
+        } else {
+            None
+        };
+        sets.push((
+            "ends_at",
+            V::Int(e.filter(|&ms| ms != 0).map(|ms| ms.div_euclid(1000))),
+        ));
+    }
+    if b.contains_key("visibility") {
+        let v = if one_of(f("visibility"), &["public"]).is_some() {
+            "public"
+        } else {
+            "crew"
+        };
+        sets.push(("visibility", V::Str(Some(v))));
+    }
+    if b.contains_key("chat_url") {
+        sets.push(("chat_url", V::Raw(f("chat_url"))));
+    }
+    if let Some(t) = one_of(f("type"), &TYPES) {
+        sets.push(("type", V::Str(Some(t))));
+    }
+    for k in ["parent_id", "duration_minutes"] {
+        if b.contains_key(k) {
+            sets.push((k, V::Raw(Some(or(f(k), &null)))));
+        }
+    }
+    if b.contains_key("recurrence") {
+        sets.push(("recurrence", V::Str(one_of(f("recurrence"), &RECURRENCES))));
+    }
+    if sets.is_empty() {
+        return Ok(err(StatusCode::BAD_REQUEST, "nothing to update"));
+    }
+    let sql = format!(
+        "UPDATE events SET {} WHERE id = ?",
+        sets.iter()
+            .map(|(k, _)| format!("{k} = ?"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let mut q = sqlx::query::<Sqlite>(sqlx::AssertSqlSafe(sql));
+    for (_, v) in &sets {
+        q = match v {
+            V::Raw(v) => rows::bind(q, *v).map_err(AppError::Internal)?,
+            V::Int(i) => q.bind(*i),
+            V::Str(s) => q.bind(*s),
+        };
+    }
+    q = rows::bind(q, f("id")).map_err(AppError::Internal)?;
+    q.execute(&db).await?;
+    let updated = select_event(&db, f("id")).await?;
+    let updated = updated.as_ref().map_or_else(|| "null".into(), row_json);
+    Ok(json(
+        StatusCode::OK,
+        format!("{{\"ok\":true,\"event\":{updated}}}"),
+    ))
+}
+
+async fn api_event_delete(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b = body_of(&headers, &bytes);
+    if !truthy(b.get("id")) {
+        return Ok(err(StatusCode::BAD_REQUEST, "id required"));
+    }
+    let db = state.db().await;
+    let Some(ev) = select_event(&db, b.get("id")).await? else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    if !is_crew(&db, Some(sess), &col_str(&ev, "project")).await? {
+        return Ok(err(StatusCode::FORBIDDEN, "not project crew"));
+    }
+    rows::bind(sqlx::query("DELETE FROM events WHERE id = ?"), b.get("id"))
+        .map_err(AppError::Internal)?
+        .execute(&db)
+        .await?;
+    Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
+}
+
+async fn api_action(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, AppError> {
+    if let Some(r) = super::json_only(&headers) {
+        return Ok(r);
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b = body_of(&headers, &bytes);
+    if !truthy(b.get("event_id")) {
+        return Ok(err(StatusCode::BAD_REQUEST, "event_id required"));
+    }
+    let db = state.db().await;
+    let Some(ev) = select_event(&db, b.get("event_id")).await? else {
+        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+    };
+    if col_str(&ev, "visibility") != "public"
+        && !is_crew(&db, Some(sess), &col_str(&ev, "project")).await?
+    {
+        return Ok(err(StatusCode::FORBIDDEN, "forbidden"));
+    }
+    let q =
+        rows::bind(sqlx::query(UPSERT_ACTION), b.get("event_id")).map_err(AppError::Internal)?;
+    q.bind(sess.user_id.0)
+        .bind(&sess.handle)
+        .bind(one_of(b.get("stance"), &["approve", "disapprove"]))
+        .bind(one_of(b.get("rsvp"), &["going", "maybe", "no"]))
+        .execute(&db)
+        .await?;
+    let actions = rows::bind(
+        sqlx::query("SELECT handle, stance, rsvp FROM event_actions WHERE event_id = ?"),
+        b.get("event_id"),
+    )
+    .map_err(AppError::Internal)?
+    .fetch_all(&db)
+    .await?;
+    Ok(json(
+        StatusCode::OK,
+        format!("{{\"ok\":true,\"actions\":{}}}", rows_json(&actions)),
+    ))
+}
+
+async fn api_projects(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let db = state.db().await;
+    let mut out = Vec::new();
+    for id in project_ids(&db, sess.user_id.0, sess.role).await? {
+        if let Some(p) = sqlx::query("SELECT * FROM projects WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&db)
+            .await?
+        {
+            out.push(row_json(&p));
+        }
+    }
+    Ok(json(StatusCode::OK, format!("[{}]", out.join(","))))
+}
+
+async fn api_share(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, AppError> {
+    if let Some(r) = super::json_only(&headers) {
+        return Ok(r);
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b = body_of(&headers, &bytes);
+    if !truthy(b.get("event_id")) || !truthy(b.get("handle")) {
+        return Ok(err(StatusCode::BAD_REQUEST, "event_id and handle required"));
+    }
+    let db = state.db().await;
+    let Some(ev) = select_event(&db, b.get("event_id")).await? else {
+        return Ok(err(StatusCode::NOT_FOUND, "event not found"));
+    };
+    if col_i64(&ev, "created_by") != Some(sess.user_id.0) {
+        return Ok(err(StatusCode::FORBIDDEN, "only the owner can share"));
+    }
+    let target = rows::bind(
+        sqlx::query("SELECT id FROM users WHERE handle = ?"),
+        b.get("handle"),
+    )
+    .map_err(AppError::Internal)?
+    .fetch_optional(&db)
+    .await?;
+    let Some(target) = target.and_then(|r| col_i64(&r, "id")) else {
+        return Ok(err(StatusCode::NOT_FOUND, "user not found"));
+    };
+    let q = rows::bind(
+        sqlx::query(
+            "INSERT INTO calendar_shares (event_id, shared_by, shared_with) VALUES (?, ?, ?)",
+        ),
+        b.get("event_id"),
+    )
+    .map_err(AppError::Internal)?;
+    match q.bind(sess.user_id.0).bind(target).execute(&db).await {
+        Ok(_) => {}
+        Err(e) if e.to_string().contains("UNIQUE") => {
+            return Ok(json(
+                StatusCode::OK,
+                "{\"ok\":true,\"note\":\"already shared\"}".into(),
+            ));
+        }
+        Err(e) => return Err(e.into()),
+    }
+    let handle = super::admin::raw(b.get("handle").unwrap_or(&Value::Null));
+    Ok(json(
+        StatusCode::OK,
+        format!("{{\"ok\":true,\"shared_with\":{handle}}}"),
+    ))
+}
+
+async fn api_unshare(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, AppError> {
+    if let Some(r) = super::json_only(&headers) {
+        return Ok(r);
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b = body_of(&headers, &bytes);
+    if !truthy(b.get("event_id")) || !truthy(b.get("handle")) {
+        return Ok(err(StatusCode::BAD_REQUEST, "event_id and handle required"));
+    }
+    let db = state.db().await;
+    let target = rows::bind(
+        sqlx::query("SELECT id FROM users WHERE handle = ?"),
+        b.get("handle"),
+    )
+    .map_err(AppError::Internal)?
+    .fetch_optional(&db)
+    .await?;
+    let Some(target) = target.and_then(|r| col_i64(&r, "id")) else {
+        return Ok(err(StatusCode::NOT_FOUND, "user not found"));
+    };
+    rows::bind(
+        sqlx::query(
+            "DELETE FROM calendar_shares WHERE event_id = ? AND shared_by = ? AND shared_with = ?",
+        ),
+        b.get("event_id"),
+    )
+    .map_err(AppError::Internal)?
+    .bind(sess.user_id.0)
+    .bind(target)
+    .execute(&db)
+    .await?;
+    Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(starts: i64, rule: &str) -> Ev {
+        Ev {
+            id: 1,
+            project: "p".into(),
+            title: "t".into(),
+            descr: String::new(),
+            location: String::new(),
+            starts_at: starts,
+            ends_at: None,
+            visibility: "crew".into(),
+            chat_url: String::new(),
+            uid: "u".into(),
+            kind: "event".into(),
+            recurrence: Some(rule.into()),
+        }
+    }
+
+    #[test]
+    fn monthly_recurrence_overflows_like_set_utc_month() {
+        let jan31 = jsdate::utc(2026, 0, 31, 10, 0, 0);
+        let got: Vec<i64> = expand(
+            &ev(jan31, "monthly"),
+            jan31,
+            jsdate::utc(2026, 4, 1, 0, 0, 0),
+        )
+        .iter()
+        .map(|e| e.starts_at)
+        .collect();
+        // Jan 31 → Mar 3 → Apr 3 (JS keeps the overflowed day).
+        assert_eq!(
+            got,
+            vec![
+                jan31,
+                jsdate::utc(2026, 2, 3, 10, 0, 0),
+                jsdate::utc(2026, 3, 3, 10, 0, 0)
+            ]
+        );
+    }
+
+    #[test]
+    fn ics_escaping() {
+        assert_eq!(ics_esc("a;b,c\\d\r\ne\nf"), "a\\;b\\,c\\\\d\\ne\\nf");
+    }
+}

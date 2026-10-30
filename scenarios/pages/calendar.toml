@@ -1,0 +1,1232 @@
+# RS-26 calendar: the month grid, list, create/RSVP forms, feed-link regeneration, the .ics
+# feeds and /api/cal/*, byte-identical to the reference. Signed-out pages are the known sign-in
+# divergence. The reference runs with TZ=UTC (as Workers do), so `datetime-local` values are UTC.
+# Random values are normalized: feed tokens, event UIDs, DTSTAMP and row timestamps.
+#
+# The shared setup: alice is crew (read) on savannah-underground; root makes a crew event and
+# a public one through the form, and through the API a monthly public ritual from Jan 31 (whose
+# repeats overflow to the 3rd, as JS's setUTCMonth does) and a crew event in 2030.
+
+[[page]]
+path = "/cal"
+as = ["root", "bob"]
+
+[[page]]
+path = "/cal/?view=month&y=2026&m=11"
+as = ["root", "alice", "bob"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/?view=month&y=2026&m=3"
+as = ["root"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/?view=month&y=2026&m=1&msg=hi%20%3Cthere%3E"
+as = ["bob"]
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/?view=month&y=2026&m=13"
+as = ["root"]
+
+[[page]]
+path = "/cal/?view=month&y=abc&m=0"
+as = ["root"]
+
+[[page]]
+path = "/cal/?view=list&y=2026&m=11"
+as = ["root", "alice", "bob"]
+normalize = ['/cal/me/[A-Za-z0-9_-]+\.ics']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "bob"
+form = { event_id = "2", rsvp = "going" }
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "root"
+form = { event_id = "2", stance = "approve" }
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "root"
+form = { event_id = "2", rsvp = "maybe" }
+
+[[page]]
+path = "/cal/?view=list&y=2026&m=3"
+as = ["bob"]
+normalize = ['/cal/me/[A-Za-z0-9_-]+\.ics']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/?view=list"
+as = ["root", "alice", "bob"]
+normalize = ['/cal/me/[A-Za-z0-9_-]+\.ics']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/?view=list&y=2026"
+as = ["root"]
+normalize = ['/cal/me/[A-Za-z0-9_-]+\.ics']
+
+[[page]]
+path = "/cal/?view=list&regen=confirm"
+as = ["bob"]
+
+[[page]]
+path = "/cal/token?regen=1"
+method = "POST"
+form = { }
+as = ["bob"]
+
+[[page]]
+path = "/cal/event"
+as = ["bob"]
+method = "POST"
+form = { project = "savannah-underground", title = "x", starts_at = "2026-11-03T18:00" }
+
+[[page]]
+path = "/cal/event"
+as = ["root"]
+method = "POST"
+form = { project = "savannah-underground", title = "", starts_at = "2026-11-03T18:00" }
+
+[[page]]
+path = "/cal/event"
+as = ["root"]
+method = "POST"
+form = { project = "savannah-underground", title = "x", starts_at = "next tuesday" }
+
+[[page]]
+path = "/cal/event"
+as = ["root"]
+method = "POST"
+form = { project = "savannah-underground", title = "x", starts_at = "2026-02-30T10:00", ends_at = "nope" }
+
+[[page]]
+path = "/cal/action"
+as = ["bob"]
+method = "POST"
+form = { event_id = "1", rsvp = "going" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/action"
+as = ["bob", "alice"]
+method = "POST"
+form = { event_id = "2", rsvp = "going", stance = "meh" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/action"
+as = ["bob"]
+method = "POST"
+form = { event_id = "99" }
+
+[[page]]
+path = "/cal/event/1.ics"
+as = ["", "bob", "alice"]
+normalize = ['DTSTAMP:\d+T\d+Z', 'UID:evt-[A-Za-z0-9_-]+@n3xu5.art']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/event/2.ics"
+as = ["", "bob"]
+normalize = ['DTSTAMP:\d+T\d+Z', 'UID:evt-[A-Za-z0-9_-]+@n3xu5.art']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/event/3.ics"
+as = [""]
+normalize = ['DTSTAMP:\d+T\d+Z', 'UID:evt-[A-Za-z0-9_-]+@n3xu5.art']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/event/4.ics"
+as = ["root"]
+normalize = ['DTSTAMP:\d+T\d+Z', 'UID:evt-[A-Za-z0-9_-]+@n3xu5.art']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/event/x.ics"
+as = [""]
+
+[[page]]
+path = "/cal/event/9.ics"
+as = [""]
+
+[[page]]
+path = "/cal/savannah-underground.ics"
+as = [""]
+normalize = ['DTSTAMP:\d+T\d+Z', 'UID:evt-[A-Za-z0-9_-]+@n3xu5.art']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/SAVANNAH-UNDERGROUND.ics"
+as = [""]
+normalize = ['DTSTAMP:\d+T\d+Z', 'UID:evt-[A-Za-z0-9_-]+@n3xu5.art']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/cal/nope.ics"
+as = [""]
+
+[[page]]
+path = "/cal/a/b.ics"
+as = [""]
+
+[[page]]
+path = "/cal/me/{token}.ics"
+as = [""]
+normalize = ['DTSTAMP:\d+T\d+Z', 'UID:evt-[A-Za-z0-9_-]+@n3xu5.art']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+[[page.setup]]
+method = "GET"
+path = "/cal/?view=list"
+as = "alice"
+capture = { token = '/cal/me/([A-Za-z0-9_-]+)\.ics' }
+
+[[page]]
+path = "/cal/me/nope.ics"
+as = [""]
+
+[[page]]
+path = "/api/cal/events"
+as = ["root", "alice", "bob", ""]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event?id=1"
+as = ["root", "alice", "bob"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "bob"
+form = { event_id = "2", rsvp = "going" }
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "root"
+form = { event_id = "2", stance = "approve" }
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "root"
+form = { event_id = "2", rsvp = "maybe" }
+
+[[page]]
+path = "/api/cal/event?id=2"
+as = ["bob"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "bob"
+form = { event_id = "2", rsvp = "going" }
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "root"
+form = { event_id = "2", stance = "approve" }
+[[page.setup]]
+method = "POST"
+path = "/cal/action"
+as = "root"
+form = { event_id = "2", rsvp = "maybe" }
+
+[[page]]
+path = "/api/cal/event?id=9"
+as = ["root"]
+
+[[page]]
+path = "/api/cal/event"
+as = ["root", ""]
+
+[[page]]
+path = "/api/cal/projects"
+as = ["root", "alice", "bob", ""]
+normalize = ['"created_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event"
+method = "POST"
+json = '{"project":"savannah-underground","title":"API made","starts_at":"2026-12-01T09:30","ends_at":"bad","type":"quest","recurrence":"hourly","parent_id":"1","duration_minutes":"90","descr":7}'
+as = ["root", "alice", "bob"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event"
+method = "POST"
+json = '{"project":"savannah-underground","title":"x"}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event"
+method = "POST"
+json = '{"project":"savannah-underground","title":"x","starts_at":"soon"}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event"
+method = "PUT"
+json = '{"id":1,"title":"Renamed","ends_at":"","visibility":"public","type":"nope","recurrence":"weekly","duration_minutes":0}'
+as = ["root", "bob"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event"
+method = "PUT"
+json = '{"id":1}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event"
+method = "PUT"
+json = '{"id":1,"starts_at":"never"}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event"
+method = "PUT"
+json = '{"id":99,"title":"x"}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/event"
+method = "DELETE"
+json = '{"id":"1"}'
+as = ["bob", "root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/action"
+method = "POST"
+json = '{"event_id":2,"stance":"disapprove"}'
+as = ["bob", "alice"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/action"
+method = "POST"
+json = '{"event_id":1,"rsvp":"no"}'
+as = ["bob"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/share"
+method = "POST"
+json = '{"event_id":1,"handle":"bob"}'
+as = ["root", "alice"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/share"
+method = "POST"
+json = '{"event_id":1,"handle":"nobody"}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/share"
+method = "POST"
+json = '{"event_id":1,"handle":"bob"}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/share"
+as = "root"
+json = '{"event_id":1,"handle":"bob"}'
+
+[[page]]
+path = "/api/cal/event?id=1"
+as = ["bob"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/share"
+as = "root"
+json = '{"event_id":1,"handle":"bob"}'
+
+[[page]]
+path = "/api/cal/unshare"
+method = "POST"
+json = '{"event_id":1,"handle":"bob"}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
+
+[[page]]
+path = "/api/cal/unshare"
+method = "POST"
+json = '{"event_id":1}'
+as = ["root"]
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
+[[page.setup]]
+method = "POST"
+path = "/cal/event"
+as = "root"
+form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
+[[page.setup]]
+method = "POST"
+path = "/api/cal/event"
+as = "root"
+json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'

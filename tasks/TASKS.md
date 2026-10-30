@@ -498,6 +498,39 @@ is `/mail` headers, which isn't ported), reference 29/29.
 **Not yet:** the JSON `/api/account/*` routes, and the public user pages (`*.n3xu5.art`,
 RS-32).
 
+### RS-26 — calendar · C · ✅ done 10-30
+
+`/cal`, the `.ics` feeds and `/api/cal/*` (`apps/calendar.rs`) are the reference's:
+- **Pages:** the month grid and the list, with their create and RSVP forms and feed-link
+  regeneration.
+- **Feeds:** `/cal/event/<id>.ics`, `/cal/<project>.ics` and `/cal/me/<token>.ics`.
+- **API:** the nine JSON routes (events, event GET/POST/PUT/DELETE, action, projects, share,
+  unshare).
+
+**JavaScript dates** (`apps/jsdate.rs`):
+- `Date.UTC` with its overflow (Jan 31 plus a month is Mar 3, which recurrence depends on).
+- `Date.parse` for the ISO forms V8 accepts, checked against 33 node outputs. V8's free-form
+  parser (`Nov 1 2026`) isn't ported: those read as invalid.
+- `parseInt`.
+
+**API rows** (`apps/rows.rs`): `SELECT *` rows serialize in column order with each value's
+stored type. Request values bind as the reference's harness binds them (numbers as REAL, so a
+whole number sent to a TEXT column reads back as `"7.0"`; unverified against production D1).
+
+**After the migration:** the time model (calendar systems, zones, operator-blind calendars,
+clocks, calc) is sketched in `docs/design/TIME.md`. It includes a finding from this port: the
+reference's `full-moon`/`new-moon` recurrences just step a calendar month.
+
+**Harness:** the reference now runs with `TZ=UTC`, as Workers do. The laptop is EDT, and node
+read `datetime-local` values as local time.
+
+**Verification:**
+- **Parity:** `scenarios/pages/calendar.toml` has 79 checks, all byte-identical, with feed
+  tokens, UIDs, `DTSTAMP` and row timestamps normalized.
+- **Coverage:** the month grid across a recurrence overflow and an out-of-range month, the list
+  by month and upcoming, form errors, RSVP tallies, every feed, and the API's access rules
+  (crew, public, owner, shared).
+
 ### RS-25 — projects (crew self-admin) · C · ✅ done 10-30
 
 `/project` (`apps/project.rs`) is the reference's `projectWeb`: the index of projects you

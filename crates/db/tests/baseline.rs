@@ -175,6 +175,9 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "webauthn_id"),        // 0008, RS-22d
     ("sessions", "auth_time"),       // 0010, RS-24
     ("users", "last_sign_in"),       // 0011, admin member directory
+    ("user_files", "deleted_at"),    // 0013, files trash
+    ("users", "week_start"),         // 0014, display settings
+    ("users", "clock_24h"),          // 0014
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).

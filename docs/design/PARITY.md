@@ -14,7 +14,7 @@ Priorities: **P1** a newcomer notices within a day; **P2** within a month; **P3*
 |---|---|---|---|
 | Encrypted at rest, operator-blind | have (`email-gate`, the RS-41 bridge) | — | — |
 | Read in the browser | have, after pasting a key or a passphrase unlock | unlock should be remembered for the session and offered on every page | P1 |
-| **Subject and sender in the list** | **no**: the list shows dates and sizes until unlocked | decrypt `enc_meta` in the list as soon as the key is unlocked (it's in each row already) | P1 |
+| Subject and sender in the list | have, once unlocked (`mail.mjs` decrypts each row's metadata); with JS off, dates and sizes only | the real gap is unlocking again on every visit (see "Unlock once per session") | P1 |
 | **Search** | no | client-side index of decrypted headers (and bodies on opt-in), kept encrypted under the UDK | P1 |
 | **Attachments, in and out** | **no**: `email-gate` keeps only the text body | carry attachments through (encrypted to the same keys) and add them to compose | P1 |
 | Threads / conversations | no | group by `Message-ID`/`In-Reply-To` from the encrypted metadata | P2 |
@@ -55,7 +55,7 @@ feel native** rather than rebuilding Signal:
 
 | Feature | n3xu5 now | Gap | P |
 |---|---|---|---|
-| **The Chat tab leads somewhere** | the `/chat` page exists, but the live config has no `CHAT_*` settings, so it says "not set up yet" | set them in the live `[env]`: IRC `irc.n3xu5.art` (port 6697 is open), Matrix `matrix.n3xu5.art`, client `https://element.n3xu5.art` | **P1, ready to apply** |
+| The Chat tab leads somewhere | **have** (10-30): `/chat` points at IRC `irc.n3xu5.art:6697` and Matrix via `element.n3xu5.art` | a default Matrix room to link | P2 |
 | One n3xu5 account for Matrix | no: a separate Matrix account | Matrix sign-in through our IdP (OIDC is built; continuwuity and Element support SSO) | P1 |
 | E2EE by default, disappearing messages, verified contacts | Matrix offers these per room | sensible defaults in the rooms we create; a short guide | P2 |
 | Phone apps | any Matrix app works | point to Element X with the homeserver filled in | P2 |
@@ -89,7 +89,7 @@ no settings to find. That's a gap, not a hidden page.
 
 ## Order of work (recommendation)
 
-1. **Quick wins:** the chat settings (minutes), and sender and subject in the inbox list.
+1. **Quick wins:** the chat settings (done 10-30), a Settings page (RS-81), files trash (RS-82), calendar week start and clock (RS-83).
 2. **Usable mail:** attachments, drafts, reply all and forward, search, and unlock once per
    session.
 3. **Usable files:** folders, previews, drag-and-drop with progress, trash, and member sharing.

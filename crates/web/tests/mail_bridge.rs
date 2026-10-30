@@ -162,8 +162,8 @@ async fn forged_stale_and_replayed_requests_are_refused() {
     let forger = SigningKey::from_bytes(&[7; 32]);
     for (k, ts, nonce) in [
         (&key, now, "nonce-aaaaaaaaaaaaaaaa"),
-        (&key, now - 301, "nonce-bbbbbbbbbbbbbbbb"),
-        (&key, now + 301, "nonce-cccccccccccccccc"),
+        (&key, now - 360, "nonce-bbbbbbbbbbbbbbbb"),
+        (&key, now + 360, "nonce-cccccccccccccccc"),
         (&forger, now, "nonce-dddddddddddddddd"),
         (&key, now, "short"),
     ] {

@@ -8,9 +8,16 @@ session. **Owner:** **C** = Claude (judgment: design, crypto, security, review),
 ## How an O task runs
 
 ```
-opencode run --dir ~/DevOps/Native/n3xu5-rs -m opencode/big-pickle \
+timeout 90m opencode run --dir ~/DevOps/Native/n3xu5-rs -m opencode/deepseek-v4.1-flash-free \
   "Do task RS-NN from tasks/TASKS.md. Read tasks/00-RESTACK.md first. Stop when its Done-when commands pass; do not start another task."
 ```
+
+- **Wrap every run in `timeout`.** The RS-28 run hung for two hours with nothing written; a
+  90-minute cap ends a stalled run. Afterwards: `git status --short`, `just guard`, then the
+  task's Done-when commands, before believing anything it said.
+- **The O tasks that are ready now** (briefs written 2026-10-30): RS-81, RS-82, RS-83, in the
+  "Parity round" section below. They're independent; run them one at a time in this checkout,
+  or in separate worktrees.
 
 - A free model is pinned on every run. The allowlist `opencode.json` (RS-01) means anything
   unlisted is auto-rejected. **No `cargo add`:** dependencies are pre-declared by Claude in the
@@ -1122,6 +1129,138 @@ The proof that modules are reusable:
 **Done when:** scenarios for all three hosts pass against `n3xu5d`, with the p0rkch0p worker as
 the reference for the feedback POST. Enabling `draft-feedback` on a fourth, dummy tenant takes
 config only, no code.
+
+## Parity round (PARITY.md, 2026-10-30)
+
+Features newcomers from Proton and Signal expect (`docs/design/PARITY.md`). These are
+**deliberate divergences** from the reference: new routes and behaviour, with the reference's
+existing responses left byte-identical. So `cargo nextest run -p n3xu5-web --test parity` must
+still pass unchanged after each one. The schema each one needs is already in place (C,
+migrations 0013 and 0014).
+
+### RS-81 — a Settings page · O · S · brief (C, 2026-10-30)
+
+One place that lists every setting a member has, with the display settings form on it.
+
+**Route:** `GET|POST /settings` (and `/settings/`) on co-op tenants, in a new file
+`crates/web/src/apps/settings.rs`. Signed out → `super::sign_in(&app.site, "/settings")`. Look
+at `crates/web/src/apps/chat.rs` (a small page) and the `js_enabled` toggle in
+`crates/web/src/apps/account.rs` (a setting saved by POST) for the patterns: `App`, `esc`,
+`doc`, `redirect`, `origin_ok`.
+
+**The page** (`super::doc("settings", …)`), sections in this order, each an `<h2>` and a short
+hint line:
+1. **Account:** a link to `/account` ("password, PGP key, data key, JavaScript").
+2. **Sign-in and security:** links to `https://<idp>/security` (second factors),
+   `https://<idp>/recovery` (how you can recover your account) and `https://<idp>/password`.
+   `<idp>` is `app.site.idp_domain()`.
+3. **Display:** a form, `method="post" action="/settings"`, two `<select>`s:
+   - `week_start`: `0` "Sunday", `1` "Monday";
+   - `clock_24h`: `1` "24-hour (14:30)", `0` "12-hour (2:30 pm)";
+   the member's current values selected, and a submit button "save".
+4. **Chat:** a link to `/chat`.
+
+**POST /settings:** form-encoded. Refuse with 403 unless `origin_ok(&headers)`. Accept only
+`week_start` in {0, 1} and `clock_24h` in {0, 1}; anything else is a 400 with a plain message.
+Write both with one `UPDATE users SET week_start = ?, clock_24h = ? WHERE id = ?`, then
+`redirect("/settings?saved=1")`. With `?saved=1` the page shows `<p class="ok">saved.</p>` at
+the top.
+
+**Files:** `settings.rs` new; in `apps/mod.rs` only the `pub mod settings;` line and one
+`.merge(settings::routes())`. **Don't change the nav, the hub or the account page** (that would
+change pages parity checks byte for byte; C adds the links afterwards). No new crates, no
+`unwrap()` on request data.
+
+**Tests:** `crates/web/tests/settings.rs`, modelled on `crates/web/tests/office.rs` (its
+`Client`, `on(...)`): signed out redirects to sign-in; the page lists the four sections and
+the IdP links; a POST with a good origin saves and the page then shows the new selections; a
+POST with `week_start=7` is 400; a POST without the origin header is 403.
+
+**Done when:**
+```
+cargo nextest run -p n3xu5-web --test settings
+cargo nextest run -p n3xu5-web --test parity
+just check
+```
+
+### RS-82 — files trash · O · M · brief (C, 2026-10-30)
+
+Deleting a file moves it to the trash; members can restore it or empty the trash. Trashed
+files still count toward the quota and are purged after 30 days. Schema: `user_files.deleted_at`
+(migration 0013, NULL = not trashed).
+
+**In `crates/web/src/apps/files.rs`:**
+1. **Every existing query that lists or counts live files** (`rows`, the page's list, the
+   download lookup, the `?replace=` lookup) adds `AND deleted_at IS NULL`. `used` (the quota)
+   does **not**: trash counts.
+2. **`delete_row`** becomes a soft delete: `UPDATE user_files SET deleted_at = unixepoch()
+   WHERE id = ? AND user_id = ? AND deleted_at IS NULL`. Not found (no row changed) → the same
+   `Some("not found")`. It no longer deletes the stored object. The responses of
+   `POST /api/files/del` and of the page's delete form **stay exactly as they are**.
+3. **New `fn purge_expired(state, db, user_id)`:** selects this member's rows with
+   `deleted_at < unixepoch() - 30*86400`, deletes each row and then its object (the old
+   `delete_row` code, including ignoring a missing object). Call it at the start of `api_list`
+   and of the files page handler. That's the whole sweep: no background job.
+4. **New routes** (JSON, same session and `json_only`/origin rules as `api/files/del`):
+   - `GET /api/files/trash` → `{"files":[{"id":…,"name_ct":…,"size":…,"uploaded_at":…,"deleted_at":…}]}`,
+     newest `deleted_at` first, at most 500.
+   - `POST /api/files/restore` `{"id":N}` → sets `deleted_at = NULL` → `{"ok":true}`, or 404
+     `not found` if it isn't this member's trashed file.
+   - `POST /api/files/purge` `{"id":N}` purges one trashed file now; `{"all":true}` purges all of
+     this member's trash. → `{"ok":true,"purged":<count>}`.
+5. **The files page, JS off:** below the list, when the member has trashed files, a section
+   `<h2>trash</h2>` listing them (size and deleted date, formatted like the list's dates; names
+   stay encrypted with JS off, exactly like the main list shows them) with a "restore" and a
+   "delete forever" form per row and one "empty trash" form, posting to new form routes
+   `POST /files/trash/restore`, `/files/trash/purge` (fields `id` or `all=1`), which redirect
+   back to `/files`. Origin-checked like the existing delete form.
+
+**Don't touch** `static/js/files.mjs` (the browser module; showing the trash in the JS view is
+C's follow-up) or anything under `scenarios/`.
+
+**Tests:** extend `crates/web/tests/files.rs`: delete then list hides the file but `used` is
+unchanged; trash lists it; restore brings it back; purge removes the row **and** the stored
+object (check the store like `tests/office.rs` does); a row with `deleted_at` 31 days ago is
+purged by the next list, one 29 days ago isn't; another member can't restore or purge your file
+(404); `?replace=` on a trashed file is 404.
+
+**Done when:**
+```
+cargo nextest run -p n3xu5-web --test files
+cargo nextest run -p n3xu5-web --test parity
+just check
+```
+
+### RS-83 — calendar display settings · O · S · brief (C, 2026-10-30) · needs RS-81
+
+Use the member's `week_start` and `clock_24h` (migration 0014, set on `/settings` by RS-81) in
+the calendar. Defaults (Sunday, 24-hour) must keep every page byte-identical, which is how
+parity stays green.
+
+1. **Load them** with the session: add `week_start: i64` and `clock_24h: bool` to `Session` in
+   `crates/web/src/session.rs`, read in the same `SELECT` as `js_enabled` (defaults 0 and true
+   if NULL).
+2. **Month grid** (`month()` in `crates/web/src/apps/calendar.rs`): with `week_start = 1`, the
+   header starts `Mon` and ends `Sun`, and `grid_start` moves to the Monday on or before the
+   1st: `first - ((weekday + 6) % 7) * 86_400`. With 0, the code path is unchanged.
+3. **Times shown in HTML** (`fmt_when` and anywhere else a page prints an hour): with
+   `clock_24h = false`, `h:mm am`/`h:mm pm` (12 am for 00:xx, 12 pm for 12:xx, no leading zero
+   on the hour). Pass the setting in; don't read it from a global. **ICS output and the JSON
+   API keep the 24-hour form always** (they're machine formats).
+4. Signed-out pages (public feeds, shared links) use the defaults.
+
+**Tests:** in `crates/web/src/apps/calendar.rs`'s test module or a new
+`crates/web/tests/calendar_prefs.rs`: the 12-hour formatter on 00:05, 09:30, 12:00, 23:59; a
+member with `week_start = 1` sees `Mon` first and a grid starting on a Monday for a month whose
+1st is a Sunday (e.g. 2026-11-01) and one whose 1st is a Monday; ICS is unchanged by
+`clock_24h = 0`.
+
+**Done when:**
+```
+cargo nextest run -p n3xu5-web calendar
+cargo nextest run -p n3xu5-web --test parity
+just check
+```
 
 ## Phase 3 — mail
 

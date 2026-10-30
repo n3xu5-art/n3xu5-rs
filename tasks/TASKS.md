@@ -15,9 +15,10 @@ timeout 90m opencode run --dir ~/DevOps/Native/n3xu5-rs -m opencode/deepseek-v4.
 - **Wrap every run in `timeout`.** The RS-28 run hung for two hours with nothing written; a
   90-minute cap ends a stalled run. Afterwards: `git status --short`, `just guard`, then the
   task's Done-when commands, before believing anything it said.
-- **The O tasks that are ready now** (briefs written 2026-10-30): RS-81, RS-82, RS-83, in the
-  "Parity round" section below. They're independent; run them one at a time in this checkout,
-  or in separate worktrees.
+- **Shortcut:** `scripts/oc-task.sh RS-NN` does the run above, then `git status`, `just guard`
+  and `just check`, logging to `target/oc-logs/`. It needs a clean tree and never commits.
+- **The O tasks that are ready now** (briefs written 2026-10-30): RS-82, then RS-83 (which
+  reads the settings RS-81 saves), in the "Parity round" section below.
 
 - A free model is pinned on every run. The allowlist `opencode.json` (RS-01) means anything
   unlisted is auto-rejected. **No `cargo add`:** dependencies are pre-declared by Claude in the
@@ -1138,7 +1139,14 @@ existing responses left byte-identical. So `cargo nextest run -p n3xu5-web --tes
 still pass unchanged after each one. The schema each one needs is already in place (C,
 migrations 0013 and 0014).
 
-### RS-81 — a Settings page · O · S · brief (C, 2026-10-30)
+### RS-81 — a Settings page · O · S · brief (C, 2026-10-30) · ✅ done 10-30 by O
+
+**Verified by C** (the first trial of the unattended setup: about 15 minutes, no stalls): `just
+check` 220/220, parity, guard. One change on review: the brief wrongly asked for a 403 on a
+*missing* Origin; it now uses `origin_ok` like every other form (a missing Origin passes, a
+foreign one is 403; the app cookie is `SameSite=Strict`). **Not yet linked** from the nav, hub or
+account page, since those are parity-checked byte for byte: C adds the link with a scenario
+normalize.
 
 One place that lists every setting a member has, with the display settings form on it.
 

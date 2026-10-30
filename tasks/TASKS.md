@@ -508,6 +508,20 @@ immutable once set.
 
 **Not yet:** the public user pages (`*.n3xu5.art`, RS-32).
 
+### Review follow-ups — recovery, member scripts, admin levers · C · ✅ done 10-30
+
+Nova's answers to `tasks/REVIEW-2026-10-30.md`, built the same day. Details are in that file
+("Decided and built"):
+- **Password recovery the member chooses** (`recover.rs`, migration 0012). Projects can limit
+  the methods.
+- **Member pages run scripts**, sandboxed, with `__Host-` cookies in production
+  (`cookies.rs`) and `[pages]` config.
+- **Admin:** the member directory, disable and enable, sign out everywhere, the invite list and
+  revoke, and recovery links (`apps/admin_members.rs`, migration 0011).
+
+**Tests:** `recover.rs` (5), `member_pages.rs` (3), `admin_members.rs` (2). Admin and account
+parity normalize the new links and the scripts note.
+
 ### RS-33 — webmail · C · ✅ done 10-30
 
 `/mail` and `/api/mail/*` (`apps/mail.rs` for reading, `apps/mail_send.rs` for sending) are the

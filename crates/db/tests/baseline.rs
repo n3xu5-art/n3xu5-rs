@@ -174,6 +174,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("oidc_codes", "factors_used"),  // 0005
     ("users", "webauthn_id"),        // 0008, RS-22d
     ("sessions", "auth_time"),       // 0010, RS-24
+    ("users", "last_sign_in"),       // 0011, admin member directory
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).
@@ -184,6 +185,8 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "rp_logins",         // 0006, RS-22g
     "security_policies", // 0007, RS-22f
     "email_codes",       // 0009, RS-22e
+    "recovery_choices",  // 0012, member-chosen password recovery
+    "recovery_tokens",   // 0012
 ];
 
 #[tokio::test]

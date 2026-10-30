@@ -120,7 +120,10 @@ pub(crate) async fn managed_scopes(
 
 /// Scopes whose policy this member may edit: the ones they manage, or, for an admin, every
 /// scope the instance knows (granted, required by a client, or already with a policy).
-async fn editable_scopes(db: &SqlitePool, s: &IdpSession) -> Result<Vec<String>, AppError> {
+pub(crate) async fn editable_scopes(
+    db: &SqlitePool,
+    s: &IdpSession,
+) -> Result<Vec<String>, AppError> {
     if s.role != "admin" {
         return managed_scopes(db, s).await;
     }
@@ -188,9 +191,11 @@ pub(crate) async fn enforce(
             let mut res = redirect(&format!("/login?{}", q.finish()));
             res.headers_mut().insert(
                 SET_COOKIE,
-                axum::http::HeaderValue::from_static(
-                    "n3xu5_idp=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax",
-                ),
+                axum::http::HeaderValue::from_str(&format!(
+                    "{}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax",
+                    crate::cookies::idp()
+                ))
+                .expect("ascii cookie"),
             );
             Ok(Some(res))
         }
@@ -239,7 +244,7 @@ async fn step_up_cancel(
     if !origin_ok(&headers) {
         return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
     }
-    let Some(tok) = crate::session::token(&headers, crate::idp::COOKIE) else {
+    let Some(tok) = crate::session::token(&headers, crate::cookies::idp()) else {
         return redirect("/login");
     };
     match sqlx::query(

@@ -49,7 +49,6 @@ use crate::{Tenant, oidc};
 pub const APPS: [&str; 10] = [
     "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso", "portal",
 ];
-const STATE_COOKIE: &str = "n3xu5_rp";
 const PENDING_TTL: i64 = 600;
 
 pub fn routes() -> Router<AppState> {
@@ -197,7 +196,7 @@ async fn login(
     // Lax, not Strict: it must come back on the IdP's top-level redirect to the callback.
     res.headers_mut().insert(
         SET_COOKIE,
-        cookie(STATE_COOKIE, &st, PENDING_TTL, "/auth/callback", "Lax"),
+        cookie(crate::cookies::rp(), &st, PENDING_TTL, "/", "Lax"),
     );
     res
 }
@@ -257,14 +256,12 @@ async fn callback(
             msg,
             "/",
         );
-        r.headers_mut().insert(
-            SET_COOKIE,
-            cookie(STATE_COOKIE, "", 0, "/auth/callback", "Lax"),
-        );
+        r.headers_mut()
+            .insert(SET_COOKIE, cookie(crate::cookies::rp(), "", 0, "/", "Lax"));
         r
     };
     // Only the browser that started this sign-in may finish it.
-    let started_here = token(&headers, STATE_COOKIE)
+    let started_here = token(&headers, crate::cookies::rp())
         .is_some_and(|c| !q.state.is_empty() && bool::from(c.as_bytes().ct_eq(q.state.as_bytes())));
     if !started_here {
         return fail("This sign-in wasn't started in this browser, or it expired. Start again.");
@@ -364,10 +361,7 @@ async fn callback(
         SET_COOKIE,
         cookie(&state.0.cookie_name, &session, ttl, "/", "Strict"),
     );
-    h.append(
-        SET_COOKIE,
-        cookie(STATE_COOKIE, "", 0, "/auth/callback", "Lax"),
-    );
+    h.append(SET_COOKIE, cookie(crate::cookies::rp(), "", 0, "/", "Lax"));
     res
 }
 

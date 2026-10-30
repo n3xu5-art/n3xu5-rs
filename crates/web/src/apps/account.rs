@@ -33,8 +33,6 @@ use crate::state::AppState;
 
 /// How recent a sign-in must be for a handle change or a key rotation.
 pub const FRESH_SECS: i64 = 600;
-const PAGE_QUOTA_BYTES: usize = 200 * 1024;
-const MAX_PROJECT_PAGES: i64 = 3;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -438,10 +436,9 @@ async fn save_page(
         "md"
     };
     let bytes = content.len();
-    if bytes > PAGE_QUOTA_BYTES {
-        return Ok(Err(format!(
-            "too big: {bytes} bytes (limit {PAGE_QUOTA_BYTES})"
-        )));
+    let max_bytes = ctx.state.0.config.pages.max_bytes;
+    if bytes > max_bytes {
+        return Ok(Err(format!("too big: {bytes} bytes (limit {max_bytes})")));
     }
     let existing: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM user_pages WHERE user_id = ? AND slug = ?")
@@ -455,9 +452,10 @@ async fn save_page(
                 .bind(user_id)
                 .fetch_one(ctx.db)
                 .await?;
-        if count >= MAX_PROJECT_PAGES {
+        let max_pages = ctx.state.0.config.pages.max_project_pages;
+        if count >= max_pages {
             return Ok(Err(format!(
-                "limit: {MAX_PROJECT_PAGES} project pages already used"
+                "limit: {max_pages} project pages already used"
             )));
         }
     }
@@ -657,7 +655,8 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
     } else {
         String::new()
     };
-    let slug_placeholder = if projects >= MAX_PROJECT_PAGES {
+    let pages_cfg = &ctx.state.0.config.pages;
+    let slug_placeholder = if projects >= pages_cfg.max_project_pages {
         "project slots full — edit an existing one"
     } else {
         "zines"
@@ -668,7 +667,8 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
 <p class=\"hint\">role: {role}{key}</p>
 {udk}
 <h2>my pages</h2>
-<p class=\"hint\">One homepage at <code>{base}</code>, plus up to {MAX_PROJECT_PAGES} project pages at <code>{base}/p/&lt;slug&gt;</code>. Markdown or raw HTML, {kb}KB each, no JS/trackers allowed — this is the whole federation's house style.</p>
+<p class=\"hint\">One homepage at <code>{base}</code>, plus up to {max_pages} project pages at <code>{base}/p/&lt;slug&gt;</code>. Markdown or raw HTML, {kb}KB each.</p>
+{scripts_note}
 {table}
 <form method=\"post\" action=\"/account/page\">
   <label>slug (blank = homepage, else 1-32 chars a-z 0-9 _ -)</label><input name=\"slug\" placeholder=\"{slug_placeholder}\">
@@ -690,11 +690,17 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
         handle = esc(&sess.handle),
         role = esc(sess.role.as_str()),
         udk = udk_section(sess),
-        kb = PAGE_QUOTA_BYTES / 1024,
+        kb = pages_cfg.max_bytes / 1024,
+        max_pages = pages_cfg.max_project_pages,
+        scripts_note = if pages_cfg.scripts { SCRIPTS_ON } else { SCRIPTS_OFF },
         idp = esc(ctx.idp),
     );
     Ok(super::doc("account", &body, StatusCode::OK, Some(sess), ""))
 }
+
+/// What members' pages may do, on the account page (`crate::user_pages` has the details).
+const SCRIPTS_ON: &str = "<p class=\"hint\"><strong>Scripts are welcome</strong>: games, toys, generative art. Your pages run in a sandbox that keeps them from acting as you or as your visitors: a page can't read anyone's n3xu5 sign-in, can't act on the co-op's apps, and can't send visitors elsewhere unless they click. Everything else is yours, including storage for game saves. Please don't track your visitors. Want no limits at all? Run your own n3xu5 instance: it's the same free software, and there your pages follow your rules, not the co-op's.</p>";
+const SCRIPTS_OFF: &str = "<p class=\"hint\">Scripts are switched off on this instance, so HTML pages show without them. On your own n3xu5 instance (the same free software) you can turn them on.</p>";
 
 /// `keyChallengePage(challenge, fpr)`.
 fn key_challenge_page(challenge: &str, fpr: &str) -> Response {

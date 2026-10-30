@@ -61,6 +61,46 @@ pub struct Config {
     /// Encrypted file storage (RS-27).
     #[serde(default)]
     pub files: FilesConfig,
+    /// Members' public pages (RS-32).
+    #[serde(default)]
+    pub pages: PagesConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PagesConfig {
+    /// Members' HTML pages may run scripts (games, toys, art), inside the sandbox described in
+    /// `crate::user_pages`. `false` adds `script-src 'none'` to every member page.
+    #[serde(default = "yes")]
+    pub scripts: bool,
+    /// Bytes per page (the reference: 200 KiB).
+    #[serde(default = "default_page_bytes")]
+    pub max_bytes: usize,
+    /// Project pages per member, besides the homepage (the reference: 3).
+    #[serde(default = "default_project_pages")]
+    pub max_project_pages: i64,
+}
+
+impl Default for PagesConfig {
+    fn default() -> PagesConfig {
+        PagesConfig {
+            scripts: true,
+            max_bytes: default_page_bytes(),
+            max_project_pages: default_project_pages(),
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn default_page_bytes() -> usize {
+    200 * 1024
+}
+
+fn default_project_pages() -> i64 {
+    3
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -1,0 +1,16 @@
+{% extends "idp/base.html" %}
+{% block title %}recovery requirements{% endblock %}
+{% block body %}
+<h1>Password recovery for <em>{{ scope }}</em></h1>
+<p class="sub">Which ways back into an account this project's members may keep. Members choose their own; a method you don't allow is switched off for them while they belong to this project.</p>
+{% if saved %}<p class="ok" role="status">Saved.</p>{% endif %}
+<form method="post" action="/security/recovery">
+  <input type="hidden" name="scope" value="{{ scope }}">
+  <fieldset><legend>Allowed</legend>
+  {% for (name, label, checked) in methods %}<label><input type="checkbox" name="{{ name }}"{% if *checked %} checked{% endif %}> {{ label }}</label>{% endfor %}
+  </fieldset>
+  <p class="fine">Allowing none means a member who forgets their password can't get back in at all. That can be right for a project holding something valuable; say so to its members.</p>
+  <button type="submit">Save</button>
+</form>
+<p><a href="/security">Back</a></p>
+{% endblock %}

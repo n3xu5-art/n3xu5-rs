@@ -11,7 +11,7 @@
 //! - RS-35: sign-in started by `/oidc/authorize` (`crate::oidc`) carries a `return_to` back
 //!   to it through login, the second factor and enrolment.
 //!
-//! The session cookie (`n3xu5_idp`) is **host-only** (no `Domain`), `Secure`, `HttpOnly`, and
+//! The session cookie (`crate::cookies::idp()`: `__Host-n3xu5_idp` in production) is **host-only** (no `Domain`), `Secure`, `HttpOnly`, and
 //! `SameSite=Lax`, so it's sent when a relying party sends the user here by top-level
 //! navigation but never on cross-site sub-requests. Only `sha256(token)` is stored.
 //!
@@ -48,7 +48,6 @@ use crate::session::{sha256_hex, token};
 use crate::state::AppState;
 use crate::{ClientIp, Tenant};
 
-pub const COOKIE: &str = "n3xu5_idp";
 /// Wrong second-factor codes allowed per half-finished session.
 pub const MAX_CODE_ATTEMPTS: i64 = 5;
 /// How long a password-accepted, factor-pending session lives (the reference's PGP stage: 600 s).
@@ -326,7 +325,8 @@ fn session_ttl_secs(state: &AppState) -> i64 {
 
 fn cookie(token: &str, max_age: i64) -> HeaderValue {
     HeaderValue::from_str(&format!(
-        "{COOKIE}={token}; Max-Age={max_age}; Path=/; Secure; HttpOnly; SameSite=Lax"
+        "{}={token}; Max-Age={max_age}; Path=/; Secure; HttpOnly; SameSite=Lax",
+        crate::cookies::idp()
     ))
     .expect("token is base64url")
 }
@@ -417,7 +417,7 @@ pub(crate) async fn current(
     db: &SqlitePool,
     headers: &HeaderMap,
 ) -> Result<Option<IdpSession>, AppError> {
-    let Some(t) = token(headers, COOKIE) else {
+    let Some(t) = token(headers, crate::cookies::idp()) else {
         return Ok(None);
     };
     Ok(sqlx::query_as(
@@ -795,6 +795,11 @@ async fn login(
     {
         return AppError::from(e).into_response();
     }
+    // The admin directory's "last sign-in": the password was just accepted.
+    let _ = sqlx::query("UPDATE users SET last_sign_in = unixepoch() WHERE id = ?")
+        .bind(user.id)
+        .execute(&db)
+        .await;
     let mut res = go(next);
     res.headers_mut().insert(SET_COOKIE, cookie(&tok, ttl));
     res
@@ -808,7 +813,7 @@ async fn logout(
     if !origin_ok(&headers) {
         return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
     }
-    if let Some(t) = token(&headers, COOKIE)
+    if let Some(t) = token(&headers, crate::cookies::idp())
         && let Err(e) = sqlx::query("DELETE FROM idp_sessions WHERE token_hash = ?")
             .bind(sha256_hex(&t))
             .execute(&state.db().await)

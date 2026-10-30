@@ -1,0 +1,22 @@
+{% extends "idp/base.html" %}
+{% block title %}password recovery{% endblock %}
+{% block body %}
+<h1>Password recovery</h1>
+<p class="sub">If you forget your password, these are the ways back in. Choose the ones you trust; each only sets a new password, and your second factor still applies when you sign in.</p>
+{% if saved %}<p class="ok" role="status">Saved.</p>{% endif %}
+{% if !any_on %}<p class="err" role="alert">No way is switched on. If you forget your password, nobody can get you back in, not even an admin.</p>{% endif %}
+<form method="post" action="/recovery">
+  {% for m in methods %}
+  <div class="panel">
+    <label><input type="checkbox" name="{{ m.name }}"{% if m.chosen %} checked{% endif %}{% if !m.usable %} disabled{% endif %}> <b>{{ m.label }}</b></label>
+    <p class="fine">{{ m.about }}</p>
+    {% if let Some(why) = m.unavailable %}<p class="fine">Not available yet: {{ why }}</p>{% endif %}
+    {% if !m.blocked_by.is_empty() %}<p class="fine">Switched off by the security requirements of: {{ m.blocked_by }}.</p>{% endif %}
+    {% if m.effective %}<p class="ok">On.</p>{% endif %}
+  </div>
+  {% endfor %}
+  <button type="submit">Save</button>
+</form>
+<p class="fine">Projects you belong to can ask for stronger recovery than you'd choose. If one does, the methods it doesn't allow are switched off for you while you belong to it.</p>
+<p><a href="/">Back</a></p>
+{% endblock %}

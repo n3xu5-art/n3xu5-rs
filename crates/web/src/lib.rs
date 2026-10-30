@@ -6,6 +6,7 @@
 pub mod admin;
 pub mod apps;
 pub mod config;
+pub mod cookies;
 pub mod email_code;
 pub mod error;
 pub mod headers;
@@ -20,6 +21,7 @@ pub mod oidc_keys;
 pub mod passkey;
 pub mod portal;
 pub mod ratelimit;
+pub mod recover;
 pub mod rp;
 pub mod security;
 pub mod seed;
@@ -60,6 +62,7 @@ pub fn router(state: AppState) -> Router {
         .merge(oidc::routes())
         .merge(rp::routes())
         .merge(security::routes())
+        .merge(recover::routes())
         .merge(passkey::routes())
         .merge(email_code::routes())
         .merge(join::routes())

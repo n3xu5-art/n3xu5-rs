@@ -43,7 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/verify/email", post(verify))
 }
 
-fn aad(user_id: i64, factor_id: i64) -> Vec<u8> {
+pub(crate) fn aad(user_id: i64, factor_id: i64) -> Vec<u8> {
     format!("email:{user_id}:{factor_id}").into_bytes()
 }
 
@@ -53,7 +53,7 @@ fn code_hash(factor_id: i64, code: &str) -> String {
 }
 
 /// 6 uniformly random digits (rejection sampling, no modulo bias).
-fn new_code() -> String {
+pub(crate) fn new_code() -> String {
     loop {
         let mut b = [0u8; 4];
         getrandom::getrandom(&mut b).expect("OS RNG");

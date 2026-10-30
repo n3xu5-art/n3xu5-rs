@@ -10,9 +10,8 @@
 //!
 //! Markdown is the reference's own small subset (headings, bold and italic, inline code,
 //! links, lists, paragraphs), ported with JavaScript's regex semantics: `\s` is JS whitespace,
-//! `\d` is ASCII, and `.` stops at `\r` as well as `\n`. HTML pages are served as stored, with
-//! no CSP, as the reference does; whether a member's page may run scripts is an open question
-//! (`tasks/TASKS.md` RS-32).
+//! `\d` is ASCII, and `.` stops at `\r` as well as `\n`. HTML pages are served as stored and
+//! may run scripts, inside [`member_csp`]'s sandbox (Nova, 2026-10-30: optimise for freedom).
 
 use std::sync::LazyLock;
 
@@ -29,6 +28,36 @@ pub const HOME: &str = include_str!("../static-pages/home.html");
 
 pub fn home() -> Response {
     html(HOME.to_string())
+}
+
+/// What a member's page may do. **Scripts run** (unless `[pages] scripts = false`), with
+/// storage, forms, popups, pointer lock and downloads, because these are members' own sites
+/// (games, toys, art). The sandbox withholds only what reaches past the page:
+/// - **No unprompted navigation.** The page can't send a visitor elsewhere without a click
+///   (no drive-by redirect to a phishing page).
+/// - **No reach into the apps.** That's not this header but the rest of n3xu5: session cookies
+///   are `__Host-` (a page can't plant one, `crate::cookies`), host-only and `SameSite=Strict`;
+///   app forms check `Origin`; the APIs are JSON-only with no CORS, so a page's script can't
+///   read an app's response; app pages refuse framing.
+///
+/// Members who want none of this can run their own instance.
+pub fn member_csp(scripts: bool) -> String {
+    let sandbox = "sandbox allow-scripts allow-same-origin allow-forms allow-popups \
+                   allow-popups-to-escape-sandbox allow-modals allow-pointer-lock allow-downloads \
+                   allow-orientation-lock allow-presentation allow-top-navigation-by-user-activation";
+    if scripts {
+        sandbox.to_string()
+    } else {
+        format!("{sandbox}; script-src 'none'")
+    }
+}
+
+fn member_page(body: String, scripts: bool) -> Response {
+    let mut r = html(body);
+    if let Ok(v) = HeaderValue::from_str(&member_csp(scripts)) {
+        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
+    }
+    r
 }
 
 fn html(body: String) -> Response {
@@ -279,7 +308,10 @@ async fn serve_inner(
     } else {
         format!("<h1>{}</h1>\n{}", esc(&title), render_markdown(&raw))
     };
-    Ok(html(shell(&title, &body)))
+    Ok(member_page(
+        shell(&title, &body),
+        state.0.config.pages.scripts,
+    ))
 }
 
 #[cfg(test)]

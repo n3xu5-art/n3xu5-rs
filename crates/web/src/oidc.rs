@@ -491,9 +491,11 @@ async fn authorize(
         let mut res = redirect(&format!("/login?{}", q.finish()));
         res.headers_mut().insert(
             axum::http::header::SET_COOKIE,
-            HeaderValue::from_static(
-                "n3xu5_idp=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax",
-            ),
+            HeaderValue::from_str(&format!(
+                "{}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax",
+                crate::cookies::idp()
+            ))
+            .expect("ascii cookie"),
         );
         return res;
     }

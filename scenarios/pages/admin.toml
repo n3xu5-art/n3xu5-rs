@@ -2,20 +2,21 @@
 # ticket API, byte-identical to the reference except two deliberate differences, normalized
 # here: the onboard and reset sections (they generated a member's PGP private key and a
 # temporary password on the server, so they aren't ported) and invite links (they point at the
-# IdP's /join; see crates/web/tests/join.rs).
+# IdP's /join; see crates/web/tests/join.rs), plus the links to the member directory and
+# invite list added in the review round (crates/web/tests/admin_members.rs).
 # The `agents` group and the `savannah-underground` project come from the reference's seed
 # migrations, which n3xu5d's test seed mirrors (crates/web/src/seed.rs).
 
 [[page]]
 path = "/admin"
 as = ["root", "bob"]
-normalize = ['<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>']
+normalize = ['operator suite\.</p>(\n<p class="hint"><a href="/admin/members">members</a> · <a href="/admin/invites">invites</a></p>)?', '<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>']
 
 # The page after a round of form ops: groups with members and aliases, a ticket, a flash.
 [[page]]
 path = "/admin?msg=zines%40n3xu5.art%20%26%20%3Cmore%3E"
 as = ["root"]
-normalize = ['<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>', '/support/t/[A-Za-z0-9_-]+']
+normalize = ['operator suite\.</p>(\n<p class="hint"><a href="/admin/members">members</a> · <a href="/admin/invites">invites</a></p>)?', '<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>', '/support/t/[A-Za-z0-9_-]+']
 [[page.setup]]
 method = "POST"
 path = "/auth/group"

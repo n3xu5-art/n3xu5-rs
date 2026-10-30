@@ -1,0 +1,393 @@
+//! Admin levers the reference never had (review round, Nova 2026-10-30): a member directory
+//! with disable/enable and "sign out everywhere", and the invite list with revoke. Linked from
+//! `/admin`. Everything shown is metadata: handles, roles, dates, which kinds of second factor
+//! are set up, never a secret or anything a member wrote.
+//!
+//! - **Disable** sets `users.disabled` (every session check, login and the OIDC provider already
+//!   refuse a disabled member) and signs them out everywhere. An admin can't disable
+//!   themselves, so there's always an enabled admin left.
+//! - **Sign out everywhere** ends the member's IdP sessions and every app session, so each
+//!   device has to sign in again.
+//! - **Recovery link** makes a one-time password-reset link (`crate::recover`), only for a
+//!   member who allows admin recovery and whose projects don't forbid it.
+//! - **Revoke** expires an unused invite now; used and expired ones stay listed as a record.
+//!
+//! Forms are Origin-checked and redirect back with a flash, like the rest of `/admin`.
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{OriginalUri, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::routing::{get, post};
+use n3xu5_core::Role;
+use sqlx::SqlitePool;
+
+use super::{App, esc};
+use crate::error::AppError;
+use crate::idp::origin_ok;
+use crate::session::Session;
+use crate::state::AppState;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/admin/members", get(members))
+        .route("/admin/members/act", post(member_act))
+        .route("/admin/invites", get(invites))
+        .route("/admin/invites/revoke", post(invite_revoke))
+}
+
+fn date(t: Option<i64>) -> String {
+    t.filter(|&t| t > 0)
+        .map(|t| super::mail::minute(t)[..10].to_string())
+        .unwrap_or_else(|| "—".into())
+}
+
+fn flash(uri: &axum::http::Uri) -> String {
+    url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+        .find(|(k, _)| k == "msg")
+        .map(|(_, v)| format!("<p class=\"ok\">{}</p>", esc(&v)))
+        .unwrap_or_default()
+}
+
+/// The admin, or the response to give anyone else.
+fn admin(app: &App) -> Result<&Session, Box<Response>> {
+    match app.session.as_ref() {
+        None => Err(Box::new(super::sign_in(&app.site, "/admin"))),
+        Some(s) if s.role != Role::Admin => Err(Box::new(super::doc(
+            "admin",
+            "<h1>admin</h1><p class=\"err\">admin only.</p> <a href=\"/admin/logout\">logout</a>",
+            StatusCode::FORBIDDEN,
+            None,
+            "",
+        ))),
+        Some(s) => Ok(s),
+    }
+}
+
+fn back(path: &str, msg: &str) -> Response {
+    super::redirect(&format!("{path}?msg={}", super::encode_uri_component(msg)))
+}
+
+fn nav() -> &'static str {
+    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/invites\">invites</a></p>"
+}
+
+// ── the member directory ────────────────────────────────────────────────────────────────
+
+#[derive(sqlx::FromRow)]
+struct Member {
+    id: i64,
+    handle: String,
+    role: String,
+    created_at: i64,
+    last_sign_in: Option<i64>,
+    disabled: i64,
+    has_key: i64,
+    factors: Option<String>,
+    codes_left: i64,
+    address: Option<String>,
+    grants: i64,
+}
+
+async fn members(
+    app: App,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, AppError> {
+    let me = match admin(&app) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let rows: Vec<Member> = sqlx::query_as(
+        "SELECT u.id, u.handle, u.role, u.created_at, u.last_sign_in, u.disabled,
+                (u.pgp_pubkey IS NOT NULL AND u.pgp_pubkey != '') AS has_key,
+                (SELECT group_concat(DISTINCT f.method) FROM user_factors f
+                  WHERE f.user_id = u.id AND f.confirmed = 1) AS factors,
+                (SELECT COUNT(*) FROM recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS codes_left,
+                (SELECT address FROM crew_emails c WHERE c.user_id = u.id LIMIT 1) AS address,
+                (SELECT COUNT(*) FROM grants g WHERE g.user_id = u.id) AS grants
+           FROM users u ORDER BY u.disabled, (u.role = 'admin') DESC, (u.role = 'crew') DESC, u.handle COLLATE NOCASE",
+    )
+    .fetch_all(&state.db().await)
+    .await?;
+    let enabled = rows.iter().filter(|m| m.disabled == 0).count();
+    let list: String = rows
+        .iter()
+        .map(|m| {
+            let mut second: Vec<String> = m
+                .factors
+                .as_deref()
+                .unwrap_or("")
+                .split(',')
+                .filter(|s| !s.is_empty())
+                .map(|f| f.replace('_', " "))
+                .collect();
+            if m.codes_left > 0 {
+                second.push(format!("{} recovery codes", m.codes_left));
+            }
+            let second = if second.is_empty() { "none".to_string() } else { esc(&second.join(", ")) };
+            let toggle = if m.id == me.user_id.0 {
+                "<span class=\"hint\">you</span>".to_string()
+            } else {
+                let (act, label) = if m.disabled == 0 { ("disable", "disable") } else { ("enable", "enable") };
+                format!(
+                    "<form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"hidden\" name=\"action\" value=\"{act}\"><input type=\"submit\" value=\"{label}\"></form>",
+                    id = m.id
+                )
+            };
+            format!(
+                "<tr{cls}><td><strong>{handle}</strong>{addr}</td><td>{role}{off}</td><td>{joined}</td><td>{last}</td><td>{key}</td><td>{second}</td><td>{grants}</td><td>{toggle} <form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"hidden\" name=\"action\" value=\"signout\"><input type=\"submit\" value=\"sign out everywhere\"></form> <form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"hidden\" name=\"action\" value=\"resetlink\"><input type=\"submit\" value=\"recovery link\"></form></td></tr>",
+                cls = if m.disabled != 0 { " class=\"dim\"" } else { "" },
+                handle = esc(&m.handle),
+                addr = m.address.as_deref().map(|a| format!("<br><span class=\"hint\">{}</span>", esc(a))).unwrap_or_default(),
+                role = esc(&m.role),
+                off = if m.disabled != 0 { " <span class=\"err\">disabled</span>" } else { "" },
+                joined = date(Some(m.created_at)),
+                last = date(m.last_sign_in),
+                key = if m.has_key != 0 { "yes" } else { "—" },
+                grants = m.grants,
+                id = m.id,
+            )
+        })
+        .collect();
+    let body = format!(
+        "<h1>members</h1>
+{flash}{nav}
+<p class=\"summary\">{n} members · {enabled} enabled</p>
+<p class=\"hint\">What's shown is metadata: who, which role, when, and which <em>kinds</em> of second factor are set up. Nothing a member wrote, and no secret. <strong>Disable</strong> stops every sign-in and session at once; <strong>sign out everywhere</strong> ends every session but leaves the account usable; <strong>recovery link</strong> makes a one-time password-reset link, only for members who allow that.</p>
+<table class=\"stack\"><tr><th>member</th><th>role</th><th>joined</th><th>last sign-in</th><th>pgp key</th><th>second factor</th><th>grants</th><th></th></tr>{list}</table>",
+        flash = flash(&uri),
+        nav = nav(),
+        n = rows.len(),
+    );
+    Ok(super::doc("admin", &body, StatusCode::OK, Some(me), ""))
+}
+
+async fn sign_out_everywhere(db: &SqlitePool, id: i64) -> Result<u64, AppError> {
+    let a = sqlx::query("DELETE FROM idp_sessions WHERE user_id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    let b = sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(a.rows_affected() + b.rows_affected())
+}
+
+async fn member_act(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let me = match admin(&app) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    if !origin_ok(&headers) {
+        return Ok(super::doc(
+            "admin",
+            "<p class=\"err\">bad origin</p>",
+            StatusCode::FORBIDDEN,
+            None,
+            "",
+        ));
+    }
+    let f: Vec<(String, String)> = url::form_urlencoded::parse(&body).into_owned().collect();
+    let get = |k: &str| {
+        f.iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("")
+    };
+    let db = state.db().await;
+    let target: Option<(i64, String, i64)> =
+        sqlx::query_as("SELECT id, handle, disabled FROM users WHERE id = ?")
+            .bind(get("id"))
+            .fetch_optional(&db)
+            .await?;
+    let Some((id, handle, disabled)) = target else {
+        return Ok(back("/admin/members", "error: no such member"));
+    };
+    let msg = match get("action") {
+        "signout" => {
+            let n = sign_out_everywhere(&db, id).await?;
+            format!(
+                "{handle}: {n} session{} ended",
+                if n == 1 { "" } else { "s" }
+            )
+        }
+        "disable" if id == me.user_id.0 => "error: you can't disable yourself".into(),
+        "disable" if disabled != 0 => format!("{handle} is already disabled"),
+        // The acting admin is enabled and isn't the target, so an enabled admin always remains.
+        "disable" => {
+            sqlx::query("UPDATE users SET disabled = 1 WHERE id = ?")
+                .bind(id)
+                .execute(&db)
+                .await?;
+            sign_out_everywhere(&db, id).await?;
+            format!("{handle} disabled and signed out everywhere")
+        }
+        "resetlink" => {
+            let idp = app.site.idp_domain().to_string();
+            return Ok(match crate::recover::issue_admin_link(&db, &idp, id, me.user_id.0).await? {
+                Some(link) => super::doc(
+                    "admin",
+                    &format!(
+                        "<h1>recovery link for {h}</h1>{nav}
+<p class=\"ok\">Give this to <strong>{h}</strong> over a channel you trust (Signal, in person). It works once, for 24 hours, and lets whoever opens it set a new password. It isn't shown again.</p>
+<pre>{l}</pre>",
+                        h = esc(&handle),
+                        l = esc(&link),
+                        nav = nav(),
+                    ),
+                    StatusCode::OK,
+                    Some(me),
+                    "",
+                ),
+                None => back(
+                    "/admin/members",
+                    &format!("error: {handle} hasn't allowed admin recovery links (their choice, or a project's)"),
+                ),
+            });
+        }
+        "enable" => {
+            sqlx::query("UPDATE users SET disabled = 0 WHERE id = ?")
+                .bind(id)
+                .execute(&db)
+                .await?;
+            format!("{handle} enabled")
+        }
+        _ => "error: unknown action".into(),
+    };
+    Ok(back("/admin/members", &msg))
+}
+
+// ── invites ─────────────────────────────────────────────────────────────────────────────
+
+#[derive(sqlx::FromRow)]
+struct InviteRow {
+    rowid: i64,
+    role: String,
+    scope: Option<String>,
+    group_name: Option<String>,
+    created_by: Option<String>,
+    created_at: i64,
+    expires_at: Option<i64>,
+    used_by: Option<String>,
+}
+
+async fn invites(
+    app: App,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, AppError> {
+    let me = match admin(&app) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let rows: Vec<InviteRow> = sqlx::query_as(
+        "SELECT i.rowid AS rowid, i.role, i.scope, g.name AS group_name, c.handle AS created_by,
+                i.created_at, i.expires_at, u.handle AS used_by
+           FROM invites i
+           LEFT JOIN mail_groups g ON g.id = i.group_id
+           LEFT JOIN users c ON c.id = i.created_by
+           LEFT JOIN users u ON u.id = i.used_by
+          ORDER BY (i.used_by IS NULL AND (i.expires_at IS NULL OR i.expires_at > unixepoch())) DESC,
+                   i.created_at DESC
+          LIMIT 300",
+    )
+    .fetch_all(&state.db().await)
+    .await?;
+    let now = crate::idp::now_secs() as i64;
+    let list: String = rows
+        .iter()
+        .map(|i| {
+            let live = i.used_by.is_none() && i.expires_at.is_none_or(|e| e > now);
+            let status = match (&i.used_by, live) {
+                (Some(u), _) => format!("used by <strong>{}</strong>", esc(u)),
+                (None, true) => "open".into(),
+                (None, false) => "expired".into(),
+            };
+            let action = if live {
+                format!(
+                    "<form method=\"post\" action=\"/admin/invites/revoke\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{}\"><input type=\"submit\" value=\"revoke\"></form>",
+                    i.rowid
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{status}</td><td>{action}</td></tr>",
+                esc(&i.role),
+                esc(i.scope.as_deref().filter(|s| !s.is_empty()).unwrap_or("—")),
+                esc(i.group_name.as_deref().unwrap_or("—")),
+                esc(i.created_by.as_deref().unwrap_or("—")),
+                date(Some(i.created_at)),
+                i.expires_at.map(|e| date(Some(e))).unwrap_or_else(|| "never".into()),
+            )
+        })
+        .collect();
+    let open = rows
+        .iter()
+        .filter(|i| i.used_by.is_none() && i.expires_at.is_none_or(|e| e > now))
+        .count();
+    let table = if rows.is_empty() {
+        "<p class=\"hint\">no invites yet — mint one on the <a href=\"/admin\">admin page</a>.</p>"
+            .to_string()
+    } else {
+        format!(
+            "<table class=\"stack\"><tr><th>role</th><th>scope</th><th>group</th><th>by</th><th>made</th><th>expires</th><th>status</th><th></th></tr>{list}</table>"
+        )
+    };
+    let body = format!(
+        "<h1>invites</h1>
+{flash}{nav}
+<p class=\"summary\">{open} open · {total} in all</p>
+<p class=\"hint\">The codes themselves aren't stored (only a hash), so a lost link can't be shown again: revoke it and mint another.</p>
+{table}",
+        flash = flash(&uri),
+        nav = nav(),
+        total = rows.len(),
+    );
+    Ok(super::doc("admin", &body, StatusCode::OK, Some(me), ""))
+}
+
+async fn invite_revoke(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    if let Err(r) = admin(&app) {
+        return Ok(*r);
+    }
+    if !origin_ok(&headers) {
+        return Ok(super::doc(
+            "admin",
+            "<p class=\"err\">bad origin</p>",
+            StatusCode::FORBIDDEN,
+            None,
+            "",
+        ));
+    }
+    let id = url::form_urlencoded::parse(&body)
+        .find(|(k, _)| k == "id")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
+    let r = sqlx::query(
+        "UPDATE invites SET expires_at = unixepoch() - 1
+          WHERE rowid = ? AND used_by IS NULL AND (expires_at IS NULL OR expires_at > unixepoch())",
+    )
+    .bind(&id)
+    .execute(&state.db().await)
+    .await?;
+    let msg = if r.rows_affected() == 1 {
+        "invite revoked"
+    } else {
+        "error: that invite isn't open"
+    };
+    Ok(back("/admin/invites", msg))
+}

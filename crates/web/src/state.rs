@@ -225,6 +225,7 @@ impl AppState {
             .requirements()
             .map_err(|e| StartError::Config(format!("[security.crew] {e}")))?;
 
+        crate::cookies::init(config.test_mode);
         let (seed, env, rate_limits, cookie_name) = if config.test_mode {
             let path = config
                 .seed
@@ -243,7 +244,7 @@ impl AppState {
                 None,
                 config.env.clone(),
                 config.rate_limits,
-                "n3xu5_session".to_string(),
+                crate::cookies::init(false).session.to_string(),
             )
         };
 

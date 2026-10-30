@@ -7,7 +7,8 @@
 {% if scopes.is_empty() %}<p class="fine">You don't manage any projects.</p>{% endif %}
 {% for (scope, has) in scopes %}
   <p><a href="/security/policy?scope={{ scope|urlencode }}"><b>{{ scope }}</b></a>
-  {% if *has %}<span class="fine">(own requirements)</span>{% else %}<span class="fine">(instance defaults)</span>{% endif %}</p>
+  {% if *has %}<span class="fine">(own requirements)</span>{% else %}<span class="fine">(instance defaults)</span>{% endif %}
+  · <a href="/security/recovery?scope={{ scope|urlencode }}">password recovery</a></p>
 {% endfor %}
 </div>
 <p><a href="/">Back</a></p>

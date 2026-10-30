@@ -23,6 +23,7 @@ use crate::state::AppState;
 
 pub mod account;
 pub mod admin;
+pub mod admin_members;
 pub mod board;
 pub mod calendar;
 pub mod chat;
@@ -45,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .merge(finances::routes())
         .merge(account::routes())
         .merge(admin::routes())
+        .merge(admin_members::routes())
         .merge(project::routes())
         .merge(calendar::routes())
         .merge(chat::routes())

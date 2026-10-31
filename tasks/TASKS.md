@@ -17,8 +17,8 @@ timeout 90m opencode run --dir ~/DevOps/Native/n3xu5-rs -m opencode/deepseek-v4.
   task's Done-when commands, before believing anything it said.
 - **Shortcut:** `scripts/oc-task.sh RS-NN` does the run above, then `git status`, `just guard`
   and `just check`, logging to `target/oc-logs/`. It needs a clean tree and never commits.
-- **The O tasks that are ready now** (briefs written 2026-10-30): RS-83 (which reads the settings RS-81
-  saves), in the "Parity round" section below.
+- **The O tasks that are ready now:** none; RS-81..83 are done. New briefs go in the "Parity
+  round" section.
 
 - A free model is pinned on every run. The allowlist `opencode.json` (RS-01) means anything
   unlisted is auto-rejected. **No `cargo add`:** dependencies are pre-declared by Claude in the
@@ -1246,7 +1246,10 @@ cargo nextest run -p n3xu5-web --test parity
 just check
 ```
 
-### RS-83 — calendar display settings · O · S · brief (C, 2026-10-30) · needs RS-81
+### RS-83 — calendar display settings · O · S · brief (C, 2026-10-30) · needs RS-81 · ✅ done 10-30 by O
+
+**Verified by C:** `just check` 229/229, parity, guard; no review changes. **Left:** mail dates
+don't follow the clock setting yet (outside this brief).
 
 Use the member's `week_start` and `clock_24h` (migration 0014, set on `/settings` by RS-81) in
 the calendar. Defaults (Sunday, 24-hour) must keep every page byte-identical, which is how

@@ -128,17 +128,21 @@ fn day_key(p: &Parts) -> String {
     format!("{}-{}-{}", p.year, pad(p.month0 + 1), pad(p.day))
 }
 
-/// `fmtWhen`.
-fn fmt_when(secs: i64) -> String {
+/// `fmtWhen`, honouring the member's clock preference (RS-83): `HH:MM` with `clock_24h`, else
+/// `h:MM am`/`h:MM pm` (12 am for midnight, 12 pm for noon, no leading zero on the hour).
+fn fmt_when(secs: i64, clock_24h: bool) -> String {
     let p = jsdate::parts(secs);
-    format!(
-        "{}-{}-{} {}:{} UTC",
-        p.year,
-        pad(p.month0 + 1),
-        pad(p.day),
-        pad(p.hour),
-        pad(p.minute)
-    )
+    let time = if clock_24h {
+        format!("{}:{}", pad(p.hour), pad(p.minute))
+    } else {
+        let suffix = if p.hour < 12 { "am" } else { "pm" };
+        let hour = match p.hour % 12 {
+            0 => 12,
+            h => h,
+        };
+        format!("{hour}:{} {suffix}", pad(p.minute))
+    };
+    format!("{}-{}-{} {time} UTC", p.year, pad(p.month0 + 1), pad(p.day),)
 }
 
 /// `getOrCreateCalToken`.
@@ -345,7 +349,14 @@ async fn month(
     let y = int("y").unwrap_or(today_p.year);
     let m = int("m").unwrap_or(today_p.month0 + 1);
     let first = jsdate::utc(y, m - 1, 1, 0, 0, 0);
-    let grid_start = first - jsdate::parts(first).weekday * 86_400;
+    // RS-83: a week starts on Sunday (default) or Monday; the grid always starts on the first
+    // day of the week on or before the 1st.
+    let weekday = jsdate::parts(first).weekday;
+    let grid_start = if sess.week_start == 1 {
+        first - ((weekday + 6) % 7) * 86_400
+    } else {
+        first - weekday * 86_400
+    };
     let grid_end = grid_start + 41 * 86_400;
     let mine = project_ids(db, sess.user_id.0, sess.role).await?;
     let rows = visible(db, &mine, "AND starts_at < ?", &[grid_end]).await?;
@@ -413,6 +424,17 @@ async fn month(
         Some(msg) => format!("<p class=\"ok\">{}</p>", esc(&msg)),
         None => String::new(),
     };
+    // RS-83: the header follows the member's week start.
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let day_order: Vec<&str> = if sess.week_start == 1 {
+        DAYS[1..].iter().chain(&DAYS[..1]).copied().collect()
+    } else {
+        DAYS.to_vec()
+    };
+    let header: String = day_order
+        .iter()
+        .map(|d| format!("<div class=\"ch\">{d}</div>"))
+        .collect();
     let body = format!(
         "<style>.wrap{{max-width:980px}}</style><h1>calendar — {handle}</h1>
 {note}
@@ -423,7 +445,7 @@ async fn month(
   <a href=\"/cal/?view=month&y={next_y}&m={next_m}\">{next_name} {next_y} →</a>
 </div>
 <div class=\"cal-grid\">
-  <div class=\"ch\">Sun</div><div class=\"ch\">Mon</div><div class=\"ch\">Tue</div><div class=\"ch\">Wed</div><div class=\"ch\">Thu</div><div class=\"ch\">Fri</div><div class=\"ch\">Sat</div>
+  {header}
   {grid}
 </div>
 <p class=\"hint\">click an event to see details and RSVP · <a href=\"/cal/?view=list\">list view with full details →</a></p>",
@@ -489,7 +511,7 @@ async fn list(
         let ends = ev
             .ends_at
             .filter(|&e| e != 0)
-            .map(|e| format!(" – {}", fmt_when(e)))
+            .map(|e| format!(" – {}", fmt_when(e, sess.clock_24h)))
             .unwrap_or_default();
         let location = if ev.location.is_empty() {
             String::new()
@@ -520,7 +542,7 @@ async fn list(
             title = esc(&ev.title),
             vis = ev.visibility,
             project = esc(&ev.project),
-            when = fmt_when(ev.starts_at),
+            when = fmt_when(ev.starts_at, sess.clock_24h),
             a = a.unwrap_or(0),
             d = d.unwrap_or(0),
             g = g.unwrap_or(0),
@@ -1475,5 +1497,17 @@ mod tests {
     #[test]
     fn ics_escaping() {
         assert_eq!(ics_esc("a;b,c\\d\r\ne\nf"), "a\\;b\\,c\\\\d\\ne\\nf");
+    }
+
+    #[test]
+    fn fmt_when_twelve_hour_clock() {
+        let at = |h, mi| jsdate::utc(2026, 0, 1, h, mi, 0);
+        assert_eq!(fmt_when(at(0, 5), false), "2026-01-01 12:05 am UTC");
+        assert_eq!(fmt_when(at(9, 30), false), "2026-01-01 9:30 am UTC");
+        assert_eq!(fmt_when(at(12, 0), false), "2026-01-01 12:00 pm UTC");
+        assert_eq!(fmt_when(at(23, 59), false), "2026-01-01 11:59 pm UTC");
+        // The default 24-hour clock is unchanged.
+        assert_eq!(fmt_when(at(9, 30), true), "2026-01-01 09:30 UTC");
+        assert_eq!(fmt_when(at(0, 5), true), "2026-01-01 00:05 UTC");
     }
 }

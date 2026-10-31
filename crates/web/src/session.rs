@@ -20,6 +20,10 @@ pub struct Session {
     pub pgp_fpr: Option<String>,
     pub pgp_pubkey: Option<String>,
     pub js_enabled: bool,
+    /// Display preference (RS-83): 0 = Sunday, 1 = Monday.
+    pub week_start: i64,
+    /// Display preference (RS-83): `false` = 12-hour clock.
+    pub clock_24h: bool,
     pub udk_wrapped: Option<String>,
     pub udk_created_at: Option<i64>,
     pub data_pubkey: Option<String>,
@@ -80,6 +84,8 @@ struct Row {
     pgp_pubkey: Option<String>,
     disabled: i64,
     js_enabled: Option<i64>,
+    week_start: Option<i64>,
+    clock_24h: Option<i64>,
     udk_wrapped: Option<String>,
     udk_created_at: Option<i64>,
     data_pubkey: Option<String>,
@@ -100,6 +106,7 @@ pub async fn lookup(
     };
     let row: Option<Row> = sqlx::query_as(
         "SELECT s.user_id, s.stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey, u.disabled, u.js_enabled,
+                u.week_start, u.clock_24h,
                 u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota, s.auth_time
            FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch()",
@@ -128,6 +135,8 @@ pub async fn lookup(
         pgp_fpr: r.pgp_fpr,
         pgp_pubkey: r.pgp_pubkey,
         js_enabled: r.js_enabled.unwrap_or(0) != 0,
+        week_start: r.week_start.unwrap_or(0),
+        clock_24h: r.clock_24h.unwrap_or(1) != 0,
         udk_wrapped: r.udk_wrapped,
         udk_created_at: r.udk_created_at,
         data_pubkey: r.data_pubkey,

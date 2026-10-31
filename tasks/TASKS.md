@@ -17,8 +17,8 @@ timeout 90m opencode run --dir ~/DevOps/Native/n3xu5-rs -m opencode/deepseek-v4.
   task's Done-when commands, before believing anything it said.
 - **Shortcut:** `scripts/oc-task.sh RS-NN` does the run above, then `git status`, `just guard`
   and `just check`, logging to `target/oc-logs/`. It needs a clean tree and never commits.
-- **The O tasks that are ready now** (briefs written 2026-10-30): RS-82, then RS-83 (which
-  reads the settings RS-81 saves), in the "Parity round" section below.
+- **The O tasks that are ready now** (briefs written 2026-10-30): RS-83 (which reads the settings RS-81
+  saves), in the "Parity round" section below.
 
 - A free model is pinned on every run. The allowlist `opencode.json` (RS-01) means anything
   unlisted is auto-rejected. **No `cargo add`:** dependencies are pre-declared by Claude in the
@@ -1191,7 +1191,14 @@ cargo nextest run -p n3xu5-web --test parity
 just check
 ```
 
-### RS-82 — files trash · O · M · brief (C, 2026-10-30)
+### RS-82 — files trash · O · M · brief (C, 2026-10-30) · ✅ done 10-30 by O
+
+**Verified by C** (run through `scripts/oc-task.sh`, no stalls): `just check` 224/224, parity,
+guard. Added on review: the trash section says how much it holds and that it counts toward the
+quota (the page's "used" figure is live files only), and a test for the no-JS restore and
+empty forms. **Left:** the delete form's own response doesn't list the trash (it stays the
+reference's page byte for byte; the trash shows on the next `/files`), and the JS view
+(`static/js/files.mjs`) doesn't show the trash yet (C).
 
 Deleting a file moves it to the trash; members can restore it or empty the trash. Trashed
 files still count toward the quota and are purged after 30 days. Schema: `user_files.deleted_at`

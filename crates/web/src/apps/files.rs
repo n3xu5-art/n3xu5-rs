@@ -39,6 +39,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/files", get(api_list).post(api_upload))
         .route("/api/files/dl", get(api_download))
         .route("/api/files/del", post(api_delete))
+        .route("/api/files/trash", get(api_trash))
+        .route("/api/files/restore", post(api_restore))
+        .route("/api/files/purge", post(api_purge))
         .route("/office.mjs", get(office_module))
 }
 
@@ -77,44 +80,110 @@ struct FileRow {
     uploaded_at: i64,
 }
 
+#[derive(sqlx::FromRow)]
+struct TrashRow {
+    id: i64,
+    name_ct: String,
+    size: i64,
+    uploaded_at: i64,
+    deleted_at: i64,
+}
+
 async fn rows(db: &SqlitePool, user_id: i64) -> Result<Vec<FileRow>, AppError> {
     Ok(sqlx::query_as(
-        "SELECT id, name_ct, size, uploaded_at FROM user_files WHERE user_id = ? ORDER BY id DESC LIMIT 500",
+        "SELECT id, name_ct, size, uploaded_at FROM user_files WHERE user_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 500",
     )
     .bind(user_id)
     .fetch_all(db)
     .await?)
 }
 
-/// `deleteFileRow`: `Some("not found")`, or `None` once the row (and its object) is gone.
+async fn trash_rows(db: &SqlitePool, user_id: i64) -> Result<Vec<TrashRow>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT id, name_ct, size, uploaded_at, deleted_at FROM user_files WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Deleting a file moves it to the trash (RS-82): `Some("not found")` if no live row matched,
+/// else `None`. The stored object stays until the trash is purged or expires.
 async fn delete_row(
-    state: &AppState,
+    _state: &AppState,
     db: &SqlitePool,
     user_id: i64,
     id: Option<&Value>,
 ) -> Result<Option<&'static str>, AppError> {
-    let q = super::rows::bind(
-        sqlx::query("SELECT r2_key FROM user_files WHERE id = ? AND user_id = ?"),
-        id,
-    )
-    .map_err(AppError::Internal)?;
-    let Some(row) = q.bind(user_id).fetch_optional(db).await? else {
-        return Ok(Some("not found"));
-    };
-    let key: String = sqlx::Row::try_get(&row, "r2_key")?;
-    super::rows::bind(
-        sqlx::query("DELETE FROM user_files WHERE id = ? AND user_id = ?"),
+    let res = super::rows::bind(
+        sqlx::query(
+            "UPDATE user_files SET deleted_at = unixepoch() WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        ),
         id,
     )
     .map_err(AppError::Internal)?
     .bind(user_id)
     .execute(db)
     .await?;
+    Ok((res.rows_affected() == 0).then_some("not found"))
+}
+
+/// Remove one row and its stored object (the old hard delete, used by the trash purge).
+async fn purge_row(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+    id: i64,
+) -> Result<(), AppError> {
+    let row = sqlx::query("SELECT r2_key FROM user_files WHERE id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?;
+    let Some(row) = row else {
+        return Ok(());
+    };
+    let key: String = sqlx::Row::try_get(&row, "r2_key")?;
+    sqlx::query("DELETE FROM user_files WHERE id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user_id)
+        .execute(db)
+        .await?;
     // `env.FILES.delete(key).catch(() => {})`: a missing object isn't an error.
     if let Ok(k) = Key::parse(&key) {
         let _ = state.store().await.delete(Namespace::Files, &k).await;
     }
-    Ok(None)
+    Ok(())
+}
+
+/// Purge this member's trash that is older than 30 days. Called from the page and the list, so
+/// no background job is needed.
+async fn purge_expired(state: &AppState, db: &SqlitePool, user_id: i64) -> Result<(), AppError> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM user_files WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at < unixepoch() - 30 * 86400",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    for id in ids {
+        purge_row(state, db, user_id, id).await?;
+    }
+    Ok(())
+}
+
+/// Purge every row in this member's trash; returns how many.
+async fn purge_all(state: &AppState, db: &SqlitePool, user_id: i64) -> Result<usize, AppError> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM user_files WHERE user_id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let n = ids.len();
+    for id in ids {
+        purge_row(state, db, user_id, id).await?;
+    }
+    Ok(n)
 }
 
 // ── the API ───────────────────────────────────────────────────────────────────────────────
@@ -124,6 +193,7 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
         return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
     };
     let db = state.db().await;
+    purge_expired(&state, &db, sess.user_id.0).await?;
     let files: Vec<String> = rows(&db, sess.user_id.0)
         .await?
         .iter()
@@ -227,7 +297,7 @@ async fn api_upload(
         None => None,
         Some(id) => {
             let row = sqlx::query_as(
-                "SELECT id, r2_key, size FROM user_files WHERE id = ? AND user_id = ?",
+                "SELECT id, r2_key, size FROM user_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
             )
             .bind(id)
             .bind(uid)
@@ -297,7 +367,9 @@ async fn api_download(
         .map(|(_, v)| Value::String(v.into_owned()));
     let db = state.db().await;
     let row = super::rows::bind(
-        sqlx::query("SELECT r2_key FROM user_files WHERE id = ? AND user_id = ?"),
+        sqlx::query(
+            "SELECT r2_key FROM user_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        ),
         id.as_ref(),
     )
     .map_err(AppError::Internal)?
@@ -352,6 +424,105 @@ async fn api_delete(
     )
 }
 
+async fn api_trash(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let db = state.db().await;
+    let files: Vec<String> = trash_rows(&db, sess.user_id.0)
+        .await?
+        .iter()
+        .map(|f| {
+            format!(
+                "{{\"id\":{},\"name_ct\":{},\"size\":{},\"uploaded_at\":{},\"deleted_at\":{}}}",
+                f.id,
+                super::rows::json_str(&f.name_ct),
+                f.size,
+                f.uploaded_at,
+                f.deleted_at
+            )
+        })
+        .collect();
+    Ok(json(
+        StatusCode::OK,
+        format!("{{\"files\":[{}]}}", files.join(",")),
+    ))
+}
+
+async fn api_restore(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    if let Some(r) = super::json_only(&headers) {
+        return Ok(r);
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
+    let db = state.db().await;
+    let res = super::rows::bind(
+        sqlx::query(
+            "UPDATE user_files SET deleted_at = NULL WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
+        ),
+        b.get("id"),
+    )
+    .map_err(AppError::Internal)?
+    .bind(sess.user_id.0)
+    .execute(&db)
+    .await?;
+    Ok(if res.rows_affected() == 0 {
+        err(StatusCode::NOT_FOUND, "not found")
+    } else {
+        json(StatusCode::OK, "{\"ok\":true}".into())
+    })
+}
+
+async fn api_purge(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    if let Some(r) = super::json_only(&headers) {
+        return Ok(r);
+    }
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+    };
+    let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
+    let db = state.db().await;
+    let uid = sess.user_id.0;
+    let purged = if matches!(b.get("all"), Some(Value::Bool(true))) {
+        purge_all(&state, &db, uid).await?
+    } else {
+        let row = super::rows::bind(
+            sqlx::query(
+                "SELECT id FROM user_files WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
+            ),
+            b.get("id"),
+        )
+        .map_err(AppError::Internal)?
+        .bind(uid)
+        .fetch_optional(&db)
+        .await?;
+        match row {
+            Some(row) => {
+                let id: i64 = sqlx::Row::try_get(&row, "id")?;
+                purge_row(&state, &db, uid, id).await?;
+                1
+            }
+            None => 0,
+        }
+    };
+    Ok(json(
+        StatusCode::OK,
+        format!("{{\"ok\":true,\"purged\":{purged}}}"),
+    ))
+}
+
 // ── the page ──────────────────────────────────────────────────────────────────────────────
 
 /// `fmt`: MB to one decimal from 1 MiB up, else whole KB (never under 1).
@@ -388,6 +559,7 @@ fn file_page(
     sess: &Session,
     msg: &str,
     rows: &[FileRow],
+    trash: &[TrashRow],
 ) -> Response {
     let total: i64 = rows.iter().map(|r| r.size).sum();
     let list = if rows.is_empty() {
@@ -416,6 +588,38 @@ fn file_page(
 <tbody>{body}</tbody></table>"
         )
     };
+    let trash_list = if trash.is_empty() {
+        String::new()
+    } else {
+        let body: String = trash
+            .iter()
+            .map(|r| {
+                let d = super::jsdate::parts(r.deleted_at);
+                format!(
+                    "<tr>
+<td>#{id}</td><td>{size}</td><td>{y:04}-{m:02}-{day:02}</td>
+<td><form method=\"post\" action=\"/files/trash/restore\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"submit\" value=\"restore\"></form> · <form method=\"post\" action=\"/files/trash/purge\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"submit\" value=\"delete forever\"></form></td>
+</tr>",
+                    id = r.id,
+                    size = fmt_size(r.size),
+                    y = d.year,
+                    m = d.month0 + 1,
+                    day = d.day,
+                )
+            })
+            .collect();
+        let held: i64 = trash.iter().map(|r| r.size).sum();
+        format!(
+            "
+<h2>trash</h2>
+<p class=\"hint\">{held} in the trash still counts toward your quota. Files here are deleted for good 30 days after you deleted them.</p>
+<table>
+<thead><tr><th>file</th><th>size (ciphertext)</th><th>deleted</th><th></th></tr></thead>
+<tbody>{body}</tbody></table>
+<form method=\"post\" action=\"/files/trash/purge\" style=\"display:inline\"><input type=\"hidden\" name=\"all\" value=\"1\"><input type=\"submit\" value=\"empty trash\"></form>",
+            held = fmt_size(held)
+        )
+    };
     let note = if msg.is_empty() {
         String::new()
     } else {
@@ -427,10 +631,11 @@ fn file_page(
 {note}
 {js}
 <h2>files</h2>
-<div id=\"files-list\">{list}</div>",
+<div id=\"files-list\">{list}</div>{trash}",
         used = fmt_size(total),
         quota = fmt_size(quota(state, sess)),
         js = if sess.js_enabled { JS_PANEL } else { NO_JS_NOTE },
+        trash = trash_list,
     );
     // Office documents (RS-70): with JS on and an office host for this site, add the editor
     // panel, and let this page frame that host.
@@ -494,6 +699,7 @@ async fn web(
         return Ok(super::sign_in(&app.site, "/files"));
     };
     let db = state.db().await;
+    purge_expired(&state, &db, sess.user_id.0).await?;
     if method == Method::POST && uri.path() == "/files/del" {
         if !origin_ok(&headers) {
             return Ok(super::doc(
@@ -509,13 +715,64 @@ async fn web(
             .map(|(_, v)| Value::String(v.into_owned()));
         let bad = delete_row(&state, &db, sess.user_id.0, id.as_ref()).await?;
         let msg = bad.map_or_else(|| "deleted.".to_string(), |e| format!("error: {e}"));
+        // The delete form's response is the reference's page, byte for byte (RS-82).
         return Ok(file_page(
             &state,
             app.site.domain(),
             sess,
             &msg,
             &rows(&db, sess.user_id.0).await?,
+            &[],
         ));
+    }
+    if method == Method::POST && matches!(uri.path(), "/files/trash/restore" | "/files/trash/purge")
+    {
+        if !origin_ok(&headers) {
+            return Ok(super::doc(
+                "files",
+                "<p class=\"err\">bad origin</p>",
+                StatusCode::FORBIDDEN,
+                None,
+                "",
+            ));
+        }
+        let form: Vec<(String, String)> = url::form_urlencoded::parse(&body).into_owned().collect();
+        let param = |k: &str| {
+            form.iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+        if uri.path() == "/files/trash/restore" {
+            let id = param("id").map(|v| Value::String(v.to_string()));
+            super::rows::bind(
+                sqlx::query(
+                    "UPDATE user_files SET deleted_at = NULL WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
+                ),
+                id.as_ref(),
+            )
+            .map_err(AppError::Internal)?
+            .bind(sess.user_id.0)
+            .execute(&db)
+            .await?;
+        } else if param("all") == Some("1") {
+            purge_all(&state, &db, sess.user_id.0).await?;
+        } else if let Some(id) = param("id").map(|v| Value::String(v.to_string())) {
+            let row = super::rows::bind(
+                sqlx::query(
+                    "SELECT id FROM user_files WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
+                ),
+                Some(&id),
+            )
+            .map_err(AppError::Internal)?
+            .bind(sess.user_id.0)
+            .fetch_optional(&db)
+            .await?;
+            if let Some(row) = row {
+                let id: i64 = sqlx::Row::try_get(&row, "id")?;
+                purge_row(&state, &db, sess.user_id.0, id).await?;
+            }
+        }
+        return Ok(super::redirect("/files"));
     }
     let msg = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
         .find(|(k, _)| k == "msg")
@@ -527,6 +784,7 @@ async fn web(
         sess,
         &msg,
         &rows(&db, sess.user_id.0).await?,
+        &trash_rows(&db, sess.user_id.0).await?,
     ))
 }
 

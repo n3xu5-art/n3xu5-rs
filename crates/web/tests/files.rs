@@ -82,21 +82,12 @@ async fn the_browser_clients_raw_upload_works_from_this_site_only() {
     let r = member(&state, "alice").get("/api/files/dl?id=1").await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 
-    // Deleting removes the object from the store, not just the row.
+    // Deleting moves the file to the trash: the row and its object stay.
     let key: String = sqlx::query_scalar("SELECT r2_key FROM user_files WHERE id = 1")
         .fetch_one(&state.db().await)
         .await
         .unwrap();
     let k = n3xu5_store::Key::parse(&key).unwrap();
-    assert!(
-        state
-            .store()
-            .await
-            .get(Namespace::Files, &k)
-            .await
-            .unwrap()
-            .is_some()
-    );
     let r = bob.post("/files/del", &[("id", "1")]).await;
     assert!(r.body.contains("deleted."), "{}", r.body);
     assert!(
@@ -106,8 +97,174 @@ async fn the_browser_clients_raw_upload_works_from_this_site_only() {
             .get(Namespace::Files, &k)
             .await
             .unwrap()
-            .is_none()
+            .is_some(),
+        "the object stays until the trash is purged"
     );
+}
+
+async fn json_post(c: &mut Client, path: &str, body: &str) -> Res {
+    c.send(
+        Request::post(path)
+            .header("content-type", "application/json")
+            .header("origin", "https://n3xu5.art"),
+        Body::from(body.to_string()),
+    )
+    .await
+}
+
+async fn store_has(state: &AppState, id: i64) -> bool {
+    let key: Option<String> = sqlx::query_scalar("SELECT r2_key FROM user_files WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.db().await)
+        .await
+        .unwrap();
+    let Some(key) = key else {
+        return false;
+    };
+    let k = n3xu5_store::Key::parse(&key).unwrap();
+    state
+        .store()
+        .await
+        .get(Namespace::Files, &k)
+        .await
+        .unwrap()
+        .is_some()
+}
+
+#[tokio::test]
+async fn trash_lists_restores_and_purges() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let ct: Vec<u8> = (0u8..64).collect();
+    assert_eq!(
+        upload(&mut bob, None, None, &ct).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        upload(&mut bob, None, None, &ct).await.status,
+        StatusCode::OK
+    );
+
+    // Delete one: the live list hides it, the quota still counts it, the trash shows it.
+    let r = bob.post("/files/del", &[("id", "1")]).await;
+    assert!(r.body.contains("deleted."), "{}", r.body);
+    let list = bob.get("/api/files").await;
+    assert!(!list.body.contains("\"id\":1"), "{}", list.body);
+    assert!(list.body.contains("\"id\":2"), "{}", list.body);
+    let used: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(size), 0) FROM user_files")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(used, 128, "trash still counts toward the quota");
+    let trash = bob.get("/api/files/trash").await;
+    assert_eq!(trash.status, StatusCode::OK);
+    assert!(trash.body.contains("\"id\":1"), "{}", trash.body);
+    assert!(!trash.body.contains("\"id\":2"), "{}", trash.body);
+    assert!(trash.body.contains("\"deleted_at\":"), "{}", trash.body);
+
+    // The JS-off page shows the trash section with its forms.
+    let page = bob.get("/files").await;
+    assert!(page.body.contains("<h2>trash</h2>"), "{}", page.body);
+    assert!(page.body.contains("/files/trash/restore"), "{}", page.body);
+    assert!(page.body.contains("empty trash"), "{}", page.body);
+
+    // A trashed file can't be replaced.
+    assert!(store_has(&state, 1).await);
+    let r = bob
+        .send(
+            Request::post("/api/files?name=BBBBBBBBBBBBBBBBBBBBBBBB&replace=1")
+                .header("origin", "https://n3xu5.art"),
+            Body::from(vec![2u8; 40]),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    // Restore brings it back.
+    let r = json_post(&mut bob, "/api/files/restore", "{\"id\":1}").await;
+    assert_eq!(r.body, "{\"ok\":true}");
+    let list = bob.get("/api/files").await;
+    assert!(list.body.contains("\"id\":1"), "{}", list.body);
+    let trash = bob.get("/api/files/trash").await;
+    assert!(!trash.body.contains("\"id\":1"), "{}", trash.body);
+
+    // Purge removes both the row and its stored object.
+    let r = bob.post("/files/del", &[("id", "1")]).await;
+    assert!(r.body.contains("deleted."), "{}", r.body);
+    let r = json_post(&mut bob, "/api/files/purge", "{\"id\":1}").await;
+    assert_eq!(r.body, "{\"ok\":true,\"purged\":1}");
+    assert!(!store_has(&state, 1).await);
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_files WHERE id = 1")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+
+    // Emptying the trash purges the rest.
+    let r = bob.post("/files/del", &[("id", "2")]).await;
+    assert!(r.body.contains("deleted."), "{}", r.body);
+    let r = json_post(&mut bob, "/api/files/purge", "{\"all\":true}").await;
+    assert_eq!(r.body, "{\"ok\":true,\"purged\":1}");
+    assert!(!store_has(&state, 2).await);
+}
+
+#[tokio::test]
+async fn expired_trash_is_purged_by_the_next_list() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let ct: Vec<u8> = (0u8..64).collect();
+    for _ in 0..2 {
+        assert_eq!(
+            upload(&mut bob, None, None, &ct).await.status,
+            StatusCode::OK
+        );
+    }
+    let old = unix_now() as i64 - 31 * 86400;
+    let fresh = unix_now() as i64 - 29 * 86400;
+    sqlx::query("UPDATE user_files SET deleted_at = ? WHERE id = 1")
+        .bind(old)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE user_files SET deleted_at = ? WHERE id = 2")
+        .bind(fresh)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+
+    let _ = bob.get("/api/files").await;
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_files WHERE id = 1")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(count, 0, "31 days old is purged");
+    assert!(!store_has(&state, 1).await);
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_files WHERE id = 2")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(count, 1, "29 days old stays");
+    assert!(store_has(&state, 2).await);
+}
+
+#[tokio::test]
+async fn another_member_cannot_restore_or_purge_your_trash() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let ct: Vec<u8> = (0u8..64).collect();
+    assert_eq!(
+        upload(&mut bob, None, None, &ct).await.status,
+        StatusCode::OK
+    );
+    let _ = bob.post("/files/del", &[("id", "1")]).await;
+
+    let mut alice = member(&state, "alice");
+    let r = json_post(&mut alice, "/api/files/restore", "{\"id\":1}").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    let r = json_post(&mut alice, "/api/files/purge", "{\"id\":1}").await;
+    assert_eq!(r.body, "{\"ok\":true,\"purged\":0}");
+    let r = json_post(&mut alice, "/api/files/purge", "{\"all\":true}").await;
+    assert_eq!(r.body, "{\"ok\":true,\"purged\":0}");
+    assert!(store_has(&state, 1).await, "bob's trash is untouched");
 }
 
 #[tokio::test]
@@ -169,4 +326,36 @@ async fn the_default_quota_comes_from_config() {
         upload(&mut bob, None, None, &[7; 40]).await.status,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn the_no_js_trash_forms_restore_and_empty() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let ct: Vec<u8> = (0u8..64).collect();
+    for _ in 0..2 {
+        assert_eq!(
+            upload(&mut bob, None, None, &ct).await.status,
+            StatusCode::OK
+        );
+    }
+    bob.post("/files/del", &[("id", "1")]).await;
+    bob.post("/files/del", &[("id", "2")]).await;
+    let page = bob.get("/files").await;
+    assert!(
+        page.body
+            .contains("1 KB in the trash still counts toward your quota"),
+        "{}",
+        page.body
+    );
+
+    let r = bob.post("/files/trash/restore", &[("id", "1")]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert!(bob.get("/api/files").await.body.contains("\"id\":1"));
+
+    let r = bob.post("/files/trash/purge", &[("all", "1")]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(bob.get("/api/files/trash").await.body, r#"{"files":[]}"#);
+    assert!(!store_has(&state, 2).await, "emptied: row and object gone");
+    assert!(store_has(&state, 1).await, "the restored file stays");
 }

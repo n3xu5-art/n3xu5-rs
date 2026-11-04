@@ -6,7 +6,9 @@
 //! The rules are the reference's: handle `^[a-z0-9_-]{2,32}$`, password 12+ characters, an
 //! unused unexpired invite, a PGP public key optional for members but required for crew and
 //! needing an encryption subkey (the crew sign-in challenge is encrypted to it). The invite's
-//! scope becomes a `read` grant and its group a membership. Unlike the reference, the form
+//! scope becomes a `read` grant and its group a membership. With `[join] open` (Nova, 11-04),
+//! anyone may join as a plain member without an invite, capped per hour instance-wide. Unlike
+//! the reference, the form
 //! shares the login rate limit, and a successful join doesn't sign you in: you sign in next,
 //! the ordinary way.
 
@@ -39,6 +41,8 @@ struct Welcome {
 #[template(path = "idp/join.html")]
 struct JoinPage<'a> {
     host: &'a str,
+    /// Open sign-up: the invite field is optional.
+    open: bool,
     code: &'a str,
     error: Option<&'a str>,
     welcome: Option<Welcome>,
@@ -69,11 +73,13 @@ async fn join(State(state): State<AppState>, req: Request) -> Result<Response, A
         )));
     };
     let host = t.domain.as_str();
+    let open = state.0.config.join.open;
     let render = |status: StatusCode, code: &str, error: Option<&str>, welcome: Option<Welcome>| {
         page(
             status,
             JoinPage {
                 host,
+                open,
                 code,
                 error,
                 welcome,
@@ -151,7 +157,9 @@ async fn register(
     state: &AppState,
     f: &JoinForm,
 ) -> Result<Result<Welcome, &'static str>, AppError> {
-    if f.invite.is_empty() || f.handle.is_empty() || f.password.is_empty() {
+    let join = &state.0.config.join;
+    let open_signup = join.open && f.invite.trim().is_empty();
+    if (f.invite.is_empty() && !open_signup) || f.handle.is_empty() || f.password.is_empty() {
         return Ok(Err("invite, handle, password required"));
     }
     if !valid_handle(&f.handle) {
@@ -165,6 +173,9 @@ async fn register(
         return Ok(Err("password: 12+ chars"));
     }
     let db = state.db().await;
+    if open_signup {
+        return open_register(&db, f, join.open_per_hour).await;
+    }
     let inv: Option<Invite> = sqlx::query_as(
         "SELECT code_hash, role, scope, group_id, created_by FROM invites
           WHERE code_hash = ? AND used_by IS NULL
@@ -242,4 +253,50 @@ async fn register(
         handle: f.handle.clone(),
         role: inv.role,
     }))
+}
+
+/// Open sign-up: a plain member, no invite, no grants. Capped instance-wide per hour.
+async fn open_register(
+    db: &sqlx::SqlitePool,
+    f: &JoinForm,
+    per_hour: i64,
+) -> Result<Result<Welcome, &'static str>, AppError> {
+    let recent: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users WHERE joined_open = 1 AND created_at > unixepoch() - 3600",
+    )
+    .fetch_one(db)
+    .await?;
+    if recent >= per_hour {
+        return Ok(Err(
+            "lots of people are joining right now: please try again in an hour",
+        ));
+    }
+    let pubkey = f.pgp_pubkey.trim();
+    let mut fpr = None;
+    if !pubkey.is_empty() {
+        let Ok(cert) = n3xu5_pgp::Cert::from_armored(pubkey) else {
+            return Ok(Err("unreadable pgp key"));
+        };
+        if !cert.can_encrypt(now_secs() as i64) {
+            return Ok(Err(NO_ENCRYPTION_SUBKEY));
+        }
+        fpr = Some(cert.fingerprint());
+    }
+    let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
+        "INSERT INTO users (handle, pass_hash, role, pgp_pubkey, pgp_fpr, joined_open) VALUES (?, ?, 'user', ?, ?, 1) RETURNING id",
+    )
+    .bind(&f.handle)
+    .bind(PasswordCredential.enroll(&f.password))
+    .bind((!pubkey.is_empty()).then_some(pubkey))
+    .bind(&fpr)
+    .fetch_one(db)
+    .await;
+    match inserted {
+        Ok(_) => Ok(Ok(Welcome {
+            handle: f.handle.clone(),
+            role: "user".into(),
+        })),
+        Err(e) if e.to_string().contains("UNIQUE") => Ok(Err("handle taken")),
+        Err(e) => Err(e.into()),
+    }
 }

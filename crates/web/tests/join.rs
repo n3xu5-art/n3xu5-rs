@@ -299,3 +299,90 @@ async fn a_configured_site_under_member_pages_reserves_its_label() {
     assert!(!state.reserved_handle("studios"));
     assert!(state.reserved_handle("sso"), "the fixed list");
 }
+
+async fn open_state(per_hour: i64) -> AppState {
+    let config = n3xu5_web::config::Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        test_mode = true
+        seed = "{ROOT}/scenarios/seed.json"
+        [join]
+        open = true
+        open_per_hour = {per_hour}
+        [[tenant]]
+        domain = "{HOST}"
+        kind = "idp"
+        [[tenant]]
+        domain = "{COOP}"
+        kind = "coop"
+        idp = "{HOST}"
+        sso_client = "n3xu5-apex"
+        "#
+    ))
+    .unwrap();
+    AppState::build(config).await.unwrap()
+}
+
+#[tokio::test]
+async fn open_sign_up_makes_plain_members_and_invites_still_make_crew() {
+    let state = open_state(60).await;
+    let mut idp = Client::on(&state);
+    let page = idp.get("/join").await;
+    assert!(
+        page.body.contains("Invite code (if you have one)")
+            && !page.body.contains("required autocomplete=\"off\""),
+        "the invite is optional: {}",
+        page.body
+    );
+
+    let r = join(&mut idp, "", "newcomer", PASSWORD, "").await;
+    assert!(r.body.contains("You're in as <b>user</b>"), "{}", r.body);
+    let (role, invited_by): (String, Option<i64>) =
+        sqlx::query_as("SELECT role, invited_by FROM users WHERE handle = 'newcomer'")
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+    assert_eq!((role.as_str(), invited_by), ("user", None));
+
+    // The ordinary rules still hold without an invite.
+    let r = join(&mut idp, "", "newcomer", PASSWORD, "").await;
+    assert!(r.body.contains("handle taken"), "{}", r.body);
+    let r = join(&mut idp, "", "short-pw", "too short", "").await;
+    assert!(r.body.contains("password: 12+ chars"), "{}", r.body);
+    let r = join(&mut idp, "", "admin", PASSWORD, "").await;
+    assert!(r.body.contains("that handle is reserved"), "{}", r.body);
+
+    // An invite still carries its role.
+    let link = invite(&state, r#"{"role":"crew"}"#).await;
+    let r = join(
+        &mut idp,
+        &code_of(&link),
+        "crewmate",
+        PASSWORD,
+        &public_key(true),
+    )
+    .await;
+    assert!(r.body.contains("You're in as <b>crew</b>"), "{}", r.body);
+}
+
+#[tokio::test]
+async fn open_sign_up_is_capped_per_hour_and_off_by_default() {
+    let state = open_state(2).await;
+    let mut idp = Client::on(&state);
+    for h in ["first-one", "second-one"] {
+        let r = join(&mut idp, "", h, PASSWORD, "").await;
+        assert!(r.body.contains("You're in"), "{h}: {}", r.body);
+    }
+    let r = join(&mut idp, "", "third-one", PASSWORD, "").await;
+    assert!(r.body.contains("try again in an hour"), "{}", r.body);
+
+    // The default config is invite-only, as the reference was.
+    let (mut closed, _) = Client::new().await;
+    let r = join(&mut closed, "", "nobody-here", PASSWORD, "").await;
+    assert!(
+        r.body.contains("invite, handle, password required"),
+        "{}",
+        r.body
+    );
+}

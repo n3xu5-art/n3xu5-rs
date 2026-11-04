@@ -182,6 +182,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "udk_recovery_wrapped"), // 0015
     ("users", "udk_verifier"),         // 0015
     ("sessions", "client_key"),        // 0015
+    ("users", "joined_open"),          // 0016, open sign-up
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).

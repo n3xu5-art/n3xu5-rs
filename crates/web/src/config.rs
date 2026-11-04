@@ -64,6 +64,36 @@ pub struct Config {
     /// Members' public pages (RS-32).
     #[serde(default)]
     pub pages: PagesConfig,
+    /// Who can make an account at the IdP's `/join`.
+    #[serde(default)]
+    pub join: JoinConfig,
+}
+
+/// Sign-up (Nova, 2026-11-04): anyone may join as a member when `open`; crew and admin
+/// accounts, grants and group memberships still come only from invites.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinConfig {
+    /// `false` (the reference's behaviour): an invite is required.
+    #[serde(default)]
+    pub open: bool,
+    /// Accounts made without an invite, across the whole instance, per rolling hour. A flood of
+    /// sign-ups stops here (each also spends the client's sign-in rate limit).
+    #[serde(default = "default_open_per_hour")]
+    pub open_per_hour: i64,
+}
+
+impl Default for JoinConfig {
+    fn default() -> JoinConfig {
+        JoinConfig {
+            open: false,
+            open_per_hour: default_open_per_hour(),
+        }
+    }
+}
+
+fn default_open_per_hour() -> i64 {
+    60
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

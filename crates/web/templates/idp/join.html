@@ -8,11 +8,16 @@
 <p><a href="/login">Sign in</a></p>
 {% else %}
 <h1>Join n3xu5</h1>
-<p class="sub">Claim your invite. Your password is only ever typed here, at {{ host }}.</p>
+{% if open %}<p class="sub">Make an account. An invite is only needed for crew. Your password is only ever typed here, at {{ host }}.</p>
+{% else %}<p class="sub">Claim your invite. Your password is only ever typed here, at {{ host }}.</p>
+{% endif %}
 <form method="post" action="/join">
   {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
-  <label for="invite">Invite code</label>
+  {% if open %}<label for="invite">Invite code (if you have one)</label>
+  <input id="invite" name="invite" value="{{ code }}" autocomplete="off">
+  {% else %}<label for="invite">Invite code</label>
   <input id="invite" name="invite" value="{{ code }}" required autocomplete="off">
+  {% endif %}
   <label for="handle">Handle</label>
   <input id="handle" name="handle" required autocomplete="username" placeholder="2-32 chars, a-z 0-9 _ -">
   <label for="password">Password</label>

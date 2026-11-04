@@ -88,8 +88,12 @@ rm -f "$TMP/$NAME"
 [ -s "$TMP/$NAME.age" ] || fail "encrypted file empty"
 
 set -a; . /etc/gitea-backup/env; set +a
+: "${B2_KEY_ID:?}" "${B2_APP_KEY:?}" "${B2_BUCKET:?}" "${B2_ENDPOINT:?}"
 export RCLONE_CONFIG_B2S3_TYPE=s3 RCLONE_CONFIG_B2S3_PROVIDER=Other \
+       RCLONE_CONFIG_B2S3_ACCESS_KEY_ID="$B2_KEY_ID" \
+       RCLONE_CONFIG_B2S3_SECRET_ACCESS_KEY="$B2_APP_KEY" \
        RCLONE_CONFIG_B2S3_ENDPOINT="https://$B2_ENDPOINT"
+unset B2_KEY_ID B2_APP_KEY
 RC=(rclone --s3-no-check-bucket --quiet)
 tiers=(daily)
 [ "$(date -u +%u)" = 7 ] && tiers+=(weekly)

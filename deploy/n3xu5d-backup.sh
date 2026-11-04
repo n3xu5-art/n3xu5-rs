@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# n3xu5d backup (installed on the VPS as /usr/local/sbin/n3xu5d-backup.sh, run nightly by
+# n3xu5d-backup.timer). Same shape as gitea-backup.sh: one archive, age-encrypted to the
+# recipient in /etc/gitea-backup/age-recipient.pub (its private half isn't on this box), uploaded
+# to B2 under daily/ (and weekly/ on Sundays, monthly/ on the 1st), then verified.
+#
+# The archive holds everything a restore needs:
+#   n3xu5.db     a consistent copy of the database
+#   objects/     the stored objects (mail, files, pages: already ciphertext where members' data is)
+#   keys/        oidc.jwk and seal.key (without seal.key, authenticator codes can't be checked)
+#   config.toml  the live config
+#   MANIFEST     date, image id, and how many migrations the database has
+#
+#   n3xu5d-backup.sh              nightly: hot snapshot inside the running container
+#   n3xu5d-backup.sh --stopped    before a deploy, with the container already stopped: a cold
+#                                 copy, also kept unencrypted in /opt/n3xu5d/snapshots (newest 5)
+#                                 so a rollback doesn't need the age key
+set -Eeuo pipefail
+umask 077
+ROOT=/opt/n3xu5d
+CONTAINER=n3xu5d
+LOG=/var/log/n3xu5d-backup.log
+RECIPIENT_FILE=/etc/gitea-backup/age-recipient.pub
+SNAPDIR=$ROOT/snapshots
+LOCK=/run/n3xu5d-backup.lock
+MODE=hot
+[ "${1:-}" = --stopped ] && MODE=cold
+
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$LOG" >&2; }
+fail() { log "ERROR: $*"; exit 1; }
+exec 9>"$LOCK"
+flock -n 9 || fail "another backup is running"
+
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+TMP=$(mktemp -d /var/tmp/n3xu5d-backup.XXXXXX)
+HOTCOPY=$ROOT/data/.snapshot-$STAMP.db
+cleanup() { rm -rf "$TMP"; rm -f "$HOTCOPY"; }
+trap 'rc=$?; [ $rc -ne 0 ] && log "FAILED (exit $rc)"; cleanup; exit $rc' EXIT
+log "start $MODE $STAMP"
+
+mkdir -p "$TMP/n3xu5d"
+if [ "$MODE" = hot ]; then
+  docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -qx true \
+    || fail "$CONTAINER isn't running (use --stopped for a cold copy)"
+  # Written by n3xu5d's own user inside its own data mount, so nothing on the host can end up
+  # owning the database's files.
+  out=$(docker exec "$CONTAINER" n3x db snapshot --db /data/n3xu5.db --out "/data/.snapshot-$STAMP.db") \
+    || fail "n3x db snapshot failed"
+  MIGRATIONS=${out#ok }
+  mv "$HOTCOPY" "$TMP/n3xu5d/n3xu5.db"
+  IMAGE=$(docker inspect -f '{{.Image}}' "$CONTAINER")
+else
+  if docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -qx true; then
+    fail "--stopped, but $CONTAINER is running"
+  fi
+  [ ! -e "$ROOT/data/n3xu5.db-wal" ] || [ ! -s "$ROOT/data/n3xu5.db-wal" ] \
+    || fail "a non-empty WAL is left over: the database wasn't closed cleanly; not copying it cold"
+  cp -p "$ROOT/data/n3xu5.db" "$TMP/n3xu5d/n3xu5.db"
+  MIGRATIONS=$(python3 -I -c 'import sqlite3,sys
+c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)
+assert c.execute("PRAGMA integrity_check").fetchone()[0]=="ok","integrity check failed"
+print(c.execute("SELECT COUNT(*) FROM _sqlx_migrations WHERE success").fetchone()[0])' "$TMP/n3xu5d/n3xu5.db") \
+    || fail "the cold copy failed its integrity check"
+  IMAGE=$(docker inspect -f '{{.Image}}' "$CONTAINER" 2>/dev/null || echo unknown)
+fi
+
+cp -a "$ROOT/data/objects" "$TMP/n3xu5d/objects"
+cp -a "$ROOT/keys" "$TMP/n3xu5d/keys"
+cp -p "$ROOT/config.toml" "$TMP/n3xu5d/config.toml"
+printf 'date %s\nmode %s\nimage %s\nmigrations %s\n' "$STAMP" "$MODE" "$IMAGE" "$MIGRATIONS" \
+  >"$TMP/n3xu5d/MANIFEST"
+
+NAME=n3xu5d-$STAMP.tar
+tar -C "$TMP" --numeric-owner -cf "$TMP/$NAME" n3xu5d
+log "archive ok: $NAME $(stat -c %s "$TMP/$NAME") bytes, $MIGRATIONS migrations, image ${IMAGE:7:12}"
+
+if [ "$MODE" = cold ]; then
+  mkdir -p "$SNAPDIR"
+  cp "$TMP/$NAME" "$SNAPDIR/pre-deploy-$NAME"
+  log "kept $SNAPDIR/pre-deploy-$NAME"
+  # Newest five pre-deploy copies stay; older ones go (they're also in B2, encrypted).
+  find "$SNAPDIR" -maxdepth 1 -name 'pre-deploy-n3xu5d-*.tar' -printf '%T@ %p\n' \
+    | sort -rn | tail -n +6 | cut -d' ' -f2- | while read -r old; do rm -f -- "$old"; log "pruned $old"; done
+fi
+
+age -R "$RECIPIENT_FILE" -o "$TMP/$NAME.age" "$TMP/$NAME"
+rm -f "$TMP/$NAME"
+[ -s "$TMP/$NAME.age" ] || fail "encrypted file empty"
+
+set -a; . /etc/gitea-backup/env; set +a
+export RCLONE_CONFIG_B2S3_TYPE=s3 RCLONE_CONFIG_B2S3_PROVIDER=Other \
+       RCLONE_CONFIG_B2S3_ENDPOINT="https://$B2_ENDPOINT"
+RC=(rclone --s3-no-check-bucket --quiet)
+tiers=(daily)
+[ "$(date -u +%u)" = 7 ] && tiers+=(weekly)
+[ "$(date -u +%d)" = 01 ] && tiers+=(monthly)
+for t in "${tiers[@]}"; do
+  "${RC[@]}" copyto "$TMP/$NAME.age" "B2S3:$B2_BUCKET/$t/$NAME.age" || fail "upload to $t/ failed"
+  "${RC[@]}" check "$TMP" "B2S3:$B2_BUCKET/$t" --include "$NAME.age" --one-way || fail "verification of $t/$NAME.age failed"
+  log "uploaded+verified $t/$NAME.age"
+done
+log "success"

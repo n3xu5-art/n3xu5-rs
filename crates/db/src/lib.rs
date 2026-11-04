@@ -40,3 +40,46 @@ pub async fn open_file(path: &std::path::Path) -> sqlx::Result<SqlitePool> {
     MIGRATOR.run(&pool).await?;
     Ok(pool)
 }
+
+/// A consistent copy of a live database for backups: `VACUUM INTO` while the server keeps
+/// running, then `PRAGMA integrity_check` on the copy. Never migrates (a backup taken by a newer
+/// `n3x` must not change the schema), never creates `src`, and refuses an existing `out`.
+/// Returns the number of applied migrations recorded in the copy, so a restore can tell which
+/// build it needs.
+pub async fn snapshot(src: &std::path::Path, out: &std::path::Path) -> sqlx::Result<i64> {
+    if out.exists() {
+        return Err(sqlx::Error::Protocol(format!(
+            "{} already exists",
+            out.display()
+        )));
+    }
+    let open = |path: &std::path::Path, create: bool| {
+        SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(create)
+            .foreign_keys(true)
+    };
+    let one = |o| SqlitePoolOptions::new().max_connections(1).connect_with(o);
+    let live = one(open(src, false)).await?;
+    let target = out
+        .to_str()
+        .ok_or_else(|| sqlx::Error::Protocol("output path isn't UTF-8".into()))?;
+    sqlx::query("VACUUM INTO ?")
+        .bind(target)
+        .execute(&live)
+        .await?;
+    live.close().await;
+
+    let copy = one(open(out, false)).await?;
+    let check: String = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_one(&copy)
+        .await?;
+    if check != "ok" {
+        return Err(sqlx::Error::Protocol(format!("integrity check: {check}")));
+    }
+    let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE success")
+        .fetch_one(&copy)
+        .await?;
+    copy.close().await;
+    Ok(applied)
+}

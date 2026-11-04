@@ -1,0 +1,8 @@
+[Unit]
+Description=n3xu5d backup FAILED notification
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/gitea-backup/ntfy.env
+ExecStart=/bin/sh -c "echo \"N3XU5D BACKUP FAILED - see journalctl -u n3xu5d-backup and /var/log/n3xu5d-backup.log\" | systemd-cat -t n3xu5d-backup -p crit; echo \"$(date -u +%%FT%%TZ) ALERT: backup unit failed\" >> /var/log/n3xu5d-backup.log"
+ExecStart=-/usr/bin/curl -fsS -o /dev/null -m 20 -H "Title: n3xu5d backup FAILED" -H "Priority: high" -H "Tags: warning" -d "n3xu5-vps: nightly n3xu5d backup failed. Check journalctl -u n3xu5d-backup" ${NTFY_URL}

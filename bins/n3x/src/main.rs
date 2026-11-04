@@ -1,7 +1,7 @@
 //! n3x — Operator CLI: migrate, import/export, smoke, stalwart sync, oidc client register, deploy.
 //!
-//! So far: `smoke` (RS-02), and the bootstrap commands `user add`, `oidc client add` and
-//! `oidc keygen` (`docs/TEST-DEPLOY.md`). The rest land with their tasks (`tasks/TASKS.md`).
+//! So far: `smoke` (RS-02), the bootstrap commands `user add`, `oidc client add` and
+//! `oidc keygen` (`docs/TEST-DEPLOY.md`), and `db snapshot` for backups (`deploy/n3xu5d-backup.sh`). The rest land with their tasks (`tasks/TASKS.md`).
 
 mod admin;
 mod smoke;
@@ -45,10 +45,28 @@ enum Cmd {
         #[command(subcommand)]
         cmd: OidcCmd,
     },
+    /// The database.
+    Db {
+        #[command(subcommand)]
+        cmd: DbCmd,
+    },
     /// The hybrid mail bridge from `email-gate` (RS-41).
     MailBridge {
         #[command(subcommand)]
         cmd: MailBridgeCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum DbCmd {
+    /// A consistent, integrity-checked copy of the live database, taken while n3xu5d runs
+    /// (`VACUUM INTO`). Never migrates; refuses to overwrite `--out`. Prints the number of
+    /// migrations the copy has, so a restore knows which build it needs.
+    Snapshot {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
     },
 }
 
@@ -135,6 +153,9 @@ fn main() -> ExitCode {
         Cmd::MailBridge {
             cmd: MailBridgeCmd::Keygen { out },
         } => admin::mail_bridge_keygen(&out).map(|()| true),
+        Cmd::Db {
+            cmd: DbCmd::Snapshot { db, out },
+        } => admin::db_snapshot(&db, &out).map(|()| true),
         Cmd::Oidc {
             cmd:
                 OidcCmd::Client {

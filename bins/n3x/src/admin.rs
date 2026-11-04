@@ -59,6 +59,17 @@ pub fn user_add(db: &Path, handle: &str, role: &str) -> Result<()> {
     })
 }
 
+/// `n3x db snapshot`: see `n3xu5_db::snapshot`.
+pub fn db_snapshot(db: &Path, out: &Path) -> Result<()> {
+    runtime()?.block_on(async {
+        let applied = n3xu5_db::snapshot(db, out)
+            .await
+            .context("taking the snapshot")?;
+        println!("ok {applied}");
+        Ok(())
+    })
+}
+
 pub fn client_add(
     db: &Path,
     id: &str,

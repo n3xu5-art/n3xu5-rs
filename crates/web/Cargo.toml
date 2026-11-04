@@ -24,6 +24,7 @@ getrandom = { workspace = true }
 qrcodegen = { workspace = true }
 regex = { workspace = true }
 rustix = { workspace = true }
+futures-util = { workspace = true }
 reqwest = { workspace = true, features = ["json", "native-tls"] }
 p256 = { workspace = true }
 rand = { workspace = true }

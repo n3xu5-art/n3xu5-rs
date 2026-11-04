@@ -69,6 +69,24 @@ not from refusing.
 - **Logging**: a per-request flag from the space's mode, so shielded requests skip access
   logging entirely.
 
+## 4a. The onion service's key (after Dread, October 2026)
+
+Dread lost its onion keys two ways: a bug in GoBalance (a Go onion load balancer that signed
+with half of Tor's expanded key, reportedly letting anyone compute the secret key), and an
+operator uploading the key inside an update. Then impostors used the address. So:
+
+- **No onion load balancer.** One `tor` daemon with a plain `HiddenServiceDir`; if balancing is
+  ever needed, only an audited one, never GoBalance.
+- **The key never travels.** Generated on Nova's machine (a vanity `n3xu5…` prefix takes seconds
+  with `mkp224o`), copied to the VPS once over SSH, owner-only inside Tor's directory. Never in a
+  repo, image, deploy or update; carried only inside the age-encrypted backup; a guard refuses
+  commits containing a Tor key file.
+- **Limit:** C Tor keeps an onion service's master key on the server, so a seized or
+  compromised box means a compromised address.
+- **Rotation by signature.** The address is published signed with the canary key and served
+  from `n3xu5.art` (`Onion-Location`); a move is a signed announcement, so a leaked key can't
+  pass as us.
+
 ## 5. Honest limits
 
 - **Browser-served code** (00-RESTACK, north star): whoever runs the server can ship bad

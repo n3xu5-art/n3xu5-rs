@@ -27,6 +27,7 @@ pub mod admin_members;
 pub mod board;
 pub mod calendar;
 pub mod chat;
+pub mod export;
 pub mod files;
 pub mod finances;
 pub mod hub;
@@ -57,6 +58,7 @@ pub fn routes() -> Router<AppState> {
         .merge(mail_send::routes())
         .merge(settings::routes())
         .merge(policy::routes())
+        .merge(export::routes())
 }
 
 /// The reference's `appNav`: the bar on every signed-in page, with the current section marked.

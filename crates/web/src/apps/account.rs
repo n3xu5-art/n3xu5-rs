@@ -739,8 +739,11 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
   <input type=\"hidden\" name=\"value\" value=\"{js_value}\">
   <input type=\"submit\" value=\"{js_label}\">
 </form>{rotate}
+<h2>export your data</h2>
+<p class=\"hint\">One archive with everything we hold about you: your account and settings, your files and mail (still encrypted, with your locked keys so your passphrase opens them anywhere), your pages, calendar, forum and crew-board posts, and support tickets. A README inside explains each part. It needs a recent sign-in.</p>
+<p><a href=\"/account/export\">download everything (.tar) →</a></p>
 <h2>delete your account</h2>
-<p class=\"hint\">This deletes your account, files, mail, pages, calendar entries and crew-board posts, and retires your handle so nobody can take it. Your forum posts are emptied and marked deleted; threads you started stay for the others in them. It can't be undone. Copies in our encrypted backups disappear as those backups age out. Download anything you want to keep first.</p>
+<p class=\"hint\">This deletes your account, files, mail, pages, calendar entries and crew-board posts, and retires your handle so nobody can take it. Your forum posts are emptied and marked deleted; threads you started stay for the others in them. It can't be undone. Copies in our encrypted backups disappear as those backups age out. Export your data first if you want to keep it.</p>
 <form method=\"post\" action=\"/account/delete\">
   <label>type your handle, <code>{handle}</code>, to confirm</label><input name=\"confirm\" autocomplete=\"off\" required>
   <input type=\"submit\" value=\"delete my account forever\"></form>

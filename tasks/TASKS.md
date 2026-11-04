@@ -1369,7 +1369,7 @@ document.
 
 ## Phase 4 — data
 
-### RS-50 — `n3x import` / `n3x export` · O · M · needs RS-11, RS-13 · **import ✅ 11-04 by C; export not yet**
+### RS-50 — `n3x import` / `n3x export` · O · M · needs RS-11, RS-13 · **✅ 11-04 by C** (import; member export; instance export = the backup archive)
 
 **Built and checked (C, 2026-11-04):**
 - `n3x import d1 --db <new n3xu5.db> --dump <wrangler d1 export>`: SQLite loads the dump into a
@@ -1389,8 +1389,21 @@ document.
   `label` column, a chat table); `crates/store/tests/import.rs` (buckets, a planted symlink).
   End to end with the binary: full import → 0 missing; two buckets left out → both named, exit 1.
 
-**Not yet:** `n3x export` (an instance's encrypted archive) and members' own one-click export
-(promised on the terms page); a run against a real export of the live data (RS-51, Nova-gated).
+**Export (C, 2026-11-04):**
+- **Members:** `/account/export` (account page, after a recent sign-in) streams one `.tar`:
+  README.txt (each format, and exactly how a passphrase opens the encrypted parts offline),
+  account.json (settings and the member's locked keys), files and mail as stored, pages,
+  calendar, forum, crew-board posts, tickets. Left out: the password hash, sealed TOTP secrets,
+  the key verifier. Tests: `crates/web/tests/export.rs` (contents, only the member's own mail, a
+  recent sign-in required, the archive read back header by header).
+- **The instance:** the backup archive *is* the instance export (`deploy/n3xu5d-backup.sh`:
+  database, objects, keys, config, age-encrypted) and `deploy/n3xu5d-restore.sh` restores it
+  onto a fresh box, proven 11-04. A separate `n3x export` would duplicate it, so there isn't one.
+
+**Not yet:** a tool that opens a member export offline with the passphrase (the README
+documents the steps; `n3x open-export` would do them, in Rust, for people who'd rather not);
+importing a member export into another instance; a run against a real export of the live data
+(RS-51, Nova-gated).
 
 These are a product feature (north star: unkillable), not migration glue. `n3x export <tenant>`
 → one encrypted archive; `n3x import` of that archive onto an empty instance must pass the

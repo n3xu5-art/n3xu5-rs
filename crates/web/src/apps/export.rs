@@ -1,0 +1,307 @@
+//! `/account/export`: everything n3xu5 holds about a member, in one archive they can take
+//! anywhere (PLAN-2026-11 §1.2, promised on the terms page). Encrypted things stay encrypted, and
+//! the archive carries the member's own locked keys, so their passphrase opens it offline or on
+//! another instance; README.txt says exactly how. Left out on purpose: the password hash, sealed
+//! authenticator secrets and the key verifier, which are useless elsewhere and risky to carry.
+//!
+//! A plain ustar archive, streamed as it's built (a member may hold 10 GiB), after a recent
+//! sign-in like account deletion.
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use n3xu5_store::{Key, Namespace};
+use serde_json::{Value, json};
+use sqlx::{Column, Row, SqlitePool};
+use tokio::sync::mpsc;
+
+use super::App;
+use crate::error::AppError;
+use crate::state::AppState;
+
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/account/export", get(export))
+}
+
+/// One 512-byte ustar header for a regular file.
+fn tar_header(name: &str, size: u64, mtime: u64) -> [u8; 512] {
+    let mut h = [0u8; 512];
+    let put = |h: &mut [u8; 512], at: usize, bytes: &[u8]| {
+        h[at..at + bytes.len()].copy_from_slice(bytes);
+    };
+    let name = name.as_bytes();
+    put(&mut h, 0, &name[..name.len().min(100)]);
+    put(&mut h, 100, b"0000644\0");
+    put(&mut h, 108, b"0000000\0");
+    put(&mut h, 116, b"0000000\0");
+    put(&mut h, 124, format!("{size:011o}\0").as_bytes());
+    put(&mut h, 136, format!("{mtime:011o}\0").as_bytes());
+    put(&mut h, 148, b"        ");
+    h[156] = b'0';
+    put(&mut h, 257, b"ustar\0");
+    put(&mut h, 263, b"00");
+    let sum: u32 = h.iter().map(|&b| u32::from(b)).sum();
+    put(&mut h, 148, format!("{sum:06o}\0 ").as_bytes());
+    h
+}
+
+/// A file entry: header, data, padding to a 512-byte boundary.
+fn tar_entry(name: &str, data: &[u8], mtime: u64) -> Vec<u8> {
+    let mut out = Vec::with_capacity(512 + data.len() + 512);
+    out.extend_from_slice(&tar_header(name, data.len() as u64, mtime));
+    out.extend_from_slice(data);
+    out.resize(out.len().div_ceil(512) * 512, 0);
+    out
+}
+
+/// Every row of a query as JSON objects (column names as keys), for the plain-data files.
+async fn rows_json(db: &SqlitePool, sql: &'static str, id: i64) -> Result<Value, AppError> {
+    let rows = sqlx::query(sql).bind(id).fetch_all(db).await?;
+    let list: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let mut o = serde_json::Map::new();
+            for (i, c) in r.columns().iter().enumerate() {
+                let v = if let Ok(Some(n)) = r.try_get::<Option<i64>, _>(i) {
+                    json!(n)
+                } else if let Ok(Some(s)) = r.try_get::<Option<String>, _>(i) {
+                    json!(s)
+                } else if let Ok(Some(f)) = r.try_get::<Option<f64>, _>(i) {
+                    json!(f)
+                } else {
+                    Value::Null
+                };
+                o.insert(c.name().to_string(), v);
+            }
+            Value::Object(o)
+        })
+        .collect();
+    Ok(Value::Array(list))
+}
+
+const README: &str = "n3xu5 export
+============
+
+Everything n3xu5 held about your account when you made this archive. Plain parts are plain;
+encrypted parts are exactly as stored, so nobody (us included) could read them on the way.
+
+account.json   your account, settings and your LOCKED keys (see below)
+files/         your files: <id>.bin is the encrypted file, index.json lists their encrypted
+               names, sizes and dates (and which are in the trash)
+mail/          your mail: <id>.pgp is each message (OpenPGP), index.json its encrypted
+               summary (sender, subject, date) and flags
+pages/         your public pages as you wrote them (Markdown or HTML), index.json the titles
+calendar.json  events you created, and your RSVPs
+forum.json     your forum threads and posts
+board.json     your crew-board posts (encrypted to the crew, as stored)
+tickets.json   your support tickets and their messages
+
+Not included, on purpose: your password hash, your authenticator secrets (sealed with a server
+key, useless elsewhere) and the internal check value for your data key.
+
+How to open the encrypted parts with your passphrase (what your browser does on n3xu5):
+
+1. Your passphrase is normalised: Unicode NFKC, trimmed, lowercased, and every run of spaces or
+   dashes turned into one dash.
+2. Argon2id (version 0x13) of that, with the salt and t, m, p in account.json's
+   udk_pass_kdf, 32 bytes, gives a key.
+3. udk_pass_wrapped (base64) is 12 bytes of IV followed by AES-256-GCM ciphertext; that key
+   opens it to your 32-byte data key. (Your recovery phrase opens udk_recovery_wrapped the
+   same way, with udk_recovery_kdf.)
+4. Each files/<id>.bin, and each file name in files/index.json (base64url), is 12 bytes of IV
+   then AES-256-GCM ciphertext under the data key.
+5. data_privkey_wrapped (base64) opens the same way to your mail key, an armored OpenPGP private
+   key; mail/<id>.pgp and mail/index.json's summaries are OpenPGP messages to it (gpg can read
+   them once you've imported that key).
+
+Mail from before passphrase unlock may be encrypted to your own PGP key instead.
+";
+
+async fn export(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    let Some(sess) = app.session.clone() else {
+        return Ok(super::sign_in(&app.site, "/account"));
+    };
+    if !super::account::fresh(&sess) {
+        return Ok(super::doc(
+            "export",
+            "<h1>export your data</h1>
+<p class=\"err\">For your safety this needs a recent sign-in.</p>
+<p><a href=\"/account/login?fresh=1\">Sign in again →</a>, then come back within 10 minutes.</p>",
+            StatusCode::OK,
+            Some(&sess),
+            "",
+        ));
+    }
+    let db = state.db().await;
+    let uid = sess.user_id.0;
+    let now = crate::idp::now_secs();
+
+    // The small, plain parts, gathered up front.
+    let account = rows_json(
+        &db,
+        "SELECT id, handle, role, created_at, home_domain, pgp_pubkey, pgp_fpr, data_pubkey,
+                udk_pass_kdf, udk_pass_wrapped, udk_recovery_kdf, udk_recovery_wrapped,
+                data_privkey_wrapped, files_quota, week_start, clock_24h, js_enabled
+           FROM users WHERE id = ?",
+        uid,
+    )
+    .await?;
+    let files = rows_json(
+        &db,
+        "SELECT id, name_ct, size, uploaded_at, deleted_at FROM user_files WHERE user_id = ? ORDER BY id",
+        uid,
+    )
+    .await?;
+    let mail = rows_json(
+        &db,
+        "SELECT id, enc_meta, size, received_at, read, deleted_at FROM mail_objects WHERE user_id = ? ORDER BY id",
+        uid,
+    )
+    .await?;
+    let pages = rows_json(
+        &db,
+        "SELECT slug, title, format, published, updated_at FROM user_pages WHERE user_id = ? ORDER BY slug",
+        uid,
+    )
+    .await?;
+    let calendar = json!({
+        "events": rows_json(&db, "SELECT * FROM events WHERE created_by = ? ORDER BY id", uid).await?,
+        "my_rsvps": rows_json(&db, "SELECT event_id, stance, rsvp, updated_at FROM event_actions WHERE user_id = ?", uid).await?,
+    });
+    let forum = json!({
+        "threads": rows_json(&db, "SELECT id, forum_id, title, created_at, deleted_at FROM forum_threads WHERE author_id = ? ORDER BY id", uid).await?,
+        "posts": rows_json(&db, "SELECT id, thread_id, body, created_at, edited_at, deleted_at FROM forum_posts WHERE author_id = ? ORDER BY id", uid).await?,
+    });
+    let board = rows_json(
+        &db,
+        "SELECT id, body_ct, created_at FROM board_posts WHERE author_id = ? ORDER BY id",
+        uid,
+    )
+    .await?;
+    let tickets = json!({
+        "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
+        "messages": rows_json(&db, "SELECT m.ticket_id, m.author, m.body, m.created_at FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.id", uid).await?,
+    });
+    let objects: Vec<(Namespace, String, String)> = {
+        let mut v = Vec::new();
+        for (ns, sql, name) in [
+            (
+                Namespace::Files,
+                "SELECT id, r2_key FROM user_files WHERE user_id = ? ORDER BY id",
+                "files/{}.bin",
+            ),
+            (
+                Namespace::Mail,
+                "SELECT id, r2_key FROM mail_objects WHERE user_id = ? ORDER BY id",
+                "mail/{}.pgp",
+            ),
+        ] {
+            let rows: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(uid)
+                .fetch_all(&db)
+                .await?;
+            v.extend(
+                rows.into_iter()
+                    .map(|(id, k)| (ns, k, name.replace("{}", &id.to_string()))),
+            );
+        }
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT slug, format, r2_key FROM user_pages WHERE user_id = ? ORDER BY slug",
+        )
+        .bind(uid)
+        .fetch_all(&db)
+        .await?;
+        v.extend(rows.into_iter().map(|(slug, format, k)| {
+            let name = if slug.is_empty() {
+                "_home".to_string()
+            } else {
+                slug
+            };
+            (Namespace::Pages, k, format!("pages/{name}.{format}"))
+        }));
+        v
+    };
+
+    let pretty = |v: &Value| serde_json::to_vec_pretty(v).unwrap_or_default();
+    let mut head: Vec<u8> = Vec::new();
+    head.extend(tar_entry("README.txt", README.as_bytes(), now));
+    head.extend(tar_entry("account.json", &pretty(&account[0]), now));
+    head.extend(tar_entry("files/index.json", &pretty(&files), now));
+    head.extend(tar_entry("mail/index.json", &pretty(&mail), now));
+    head.extend(tar_entry("pages/index.json", &pretty(&pages), now));
+    head.extend(tar_entry("calendar.json", &pretty(&calendar), now));
+    head.extend(tar_entry("forum.json", &pretty(&forum), now));
+    head.extend(tar_entry("board.json", &pretty(&board), now));
+    head.extend(tar_entry("tickets.json", &pretty(&tickets), now));
+
+    // The objects, streamed one at a time (each up to the upload limit, never all at once).
+    let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);
+    let store = state.store().await;
+    tokio::spawn(async move {
+        if tx.send(Ok(Bytes::from(head))).await.is_err() {
+            return;
+        }
+        for (ns, key, name) in objects {
+            let data = match Key::parse(&key) {
+                Ok(k) => store.get(ns, &k).await.ok().flatten(),
+                Err(_) => None,
+            };
+            // A missing object is noted in place of its data, so the archive says what's absent.
+            let entry = match data {
+                Some(d) => tar_entry(&name, &d, now),
+                None => tar_entry(
+                    &format!("{name}.missing"),
+                    b"this object was missing from storage when the export was made\n",
+                    now,
+                ),
+            };
+            if tx.send(Ok(Bytes::from(entry))).await.is_err() {
+                return;
+            }
+        }
+        let _ = tx.send(Ok(Bytes::from(vec![0u8; 1024]))).await;
+    });
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|item| (item, rx))
+    });
+
+    let date = {
+        let p = super::jsdate::parts(now as i64);
+        format!("{:04}-{:02}-{:02}", p.year, p.month0 + 1, p.day)
+    };
+    let filename = format!("n3xu5-{}-{date}.tar", sess.handle);
+    let mut r = Response::new(Body::from_stream(stream));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-tar"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    Ok(r.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_header_has_a_valid_checksum_and_size() {
+        let h = tar_header("files/1.bin", 1234, 0);
+        let mut sum: u32 = h.iter().map(|&b| u32::from(b)).sum();
+        sum -= h[148..156].iter().map(|&b| u32::from(b)).sum::<u32>();
+        sum += 8 * u32::from(b' ');
+        let stored = u32::from_str_radix(std::str::from_utf8(&h[148..154]).unwrap(), 8).unwrap();
+        assert_eq!(stored, sum);
+        assert_eq!(
+            std::str::from_utf8(&h[124..135]).unwrap(),
+            format!("{:011o}", 1234)
+        );
+        assert_eq!(tar_entry("x", &[1, 2, 3], 0).len(), 1024);
+    }
+}

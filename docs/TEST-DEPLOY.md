@@ -1,5 +1,9 @@
 # Private test deployment: `sso.n3xu5.art` + `beta.n3xu5.art`
 
+> **No longer test-only (2026-11-04).** Since open sign-up went live, real people can join here.
+> The "private test, test accounts only" description below is the history of how it started;
+> the current state is in the 2026-11-04 entries (backups, restore test, deploy canary).
+
 *Plan written 2026-10-30 by Claude. **Decisions answered 2026-10-30 (Nova): the recommended
 ones**: Podman on the laptop, `sso.` + `beta.` DNS-only, no email codes, Nova plus a user and a
 crew test account. The pre-weekend work is done and rehearsed on the laptop (below). Nothing on

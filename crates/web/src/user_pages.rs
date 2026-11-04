@@ -26,8 +26,20 @@ use crate::state::AppState;
 /// The co-op landing page, byte for byte from `n3xu5-home/src/index.js`.
 pub const HOME: &str = include_str!("../static-pages/home.html");
 
+/// The landing page has one inline stylesheet, no scripts, no images, no fonts from elsewhere.
+const HOME_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
 pub fn home() -> Response {
-    html(HOME.to_string())
+    let mut r = html(HOME.to_string());
+    r.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(HOME_CSP),
+    );
+    r.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    r
 }
 
 /// What a member's page may do. **Scripts run** (unless `[pages] scripts = false`), with

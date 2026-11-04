@@ -27,8 +27,8 @@ use std::io::BufReader;
 
 use pgp::armor::{BlockType, Dearmor};
 use pgp::composed::{
-    ArmorOptions, Deserializable, Esk, Message, MessageBuilder, SignedPublicKey,
-    SignedPublicSubKey, SignedSecretKey,
+    ArmorOptions, CleartextSignedMessage, Deserializable, Esk, Message, MessageBuilder,
+    SignedPublicKey, SignedPublicSubKey, SignedSecretKey,
 };
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
 use pgp::packet::{DataMode, Signature, SignatureType, SubpacketData};
@@ -84,6 +84,18 @@ pub enum PgpError {
     /// Decrypted text isn't valid UTF-8.
     #[error("decrypted text is not utf-8")]
     NotUtf8,
+    /// No signature on a signed message verifies under a usable signing key of the certificate.
+    #[error("signature does not verify")]
+    BadSignature,
+}
+
+/// A clearsigned text whose signature verified ([`Cert::verify_clearsigned`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedText {
+    /// The signed text, dash-unescaped, with LF line endings.
+    pub text: String,
+    /// The signature's own creation time (unix seconds): trust this, not a date in the text.
+    pub signed_at: i64,
 }
 
 /// Bare uppercase hex, matching openpgp.js `toHex().toUpperCase()` (rPGP's Display inserts no
@@ -131,6 +143,18 @@ fn key_valid_at(created_at: u32, sig: &Signature, now: i64) -> bool {
 
 /// `isValidEncryptionKeyPacket`: if the binding/self signature carries key flags, at least one
 /// encryption flag must be set; with no key-flags subpacket the algorithm alone decides.
+/// Key flags allow signing (absent flags allow it, as for encryption above).
+fn flags_allow_signing(sig: &Signature) -> bool {
+    let Some(config) = sig.config() else {
+        return true;
+    };
+    let flags = config.hashed_subpackets().find_map(|p| match &p.data {
+        SubpacketData::KeyFlags(flags) => Some(flags),
+        _ => None,
+    });
+    flags.is_none_or(|f| f.sign())
+}
+
 fn flags_allow_encryption(sig: &Signature) -> bool {
     let Some(config) = sig.config() else {
         return true;
@@ -208,6 +232,51 @@ impl Cert {
     /// `encryption_key_id(now).is_ok()`; the reference's `canEncryptTo` / `readEncryptableKey`.
     pub fn can_encrypt(&self, now: i64) -> bool {
         self.encryption_key_id(now).is_ok()
+    }
+
+    /// Verify a clearsigned message (`gpg --clearsign`) against this certificate at `now`. The
+    /// certificate must be valid at `now` (not revoked or expired); a signature must be a text
+    /// signature valid at `now` (so not dated after it, and not expired), and verify under the
+    /// primary key (if its self-signature allows signing) or a subkey whose binding allows
+    /// signing and that isn't revoked or expired. Used for the warrant canary.
+    pub fn verify_clearsigned(&self, armored: &str, now: i64) -> Result<SignedText, PgpError> {
+        let (msg, _) =
+            CleartextSignedMessage::from_string(armored).map_err(|_| PgpError::NotAMessage)?;
+        let primary = &self.0;
+        if !primary_valid(primary, now) {
+            return Err(PgpError::BadSignature);
+        }
+        let signed = msg.signed_text();
+        let primary_signs = primary.algorithm().can_sign()
+            && primary_self_signature(primary, now).is_some_and(flags_allow_signing);
+        for sig in msg.signatures() {
+            let Some(created) = sig.created().map(|t| i64::from(t.as_secs())) else {
+                continue;
+            };
+            if sig.typ() != Some(SignatureType::Text) || !signature_valid_at(sig, now) {
+                continue;
+            }
+            let by_primary =
+                primary_signs && sig.verify(&primary.primary_key, signed.as_bytes()).is_ok();
+            let by_subkey = || {
+                primary.public_subkeys.iter().any(|sub| {
+                    sub.algorithm().can_sign()
+                        && latest_subkey_binding(primary, sub, now).is_some_and(|b| {
+                            flags_allow_signing(b)
+                                && key_valid_at(sub.created_at().as_secs(), b, now)
+                        })
+                        && !subkey_revoked(primary, sub, now)
+                        && sig.verify(&sub.key, signed.as_bytes()).is_ok()
+                })
+            };
+            if by_primary || by_subkey() {
+                return Ok(SignedText {
+                    text: signed.replace("\r\n", "\n"),
+                    signed_at: created,
+                });
+            }
+        }
+        Err(PgpError::BadSignature)
     }
 
     /// Armored form, for storing (`users.pgp_pubkey`).

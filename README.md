@@ -4,29 +4,35 @@ The Rust rebuild of n3xu5: one self-hosted server and the reusable crates behind
 
 ## Status
 
-**In progress (as of 2026-10-30).** Built and tested:
+**In progress (as of 2026-11-04).** Built and tested:
 - **Shared crates:** `core`, `api`, `pgp`, `db`, `store`, password hashing.
 - **The `n3xu5d` server.**
 - **The identity provider at `sso.n3xu5.art`:** password login, authenticator and recovery
   codes, PGP challenge, passkeys, email codes, per-project security policies, OIDC, and joining
-  by invite.
+  (open, or by invite).
 - **Every area of the JS site:** hub, board, support, finances, account (pages and JSON API),
   admin, projects, calendar and feeds, files, webmail, members' pages, the landing page and the
   management portal. Chat is dropped (D-8) in favour of Matrix and IRC.
 - **The signed hybrid mail bridge from `email-gate`.**
 
+- **No pasted private keys (D-27):** passphrase and recovery phrase, unlock once per session.
+- **Backups and safe deploys:** `deploy/` (nightly to B2, restore test, deploy canary).
+
 Not yet done: data import/export, the remaining OIDC follow-ups, the module system, infra and
 cutover.
 
 Per-task status is in [`tasks/TASKS.md`](tasks/TASKS.md); open questions and next steps from the
-latest review are in [`tasks/REVIEW-2026-10-30.md`](tasks/REVIEW-2026-10-30.md). A private test
-deployment with test accounts only runs at `sso`/`beta.n3xu5.art`
-([`docs/TEST-DEPLOY.md`](docs/TEST-DEPLOY.md)); no real users before about New Year 2027. The
-live site is still the JS version in `WebDev/n3xu5`, which is this repo's frozen reference.
+latest review are in [`tasks/REVIEW-2026-10-30.md`](tasks/REVIEW-2026-10-30.md).
+
+**Since 2026-11-04 the deployment at `sso`/`beta.n3xu5.art` takes real sign-ups** (open for
+members, invite-only for crew and admin), with nightly encrypted backups, a tested restore, a
+canary run of every build on a copy of live data, and a warrant canary
+([`docs/TEST-DEPLOY.md`](docs/TEST-DEPLOY.md)). `n3xu5.art` itself is still the JS version in
+`WebDev/n3xu5`, this repo's frozen reference, until the cutover (RS-64).
 
 ## What it is
 
-n3xu5 is a set of federated homepages for hacker/punk/art personas: invite-only accounts with
+n3xu5 is a set of federated homepages for hacker/punk/art personas: open member accounts (crew by invite) with
 PGP 2FA, end-to-end encrypted mail, groups and projects, calendar, files, SSO and OIDC for
 relying-party sites. Today it runs on Cloudflare Workers. This workspace rebuilds it as
 self-hosted Rust, with one language and crates that native clients (Android, the C2-Panel

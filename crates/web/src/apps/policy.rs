@@ -32,6 +32,94 @@ pub fn routes() -> Router<AppState> {
         .route("/terms", get(terms))
         .route("/privacy", get(privacy))
         .route("/report", any(report))
+        .route("/canary", get(canary))
+        .route("/canary.asc", get(canary_signed))
+        .route("/canary/key.asc", get(canary_key))
+}
+
+/// What the canary page says, from the files and the clock. Every failure is shown, never hidden.
+fn canary_body(cfg: &crate::config::CanaryConfig, now: i64) -> String {
+    let fmt = |t: i64| {
+        let p = super::jsdate::parts(t);
+        format!("{:04}-{:02}-{:02}", p.year, p.month0 + 1, p.day)
+    };
+    let verify_help = "<p class=\"hint\">Check it yourself: download <a href=\"/canary.asc\">the signed canary</a> and <a href=\"/canary/key.asc\">the signing key</a>, then <code>gpg --import key.asc</code> and <code>gpg --verify canary.asc</code>. Compare the key's fingerprint with one you got another way.</p>";
+    let warn = |msg: &str| {
+        format!(
+            "<h1>canary</h1>\n<p class=\"err\" role=\"alert\"><strong>{msg}</strong></p>\n<p>Draw your own conclusions. This page doesn't hide a failed or late canary.</p>\n{verify_help}"
+        )
+    };
+    let (Ok(signed), Ok(key)) = (
+        std::fs::read_to_string(&cfg.signed),
+        std::fs::read_to_string(&cfg.signer),
+    ) else {
+        return warn("The canary can't be read right now.");
+    };
+    let Ok(cert) = n3xu5_pgp::Cert::from_armored(&key) else {
+        return warn("The canary's signing key can't be read right now.");
+    };
+    let Ok(v) = cert.verify_clearsigned(&signed, now) else {
+        return warn("The canary's signature does not verify.");
+    };
+    let due = v.signed_at + cfg.every_days * 86_400;
+    let state = if now > due {
+        format!(
+            "<p class=\"err\" role=\"alert\"><strong>Overdue.</strong> It was due by {}. Draw your own conclusions.</p>",
+            fmt(due)
+        )
+    } else {
+        format!(
+            "<p class=\"ok\">Current. The next one is due by {}.</p>",
+            fmt(due)
+        )
+    };
+    format!(
+        "<h1>canary</h1>\n{state}\n<p class=\"hint\">Signed {} by the key <code>{}</code>; the signature was checked just now. It's re-signed every {} days. If it goes stale, disappears, or stops verifying, assume we can't tell you why.</p>\n<pre style=\"white-space:pre-wrap\">{}</pre>\n{verify_help}",
+        fmt(v.signed_at),
+        esc(&cert.fingerprint()),
+        cfg.every_days,
+        esc(&v.text)
+    )
+}
+
+async fn canary(
+    State(state): State<AppState>,
+    Extension(t): Extension<Tenant>,
+    app: Result<App, AppError>,
+) -> Response {
+    let Some(cfg) = state.0.config.canary.as_ref() else {
+        return AppError::not_found().into_response();
+    };
+    let body = canary_body(cfg, crate::idp::now_secs() as i64);
+    policy(&state, &t, app, "canary", &body)
+}
+
+fn plain_file(path: &std::path::Path) -> Response {
+    match std::fs::read(path) {
+        Ok(bytes) => (
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "text/plain; charset=utf-8",
+            )],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => AppError::not_found().into_response(),
+    }
+}
+
+async fn canary_signed(State(state): State<AppState>) -> Response {
+    match state.0.config.canary.as_ref() {
+        Some(c) => plain_file(&c.signed),
+        None => AppError::not_found().into_response(),
+    }
+}
+
+async fn canary_key(State(state): State<AppState>) -> Response {
+    match state.0.config.canary.as_ref() {
+        Some(c) => plain_file(&c.signer),
+        None => AppError::not_found().into_response(),
+    }
 }
 
 fn doc(app: &App, title: &str, body: &str, status: StatusCode) -> Response {

@@ -68,7 +68,7 @@ guard:
     #!/usr/bin/env bash
     set -euo pipefail
     git rev-parse -q --verify HEAD >/dev/null || { echo "GUARD: no commit yet - needs a baseline commit first"; exit 1; }
-    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh crates/db/migrations)
+    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh scripts/canary-sign.sh deploy crates/db/migrations)
     if ! git diff --quiet HEAD -- "${guarded[@]}" || [ -n "$(git ls-files --others --exclude-standard -- "${guarded[@]}")" ]; then
         echo "GUARD FAIL: guarded files changed:"; git status --short -- "${guarded[@]}"; exit 1
     fi

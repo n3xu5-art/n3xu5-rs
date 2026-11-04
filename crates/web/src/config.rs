@@ -67,6 +67,27 @@ pub struct Config {
     /// Who can make an account at the IdP's `/join`.
     #[serde(default)]
     pub join: JoinConfig,
+    /// The warrant canary at `/canary` (D-29). Absent: no canary page.
+    pub canary: Option<CanaryConfig>,
+}
+
+/// A clearsigned statement the operator re-signs on a schedule (`scripts/canary-sign.sh`). The
+/// page verifies it against `signer` on every view and says plainly when it's overdue or doesn't
+/// verify: silence or staleness is the signal.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanaryConfig {
+    /// The clearsigned canary (`gpg --clearsign` output), uploaded by the operator.
+    pub signed: PathBuf,
+    /// The only public key whose signature counts (armored).
+    pub signer: PathBuf,
+    /// The canary is due again this many days after it was signed.
+    #[serde(default = "default_canary_days")]
+    pub every_days: i64,
+}
+
+fn default_canary_days() -> i64 {
+    30
 }
 
 /// Sign-up (Nova, 2026-11-04): anyone may join as a member when `open`; crew and admin

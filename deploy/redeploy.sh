@@ -2,7 +2,9 @@
 # Redeploy n3xu5d to the VPS without risking member data (run from the laptop, in this repo).
 #
 #   1. builds the image (`just image`) from a clean, committed tree;
-#   2. ships it compressed (the link drops packets; uncompressed once stalled at 2 KB/s);
+#   2. ships it compressed (the link drops packets; uncompressed once stalled at 2 KB/s), then
+#      runs it as a canary on a fresh copy of the live data (n3xu5d-restore.sh canary): its
+#      migrations, integrity, both sites, a few routes, a clean log. A failure stops here;
 #   3. stops n3xu5d and takes a cold backup (n3xu5d-backup.sh --stopped): kept on the VPS
 #      unencrypted for a rollback, and uploaded to B2 encrypted. If that fails, the old
 #      container starts again and nothing changes;
@@ -24,6 +26,10 @@ echo "── building $rev"
 just image
 echo "── shipping"
 podman save localhost/n3xu5d:test | gzip | ssh "$VPS" 'gunzip | docker load' | tail -1
+
+echo "── canary: the new build on a fresh copy of live data (nothing live is touched)"
+ssh "$VPS" /usr/local/sbin/n3xu5d-restore.sh canary localhost/n3xu5d:test \
+  || { echo "CANARY FAILED: the live server and data are untouched; fix the build first" >&2; exit 1; }
 
 echo "── backing up, then swapping"
 ssh "$VPS" bash -s -- "$rev" <<'REMOTE'

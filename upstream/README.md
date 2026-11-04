@@ -56,4 +56,4 @@ steps, pointed the other way, are how people contribute to n3xu5** (see `CONTRIB
 |---|---|---|---|---|
 | [artcraft/0001](artcraft/0001-cross-origin-host-bridge.md) | craft-contrib (WordCraft, GridCraft, PdfCraft, DeckCraft) | the host bridge talks to a parent on another origin | RFC | drafted |
 | [artcraft/0002](artcraft/0002-deckcraft-host-bridge.md) | deckcraft | a host bridge like its siblings' | PR | noticed |
-| [lemmy/0001](lemmy/0001-no-js-front-end.md) | lemmy-ui-leptos | finish it for use without JavaScript (1.0 API, posting, OIDC, moderation) | issue, then PRs | noticed |
+| [lemmy/0001](lemmy/0001-no-js-front-end.md) | lemmy-ui-leptos | finish it for use without JavaScript (1.0 API, posting, OIDC, moderation) | issue, then PRs | posted ([#320](https://github.com/LemmyNet/lemmy-ui-leptos/issues/320)) |

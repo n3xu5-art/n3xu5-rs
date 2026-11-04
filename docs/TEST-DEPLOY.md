@@ -103,6 +103,12 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
     401, missing credential exports), the old build restarted, refused the unknown key and
     crash-looped for about a minute until the config backup was restored. Both fixed in `18e94e7`
     (`redeploy.sh` now says config changes go in after the swap).
+- **Launch prep, 2026-11-04 (`e3ea481`):** deployed through the canary.
+  - **Live config** (backup `config.toml.bak-*-launchprep`): `[canary]` (Nova's signed canary;
+    `/canary` shows "Current", next due 2026-12-04), `[alerts] ntfy_url` (the backups' topic;
+    urgent abuse reports alert there), `[files] open_signup_quota = 268435456`.
+  - **Watch:** `n3xu5d-watch.timer` every 5 minutes (sites, disk, backup age, canary); first
+    run all healthy. The failure path hasn't fired for real. It can't see the whole VPS down.
   - **To redeploy now:** commit, then `deploy/redeploy.sh`. **To roll back:**
     `n3xu5d-restore.sh rollback <pre-deploy tar>` on the VPS.
 

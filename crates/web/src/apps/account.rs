@@ -130,6 +130,32 @@ async fn account(
                 };
                 return account_page(&ctx, &sess, &msg).await;
             }
+            "/account/delete" => {
+                if !fresh(&sess) {
+                    return account_page(&ctx, &sess, NOT_FRESH).await;
+                }
+                if field("confirm").trim() != sess.handle {
+                    return account_page(
+                        &ctx,
+                        &sess,
+                        "error: type your handle exactly to confirm; nothing was deleted",
+                    )
+                    .await;
+                }
+                return match delete_account(&state, &db, &sess).await? {
+                    Err(e) => account_page(&ctx, &sess, &format!("error: {e}")).await,
+                    Ok(()) => Ok(super::doc(
+                        "account deleted",
+                        "<h1>account deleted</h1>
+<p class=\"ok\">Your account and its data are gone, and your handle is retired.</p>
+<p class=\"hint\">Copies inside our encrypted backups disappear as those backups age out. Thank you for being here.</p>
+<p><a href=\"/\">home</a></p>",
+                        StatusCode::OK,
+                        None,
+                        "",
+                    )),
+                };
+            }
             "/account/key/verify" => {
                 if !fresh(&sess) {
                     return account_page(&ctx, &sess, NOT_FRESH).await;
@@ -224,6 +250,97 @@ struct Ctx<'a> {
     idp: &'a str,
 }
 
+// ── deleting your own account (PLAN-2026-11 §1.1) ─────────────────────────────────────────
+
+/// Delete a member and their data. Removed: the account, sessions and second factors (by
+/// cascade), files, mail, pages (rows and stored objects), calendar events, crew-board posts,
+/// the invites they made, calendar shares. Forum posts are marked deleted and emptied, and the
+/// threads they started stay for the other people in them, credited to "deleted". Support
+/// tickets stay, detached. The handle is retired (`deleted_handles`). The last admin can't
+/// delete themselves.
+async fn delete_account(
+    state: &AppState,
+    db: &SqlitePool,
+    sess: &Session,
+) -> Result<Result<(), &'static str>, AppError> {
+    let uid = sess.user_id.0;
+    if sess.role == n3xu5_core::Role::Admin {
+        let admins: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0")
+                .fetch_one(db)
+                .await?;
+        if admins <= 1 {
+            return Ok(Err("you're the last admin: make someone else admin first"));
+        }
+    }
+    // Stored objects first collected, deleted once the rows are gone (so a failure part-way
+    // leaves unreachable ciphertext, never rows pointing at nothing).
+    let mut objects: Vec<(Namespace, String)> = Vec::new();
+    for (ns, sql) in [
+        (
+            Namespace::Files,
+            "SELECT r2_key FROM user_files WHERE user_id = ?",
+        ),
+        (
+            Namespace::Mail,
+            "SELECT r2_key FROM mail_objects WHERE user_id = ?",
+        ),
+        (
+            Namespace::Pages,
+            "SELECT r2_key FROM user_pages WHERE user_id = ?",
+        ),
+    ] {
+        let keys: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(uid)
+            .fetch_all(db)
+            .await?;
+        objects.extend(keys.into_iter().map(|k| (ns, k)));
+    }
+    let mut tx = db.begin().await?;
+    for sql in [
+        // Rows that point at the member without a delete rule of their own.
+        "DELETE FROM board_posts WHERE author_id = ?",
+        "DELETE FROM calendar_shares WHERE shared_by = ?1 OR shared_with = ?1",
+        "DELETE FROM events WHERE created_by = ?",
+        "DELETE FROM invites WHERE created_by = ?",
+        "UPDATE invites SET used_by = NULL WHERE used_by = ?",
+        "UPDATE users SET invited_by = NULL WHERE invited_by = ?",
+        "UPDATE grants SET granted_by = NULL WHERE granted_by = ?",
+        "UPDATE financials_ledger SET created_by = NULL WHERE created_by = ?",
+        "UPDATE tickets SET user_id = NULL WHERE user_id = ?",
+        // The forum keeps its threads readable for everyone else.
+        "UPDATE forum_posts SET body = '', deleted_at = COALESCE(deleted_at, unixepoch()), author_id = NULL, author_handle = 'deleted' WHERE author_id = ?",
+        "UPDATE forum_threads SET author_id = NULL, author_handle = 'deleted' WHERE author_id = ?",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(uid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("UPDATE forum_threads SET last_post_handle = 'deleted' WHERE last_post_handle = ? COLLATE NOCASE")
+        .bind(&sess.handle)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT OR IGNORE INTO deleted_handles (handle) VALUES (?)")
+        .bind(&sess.handle)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let store = state.store().await;
+    for (ns, key) in objects {
+        if let Ok(k) = Key::parse(&key)
+            && let Err(e) = store.delete(ns, &k).await
+        {
+            tracing::warn!(error = %e, "account deletion: a stored object stays (unreachable)");
+        }
+    }
+    Ok(Ok(()))
+}
+
 // ── the reference's helpers ─────────────────────────────────────────────────────────────
 
 /// `doChangeHandle`, without its password check (a fresh sign-in replaces it).
@@ -240,7 +357,7 @@ async fn change_handle(
     if !(2..=32).contains(&new_handle.len()) || !ok_chars {
         return Ok(Err("handle: 2-32 chars, alnum/_/-"));
     }
-    if state.reserved_handle(new_handle) {
+    if state.reserved_handle(new_handle) || state.retired_handle(new_handle).await? {
         return Ok(Err("that handle is reserved"));
     }
     let old: String = sqlx::query_scalar("SELECT handle FROM users WHERE id = ?")
@@ -611,11 +728,17 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
 <p class=\"hint\">Any @-address that matches your <em>old</em> handle renames with you automatically; mail to the old address stops working the instant you do this. Custom addresses are untouched. Posts and calendar entries you already made keep your old name attached — same as a git commit. Your pages above follow your handle automatically too, since their URL is derived from it live.</p>
 {handle_form}
 <h2>JavaScript</h2>
-<p class=\"hint\">Enable inline reading and live delivery on <a href=\"/mail\">mail</a> and <a href=\"/chat\">chat</a>, powered by self-hosted openpgp.js (same origin, no third-party requests). Your private key stays in browser memory only — never sent or stored.</p>
+<p class=\"hint\">Enable inline reading and live delivery on <a href=\"/mail\">mail</a> and <a href=\"/chat\">chat</a>, powered by self-hosted openpgp.js (same origin, no third-party requests). Your data key is unlocked with your passphrase in this browser and is never sent to us.</p>
 <form method=\"post\" action=\"/account/js\">
   <input type=\"hidden\" name=\"value\" value=\"{js_value}\">
   <input type=\"submit\" value=\"{js_label}\">
-</form>{rotate}",
+</form>{rotate}
+<h2>delete your account</h2>
+<p class=\"hint\">This deletes your account, files, mail, pages, calendar entries and crew-board posts, and retires your handle so nobody can take it. Your forum posts are emptied and marked deleted; threads you started stay for the others in them. It can't be undone. Copies in our encrypted backups disappear as those backups age out. Download anything you want to keep first.</p>
+<form method=\"post\" action=\"/account/delete\">
+  <label>type your handle, <code>{handle}</code>, to confirm</label><input name=\"confirm\" autocomplete=\"off\" required>
+  <input type=\"submit\" value=\"delete my account forever\"></form>
+<p class=\"hint\">It needs a recent sign-in: if it asks, sign in again and come back within 10 minutes.</p>",
         handle = esc(&sess.handle),
         role = esc(sess.role.as_str()),
         udk = udk_section(sess),

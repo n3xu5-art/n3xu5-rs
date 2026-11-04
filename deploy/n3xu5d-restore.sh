@@ -69,7 +69,8 @@ boot_and_check() {
     -v "$SCRATCH/restored/data:/data" -v "$SCRATCH/restored/keys:/keys:ro" \
     -v "$SCRATCH/restored/config.toml:/app/config.toml:ro" "$image" >/dev/null
   ip=""
-  for _ in $(seq 1 30); do
+  # A first start of a freshly loaded image on this one-CPU box can be slow (cold cache).
+  for _ in $(seq 1 90); do
     ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$TEST" 2>/dev/null || true)
     [ -n "$ip" ] && [ "$(answers "$ip" sso.n3xu5.art)" != 000 ] && break
     sleep 1
@@ -98,6 +99,10 @@ test)
   ;;
 canary)
   image=${2:?image required}
+  # Every canary run is kept, so a failure can be read afterwards (2026-11-04: one failed and
+  # its reason was lost).
+  exec > >(tee -a /var/log/n3xu5d-canary.log) 2>&1
+  echo "── canary $(date -u +%FT%TZ) image $image"
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   docker exec n3xu5d n3x db snapshot --db /data/n3xu5.db --out "/data/.canary-$stamp.db" >/dev/null \
     || { echo "FAIL: couldn't snapshot the live database" >&2; exit 1; }

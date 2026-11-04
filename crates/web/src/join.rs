@@ -165,7 +165,7 @@ async fn register(
     if !valid_handle(&f.handle) {
         return Ok(Err("handle: 2-32 chars, alnum/_/-"));
     }
-    if state.reserved_handle(&f.handle) {
+    if state.reserved_handle(&f.handle) || state.retired_handle(&f.handle).await? {
         return Ok(Err("that handle is reserved"));
     }
     // JS `length` counts UTF-16 units; for the 12-character floor, chars is the stricter count.

@@ -26,7 +26,7 @@ async fn the_policies_are_readable_signed_out() {
     assert!(terms.body.contains("<h1>terms</h1>") && terms.body.contains("least 16"));
     let privacy = guest.get("/privacy").await;
     assert_eq!(privacy.status, StatusCode::OK);
-    assert!(privacy.body.contains("We don't keep access logs"));
+    assert!(privacy.body.contains("keep no access logs"));
 }
 
 #[tokio::test]

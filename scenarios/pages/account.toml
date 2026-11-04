@@ -12,12 +12,12 @@
 [[page]]
 path = "/account"
 as = ["bob", "alice", "root"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
 
 [[page]]
 path = "/account?msg=hello%20%3Cb%3Ethere%3C%2Fb%3E"
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
 
 # Fixed reference bug: after the toggle, the reference re-renders from the session as it was
 # before, so the button still offers the old state. The port shows the new state, so that one
@@ -27,12 +27,12 @@ path = "/account/js"
 method = "POST"
 form = { value = "1" }
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*', '<form method="post" action="/account/js">[\s\S]*?</form>']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*', '<form method="post" action="/account/js">[\s\S]*?</form>']
 
 [[page]]
 path = "/account"
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
 [[page.setup]]
 method = "POST"
 path = "/account/js"
@@ -44,21 +44,21 @@ path = "/account/page"
 method = "POST"
 form = { slug = "", title = "home", format = "md", content = "# hi <there>" }
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
 
 [[page]]
 path = "/account/page"
 method = "POST"
 form = { slug = "Bad Slug!", title = "x", format = "md", content = "x" }
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
 
 [[page]]
 path = "/account/page"
 method = "POST"
 form = { slug = "four", title = "too many", format = "html", content = "<p>4</p>" }
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
 [[page.setup]]
 method = "POST"
 path = "/account/page"
@@ -80,7 +80,7 @@ path = "/account/page/delete"
 method = "POST"
 form = { slug = "zines" }
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
 [[page.setup]]
 method = "POST"
 path = "/account/page"
@@ -97,11 +97,11 @@ path = "/account/page/delete"
 method = "POST"
 form = { slug = "nope" }
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*']
 
 [[page]]
 path = "/account/key"
 method = "POST"
 form = { new_pubkey = "x" }
 as = ["bob"]
-normalize = ['<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*', '<p class="ok">error: [^<]*</p>']
+normalize = ['(\n<h2>delete your account</h2>[\s\S]*?within 10 minutes\.</p>)?</div></body></html>\z', '<h2>(user data key|your encryption)</h2>[\s\S]*?<h2>my pages</h2>', '<p class="hint">role: [\s\S]*?</p>(\n<p class="hint">Every setting in one place[^\n]*</p>)?', '<h2>change password</h2>[\s\S]*?<h2>JavaScript</h2>\n<p class="hint">[^\n]*</p>', 'KB each[\s\S]*?</p>(\n<p class="hint">(<strong>Scripts are welcome|Scripts are switched off)[\s\S]*?</p>)?', '<h2>rotate PGP key</h2>[\s\S]*', '<p class="ok">error: [^<]*</p>']

@@ -333,6 +333,15 @@ impl AppState {
     /// label of every configured tenant that sits one level under a member-pages domain (so a
     /// member's page can never shadow `sso.`, `beta.` or a portal). Existing accounts keep
     /// whatever handle they have.
+    /// A handle a deleted account held: retired for good (migration 0017).
+    pub async fn retired_handle(&self, handle: &str) -> Result<bool, sqlx::Error> {
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM deleted_handles WHERE handle = ?")
+            .bind(handle)
+            .fetch_one(&self.db().await)
+            .await?;
+        Ok(n > 0)
+    }
+
     pub fn reserved_handle(&self, handle: &str) -> bool {
         let h = handle.to_ascii_lowercase();
         RESERVED_HANDLES.contains(&h.as_str())

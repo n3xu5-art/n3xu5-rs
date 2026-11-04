@@ -195,6 +195,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "email_codes",       // 0009, RS-22e
     "recovery_choices",  // 0012, member-chosen password recovery
     "recovery_tokens",   // 0012
+    "deleted_handles",   // 0017, account deletion
 ];
 
 #[tokio::test]

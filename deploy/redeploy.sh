@@ -47,7 +47,7 @@ fi
 snap=$(ls -t /opt/n3xu5d/snapshots/pre-deploy-n3xu5d-*.tar | head -1)
 docker tag "$old" localhost/n3xu5d:prev
 docker rm n3xu5d >/dev/null
-docker run -d --name n3xu5d --restart unless-stopped --network headscale-net \
+docker run -d --name n3xu5d --restart unless-stopped --log-opt max-size=5m --log-opt max-file=2 --network headscale-net \
   -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro \
   -v /opt/n3xu5d/config.toml:/app/config.toml:ro localhost/n3xu5d:test >/dev/null
 ip=""

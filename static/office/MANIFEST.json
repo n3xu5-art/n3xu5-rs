@@ -1,10 +1,22 @@
 {
   "apps": {
+    "gridcraft": {
+      "sha256": "31ec624efd27db5c63343006c8f74dfd4994cf8c5d9ae139169f2afcf68fc246",
+      "source": "https://github.com/storytold/gridcraft/releases/tag/v0.16.0",
+      "version": "0.16.0",
+      "zip": "gridcraft-web-0.16.0.zip"
+    },
+    "pdfcraft": {
+      "sha256": "91c9d5ad71bf3a4c28df16a7912fe5d4113575f995edbad42928f1f1ad3b42dd",
+      "source": "https://github.com/storytold/pdfcraft/releases/tag/v0.18.1",
+      "version": "0.18.1",
+      "zip": "pdfcraft-web-0.18.1.zip"
+    },
     "wordcraft": {
-      "sha256": "4cf6808b762e6d1211a569dd0cac831b7f1e7eb1a41f70cae90bceeb2c6a6acf",
-      "source": "https://github.com/storytold/wordcraft/releases/tag/v0.12.0",
-      "version": "0.12.0",
-      "zip": "wordcraft-web-0.12.0.zip"
+      "sha256": "da24ee317eececc6d41f20cfb46f5c4a7c281a5b34374b291ea4b4c63e4951a9",
+      "source": "https://github.com/storytold/wordcraft/releases/tag/v0.15.1",
+      "version": "0.15.1",
+      "zip": "wordcraft-web-0.15.1.zip"
     }
   }
 }

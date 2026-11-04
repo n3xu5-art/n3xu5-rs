@@ -15,6 +15,15 @@ something in one of those projects, **send it to them first**, then tell us so w
 their release. If you're about to build something new, check that list for a project that
 already does it.
 
+## The same path we use upstream
+
+We contribute to other projects with the steps in [`upstream/README.md`](upstream/README.md):
+notice, check it's wanted, build it by their rules, prove it, a human reviews and posts, carry it
+through. Contributing here works the same way, pointed at us: write down what got in your way
+(an issue, or a note in your pull request), check `tasks/PLAN-2026-11.md` and the design notes for
+whether it's planned, follow `AGENTS.md`, prove it with `just check`, and say if an AI helped.
+Working with an agent and new to all this is fine: that's who these steps are written for.
+
 ## Small changes: open a pull request
 
 Bug fixes, docs, tests, a missing feature from `docs/design/PARITY.md`. Include:

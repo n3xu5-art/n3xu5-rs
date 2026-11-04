@@ -138,7 +138,7 @@ rollback)
   mv "$SCRATCH/n3xu5d/n3xu5.db" "$ROOT/data/n3xu5.db"
   mv "$SCRATCH/n3xu5d/objects" "$ROOT/data/objects"
   chown -R 10001:10001 "$ROOT/data"
-  docker run -d --name n3xu5d --restart unless-stopped --network "$NET" \
+  docker run -d --name n3xu5d --restart unless-stopped --log-opt max-size=5m --log-opt max-file=2 --network "$NET" \
     -v "$ROOT/data:/data" -v "$ROOT/keys:/keys:ro" -v "$ROOT/config.toml:/app/config.toml:ro" \
     "$image" >/dev/null
   echo "n3xu5d is back on $image with the archive's data"

@@ -1,0 +1,58 @@
+# Contributing upstream (PLAN-2026-11 §0.2)
+
+n3xu5 bridges free projects instead of rebuilding them (D-24). When using one shows us something
+missing or broken, we fix it **in that project**, by its rules, and carry nothing of our own that
+they'd take. This folder is the pipeline and its record. It's written for a vibe coder: a
+person working with an AI agent, who cares about the result more than the mechanics. **The same
+steps, pointed the other way, are how people contribute to n3xu5** (see `CONTRIBUTING.md`).
+
+## The steps
+
+1. **Notice.** Something in a partner's app gets in the way while using it on n3xu5. Write it
+   down at once as `upstream/<project>/NNNN-short-name.md` (template below): what happened, how
+   to see it, what we think would fix it. Evidence over opinion.
+2. **Check it's theirs to want.** Read the project's own rules first (ArtCraft:
+   `craft-contrib` RFC-0000, each app's `AGENTS.md`/`CLAUDE.md`). Search their issues and RFCs:
+   maybe it's known, planned or refused. Decide the shape:
+   - **an issue** when they should decide how;
+   - **a pull request** when it's small and clearly in their direction;
+   - **an RFC** when it touches several apps or changes shared behaviour (ArtCraft's rule).
+3. **Build it where it belongs.** A clone under `DevOps/OSS/forks/<project>/` with two remotes,
+   `upstream` (theirs) and `origin` (Nova's fork). Follow their `AGENTS.md` to the letter: their
+   gate (`cargo xtask ci` for the craft apps), their commit style (a task id), their limits (no
+   CI changes in a feature PR, clean-room assets, no panics). Never commit our own conventions
+   into their repo.
+4. **Prove it.** Their gate passes. For anything n3xu5 needs, also show it working in n3xu5
+   (the office host, a test) and say so in the write-up.
+5. **Nova reviews and posts.** Everything goes out under Nova's account, so she reads the final
+   text and diff and posts it herself (or tells the agent to, explicitly, per post). Say plainly
+   that an AI agent helped, the way the project asks; credit follows their rules (ArtCraft:
+   `contributors/people.toml`, only her own entry, only if she opts in).
+6. **Carry it through.** Answer review the same day if possible. Record the link and every
+   state change in the write-up. When it merges, bump our pinned version (`fetch-office.sh`) and
+   drop any local workaround.
+7. **Say thanks, in public.** Merged work goes into the partners page (UPSTREAM.md §5) with a
+   link. Their work saved us months; ours should show up for them.
+
+## Write-up template
+
+```
+# NNNN: <short name>  (project: <repo>, shape: issue | PR | RFC)
+
+**State:** noticed | drafted | posted <link> | in review | merged <version> | declined (why)
+**Noticed:** <date>, while <doing what> on n3xu5.
+
+## What happens
+## How to see it
+## What we propose
+## Fits their rules because
+## Proof (their gate; n3xu5 check)
+## Log (dated, one line per change)
+```
+
+## Open entries
+
+| # | Project | What | Shape | State |
+|---|---|---|---|---|
+| [artcraft/0001](artcraft/0001-cross-origin-host-bridge.md) | craft-contrib (WordCraft, GridCraft, PdfCraft, DeckCraft) | the host bridge talks to a parent on another origin | RFC | drafted |
+| [artcraft/0002](artcraft/0002-deckcraft-host-bridge.md) | deckcraft | a host bridge like its siblings' | PR | noticed |

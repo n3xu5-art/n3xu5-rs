@@ -4,9 +4,11 @@
 //! routers from RS-22 on.
 
 pub mod admin;
+pub mod alerts;
 pub mod apps;
 pub mod config;
 pub mod cookies;
+pub mod disk;
 pub mod email_code;
 pub mod error;
 pub mod headers;

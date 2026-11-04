@@ -66,6 +66,8 @@ async fn a_report_becomes_a_ticket_and_the_worst_are_marked_urgent() {
         .await;
     assert!(r.body.contains("report sent"), "{}", r.body);
     let link = cap(&r.body, r#"href="(/support/t/[A-Za-z0-9_-]+)""#);
+    // No [alerts] in this config: nothing is sent or recorded.
+    assert!(state.0.alerts_sent.lock().unwrap().is_empty());
     let (subject, contact): (String, String) =
         sqlx::query_as("SELECT subject, contact FROM tickets ORDER BY id DESC LIMIT 1")
             .fetch_one(&state.db().await)
@@ -146,4 +148,55 @@ async fn the_idp_serves_the_policies_too() {
             r.body
         );
     }
+}
+
+#[tokio::test]
+async fn an_urgent_report_alerts_without_its_content() {
+    let config = n3xu5_web::config::Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        test_mode = true
+        seed = "{ROOT}/scenarios/seed.json"
+        [alerts]
+        ntfy_url = "https://ntfy.invalid/topic"
+        [[tenant]]
+        domain = "{HOST}"
+        kind = "idp"
+        [[tenant]]
+        domain = "{COOP}"
+        kind = "coop"
+        idp = "{HOST}"
+        sso_client = "n3xu5-apex"
+        "#
+    ))
+    .unwrap();
+    let state = n3xu5_web::state::AppState::build(config).await.unwrap();
+    let mut guest = on_coop(&state, None);
+    guest
+        .post(
+            "/report",
+            &[("kind", "spam"), ("where", "https://spam.example/x")],
+        )
+        .await;
+    assert!(
+        state.0.alerts_sent.lock().unwrap().is_empty(),
+        "only urgent kinds alert"
+    );
+    guest
+        .post(
+            "/report",
+            &[
+                ("kind", "trafficking"),
+                ("where", "https://evil.example/secret-path"),
+            ],
+        )
+        .await;
+    let sent = state.0.alerts_sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].contains("urgent abuse report") && sent[0].contains("human trafficking"));
+    assert!(
+        !sent[0].contains("evil.example"),
+        "never the reported content: {sent:?}"
+    );
 }

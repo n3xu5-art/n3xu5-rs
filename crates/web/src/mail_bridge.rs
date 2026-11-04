@@ -139,6 +139,9 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
     }
     let k = Key::parse(&d.key).map_err(|e| AppError::Internal(format!("mail key: {e}")))?;
     let size = cipher.len() as i64;
+    if let Some(full) = crate::disk::refuse(state, cipher.len() as u64) {
+        return Ok(full);
+    }
     state
         .store()
         .await

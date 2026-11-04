@@ -174,7 +174,13 @@ async fn register(
     }
     let db = state.db().await;
     if open_signup {
-        return open_register(&db, f, join.open_per_hour).await;
+        return open_register(
+            &db,
+            f,
+            join.open_per_hour,
+            state.0.config.files.open_signup_quota,
+        )
+        .await;
     }
     let inv: Option<Invite> = sqlx::query_as(
         "SELECT code_hash, role, scope, group_id, created_by FROM invites
@@ -260,6 +266,7 @@ async fn open_register(
     db: &sqlx::SqlitePool,
     f: &JoinForm,
     per_hour: i64,
+    quota: Option<i64>,
 ) -> Result<Result<Welcome, &'static str>, AppError> {
     let recent: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM users WHERE joined_open = 1 AND created_at > unixepoch() - 3600",
@@ -283,12 +290,13 @@ async fn open_register(
         fpr = Some(cert.fingerprint());
     }
     let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
-        "INSERT INTO users (handle, pass_hash, role, pgp_pubkey, pgp_fpr, joined_open) VALUES (?, ?, 'user', ?, ?, 1) RETURNING id",
+        "INSERT INTO users (handle, pass_hash, role, pgp_pubkey, pgp_fpr, joined_open, files_quota) VALUES (?, ?, 'user', ?, ?, 1, ?) RETURNING id",
     )
     .bind(&f.handle)
     .bind(PasswordCredential.enroll(&f.password))
     .bind((!pubkey.is_empty()).then_some(pubkey))
     .bind(&fpr)
+    .bind(quota)
     .fetch_one(db)
     .await;
     match inserted {

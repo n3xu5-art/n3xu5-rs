@@ -69,6 +69,15 @@ pub struct Config {
     pub join: JoinConfig,
     /// The warrant canary at `/canary` (D-29). Absent: no canary page.
     pub canary: Option<CanaryConfig>,
+    /// Operator alerts (`crate::alerts`). Absent: none are sent.
+    pub alerts: Option<AlertsConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlertsConfig {
+    /// A full ntfy topic URL, e.g. `https://ntfy.example/<topic>`. Treat it as a secret.
+    pub ntfy_url: String,
 }
 
 /// A clearsigned statement the operator re-signs on a schedule (`scripts/canary-sign.sh`). The
@@ -167,12 +176,26 @@ pub struct FilesConfig {
     /// The reference's 10 GiB matched R2's free tier; on a VPS, size it to the disk.
     #[serde(default = "default_files_quota")]
     pub default_quota: i64,
+    /// Quota for accounts made by open sign-up (`[join] open`), written onto the account when
+    /// it's made. Absent: they get `default_quota` like everyone else.
+    pub open_signup_quota: Option<i64>,
+    /// Uploads (files, pages, incoming mail) are refused while the data directory's disk has
+    /// less free space than this, so a full disk can't take the database down with it. 0 turns
+    /// the guard off.
+    #[serde(default = "default_min_free")]
+    pub min_free_bytes: u64,
+}
+
+fn default_min_free() -> u64 {
+    2 * 1024 * 1024 * 1024
 }
 
 impl Default for FilesConfig {
     fn default() -> FilesConfig {
         FilesConfig {
             default_quota: default_files_quota(),
+            open_signup_quota: None,
+            min_free_bytes: default_min_free(),
         }
     }
 }

@@ -303,6 +303,15 @@ async fn report(
         .bind(&message)
         .execute(&db)
         .await?;
+    if urgent {
+        crate::alerts::notify(
+            &state,
+            "n3xu5: urgent abuse report",
+            format!(
+                "An urgent report ({label}) is waiting as support ticket #{ticket_id}. Open the support queue at /admin."
+            ),
+        );
+    }
     Ok(doc(
         &app,
         "report sent",

@@ -551,6 +551,12 @@ async fn save_page(
             )));
         }
     }
+    if crate::disk::refuse(ctx.state, content.len() as u64).is_some() {
+        return Ok(Err(
+            "the server is nearly full, so saving pages is paused for now; please try again later"
+                .into(),
+        ));
+    }
     let key = n3xu5_store::keys::page(user_id, (!slug.is_empty()).then_some(slug.as_str()))?;
     ctx.state
         .store()

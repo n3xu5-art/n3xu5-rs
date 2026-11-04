@@ -58,6 +58,8 @@ pub struct Inner {
         n3xu5_auth::signed::NonceCache,
     )>,
     pub live: RwLock<Live>,
+    /// Test mode: alerts recorded instead of sent (`crate::alerts`).
+    pub alerts_sent: std::sync::Mutex<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -306,6 +308,7 @@ impl AppState {
             mailer,
             mail_bridge,
             live: RwLock::new(live),
+            alerts_sent: std::sync::Mutex::new(Vec::new()),
         })))
     }
 

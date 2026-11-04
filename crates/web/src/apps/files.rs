@@ -291,6 +291,9 @@ async fn api_upload(
     if body.len() < 16 {
         return Ok(too_big());
     }
+    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
+        return Ok(full);
+    }
     let db = state.db().await;
     let uid = sess.user_id.0;
     let replaced: Option<(i64, String, i64)> = match &replace {

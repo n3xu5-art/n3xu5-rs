@@ -1,0 +1,9 @@
+[Unit]
+Description=n3xu5d watch: sites, disk, backups, canary
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/n3xu5d-watch.sh
+Nice=10

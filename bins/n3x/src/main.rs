@@ -4,6 +4,7 @@
 //! `oidc keygen` (`docs/TEST-DEPLOY.md`), and `db snapshot` for backups (`deploy/n3xu5d-backup.sh`). The rest land with their tasks (`tasks/TASKS.md`).
 
 mod admin;
+mod import;
 mod smoke;
 
 use clap::{Parser, Subcommand};
@@ -45,6 +46,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: OidcCmd,
     },
+    /// Bring the reference's data into a fresh n3xu5d (RS-50, at the cutover).
+    Import {
+        #[command(subcommand)]
+        cmd: ImportCmd,
+    },
     /// The database.
     Db {
         #[command(subcommand)]
@@ -54,6 +60,32 @@ enum Cmd {
     MailBridge {
         #[command(subcommand)]
         cmd: MailBridgeCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum ImportCmd {
+    /// Load a `wrangler d1 export` dump into a fresh database (refuses one that has members).
+    D1 {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        dump: PathBuf,
+    },
+    /// Load bucket dumps (folders `n3xu5-mail`, `n3xu5-pages`, `n3xu5-files`, as `rclone copy`
+    /// writes them) into `<data-dir>/objects`.
+    R2 {
+        #[arg(long)]
+        data_dir: PathBuf,
+        #[arg(long)]
+        from: PathBuf,
+    },
+    /// Check every object the database refers to is in the store.
+    Check {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        data_dir: PathBuf,
     },
 }
 
@@ -156,6 +188,15 @@ fn main() -> ExitCode {
         Cmd::Db {
             cmd: DbCmd::Snapshot { db, out },
         } => admin::db_snapshot(&db, &out).map(|()| true),
+        Cmd::Import {
+            cmd: ImportCmd::D1 { db, dump },
+        } => import::d1(&db, &dump).map(|()| true),
+        Cmd::Import {
+            cmd: ImportCmd::R2 { data_dir, from },
+        } => import::r2(&data_dir, &from),
+        Cmd::Import {
+            cmd: ImportCmd::Check { db, data_dir },
+        } => import::check(&db, &data_dir),
         Cmd::Oidc {
             cmd:
                 OidcCmd::Client {

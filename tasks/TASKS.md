@@ -1369,7 +1369,29 @@ document.
 
 ## Phase 4 — data
 
-### RS-50 — `n3x import` / `n3x export` · O · M · needs RS-11, RS-13
+### RS-50 — `n3x import` / `n3x export` · O · M · needs RS-11, RS-13 · **import ✅ 11-04 by C; export not yet**
+
+**Built and checked (C, 2026-11-04):**
+- `n3x import d1 --db <new n3xu5.db> --dump <wrangler d1 export>`: SQLite loads the dump into a
+  staging database; each table both schemas have is copied with the columns both have (ours get
+  defaults; reference-only columns are dropped and listed); reference-only tables (chat, SAVUG)
+  and transient ones (sessions, PGP challenges, SSO tickets, OIDC codes and tokens) are skipped
+  and listed; autoincrement counters carried over; foreign keys checked at commit; integrity
+  checked after. Refuses a database that already has members. **The dump is authoritative per
+  table:** rows our migrations seeded (default projects, groups) are replaced by the dump's.
+- `n3x import r2 --data-dir <dir> --from <dump>`: one folder per bucket (`n3xu5-mail`,
+  `n3xu5-pages`, `n3xu5-files`, as `rclone copy` writes them) into `<dir>/objects`; paths that
+  aren't valid keys and symlinks are refused and listed, never written.
+- `n3x import check --db … --data-dir …`: every object the database refers to exists; exits 1
+  and lists what's missing otherwise.
+- Tests: `crates/db/tests/import.rs` against a **real-format** fixture made with `wrangler d1
+  export` (`crates/db/tests/fixtures/d1-export.sql`: multi-line quoted values, the old session
+  `label` column, a chat table); `crates/store/tests/import.rs` (buckets, a planted symlink).
+  End to end with the binary: full import → 0 missing; two buckets left out → both named, exit 1.
+
+**Not yet:** `n3x export` (an instance's encrypted archive) and members' own one-click export
+(promised on the terms page); a run against a real export of the live data (RS-51, Nova-gated).
+
 These are a product feature (north star: unkillable), not migration glue. `n3x export <tenant>`
 → one encrypted archive; `n3x import` of that archive onto an empty instance must pass the
 tenant's scenarios.

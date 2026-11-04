@@ -4,6 +4,8 @@
 //! The baseline in `migrations/0001_baseline.sql` is generated from the pinned reference
 //! schema by `scripts/build-baseline.mjs`; don't hand-edit it.
 
+pub mod import;
+
 use std::str::FromStr;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};

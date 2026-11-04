@@ -219,3 +219,69 @@ pub enum StoreError {
     #[error(transparent)]
     Backend(#[from] object_store::Error),
 }
+
+/// RS-50: loading a bucket dump (an `rclone copy` of an R2 bucket: one file per object, its key
+/// being the path under the bucket's folder) into a namespace.
+pub mod import {
+    use std::path::Path;
+
+    use bytes::Bytes;
+
+    use super::{Key, Namespace, Store, StoreError};
+
+    /// The namespace a bucket folder fills: the reference's bucket names, or ours.
+    pub fn namespace_for(folder: &str) -> Option<Namespace> {
+        match folder {
+            "n3xu5-mail" | "mail" => Some(Namespace::Mail),
+            "n3xu5-pages" | "pages" => Some(Namespace::Pages),
+            "n3xu5-files" | "files" => Some(Namespace::Files),
+            "media" => Some(Namespace::Media),
+            _ => None,
+        }
+    }
+
+    /// What one folder's import did.
+    #[derive(Debug, Default, PartialEq, Eq)]
+    pub struct Loaded {
+        pub objects: u64,
+        pub bytes: u64,
+        /// Paths that aren't valid keys (`..`, control characters…): reported, never written.
+        pub refused: Vec<String>,
+    }
+
+    /// Put every file under `dir` into `ns`, keyed by its path relative to `dir`. Symlinks are
+    /// refused rather than followed, so a dump can't point the import outside itself.
+    pub async fn load_dir(store: &Store, ns: Namespace, dir: &Path) -> Result<Loaded, StoreError> {
+        let mut out = Loaded::default();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            let mut entries: Vec<_> = std::fs::read_dir(&d)
+                .map_err(Store::io_error)?
+                .collect::<Result<_, _>>()
+                .map_err(Store::io_error)?;
+            entries.sort_by_key(std::fs::DirEntry::path);
+            for e in entries {
+                let path = e.path();
+                let kind = e.file_type().map_err(Store::io_error)?;
+                let rel = path
+                    .strip_prefix(dir)
+                    .ok()
+                    .and_then(|p| p.to_str())
+                    .map(|s| s.replace(std::path::MAIN_SEPARATOR, "/"));
+                if kind.is_symlink() {
+                    out.refused.push(rel.unwrap_or_default());
+                } else if kind.is_dir() {
+                    stack.push(path);
+                } else if let Some(key) = rel.as_deref().and_then(|r| Key::parse(r).ok()) {
+                    let bytes = std::fs::read(&path).map_err(Store::io_error)?;
+                    out.bytes += bytes.len() as u64;
+                    out.objects += 1;
+                    store.put(ns, &key, Bytes::from(bytes)).await?;
+                } else {
+                    out.refused.push(rel.unwrap_or_default());
+                }
+            }
+        }
+        Ok(out)
+    }
+}

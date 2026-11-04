@@ -2,7 +2,7 @@
 //! JSON API. The server only ever holds ciphertext: each message is an OpenPGP message that
 //! `email-gate` encrypted on arrival (in the hybrid phase it reaches n3xu5d over the signed
 //! bridge, RS-41), with an encrypted `{from, subject, date}` in `enc_meta`. Reading happens in
-//! the browser (`/mail.mjs`, with a pasted key or passphrase unlock) or off-line with `gpg`.
+//! the browser (`/mail.mjs`, after the shared passphrase unlock, D-27) or off-line with `gpg`.
 //!
 //! This module is the **reading** half: the inbox (paging, unread filter, trash, sort, bulk
 //! actions with undo), the `.gpg` download, the passphrase-unlock page, and the JSON list, object
@@ -74,22 +74,6 @@ fn form_encode(s: &str) -> String {
 }
 
 // ── shared panels (also the reference's chat page, which isn't ported) ─────────────────
-
-/// `ksPanel`: passphrase unlock for enrolled members, else a pointer to enrolment.
-pub(crate) fn ks_panel(sess: &Session) -> &'static str {
-    if sess.data_pubkey.as_deref().is_none_or(str::is_empty) {
-        return "<p class=\"hint\">Tired of pasting your key? <a href=\"/mail/keys\">Set up passphrase unlock</a> — paste it one more time, then never again.</p>";
-    }
-    "<div class=\"panel\" id=\"ks-panel\">
-<label for=\"ks-pass\">unlock passphrase</label>
-<input type=\"password\" id=\"ks-pass\" autocomplete=\"off\" placeholder=\"word-word-word-word-word-word\">
-<button id=\"ks-go\" type=\"button\">unlock</button>
-<span id=\"ks-status\" class=\"hint\" role=\"status\"></span>
-</div>"
-}
-
-pub(crate) const LEGACY_OPEN: &str =
-    "<details><summary class=\"hint\">read older messages — needs your PGP private key</summary>";
 
 fn enrolled(sess: &Session) -> bool {
     sess.data_pubkey.as_deref().is_some_and(|k| !k.is_empty())
@@ -278,45 +262,59 @@ async fn object(state: &AppState, key: &str) -> Result<Option<Bytes>, AppError> 
 
 // ── /mail/keys ──────────────────────────────────────────────────────────────────────────
 
+/// D-27: setting up encryption with no PGP key (a passphrase and a recovery phrase, made and
+/// used only in the browser), recovering with the recovery phrase, and changing either.
 fn keys_page(sess: &Session) -> Response {
-    let title = "passphrase unlock";
+    let title = "your encryption";
     if !sess.js_enabled {
-        return page(title, "<h1>passphrase unlock</h1>
+        return page(title, "<h1>your encryption</h1>
 <p class=\"note\">This runs in your browser, so it needs in-browser decryption turned on. Enable it in <a href=\"/account\">account</a>, then come back.</p>", StatusCode::OK, Some(sess));
     }
-    if sess.pgp_pubkey.as_deref().is_none_or(str::is_empty) {
-        return page(
-            title,
-            "<h1>passphrase unlock</h1><p class=\"err\">you have no PGP public key on file — ask an admin.</p>",
-            StatusCode::OK,
-            Some(sess),
-        );
-    }
-    let lede = if enrolled(sess) {
-        "You already have passphrase unlock. Use this page to <strong>set a new passphrase</strong> if you forgot it — your data key is kept, so nothing becomes unreadable."
+    let set_up = enrolled(sess);
+    let main = if set_up {
+        "<div class=\"panel\" id=\"kk-manage\">
+<h2>change your passphrase or recovery phrase</h2>
+<p class=\"hint\">Unlock first, then choose what to change. Your files and mail stay readable either way.</p>
+<button id=\"kk-new-pass\" type=\"button\">new passphrase</button>
+<button id=\"kk-new-recovery\" type=\"button\">new recovery phrase</button>
+<span id=\"kk-manage-status\" class=\"hint\" role=\"status\"></span>
+</div>
+<div class=\"panel\" id=\"recover\">
+<h2>forgot your passphrase?</h2>
+<label for=\"kk-recovery\">your recovery phrase (twelve words)</label>
+<input id=\"kk-recovery\" autocomplete=\"off\" spellcheck=\"false\">
+<button id=\"kk-recover\" type=\"button\">use it to set a new passphrase →</button>
+<span id=\"kk-recover-status\" class=\"hint\" role=\"status\"></span>
+</div>"
+            .to_string()
     } else {
-        "Read mail and chat by typing a passphrase instead of pasting your PGP private key."
-    };
-    let body = format!("<h1>passphrase unlock</h1>
-<p class=\"hint\">{lede}</p>
-<div class=\"panel\" id=\"kk-panel\">
-<h2>1. your new passphrase</h2>
+        "<div class=\"panel\" id=\"kk-setup\">
+<h2>1. your passphrase</h2>
 <p><code id=\"kk-pass\" style=\"font-size:1.05rem\"></code> <button id=\"kk-new\" type=\"button\">different words</button></p>
-<p class=\"hint\">Six random words (~77 bits). <strong>Write it down or put it in a password manager now.</strong> The server never sees it and cannot reset it. If you lose it you can set a new one here, but you will need your PGP key to do so.</p>
+<p class=\"hint\">Six random words. You type this to unlock, once per session. <strong>Put it in a password manager or write it down.</strong></p>
 <label for=\"kk-confirm\">type it back to confirm</label>
 <input id=\"kk-confirm\" autocomplete=\"off\" spellcheck=\"false\">
-<h2>2. your PGP private key — this one last time</h2>
-<label for=\"kk-key\">private key (armored, in memory only — never sent or stored)</label>
-<textarea id=\"kk-key\" rows=\"4\" placeholder=\"-----BEGIN PGP PRIVATE KEY BLOCK-----
-...
------END PGP PRIVATE KEY BLOCK-----\"></textarea>
-<label for=\"kk-keypass\">key passphrase (leave blank if it has none)</label>
-<input type=\"password\" id=\"kk-keypass\" autocomplete=\"off\">
-<button id=\"kk-go\" type=\"button\">set up passphrase unlock →</button>
+<h2>2. your recovery phrase</h2>
+<p><code id=\"kk-rec\" style=\"font-size:1.05rem\"></code></p>
+<p class=\"hint\">Twelve words that open your data if you forget the passphrase. <strong>Keep it offline</strong>: on paper, or the file below somewhere safe.</p>
+<button id=\"kk-rec-file\" type=\"button\">save it as a file</button>
+<label><input type=\"checkbox\" id=\"kk-rec-kept\"> I've saved my recovery phrase</label>
+<button id=\"kk-go\" type=\"button\">set up encryption →</button>
 <span id=\"kk-status\" class=\"hint\" role=\"status\"></span>
-</div>
-<p class=\"hint\">What this does: your browser opens your existing data key with the PGP key, wraps it a second time under your passphrase (Argon2id, 64 MiB — takes a second or two), and creates a mail/chat key stored encrypted under the data key. New messages are encrypted to <em>both</em> that key and your PGP key, so <code>gpg</code> and C2-Panel keep working. Messages from before this are encrypted only to your PGP key; reading those still needs it.</p>
-<p class=\"hint\"><a href=\"/mail\">← inbox</a></p>
+</div>"
+            .to_string()
+    };
+    let unlock = if set_up {
+        super::unlock_panel(sess)
+    } else {
+        ""
+    };
+    let body = format!("<h1>your encryption</h1>
+<p class=\"hint\">Your files and mail are encrypted in this browser with a key only you can open. The server stores it only locked, and never sees your passphrase or recovery phrase.</p>
+{unlock}
+{main}
+<p class=\"hint\"><strong>If you lose both the passphrase and the recovery phrase, your files and mail can't be opened by anyone</strong>, including the co-op's admins. They can help you back into your account, not into your data. That's what keeps it private.</p>
+<p class=\"hint\"><a href=\"/mail\">← inbox</a> · <a href=\"/files\">files</a></p>
 <script src=\"/keys.mjs\" type=\"module\"></script>");
     page(title, &body, StatusCode::OK, Some(sess))
 }
@@ -571,16 +569,7 @@ async fn inbox(
     let js = sess.js_enabled;
     let reader = if js {
         format!(
-            "{}{}<div class=\"panel\" id=\"pgp-panel\">
-<label for=\"pgp-key\">your private key (armored, in-memory only — never sent or stored)</label>
-<textarea id=\"pgp-key\" placeholder=\"-----BEGIN PGP PRIVATE KEY BLOCK-----
-...
------END PGP PRIVATE KEY BLOCK-----\" rows=\"4\"></textarea>
-<label for=\"pgp-pass\">passphrase (leave blank if your key is not passphrase-protected)</label>
-<input type=\"password\" id=\"pgp-pass\" autocomplete=\"off\" placeholder=\"key passphrase\">
-<button id=\"pgp-load\" type=\"button\">decrypt inbox</button>
-<span id=\"pgp-status\" class=\"hint\" role=\"status\"></span>
-</div>{}
+            "{}
 <div id=\"msg-read\" class=\"panel\" hidden tabindex=\"-1\"><h2 id=\"msg-subj\"></h2><p class=\"hint\" id=\"msg-meta\"></p><pre id=\"msg-body\" style=\"white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow:auto\"></pre><div id=\"msg-md\" class=\"md-read\" hidden></div>
 <div class=\"mail-tools\">
   <button type=\"button\" id=\"msg-back\">← back to list</button>
@@ -588,11 +577,8 @@ async fn inbox(
   <form class=\"bare\" method=\"post\" action=\"/mail/compose\"><input type=\"hidden\" name=\"to\" id=\"rp-to\"><input type=\"hidden\" name=\"subject\" id=\"rp-subject\"><input type=\"hidden\" name=\"body\" id=\"rp-body\"><button type=\"submit\">reply →</button></form>
   <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"unread\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">mark unread</button></form>
   <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"trash\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">move to trash</button></form>
-</div></div>
-<p class=\"hint\">Your key stays in this tab's memory only — changing page, replying, or paging through the inbox means pasting it again.</p>",
-            ks_panel(sess),
-            if enrolled(sess) { LEGACY_OPEN } else { "" },
-            if enrolled(sess) { "</details>" } else { "" },
+</div></div>",
+            super::unlock_panel(sess),
         )
     } else {
         "<p class=\"hint\">Messages are encrypted to your key: download one and <code>gpg -d n3xu5-mail-&lt;id&gt;.gpg</code> locally. To read them here instead, turn on in-browser decryption in <a href=\"/account\">account</a>.</p>".into()

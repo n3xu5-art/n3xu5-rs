@@ -17,6 +17,8 @@ pub struct Session {
     pub handle: String,
     pub role: Role,
     pub stage: SessionStage,
+    /// `sha256(token)` as stored: identifies this session's row (D-27's session key lives on it).
+    pub token_hash: String,
     pub pgp_fpr: Option<String>,
     pub pgp_pubkey: Option<String>,
     pub js_enabled: bool,
@@ -104,6 +106,7 @@ pub async fn lookup(
     let Some(token) = token(headers, cookie_name) else {
         return Ok(None);
     };
+    let token_hash = sha256_hex(&token);
     let row: Option<Row> = sqlx::query_as(
         "SELECT s.user_id, s.stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey, u.disabled, u.js_enabled,
                 u.week_start, u.clock_24h,
@@ -111,7 +114,7 @@ pub async fn lookup(
            FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch()",
     )
-    .bind(sha256_hex(&token))
+    .bind(&token_hash)
     .fetch_optional(db)
     .await?;
     let Some(r) = row else { return Ok(None) };
@@ -132,6 +135,7 @@ pub async fn lookup(
         handle: r.handle,
         role,
         stage: session_stage,
+        token_hash,
         pgp_fpr: r.pgp_fpr,
         pgp_pubkey: r.pgp_pubkey,
         js_enabled: r.js_enabled.unwrap_or(0) != 0,

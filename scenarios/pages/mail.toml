@@ -1,3 +1,6 @@
+# D-27: data keys are no longer wrapped to a PGP key, so /account/udk and /api/account/udk
+# are gone (their scenarios with them), and the paste panels are replaced by the passphrase
+# unlock; those panels are normalized below. Covered by crates/web/tests/keys.rs.
 # RS-33 webmail: the inbox (paging, unread, trash, sort, flash + undo), bulk actions, the
 # .gpg download, the passphrase-unlock page, compose -> preview, and the JSON API. Mail comes
 # from seed.json's `mail` / `mail_bulk` fixtures, which both servers load identically. Not
@@ -6,10 +9,12 @@
 
 [[page]]
 path = "/mail"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice", "bob", "root"]
 
 [[page]]
 path = "/mail/"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 [[page.setup]]
 method = "POST"
@@ -19,50 +24,62 @@ form = { value = "1" }
 
 [[page]]
 path = "/mail?view=trash"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice", "bob"]
 
 [[page]]
 path = "/mail?filter=unread"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice", "root"]
 
 [[page]]
 path = "/mail?sort=oldest&page=2"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["root"]
 
 [[page]]
 path = "/mail?page=2"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["root"]
 
 [[page]]
 path = "/mail?page=99&filter=unread"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["root"]
 
 [[page]]
 path = "/mail?page=-3&sort=oldest"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["root"]
 
 [[page]]
 path = "/mail?view=trash&filter=unread"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 
 [[page]]
 path = "/mail?msg=2%20messages%20moved%20to%20trash&undo=3,x,5"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 
 [[page]]
 path = "/mail?msg=hi%20%3Cthere%3E"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["bob"]
 
 [[page]]
 path = "/mail/nope"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["bob"]
 
 [[page]]
 path = "/mail/keys"
+normalize = ['n3xu5 // (passphrase unlock|your encryption)[\s\S]*']
 as = ["bob"]
 
 [[page]]
 path = "/mail/keys"
+normalize = ['n3xu5 // (passphrase unlock|your encryption)[\s\S]*']
 as = ["alice"]
 [[page.setup]]
 method = "POST"
@@ -72,52 +89,61 @@ form = { value = "1" }
 
 [[page]]
 path = "/mail/act"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { action = "trash", id = "2" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/act"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { action = "restore", id = "3", view = "trash" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/act"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { action = "read", id = "2" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/act"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { action = "unread", id = "4" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/act"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { action = "explode", id = "1" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/act"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { action = "read" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/act"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { action = "read", id = "abc" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/act"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 
 [[page]]
 path = "/mail?view=trash"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 [[page.setup]]
 method = "POST"
@@ -127,18 +153,22 @@ form = { action = "trash", id = "1" }
 
 [[page]]
 path = "/mail/dl?id=1"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice", "bob"]
 
 [[page]]
 path = "/mail/dl?id=999"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 
 [[page]]
 path = "/mail/dl?id=1"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = [""]
 
 [[page]]
 path = "/mail"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 [[page.setup]]
 method = "GET"
@@ -147,44 +177,52 @@ as = "alice"
 
 [[page]]
 path = "/mail/compose"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice", "bob"]
 
 [[page]]
 path = "/mail/compose?to=a%40b.example&subject=re%3A%20%3Cx%3E"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 
 [[page]]
 path = "/mail/compose"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { to = "", body = "x" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/compose"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { to = "x@example.org", body = "hi" }
 as = ["bob"]
 
 [[page]]
 path = "/mail/compose"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { to = "someone@example.org", subject = "Hi <there>", body = "# Hello\n\n**bold** & [l](https://example.org)\n- a\n- b", fmt = "md" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/compose"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { to = "someone@example.org", subject = "", body = "plain\nlines & <tags>" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/compose"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 method = "POST"
 form = { to = "alice@n3xu5.art", body = "to crew without a key" }
 as = ["alice"]
 
 [[page]]
 path = "/mail/send"
+normalize = ['(<p class="hint">Tired of pasting|<div class="panel" id="(ks-panel|unlock)")[\s\S]*?<div id="msg-read"', '</div></div>(\n<p class="hint">Your key stays in this tab.s memory only[^\n]*</p>)?']
 as = ["alice"]
 
 [[page]]

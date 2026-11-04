@@ -267,6 +267,25 @@ impl FromRequestParts<AppState> for App {
     }
 }
 
+/// The one unlock prompt (D-27, `/unlock.mjs`): the passphrase once per session, never a pasted
+/// key. Before encryption is set up, a pointer to setting it up instead.
+pub fn unlock_panel(sess: &Session) -> &'static str {
+    if sess.data_pubkey.as_deref().is_none_or(str::is_empty) {
+        return "<div class=\"panel\" id=\"unlock\" data-state=\"setup\">
+<p>Your files and mail are encrypted in your browser with a key only you can open. <a href=\"/mail/keys\">Set up encryption →</a> (a passphrase and a recovery phrase, about a minute).</p>
+</div>";
+    }
+    "<div class=\"panel\" id=\"unlock\" data-state=\"locked\">
+<label for=\"unlock-pass\">your passphrase</label>
+<input type=\"password\" id=\"unlock-pass\" autocomplete=\"current-password\" placeholder=\"word-word-word-word-word-word\">
+<label><input type=\"checkbox\" id=\"unlock-stay\"> stay unlocked on this device until I sign out</label>
+<button id=\"unlock-go\" type=\"button\">unlock</button>
+<span id=\"unlock-status\" class=\"hint\" role=\"status\"></span>
+<p class=\"hint\">Forgot it? <a href=\"/mail/keys#recover\">Use your recovery phrase</a>.</p>
+</div>
+<script src=\"/unlock.mjs\" type=\"module\"></script>"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

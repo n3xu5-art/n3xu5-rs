@@ -2,3 +2,5 @@
 [[page]]
 path = "/sso"
 as = ["bob", "alice", "root"]
+# Not in the reference: the settings tile (RS-81).
+normalize = ['<a href="/account"><strong>account</strong><span>[^<]*</span></a>(<a href="/settings"><strong>settings</strong><span>[^<]*</span></a>)?']

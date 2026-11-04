@@ -15,8 +15,13 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 /// Open a fresh in-memory database with foreign keys enforced and the baseline applied.
 pub async fn open_memory() -> sqlx::Result<SqlitePool> {
     let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
+    // The database lives only as long as its one connection: sqlx's default idle timeout
+    // (10 min) and max lifetime (30 min) would close it and silently start an empty one.
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
+        .min_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
         .connect_with(options)
         .await?;
     MIGRATOR.run(&pool).await?;

@@ -1,79 +1,21 @@
 import { decrypt, readMessage } from '/openpgp.min.mjs';
 import { renderMarkdown } from '/md.mjs';
-import { loadPrivateKey, ensureUdk, rewrapUdk, unlockWithPassphrase } from '/udk.mjs';
-let privKey = null;
-const unlocked = [];   // every key we can try: the data key (passphrase) and/or a pasted PGP key
-const keyInput = document.getElementById('pgp-key');
-const passInput = document.getElementById('pgp-pass');
-const loadBtn = document.getElementById('pgp-load');
-const status = document.getElementById('pgp-status');
-const pgpPanel = document.getElementById('pgp-panel');
+import { whenUnlocked } from '/unlock.mjs';
+const unlocked = [];   // the data private key, once the shared unlock prompt (/unlock.mjs) opens it
 const msgRead = document.getElementById('msg-read');
 const msgSubj = document.getElementById('msg-subj');
 const msgMeta = document.getElementById('msg-meta');
 const msgBody = document.getElementById('msg-body');
-async function loadKey() {
-  const armored = keyInput.value.trim();
-  if (!armored) { status.textContent = 'paste your key first'; status.className = 'err'; return; }
-  status.textContent = 'loading key...'; status.className = 'hint';
-  try {
-    privKey = await loadPrivateKey(armored, passInput ? passInput.value : '');
-    unlocked.push(privKey);
-    if (passInput) passInput.value = '';
-    status.textContent = 'key loaded — decrypting inbox...'; status.className = 'ok';
-    // Round 5.1: unlock (or create) the user data key. Non-fatal for mail — the
-    // UDK is what files and future services encrypt to, and reading mail needs
-    // only the loaded PGP key — so an unlock failure is reported, not thrown.
-    try {
-      await ensureUdk(privKey, await (await fetch('/auth/session')).json());
-      status.textContent = 'key loaded · data key unlocked — decrypting inbox...';
-    } catch (e) {
-      status.textContent = e.rotation
-        ? 'key loaded, but your data key is wrapped to a previous key.'
-        : 'key loaded, but the data key failed to unlock: ' + e.message;
-      status.className = 'err';
-      if (e.rotation) {
-        const rw = document.createElement('button');
-        rw.textContent = 're-wrap data key to current key →';
-        rw.addEventListener('click', async () => {
-          try {
-            await rewrapUdk(privKey);
-            status.textContent = 'data key re-wrapped to your current key.'; status.className = 'ok';
-            rw.remove();
-          } catch (e2) { status.textContent = 're-wrap failed: ' + e2.message; status.className = 'err'; }
-        });
-        status.parentElement.appendChild(rw);
-      }
-    }
-    const dr = await decryptList();
-    pgpPanel.textContent = '';
-    const p1 = document.createElement('p');
-    p1.className = dr.ok === dr.total ? 'ok' : 'err';
-    p1.textContent = 'key loaded (in memory only). ' + (dr.total
-      ? (dr.ok === dr.total ? 'decrypted ' + dr.ok + ' subject' + (dr.ok === 1 ? '' : 's') + '. '
-        : dr.ok === 0 ? 'could not decrypt any subjects on this page — is this the right key? '
-        : 'decrypted ' + dr.ok + ' of ' + dr.total + ' subjects; the rest are not encrypted to this key. ') : '');
-    const clr1 = document.createElement('button');
-    clr1.id = 'pgp-clear';
-    clr1.textContent = 'clear key';
-    p1.appendChild(clr1);
-    pgpPanel.appendChild(p1);
-    clr1.addEventListener('click', () => { privKey = null; location.reload(); });
-  } catch (e) { status.textContent = 'key error: ' + e.message; status.className = 'err'; }
-}
-loadBtn.addEventListener('click', loadKey);
-const ksGo = document.getElementById('ks-go');
-if (ksGo) ksGo.addEventListener('click', async () => {
-  const ks = document.getElementById('ks-status'), pw = document.getElementById('ks-pass');
-  if (!pw.value.trim()) { ks.textContent = 'enter your passphrase'; ks.className = 'err'; return; }
-  ksGo.disabled = true; ks.textContent = 'unlocking (a second or two)...'; ks.className = 'hint';
-  try {
-    unlocked.push(await unlockWithPassphrase(pw.value));
-    pw.value = '';
-    ks.className = 'ok';
-    const dr = await decryptList();
-    ks.textContent = 'unlocked' + (dr.total ? ' · decrypted ' + dr.ok + ' of ' + dr.total + ' subjects' + (dr.ok < dr.total ? ' — older mail needs your PGP key (see below)' : '') : '');
-  } catch (e) { ks.textContent = e.message; ks.className = 'err'; ksGo.disabled = false; }
+whenUnlocked().then(async dataKey => {
+  unlocked.push(dataKey);
+  const dr = await decryptList();
+  const note = document.getElementById('unlock');
+  if (note && dr.total && dr.ok < dr.total) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = 'decrypted ' + dr.ok + ' of ' + dr.total + ' subjects on this page.';
+    note.appendChild(p);
+  }
 });
 async function decryptMeta(encB64) {
   if (!encB64 || !unlocked.length) return null;
@@ -85,7 +27,7 @@ async function decryptMeta(encB64) {
   } catch { return null; }
 }
 async function decryptList() {
-  const prog = document.getElementById('ks-status') || status;
+  const prog = document.getElementById('unlock-status') || { set textContent(_) {} };
   const trs = [...document.querySelectorAll('tr[data-id]')].filter(tr => tr.getAttribute('data-enc') && !tr.dataset.done);
   let done = 0, ok = 0;
   for (let i = 0; i < trs.length; i += 5) {

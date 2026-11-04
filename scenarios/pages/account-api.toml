@@ -1,3 +1,6 @@
+# D-27: data keys are no longer wrapped to a PGP key, so /account/udk and /api/account/udk
+# are gone (their scenarios with them), and the paste panels are replaced by the passphrase
+# unlock; those panels are normalized below. Covered by crates/web/tests/keys.rs.
 # RS-24 account JSON API: the routes that behave as the reference's (user pages, the user data
 # key, keyless-unlock blobs). /api/account/password, /handle, /key and /key/verify differ by
 # design (no password is typed on an app; a fresh IdP sign-in instead) and are covered by
@@ -77,44 +80,6 @@ method = "POST"
 path = "/api/account/page"
 as = "bob"
 json = '{"slug":"a","content":"x"}'
-
-[[page]]
-path = "/api/account/udk"
-as = ["bob", "alice", ""]
-
-[[page]]
-path = "/api/account/udk"
-method = "POST"
-json = '{"udk_wrapped":"short"}'
-as = ["bob"]
-
-[[page]]
-path = "/api/account/udk"
-method = "POST"
-json = '{"udk_wrapped":7}'
-as = ["bob"]
-
-[[page]]
-path = "/api/account/udk"
-method = "POST"
-json = '{"udk_wrapped":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}'
-as = ["bob"]
-
-[[page]]
-path = "/api/account/udk"
-method = "POST"
-json = '{"udk_wrapped":"-----BEGIN PGP MESSAGE-----\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PGP MESSAGE-----"}'
-as = ["bob", ""]
-
-[[page]]
-path = "/api/account/udk"
-as = ["bob"]
-normalize = ['"udk_created_at":\d+']
-[[page.setup]]
-method = "POST"
-path = "/api/account/udk"
-as = "bob"
-json = '{"udk_wrapped":"-----BEGIN PGP MESSAGE-----\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PGP MESSAGE-----"}'
 
 [[page]]
 path = "/api/account/keyless"
@@ -210,8 +175,3 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:zines","level":"manage"}'
-[[page.setup]]
-method = "POST"
-path = "/api/account/udk"
-as = "bob"
-json = '{"udk_wrapped":"-----BEGIN PGP MESSAGE-----\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PGP MESSAGE-----"}'

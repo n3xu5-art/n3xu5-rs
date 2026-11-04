@@ -47,10 +47,14 @@ pub fn routes() -> Router<AppState> {
         .route("/api/account/pages", get(api::pages))
         .route("/api/account/page", post(api::page))
         .route("/api/account/page/delete", post(api::page_delete))
-        .route("/api/account/udk", get(api::udk_get).post(api::udk_post))
         .route(
             "/api/account/keyless",
             get(api::keyless_get).post(api::keyless_post),
+        )
+        .route("/api/account/session-key", get(api::session_key_get))
+        .route(
+            "/api/account/session-key/forget",
+            post(api::session_key_forget),
         )
 }
 
@@ -134,9 +138,6 @@ async fn account(
                     Err(e) => return account_page(&ctx, &sess, &format!("error: {e}")).await,
                     Ok(fpr) => {
                         sess.pgp_fpr = Some(fpr.clone());
-                        if sess.udk_wrapped.is_some() {
-                            return Ok(udk_rewrap_page(&sess, &fpr));
-                        }
                         let short: String = fpr.chars().take(16).collect();
                         return account_page(&ctx, &sess, &format!("new key active ({short}…)."))
                             .await;
@@ -170,29 +171,6 @@ async fn account(
                 sess.js_enabled = val == 1;
                 let word = if val == 1 { "enabled" } else { "disabled" };
                 return account_page(&ctx, &sess, &format!("JavaScript {word}.")).await;
-            }
-            "/account/udk" => {
-                let blob = field("udk_wrapped");
-                if let Some(bad) = udk_problem(&blob) {
-                    return account_page(&ctx, &sess, &format!("error: {bad}")).await;
-                }
-                sqlx::query(
-                    "UPDATE users SET udk_wrapped = ?, udk_created_at = COALESCE(udk_created_at, unixepoch()) WHERE id = ?",
-                )
-                .bind(&blob)
-                .bind(sess.user_id.0)
-                .execute(&db)
-                .await?;
-                sess.udk_wrapped = Some(blob);
-                if sess.udk_created_at.is_none() {
-                    sess.udk_created_at = Some(now());
-                }
-                return account_page(
-                    &ctx,
-                    &sess,
-                    "user data key stored. it is wrapped to your PGP key and cannot be opened by the server.",
-                )
-                .await;
             }
             "/account/page" => {
                 let msg = match save_page(
@@ -399,21 +377,6 @@ async fn commit_rotation(
     Ok(Ok(fpr))
 }
 
-/// `validateUdkBlob`: a shape check only; the server never parses or opens the blob.
-fn udk_problem(b: &str) -> Option<&'static str> {
-    if b.is_empty() {
-        return Some("udk_wrapped (armored PGP message) required");
-    }
-    let len = b.encode_utf16().count();
-    if !(64..=64 * 1024).contains(&len) {
-        return Some("udk_wrapped: not a plausible armored PGP message");
-    }
-    if !b.trim().starts_with("-----BEGIN PGP MESSAGE-----") {
-        return Some("udk_wrapped must be an armored PGP message");
-    }
-    None
-}
-
 /// `savePage`.
 async fn save_page(
     ctx: &Ctx<'_>,
@@ -512,66 +475,19 @@ async fn delete_page(
 
 // ── pages ────────────────────────────────────────────────────────────────────────────────
 
-/// `new Date(t * 1000).toISOString().slice(0, 10)`.
-fn day(t: i64) -> String {
-    let days = t.div_euclid(86_400);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// `udkSection(sess)`.
+/// The member's encryption (D-27): set up or not, and where to manage it. Replaces the
+/// reference's `udkSection`, which took a data key wrapped to a PGP key by hand.
 fn udk_section(sess: &Session) -> String {
-    let has = sess.udk_wrapped.is_some();
-    let paste = format!(
-        "<form method=\"post\" action=\"/account/udk\">
-  <label>wrapped user data key (armored PGP message)</label>
-  <textarea name=\"udk_wrapped\" required placeholder=\"-----BEGIN PGP MESSAGE-----\"></textarea>
-  <input type=\"submit\" value=\"{}\"></form>",
-        if has {
-            "store re-wrapped key →"
-        } else {
-            "store wrapped key →"
-        }
-    );
-    if has {
-        let created = sess
-            .udk_created_at
-            .map_or_else(|| "an unknown date".to_string(), day);
-        return format!(
-            "<h2>user data key</h2>
-<p class=\"hint\">One random key per member, generated in your browser and wrapped to your PGP public key. It is the single primitive your private data encrypts to — the server holds only the wrapped blob and cannot open it. Rotating your PGP key <em>re-wraps</em> this blob instead of regenerating it, so existing encrypted data stays readable.</p>
-<p class=\"ok\">set on {created}.</p>
-<p class=\"hint\">Re-wrapping (e.g. after a key rotation you did with JavaScript off):</p>
-{paste}"
-        );
+    if sess.data_pubkey.as_deref().is_some_and(|k| !k.is_empty()) {
+        "<h2>your encryption</h2>
+<p class=\"ok\">set up. Files and mail unlock with your passphrase.</p>
+<p class=\"hint\">Change your passphrase or recovery phrase, or recover a forgotten passphrase: <a href=\"/mail/keys\">your encryption →</a></p>"
+            .to_string()
+    } else {
+        "<h2>your encryption</h2>
+<p class=\"hint\">Not set up yet. Your files and mail are encrypted in your browser with a key only you can open, behind a passphrase and a recovery phrase: <a href=\"/mail/keys\">set up encryption →</a></p>"
+            .to_string()
     }
-    if sess.pgp_pubkey.is_none() {
-        let who = if sess.role.is_crew() {
-            "Crew accounts require one (rotate form below)."
-        } else {
-            "Ask an admin to register one for you."
-        };
-        return format!(
-            "<h2>user data key</h2>
-<p class=\"hint\">A user data key is generated in your browser and wrapped to your PGP public key — and you have no public key on file, so there is nothing to wrap it to. {who}</p>"
-        );
-    }
-    format!(
-        "<h2>user data key</h2>
-<p class=\"hint\">One random key per member, generated in your browser and wrapped to your PGP public key — the server only ever sees the wrapped blob and cannot open it. You have not created one yet.</p>
-<p class=\"hint\">With JavaScript on, visiting <a href=\"/mail\">webmail</a> creates and unlocks it automatically. Without JavaScript, wrap 32 random bytes to your own PGP key and paste the armored result here:</p>
-<p class=\"hint\"><code>head -c 32 /dev/urandom | gpg --armor --encrypt --recipient {}</code></p>
-{paste}",
-        esc(sess.pgp_fpr.as_deref().unwrap_or(""))
-    )
 }
 
 #[derive(sqlx::FromRow)]
@@ -666,6 +582,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
         "<h1>account — {handle}</h1>
 {note}
 <p class=\"hint\">role: {role}{key}</p>
+<p class=\"hint\">Every setting in one place, including display and sign-in: <a href=\"/settings\">settings →</a></p>
 {udk}
 <h2>my pages</h2>
 <p class=\"hint\">One homepage at <code>{base}</code>, plus up to {max_pages} project pages at <code>{base}/p/&lt;slug&gt;</code>. Markdown or raw HTML, {kb}KB each.</p>
@@ -725,41 +642,6 @@ fn key_challenge_page(challenge: &str, fpr: &str) -> Response {
     )
 }
 
-/// `udkRewrapPage(sess)`: the data key is still wrapped to the old key; re-wrap it in the
-/// browser (`/rewrap.mjs`) or by hand with gpg.
-fn udk_rewrap_page(sess: &Session, fpr: &str) -> Response {
-    let fpr_e = esc(fpr);
-    let scripts = if sess.js_enabled {
-        "<script src=\"/rewrap.mjs\" type=\"module\"></script>".to_string()
-    } else {
-        format!(
-            "<p class=\"note\">Inline re-wrapping needs JavaScript (it runs in your browser with your key in memory only — the server never sees either). With it off, do it by hand: decrypt your data key with your <em>old</em> key (<code>gpg -d &lt; blob &gt; &gt; /tmp/udk.bin</code>), re-encrypt the bytes to your new key (<code>gpg --armor --encrypt --recipient {fpr_e} /tmp/udk.bin</code>), then paste the result into the form at <a href=\"/account\">/account</a>.</p>"
-        )
-    };
-    let short = esc(&fpr.chars().take(16).collect::<String>());
-    super::doc(
-        "account — re-wrap data key",
-        &format!(
-            "<h1>re-wrap your data key</h1>
-<p class=\"ok\">new key active ({short}…).</p>
-<p class=\"hint\">Your <strong>user data key</strong> is still wrapped to your <em>previous</em> PGP key. Private data encrypts to the UDK, so the UDK itself must now be re-wrapped to your new key — this is what keeps your existing encrypted data readable after rotation. Unwrapping happens in your browser with your old private key, which stays in memory and is never sent anywhere.</p>
-<div class=\"panel\" id=\"udk-rewrap\">
-<label>previous private key (in memory only, never sent)</label>
-<textarea id=\"udk-rewrap-key\" autocomplete=\"off\" rows=\"4\" placeholder=\"-----BEGIN PGP PRIVATE KEY BLOCK-----\n…\n-----END PGP PRIVATE KEY BLOCK-----\"></textarea>
-<label>passphrase (leave blank if your key is not passphrase-protected)</label>
-<input type=\"password\" id=\"udk-rewrap-pass\" autocomplete=\"off\" placeholder=\"key passphrase\">
-<button id=\"udk-rewrap-go\" type=\"button\">re-wrap data key →</button>
-<span id=\"udk-rewrap-status\" class=\"hint\"></span>
-</div>
-{scripts}
-<p class=\"hint\"><a href=\"/account\">continue to account →</a> — you can also do this later.</p>"
-        ),
-        StatusCode::OK,
-        Some(sess),
-        "",
-    )
-}
-
 /// The account JSON API (`/api/account/*`, for C2-Panel and the browser modules), with the
 /// page's rules: no password is typed here. `password` points at the IdP; a handle change or
 /// a key rotation needs a sign-in proven at the IdP in the last [`FRESH_SECS`] (the reference
@@ -778,7 +660,7 @@ mod api {
     use super::{Ctx, fresh};
     use crate::apps::App;
     use crate::error::AppError;
-    use crate::session::Session;
+    use crate::session::{Session, sha256_hex};
     use crate::state::AppState;
 
     fn json(body: String) -> Response {
@@ -1018,62 +900,40 @@ mod api {
             .map_or_else(|| "null".into(), json_str)
     }
 
-    pub async fn udk_get(app: App) -> Result<Response, AppError> {
-        let sess = try_r!(session(&app));
-        Ok(json(format!(
-            "{{\"udk_wrapped\":{},\"udk_created_at\":{},\"has_pgp\":{}}}",
-            opt_str(sess.udk_wrapped.as_deref()),
-            sess.udk_created_at
-                .filter(|&t| t != 0)
-                .map_or_else(|| "null".into(), |t| t.to_string()),
-            sess.pgp_pubkey.as_deref().is_some_and(|k| !k.is_empty())
-        )))
-    }
-
-    pub async fn udk_post(
-        app: App,
-        State(state): State<AppState>,
-        headers: HeaderMap,
-        body: Bytes,
-    ) -> Result<Response, AppError> {
-        let (sess, b) = try_r!(gate(&app, &headers, &body));
-        let blob = match b.get("udk_wrapped") {
-            Some(Value::String(s)) => s.as_str(),
-            _ => "",
-        };
-        if let Some(bad) = super::udk_problem(blob) {
-            return Ok(AppError::new(StatusCode::BAD_REQUEST, bad).into_response());
-        }
-        sqlx::query("UPDATE users SET udk_wrapped = ?, udk_created_at = COALESCE(udk_created_at, unixepoch()) WHERE id = ?")
-            .bind(blob)
-            .bind(sess.user_id.0)
-            .execute(&state.db().await)
-            .await?;
-        Ok(json("{\"ok\":true}".into()))
-    }
-
     pub async fn keyless_get(
         app: App,
         State(state): State<AppState>,
     ) -> Result<Response, AppError> {
         let sess = try_r!(session(&app));
-        let (kdf, udk, data_pub, data_priv): (Option<String>, Option<String>, Option<String>, Option<String>) =
-            sqlx::query_as(
-                "SELECT udk_pass_kdf, udk_pass_wrapped, data_pubkey, data_privkey_wrapped FROM users WHERE id = ?",
-            )
-            .bind(sess.user_id.0)
-            .fetch_one(&state.db().await)
-            .await?;
+        let row: KeylessRow = sqlx::query_as(
+            "SELECT udk_pass_kdf, udk_pass_wrapped, data_pubkey, data_privkey_wrapped,
+                    udk_recovery_kdf, udk_recovery_wrapped FROM users WHERE id = ?",
+        )
+        .bind(sess.user_id.0)
+        .fetch_one(&state.db().await)
+        .await?;
         // `JSON.parse(kdf)`, re-serialized: the column holds `JSON.stringify` output already,
         // so a value that parses is written back as stored (keeping its key order).
-        let kdf = kdf
-            .filter(|k| !k.is_empty() && serde_json::from_str::<Value>(k).is_ok())
-            .unwrap_or_else(|| "null".into());
+        let parsed = |k: Option<String>| {
+            k.filter(|k| !k.is_empty() && serde_json::from_str::<Value>(k).is_ok())
+                .unwrap_or_else(|| "null".into())
+        };
+        // D-27: the recovery wrapper is listed only once set, so every response the reference
+        // could give stays byte-identical.
+        let recovery = match (row.udk_recovery_kdf, row.udk_recovery_wrapped.as_deref()) {
+            (Some(k), Some(w)) if !w.is_empty() => format!(
+                ",\"recovery_kdf\":{},\"udk_recovery_wrapped\":{}",
+                parsed(Some(k)),
+                opt_str(Some(w))
+            ),
+            _ => String::new(),
+        };
         Ok(json(format!(
-            "{{\"kdf\":{kdf},\"udk_pass_wrapped\":{},\"data_pubkey\":{},\"data_privkey_wrapped\":{}}}",
-            opt_str(udk.as_deref()),
-            opt_str(data_pub.as_deref()),
-            opt_str(data_priv.as_deref())
+            "{{\"kdf\":{},\"udk_pass_wrapped\":{},\"data_pubkey\":{},\"data_privkey_wrapped\":{}{recovery}}}",
+            parsed(row.udk_pass_kdf),
+            opt_str(row.udk_pass_wrapped.as_deref()),
+            opt_str(row.data_pubkey.as_deref()),
+            opt_str(row.data_privkey_wrapped.as_deref())
         )))
     }
 
@@ -1107,31 +967,28 @@ mod api {
     ) -> Result<Response, AppError> {
         let (sess, b) = try_r!(gate(&app, &headers, &body));
         let bad = |m: &str| AppError::new(StatusCode::BAD_REQUEST, m).into_response();
-        let kdf = b.get("kdf").and_then(Value::as_object);
-        let k = |f: &str| kdf.and_then(|o| o.get(f));
-        let in_range = |f: &str, lo: f64, hi: f64| {
-            let x = num(k(f));
-            x >= lo && x <= hi
+        let Some(stored) = stored_kdf(b.get("kdf")) else {
+            return Ok(bad(KDF_RULE));
         };
-        let salt_ok =
-            matches!(k("salt"), Some(Value::String(s)) if b64(s) && (20..=64).contains(&s.len()));
-        let kdf_ok = truthy(b.get("kdf"))
-            && k("alg") == Some(&Value::String("argon2id".into()))
-            && in_range("t", 2.0, 10.0)
-            && in_range("m", 19_456.0, 262_144.0)
-            && in_range("p", 1.0, 4.0)
-            && salt_ok;
-        if !kdf_ok {
-            return Ok(bad(
-                "kdf: argon2id with t 2-10, m 19456-262144 KiB, p 1-4 and a >=16-byte salt required",
-            ));
-        }
         for n in ["udk_pass_wrapped", "data_privkey_wrapped"] {
-            let ok = matches!(b.get(n), Some(Value::String(v)) if b64(v) && (40..=32 * 1024).contains(&v.len()));
-            if !ok {
+            if !wrapped_ok(b.get(n)) {
                 return Ok(bad(&format!("{n}: not a plausible wrapped blob")));
             }
         }
+        // D-27: an optional second wrapper of the data key, under the recovery phrase or file.
+        let recovery = match (b.get("recovery_kdf"), b.get("udk_recovery_wrapped")) {
+            (None, None) => None,
+            (k, w) => match stored_kdf(k) {
+                Some(k) if wrapped_ok(w) => Some((k, text(w))),
+                Some(_) => return Ok(bad("udk_recovery_wrapped: not a plausible wrapped blob")),
+                None => return Ok(bad(&format!("recovery_{KDF_RULE}"))),
+            },
+        };
+        let verifier = match b.get("verifier") {
+            None => None,
+            Some(Value::String(v)) if b64(v) && v.len() == 44 => Some(sha256_hex(v)),
+            Some(_) => return Ok(bad("verifier: base64 of 32 bytes")),
+        };
         let pubkey = match b.get("data_pubkey") {
             Some(Value::String(p))
                 if p.starts_with("-----BEGIN PGP PUBLIC KEY BLOCK-----")
@@ -1147,11 +1004,24 @@ mod api {
             return Ok(bad("data_pubkey: unreadable or has no encryption subkey"));
         }
         let db = state.db().await;
-        let current: Option<String> =
-            sqlx::query_scalar("SELECT data_pubkey FROM users WHERE id = ?")
+        let (current, held): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT data_pubkey, udk_verifier FROM users WHERE id = ?")
                 .bind(sess.user_id.0)
                 .fetch_one(&db)
                 .await?;
+        // Once a verifier is on file, only someone who has unwrapped the data key can replace
+        // its wrappers (a stolen session alone can't lock the member out of their data).
+        if let Some(held) = held.as_deref().filter(|h| !h.is_empty()) {
+            use subtle::ConstantTimeEq as _;
+            let shown = verifier.as_deref().unwrap_or("");
+            if !bool::from(held.as_bytes().ct_eq(shown.as_bytes())) {
+                return Ok(AppError::new(
+                    StatusCode::FORBIDDEN,
+                    "unlock your data key first: changing how it's protected needs proof you hold it",
+                )
+                .into_response());
+            }
+        }
         if current
             .as_deref()
             .is_some_and(|c| !c.is_empty() && c != pubkey)
@@ -1162,47 +1032,114 @@ mod api {
             )
             .into_response());
         }
-        let null = Value::Null;
-        let stored = format!(
-            "{{\"alg\":\"argon2id\",\"t\":{},\"m\":{},\"p\":{},\"salt\":{}}}",
-            raw(k("t").unwrap_or(&null)),
-            raw(k("m").unwrap_or(&null)),
-            raw(k("p").unwrap_or(&null)),
-            raw(k("salt").unwrap_or(&null))
-        );
+        let (rec_kdf, rec_wrapped) = recovery.unzip();
         sqlx::query(
-            "UPDATE users SET udk_pass_kdf = ?, udk_pass_wrapped = ?, data_pubkey = ?, data_privkey_wrapped = ? WHERE id = ?",
+            "UPDATE users SET udk_pass_kdf = ?, udk_pass_wrapped = ?, data_pubkey = ?, data_privkey_wrapped = ?,
+                    udk_recovery_kdf = COALESCE(?, udk_recovery_kdf),
+                    udk_recovery_wrapped = COALESCE(?, udk_recovery_wrapped),
+                    udk_verifier = COALESCE(udk_verifier, ?)
+              WHERE id = ?",
         )
         .bind(stored)
         .bind(text(b.get("udk_pass_wrapped")))
         .bind(pubkey)
         .bind(text(b.get("data_privkey_wrapped")))
+        .bind(rec_kdf)
+        .bind(rec_wrapped)
+        .bind(verifier)
         .bind(sess.user_id.0)
         .execute(&db)
         .await?;
         Ok(json("{\"ok\":true}".into()))
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn day_matches_to_iso_string_date() {
-        assert_eq!(day(0), "1970-01-01");
-        assert_eq!(day(951_782_400), "2000-02-29");
+    #[derive(sqlx::FromRow)]
+    struct KeylessRow {
+        udk_pass_kdf: Option<String>,
+        udk_pass_wrapped: Option<String>,
+        data_pubkey: Option<String>,
+        data_privkey_wrapped: Option<String>,
+        udk_recovery_kdf: Option<String>,
+        udk_recovery_wrapped: Option<String>,
     }
 
-    #[test]
-    fn udk_blob_shape_check() {
-        assert!(udk_problem("").is_some());
-        assert!(
-            udk_problem("-----BEGIN PGP MESSAGE-----").is_some(),
-            "too short"
+    const KDF_RULE: &str =
+        "kdf: argon2id with t 2-10, m 19456-262144 KiB, p 1-4 and a >=16-byte salt required";
+
+    /// A keyless KDF object checked the reference's way, re-serialized for storage.
+    fn stored_kdf(v: Option<&Value>) -> Option<String> {
+        let kdf = v.and_then(Value::as_object);
+        let k = |f: &str| kdf.and_then(|o| o.get(f));
+        let in_range = |f: &str, lo: f64, hi: f64| {
+            let x = num(k(f));
+            x >= lo && x <= hi
+        };
+        let salt_ok =
+            matches!(k("salt"), Some(Value::String(s)) if b64(s) && (20..=64).contains(&s.len()));
+        let ok = truthy(v)
+            && k("alg") == Some(&Value::String("argon2id".into()))
+            && in_range("t", 2.0, 10.0)
+            && in_range("m", 19_456.0, 262_144.0)
+            && in_range("p", 1.0, 4.0)
+            && salt_ok;
+        let null = Value::Null;
+        ok.then(|| {
+            format!(
+                "{{\"alg\":\"argon2id\",\"t\":{},\"m\":{},\"p\":{},\"salt\":{}}}",
+                raw(k("t").unwrap_or(&null)),
+                raw(k("m").unwrap_or(&null)),
+                raw(k("p").unwrap_or(&null)),
+                raw(k("salt").unwrap_or(&null))
+            )
+        })
+    }
+
+    fn wrapped_ok(v: Option<&Value>) -> bool {
+        matches!(v, Some(Value::String(v)) if b64(v) && (40..=32 * 1024).contains(&v.len()))
+    }
+
+    /// D-27, "unlock once per session": the server half of the key that keeps this session's
+    /// unlocked data key in the browser. Made on first request, returned only to this
+    /// session, gone with the session row (sign-out, expiry, "sign out everywhere").
+    pub async fn session_key_get(
+        app: App,
+        State(state): State<AppState>,
+    ) -> Result<Response, AppError> {
+        let sess = try_r!(session(&app));
+        let db = state.db().await;
+        sqlx::query(
+            "UPDATE sessions SET client_key = ? WHERE token_hash = ? AND client_key IS NULL",
+        )
+        .bind(crate::idp::new_token())
+        .bind(&sess.token_hash)
+        .execute(&db)
+        .await?;
+        let key: Option<String> =
+            sqlx::query_scalar("SELECT client_key FROM sessions WHERE token_hash = ?")
+                .bind(&sess.token_hash)
+                .fetch_one(&db)
+                .await?;
+        let mut r = json(format!("{{\"key\":{}}}", opt_str(key.as_deref())));
+        r.headers_mut().insert(
+            header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
         );
-        let ok = format!("-----BEGIN PGP MESSAGE-----\n{}", "a".repeat(80));
-        assert_eq!(udk_problem(&ok), None);
-        assert!(udk_problem(&"x".repeat(100)).is_some(), "not armored");
+        Ok(r)
+    }
+
+    /// "Lock now": forget this session's key, so any copy of the data key the browser kept for
+    /// this session (other tabs included) can no longer be opened.
+    pub async fn session_key_forget(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, _) = try_r!(gate(&app, &headers, &body));
+        sqlx::query("UPDATE sessions SET client_key = NULL WHERE token_hash = ?")
+            .bind(&sess.token_hash)
+            .execute(&state.db().await)
+            .await?;
+        Ok(json("{\"ok\":true}".into()))
     }
 }

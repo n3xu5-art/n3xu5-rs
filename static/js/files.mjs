@@ -1,9 +1,5 @@
-import { udk, loadPrivateKey, ensureUdk, udkAesGcm, encryptBlob, decryptBlob, b64urlEncode } from '/udk.mjs';
-let privKey = null;
-const keyInput = document.getElementById('files-pgp-key');
-const passInput = document.getElementById('files-pgp-pass');
-const loadBtn = document.getElementById('files-pgp-load');
-const statusEl = document.getElementById('files-pgp-status');
+import { udk, udkAesGcm, encryptBlob, decryptBlob, b64urlEncode } from '/udk.mjs';
+import { whenUnlocked } from '/unlock.mjs';
 const fileInput = document.getElementById('files-input');
 const upBtn = document.getElementById('files-upload-go');
 const upStatus = document.getElementById('files-upload-status');
@@ -15,28 +11,15 @@ async function fmt(n) {
 function b64urlDecode(s) {
   return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - (s.length % 4)) % 4)), c => c.charCodeAt(0));
 }
-async function unlock() {
-  try {
-    privKey = await loadPrivateKey(keyInput.value.trim(), passInput.value);
-    passInput.value = '';
-    const me = await (await fetch('/auth/session')).json();
-    await ensureUdk(privKey, me);
-    statusEl.textContent = 'data key unlocked.'; statusEl.className = 'ok';
-    keyInput.disabled = true; loadBtn.disabled = true;
-    await renderList();
-  } catch (e) {
-    statusEl.textContent = (e.rotation ? 'data key is wrapped to a previous key — re-wrap it at /account first. ' : '') + e.message;
-    statusEl.className = 'err';
-  }
-}
-loadBtn.addEventListener('click', unlock);
+// The shared unlock prompt (/unlock.mjs) opens the data key; then the names decrypt here.
+whenUnlocked().then(renderList);
 async function renderList() {
   const r = await (await fetch('/api/files')).json();
   if (summaryEl) summaryEl.textContent = await fmt(r.used) + ' of ' + await fmt(r.quota) + ' used';
   if (!listEl) return;
   listEl.textContent = '';
-  if (!r.files.length) { listEl.textContent = 'no files yet.'; return; }
   const key = await udkAesGcm();
+  if (!r.files.length) { listEl.textContent = 'no files yet.'; await renderTrash(key); return; }
   const table = document.createElement('table');
   const head = document.createElement('tr');
   ['name', 'size', 'uploaded', ''].forEach(t => { const th = document.createElement('th'); th.textContent = t; head.appendChild(th); });
@@ -65,7 +48,7 @@ async function renderList() {
     const del = document.createElement('a'); del.href = '#'; del.textContent = 'delete';
     del.addEventListener('click', async e => {
       e.preventDefault();
-      await fetch('/api/files/del', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: f.id }) });
+      await post('/api/files/del', { id: f.id });
       await renderList();
     });
     tdD.appendChild(raw); tdD.appendChild(document.createTextNode(' · ')); tdD.appendChild(del);
@@ -73,11 +56,54 @@ async function renderList() {
     table.appendChild(tr);
   }
   listEl.appendChild(table);
+  await renderTrash(key);
+}
+function post(path, body) {
+  return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+// The trash (RS-82), with names decrypted. Replaces the page's no-JS trash section.
+async function renderTrash(key) {
+  let trashEl = document.getElementById('files-trash');
+  if (!trashEl) {
+    if (!listEl) return;
+    trashEl = document.createElement('div'); trashEl.id = 'files-trash';
+    listEl.after(trashEl);
+  }
+  const r = await (await fetch('/api/files/trash')).json();
+  trashEl.textContent = '';
+  if (!r.files.length) return;
+  const h = document.createElement('h2'); h.textContent = 'trash';
+  const note = document.createElement('p'); note.className = 'hint';
+  note.textContent = await fmt(r.files.reduce((n, f) => n + f.size, 0)) + ' in the trash still counts toward your quota. Files here are deleted for good 30 days after you deleted them.';
+  const table = document.createElement('table');
+  const head = document.createElement('tr');
+  ['name', 'size', 'deleted', ''].forEach(t => { const th = document.createElement('th'); th.textContent = t; head.appendChild(th); });
+  table.appendChild(head);
+  const action = (label, path, body) => {
+    const a = document.createElement('a'); a.href = '#'; a.textContent = label;
+    a.addEventListener('click', async e => { e.preventDefault(); await post(path, body); await renderList(); });
+    return a;
+  };
+  for (const f of r.files) {
+    const tr = document.createElement('tr');
+    let name = '# ' + f.id;
+    try { name = new TextDecoder().decode(await decryptBlob(key, b64urlDecode(f.name_ct))); } catch {}
+    const tdN = document.createElement('td'); tdN.textContent = name;
+    const tdS = document.createElement('td'); tdS.textContent = await fmt(f.size);
+    const tdD = document.createElement('td'); tdD.textContent = new Date(f.deleted_at * 1000).toISOString().slice(0, 10);
+    const tdA = document.createElement('td');
+    tdA.append(action('restore', '/api/files/restore', { id: f.id }), document.createTextNode(' · '), action('delete forever', '/api/files/purge', { id: f.id }));
+    [tdN, tdS, tdD, tdA].forEach(td => tr.appendChild(td));
+    table.appendChild(tr);
+  }
+  const empty = document.createElement('p');
+  empty.appendChild(action('empty trash', '/api/files/purge', { all: true }));
+  trashEl.append(h, note, table, empty);
 }
 upBtn.addEventListener('click', async () => {
   const files = fileInput.files;
   if (!files.length) { upStatus.textContent = 'choose a file first'; return; }
-  if (!udk) { upStatus.textContent = 'unlock your data key first (panel above)'; upStatus.className = 'err'; return; }
+  if (!udk) { upStatus.textContent = 'unlock first (panel above)'; upStatus.className = 'err'; return; }
   upStatus.textContent = 'encrypting & uploading...';
   try {
     const key = await udkAesGcm();

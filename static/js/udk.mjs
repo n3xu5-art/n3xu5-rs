@@ -1,58 +1,16 @@
-import { readPrivateKey, decryptKey, decrypt, readMessage, encrypt, createMessage, readKey, generateKey } from '/openpgp.min.mjs';
+import { readPrivateKey, generateKey } from '/openpgp.min.mjs';
 import { argon2idAsync } from '/argon2id.min.mjs';
 import { WORDS } from '/eff-wordlist.mjs';
 
+// The user data key (UDK): 32 random bytes made in this browser. It encrypts file contents
+// and names (AES-GCM), and the data private key that mail is encrypted to. The server only
+// ever holds it wrapped: under the member's passphrase, under their recovery phrase, and
+// (for "unlock once per session") under a key that lives on their session row. No PGP
+// private key is ever pasted or needed (D-27, docs/design/KEYS.md).
 export let udk = null;
-export function clearUdk() { udk = null; }
-export async function loadPrivateKey(armored, passphrase) {
-  const k = await readPrivateKey({ armoredKey: armored });
-  // Keys are stored passphrase-protected; a pasted key may already be unlocked
-  // (gpg-exported without a passphrase). decryptKey() throws "already decrypted"
-  // when called with a passphrase on an unlocked key, so guard first.
-  return k.isDecrypted() ? k : await decryptKey({ privateKey: k, passphrase: passphrase || '' });
-}
-async function wrapUdk(pub) {
-  return await encrypt({ message: await createMessage({ binary: udk }), encryptionKeys: pub, format: 'armored' });
-}
-async function unwrapUdk(armoredBlob, privKey) {
-  const { data } = await decrypt({ message: await readMessage({ armoredMessage: armoredBlob }), decryptionKeys: privKey, format: 'binary' });
-  return new Uint8Array(data);
-}
-async function saveUdk(blob) {
-  const r = await fetch('/api/account/udk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ udk_wrapped: blob }) });
-  if (!r.ok) throw new Error('server refused the wrapped data key');
-}
-// Unlock the UDK for this session, creating it on first use. 'me' is the
-// /auth/session payload, used only for the member's own public key when wrapping.
-// Throws {rotation:true} when the blob can't be opened by the loaded key — the
-// normal cause is a key rotation whose re-wrap hasn't happened yet.
-export async function ensureUdk(privKey, me) {
-  if (udk) return true;
-  const info = await (await fetch('/api/account/udk')).json();
-  if (info.udk_wrapped) {
-    try { udk = await unwrapUdk(info.udk_wrapped, privKey); return true; }
-    catch (e) { const err = new Error('data key could not be unlocked with the loaded key'); err.rotation = true; throw err; }
-  }
-  if (!me || !me.pgp_pubkey) throw new Error('no public key on file to wrap a user data key to');
-  udk = crypto.getRandomValues(new Uint8Array(32));
-  const pub = await readKey({ armoredKey: me.pgp_pubkey });
-  await saveUdk(await wrapUdk(pub));
-  return true;
-}
-// Re-wrap the stored UDK to the CURRENT on-file public key, using a private key
-// that can still open the old blob (i.e. the previous key after a rotation).
-// This is the operation that keeps previously-encrypted data readable across
-// key rotation — the UDK never changes, only its wrapper does.
-export async function rewrapUdk(oldPrivKey) {
-  const info = await (await fetch('/api/account/udk')).json();
-  if (!info.udk_wrapped) return { ok: true, rewrapped: false };
-  udk = await unwrapUdk(info.udk_wrapped, oldPrivKey);
-  const me = await (await fetch('/auth/session')).json();
-  if (!me.pgp_pubkey) throw new Error('no public key on file to wrap to');
-  const pub = await readKey({ armoredKey: me.pgp_pubkey });
-  await saveUdk(await wrapUdk(pub));
-  return { ok: true, rewrapped: true };
-}
+let dataPriv = null;
+export function clearUdk() { udk = null; dataPriv = null; }
+
 // AES-GCM helpers for file bodies and names. Every ciphertext is self-describing
 // as IV(12 bytes) || AES-GCM(key, plaintext) — IVs aren't secret and travel inline.
 export async function udkAesGcm() {
@@ -77,10 +35,12 @@ export function b64urlEncode(bytes) {
   }
   return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-// ── keyless unlock: diceware passphrase → Argon2id → wraps the UDK ───────────
+const b64urlDecode = s => fromB64(s.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - (s.length % 4)) % 4));
+
+// ── passphrases: diceware words → Argon2id → an AES-GCM key that wraps the UDK ──────────
 // The passphrase never leaves the browser. A random 16-byte salt and the Argon2id
 // parameters travel with the blob so the cost can be raised later. 64 MiB / t=3 is
-// roughly 1.5 s on a laptop; the diceware passphrase carries the security, not the KDF.
+// roughly 1.5 s on a laptop; the diceware words carry the security, not the KDF.
 export const KDF_DEFAULT = { alg: 'argon2id', t: 3, m: 65536, p: 1 };
 const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(s); };
 const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -93,40 +53,141 @@ export function newPassphrase(n = 6) {
   }
   return out.join('-');
 }
+// Twelve words (~155 bits) for the recovery phrase, which is written down and rarely typed.
+export const newRecoveryPhrase = () => newPassphrase(12);
 export const normPass = p => String(p).normalize('NFKC').trim().toLowerCase().replace(/[\s-]+/g, '-');
 export async function passKey(passphrase, kdf) {
   const raw = await argon2idAsync(normPass(passphrase), fromB64(kdf.salt), { t: kdf.t, m: kdf.m, p: kdf.p, dkLen: 32 });
   return await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
-// Set up passphrase unlock. The PGP key is needed ONCE, to open (or create) the UDK;
-// after this the member never has to paste it to read new mail or chat. If a data key
-// already exists it is kept (so mail already encrypted to it stays readable) and only
-// the passphrase wrapper is replaced — that is also the "forgot my passphrase" recovery.
-export async function enrollKeyless(pgpPrivKey, passphrase, me) {
-  await ensureUdk(pgpPrivKey, me);
-  const kdf = { ...KDF_DEFAULT, salt: toB64(crypto.getRandomValues(new Uint8Array(16))) };
-  const wrapped = toB64(await encryptBlob(await passKey(passphrase, kdf), udk));
-  const info = await (await fetch('/api/account/keyless')).json();
-  let dataPub = info.data_pubkey, dataPriv = info.data_privkey_wrapped;
-  if (!dataPub || !dataPriv) {
-    const kp = await generateKey({ type: 'ecc', curve: 'curve25519', userIDs: [{ name: me.handle }], format: 'armored' });
-    dataPub = kp.publicKey;
-    dataPriv = toB64(await encryptBlob(await udkAesGcm(), new TextEncoder().encode(kp.privateKey)));
-  }
-  const r = await fetch('/api/account/keyless', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kdf, udk_pass_wrapped: wrapped, data_pubkey: dataPub, data_privkey_wrapped: dataPriv }) });
+const newKdf = () => ({ ...KDF_DEFAULT, salt: toB64(crypto.getRandomValues(new Uint8Array(16))) });
+async function wrapUnder(phrase) {
+  const kdf = newKdf();
+  return { kdf, wrapped: toB64(await encryptBlob(await passKey(phrase, kdf), udk)) };
+}
+// Proof of holding the UDK, which the server asks for before its wrappers can change: a
+// stolen session alone can't overwrite them. SHA-256 of a fixed label and the key.
+async function verifier() {
+  const label = new TextEncoder().encode('n3xu5 udk verifier v1');
+  const buf = new Uint8Array(label.length + udk.length);
+  buf.set(label, 0); buf.set(udk, label.length);
+  return toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)));
+}
+async function keyless() {
+  const r = await fetch('/api/account/keyless');
+  if (!r.ok) throw new Error('could not read your key settings (' + r.status + ')');
+  return await r.json();
+}
+async function saveKeyless(body) {
+  const r = await fetch('/api/account/keyless', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'server refused (' + r.status + ')');
 }
-// Passphrase → UDK → data private key (returned as an unlocked openpgp key). Throws a
+async function openDataKey(info) {
+  const armored = new TextDecoder().decode(await decryptBlob(await udkAesGcm(), fromB64(info.data_privkey_wrapped)));
+  dataPriv = await readPrivateKey({ armoredKey: armored });
+  return dataPriv;
+}
+export const isSetUp = info => !!(info && info.udk_pass_wrapped && info.kdf);
+
+// First-time setup, entirely in this browser: a new UDK and mail keypair, wrapped under the
+// passphrase and the recovery phrase. Refuses if a data key already exists (the server
+// would too), so it can never replace keys that encrypt existing mail and files.
+export async function setUp(passphrase, recoveryPhrase, handle) {
+  const info = await keyless();
+  if (isSetUp(info) || info.data_pubkey) throw new Error('encryption is already set up for this account');
+  udk = crypto.getRandomValues(new Uint8Array(32));
+  const kp = await generateKey({ type: 'ecc', curve: 'curve25519', userIDs: [{ name: handle }], format: 'armored' });
+  const pass = await wrapUnder(passphrase);
+  const rec = await wrapUnder(recoveryPhrase);
+  await saveKeyless({
+    kdf: pass.kdf, udk_pass_wrapped: pass.wrapped,
+    recovery_kdf: rec.kdf, udk_recovery_wrapped: rec.wrapped,
+    data_pubkey: kp.publicKey,
+    data_privkey_wrapped: toB64(await encryptBlob(await udkAesGcm(), new TextEncoder().encode(kp.privateKey))),
+    verifier: await verifier(),
+  });
+  dataPriv = await readPrivateKey({ armoredKey: kp.privateKey });
+}
+
+// Passphrase → UDK → the data private key (an unlocked openpgp key, for mail). Throws a
 // plain 'wrong passphrase' on AES-GCM failure rather than leaking which step failed.
 export async function unlockWithPassphrase(passphrase) {
-  const info = await (await fetch('/api/account/keyless')).json();
-  if (!info.udk_pass_wrapped || !info.kdf) throw new Error('passphrase unlock is not set up yet');
+  const info = await keyless();
+  if (!isSetUp(info)) throw new Error('encryption is not set up yet');
   try { udk = await decryptBlob(await passKey(passphrase, info.kdf), fromB64(info.udk_pass_wrapped)); }
   catch { throw new Error('wrong passphrase'); }
-  const armored = new TextDecoder().decode(await decryptBlob(await udkAesGcm(), fromB64(info.data_privkey_wrapped)));
-  return await readPrivateKey({ armoredKey: armored });
+  return await openDataKey(info);
 }
-export async function decryptText(armored, privKey) {
-  return (await decrypt({ message: await readMessage({ armoredMessage: armored }), decryptionKeys: privKey, format: 'utf8' })).data;
+
+// Forgot the passphrase: the recovery phrase opens the UDK, then a new passphrase replaces
+// the old wrapper. Files and mail stay readable; the recovery phrase stays the same.
+export async function recover(recoveryPhrase, newPass) {
+  const info = await keyless();
+  if (!info.udk_recovery_wrapped || !info.recovery_kdf) throw new Error('no recovery phrase was set up for this account');
+  try { udk = await decryptBlob(await passKey(recoveryPhrase, info.recovery_kdf), fromB64(info.udk_recovery_wrapped)); }
+  catch { throw new Error('that recovery phrase does not match'); }
+  await changePassphrase(newPass, info);
+}
+
+// A new passphrase for an unlocked UDK. Nothing else changes.
+export async function changePassphrase(newPass, info) {
+  if (!udk) throw new Error('unlock first');
+  info = info || await keyless();
+  const pass = await wrapUnder(newPass);
+  await saveKeyless({ kdf: pass.kdf, udk_pass_wrapped: pass.wrapped, data_pubkey: info.data_pubkey,
+    data_privkey_wrapped: info.data_privkey_wrapped, verifier: await verifier() });
+  await openDataKey(info);
+}
+
+// A new recovery phrase for an unlocked UDK (the old one stops working).
+export async function changeRecovery(newRecovery) {
+  if (!udk) throw new Error('unlock first');
+  const info = await keyless();
+  const pass = { kdf: info.kdf, wrapped: info.udk_pass_wrapped };
+  const rec = await wrapUnder(newRecovery);
+  await saveKeyless({ kdf: pass.kdf, udk_pass_wrapped: pass.wrapped, recovery_kdf: rec.kdf, udk_recovery_wrapped: rec.wrapped,
+    data_pubkey: info.data_pubkey, data_privkey_wrapped: info.data_privkey_wrapped, verifier: await verifier() });
+}
+
+// ── unlock once per session (Proton's "persisted session") ───────────────────────────────
+// The browser keeps the UDK encrypted under a key the server holds on this session's row.
+// Neither half opens it alone; signing out (or "lock now") deletes the server half.
+const SLOT = 'n3xu5-udk';
+function store(stay) {
+  try { return stay ? localStorage : sessionStorage; } catch { return null; }
+}
+async function sessionKey() {
+  const r = await fetch('/api/account/session-key', { cache: 'no-store' });
+  const j = r.ok ? await r.json() : {};
+  if (!j.key) throw new Error('no session key');
+  return await crypto.subtle.importKey('raw', b64urlDecode(j.key), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+// Keep this unlock for the session: in this tab (sessionStorage), or on this device until
+// sign-out (localStorage) when the member chose "stay unlocked on this device".
+export async function remember(stay) {
+  if (!udk) return;
+  const blob = toB64(await encryptBlob(await sessionKey(), udk));
+  for (const s of [store(false), store(true)]) { try { s && s.removeItem(SLOT); } catch {} }
+  try { store(stay).setItem(SLOT, blob); } catch {}
+}
+// Restore a remembered unlock. Returns the data private key, or null (nothing kept, the
+// session changed, or it was locked) without prompting.
+export async function restore() {
+  let blob = null;
+  for (const s of [store(false), store(true)]) { try { blob = blob || (s && s.getItem(SLOT)); } catch {} }
+  if (!blob) return null;
+  try {
+    udk = await decryptBlob(await sessionKey(), fromB64(blob));
+    return await openDataKey(await keyless());
+  } catch {
+    clearUdk();
+    for (const s of [store(false), store(true)]) { try { s && s.removeItem(SLOT); } catch {} }
+    return null;
+  }
+}
+// "Lock now": drop the key here, and the server half so no other tab or device copy opens.
+export async function lock() {
+  clearUdk();
+  for (const s of [store(false), store(true)]) { try { s && s.removeItem(SLOT); } catch {} }
+  await fetch('/api/account/session-key/forget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
 }

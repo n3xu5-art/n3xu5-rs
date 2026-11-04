@@ -1,3 +1,6 @@
+# D-27: data keys are no longer wrapped to a PGP key, so /account/udk and /api/account/udk
+# are gone (their scenarios with them), and the paste panels are replaced by the passphrase
+# unlock; those panels are normalized below. Covered by crates/web/tests/keys.rs.
 # RS-27 files: the page (JS on and off), the list/download/delete API and the reference's one
 # working upload path (a body labelled application/json; its own client's raw upload is refused
 # there and accepted here, see crates/web/tests/files.rs). Signed-out pages are the known
@@ -5,10 +8,12 @@
 
 [[page]]
 path = "/files"
+normalize = ['<div class="panel" id="(files-pgp-panel|unlock)"[\s\S]*?</div>(\n<script src="/unlock.mjs" type="module"></script>)?', 'Files are encrypted with your user data key[\s\S]*?</p>']
 as = ["bob", "alice"]
 
 [[page]]
 path = "/files/?msg=hi%20%3Cthere%3E"
+normalize = ['<div class="panel" id="(files-pgp-panel|unlock)"[\s\S]*?</div>(\n<script src="/unlock.mjs" type="module"></script>)?', 'Files are encrypted with your user data key[\s\S]*?</p>']
 as = ["bob"]
 [[page.setup]]
 method = "POST"
@@ -59,6 +64,7 @@ as = ["bob"]
 # Two uploads, then everything that reads them.
 [[page]]
 path = "/files"
+normalize = ['<div class="panel" id="(files-pgp-panel|unlock)"[\s\S]*?</div>(\n<script src="/unlock.mjs" type="module"></script>)?', 'Files are encrypted with your user data key[\s\S]*?</p>']
 as = ["bob", "alice"]
 [[page.setup]]
 method = "POST"
@@ -107,6 +113,7 @@ json = '{"pretend":"ciphertext bytes"}'
 
 [[page]]
 path = "/files/del"
+normalize = ['<div class="panel" id="(files-pgp-panel|unlock)"[\s\S]*?</div>(\n<script src="/unlock.mjs" type="module"></script>)?', 'Files are encrypted with your user data key[\s\S]*?</p>']
 method = "POST"
 form = { id = "1" }
 as = ["alice", "bob"]
@@ -118,6 +125,7 @@ json = '{"pretend":"ciphertext bytes"}'
 
 [[page]]
 path = "/files/del"
+normalize = ['<div class="panel" id="(files-pgp-panel|unlock)"[\s\S]*?</div>(\n<script src="/unlock.mjs" type="module"></script>)?', 'Files are encrypted with your user data key[\s\S]*?</p>']
 method = "POST"
 form = { id = "7" }
 as = ["bob"]

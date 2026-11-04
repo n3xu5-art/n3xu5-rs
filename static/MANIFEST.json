@@ -18,25 +18,19 @@
       "file": "js/files.mjs",
       "content_type": "application/javascript; charset=utf-8",
       "source": "inline:FILES_SCRIPT",
-      "sha256": "43c35233dcebac0c96eab602b91c45bf68d268b773426e06b28329ed70c5e039"
+      "sha256": "24aeb75430fb3411a2bcb61c4c96abf6c6e0df7df8a7df84b1a0a7d8a7286bc9"
     },
     "/keys.mjs": {
       "file": "js/keys.mjs",
       "content_type": "application/javascript; charset=utf-8",
       "source": "inline:KEYS_SCRIPT",
-      "sha256": "bb5339db1c554ec2a0505d052b804c3811e48eb5cc4fddccba66d5b2a22069b1"
-    },
-    "/login.mjs": {
-      "file": "js/login.mjs",
-      "content_type": "application/javascript; charset=utf-8",
-      "source": "inline:LOGIN_SCRIPT",
-      "sha256": "b2850c77c05f28712bc975cc674c4035cb714683ba8348a5a1d4f6dbf5f27f67"
+      "sha256": "1e48acda17771da9c65120d6a1b7745aac3476174d2699e1d2cc00deee3d0ea1"
     },
     "/mail.mjs": {
       "file": "js/mail.mjs",
       "content_type": "application/javascript; charset=utf-8",
       "source": "inline:MAIL_SCRIPT",
-      "sha256": "26d433f9c46b8f9989d34b6951dd261bbf704a0bc7905a5077b3d9e6afd10e34"
+      "sha256": "0c4a3adba06147f86e17aafa39d274a240268edad4d7e860967849fe5fb212fc"
     },
     "/md.mjs": {
       "file": "js/md.mjs",
@@ -50,17 +44,17 @@
       "source": "vendor:openpgp.min.mjs",
       "sha256": "6b546471272f89c727ea0bb19ef5b66c9f1314aed3975a96dea017687648e78c"
     },
-    "/rewrap.mjs": {
-      "file": "js/rewrap.mjs",
-      "content_type": "application/javascript; charset=utf-8",
-      "source": "inline:REWRAP_SCRIPT",
-      "sha256": "05e321b8b0ff00fce41bc573695dda7a151f3584c90c3a8d719a5480818290a3"
-    },
     "/udk.mjs": {
       "file": "js/udk.mjs",
       "content_type": "application/javascript; charset=utf-8",
       "source": "inline:UDK_SCRIPT",
-      "sha256": "faf94412d75132d5ebdc6c28049c13e53803e568272ca1a3cb51a4365a69c8f7"
+      "sha256": "30a30516933613e5be5c023e9eb489ba9d968945ce04b2f754b841c79fbee74c"
+    },
+    "/unlock.mjs": {
+      "file": "js/unlock.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "n3xu5 (D-27)",
+      "sha256": "acb0cf19bdd9b3dedf4f08391e87379e94baa7c4f74f19d8b4f4cc8e17f58ddf"
     }
   }
 }

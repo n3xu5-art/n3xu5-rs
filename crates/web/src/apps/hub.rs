@@ -27,7 +27,7 @@ struct HubPage {
 }
 
 /// The reference's tiles: (href, name, blurb, crew only, admin only).
-const TILES: [(&str, &str, &str, bool, bool); 10] = [
+const TILES: [(&str, &str, &str, bool, bool); 11] = [
     ("/mail", "mail", "encrypted webmail", false, false),
     ("/files", "files", "encrypted file storage", false, false),
     ("/board", "board", "the forum", false, false),
@@ -58,6 +58,14 @@ const TILES: [(&str, &str, &str, bool, bool); 10] = [
         "/account",
         "account",
         "password, keys, settings",
+        false,
+        false,
+    ),
+    // Not in the reference: the one page that lists every setting (RS-81).
+    (
+        "/settings",
+        "settings",
+        "display, sign-in, recovery",
         false,
         false,
     ),

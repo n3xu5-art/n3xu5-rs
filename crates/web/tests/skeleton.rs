@@ -92,7 +92,7 @@ async fn modules_come_from_the_manifest_byte_for_byte() {
     )
     .unwrap();
     let files = manifest["files"].as_object().unwrap();
-    assert_eq!(files.len(), 10);
+    assert_eq!(files.len(), 9); // D-27: /login.mjs and /rewrap.mjs gone, /unlock.mjs added
     for (path, e) in files {
         let (status, h, body) = get(&app, "n3xu5.art", path).await;
         assert_eq!(status, StatusCode::OK, "{path}");

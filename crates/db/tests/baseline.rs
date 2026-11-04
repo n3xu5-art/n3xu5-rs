@@ -168,16 +168,20 @@ async fn baseline_matches_reference_schema() {
 
 /// Columns migrations 0002+ add to reference tables.
 const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
-    ("pgp_challenges", "factor_id"), // 0004, RS-22c
-    ("sso_clients", "first_party"),  // 0005, RS-35
-    ("sso_clients", "public"),       // 0005
-    ("oidc_codes", "factors_used"),  // 0005
-    ("users", "webauthn_id"),        // 0008, RS-22d
-    ("sessions", "auth_time"),       // 0010, RS-24
-    ("users", "last_sign_in"),       // 0011, admin member directory
-    ("user_files", "deleted_at"),    // 0013, files trash
-    ("users", "week_start"),         // 0014, display settings
-    ("users", "clock_24h"),          // 0014
+    ("pgp_challenges", "factor_id"),   // 0004, RS-22c
+    ("sso_clients", "first_party"),    // 0005, RS-35
+    ("sso_clients", "public"),         // 0005
+    ("oidc_codes", "factors_used"),    // 0005
+    ("users", "webauthn_id"),          // 0008, RS-22d
+    ("sessions", "auth_time"),         // 0010, RS-24
+    ("users", "last_sign_in"),         // 0011, admin member directory
+    ("user_files", "deleted_at"),      // 0013, files trash
+    ("users", "week_start"),           // 0014, display settings
+    ("users", "clock_24h"),            // 0014
+    ("users", "udk_recovery_kdf"),     // 0015, keys without pasting
+    ("users", "udk_recovery_wrapped"), // 0015
+    ("users", "udk_verifier"),         // 0015
+    ("sessions", "client_key"),        // 0015
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).

@@ -534,24 +534,21 @@ fn fmt_size(n: i64) -> String {
     }
 }
 
-const JS_PANEL: &str = "<div class=\"panel\" id=\"files-pgp-panel\">
-<label>your private key (armored, in-memory only — unlocks your user data key)</label>
-<textarea id=\"files-pgp-key\" autocomplete=\"off\" placeholder=\"-----BEGIN PGP PRIVATE KEY BLOCK-----
-...
------END PGP PRIVATE KEY BLOCK-----\" rows=\"4\"></textarea>
-<label>passphrase (leave blank if your key is not passphrase-protected)</label>
-<input type=\"password\" id=\"files-pgp-pass\" autocomplete=\"off\" placeholder=\"key passphrase\">
-<button id=\"files-pgp-load\" type=\"button\">unlock data key</button>
-<span id=\"files-pgp-status\" class=\"hint\"></span>
-</div>
+/// With JS on: the shared unlock prompt (D-27), the upload panel, and the files module.
+fn js_panel(sess: &Session) -> String {
+    format!(
+        "{}
 <div class=\"panel\" id=\"files-upload\">
 <label>add a file</label><input type=\"file\" id=\"files-input\" multiple>
 <button id=\"files-upload-go\" type=\"button\">encrypt &amp; upload →</button>
 <span id=\"files-upload-status\" class=\"hint\"></span>
 </div>
-<script src=\"/files.mjs\" type=\"module\"></script>";
+<script src=\"/files.mjs\" type=\"module\"></script>",
+        super::unlock_panel(sess)
+    )
+}
 
-const NO_JS_NOTE: &str = "<p class=\"note\">Uploading and inline reading need JavaScript (it encrypts in your browser with your user data key — never on the server). With it off, this page shows ciphertext only: download a file and decrypt it off-line with your own tooling (<code>openssl enc -d -aes-256-gcm -K &lt;udk hex&gt; -iv &lt;first 12 bytes of the file as hex&gt; -in file.bin</code>). Files are encrypted with your user data key — create one at <a href=\"/account\">/account</a> or by visiting <a href=\"/mail\">webmail</a>.</p>";
+const NO_JS_NOTE: &str = "<p class=\"note\">Uploading and inline reading need JavaScript (it encrypts in your browser with your user data key — never on the server). With it off, this page shows ciphertext only: download a file and decrypt it off-line with your own tooling (<code>openssl enc -d -aes-256-gcm -K &lt;udk hex&gt; -iv &lt;first 12 bytes of the file as hex&gt; -in file.bin</code>). Files are encrypted with your user data key, which you set up (with JavaScript on) at <a href=\"/mail/keys\">set up encryption</a>.</p>";
 
 fn file_page(
     state: &AppState,
@@ -611,12 +608,12 @@ fn file_page(
         let held: i64 = trash.iter().map(|r| r.size).sum();
         format!(
             "
-<h2>trash</h2>
+<div id=\"files-trash\"><h2>trash</h2>
 <p class=\"hint\">{held} in the trash still counts toward your quota. Files here are deleted for good 30 days after you deleted them.</p>
 <table>
 <thead><tr><th>file</th><th>size (ciphertext)</th><th>deleted</th><th></th></tr></thead>
 <tbody>{body}</tbody></table>
-<form method=\"post\" action=\"/files/trash/purge\" style=\"display:inline\"><input type=\"hidden\" name=\"all\" value=\"1\"><input type=\"submit\" value=\"empty trash\"></form>",
+<form method=\"post\" action=\"/files/trash/purge\" style=\"display:inline\"><input type=\"hidden\" name=\"all\" value=\"1\"><input type=\"submit\" value=\"empty trash\"></form></div>",
             held = fmt_size(held)
         )
     };
@@ -634,7 +631,7 @@ fn file_page(
 <div id=\"files-list\">{list}</div>{trash}",
         used = fmt_size(total),
         quota = fmt_size(quota(state, sess)),
-        js = if sess.js_enabled { JS_PANEL } else { NO_JS_NOTE },
+        js = if sess.js_enabled { js_panel(sess) } else { NO_JS_NOTE.to_string() },
         trash = trash_list,
     );
     // Office documents (RS-70): with JS on and an office host for this site, add the editor

@@ -57,3 +57,34 @@ also TypeScript, not Rust, and logs IPs.
 no-JS and on our IdP) toward Reddit/Dread features, accepting the duplicated effort.
 
 Our current forum stays as is until then.
+
+## Follow-up, same day: alternative front ends
+
+| Front end | Language | Licence | State (2026-11-04) | No-JS? |
+|---|---|---|---|---|
+| **lemmy-ui-leptos** (LemmyNet, official) | **Rust** (Leptos) | AGPL-3.0 | early; last feature work Sept 2025, dependency updates since | **its stated goal:** with JS and WASM disabled, browsers "must be able to read and interact with all core features"; then progressive enhancement |
+| mlmym | Go | AGPL-3.0 | old-Reddit style; quiet since May 2025 | not stated |
+| Photon, Alexandrite | Svelte | AGPL-3.0 | active | JS-first by design |
+
+**lemmy-ui-leptos today** (from its source, not a build): login and logout, post listings,
+voting, reporting, post actions and showing comments, creating a community, themes. Its forms are
+Leptos `ActionForm`s (plain HTML forms posting to server functions), so these should work
+without JavaScript. **Missing:** sign-up, creating posts, replying, moderation, settings,
+OAuth sign-in. **It targets Lemmy's 0.19 API** (`lemmy-client` 1.0.5 pins `lemmy_api_common
+=0.19.8`), so OIDC and private communities (Lemmy 1.0) need a port to the 1.0 API first. Not
+run: building it needs `cargo-leptos`, a WASM target and an npm/Tailwind toolchain; the no-JS
+claim is checked in the code, not yet in a browser.
+
+## Revised recommendation (D-30)
+
+**Contribute to lemmy-ui-leptos instead of writing our own front end.** Its stated goal is our
+requirement, it's Rust, and it's Lemmy's own; what it lacks is exactly our work list:
+
+1. Port to the Lemmy 1.0 API.
+2. Sign-up, creating posts and replies, as `ActionForm`s that work without JavaScript.
+3. OIDC sign-in that starts from a plain link (server-side PKCE), so Tor Safest can sign in.
+4. Moderation pages (queue, reports, bans, modlog), needed before any directory listing.
+5. No IP logging by default; a theme hook for n3xu5's themes.
+
+Through the upstream pipeline (`upstream/lemmy/0001`): talk to the maintainers first, since
+their roadmap decides the order. Nova approves anything posted under her account.

@@ -1,0 +1,56 @@
+<h1>privacy</h1>
+<p class="hint">What we hold, who else is involved, and what we'd hand over. Last changed 2026-11-04.</p>
+
+<h2>what we can't read</h2>
+<ul>
+<li><strong>Your files and their names, and your mail</strong> are encrypted in your browser. We
+store only the locked versions.</li>
+<li><strong>Your passphrase and recovery phrase</strong> never leave your browser.</li>
+</ul>
+
+<h2>what we do hold</h2>
+<ul>
+<li><strong>Your account:</strong> your handle, a hash of your password (not the password), your
+role, and your settings. No email address is required.</li>
+<li><strong>Your password, briefly:</strong> it passes through our sign-in server when you type
+it, as on most sites. We're working on a sign-in where it never does.</li>
+<li><strong>Your second factors</strong>, if you add them: passkeys, authenticator secrets (sealed
+with a server key), and an outside email address if you choose email codes.</li>
+<li><strong>Around your encrypted data:</strong> sizes and times of files and mail.</li>
+<li><strong>Things that aren't encrypted:</strong> calendar events, forum posts, project pages,
+support tickets, and your public pages, which are public on purpose.</li>
+<li><strong>Sessions:</strong> a cookie that keeps you signed in. No tracking or advertising
+cookies, and no analytics.</li>
+</ul>
+
+<h2>what we don't log</h2>
+<p>We don't keep access logs or your IP address. Your IP is held in memory for a short time
+to limit how fast anyone can try passwords or sign up, then forgotten.</p>
+
+<h2>who else is involved</h2>
+<ul>
+<li><strong>Servers.guru</strong> (the Netherlands) rents us the server.</li>
+<li><strong>Backblaze B2</strong> stores our nightly backups, encrypted before they leave the
+server with a key that isn't on it.</li>
+<li><strong>Cloudflare</strong> answers DNS for our domains and, for now, receives incoming mail
+for <code>n3xu5.art</code> addresses and encrypts it to you before passing it on. It sees mail
+briefly in plaintext while doing so; moving that onto our own server is planned.</li>
+<li><strong>Let's Encrypt</strong> issues our HTTPS certificates.</li>
+<li>Email sign-in codes, if you use them, are sent through an outside mail service.</li>
+</ul>
+
+<h2>if someone asks us for your data</h2>
+<p>We answer lawful requests only, and only with what we hold: for encrypted things that's
+locked data we can't open. We'll tell you about a request unless the law forbids it, and we'll
+publish how many we get.</p>
+
+<h2>your choices</h2>
+<ul>
+<li>See and change your settings at <a href="/settings">settings</a>.</li>
+<li>Leave at any time: ask through <a href="/support">support</a> and we delete your
+account and its data (by hand, for now). Copies in backups remain until those backups age out. A one-click export
+and self-service deletion are being built.</li>
+<li>Questions: <a href="/support">support</a>.</li>
+</ul>
+
+<p class="hint">See also: <a href="/terms">terms</a> · <a href="/report">report a problem</a></p>

@@ -7,11 +7,15 @@
 path = "/"
 host = "n3xu5.art"
 as = ["", "bob"]
+# The landing page's copy was rewritten on purpose (Nova, 2026-11-04: open sign-up, current
+# services, links to terms, privacy and reports); its head and styles are still the reference's.
+normalize = ['<body>[\s\S]*']
 
 [[page]]
 path = "/index.html"
 host = "n3xu5.art"
 as = [""]
+normalize = ['<body>[\s\S]*']
 
 [[page]]
 path = "/nope"

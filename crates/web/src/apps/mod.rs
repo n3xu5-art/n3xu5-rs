@@ -34,6 +34,7 @@ pub mod js;
 pub mod jsdate;
 pub mod mail;
 pub mod mail_send;
+pub mod policy;
 pub mod project;
 pub mod rows;
 pub mod settings;
@@ -55,6 +56,7 @@ pub fn routes() -> Router<AppState> {
         .merge(mail::routes())
         .merge(mail_send::routes())
         .merge(settings::routes())
+        .merge(policy::routes())
 }
 
 /// The reference's `appNav`: the bar on every signed-in page, with the current section marked.

@@ -386,6 +386,17 @@ async fn save_page(
     format: &str,
     content: &str,
 ) -> Result<Result<String, String>, AppError> {
+    if !ctx.state.0.config.pages.open_signup_publish {
+        let open: i64 = sqlx::query_scalar("SELECT joined_open FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_one(ctx.db)
+            .await?;
+        if open != 0 {
+            return Ok(Err(
+                "public pages aren't open yet to accounts made without an invite: they open once automated abuse-image checks are in place (see /terms)".into(),
+            ));
+        }
+    }
     let slug = slug.trim().to_lowercase();
     let slug_ok = (1..=32).contains(&slug.len())
         && slug

@@ -60,75 +60,43 @@
     <a href="/mail/" class="auth">sign in</a>
   </nav>
 
-  <header>
+  <header style="margin-bottom:2.4rem">
     <p class="tagline">a co-op, not a company</p>
     <h1>n3xu5.art</h1>
-    <p class="lede">Federated homepages for hacker/punk/art personas. Friends pool
-    resources and audiences without pooling identities — each domain is
-    administratively self-contained, PGP is the trust root, and the operator
-    never sees plaintext mail.</p>
+    <p class="lede">Mail, files, a calendar, a forum and your own web page. Encrypted in your
+    browser, run by the people who use it. No ads, no tracking.</p>
   </header>
 
   <section>
     <p class="section-label">what's here</p>
     <div class="services">
-      <div class="service">
-        <span class="status live">live</span>
-        <h3>encrypted webmail</h3>
-        <p>Crew mail is PGP-encrypted at the gateway. The operator sees timestamps
-        and sizes, never content.</p>
-      </div>
-      <div class="service">
-        <span class="status live">live</span>
-        <h3>crew board</h3>
-        <p>A shared, multi-recipient-encrypted channel for things that shouldn't
-        live in a mainstream chat app.</p>
-      </div>
-      <div class="service">
-        <span class="status live">live</span>
-        <h3>calendar</h3>
-        <p>Shared and personal events, tasks, and rituals. Publishes read-only
-        ICS feeds for your own calendar app.</p>
-      </div>
-      <div class="service">
-        <span class="status wip">in progress</span>
-        <h3>per-person homepage deploy</h3>
-        <p>Push markdown or static files, get a page at your own corner of the
-        federation. No JS, no trackers, by default.</p>
-      </div>
-      <div class="service">
-        <span class="status wip">in progress</span>
-        <h3>irc</h3>
-        <p>A real-time channel on our own VPS, for the stuff that's too quick for
-        encrypted mail or the crew board. Server's up; connection details go here
-        once DNS + TLS are finished.</p>
-      </div>
+      <div class="service"><span class="status live">live</span><h3>mail</h3>
+        <p>Encrypted to a key only you hold. We see sizes and times, never content.</p></div>
+      <div class="service"><span class="status live">live</span><h3>files</h3>
+        <p>Encrypted storage, with documents you can edit in the browser.</p></div>
+      <div class="service"><span class="status live">live</span><h3>calendar</h3>
+        <p>Shared and personal events, with feeds for your own calendar app.</p></div>
+      <div class="service"><span class="status live">live</span><h3>forum</h3>
+        <p>The members' board.</p></div>
+      <div class="service"><span class="status live">live</span><h3>your page</h3>
+        <p>Your own corner of the web, in Markdown or HTML (invited members, for now).</p></div>
+      <div class="service"><span class="status live">live</span><h3>chat</h3>
+        <p>On Matrix and IRC.</p></div>
     </div>
   </section>
 
   <section>
-    <p class="section-label">how it works</p>
-    <p>Roles are <em>user &lt; crew &lt; admin</em>. Crew get an
-    <code>@domain</code> address and must have a PGP key on file — that key is
-    the whole trust model, checked on your own machine, never on a server.
-    Admin is seed-only per persona; there's no path to elevate into it.</p>
-    <p class="muted">Every infrastructure decision we make — providers, cost,
-    what we chose and rejected and why — gets written down and published.
-    Minimum cost, maximum transparency, free-tier until self-hosting is a
-    deliberate choice.</p>
-  </section>
-
-  <section>
     <p class="section-label">join</p>
-    <p>n3xu5 is invite-only. If someone here has already sent you a link, use
-    it — otherwise <a href="/join">request one</a> and we'll follow up.</p>
+    <p>Anyone can <a href="/join">make an account</a>. Crew roles are by invite.</p>
+    <p class="muted">Self-hosted free software. Every cost and decision is
+    <a href="/finances">published</a>.</p>
   </section>
 
   <footer>
     <p><a href="/join">join</a> · <a href="/mail/">sign in</a> ·
     <a href="/finances">finances</a> · <a href="/support">support</a> ·
-    built on Cloudflare's free tier, paid for out of pocket and small
-    donations from the crew.</p>
+    <a href="/terms">terms</a> · <a href="/privacy">privacy</a> ·
+    <a href="/report">report a problem</a></p>
   </footer>
 </div>
 </body>

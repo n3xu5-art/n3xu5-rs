@@ -109,6 +109,11 @@ pub struct PagesConfig {
     /// Project pages per member, besides the homepage (the reference: 3).
     #[serde(default = "default_project_pages")]
     pub max_project_pages: i64,
+    /// Whether members who joined without an invite (`[join] open`) may publish pages. Off by
+    /// default: the content policy's "duties before live" asks for automated abuse-image
+    /// matching before strangers' uploads are served publicly, and that isn't built yet.
+    #[serde(default)]
+    pub open_signup_publish: bool,
 }
 
 impl Default for PagesConfig {
@@ -117,6 +122,7 @@ impl Default for PagesConfig {
             scripts: true,
             max_bytes: default_page_bytes(),
             max_project_pages: default_project_pages(),
+            open_signup_publish: false,
         }
     }
 }

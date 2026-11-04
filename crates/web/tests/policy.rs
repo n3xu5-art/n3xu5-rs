@@ -1,0 +1,149 @@
+//! Terms, privacy and abuse reports (Nova, 2026-11-04), and the content policy's "duties before
+//! live" for open sign-up: members who joined without an invite can't publish public pages
+//! until `[pages] open_signup_publish` says so.
+
+mod common;
+
+use axum::http::StatusCode;
+use common::*;
+use n3xu5_web::state::AppState;
+
+fn on_coop(state: &AppState, session: Option<&str>) -> Client {
+    let mut c = Client::on(state);
+    c.host = COOP.into();
+    if let Some(s) = session {
+        c.jar.insert("n3xu5_session".into(), s.into());
+    }
+    c
+}
+
+#[tokio::test]
+async fn the_policies_are_readable_signed_out() {
+    let (_, state) = Client::new().await;
+    let mut guest = on_coop(&state, None);
+    let terms = guest.get("/terms").await;
+    assert_eq!(terms.status, StatusCode::OK);
+    assert!(terms.body.contains("<h1>terms</h1>") && terms.body.contains("least 16"));
+    let privacy = guest.get("/privacy").await;
+    assert_eq!(privacy.status, StatusCode::OK);
+    assert!(privacy.body.contains("We don't keep access logs"));
+}
+
+#[tokio::test]
+async fn a_report_becomes_a_ticket_and_the_worst_are_marked_urgent() {
+    let (_, state) = Client::new().await;
+    let mut guest = on_coop(&state, None);
+    let form = guest.get("/report").await;
+    assert!(form.body.contains("Never attach or copy abusive images"));
+    assert!(
+        form.body
+            .contains("<option value=\"\" selected disabled>choose one</option>"),
+        "nothing preselected, above all not the urgent kinds"
+    );
+
+    let r = guest
+        .post(
+            "/report",
+            &[("kind", "spam"), ("where", ""), ("details", "x")],
+        )
+        .await;
+    assert!(r.body.contains("say where it is"), "{}", r.body);
+    let r = guest
+        .post("/report", &[("kind", "nonsense"), ("where", "bob")])
+        .await;
+    assert!(r.body.contains("choose what it is"), "{}", r.body);
+
+    let r = guest
+        .post(
+            "/report",
+            &[
+                ("kind", "child-abuse"),
+                ("where", "https://bob.n3xu5.art/p/x"),
+                ("details", "seen today"),
+                ("contact", "signal: me"),
+            ],
+        )
+        .await;
+    assert!(r.body.contains("report sent"), "{}", r.body);
+    let link = cap(&r.body, r#"href="(/support/t/[A-Za-z0-9_-]+)""#);
+    let (subject, contact): (String, String) =
+        sqlx::query_as("SELECT subject, contact FROM tickets ORDER BY id DESC LIMIT 1")
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+    assert_eq!(
+        subject,
+        "abuse report (URGENT): sexual material involving a child"
+    );
+    assert_eq!(contact, "signal: me");
+    let thread = guest.get(&link).await;
+    assert!(
+        thread.body.contains("where: https://bob.n3xu5.art/p/x"),
+        "{}",
+        thread.body
+    );
+}
+
+#[tokio::test]
+async fn members_from_open_sign_up_cannot_publish_pages_yet() {
+    let (_, state) = Client::new().await;
+    sqlx::query("UPDATE users SET joined_open = 1 WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let mut bob = on_coop(&state, Some("bob"));
+    let r = bob
+        .post(
+            "/account/page",
+            &[
+                ("slug", ""),
+                ("title", "hi"),
+                ("format", "md"),
+                ("content", "# hi"),
+            ],
+        )
+        .await;
+    assert!(
+        r.body.contains("public pages aren't open yet"),
+        "{}",
+        r.body
+    );
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_pages")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+
+    // An invited member (alice) still can.
+    let mut alice = on_coop(&state, Some("alice"));
+    let r = alice
+        .post(
+            "/account/page",
+            &[
+                ("slug", ""),
+                ("title", "hi"),
+                ("format", "md"),
+                ("content", "# hi"),
+            ],
+        )
+        .await;
+    assert!(
+        !r.body.contains("public pages aren't open yet"),
+        "{}",
+        r.body
+    );
+}
+
+#[tokio::test]
+async fn the_idp_serves_the_policies_too() {
+    let (mut idp, _) = Client::new().await;
+    for path in ["/terms", "/privacy"] {
+        let r = idp.get(path).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.body);
+        assert!(
+            r.body.contains("href=\"https://n3xu5.art/support\""),
+            "co-op links point at the co-op site: {}",
+            r.body
+        );
+    }
+}

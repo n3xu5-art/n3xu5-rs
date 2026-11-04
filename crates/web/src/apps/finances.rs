@@ -159,10 +159,35 @@ async fn page(_app: App, State(state): State<AppState>) -> Result<Response, AppE
         .collect();
     let btc = balance(&state, "BTC_DONATION_ADDRESS", "BTC").await;
     let ltc = balance(&state, "LTC_DONATION_ADDRESS", "LTC").await;
+    // Funding goals (not in the reference): right under the balance, only when configured.
+    let goals: String = {
+        let g = &state.0.config.finances.goal;
+        if g.is_empty() {
+            String::new()
+        } else {
+            let rows: String = g
+                .iter()
+                .map(|g| {
+                    format!(
+                        "<tr><td>{}</td><td>${}/month</td><td>{}</td></tr>",
+                        esc(&g.title),
+                        to_fixed(g.monthly_usd, 2),
+                        esc(&g.note)
+                    )
+                })
+                .collect();
+            format!(
+                "<h2>what we're raising for</h2>\n<table class=\"stack\"><tr><th>goal</th><th>cost</th><th>why</th></tr>{rows}</table>\n"
+            )
+        }
+    };
+    let (close_balance, after_balance) = PAGE_1.split_at("</h2>\n".len());
     let body = [
         PAGE_0,
         &to_fixed(final_balance, 2),
-        PAGE_1,
+        close_balance,
+        &goals,
+        after_balance,
         &address(&state, "BTC_DONATION_ADDRESS"),
         PAGE_2,
         &esc(&btc),

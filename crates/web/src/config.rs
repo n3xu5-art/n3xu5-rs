@@ -71,6 +71,27 @@ pub struct Config {
     pub canary: Option<CanaryConfig>,
     /// Operator alerts (`crate::alerts`). Absent: none are sent.
     pub alerts: Option<AlertsConfig>,
+    /// What the co-op is raising money for, shown on `/finances` (none: the reference's page).
+    #[serde(default)]
+    pub finances: FinancesConfig,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FinancesConfig {
+    #[serde(default)]
+    pub goal: Vec<GoalConfig>,
+}
+
+/// One funding goal: e.g. moving the core instance to a privacy-respecting host.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoalConfig {
+    pub title: String,
+    /// US dollars a month (the ledger's unit).
+    pub monthly_usd: f64,
+    #[serde(default)]
+    pub note: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

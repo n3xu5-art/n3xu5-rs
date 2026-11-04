@@ -84,6 +84,23 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
     container as in step 4. **Compress it:** the first attempt this time sent the 108 MB
     uncompressed over a link with heavy packet loss and stalled at about 2 KB/s. Compressed,
     over a recovered link, it took 14 s.
+- **Redeployed 2026-11-04 with `deploy/redeploy.sh`:** `18e94e7`, image `057aa9364d15`; `:prev` is
+  `de16e9fe1cf5`. Migrations 0013–0016 applied. Ships D-27 (no pasted keys), the files trash,
+  calendar display settings, `/settings`, open sign-up and `n3x db snapshot`.
+  - **Live config:** `[join] open = true`, `[files] default_quota = 1073741824` (backup
+    `config.toml.bak-20261104072001-signup`).
+  - **Backups:** `/usr/local/sbin/n3xu5d-backup.sh`, nightly via `n3xu5d-backup.timer` (03:45 UTC),
+    age-encrypted to the Gitea backup recipient, to B2 `daily/` (`weekly/`, `monthly/`), verified;
+    failures alert through ntfy. Pre-deploy copies stay in `/opt/n3xu5d/snapshots/` (newest five).
+  - **Restore test passed** 2026-11-04 (`n3xu5d-restore.sh test` on the pre-deploy copy, upgraded
+    from 12 to 16 migrations): `/opt/n3xu5d/.restore-test-pass`. **Not yet done:** a restore of a
+    copy downloaded from B2, which needs Nova's age identity.
+  - **Incident:** `[join]` was added to the config before the deploy; the first backup failed (B2
+    401, missing credential exports), the old build restarted, refused the unknown key and
+    crash-looped for about a minute until the config backup was restored. Both fixed in `18e94e7`
+    (`redeploy.sh` now says config changes go in after the swap).
+  - **To redeploy now:** commit, then `deploy/redeploy.sh`. **To roll back:**
+    `n3xu5d-restore.sh rollback <pre-deploy tar>` on the VPS.
 
 
 

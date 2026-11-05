@@ -111,3 +111,5 @@ their history via `.git/info/exclude` so our conventions don't land in their rep
   needs `X-Forwarded-For` from the UI (a real choice for us: forwarding it would hand Lemmy the
   addresses we keep out of its logs).
 - **F10: the tab title is the placeholder "Brand from env"** (`src/lib.rs`); it should be the site name.
+
+**2026-11-05: first replies:** see `0003-first-replies.md`. #321 and client #96 approved; #95 to withdraw; port PRs must stay small.

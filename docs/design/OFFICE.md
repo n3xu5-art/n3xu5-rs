@@ -208,3 +208,10 @@ panics in any of the fifteen. Seen drawing their interface: DeckCraft, LightCraf
 VectorCraft (the older WordCraft, GridCraft and PdfCraft were checked earlier). EffectCraft started
 and opened a project. FigCraft, FilmCraft, DesignCraft, PhotoCraft, SoundCraft, MaterialCraft and
 TextureCraft didn't finish drawing in that browser, so they still need a look on a real GPU.
+
+**Correction, same day:** a `host.rs` in a repo isn't the same as a bridge in the pinned release. Of the
+bundled builds, only WordCraft, GridCraft, PdfCraft and CADCraft contain one (`<app>:ready` in the
+wasm). DeckCraft's landed after v0.15.1; FigCraft and FilmCraft don't have it in their builds either.
+`office.mjs` lists only those four, so `.pptx` files download from Drive for now. When a new release
+has `deckcraft:ready`, pin it with `scripts/fetch-office.sh`, add its extensions back and set its flag
+in `apps/craft.rs`. New Spreadsheet was checked in a browser and works, opening straight to a blank sheet.

@@ -18,6 +18,7 @@ const search = $('drive-search');
 const office = $('office') ? await import('/office.mjs') : null;
 $('office')?.setAttribute('hidden', ''); // It only carries the host's address here.
 
+const MAX_FILE = 100 * 1024 * 1024 - 16; // The server's limit, with room for the IV and tag.
 let key;
 let dataKey;
 let view = 'root'; // or 'trash', 'shared'
@@ -290,6 +291,14 @@ function actions(item, kind) {
       ['People', acting(async () => peopleDialog(sharedSource(item.group, item.ring, item.name, item.owner)))],
     ];
     if (item.owner) {
+      list.push(['Rename', acting(async () => {
+        const name = await askName('Rename', item.name);
+        if (!name || name === item.name) return;
+        await post('/api/groups/' + item.id + '/name', {
+          name_ct: await sealText(item.ring, item.group, name), name_version: item.group.key_version,
+        });
+        await load();
+      })]);
       list.push(['Delete for everyone', acting(async () => {
         if (!(await confirmIt('Delete "' + item.name + '" for everyone?', 'Everything in it goes, for everyone. This can\'t be undone.', 'Delete'))) return;
         await deleteGroup(item.id);
@@ -537,6 +546,8 @@ async function uploadAll(entries) {
     }
     return parent;
   };
+  const big = entries.find(({ file }) => file.size > MAX_FILE);
+  if (big) throw new Error('"' + big.file.name + '" is over the 100 MB limit, so nothing was uploaded.');
   let done = 0;
   for (const { file, path } of entries) {
     say('Encrypting and uploading ' + (done + 1) + ' of ' + entries.length + ': ' + file.name);
@@ -716,7 +727,12 @@ key = await udkAesGcm();
 source = mine;
 wire();
 const asked = /^#g(\d+)$/.exec(location.hash);
-if (asked) {
+const starting = { '#new-document': 'Untitled document.docx', '#new-spreadsheet': 'Untitled spreadsheet.xlsx', '#new-presentation': 'Untitled presentation.pptx' }[location.hash];
+if (starting) {
+  await load();
+  history.replaceState(null, '', '/drive');
+  if (office && office.appFor(starting)) newDocument(starting);
+} else if (asked) {
   await loadShared();
   const row = sharedRows.find((r) => r.id === Number(asked[1]));
   if (row) await openShared(row);

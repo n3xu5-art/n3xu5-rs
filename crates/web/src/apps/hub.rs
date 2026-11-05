@@ -53,10 +53,15 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
     (
         "make",
         &[
-            ("/apps#wordcraft", "documents", "WordCraft", false),
-            ("/apps#gridcraft", "spreadsheets", "GridCraft", false),
+            ("/drive#new-document", "documents", "new document", false),
+            (
+                "/drive#new-spreadsheet",
+                "spreadsheets",
+                "new spreadsheet",
+                false,
+            ),
             ("/apps#deckcraft", "presentations", "DeckCraft", false),
-            ("/apps#pdfcraft", "PDFs", "PdfCraft", false),
+            ("/apps#pdfcraft", "PDFs", "read and edit PDFs", false),
             (
                 "/apps",
                 "all apps",

@@ -13,12 +13,12 @@ const author = box.dataset.author || '';
 const apps = Object.fromEntries(
   (box.dataset.apps || '').split(' ').filter(Boolean).map((a) => a.split('/')),
 );
+// Only apps whose pinned build has the host bridge: a build without it ignores the file and shows
+// its own start screen. DeckCraft's and FigCraft's arrive with their next releases.
 const EXTENSIONS = {
   wordcraft: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'odt', 'rtf', 'txt', 'md'],
   gridcraft: ['xlsx', 'xlsm', 'xls', 'ods', 'csv'],
-  deckcraft: ['pptx', 'pptm', 'ppt', 'odp'],
   pdfcraft: ['pdf'],
-  figcraft: ['figcraft'],
   cadcraft: ['dxf'],
 };
 const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft', figcraft: 'FigCraft', cadcraft: 'CADCraft' };

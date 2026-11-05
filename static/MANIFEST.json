@@ -24,7 +24,7 @@
       "file": "js/keys.mjs",
       "content_type": "application/javascript; charset=utf-8",
       "source": "inline:KEYS_SCRIPT",
-      "sha256": "1e48acda17771da9c65120d6a1b7745aac3476174d2699e1d2cc00deee3d0ea1"
+      "sha256": "d3ad16299d78d1a06608917d4dcc8613fbdb2ecc755bad76aa5ae04fe857f51f"
     },
     "/mail.mjs": {
       "file": "js/mail.mjs",
@@ -48,13 +48,25 @@
       "file": "js/udk.mjs",
       "content_type": "application/javascript; charset=utf-8",
       "source": "inline:UDK_SCRIPT",
-      "sha256": "30a30516933613e5be5c023e9eb489ba9d968945ce04b2f754b841c79fbee74c"
+      "sha256": "97512b73e84f1c4b00695e2b149d6d711eedda0e9a3684a86004fd8c9ad815d6"
     },
     "/unlock.mjs": {
       "file": "js/unlock.mjs",
       "content_type": "application/javascript; charset=utf-8",
       "source": "n3xu5 (D-27)",
-      "sha256": "acb0cf19bdd9b3dedf4f08391e87379e94baa7c4f74f19d8b4f4cc8e17f58ddf"
+      "sha256": "40e133bb74552a41470d373edf9cd71e707cbee80263663eb44fc0bcb708ff4e"
+    },
+    "/groups.mjs": {
+      "file": "js/groups.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "n3xu5 (GROUPS.md)",
+      "sha256": "9c83da656cb57b9efc0a2947ff4c2c6aff52d502f90849b563217762247d8183"
+    },
+    "/spaces.mjs": {
+      "file": "js/spaces.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "n3xu5 (GROUPS.md)",
+      "sha256": "d6b62b4a18ee1ffba7fc02ea074d8a9f3bf2897b2bfba57fcb333a1f1ec228c7"
     }
   }
 }

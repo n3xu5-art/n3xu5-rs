@@ -27,10 +27,18 @@ struct HubPage {
 }
 
 /// The reference's tiles: (href, name, blurb, crew only, admin only).
-const TILES: [(&str, &str, &str, bool, bool); 11] = [
+const TILES: [(&str, &str, &str, bool, bool); 12] = [
     ("/mail", "mail", "encrypted webmail", false, false),
     ("/files", "files", "encrypted file storage", false, false),
     ("/board", "board", "the forum", false, false),
+    // Not in the reference: boards and documents only their members can read (GROUPS.md).
+    (
+        "/spaces",
+        "private spaces",
+        "encrypted boards and shared documents",
+        false,
+        false,
+    ),
     (
         "/chat",
         "chat",

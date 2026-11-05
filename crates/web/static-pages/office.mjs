@@ -21,7 +21,7 @@ const EXTENSIONS = {
 };
 const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft' };
 
-function appFor(name) {
+export function appFor(name) {
   const ext = (name.split('.').pop() || '').toLowerCase();
   for (const [app, exts] of Object.entries(EXTENSIONS)) {
     if (apps[app] && exts.includes(ext)) return app;
@@ -42,10 +42,15 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 
+// The private spaces page uses `edit` below for shared documents, with its own read and save
+// and no list of the member's files here.
+const shared = box.dataset.shared === 'true';
 const status = el('span', { className: 'hint', role: 'status' });
 const list = el('div');
-box.append(el('h2', {}, 'edit documents'), status, list);
-status.textContent = 'unlock your data key above to edit documents here.';
+if (!shared) {
+  box.append(el('h2', {}, 'edit documents'), status, list);
+  status.textContent = 'unlock your data key above to edit documents here.';
+}
 
 async function waitForKey() {
   while (!udk) await new Promise((r) => setTimeout(r, 400));
@@ -77,7 +82,7 @@ async function render() {
     const app = appFor(name);
     if (!app) continue;
     const open = el('button', { type: 'button' }, 'open in ' + LABELS[app]);
-    open.addEventListener('click', () => edit(key, { id: f.id, name }, app));
+    open.addEventListener('click', () => edit({ id: f.id, name }, app, personalFile(key)));
     rows.push(el('p', {}, el('strong', {}, name), ' ', open));
   }
   status.textContent = rows.length
@@ -86,7 +91,20 @@ async function render() {
   list.append(...rows);
 }
 
-function edit(key, file, app) {
+// Read and save for a member's own file, under their user data key.
+const personalFile = (key) => ({
+  async read(file) {
+    const res = await fetch('/api/files/dl?id=' + file.id);
+    if (!res.ok) throw new Error('download failed (' + res.status + ')');
+    return await decryptBlob(key, new Uint8Array(await res.arrayBuffer()));
+  },
+  save: (name, bytes, file) => upload(key, name, bytes, file ? file.id : null),
+  done: render,
+});
+
+// `io.read(file)` gives the plaintext; `io.save(name, bytes, file)` stores it (`file` null for a
+// new one) and gives its id. Keys stay with `io`: the app only ever sees bytes.
+export function edit(file, app, io) {
   let current = { ...file };
   let dirty = false;
   const note = el('span', { className: 'hint', role: 'status' }, 'opening ' + current.name + '…');
@@ -108,16 +126,14 @@ function edit(key, file, app) {
     const d = e.data || {};
     try {
       if (d.type === app + ':ready') {
-        const res = await fetch('/api/files/dl?id=' + current.id);
-        if (!res.ok) throw new Error('download failed (' + res.status + ')');
-        const plain = await decryptBlob(key, new Uint8Array(await res.arrayBuffer()));
+        const plain = await io.read(current);
         frame.contentWindow.postMessage({ type: app + ':open', name: current.name, bytes: plain.buffer }, officeOrigin, [plain.buffer]);
         note.textContent = current.name;
       } else if (d.type === app + ':save') {
         const bytes = new Uint8Array(d.bytes);
         const sameFile = !d.saveAs && d.name === current.name;
         note.textContent = 'encrypting and saving ' + d.name + '…';
-        const id = await upload(key, d.name, bytes, sameFile ? current.id : null);
+        const id = await io.save(d.name, bytes, sameFile ? current : null);
         if (d.saveAs) current = { id, name: d.name };
         note.textContent = (sameFile ? 'saved ' : 'saved a new file: ') + d.name;
       } else if (d.type === app + ':dirty') {
@@ -135,9 +151,11 @@ function edit(key, file, app) {
     window.removeEventListener('message', onMessage);
     window.removeEventListener('beforeunload', guard);
     overlay.remove();
-    await render();
+    await io.done();
   });
 }
 
-await waitForKey();
-await render();
+if (!shared) {
+  await waitForKey();
+  await render();
+}

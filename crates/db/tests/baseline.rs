@@ -187,6 +187,12 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
 
 /// Tables created by migrations 0002+ (not part of the reference schema).
 const POST_BASELINE_TABLES: &[&str] = &[
+    // 0019: group keys.
+    "groups",
+    "key_group_members",
+    "group_keys",
+    "group_files",
+    "group_posts",
     "idp_sessions",      // 0002, RS-22a
     "user_factors",      // 0003, RS-22b
     "recovery_codes",    // 0003, RS-22b

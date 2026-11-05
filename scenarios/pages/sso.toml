@@ -3,4 +3,5 @@
 path = "/sso"
 as = ["bob", "alice", "root"]
 # Not in the reference: the settings tile (RS-81).
-normalize = ['<a href="/account"><strong>account</strong><span>[^<]*</span></a>(<a href="/settings"><strong>settings</strong><span>[^<]*</span></a>)?']
+# And the private spaces tile (GROUPS.md).
+normalize = ['<a href="/account"><strong>account</strong><span>[^<]*</span></a>(<a href="/settings"><strong>settings</strong><span>[^<]*</span></a>)?', '<a href="/board"><strong>board</strong><span>[^<]*</span></a>(<a href="/spaces"><strong>private spaces</strong><span>[^<]*</span></a>)?']

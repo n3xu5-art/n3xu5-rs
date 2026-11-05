@@ -30,6 +30,7 @@ pub mod chat;
 pub mod export;
 pub mod files;
 pub mod finances;
+pub mod groups;
 pub mod hub;
 pub mod js;
 pub mod jsdate;
@@ -54,6 +55,7 @@ pub fn routes() -> Router<AppState> {
         .merge(calendar::routes())
         .merge(chat::routes())
         .merge(files::routes())
+        .merge(groups::routes())
         .merge(mail::routes())
         .merge(mail_send::routes())
         .merge(settings::routes())

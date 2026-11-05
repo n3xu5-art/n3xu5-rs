@@ -1282,6 +1282,85 @@ just check
 
 ## Phase 3 — mail
 
+
+### RS-90 — group keys: the server side · O · M · brief (C, 2026-11-05) · ✅ done 11-05 by O, reviewed and fixed by C
+
+Read `docs/design/GROUPS.md` first. The schema is done (migration
+`crates/db/migrations/0019_groups.sql`, don't change it). Build the JSON API in a new module
+`crates/web/src/apps/groups.rs`, merged in `apps/mod.rs` like the others, and tests in a new
+`crates/web/tests/groups.rs`. **The server never sees a group key or plaintext: it stores opaque
+strings and enforces who may do what.** No pages in this task.
+
+Conventions: follow `apps/files.rs` and `apps/account.rs`. Sessions via `App`, JSON bodies go
+through `json_only` like `account.rs`'s `gate`, errors via `AppError`, `{"error": …}` as elsewhere.
+Every route needs a signed-in session (401 without). **A non-member gets 404 for anything under a
+group, never 403.** A member who isn't the owner gets 403 on owner-only actions. Size limits:
+`name_ct` and `body_ct` at most 256 KiB, `wrapped` at most 64 KiB, each non-empty, else 400.
+
+Routes:
+
+1. `POST /api/groups` `{kind, name_ct, wrapped}`: `kind` is `shared` or `board`, `wrapped` is the
+   creator's copy of key version 1. Refused (400) if the creator has no `data_pubkey`. Creates the
+   group, an `owner` member row and the `group_keys` row in one transaction. Returns `{id}`.
+2. `GET /api/groups`: `{groups:[{id, kind, role, name_ct, name_version, key_version,
+   keys:[{version, wrapped}]}]}`: the caller's groups, with only the caller's own key rows.
+3. `GET /api/groups/pubkey?handle=`: `{handle, user_id, data_pubkey, fingerprint}`. 404 if there's
+   no such member or they have no `data_pubkey`. Fingerprint from `n3xu5_pgp::Cert`.
+4. `GET /api/groups/{id}`: `{id, kind, name_ct, name_version, key_version, owner_id,
+   members:[{user_id, handle, role, data_pubkey}]}`.
+5. `POST /api/groups/{id}/name` `{name_ct, name_version}` (owner): `name_version` must exist.
+6. `POST /api/groups/{id}/members` `{user_id, keys:[{version, wrapped}]}` (owner): `keys` must
+   include the current `key_version` and only existing versions (those present in `group_keys`).
+   The user must exist and have a `data_pubkey`. Already a member: 409. Transaction.
+7. `POST /api/groups/{id}/members/remove` `{user_id, rekey:[{user_id, wrapped}]}` (owner): removes
+   a member and rotates. `rekey` must cover **exactly** the remaining members (else 400, nothing
+   changes). The owner can't be removed. In one transaction: delete the member and **all their
+   `group_keys` rows**, insert the new version's rows, set `key_version` + 1.
+8. `POST /api/groups/{id}/leave` `{}`: a non-owner leaves (their `group_keys` rows go; no
+   rotation, the owner does that). The owner gets 400.
+9. `POST /api/groups/{id}/delete` `{}` (owner): delete the group; delete its `group_files` objects
+   from the store first, as `account.rs` does when deleting an account.
+
+Files (`kind = 'shared'` only, 404 for a board):
+
+10. `GET /api/groups/{id}/files`: `{files:[{id, name_ct, key_version, size, rev, uploaded_by,
+    updated_by, updated_at}]}`.
+11. `POST /api/groups/{id}/files`: raw body is the ciphertext, like `api_upload` in `files.rs`
+    (`upload_refused`, the disk guard `crate::disk::refuse`, the same size limit). `name_ct` and
+    `key_version` come as they do there (query or header, mirror it). `key_version` must equal
+    the group's current one (else 409). Counts against the **group owner's** quota, using the
+    same accounting as `files.rs` plus this table. Objects use `Namespace::Files`.
+12. `GET /api/groups/{id}/files/{file}`: the ciphertext, with the same response headers as
+    `api_download`.
+13. `POST /api/groups/{id}/files/{file}?rev=N&key_version=V`: replace the body. A stale `V` is 409. If `rev` isn't the current `rev`,
+    409 `{error, rev}` and nothing changes. On success `rev` + 1, `key_version` set to the
+    group's current one, `updated_by`, `updated_at`, the old object deleted. Returns `{rev}`.
+14. `POST /api/groups/{id}/files/{file}/delete` `{}`: the uploader or the owner.
+
+Posts (`kind = 'board'` only, 404 for shared):
+
+15. `POST /api/groups/{id}/posts` `{parent_id?, body_ct, key_version}`: `key_version` must be the
+    current one (else 409). `parent_id`, when present, must be a topic in this group (else 400;
+    replies don't nest). Returns `{id}`.
+16. `GET /api/groups/{id}/posts`: topics newest first with `reply_count`; with `?topic=T`, that
+    topic and its replies oldest first. `{posts:[{id, parent_id, key_version, author_id,
+    author_handle, body_ct, created_at}]}`. At most 100, with `?before=<id>` for the next page.
+17. `POST /api/groups/{id}/posts/{post}/delete` `{}`: the author or the owner.
+
+**Account deletion:** in the delete-account flow in `account.rs`, delete the objects of
+`group_files` in groups the member owns before the rows cascade.
+
+**Tests** (`crates/web/tests/groups.rs`, using `tests/common`; members need a `data_pubkey`, set
+it directly in the database): create and list; a non-member gets 404 on routes 4, 5, 6, 7, 8, 9, 10,
+12, 15, 16; a member gets 403 on owner-only routes; adding someone without a key is refused; a
+second add is 409; `keys` missing the current version is 400; removal with incomplete `rekey`
+changes nothing, and complete `rekey` bumps `key_version` and removes all the leaver's key rows;
+the removed member then gets 404; a file save with a stale `rev` is 409 and leaves the body alone;
+a stale `key_version` on a post or upload is 409; a board rejects file routes and a shared group
+rejects post routes; a member can read another's post, and only the author or owner can delete it.
+
+**Done when:** `just check` and `just guard` pass. Don't commit.
+
 ### RS-41 — Mail bridge (hybrid) · C · M · needs RS-20, RS-10
 `n3xu5d` gets `POST /internal/mail`: it accepts `{user_id, r2key-equivalent, ciphertext, meta
 ciphertext}` signed with an ed25519 key held only by `email-gate` (a new secret), checks the

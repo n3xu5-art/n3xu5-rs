@@ -639,43 +639,53 @@ fn file_page(
     );
     // Office documents (RS-70): with JS on and an office host for this site, add the editor
     // panel, and let this page frame that host.
-    let office = state
+    let Some((panel, csp)) = office_panel(state, site, sess, false) else {
+        return super::doc("files", &body, StatusCode::OK, Some(sess), "");
+    };
+    let body = body.replacen(
+        "<script src=\"/files.mjs\" type=\"module\"></script>",
+        &format!("<script src=\"/files.mjs\" type=\"module\"></script>\n{panel}"),
+        1,
+    );
+    let mut r = super::doc("files", &body, StatusCode::OK, Some(sess), "");
+    if let Ok(v) = axum::http::HeaderValue::from_str(&csp) {
+        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
+    }
+    r
+}
+
+/// The office editor panel for this site, and the CSP that lets a page frame its host, when the
+/// site has one and the member decrypts in the browser. `shared`: the page brings its own files
+/// (private spaces), so the panel lists none of the member's.
+pub(super) fn office_panel(
+    state: &AppState,
+    site: &str,
+    sess: &Session,
+    shared: bool,
+) -> Option<(String, String)> {
+    let (_, cfg) = state
         .0
         .office_of
         .iter()
         .find(|(coop, _)| coop.as_str() == site)
         .and_then(|(_, office)| state.0.offices.get(office).map(|o| (office, o)))
-        .filter(|(_, o)| sess.js_enabled && !o.apps.is_empty());
-    let Some((_, site_cfg)) = office else {
-        return super::doc("files", &body, StatusCode::OK, Some(sess), "");
-    };
-    let apps: Vec<String> = site_cfg
+        .filter(|(_, o)| sess.js_enabled && !o.apps.is_empty())?;
+    let apps: Vec<String> = cfg
         .apps
         .iter()
         .map(|(name, a)| format!("{name}/{}", a.version))
         .collect();
-    let body = body.replacen(
-        "<script src=\"/files.mjs\" type=\"module\"></script>",
-        &format!(
-            "<script src=\"/files.mjs\" type=\"module\"></script>
-<div class=\"panel\" id=\"office\" data-office=\"{}\" data-apps=\"{}\" data-author=\"{}\"></div>
+    let shared = if shared { " data-shared=\"true\"" } else { "" };
+    Some((
+        format!(
+            "<div class=\"panel\" id=\"office\" data-office=\"{}\" data-apps=\"{}\" data-author=\"{}\"{shared}></div>
 <script src=\"/office.mjs\" type=\"module\"></script>",
-            esc(&site_cfg.origin),
+            esc(&cfg.origin),
             esc(&apps.join(" ")),
             esc(&sess.handle)
         ),
-        1,
-    );
-    let mut r = super::doc("files", &body, StatusCode::OK, Some(sess), "");
-    let csp = format!(
-        "{}; frame-src {}",
-        crate::headers::PAGE_CSP,
-        site_cfg.origin
-    );
-    if let Ok(v) = axum::http::HeaderValue::from_str(&csp) {
-        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
-    }
-    r
+        format!("{}; frame-src {}", crate::headers::PAGE_CSP, cfg.origin),
+    ))
 }
 
 /// The office editor script for the files page (`crate::office`, RS-70).

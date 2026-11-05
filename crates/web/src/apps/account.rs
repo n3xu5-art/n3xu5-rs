@@ -289,6 +289,12 @@ async fn delete_account(
             Namespace::Pages,
             "SELECT r2_key FROM user_pages WHERE user_id = ?",
         ),
+        // RS-90: the stored documents of the groups this member owns (the rows cascade with
+        // the group; the objects go after, like the member's own).
+        (
+            Namespace::Files,
+            "SELECT gf.r2_key FROM group_files gf JOIN groups g ON g.id = gf.group_id WHERE g.owner_id = ?",
+        ),
     ] {
         let keys: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(uid)

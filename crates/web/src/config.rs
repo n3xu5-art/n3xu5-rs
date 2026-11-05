@@ -372,6 +372,9 @@ pub struct TenantConfig {
     /// `https://<domain>/auth/callback`.
     #[serde(default)]
     pub sso_client: Option<String>,
+    /// `coop` only: this site's forum, linked from the home page and the bar. Absent: no link.
+    #[serde(default)]
+    pub forum: Option<String>,
     /// `coop` only: serve members' public pages at `<handle>.<domain>` (the reference's
     /// `n3xu5-pages` worker on `*.n3xu5.art`). Exact tenants (`sso.…`, `beta.…`) still win.
     #[serde(default)]

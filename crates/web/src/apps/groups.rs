@@ -60,10 +60,6 @@ pub fn routes() -> Router<AppState> {
             get(api_file_get).post(api_file_put),
         )
         .route(
-            "/api/groups/{id}/files/{file}/delete",
-            post(api_file_delete),
-        )
-        .route(
             "/api/groups/{id}/posts",
             get(api_posts).post(api_post_create),
         )
@@ -116,11 +112,11 @@ fn boards_page(app: &App, board: i64, path: &str) -> Response {
     }
     let body = format!(
         "<h1><em>n3xu5</em> // private boards</h1>
-<p class=\"sub\">Boards only their members can read. Not even the co-op can open them. For open talk, there's the <a href=\"{forum}\">forum</a>.</p>
+<p class=\"sub\">Boards only their members can read. Not even the co-op can open them.{forum}</p>
 {unlock}
 <div id=\"spaces\" data-space=\"{board}\"></div>
 <script src=\"/boards.mjs\" type=\"module\"></script>",
-        forum = super::hub::FORUM_URL,
+        forum = app.site_forum(),
         unlock = super::unlock_panel(sess),
     );
     super::doc(title, &body, StatusCode::OK, Some(sess), "")
@@ -144,11 +140,13 @@ async fn space_page(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    if let Some(s) = app.session.as_ref() {
-        let db = state.db().await;
-        if kind_ok(&db, id, s.user_id.0, "shared").await?.is_some() {
-            return Ok(axum::response::Redirect::to(&format!("/drive#g{id}")).into_response());
-        }
+    // Signed out, which it is can't be told yet: sign in and come back here.
+    let Some(s) = app.session.as_ref() else {
+        return Ok(super::sign_in(&app.site, &format!("/spaces/{id}")));
+    };
+    let db = state.db().await;
+    if kind_ok(&db, id, s.user_id.0, "shared").await?.is_some() {
+        return Ok(axum::response::Redirect::to(&format!("/drive#g{id}")).into_response());
     }
     Ok(axum::response::Redirect::to(&format!("/boards/{id}")).into_response())
 }
@@ -1174,42 +1172,6 @@ async fn api_file_put(
         let _ = state.store().await.delete(Namespace::Files, &k).await;
     }
     Ok(json(StatusCode::OK, format!("{{\"rev\":{new_rev}}}")))
-}
-
-/// `POST /api/groups/{id}/files/{file}/delete` `{}`: the uploader or the owner.
-async fn api_file_delete(
-    app: App,
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((gid, fid)): Path<(i64, i64)>,
-    body: Bytes,
-) -> Result<Response, AppError> {
-    let (sess, _b) = try_r!(gate(&app, &headers, &body));
-    let db = state.db().await;
-    let Some((role, _g)) = kind_ok(&db, gid, sess.user_id.0, "shared").await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
-    };
-    let row: Option<(Option<i64>, String)> =
-        sqlx::query_as("SELECT uploaded_by, r2_key FROM group_files WHERE id = ? AND group_id = ?")
-            .bind(fid)
-            .bind(gid)
-            .fetch_optional(&db)
-            .await?;
-    let Some((uploader, r2_key)) = row else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
-    };
-    if role != "owner" && uploader != Some(sess.user_id.0) {
-        return Ok(err(StatusCode::FORBIDDEN, "only the uploader or the owner"));
-    }
-    sqlx::query("DELETE FROM group_files WHERE id = ? AND group_id = ?")
-        .bind(fid)
-        .bind(gid)
-        .execute(&db)
-        .await?;
-    if let Ok(k) = Key::parse(&r2_key) {
-        let _ = state.store().await.delete(Namespace::Files, &k).await;
-    }
-    Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
 }
 
 // ── posts (kind = board only; a member of a shared group gets 404) ────────────────────────

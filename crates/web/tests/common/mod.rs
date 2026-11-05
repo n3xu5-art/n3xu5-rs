@@ -72,6 +72,7 @@ impl Client {
             kind = "coop"
             idp = "{HOST}"
             sso_client = "n3xu5-apex"
+            forum = "https://forum.n3xu5.art"
             "#,
             seed = relaxed_seed_with(rate_limit, token).display()
         ))

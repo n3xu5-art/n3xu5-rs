@@ -178,6 +178,25 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 mod tests {
     use super::*;
 
+    /// Every byte counts, however long: no truncation, no error value that could ever match
+    /// (the failure behind CVE-2026-123158 in OpenSSH on musl, 2026-11-05).
+    #[test]
+    fn very_long_passwords_work_and_nothing_is_cut_off() {
+        for len in [72, 257, 1024, 1_000_000] {
+            let long = "x".repeat(len);
+            let stored = hash(&long);
+            assert!(verify(&long, &stored), "{len}");
+            assert!(!verify(&format!("{long}y"), &stored), "{len}");
+            assert!(!verify(&long[..len - 1], &stored), "{len}");
+        }
+    }
+
+    #[test]
+    fn any_characters_work() {
+        let odd = "pässwörd 🔐 \"quotes\" <tags> \\ 日本語\t";
+        assert!(verify(odd, &hash(odd)));
+    }
+
     #[test]
     fn js_parse_int_matches_parseint_prefixes() {
         assert_eq!(js_parse_int("100000"), Some(100_000));

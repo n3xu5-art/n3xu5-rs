@@ -97,6 +97,16 @@ async fn raw_post(c: &mut Client, path: &str, bytes: &[u8]) -> Res {
     .await
 }
 
+const FILE_1: &str = r#"{"kind":"file","id":1}"#;
+
+async fn trash_file(c: &mut Client) -> StatusCode {
+    json_post(c, "/api/groups/1/trash", FILE_1).await.status
+}
+
+async fn purge_file(c: &mut Client) -> StatusCode {
+    json_post(c, "/api/groups/1/purge", FILE_1).await.status
+}
+
 async fn create_group(c: &mut Client, kind: &str) -> i64 {
     let r = json_post(
         c,
@@ -645,12 +655,8 @@ async fn files_round_trip_under_the_current_key_version() {
     assert!(r.body.contains("\"updated_by\":2"), "{}", r.body);
 
     // Deleting: the uploader or the owner, and the object goes.
-    assert_eq!(
-        json_post(&mut bob, "/api/groups/1/files/1/delete", "{}")
-            .await
-            .status,
-        StatusCode::OK
-    );
+    assert_eq!(trash_file(&mut bob).await, StatusCode::OK);
+    assert_eq!(purge_file(&mut bob).await, StatusCode::OK);
     let key: Option<String> = sqlx::query_scalar("SELECT r2_key FROM group_files WHERE id = 1")
         .fetch_optional(&state.db().await)
         .await
@@ -675,24 +681,15 @@ async fn file_delete_rules_and_409s() {
 
     // Not a member: 404. A member who isn't the uploader or the owner: 403.
     assert_eq!(
-        json_post(&mut carol, "/api/groups/999/files/1/delete", "{}")
+        json_post(&mut carol, "/api/groups/999/purge", FILE_1)
             .await
             .status,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(
-        json_post(&mut carol, "/api/groups/1/files/1/delete", "{}")
-            .await
-            .status,
-        StatusCode::FORBIDDEN
-    );
+    assert_eq!(trash_file(&mut carol).await, StatusCode::OK);
+    assert_eq!(purge_file(&mut carol).await, StatusCode::FORBIDDEN);
     // The owner may delete anyone's upload.
-    assert_eq!(
-        json_post(&mut bob, "/api/groups/1/files/1/delete", "{}")
-            .await
-            .status,
-        StatusCode::OK
-    );
+    assert_eq!(purge_file(&mut bob).await, StatusCode::OK);
     // alice's save on the now-gone file is 404, as is one with no rev.
     assert_eq!(
         raw_post(
@@ -714,12 +711,8 @@ async fn file_delete_rules_and_409s() {
         "a save names the rev it started from"
     );
     // The uploader deletes this one.
-    assert_eq!(
-        json_post(&mut alice, "/api/groups/1/files/1/delete", "{}")
-            .await
-            .status,
-        StatusCode::OK
-    );
+    assert_eq!(trash_file(&mut alice).await, StatusCode::OK);
+    assert_eq!(purge_file(&mut alice).await, StatusCode::OK);
 }
 
 #[tokio::test]

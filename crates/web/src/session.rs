@@ -29,6 +29,8 @@ pub struct Session {
     pub udk_wrapped: Option<String>,
     pub udk_created_at: Option<i64>,
     pub data_pubkey: Option<String>,
+    /// This site's forum (`[[tenant]] forum`), filled in by the `App` extractor.
+    pub forum: Option<String>,
     pub files_quota: Option<i64>,
     /// When this session's sign-in was proven at the IdP (unix seconds); `None` if unknown.
     pub auth_time: Option<i64>,
@@ -131,6 +133,7 @@ pub async fn lookup(
         return Ok(None);
     };
     Ok(Some(Session {
+        forum: None,
         user_id: UserId(r.user_id),
         handle: r.handle,
         role,

@@ -19,6 +19,7 @@ email_domain = "n3xu5.art"
 [[tenant]]
 domain = "beta.n3xu5.art"
 kind = "coop"
+forum = "https://forum.n3xu5.art"
 idp = "sso.n3xu5.art"
 sso_client = "n3xu5-beta"
 

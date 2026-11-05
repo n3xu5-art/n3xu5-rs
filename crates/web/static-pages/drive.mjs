@@ -18,7 +18,7 @@ const search = $('drive-search');
 const office = $('office') ? await import('/office.mjs') : null;
 $('office')?.setAttribute('hidden', ''); // It only carries the host's address here.
 
-const MAX_FILE = 100 * 1024 * 1024 - 16; // The server's limit, with room for the IV and tag.
+const MAX_FILE = 100 * 1024 * 1024 - 28; // The server's limit, less the IV and tag.
 let key;
 let dataKey;
 let view = 'root'; // or 'trash', 'shared'
@@ -64,11 +64,8 @@ const mine = {
   async list() {
     const r = await (await fetch('/api/drive/list')).json();
     $('drive-used').textContent = size(r.used) + ' of ' + size(r.quota) + ' used';
-    const fs = [];
-    for (const f of r.folders) fs.push({ ...f, name: await plain(f.name_ct) });
-    const ls = [];
-    for (const f of r.files) ls.push({ ...f, name: await plain(f.name_ct) });
-    return [fs, ls];
+    const named = (f) => plain(f.name_ct).then((name) => ({ ...f, name }));
+    return [await Promise.all(r.folders.map(named)), await Promise.all(r.files.map(named))];
   },
   newFolder: async (parent, name) => (await post('/api/drive/folders', { parent_id: parent, name_ct: await sealName(name) })).id,
   rename: async (kind, item, name) => post('/api/drive/rename', { kind, id: item.id, name_ct: await sealName(name) }),
@@ -107,14 +104,9 @@ function sharedSource(group, ring, name, owner) {
     shared: true, group, ring, name, owner,
     async list() {
       const r = await (await fetch(base + '/tree')).json();
-      const fs = [];
-      for (const f of r.folders) fs.push(await named(f));
-      const ls = [];
-      for (const f of r.files) {
-        revs.set(f.id, f.rev);
-        ls.push({ ...(await named(f)), uploaded_at: f.updated_at });
-      }
-      return [fs, ls];
+      for (const f of r.files) revs.set(f.id, f.rev);
+      const ls = r.files.map(async (f) => ({ ...(await named(f)), uploaded_at: f.updated_at }));
+      return [await Promise.all(r.folders.map(named)), await Promise.all(ls)];
     },
     newFolder: async (parent, text) => (await post(base + '/folders', {
       parent_id: parent, name_ct: await sealed(text), key_version: group.key_version,
@@ -131,12 +123,24 @@ function sharedSource(group, ring, name, owner) {
       if (!res.ok) throw new Error('download failed (' + res.status + ')');
       return await openBytes(ring, file.key_version, new Uint8Array(await res.arrayBuffer()));
     },
-    async upload(text, bytes, file, folder) {
+    // Someone left and the key changed while this page was open: fetch the new key and go again.
+    async refresh() {
+      const fresh = (await listGroups('shared')).find((g) => g.id === group.id);
+      if (!fresh) throw new Error('You no longer have access to this folder.');
+      group = fresh;
+      ring = await openKeys(fresh, dataKey);
+      this.group = group;
+      this.ring = ring;
+    },
+    async upload(text, bytes, file, folder, retried) {
       const body = await sealBytes(ring, group, bytes);
+      const stale = (j) => !retried && j.error === 'stale key_version';
+      const again = async () => { await this.refresh(); return await this.upload(text, bytes, file, folder, true); };
       if (file) {
         const q = new URLSearchParams({ rev: revs.get(file.id) ?? 1, key_version: group.key_version });
         const r = await fetch(base + '/files/' + file.id + '?' + q, { method: 'POST', body });
         const j = await r.json().catch(() => ({}));
+        if (r.status === 409 && stale(j)) return await again();
         if (r.status === 409) {
           const keep = await confirmIt('Someone saved a newer version', 'Keep yours as a separate copy?', 'Keep a copy');
           if (!keep) throw new Error('Not saved: someone else\'s version stays.');
@@ -150,6 +154,7 @@ function sharedSource(group, ring, name, owner) {
       if (folder !== null) q.set('folder', String(folder));
       const r = await fetch(base + '/files?' + q, { method: 'POST', body });
       const j = await r.json().catch(() => ({}));
+      if (r.status === 409 && stale(j)) return await again();
       if (!r.ok) throw new Error(j.error || 'upload failed (' + r.status + ')');
       revs.set(j.id, 1);
       return j.id;
@@ -592,8 +597,10 @@ function wire() {
   newItems.push(['Upload files', () => $('drive-files').click()], ['Upload folder', () => $('drive-folder').click()]);
   $('new-btn').addEventListener('click', (e) => {
     e.stopPropagation();
-    if (view !== 'root') { acting(showMine)(); return; }
-    showMenu($('new-btn'), newItems);
+    acting(async () => {
+      if (view === 'trash' && source.shared) { view = 'root'; render(); } else if (view !== 'root') await showMine();
+      showMenu($('new-btn'), newItems);
+    })();
   });
   $('go-root').addEventListener('click', (e) => { e.preventDefault(); acting(showMine)(); });
   $('go-shared').addEventListener('click', (e) => { e.preventDefault(); acting(showShared)(); });
@@ -657,8 +664,9 @@ async function shareDialog(item, kind) {
     ], 'Share', () => input.value);
   });
   if (!text) return;
-  const people = await findMembers(text);
-  if (!people.length) return;
+  const { handle: me } = await (await fetch('/auth/session')).json();
+  const people = (await findMembers(text)).filter((m) => m.handle !== me);
+  if (!people.length) throw new Error('Add someone other than yourself.');
   say('Sharing "' + item.name + '"…');
   const { data_pubkey: myKey } = await keyInfo();
   const id = await createGroup('shared', item.name, myKey);
@@ -681,16 +689,18 @@ async function shareDialog(item, kind) {
     };
     if (kind === 'file') await copyFile(item, null);
     else await copyTree(item.id, null);
-    await mine.trash(kind, item.id);
-    say('Shared. The original is in Trash for 30 days.');
-    await loadShared();
-    const row = sharedRows.find((r) => r.id === id);
-    await openShared(row);
   } catch (e) {
     await deleteGroup(id).catch(() => {});
     await load();
     throw new Error('Couldn\'t share it, so nothing changed: ' + e.message);
   }
+  // Everything has landed, so from here on the shared copy stays whatever happens.
+  const trashed = await mine.trash(kind, item.id).then(() => true, () => false);
+  await loadShared();
+  const row = sharedRows.find((r) => r.id === id);
+  if (row) await openShared(row);
+  say(trashed ? 'Shared. The original is in Trash for 30 days.'
+    : 'Shared, but the original couldn\'t move to Trash, so it\'s still in My Drive.', !trashed);
 }
 
 async function peopleDialog(src) {

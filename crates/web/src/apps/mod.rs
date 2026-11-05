@@ -73,28 +73,30 @@ pub fn routes() -> Router<AppState> {
 /// The bar on every signed-in page, with the current section marked. Shorter than the
 /// reference's `appNav`: the rest is on the home page.
 pub struct Nav {
-    pub items: Vec<(&'static str, &'static str)>,
+    pub items: Vec<(&'static str, String)>,
     pub active: &'static str,
     pub handle: String,
 }
 
 impl Nav {
     pub fn new(s: &Session, active: &'static str) -> Nav {
-        let mut items = vec![
+        let mut items: Vec<(&'static str, String)> = [
             ("home", "/sso"),
             ("mail", "/mail"),
             ("drive", "/drive"),
             ("apps", "/apps"),
             ("cal", "/cal"),
-        ];
+        ]
+        .map(|(label, href)| (label, href.to_string()))
+        .into();
         if s.role.is_crew() {
-            items.push(("chat", "/chat"));
+            items.push(("chat", "/chat".to_string()));
         }
-        items.extend([
-            ("forum", hub::FORUM_URL),
-            ("games", "/games"),
-            ("account", "/account"),
-        ]);
+        if let Some(forum) = &s.forum {
+            items.push(("forum", forum.clone()));
+        }
+        items.push(("games", "/games".to_string()));
+        items.push(("account", "/account".to_string()));
         Nav {
             items,
             active,
@@ -270,7 +272,7 @@ impl FromRequestParts<AppState> for App {
     type Rejection = AppError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<App, AppError> {
         let site = RpSite::from_request_parts(parts, state).await?;
-        let session = lookup(
+        let mut session = lookup(
             &state.db().await,
             &parts.headers,
             &state.0.cookie_name,
@@ -278,7 +280,31 @@ impl FromRequestParts<AppState> for App {
         )
         .await
         .map_err(AppError::from)?;
+        if let Some(s) = &mut session {
+            s.forum = state
+                .0
+                .config
+                .tenants
+                .iter()
+                .find(|t| t.domain.as_str() == site.domain())
+                .and_then(|t| t.forum.clone());
+        }
         Ok(App { site, session })
+    }
+}
+
+impl App {
+    /// A sentence pointing at this site's forum, or nothing if it has none.
+    pub fn site_forum(&self) -> String {
+        self.session
+            .as_ref()
+            .and_then(|s| s.forum.as_deref())
+            .map_or(String::new(), |f| {
+                format!(
+                    " For open talk, there's the <a href=\"{}\">forum</a>.",
+                    esc(f)
+                )
+            })
     }
 }
 

@@ -18,10 +18,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// A heading and its (href, name, blurb) tiles.
-type Section = (
-    &'static str,
-    Vec<(&'static str, &'static str, &'static str)>,
-);
+type Section = (&'static str, Vec<(String, &'static str, &'static str)>);
 
 #[derive(Template)]
 #[template(path = "app/hub.html")]
@@ -32,9 +29,6 @@ struct HubPage {
     sections: Vec<Section>,
     more: Vec<(&'static str, &'static str)>,
 }
-
-/// Where the forum lives (Lemmy, `docs/TEST-DEPLOY.md`).
-pub const FORUM_URL: &str = "https://forum.n3xu5.art";
 
 /// (href, name, blurb, crew only). Grouped by what people came to do, with the everyday apps
 /// first; the reference's flat list buried them among the co-op's paperwork.
@@ -72,7 +66,6 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
     (
         "community",
         &[
-            (FORUM_URL, "forum", "talk with other members", false),
             (
                 "/boards",
                 "private boards",
@@ -118,10 +111,15 @@ async fn hub(app: App, OriginalUri(uri): OriginalUri) -> Response {
     let sections = SECTIONS
         .iter()
         .map(|(title, tiles)| {
-            let tiles = tiles
-                .iter()
-                .filter(|t| !t.3 || crew)
-                .map(|t| (t.0, t.1, t.2))
+            let forum = s.forum.iter().filter(|_| *title == "community");
+            let tiles = forum
+                .map(|f| (f.clone(), "forum", "talk with other members"))
+                .chain(
+                    tiles
+                        .iter()
+                        .filter(|t| !t.3 || crew)
+                        .map(|t| (t.0.to_string(), t.1, t.2)),
+                )
                 .collect();
             (*title, tiles)
         })

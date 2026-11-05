@@ -139,6 +139,8 @@ export function edit(file, app, io) {
         note.textContent = 'encrypting and saving ' + d.name + '…';
         const id = await io.save(d.name, bytes, sameFile ? current : null);
         if (d.saveAs || current.blank) current = { id, name: d.name };
+        // A conflict saved it as a copy: later saves go to the copy.
+        else if (sameFile && id !== current.id) current = { ...current, id };
         note.textContent = (sameFile ? 'saved ' : 'saved a new file: ') + d.name;
       } else if (d.type === app + ':dirty') {
         dirty = !!d.dirty;

@@ -1,0 +1,45 @@
+# The forum: Postgres, Lemmy and the no-JS UI. Reached only through Caddy on headscale-net; nothing
+# here publishes a port. Secrets are in secrets/ (root only). Backups: lemmy-backup.sh.
+name: lemmy
+x-logs: &logs
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+services:
+  lemmy-db:
+    image: postgres:16-alpine
+    container_name: lemmy-db
+    restart: unless-stopped
+    env_file: secrets/db.env
+    volumes: [ "/opt/lemmy/pg:/var/lib/postgresql/data" ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U lemmy -d lemmy"], interval: 5s, retries: 12 }
+    mem_limit: 1g
+    networks: [ forum ]
+    <<: *logs
+  lemmy:
+    image: dessalines/lemmy:1.0.0-beta.2
+    container_name: lemmy
+    restart: unless-stopped
+    depends_on: { lemmy-db: { condition: service_healthy } }
+    environment:
+      LEMMY_CONFIG_LOCATION: /config/config.hjson
+      RUST_LOG: warn   # the INFO access log carries visitors' addresses
+    volumes: [ "/opt/lemmy/lemmy.hjson:/config/config.hjson:ro" ]
+    mem_limit: 1g
+    networks: [ forum, headscale-net ]
+    <<: *logs
+  lemmy-ui:
+    image: lemmy-ui:forum
+    container_name: lemmy-ui
+    restart: unless-stopped
+    depends_on: [ lemmy ]
+    profiles: [ ui ]
+    env_file: secrets/ui.env
+    environment:
+      RUST_LOG: warn
+      INTERNAL_HOST: lemmy:8536
+      HTTPS: "false"
+    mem_limit: 512m
+    networks: [ forum, headscale-net ]
+    <<: *logs
+networks:
+  forum: { internal: true }
+  headscale-net: { external: true }

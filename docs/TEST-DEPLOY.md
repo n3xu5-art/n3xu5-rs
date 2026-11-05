@@ -339,3 +339,26 @@ the cutover, and its backup and watch timers disabled. Point the three records b
 **Still on the old box until 11-27:** Gitea, Matrix (tuwunel) and Element, ngircd, the Five Dollar
 Wrench lobby and static site, Headscale, the RustDesk relay. Headscale and RustDesk move last,
 with Nova present.
+
+## 2026-11-05: the forum
+
+`forum.n3xu5.art` is Lemmy 1.0.0-beta.2 with the no-JS `lemmy-ui-leptos` port, on `n3xu5-box`.
+
+- **Stack:** `/opt/lemmy` (copy of its compose file: `deploy/forum-compose.yml`). Postgres, Lemmy and
+  the UI publish no ports; Caddy reaches only the UI. Lemmy's API isn't public.
+- **The UI image** is the `lemmy-1.0-api` port plus the S1 and S3 fixes (upstream MAP), the session
+  key from config, and three local text changes (tab title, description, closed sign-up message),
+  built in `OSS/forks/wt/forum-build`. Styles are built, the wasm isn't (no-JS only, upstream MAP S8).
+- **Sign-in:** only through n3xu5 (client `lemmy-forum`, first-party). Registration mode is closed
+  with OAuth sign-up on, so a member's first sign-in creates their forum account. The password form
+  remains for the local admin `forumadmin`; its password is in `/opt/lemmy/secrets/`.
+- **Checked live by Nova, 2026-11-05:** signing in with n3xu5 creates the forum account and works.
+- **Federation is off** (`federation_enabled: false`; the startup log no longer announces it).
+- **Logs:** `RUST_LOG=warn` for Lemmy and the UI, no Caddy access log.
+- **Rate limits are raised on purpose.** The UI doesn't pass visitors' addresses to Lemmy, so all of
+  them share one bucket, and Lemmy's defaults (6 comments per 10 minutes) would apply to the whole
+  forum. Sign-up is behind n3xu5, which is where abuse is limited.
+- **Images are off:** no pict-rs yet.
+- **Backups:** `lemmy-backup.timer`, 04:15 UTC, age-encrypted to B2 like `n3xu5d-backup.sh`. First run
+  uploaded and verified 11-05. No restore tested yet. A failure alert uses the n3xu5d failure
+  unit, so its text says n3xu5d: see `/var/log/lemmy-backup.log` too.

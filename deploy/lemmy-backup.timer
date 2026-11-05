@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly forum backup
+
+[Timer]
+OnCalendar=*-*-* 04:15:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

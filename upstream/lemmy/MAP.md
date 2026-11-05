@@ -103,3 +103,11 @@ the first, since their roadmap decides the order.
 OpenCode fits S1, S3, S4, S5, L-C2, L1, N4 and the mechanical part of the branch split; each
 fork needs its own `opencode.json` first (deny-based allowlist per DevOps/AGENTS.md), kept out of
 their history via `.git/info/exclude` so our conventions don't land in their repos.
+
+## Found deploying `forum.n3xu5.art` (2026-11-05)
+
+- **F9: the UI doesn't forward the visitor's address to Lemmy.** All visitors share the UI's rate-limit
+  bucket, so the defaults limit the whole instance. Worked around by raising the limits; upstream
+  needs `X-Forwarded-For` from the UI (a real choice for us: forwarding it would hand Lemmy the
+  addresses we keep out of its logs).
+- **F10: the tab title is the placeholder "Brand from env"** (`src/lib.rs`); it should be the site name.

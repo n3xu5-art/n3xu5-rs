@@ -1,7 +1,7 @@
 # The /sso hub (signed in). Signed out it deliberately differs: no password form (sso/03).
+# The apps are deliberately grouped, unlike the reference's flat list (hub.rs); the page's own
+# tests are in crates/web/tests/hub.rs.
 [[page]]
 path = "/sso"
 as = ["bob", "alice", "root"]
-# Not in the reference: the settings tile (RS-81).
-# And the private spaces tile (GROUPS.md).
-normalize = ['<a href="/account"><strong>account</strong><span>[^<]*</span></a>(<a href="/settings"><strong>settings</strong><span>[^<]*</span></a>)?', '<a href="/board"><strong>board</strong><span>[^<]*</span></a>(<a href="/spaces"><strong>private spaces</strong><span>[^<]*</span></a>)?']
+normalize = ['(<p class="sub">signed in|<h2 class="hub-head">)[\s\S]*</div>']

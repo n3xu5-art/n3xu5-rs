@@ -13,7 +13,6 @@ use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
-use n3xu5_core::Role;
 
 use crate::error::AppError;
 use crate::headers::page_headers;
@@ -63,7 +62,8 @@ pub fn routes() -> Router<AppState> {
         .merge(export::routes())
 }
 
-/// The reference's `appNav`: the bar on every signed-in page, with the current section marked.
+/// The bar on every signed-in page, with the current section marked. Shorter than the
+/// reference's `appNav`: the rest is on the home page.
 pub struct Nav {
     pub items: Vec<(&'static str, &'static str)>,
     pub active: &'static str,
@@ -76,17 +76,16 @@ impl Nav {
             ("home", "/sso"),
             ("mail", "/mail"),
             ("files", "/files"),
-            ("board", "/board"),
-            ("chat", "/chat"),
             ("cal", "/cal"),
-            ("account", "/account"),
-            ("project", "/project"),
-            ("finances", "/finances"),
-            ("support", "/support"),
         ];
-        if s.role == Role::Admin {
-            items.push(("admin", "/admin"));
+        if s.role.is_crew() {
+            items.push(("chat", "/chat"));
         }
+        items.extend([
+            ("forum", hub::FORUM_URL),
+            ("games", "/games"),
+            ("account", "/account"),
+        ]);
         Nav {
             items,
             active,

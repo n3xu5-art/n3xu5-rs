@@ -248,8 +248,17 @@ fn same_font(s: &str) -> String {
     s
 }
 
+/// The shell is a deliberate divergence too: the bar on every page is shorter than the
+/// reference's (the rest moved to the home page), with styles of its own for that page.
+fn same_shell(s: &str) -> String {
+    let nav = Regex::new(r#"<nav class="app-nav">.*?</nav>"#).unwrap();
+    let css = Regex::new(r"\.hub-(head|more)[^\n]*\n").unwrap();
+    css.replace_all(&nav.replace_all(s, "<nav>"), "")
+        .into_owned()
+}
+
 fn normalized(body: &[u8], patterns: &[Regex]) -> Vec<u8> {
-    let mut s = same_font(&String::from_utf8_lossy(body));
+    let mut s = same_shell(&same_font(&String::from_utf8_lossy(body)));
     for re in patterns {
         s = re.replace_all(&s, "<normalized>").into_owned();
     }

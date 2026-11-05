@@ -1,5 +1,5 @@
-//! `/sso`: the signed-in landing page (the reference's `ssoHub`): one tile per app the member's
-//! role can use. Signed out, it offers sign-in at the IdP instead of the reference's password form.
+//! `/sso`: the signed-in landing page (the reference's `ssoHub`): the apps the member's role can use,
+//! grouped, everyday ones first. Signed out, it offers sign-in at the IdP instead of the reference's password form.
 
 use askama::Template;
 use axum::Router;
@@ -15,7 +15,14 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/sso", get(hub))
         .route("/sso/", get(hub))
+        .route("/games", get(games))
 }
+
+/// A heading and its (href, name, blurb) tiles.
+type Section = (
+    &'static str,
+    Vec<(&'static str, &'static str, &'static str)>,
+);
 
 #[derive(Template)]
 #[template(path = "app/hub.html")]
@@ -23,68 +30,88 @@ struct HubPage {
     nav: Option<Nav>,
     /// (handle, role) when signed in.
     who: Option<(String, &'static str)>,
-    tiles: Vec<(&'static str, &'static str, &'static str)>,
+    sections: Vec<Section>,
+    more: Vec<(&'static str, &'static str)>,
 }
 
-/// The reference's tiles: (href, name, blurb, crew only, admin only).
-const TILES: [(&str, &str, &str, bool, bool); 12] = [
-    ("/mail", "mail", "encrypted webmail", false, false),
-    ("/files", "files", "encrypted file storage", false, false),
-    ("/board", "board", "the forum", false, false),
-    // Not in the reference: boards and documents only their members can read (GROUPS.md).
+/// Where the forum lives (Lemmy, `docs/TEST-DEPLOY.md`).
+pub const FORUM_URL: &str = "https://forum.n3xu5.art";
+
+/// (href, name, blurb, crew only). Grouped by what people came to do, with the everyday apps
+/// first; the reference's flat list buried them among the co-op's paperwork.
+type Tile = (&'static str, &'static str, &'static str, bool);
+const SECTIONS: [(&str, &[Tile]); 3] = [
     (
-        "/spaces",
-        "private spaces",
-        "encrypted boards and shared documents",
-        false,
-        false,
+        "everyday",
+        &[
+            ("/mail", "mail", "encrypted webmail", false),
+            ("/files", "files", "your encrypted files", false),
+            ("/cal", "calendar", "events and RSVPs", false),
+            ("/chat", "chat", "encrypted chat, IRC and Matrix", true),
+        ],
     ),
     (
-        "/chat",
-        "chat",
-        "encrypted chat, IRC and Matrix",
-        true,
-        false,
-    ),
-    ("/cal", "calendar", "events and RSVPs", false, false),
-    (
-        "/project",
-        "projects",
-        "the projects you crew on",
-        false,
-        false,
-    ),
-    (
-        "/finances",
-        "finances",
-        "public co-op accounts",
-        false,
-        false,
-    ),
-    ("/support", "support", "open a ticket", false, false),
-    (
-        "/account",
-        "account",
-        "password, keys, settings",
-        false,
-        false,
-    ),
-    // Not in the reference: the one page that lists every setting (RS-81).
-    (
-        "/settings",
-        "settings",
-        "display, sign-in, recovery",
-        false,
-        false,
+        "make",
+        &[
+            (
+                "/files",
+                "documents",
+                "WordCraft: open a file to edit it",
+                false,
+            ),
+            (
+                "/files",
+                "spreadsheets",
+                "GridCraft: open a file to edit it",
+                false,
+            ),
+            ("/files", "PDFs", "PdfCraft: open a file to edit it", false),
+            (
+                "/spaces",
+                "shared spaces",
+                "documents and boards only members can read",
+                false,
+            ),
+        ],
     ),
     (
-        "/admin",
-        "admin",
-        "invites, grants, mail routing",
-        false,
-        true,
+        "community",
+        &[
+            (FORUM_URL, "forum", "talk with other members", false),
+            ("/games", "games", "play in your browser", false),
+            ("/project", "projects", "the projects you crew on", false),
+        ],
     ),
 ];
+
+/// The quiet row under the apps: (href, name, crew only, admin only).
+const MORE: [(&str, &str, bool, bool); 6] = [
+    ("/account", "account", false, false),
+    ("/settings", "settings", false, false),
+    ("/support", "support", false, false),
+    ("/finances", "co-op finances", false, false),
+    ("/board", "old board", false, false),
+    ("/admin", "admin", false, true),
+];
+
+#[derive(Template)]
+#[template(path = "app/games.html")]
+struct GamesPage {
+    nav: Option<Nav>,
+}
+
+async fn games(app: App) -> Response {
+    let Some(s) = app.session else {
+        return super::sign_in(&app.site, "/games");
+    };
+    page(
+        StatusCode::OK,
+        GamesPage {
+            nav: Some(Nav::new(&s, "games")),
+        }
+        .render(),
+    )
+}
 
 async fn hub(app: App, OriginalUri(uri): OriginalUri) -> Response {
     let Some(s) = app.session else {
@@ -95,17 +122,29 @@ async fn hub(app: App, OriginalUri(uri): OriginalUri) -> Response {
     };
     let crew = s.role.is_crew();
     let admin = s.role == n3xu5_core::Role::Admin;
-    let tiles = TILES
+    let sections = SECTIONS
         .iter()
-        .filter(|t| (!t.3 || crew) && (!t.4 || admin))
-        .map(|t| (t.0, t.1, t.2))
+        .map(|(title, tiles)| {
+            let tiles = tiles
+                .iter()
+                .filter(|t| !t.3 || crew)
+                .map(|t| (t.0, t.1, t.2))
+                .collect();
+            (*title, tiles)
+        })
+        .collect();
+    let more = MORE
+        .iter()
+        .filter(|m| (!m.2 || crew) && (!m.3 || admin))
+        .map(|m| (m.0, m.1))
         .collect();
     page(
         StatusCode::OK,
         HubPage {
             who: Some((s.handle.clone(), s.role.as_str())),
             nav: Some(Nav::new(&s, "home")),
-            tiles,
+            sections,
+            more,
         }
         .render(),
     )

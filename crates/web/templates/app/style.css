@@ -40,6 +40,9 @@ td.chk{width:1.6rem}td.chk input{width:auto}
 .hub a{display:block;padding:.9rem 1rem;border:1px solid var(--border);background:var(--bg2);text-decoration:none;color:var(--fg)}
 .hub a:hover{border-color:var(--accent2);background:var(--glow)}.hub a strong{display:block;color:var(--accent);margin-bottom:.15rem}
 .hub a span{font-size:.76rem;color:var(--dim)}
+.hub-head{font-size:.78rem;font-weight:400;color:var(--dim);letter-spacing:.04em;margin:1.4rem 0 .2rem}
+.hub-more{display:flex;flex-wrap:wrap;gap:1.1rem;align-items:baseline;margin-top:1.8rem;padding-top:1rem;border-top:1px solid var(--border);font-size:.82rem}
+.hub-more a{color:var(--dim)}.hub-more .hint{margin-left:auto}
 .md-preview{border:1px solid var(--border);margin:.5rem 0 1rem;overflow:auto}.md-preview *{max-width:100%}
 .md-read{max-height:60vh;overflow:auto;overflow-wrap:anywhere;line-height:1.55}.md-read h1,.md-read h2,.md-read h3{margin:.8rem 0 .4rem;font-size:1rem;text-transform:none;letter-spacing:0;color:var(--accent)}
 .md-read p{margin:0 0 .8rem}.md-read blockquote{border-left:2px solid var(--accent2);margin:0 0 .8rem;padding:.1rem .8rem;color:var(--dim)}

@@ -26,11 +26,16 @@ use crate::{ClientIp, Tenant};
 
 const TERMS: &str = include_str!("../../static-pages/terms.html");
 const PRIVACY: &str = include_str!("../../static-pages/privacy.html");
+const CREDITS: &str = concat!(
+    include_str!("../../static-pages/credits.html"),
+    include_str!("../../static-pages/credits-rust.html"),
+);
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/terms", get(terms))
         .route("/privacy", get(privacy))
+        .route("/credits", get(credits))
         .route("/report", any(report))
         .route("/canary", get(canary))
         .route("/canary.asc", get(canary_signed))
@@ -193,6 +198,14 @@ async fn privacy(
     app: Result<App, AppError>,
 ) -> Response {
     policy(&state, &t, app, "privacy", PRIVACY)
+}
+
+async fn credits(
+    State(state): State<AppState>,
+    Extension(t): Extension<Tenant>,
+    app: Result<App, AppError>,
+) -> Response {
+    policy(&state, &t, app, "credits", CREDITS)
 }
 
 /// What a report can be about. The first two are the hard exclusions that need the fastest

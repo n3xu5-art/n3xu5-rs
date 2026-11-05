@@ -106,4 +106,22 @@ and folders, drag and drop, and rename, move and trash on each row.
   trash, restore, search, and the server's copies are ciphertext. New Document in WordCraft: first Save
   created the file, the second replaced it. **Not exercised in a browser:** real drag and drop, Upload
   folder, new Spreadsheet or Presentation.
-- **Still `/spaces`:** sharing (step 3) and boards (step 4).
+- **Still `/spaces`:** boards (step 4), and its list of spaces.
+
+**Step 3 is done too.** `crates/web/src/apps/group_drive.rs`, migration 0021 and
+`crates/web/tests/group_drive.rs`; the browser side is in `drive.mjs`. Share on a file or folder moves
+it into a new shared folder as §2 describes, Shared with me lists those folders, and each has People
+and its own Trash. `/spaces/{id}` for a shared folder now redirects to `/drive#g{id}`.
+
+- **A file's name has its own key version now** (`name_version`). Before this, saving a shared file
+  after a key change left its name sealed with the old key while the row said the new one, so the
+  name became unreadable. That bug was live in `/spaces`; `api_file_put` now keeps the old version.
+- **Any member can organise and trash.** Deleting forever takes the owner, or a file's uploader.
+- **Quota:** a shared file counts against the group's owner, and an original in Trash counts until
+  it's emptied or 30 days pass, so sharing a large folder briefly uses twice the space.
+- **Checked in a browser** (local test mode, two test accounts in one browser): a mistyped name stops
+  with nothing changed; a nested folder shares with its tree intact and the original lands in Trash;
+  the other member reads it and adds a file; removing them rotates the key, older files stay
+  readable, new ones use version 2, and they get a 404. **Not checked:** two real devices, the
+  "someone saved a newer version" dialog in a browser (the 409 itself is tested), and a real
+  document opened in an app from a shared folder through Drive.

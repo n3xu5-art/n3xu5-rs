@@ -140,16 +140,23 @@ async fn space_page(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
+    // Shared documents live in Drive now (DRIVE.md). Boards stay here for the moment.
+    if let Some(s) = app.session.as_ref() {
+        let db = state.db().await;
+        if kind_ok(&db, id, s.user_id.0, "shared").await?.is_some() {
+            return Ok(axum::response::Redirect::to(&format!("/drive#g{id}")).into_response());
+        }
+    }
     Ok(spaces_page(&state, &app, id, &format!("/spaces/{id}")))
 }
 
 // ── the shared little pieces ──────────────────────────────────────────────────────────────
 
-fn json(status: StatusCode, body: String) -> Response {
+pub(super) fn json(status: StatusCode, body: String) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
-fn err(status: StatusCode, msg: &str) -> Response {
+pub(super) fn err(status: StatusCode, msg: &str) -> Response {
     AppError::new(status, msg).into_response()
 }
 
@@ -190,7 +197,7 @@ pub(super) fn gate(
 }
 
 /// Signed in, or 401 (for GET routes, which take no body).
-fn session(app: &App) -> Result<Session, Box<Response>> {
+pub(super) fn session(app: &App) -> Result<Session, Box<Response>> {
     let Some(sess) = app.session.clone() else {
         return Err(Box::new(
             AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response(),
@@ -201,11 +208,11 @@ fn session(app: &App) -> Result<Session, Box<Response>> {
 
 /// A group's kind, key state and owner.
 #[derive(sqlx::FromRow)]
-struct GroupRow {
+pub(super) struct GroupRow {
     kind: String,
     name_ct: String,
     name_version: i64,
-    key_version: i64,
+    pub(super) key_version: i64,
     owner_id: i64,
 }
 
@@ -252,7 +259,7 @@ async fn owner_refusal(db: &SqlitePool, gid: i64, uid: i64) -> Result<Response, 
 /// The membership + kind gate for the area routes: `Ok(None)` means answer 404 — either the
 /// caller isn't a member (never 403), or the group's kind doesn't match the route (files on a
 /// board, posts on a shared group).
-async fn kind_ok(
+pub(super) async fn kind_ok(
     db: &SqlitePool,
     gid: i64,
     uid: i64,
@@ -897,7 +904,7 @@ async fn api_files(
     }
     let rows: Vec<FileRow> = sqlx::query_as(
         "SELECT id, name_ct, key_version, size, rev, uploaded_by, updated_by, updated_at
-           FROM group_files WHERE group_id = ? ORDER BY id DESC LIMIT 500",
+           FROM group_files WHERE group_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 500",
     )
     .bind(gid)
     .fetch_all(&db)
@@ -958,6 +965,12 @@ async fn api_files_upload(
     if key_version != g.key_version {
         return Ok(err(StatusCode::CONFLICT, "stale key_version"));
     }
+    // `?folder=<id>`: Drive uploads into the folder on screen (DRIVE.md).
+    let folder = match query(&uri, "folder").map(|f| f.parse::<i64>()) {
+        None => None,
+        Some(Ok(id)) if super::group_drive::folder_of_group(&db, gid, id).await? => Some(id),
+        Some(_) => return Ok(err(StatusCode::NOT_FOUND, "not found")),
+    };
     let too_big = || {
         err(
             StatusCode::BAD_REQUEST,
@@ -987,8 +1000,8 @@ async fn api_files_upload(
         .await
         .map_err(|e| AppError::Internal(format!("store: {e}")))?;
     let id = sqlx::query(
-        "INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size, uploaded_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size, uploaded_by, updated_by, folder_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(gid)
     .bind(g.key_version)
@@ -997,6 +1010,7 @@ async fn api_files_upload(
     .bind(size)
     .bind(sess.user_id.0)
     .bind(sess.user_id.0)
+    .bind(folder)
     .execute(&db)
     .await?
     .last_insert_rowid();
@@ -1014,12 +1028,13 @@ async fn api_file_get(
     if kind_ok(&db, gid, sess.user_id.0, "shared").await?.is_none() {
         return Ok(err(StatusCode::NOT_FOUND, "not found"));
     }
-    let r2_key: Option<String> =
-        sqlx::query_scalar("SELECT r2_key FROM group_files WHERE id = ? AND group_id = ?")
-            .bind(fid)
-            .bind(gid)
-            .fetch_optional(&db)
-            .await?;
+    let r2_key: Option<String> = sqlx::query_scalar(
+        "SELECT r2_key FROM group_files WHERE id = ? AND group_id = ? AND deleted_at IS NULL",
+    )
+    .bind(fid)
+    .bind(gid)
+    .fetch_optional(&db)
+    .await?;
     let Some(r2_key) = r2_key else {
         return Ok(err(StatusCode::NOT_FOUND, "not found"));
     };
@@ -1086,7 +1101,7 @@ async fn api_file_put(
         ));
     }
     let row: Option<(String, i64, i64)> =
-        sqlx::query_as("SELECT r2_key, rev, size FROM group_files WHERE id = ? AND group_id = ?")
+        sqlx::query_as("SELECT r2_key, rev, size FROM group_files WHERE id = ? AND group_id = ? AND deleted_at IS NULL")
             .bind(fid)
             .bind(gid)
             .fetch_optional(&db)
@@ -1131,7 +1146,7 @@ async fn api_file_put(
     // `rev` in the WHERE: the check above can't see a save landing between it and here, and
     // two saves must never both win.
     let saved = sqlx::query(
-        "UPDATE group_files SET r2_key = ?, size = ?, rev = ?, key_version = ?, updated_by = ?, updated_at = unixepoch()
+        "UPDATE group_files SET name_version = COALESCE(name_version, key_version), r2_key = ?, size = ?, rev = ?, key_version = ?, updated_by = ?, updated_at = unixepoch()
          WHERE id = ? AND group_id = ? AND rev = ?",
     )
     .bind(key.as_str())

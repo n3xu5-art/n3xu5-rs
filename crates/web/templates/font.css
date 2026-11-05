@@ -1,0 +1,4 @@
+:root{--font-body:'Obel Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;--font-display:var(--font-body)}
+@font-face{font-family:'Obel Mono';font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/ObelMono-1.001-VF.woff2) format('woff2')}
+@font-face{font-family:'Obel Mono';font-style:italic;font-weight:100 900;font-display:swap;src:url(/fonts/ObelMono-1.001-Italic-VF.woff2) format('woff2')}
+code,pre,kbd,samp{font-family:inherit}

@@ -10,9 +10,39 @@ places:
 - `templates/app/style.css` (the co-op app);
 - `templates/idp/base.html` (the sign-in pages at `sso.`).
 
-The tokens are `--bg --bg2 --border --fg --dim --accent --accent2 --glow --ok --bad`, plus
-`--font-display` and `--font-body`. Every page colours itself through them (about 120 uses).
-So theming is a matter of **overriding the tokens**, not rewriting pages.
+The tokens are `--bg --bg2 --border --fg --dim --accent --accent2 --glow --ok --bad`. Every page
+colours itself through them (about 120 uses). The typeface is one token, `--font-body`, set in
+`templates/font.css` (see below), with `--font-display` following it; only the landing page's
+headings use the second one, so a theme can give them their own face. So theming
+is a matter of **overriding the tokens**, not rewriting pages.
+
+### The default typeface: Obel Mono
+
+Nova, 2026-11-04: *"I just discovered Obel Mono and would like to use it across all of n3xu5 as
+the default."* It's the body and UI face of every page n3xu5 draws.
+
+- **What:** [Obel Mono](https://typographic.systems/obel-mono) 1.001, by Cody Collier
+  (Typographic Systems). SIL OFL 1.1 with no Reserved Font Name, so self-hosting, subsetting
+  and bundling in apps are all allowed; it can't be sold on its own, and the licence travels
+  with it (`static/fonts/OFL.txt`, also served at `/fonts/OFL.txt`).
+- **Self-hosted:** the variable roman and italic (100–900, 300 KB together) are built into the
+  binary (`crates/web/src/fonts.rs`) and answer at `/fonts/…` on every host, so no page sends a
+  visitor's address to a font CDN. Version in the file name, cached for a year: a new release
+  means new names, in `fonts.rs` and `font.css`.
+- **One source:** `templates/font.css` holds the `--font-body` token and fallback stack, the two
+  `@font-face` rules (`font-display: swap`), and the rule that keeps `<code>` and `<pre>` from
+  dropping to the browser's own monospace. Every page's stylesheet includes it, last. The
+  stylesheets used to name `Inconsolata`, which was never loaded.
+- **The masking build is not used.** Obel Mono can hide API keys on screen (`ss01`, or the
+  separate Masked family). It's off here: members need to see what they type and read.
+- **Parity:** the frozen reference keeps its old font, so `same_font()` in
+  `crates/web/tests/parity.rs` excuses exactly the font declarations and nothing else.
+- **Scripts it doesn't cover:** Latin and Cyrillic only. Greek, CJK, Arabic and emoji fall to
+  the visitor's system fonts, so those characters aren't mono-width.
+- **Headings too:** the landing page's named Cinzel, which was never shipped, so visitors got
+  their browser's serif. Nova chose Obel Mono for them (2026-11-04).
+- **Keep their own face:** members' own HTML pages, the ArtCraft apps inside their frames (`system-ui`), and outgoing HTML mail (web fonts don't
+  reach a mail client).
 
 ## 2. The plan
 
@@ -27,8 +57,8 @@ So theming is a matter of **overriding the tokens**, not rewriting pages.
 3. **Delivery without loosening the CSP:** a `GET /theme.css` route returns a `:root{…}` block
    for the current member and tenant, linked after the base stylesheet. No inline styles are
    added, so the CSP stays as strict as it is.
-4. **Built-in presets:** the current violet (default; it stays byte-identical, so parity tests
-   don't move), **a light theme**, **a high-contrast theme**, and **a Five Dollar Wrench theme**
+4. **Built-in presets:** the current violet (default; only the font differs from the reference,
+   so parity tests don't move), **a light theme**, **a high-contrast theme**, and **a Five Dollar Wrench theme**
    (§3). "Follow my system" picks light or dark from `prefers-color-scheme`.
 5. **Accessibility is enforced:** a custom theme is refused if text and background fall below
    WCAG AA contrast (4.5:1 for body text), checked when it's saved (Vault

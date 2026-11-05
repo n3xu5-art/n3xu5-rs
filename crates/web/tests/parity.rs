@@ -36,6 +36,7 @@ use std::process::{Child, Command, Stdio};
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use n3xu5_web::config::Config;
+use n3xu5_web::fonts::FONT_CSS;
 use n3xu5_web::state::AppState;
 use regex::Regex;
 use serde::Deserialize;
@@ -227,8 +228,28 @@ async fn on_n3xu5d(app: &axum::Router, host: &str, step: &Step) -> Got {
     }
 }
 
+/// The typeface is a deliberate divergence: n3xu5d's pages use Obel Mono (`fonts::FONT_CSS`), the
+/// frozen reference doesn't. Applied to both bodies, these put each server's font declarations
+/// in one form; nothing else on a page is excused.
+fn same_font(s: &str) -> String {
+    let mut s = s.replace(FONT_CSS, "");
+    for token in [
+        "    --font-display:'Cinzel',serif;\n",
+        "    --font-body:'Share Tech Mono',ui-monospace,'Courier New',monospace;\n",
+    ] {
+        s = s.replace(token, "");
+    }
+    for declaration in [
+        "font-family:'Inconsolata',ui-monospace,monospace",
+        "font-family:ui-monospace,'Courier New',monospace",
+    ] {
+        s = s.replace(declaration, "font-family:var(--font-body)");
+    }
+    s
+}
+
 fn normalized(body: &[u8], patterns: &[Regex]) -> Vec<u8> {
-    let mut s = String::from_utf8_lossy(body).into_owned();
+    let mut s = same_font(&String::from_utf8_lossy(body));
     for re in patterns {
         s = re.replace_all(&s, "<normalized>").into_owned();
     }

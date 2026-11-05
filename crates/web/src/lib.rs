@@ -11,6 +11,7 @@ pub mod cookies;
 pub mod disk;
 pub mod email_code;
 pub mod error;
+pub mod fonts;
 pub mod headers;
 pub mod idp;
 pub mod join;
@@ -85,6 +86,10 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
     // The reset endpoint is host-independent (the runner calls it without a tenant Host).
     if state.0.config.test_mode && req.uri().path() == "/__test/reset" {
         return next.run(req).await;
+    }
+    // Fonts answer on every host, member sites and project sites included.
+    if let Some(font) = fonts::serve(&req) {
+        return font;
     }
     let host = req
         .headers()

@@ -9,7 +9,7 @@
 <style>
 :root{--bg:#100d18;--bg2:#0a0812;--border:#2e1f4a;--fg:#e2d9f3;--dim:#9a8bb8;--accent:#c084fc;--accent2:#a855f7;--ok:#6ee7a0;--bad:#f87171}
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--fg);font-family:'Inconsolata',ui-monospace,monospace;line-height:1.5;padding:2rem 1rem}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);line-height:1.5;padding:2rem 1rem}
 .wrap{max-width:420px;margin:0 auto}
 .brand{color:var(--dim);font-size:.8rem;letter-spacing:.2em;text-transform:uppercase;margin-bottom:1.2rem}
 .brand b{color:var(--accent)}
@@ -24,6 +24,7 @@ button{margin-top:1rem;width:100%;background:var(--accent2);color:#fff;border:0;
 .ok{color:var(--ok)}
 .fine{color:var(--dim);font-size:.8rem;margin-top:1rem}
 a{color:var(--accent)}
+{% include "font.css" %}
 </style>
 </head>
 <body><main class="wrap">

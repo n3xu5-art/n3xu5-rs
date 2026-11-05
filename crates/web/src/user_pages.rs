@@ -21,16 +21,17 @@ use n3xu5_store::{Key, Namespace};
 use regex::{Captures, Regex};
 
 use crate::apps::esc;
+use crate::fonts::FONT_CSS;
 use crate::state::AppState;
 
-/// The co-op landing page, byte for byte from `n3xu5-home/src/index.js`.
+/// The co-op landing page, from `n3xu5-home/src/index.js`; `home()` adds the font stylesheet.
 pub const HOME: &str = include_str!("../static-pages/home.html");
 
 /// The landing page has one inline stylesheet, no scripts, no images, no fonts from elsewhere.
-const HOME_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const HOME_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 pub fn home() -> Response {
-    let mut r = html(HOME.to_string());
+    let mut r = html(HOME.replacen("</style>", &format!("{FONT_CSS}</style>"), 1));
     r.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(HOME_CSP),
@@ -228,14 +229,14 @@ fn shell(title: &str, body: &str) -> String {
 <style>
   *,*::before,*::after{{box-sizing:border-box;margin:0;padding:0}}
   :root{{--ink:#14110F;--bone:#F2F2F2;--verdigris:#0AA64D;--amethyst:#643B8C;--lift:#B491DC;--bronze:#7A6C5D;--border:rgba(100,59,140,.45)}}
-  body{{background:var(--ink);color:var(--bone);font-family:ui-monospace,'Courier New',monospace;font-size:1.05rem;line-height:1.6;padding:0 1rem}}
+  body{{background:var(--ink);color:var(--bone);font-family:var(--font-body);font-size:1.05rem;line-height:1.6;padding:0 1rem}}
   .wrap{{max-width:680px;margin:0 auto;padding:3rem 0 6rem}}
   a{{color:var(--verdigris)}} a:focus-visible{{outline:2px solid var(--verdigris)}}
   h1,h2,h3,h4,h5,h6{{margin:1.4rem 0 .6rem;color:var(--lift)}}
   p{{margin:.8rem 0}} ul,ol{{margin:.8rem 0 .8rem 1.4rem}}
   code{{background:rgba(100,59,140,.15);padding:.1rem .3rem;border-radius:3px}}
   footer{{border-top:1px solid var(--border);margin-top:3rem;padding-top:1rem;font-size:.85rem;color:var(--bronze)}}
-</style>
+{FONT_CSS}</style>
 </head>
 <body><div class=\"wrap\">{body}
 <footer>hosted on <a href=\"https://n3xu5.art\">n3xu5</a> — a co-op, not a company.</footer>

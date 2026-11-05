@@ -664,13 +664,7 @@ async fn token(
     if state.0.oidc.is_none() {
         return unconfigured();
     }
-    if !state.limiters().await.allow(Bucket::Auth, &ip) {
-        return oauth_err(
-            StatusCode::TOO_MANY_REQUESTS,
-            "temporarily_unavailable",
-            "slow down",
-        );
-    }
+    // The rate limit comes after client authentication (below), so it can tell who's asking.
     let form_encoded = headers
         .get(CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -712,6 +706,25 @@ async fn token(
         Some(c) => !secret.is_empty() && ct_eq(&sha256_hex(&secret), &c.secret_hash),
         None => false,
     };
+    // D-31: an authenticated confidential client is limited per `client_id`. It
+    // redeems from its own server, so a per-IP limit would make all its members share one
+    // budget. Everything else counts against the caller's IP as before: failed client
+    // authentication (so guessing a secret stays slow) and public clients (anyone can name a
+    // public client, so its bucket would be anyone's to drain; they run on members' devices).
+    let confidential =
+        matches!(&client, Some(c) if authenticated && !c.public && !client_id.is_empty());
+    let within_limit = if confidential {
+        state.limiters().await.allow(Bucket::Token, &client_id)
+    } else {
+        state.limiters().await.allow(Bucket::Auth, &ip)
+    };
+    if !within_limit {
+        return oauth_err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "temporarily_unavailable",
+            "slow down",
+        );
+    }
     let Some(client) = client.filter(|_| authenticated && !client_id.is_empty()) else {
         let mut r = oauth_err(
             StatusCode::UNAUTHORIZED,

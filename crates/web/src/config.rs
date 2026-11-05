@@ -454,6 +454,20 @@ pub struct RateLimits {
     /// Guest contact messages (`RL_MSG`).
     #[serde(rename = "RL_MSG")]
     pub msg: Limit,
+    /// OIDC code redemption per authenticated confidential client (D-31). Not in the
+    /// reference, which counts `/oidc/token` against `RL_AUTH` per IP: a relying party redeems
+    /// from its own server, so that made every member signing in through one site share one
+    /// IP's five a minute. Absent from older configs, hence the default.
+    #[serde(rename = "RL_TOKEN", default = "default_token_limit")]
+    pub token: Limit,
+}
+
+/// 120 redemptions a minute per client: room for a busy site, still a cap on a leaked secret.
+fn default_token_limit() -> Limit {
+    Limit {
+        limit: 120,
+        period: 60,
+    }
 }
 
 impl Default for RateLimits {
@@ -468,6 +482,7 @@ impl Default for RateLimits {
                 limit: 3,
                 period: 60,
             },
+            token: default_token_limit(),
         }
     }
 }

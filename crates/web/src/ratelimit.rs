@@ -1,4 +1,5 @@
-//! Per-client-IP rate limits (the reference's `RL_AUTH` / `RL_MSG` bindings).
+//! Rate limits: per client IP (the reference's `RL_AUTH` / `RL_MSG` bindings), and per OIDC
+//! client for code redemption (`RL_TOKEN`, D-31).
 //!
 //! The reference fails *open* when a binding is missing; here limits are always configured.
 //! `governor`'s GCRA admits a burst of `limit` and then refills one every `period/limit`.
@@ -15,12 +16,15 @@ use crate::config::{Limit, RateLimits};
 pub struct Limiters {
     auth: DefaultKeyedRateLimiter<String>,
     msg: DefaultKeyedRateLimiter<String>,
+    token: DefaultKeyedRateLimiter<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bucket {
     Auth,
     Msg,
+    /// Keyed by an authenticated confidential client's `client_id`, not an IP.
+    Token,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -37,14 +41,16 @@ impl Limiters {
         Limiters {
             auth: limiter(limits.auth),
             msg: limiter(limits.msg),
+            token: limiter(limits.token),
         }
     }
 
-    /// `allow()`: true if this client may proceed.
+    /// `allow()`: true if this client (an IP, or for `Token` a `client_id`) may proceed.
     pub fn allow(&self, bucket: Bucket, client: &str) -> bool {
         let l = match bucket {
             Bucket::Auth => &self.auth,
             Bucket::Msg => &self.msg,
+            Bucket::Token => &self.token,
         };
         l.check_key(&client.to_string()).is_ok()
     }

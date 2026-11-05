@@ -51,6 +51,12 @@ impl Client {
 
     /// `rate_limit`: login/verify attempts allowed per minute from the test's single client IP.
     pub async fn with_limit(rate_limit: u32) -> (Client, AppState) {
+        Client::with_limits(rate_limit, None).await
+    }
+
+    /// As `with_limit`, and `token`: OIDC redemptions allowed per minute per confidential
+    /// client (`RL_TOKEN`; the config's default when `None`).
+    pub async fn with_limits(rate_limit: u32, token: Option<u32>) -> (Client, AppState) {
         let config = Config::from_toml(&format!(
             r#"
             listen = "127.0.0.1:0"
@@ -67,11 +73,11 @@ impl Client {
             idp = "{HOST}"
             sso_client = "n3xu5-apex"
             "#,
-            seed = relaxed_seed(rate_limit).display()
+            seed = relaxed_seed_with(rate_limit, token).display()
         ))
         .unwrap();
         let state = AppState::build(config).await.unwrap();
-        let _ = std::fs::remove_file(relaxed_seed_path(rate_limit)); // read at build; not needed after
+        let _ = std::fs::remove_file(relaxed_seed_with_path(rate_limit, token)); // read at build; not needed after
         let app = n3xu5_web::router(state.clone());
         (
             Client {
@@ -237,6 +243,30 @@ pub fn unix_now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs()
+}
+
+/// The shared seed with different auth and (optionally) token limits, in a temp file.
+pub fn relaxed_seed_with(limit: u32, token: Option<u32>) -> std::path::PathBuf {
+    let mut seed: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{ROOT}/scenarios/seed.json")).unwrap(),
+    )
+    .unwrap();
+    seed["rate_limits"]["RL_AUTH"]["limit"] = limit.into();
+    if let Some(token) = token {
+        seed["rate_limits"]["RL_TOKEN"] = serde_json::json!({ "limit": token, "period": 60 });
+    }
+    let p = relaxed_seed_with_path(limit, token);
+    std::fs::write(&p, seed.to_string()).unwrap();
+    p
+}
+
+pub fn relaxed_seed_with_path(limit: u32, token: Option<u32>) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "n3xu5-idp-seed-{}-{}-{limit}-{}.json",
+        env!("CARGO_CRATE_NAME"),
+        std::process::id(),
+        token.map_or_else(|| "default".to_string(), |t| t.to_string())
+    ))
 }
 
 /// The shared seed with a different auth rate limit, written to a temp file per test process.

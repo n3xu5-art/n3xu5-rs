@@ -876,3 +876,46 @@ async fn production_needs_a_signing_key_file_or_answers_503() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn token_limits_count_per_confidential_client_not_per_ip() {
+    // Two auth attempts from this IP a minute, three redemptions per confidential client.
+    let (mut c, _) = Client::with_limits(2, Some(3)).await;
+    let mail = [
+        ("grant_type", "authorization_code"),
+        ("code", "not-a-code"),
+        ("redirect_uri", MAIL_CB),
+    ];
+
+    // A confidential client redeems from its own server, for all its members: its bucket is
+    // its own, not this IP's (bad codes, so `invalid_grant`, but never "slow down").
+    for _ in 0..3 {
+        let (status, body) = c.token("mail", Some(MAIL_SECRET), true, &mail).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (status, body) = c.token("mail", Some(MAIL_SECRET), true, &mail).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(body["error"], "temporarily_unavailable");
+
+    // Another client's bucket is untouched.
+    let zines = [
+        ("grant_type", "authorization_code"),
+        ("code", "not-a-code"),
+        ("redirect_uri", ZINES_CB),
+    ];
+    let (status, body) = c.token("zines", Some(ZINES_SECRET), false, &zines).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // A wrong secret counts against the caller's IP, so guessing stays slow.
+    for _ in 0..2 {
+        let (status, body) = c.token("mail", Some("wrong-secret"), true, &mail).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    }
+    let (status, _) = c.token("mail", Some("wrong-secret"), true, &mail).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+
+    // Public clients (anyone can name one) count against the IP too, now spent.
+    let game = [("grant_type", "authorization_code"), ("code", "not-a-code")];
+    let (status, _) = c.token("game", None, false, &game).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}

@@ -61,6 +61,7 @@ Non-members get a **404** on everything, never a 403: a group's existence isn't 
   HTML shows as text; removing a member rotates the key, gives them a 404, leaves older posts
   readable, and new posts use the new version; a document round-trips, and a save from a stale
   `rev` gets a 409.
-- **Not yet checked:** a shared document opened in an ArtCraft app (the local test has no office
-  host), and any of this on two real devices.
+- **Checked live by Nova, 2026-11-05:** the flow on `beta.n3xu5.art`, with a document opened,
+  edited and saved in an ArtCraft app from a shared space.
+- **Not yet checked:** two people on two real devices.
 

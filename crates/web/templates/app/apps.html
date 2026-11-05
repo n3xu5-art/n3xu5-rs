@@ -1,0 +1,11 @@
+{% extends "app/base.html" %}
+{% block title %}apps{% endblock %}
+{% block body %}
+<h1>apps</h1>
+<p class="sub">Made by <a href="https://github.com/storytold">the Craft Apps project</a>. They run entirely in your browser. Files you open here stay on your device. To keep a file encrypted on n3xu5, open it from <a href="/files">files</a>; apps marked below can do that.</p>
+{% for (title, cards) in groups %}<h2 class="hub-head">{{ title }}</h2>
+<div class="hub">{% for c in cards %}<a id="{{ c.key }}" href="{{ c.href }}" target="_blank" rel="noopener"><strong>{{ c.name }}</strong><span>{{ c.what }}{% if c.from_files %} · opens from files{% endif %}</span></a>{% endfor %}</div>
+{% else %}<p class="note">The apps aren't available on this site.</p>
+{% endfor %}
+<p class="hint">Thank the people who build these on the <a href="/credits">credits</a> page.</p>
+{%- endblock %}

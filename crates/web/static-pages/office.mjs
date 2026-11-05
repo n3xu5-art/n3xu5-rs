@@ -18,8 +18,10 @@ const EXTENSIONS = {
   gridcraft: ['xlsx', 'xlsm', 'xls', 'ods', 'csv'],
   deckcraft: ['pptx', 'pptm', 'ppt', 'odp'],
   pdfcraft: ['pdf'],
+  figcraft: ['figcraft'],
+  cadcraft: ['dxf'],
 };
-const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft' };
+const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft', figcraft: 'FigCraft', cadcraft: 'CADCraft' };
 
 export function appFor(name) {
   const ext = (name.split('.').pop() || '').toLowerCase();

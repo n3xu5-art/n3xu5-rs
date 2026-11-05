@@ -3,3 +3,5 @@
 !static
 !target/bookworm/release/n3xu5d
 !target/bookworm/release/n3x
+# The Craft apps are mounted, not baked in: fifteen of them are 640 MB (redeploy.sh ships them).
+static/office

@@ -26,6 +26,7 @@ pub mod admin_members;
 pub mod board;
 pub mod calendar;
 pub mod chat;
+pub mod craft;
 pub mod export;
 pub mod files;
 pub mod finances;
@@ -44,6 +45,7 @@ pub mod support;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(hub::routes())
+        .merge(craft::routes())
         .merge(board::routes())
         .merge(support::routes())
         .merge(finances::routes())
@@ -76,6 +78,7 @@ impl Nav {
             ("home", "/sso"),
             ("mail", "/mail"),
             ("files", "/files"),
+            ("apps", "/apps"),
             ("cal", "/cal"),
         ];
         if s.role.is_crew() {

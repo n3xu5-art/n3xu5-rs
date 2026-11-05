@@ -1,6 +1,7 @@
 # 0002: a host bridge for DeckCraft  (project: storytold/deckcraft, shape: PR)
 
-**State:** noticed
+**State:** closed: done upstream. DeckCraft has `apps/deckcraft-web/src/host.rs`, built on the shared
+`craft-web-host` crate (checked 2026-11-05, v0.15.1). Nothing for us to send.
 **Noticed:** 2026-10-30; re-checked 2026-11-04: DeckCraft v0.15.0 still has no `?host=parent`
 bridge, while WordCraft (`apps/wordcraft-web/src/host.rs`), GridCraft
 (`apps/gridcraft-web/src/host.rs`) and PdfCraft (`apps/pdfcraft-web/src/main.rs`) do.

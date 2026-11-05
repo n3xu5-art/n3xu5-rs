@@ -25,6 +25,8 @@ async fn home_shows_every_app_a_member_can_use() {
         "/spaces",
         "https://forum.n3xu5.art",
         "/games",
+        "/apps",
+        "/credits",
         "/project",
         "/account",
         "/finances",
@@ -35,7 +37,7 @@ async fn home_shows_every_app_a_member_can_use() {
             "{href}: {page}"
         );
     }
-    for app in ["documents", "spreadsheets", "PDFs"] {
+    for app in ["documents", "spreadsheets", "presentations", "PDFs"] {
         assert!(page.contains(&format!("<strong>{app}</strong>")), "{app}");
     }
     assert!(!page.contains("href=\"/admin\""), "{page}");
@@ -76,4 +78,37 @@ async fn games_lists_what_exists_and_needs_a_session() {
             .body
             .contains("Five Dollar Wrench")
     );
+}
+
+#[tokio::test]
+async fn credits_are_public_and_list_every_locked_library() {
+    let (_, state) = Client::new().await;
+    let mut nobody = Client::on(&state);
+    nobody.host = COOP.into();
+    let page = nobody.get("/credits").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("github.com/storytold"), "{}", page.body);
+
+    let lock = std::fs::read_to_string(format!("{ROOT}/Cargo.lock")).unwrap();
+    for block in lock.split("[[package]]").skip(1) {
+        let name = cap(block, r#"name = "([^"]+)""#);
+        if block.contains("source = ") {
+            assert!(
+                page.body.contains(&format!(">{name}</a>")),
+                "{name}: run scripts/credits.py"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn apps_needs_a_session_and_shows_nothing_broken_without_an_office_host() {
+    let (_, state) = Client::new().await;
+    let page = member(&state, "bob").get("/apps").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("<h1>apps</h1>"), "{}", page.body);
+
+    let mut nobody = Client::on(&state);
+    nobody.host = COOP.into();
+    assert!(!nobody.get("/apps").await.body.contains("<h1>apps</h1>"));
 }

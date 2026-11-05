@@ -56,6 +56,7 @@ with zipfile.ZipFile(zpath) as z:
 if not (dest / 'index.html').is_file():
     sys.exit("no index.html at the top of the web build")
 PY
+  touch "$dest/.verified-$got"
   python3 -I - "$MANIFEST" "$app" "$version" "$got" "$zip" <<'PY'
 import json, sys
 path, app, version, sha, zip_name = sys.argv[1:]
@@ -71,7 +72,10 @@ if [ $# -eq 2 ]; then
   fetch "$1" "$2"
 elif [ $# -eq 0 ]; then
   python3 -I -c 'import json,sys; [print(a, v["version"], v["sha256"]) for a, v in json.load(open(sys.argv[1]))["apps"].items()]' "$MANIFEST" |
-    while read -r app version sha; do fetch "$app" "$version" "$sha"; done
+    while read -r app version sha; do
+      # Already verified at this checksum: nothing to do.
+      [ -e "$OUT/$app/$version/.verified-$sha" ] || fetch "$app" "$version" "$sha"
+    done
 else
   echo "usage: $0 [<app> <version>]" >&2; exit 2
 fi

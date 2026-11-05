@@ -27,6 +27,17 @@ just image
 echo "── shipping"
 podman save localhost/n3xu5d:test | gzip | ssh "$VPS" 'gunzip | docker load' | tail -1
 
+echo "── the Craft apps (mounted at /office, only new versions travel)"
+ssh "$VPS" mkdir -p /opt/n3xu5d/office
+python3 -I -c 'import json; [print(a, v["version"]) for a, v in json.load(open("static/office/MANIFEST.json"))["apps"].items()]' |
+  while read -r app version; do
+    if ! ssh -n "$VPS" test -e "/opt/n3xu5d/office/$app/$version/index.html"; then
+      echo "   $app $version"
+      tar -C static/office -cz "$app/$version" | ssh "$VPS" tar -xz -C /opt/n3xu5d/office
+    fi
+  done
+scp -q static/office/MANIFEST.json "$VPS:/opt/n3xu5d/office/MANIFEST.json"
+
 echo "── canary: the new build on a fresh copy of live data (nothing live is touched)"
 ssh "$VPS" /usr/local/sbin/n3xu5d-restore.sh canary localhost/n3xu5d:test \
   || { echo "CANARY FAILED: the live server and data are untouched; fix the build first" >&2; exit 1; }
@@ -48,7 +59,7 @@ snap=$(ls -t /opt/n3xu5d/snapshots/pre-deploy-n3xu5d-*.tar | head -1)
 docker tag "$old" localhost/n3xu5d:prev
 docker rm n3xu5d >/dev/null
 docker run -d --name n3xu5d --restart unless-stopped --log-opt max-size=5m --log-opt max-file=2 --network headscale-net \
-  -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro \
+  -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro -v /opt/n3xu5d/office:/office:ro \
   -v /opt/n3xu5d/config.toml:/app/config.toml:ro localhost/n3xu5d:test >/dev/null
 ip=""
 for _ in $(seq 1 30); do

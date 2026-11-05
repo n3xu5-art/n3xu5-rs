@@ -184,3 +184,27 @@ Posting an RFC or opening a pull request publishes under Nova's GitHub account, 
   on the deployment.
 - **To switch it on:** an `office.n3xu5.art` A record and Caddy route, then the tenant block in
   `deploy/n3xu5d.test-deploy.toml` (commented out there).
+
+## 7. The whole suite (checked 2026-11-05)
+
+Nova: members should be able to use *all* of the Craft apps through n3xu5. Every one has a web build
+in its latest release. Host bridges, from each repo's tree and GitHub code search:
+
+- **Bridge, so files can open from and save to Drive:** WordCraft, GridCraft, DeckCraft, PdfCraft,
+  FigCraft, CADCraft, FilmCraft.
+- **No bridge found, so they can run but only open and download files locally:** PhotoCraft,
+  VectorCraft, DesignCraft, LightCraft, SoundCraft, EffectCraft, MaterialCraft, TextureCraft. The
+  shared `craft-web-host` crate in `storytold/craft-libs` makes adding one a small upstream PR.
+
+`/apps` lists all fifteen and runs them from the office host, with files staying on the member's
+device. `/files` opens WordCraft, GridCraft, DeckCraft, PdfCraft, FigCraft and CADCraft files through
+the bridge, encrypted. FilmCraft has a bridge too, but its project files aren't wired up yet.
+
+The apps are 640 MB unpacked, so they're no longer in the image: `redeploy.sh` ships new versions to
+`/opt/n3xu5d/office`, mounted read-only at `/office` (`assets = "/office"` in the tenant).
+
+**Checked 2026-11-05 under the strict CSP, in a browser with no real GPU:** no CSP violations or
+panics in any of the fifteen. Seen drawing their interface: DeckCraft, LightCraft, CADCraft,
+VectorCraft (the older WordCraft, GridCraft and PdfCraft were checked earlier). EffectCraft started
+and opened a project. FigCraft, FilmCraft, DesignCraft, PhotoCraft, SoundCraft, MaterialCraft and
+TextureCraft didn't finish drawing in that browser, so they still need a look on a real GPU.

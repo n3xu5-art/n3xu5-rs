@@ -53,19 +53,16 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
     (
         "make",
         &[
+            ("/apps#wordcraft", "documents", "WordCraft", false),
+            ("/apps#gridcraft", "spreadsheets", "GridCraft", false),
+            ("/apps#deckcraft", "presentations", "DeckCraft", false),
+            ("/apps#pdfcraft", "PDFs", "PdfCraft", false),
             (
-                "/files",
-                "documents",
-                "WordCraft: open a file to edit it",
+                "/apps",
+                "all apps",
+                "photo, design, video, audio, CAD and 3D",
                 false,
             ),
-            (
-                "/files",
-                "spreadsheets",
-                "GridCraft: open a file to edit it",
-                false,
-            ),
-            ("/files", "PDFs", "PdfCraft: open a file to edit it", false),
             (
                 "/spaces",
                 "shared spaces",
@@ -80,6 +77,12 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
             (FORUM_URL, "forum", "talk with other members", false),
             ("/games", "games", "play in your browser", false),
             ("/project", "projects", "the projects you crew on", false),
+            (
+                "/credits",
+                "credits",
+                "the people whose work this stands on",
+                false,
+            ),
         ],
     ),
 ];

@@ -222,6 +222,7 @@ const AUTH_ROUTES: &[&str] = &[
     "/spaces",
     "/spaces/*",
     "/games",
+    "/apps",
     "/md.mjs",
     "/.well-known/matrix/*",
     "/argon2id.min.mjs",

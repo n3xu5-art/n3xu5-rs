@@ -111,6 +111,10 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
     run all healthy. The failure path hasn't fired for real. It can't see the whole VPS down.
   - **To redeploy now:** commit, then `deploy/redeploy.sh`. **To roll back:**
     `n3xu5d-restore.sh rollback <pre-deploy tar>` on the VPS.
+- **Redeployed 2026-11-05 (UTC) with `deploy/redeploy.sh`:** `f932100`, image `5e250b259fa6`; `:prev`
+  is `a5c33471e120`; pre-deploy backup `snapshots/pre-deploy-n3xu5d-20261105T032615Z.tar`. Ships
+  Obel Mono as the default typeface, with everything since the launch prep: the terms text,
+  members' export, RS-50 import and the OIDC rate limit (D-31). No new migrations or config.
 
 
 
@@ -314,3 +318,24 @@ Nothing is hot-patched on the VPS.
 - **Members' public pages** (`*.n3xu5.art`).
 - **Back-channel logout:** signing out at the IdP doesn't sign you out of `beta`.
 - **Backups:** RS-62; test data is disposable.
+
+## 2026-11-05: moved to the new box
+
+n3xu5d left the old VPS (`n3xu5-vps`, 78.17.70.128, expires 2026-11-27) for `n3xu5-box`
+(9.247.136.78; Servers.guru NL, 4 vCPU, 8 GB, 80 GB, Debian 12). Same layout: `/opt/n3xu5d`,
+Docker network `headscale-net`, `/usr/local/sbin/n3xu5d-{backup,restore,watch}.sh`,
+`/etc/gitea-backup` (age recipient, B2, ntfy). Caddy runs as container `caddy`, with
+`/opt/caddy/Caddyfile` holding only n3xu5d's sites so far; its certificates came across from the
+old box. `deploy/redeploy.sh` now defaults to `n3xu5-box`.
+
+Cutover: old n3xu5d stopped at 04:50:32 UTC, cold backup to B2 (`daily/n3xu5d-20261105T045037Z.tar.age`),
+data copied with n3xu5d stopped and hash-checked identical, DNS for `sso`, `beta` and `office`
+changed at 04:51:02. First backup from the new box uploaded and verified at 04:51:19.
+
+**Rollback while the old box lives:** the old container `n3xu5d` is stopped, its data frozen at
+the cutover, and its backup and watch timers disabled. Point the three records back and
+`docker start n3xu5d` there; anything changed on the new box since then stays behind.
+
+**Still on the old box until 11-27:** Gitea, Matrix (tuwunel) and Element, ngircd, the Five Dollar
+Wrench lobby and static site, Headscale, the RustDesk relay. Headscale and RustDesk move last,
+with Nova present.

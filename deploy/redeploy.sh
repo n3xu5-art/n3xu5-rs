@@ -18,7 +18,7 @@
 # know (2026-11-04: adding [join] first took beta and sso down for a minute).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VPS=${VPS:-n3xu5-vps}
+VPS=${VPS:-n3xu5-box}
 [ -z "$(git status --porcelain)" ] || { echo "commit first: a deploy is always a known commit" >&2; exit 2; }
 rev=$(git rev-parse --short HEAD)
 

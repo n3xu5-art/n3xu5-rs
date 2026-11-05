@@ -20,7 +20,7 @@ async fn home_shows_every_app_a_member_can_use() {
     let page = member(&state, "bob").get("/sso").await.body;
     for href in [
         "/mail",
-        "/files",
+        "/drive",
         "/cal",
         "/spaces",
         "https://forum.n3xu5.art",

@@ -128,15 +128,17 @@ export function edit(file, app, io) {
     const d = e.data || {};
     try {
       if (d.type === app + ':ready') {
+        // A new document: the app starts blank, and its first Save creates the file.
+        if (current.blank) { note.textContent = 'new document: Save puts it in your drive'; return; }
         const plain = await io.read(current);
         frame.contentWindow.postMessage({ type: app + ':open', name: current.name, bytes: plain.buffer }, officeOrigin, [plain.buffer]);
         note.textContent = current.name;
       } else if (d.type === app + ':save') {
         const bytes = new Uint8Array(d.bytes);
-        const sameFile = !d.saveAs && d.name === current.name;
+        const sameFile = !current.blank && !d.saveAs && d.name === current.name;
         note.textContent = 'encrypting and saving ' + d.name + '…';
         const id = await io.save(d.name, bytes, sameFile ? current : null);
-        if (d.saveAs) current = { id, name: d.name };
+        if (d.saveAs || current.blank) current = { id, name: d.name };
         note.textContent = (sameFile ? 'saved ' : 'saved a new file: ') + d.name;
       } else if (d.type === app + ':dirty') {
         dirty = !!d.dirty;

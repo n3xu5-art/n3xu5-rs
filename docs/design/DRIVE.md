@@ -61,10 +61,9 @@ everything now and rewriting the group design. Not worth it before launch; this 
 
 ## 3. New documents
 
-WordCraft and GridCraft open a blank file from a small template kept in `static/office`, with the
-checksums and `MANIFEST.json` entry every served module has. The browser seals it, saves it as
-"Untitled document" in the current folder, and opens the editor straight away, as Google Docs does.
-There's no blank PDF: PDFs arrive by upload.
+**+ New** opens the app with no file. Each app starts on its own blank-document screen, and its first
+Save creates the file in the folder on screen, under the name the app gives it. Later saves replace
+that file. So no blank templates are needed. There's no blank PDF: PDFs arrive by upload.
 
 ## 4. Honest limits
 
@@ -92,3 +91,19 @@ written and reviewed here. Each step is deployable alone.
 - `/board`, the reference's forum, has 2 threads on beta. It's linked as "old board" from home until
   Nova decides whether to retire it.
 - Migrating existing `/files` entries needs nothing: they stay in My Drive's root.
+
+## 7. As built (2026-11-05)
+
+**Steps 1 and 2 are done.** `crates/web/src/apps/drive.rs`, `static-pages/drive.mjs`, migration 0020 and
+`crates/web/tests/drive.rs`. `/drive` has My Drive, Trash, search, breadcrumbs, + New, upload of files
+and folders, drag and drop, and rename, move and trash on each row.
+
+- **`/files` doesn't redirect.** It stays as the page that works without JavaScript and as the parity
+  surface. The nav, home page and apps page point at `/drive` instead.
+- **Trash:** trashing a folder trashes what's live inside it at one timestamp, so a restore brings
+  back exactly that and not things trashed earlier on their own.
+- **Checked in a browser** (local test mode, test accounts): create a folder, upload, rename, move,
+  trash, restore, search, and the server's copies are ciphertext. New Document in WordCraft: first Save
+  created the file, the second replaced it. **Not exercised in a browser:** real drag and drop, Upload
+  folder, new Spreadsheet or Presentation.
+- **Still `/spaces`:** sharing (step 3) and boards (step 4).

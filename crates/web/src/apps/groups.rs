@@ -163,7 +163,7 @@ macro_rules! try_r {
 }
 
 /// A number from a JSON body, accepting the string form too (browser forms send strings).
-fn num(b: &Map<String, Value>, k: &str) -> Option<i64> {
+pub(super) fn num(b: &Map<String, Value>, k: &str) -> Option<i64> {
     match b.get(k) {
         Some(Value::Number(n)) => n.as_i64(),
         Some(Value::String(s)) => s.trim().parse().ok(),
@@ -173,7 +173,7 @@ fn num(b: &Map<String, Value>, k: &str) -> Option<i64> {
 
 /// The JSON-only gate and the session: every route of this API needs a signed-in session, and
 /// a body arrives as JSON or not at all (`415 json only`, the API's CSRF stance).
-fn gate(
+pub(super) fn gate(
     app: &App,
     headers: &HeaderMap,
     body: &Bytes,

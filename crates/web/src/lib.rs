@@ -229,6 +229,9 @@ const AUTH_ROUTES: &[&str] = &[
     "/eff-wordlist.mjs",
     "/unlock.mjs",
     "/files.mjs",
+    "/drive",
+    "/drive/*",
+    "/drive.mjs",
     "/files",
     "/files/*",
 ];

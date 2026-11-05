@@ -49,21 +49,21 @@ pub fn routes() -> Router<AppState> {
 const MAX_UPLOAD: usize = 100 * 1024 * 1024;
 
 /// The member's own quota, else `[files] default_quota`.
-fn quota(state: &AppState, sess: &Session) -> i64 {
+pub(super) fn quota(state: &AppState, sess: &Session) -> i64 {
     sess.files_quota
         .filter(|&q| q > 0)
         .unwrap_or(state.0.config.files.default_quota)
 }
 
-fn json(status: StatusCode, body: String) -> Response {
+pub(super) fn json(status: StatusCode, body: String) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
-fn err(status: StatusCode, msg: &str) -> Response {
+pub(super) fn err(status: StatusCode, msg: &str) -> Response {
     AppError::new(status, msg).into_response()
 }
 
-async fn used(db: &SqlitePool, user_id: i64) -> Result<i64, AppError> {
+pub(super) async fn used(db: &SqlitePool, user_id: i64) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar(
         "SELECT COALESCE(SUM(size), 0) AS used FROM user_files WHERE user_id = ?",
     )
@@ -129,7 +129,7 @@ async fn delete_row(
 }
 
 /// Remove one row and its stored object (the old hard delete, used by the trash purge).
-async fn purge_row(
+pub(super) async fn purge_row(
     state: &AppState,
     db: &SqlitePool,
     user_id: i64,
@@ -158,7 +158,11 @@ async fn purge_row(
 
 /// Purge this member's trash that is older than 30 days. Called from the page and the list, so
 /// no background job is needed.
-async fn purge_expired(state: &AppState, db: &SqlitePool, user_id: i64) -> Result<(), AppError> {
+pub(super) async fn purge_expired(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+) -> Result<(), AppError> {
     let ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM user_files WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at < unixepoch() - 30 * 86400",
     )
@@ -168,6 +172,12 @@ async fn purge_expired(state: &AppState, db: &SqlitePool, user_id: i64) -> Resul
     for id in ids {
         purge_row(state, db, user_id, id).await?;
     }
+    sqlx::query(
+        "DELETE FROM drive_folders WHERE user_id = ? AND deleted_at IS NOT NULL AND deleted_at < unixepoch() - 2592000",
+    )
+    .bind(user_id)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -183,6 +193,10 @@ async fn purge_all(state: &AppState, db: &SqlitePool, user_id: i64) -> Result<us
     for id in ids {
         purge_row(state, db, user_id, id).await?;
     }
+    sqlx::query("DELETE FROM drive_folders WHERE user_id = ? AND deleted_at IS NOT NULL")
+        .bind(user_id)
+        .execute(db)
+        .await?;
     Ok(n)
 }
 
@@ -239,7 +253,7 @@ fn upload_refused(headers: &HeaderMap) -> Option<Response> {
 }
 
 /// `b64urlDecode` succeeds: base64(url) characters, and not one stray character past a group.
-fn b64url_ok(s: &str) -> bool {
+pub(super) fn b64url_ok(s: &str) -> bool {
     s.bytes()
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'+' | b'/'))
         && s.len() % 4 != 1
@@ -312,6 +326,12 @@ async fn api_upload(
             row
         }
     };
+    // `?folder=<id>`: Drive uploads into the folder on screen (DRIVE.md).
+    let folder = match param("folder").map(|f| f.parse::<i64>()) {
+        None => None,
+        Some(Ok(id)) if super::drive::live_folder(&db, uid, id).await? => Some(id),
+        Some(_) => return Ok(err(StatusCode::NOT_FOUND, "not found")),
+    };
     let freed = replaced.as_ref().map_or(0, |(_, _, size)| *size);
     if used(&db, uid).await? - freed + body.len() as i64 > quota(&state, sess) {
         return Ok(err(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
@@ -345,12 +365,13 @@ async fn api_upload(
         ));
     }
     let id = sqlx::query(
-        "INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at) VALUES (?, ?, ?, ?, unixepoch())",
+        "INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at, folder_id) VALUES (?, ?, ?, ?, unixepoch(), ?)",
     )
     .bind(uid)
     .bind(key.as_str())
     .bind(&name)
     .bind(size)
+    .bind(folder)
     .execute(&db)
     .await?
     .last_insert_rowid();

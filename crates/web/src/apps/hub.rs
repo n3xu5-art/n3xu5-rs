@@ -45,7 +45,7 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
         "everyday",
         &[
             ("/mail", "mail", "encrypted webmail", false),
-            ("/files", "files", "your encrypted files", false),
+            ("/drive", "drive", "your encrypted files", false),
             ("/cal", "calendar", "events and RSVPs", false),
             ("/chat", "chat", "encrypted chat, IRC and Matrix", true),
         ],

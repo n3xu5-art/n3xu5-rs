@@ -43,6 +43,27 @@ td.chk{width:1.6rem}td.chk input{width:auto}
 .hub-head{font-size:.78rem;font-weight:400;color:var(--dim);letter-spacing:.04em;margin:1.4rem 0 .2rem}
 .hub-more{display:flex;flex-wrap:wrap;gap:1.1rem;align-items:baseline;margin-top:1.8rem;padding-top:1rem;border-top:1px solid var(--border);font-size:.82rem}
 .hub-more a{color:var(--dim)}.hub-more .hint{margin-left:auto}
+.drive-title{margin-bottom:.8rem}
+.drive{display:grid;grid-template-columns:11rem 1fr;gap:1.4rem;align-items:start}
+.drive-side nav{display:flex;flex-direction:column;gap:.2rem;margin:.9rem 0}
+.drive-side nav a{padding:.35rem .5rem;color:var(--fg);text-decoration:none}.drive-side nav a[data-on]{background:var(--glow);color:var(--accent)}
+.drive-new{position:relative}.drive-new>button{width:100%;font-weight:600}
+.drive-main{min-height:55vh;min-width:0;border:1px solid transparent;padding:.2rem}
+.drive-main.drive-over,.drive-over td{border-color:var(--accent2);background:var(--glow)}
+.drive-top{display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.drive-top input{max-width:15rem;margin:0}
+.drive-top nav a{color:var(--accent)}
+.drive-table td{vertical-align:middle}.drive-table tr{cursor:default}
+.drive-name{all:unset;cursor:pointer;color:var(--fg);overflow-wrap:anywhere}.drive-name:hover{color:var(--accent);text-decoration:underline}.drive-name:focus-visible{outline:2px solid var(--accent)}
+.drive-act{position:relative;width:2.4rem;text-align:right}.drive-dots{padding:.1rem .5rem;border:0;background:transparent;color:var(--dim)}
+.drive-menu{position:absolute;right:0;z-index:20;display:flex;flex-direction:column;min-width:11rem;background:var(--bg2);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.drive-new .drive-menu{left:0;right:auto}
+.drive-menu button{all:unset;cursor:pointer;padding:.5rem .8rem;color:var(--fg);text-align:left;font-size:.85rem}.drive-menu button:hover,.drive-menu button:focus-visible{background:var(--glow);color:var(--accent)}
+.drive-empty{color:var(--dim);padding:3rem 1rem;text-align:center}
+.drive-dialog{background:var(--bg2);color:var(--fg);border:1px solid var(--border);padding:1.2rem;width:min(26rem,90vw)}.drive-dialog::backdrop{background:rgba(0,0,0,.6)}
+.drive-dialog h2{margin-top:0;font-size:1rem}.drive-dialog input,.drive-dialog select{width:100%}
+.drive-buttons{text-align:right;margin:1rem 0 0}
+@media (max-width:700px){.drive{grid-template-columns:1fr}.drive-side nav{flex-direction:row;gap:.8rem;margin:.6rem 0}.drive-table th:nth-child(2),.drive-table td:nth-child(2){display:none}}
 .md-preview{border:1px solid var(--border);margin:.5rem 0 1rem;overflow:auto}.md-preview *{max-width:100%}
 .md-read{max-height:60vh;overflow:auto;overflow-wrap:anywhere;line-height:1.55}.md-read h1,.md-read h2,.md-read h3{margin:.8rem 0 .4rem;font-size:1rem;text-transform:none;letter-spacing:0;color:var(--accent)}
 .md-read p{margin:0 0 .8rem}.md-read blockquote{border-left:2px solid var(--accent2);margin:0 0 .8rem;padding:.1rem .8rem;color:var(--dim)}

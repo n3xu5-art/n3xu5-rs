@@ -27,6 +27,7 @@ pub mod board;
 pub mod calendar;
 pub mod chat;
 pub mod craft;
+pub mod drive;
 pub mod export;
 pub mod files;
 pub mod finances;
@@ -46,6 +47,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(hub::routes())
         .merge(craft::routes())
+        .merge(drive::routes())
         .merge(board::routes())
         .merge(support::routes())
         .merge(finances::routes())
@@ -77,7 +79,7 @@ impl Nav {
         let mut items = vec![
             ("home", "/sso"),
             ("mail", "/mail"),
-            ("files", "/files"),
+            ("drive", "/drive"),
             ("apps", "/apps"),
             ("cal", "/cal"),
         ];
@@ -142,6 +144,7 @@ pub fn doc(
         "account" => "account",
         "admin" => "admin",
         "home" => "home",
+        "drive" => "drive",
         "mail" => "mail",
         "files" => "files",
         "board" => "board",

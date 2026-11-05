@@ -1,0 +1,195 @@
+//! `/games`: the games list, and the games n3xu5 runs itself. They're public, need no account and
+//! no JavaScript: a game's whole position lives in the link, and the server only works out the
+//! next one (`n3xu5-board`). Nothing is stored.
+
+use axum::Router;
+use axum::extract::{OriginalUri, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::get;
+use n3xu5_board::{CROWNED_DISC, DISC, Game, Move, Outcome, Profile, Rules, Side};
+
+use super::App;
+use crate::state::AppState;
+
+/// How far ahead the computer looks, and how many positions one request may examine.
+const DEPTH: u32 = 6;
+const BUDGET: u32 = 40_000;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/games", get(list))
+        .route("/games/checkers", get(checkers))
+}
+
+async fn list(app: App, State(_): State<AppState>) -> Response {
+    super::doc(
+        "games",
+        "<h1>games</h1>
+<p class=\"sub\">Free to play, with no account.</p>
+<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>",
+        StatusCode::OK,
+        app.session.as_ref(),
+        "",
+    )
+}
+
+fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
+    url::form_urlencoded::parse(uri.query()?.as_bytes())
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
+}
+
+fn link(game: &Game, two: bool, extra: &str) -> String {
+    let mode = if two { "&two=1" } else { "" };
+    format!("/games/checkers?s={}{mode}{extra}", game.encode())
+}
+
+fn disc(profile: Profile, side: Side) -> String {
+    let class = if side == Side::First { "ck-a" } else { "ck-b" };
+    let rings: String = profile
+        .rings()
+        .iter()
+        .map(|r| format!("<circle cx=\"50\" cy=\"50\" r=\"{:.0}\"/>", r * 50.0))
+        .collect();
+    format!("<svg viewBox=\"0 0 100 100\" class=\"{class}\" aria-hidden=\"true\">{rings}</svg>")
+}
+
+/// `(row, column)`, counted from 1 as a person would say them.
+fn name(game: &Game, cell: usize) -> String {
+    let c = game.rules().shape.coords(cell);
+    format!("row {}, column {}", c[0] + 1, c[1] + 1)
+}
+
+fn board(game: &Game, two: bool, picked: Option<usize>, moves: &[Move], live: bool) -> String {
+    let shape = &game.rules().shape;
+    let (rows, cols) = (shape.dims()[0], shape.dims()[1]);
+    let mut out = String::from("<table class=\"ck\" aria-label=\"checkers board\">");
+    for row in (0..rows).rev() {
+        out.push_str("<tr>");
+        for col in 0..cols {
+            let cell = shape.cell(&[row, col]);
+            let dark = (row + col) % 2 == 1;
+            let piece = game.at(cell);
+            let inner = piece.map_or(String::new(), |p| {
+                disc(if p.crowned { CROWNED_DISC } else { DISC }, p.side)
+            });
+            let who = piece.map_or("empty", |p| match (p.side, p.crowned) {
+                (Side::First, false) => "red piece",
+                (Side::First, true) => "red crowned piece",
+                (Side::Second, false) => "white piece",
+                (Side::Second, true) => "white crowned piece",
+            });
+            let label = format!("{}, {who}", name(game, cell));
+            let target =
+                picked.filter(|p| live && moves.iter().any(|m| m.from() == *p && m.to() == cell));
+            let can_pick = live && moves.iter().any(|m| m.from() == cell);
+            let class = match (dark, picked == Some(cell), target.is_some()) {
+                (false, _, _) => "ck-l",
+                (true, true, _) => "ck-d ck-picked",
+                (true, _, true) => "ck-d ck-to",
+                (true, _, _) => "ck-d",
+            };
+            let body = if let Some(from) = target {
+                format!(
+                    "<a href=\"{}\" aria-label=\"move here: {label}\">{inner}</a>",
+                    super::esc(&link(game, two, &format!("&from={from}&to={cell}")))
+                )
+            } else if can_pick {
+                format!(
+                    "<a href=\"{}\" aria-label=\"choose {label}\">{inner}</a>",
+                    super::esc(&link(game, two, &format!("&pick={cell}")))
+                )
+            } else if dark {
+                format!("<span role=\"img\" aria-label=\"{label}\">{inner}</span>")
+            } else {
+                String::new()
+            };
+            out.push_str(&format!("<td class=\"{class}\">{body}</td>"));
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</table>");
+    out
+}
+
+fn side_name(side: Side) -> &'static str {
+    if side == Side::First { "Red" } else { "White" }
+}
+
+async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
+    let two = query(&uri, "two").is_some();
+    let mut game = match query(&uri, "s") {
+        None => Game::new(Rules::checkers()),
+        Some(s) => match Game::decode(Rules::checkers(), &s) {
+            Some(g) => g,
+            None => return Redirect::to("/games/checkers").into_response(),
+        },
+    };
+    let number = |key: &str| query(&uri, key).and_then(|v| v.parse::<usize>().ok());
+    let mut note = "";
+    if let (Some(from), Some(to)) = (number("from"), number("to")) {
+        let legal = game.legal();
+        let Some(m) = legal.iter().find(|m| m.from() == from && m.to() == to) else {
+            return Redirect::to(&link(&game, two, "")).into_response();
+        };
+        let took = !m.captured.is_empty();
+        game.play(m);
+        if !two && game.outcome().is_none() {
+            if let Some(reply) = game.best_move(DEPTH, BUDGET) {
+                game.play(&reply);
+                note = if reply.captured.is_empty() {
+                    ""
+                } else {
+                    "The computer took a piece."
+                };
+            }
+        } else if took {
+            note = "Piece taken.";
+        }
+        return Redirect::to(&link(
+            &game,
+            two,
+            if note.is_empty() { "" } else { "&took=1" },
+        ))
+        .into_response();
+    }
+    if query(&uri, "took").is_some() {
+        note = "A piece was taken.";
+    }
+    let outcome = game.outcome();
+    let moves = game.legal();
+    let picked = number("pick").filter(|p| moves.iter().any(|m| m.from() == *p));
+    let status = match outcome {
+        Some(Outcome::Won(side)) => format!("{} wins.", side_name(side)),
+        Some(Outcome::Draw) => "A draw.".to_string(),
+        None if picked.is_some() => "Now choose where it goes.".to_string(),
+        None if two => format!("{} to move.", side_name(game.turn())),
+        None => "Your move: you're red.".to_string(),
+    };
+    let must = outcome.is_none() && moves.iter().any(|m| !m.captured.is_empty());
+    let rule = if must {
+        " A capture must be taken."
+    } else {
+        ""
+    };
+    let other = if two {
+        "<a href=\"/games/checkers\">play the computer</a>"
+    } else {
+        "<a href=\"/games/checkers?two=1\">two players on this device</a>"
+    };
+    let new = if two {
+        "/games/checkers?two=1"
+    } else {
+        "/games/checkers"
+    };
+    let body = format!(
+        "<h1>checkers</h1>
+<p class=\"hint\" role=\"status\">{status}{rule} {note}</p>
+{board}
+<p class=\"hint\"><a href=\"{new}\">new game</a> · {other} · <a href=\"/games\">all games</a></p>
+<p class=\"hint\">Red moves first, up the board. Reach the far row to crown a piece, which then moves both ways. Nothing is saved: the game lives in this page's link, so bookmark it to come back.</p>",
+        board = board(&game, two, picked, &moves, outcome.is_none()),
+    );
+    super::doc("checkers", &body, StatusCode::OK, app.session.as_ref(), "")
+}

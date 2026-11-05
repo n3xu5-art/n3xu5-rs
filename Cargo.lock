@@ -2137,6 +2137,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "n3xu5-board"
+version = "0.0.0"
+
+[[package]]
 name = "n3xu5-core"
 version = "0.0.0"
 dependencies = [
@@ -2192,6 +2196,7 @@ dependencies = [
  "governor",
  "n3xu5-api",
  "n3xu5-auth",
+ "n3xu5-board",
  "n3xu5-core",
  "n3xu5-db",
  "n3xu5-pgp",

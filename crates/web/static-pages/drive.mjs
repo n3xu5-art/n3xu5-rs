@@ -221,6 +221,12 @@ const liveFiles = () => [...files.values()].filter((f) => !f.deleted_at);
 
 function go(id) { view = 'root'; cwd = id; search.value = ''; render(); }
 
+function mark(id, on) {
+  $(id).toggleAttribute('data-on', on);
+  if (on) $(id).setAttribute('aria-current', 'page');
+  else $(id).removeAttribute('aria-current');
+}
+
 function renderCrumbs() {
   const parts = [];
   const link = (name, onClick, folder) => {
@@ -253,9 +259,9 @@ function renderCrumbs() {
     trash.addEventListener('click', (e) => { e.preventDefault(); view = 'trash'; render(); });
     crumbsEl.append(' ', people, ' ', trash);
   }
-  $('go-root').toggleAttribute('data-on', !source.shared && view === 'root');
-  $('go-shared').toggleAttribute('data-on', view === 'shared' || source.shared);
-  $('go-trash').toggleAttribute('data-on', !source.shared && view === 'trash');
+  mark('go-root', !source.shared && view === 'root');
+  mark('go-shared', view === 'shared' || source.shared);
+  mark('go-trash', !source.shared && view === 'trash');
 }
 
 // Drag a row onto a folder to move it.

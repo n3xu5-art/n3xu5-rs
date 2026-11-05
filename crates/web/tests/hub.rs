@@ -63,21 +63,58 @@ async fn the_bar_on_every_page_reaches_the_forum_and_games() {
 }
 
 #[tokio::test]
-async fn games_lists_what_exists_and_needs_a_session() {
+async fn games_are_open_to_anyone() {
     let (_, state) = Client::new().await;
-    let page = member(&state, "bob").get("/games").await;
-    assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("Five Dollar Wrench"), "{}", page.body);
-
     let mut nobody = Client::on(&state);
     nobody.host = COOP.into();
-    assert!(
-        !nobody
-            .get("/games")
-            .await
-            .body
-            .contains("Five Dollar Wrench")
-    );
+    let page = nobody.get("/games").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("Five Dollar Wrench"), "{}", page.body);
+    assert!(page.body.contains("/games/checkers"), "{}", page.body);
+}
+
+fn hrefs(page: &str, needle: &str) -> Vec<String> {
+    page.split("href=\"")
+        .skip(1)
+        .filter_map(|s| s.split('"').next())
+        .filter(|h| h.contains(needle))
+        .map(|h| h.replace("&amp;", "&"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_game_of_checkers_plays_through_links() {
+    let (_, state) = Client::new().await;
+    let mut c = Client::on(&state);
+    c.host = COOP.into();
+    let start = c.get("/games/checkers").await.body;
+    assert!(start.contains("Your move"), "{start}");
+    let picks = hrefs(&start, "pick=");
+    assert_eq!(picks.len(), 4, "{start}"); // The front row: four pieces, seven moves.
+
+    let page = c.get(&picks[0]).await.body;
+    let moves = hrefs(&page, "to=");
+    assert!(!moves.is_empty(), "{page}");
+
+    // The move redirects to the position after the computer's reply: red to move again.
+    let after = c.get(&moves[0]).await;
+    let next = after.location.expect("a redirect");
+    let page = c.get(&next).await.body;
+    assert!(page.contains("Your move"), "{page}");
+}
+
+#[tokio::test]
+async fn an_impossible_move_or_position_changes_nothing() {
+    let (_, state) = Client::new().await;
+    let mut c = Client::on(&state);
+    c.host = COOP.into();
+    let bad = c.get("/games/checkers?s=nonsense").await;
+    assert_eq!(bad.location.as_deref(), Some("/games/checkers"));
+    let start = c.get("/games/checkers").await.body;
+    let pick = hrefs(&start, "pick=").remove(0);
+    let illegal = pick.split("&pick=").next().unwrap().to_string() + "&from=0&to=63";
+    let res = c.get(&illegal).await;
+    assert!(res.location.is_some_and(|l| !l.contains("to=")));
 }
 
 #[tokio::test]

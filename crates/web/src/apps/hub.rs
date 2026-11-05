@@ -15,7 +15,6 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/sso", get(hub))
         .route("/sso/", get(hub))
-        .route("/games", get(games))
 }
 
 /// A heading and its (href, name, blurb) tiles.
@@ -80,7 +79,12 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
                 "boards only their members can read",
                 false,
             ),
-            ("/games", "games", "play in your browser", false),
+            (
+                "/games",
+                "games",
+                "checkers and more, no account needed",
+                false,
+            ),
             ("/project", "projects", "the projects you crew on", false),
             (
                 "/credits",
@@ -101,25 +105,6 @@ const MORE: [(&str, &str, bool, bool); 6] = [
     ("/board", "old board", false, false),
     ("/admin", "admin", false, true),
 ];
-
-#[derive(Template)]
-#[template(path = "app/games.html")]
-struct GamesPage {
-    nav: Option<Nav>,
-}
-
-async fn games(app: App) -> Response {
-    let Some(s) = app.session else {
-        return super::sign_in(&app.site, "/games");
-    };
-    page(
-        StatusCode::OK,
-        GamesPage {
-            nav: Some(Nav::new(&s, "games")),
-        }
-        .render(),
-    )
-}
 
 async fn hub(app: App, OriginalUri(uri): OriginalUri) -> Response {
     let Some(s) = app.session else {

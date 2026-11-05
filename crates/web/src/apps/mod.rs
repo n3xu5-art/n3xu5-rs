@@ -31,6 +31,7 @@ pub mod drive;
 pub mod export;
 pub mod files;
 pub mod finances;
+pub mod games;
 pub mod group_drive;
 pub mod groups;
 pub mod hub;
@@ -50,6 +51,7 @@ pub fn routes() -> Router<AppState> {
         .merge(craft::routes())
         .merge(drive::routes())
         .merge(group_drive::routes())
+        .merge(games::routes())
         .merge(board::routes())
         .merge(support::routes())
         .merge(finances::routes())

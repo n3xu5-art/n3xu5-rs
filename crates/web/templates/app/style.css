@@ -43,6 +43,11 @@ td.chk{width:1.6rem}td.chk input{width:auto}
 .hub-head{font-size:.78rem;font-weight:400;color:var(--dim);letter-spacing:.04em;margin:1.4rem 0 .2rem}
 .hub-more{display:flex;flex-wrap:wrap;gap:1.1rem;align-items:baseline;margin-top:1.8rem;padding-top:1rem;border-top:1px solid var(--border);font-size:.82rem}
 .hub-more a{color:var(--dim)}.hub-more .hint{margin-left:auto}
+table.ck{border-collapse:collapse;width:min(100%,32rem);table-layout:fixed;margin:.8rem 0;aspect-ratio:1}
+.ck td{padding:0;aspect-ratio:1;border:0}.ck-l{background:var(--bg2)}.ck-d{background:var(--border)}
+.ck a,.ck span{display:block;width:100%;height:100%}.ck svg{display:block;width:100%;height:100%}
+.ck-a circle{fill:#c2410c;stroke:#fed7aa;stroke-width:3}.ck-b circle{fill:#e2d9f3;stroke:#4c3a70;stroke-width:3}
+.ck-picked{outline:3px solid var(--accent);outline-offset:-3px}.ck-to{background:var(--accent2)}.ck a:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .drive-title{margin-bottom:.8rem}
 .drive{display:grid;grid-template-columns:11rem 1fr;gap:1.4rem;align-items:start}
 .drive-side nav{display:flex;flex-direction:column;gap:.2rem;margin:.9rem 0}

@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 n3xu5-auth = { workspace = true }
+n3xu5-board = { path = "../board" }
 ed25519-dalek = { workspace = true }
 sha1 = { workspace = true }
 n3xu5-core = { workspace = true }

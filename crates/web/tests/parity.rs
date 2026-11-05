@@ -252,8 +252,10 @@ fn same_font(s: &str) -> String {
 /// reference's (the rest moved to the home page), with styles of its own for that page.
 fn same_shell(s: &str) -> String {
     let nav = Regex::new(r#"<nav class="app-nav">.*?</nav>"#).unwrap();
-    let css = Regex::new(r"(?m)^(@media \(max-width:700px\)\{)?\.(hub-(head|more)|drive)[^\n]*\n")
-        .unwrap();
+    let css = Regex::new(
+        r"(?m)^(@media \(max-width:700px\)\{)?(table)?\.(hub-(head|more|ck)|drive|ck)[^\n]*\n",
+    )
+    .unwrap();
     css.replace_all(&nav.replace_all(s, "<nav>"), "")
         .into_owned()
 }

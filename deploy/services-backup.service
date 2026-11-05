@@ -1,0 +1,10 @@
+[Unit]
+Description=Encrypted backup of the box's other services to Backblaze B2
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+OnFailure=n3xu5d-backup-failed.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/services-backup.sh
+Nice=10

@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly backup of the box's other services
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

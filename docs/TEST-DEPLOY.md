@@ -362,3 +362,28 @@ with Nova present.
 - **Backups:** `lemmy-backup.timer`, 04:15 UTC, age-encrypted to B2 like `n3xu5d-backup.sh`. First run
   uploaded and verified 11-05. No restore tested yet. A failure alert uses the n3xu5d failure
   unit, so its text says n3xu5d: see `/var/log/lemmy-backup.log` too.
+
+## 2026-11-05: everything moved to the new box
+
+`n3xu5-box` now runs Gitea, Matrix (tuwunel) and Element, IRC (ngircd), Headscale and RustDesk as well as
+n3xu5d and the forum. Each kept its data and keys, and each hostname stayed the same.
+
+| Service | Where on the box | How it runs |
+|---|---|---|
+| Gitea | `/root/gitea-data` | `gitea/gitea:28.2.0`, SSH on 2222, Caddy `git.n3xu5.art`; `gitea-backup.timer` moved too |
+| Matrix | `/opt/tuwunel` | `tuwunel-local:1.9.4`, federation off, Caddy `matrix.n3xu5.art` |
+| Element | `/opt/element` | Caddy `element.n3xu5.art` |
+| IRC | `/etc/ngircd` | host service on 6697 |
+| Headscale | `/opt/headscale` | v0.29.4, Caddy `headscale.n3xu5.art` |
+| RustDesk | `/root/rustdesk-data` | `hbbs` and `hbbr` on host networking, ports 21115-21119 |
+
+- **Backups:** `services-backup.timer` (04:30 UTC) covers Matrix, Element, IRC, Headscale, RustDesk and the
+  Caddy config, encrypted to B2. Before this, none of them except Gitea were backed up. No restore yet.
+- **Rollback:** the old box's copies are stopped but intact, with their restart policy off. Start them and
+  point DNS back.
+- **Five Dollar Wrench** moved too: `/var/lib/5dw-lobby`, `/srv/5dw`, Caddy `5dw.9-247-136-78.sslip.io`. The
+  `5dw-alpha` worker's `ORIGIN` points there, deployed the same day. Its `games.jsonl` and `bugs.jsonl`
+  aren't in any backup yet.
+- **RustDesk checked by Nova:** closing the session and connecting afresh worked, on the new box.
+- **Open:** the laptop's Tailscale client didn't rejoin after Headscale moved. Headscale itself is healthy;
+  `sudo systemctl restart tailscaled` on the laptop is the next thing to try.

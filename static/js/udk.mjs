@@ -4,9 +4,11 @@ import { WORDS } from '/eff-wordlist.mjs';
 
 // The user data key (UDK): 32 random bytes made in this browser. It encrypts file contents
 // and names (AES-GCM), and the data private key that mail is encrypted to. The server only
-// ever holds it wrapped: under the member's passphrase, under their recovery phrase, and
-// (for "unlock once per session") under a key that lives on their session row. No PGP
-// private key is ever pasted or needed (D-27, docs/design/KEYS.md).
+// ever holds it wrapped: under a passphrase, under their recovery phrase once they've saved
+// one, and (for "unlock once per session") under a key that lives on their session row. This
+// browser also keeps it under a key that can't leave the browser, so a member never has to
+// set anything up or type anything (D-27, D-32, docs/design/KEYS.md). No PGP private key is
+// ever pasted or needed.
 export let udk = null;
 let dataPriv = null;
 export function clearUdk() { udk = null; dataPriv = null; }
@@ -90,24 +92,35 @@ async function openDataKey(info) {
 export const isSetUp = info => !!(info && info.udk_pass_wrapped && info.kdf);
 
 // First-time setup, entirely in this browser: a new UDK and mail keypair, wrapped under the
-// passphrase and the recovery phrase. Refuses if a data key already exists (the server
-// would too), so it can never replace keys that encrypt existing mail and files.
+// passphrase and (when there is one) the recovery phrase. Refuses if a data key already
+// exists (the server would too), so it can never replace keys that encrypt existing mail
+// and files.
 export async function setUp(passphrase, recoveryPhrase, handle) {
   const info = await keyless();
   if (isSetUp(info) || info.data_pubkey) throw new Error('encryption is already set up for this account');
   udk = crypto.getRandomValues(new Uint8Array(32));
   const kp = await generateKey({ type: 'ecc', curve: 'curve25519', userIDs: [{ name: handle }], format: 'armored' });
   const pass = await wrapUnder(passphrase);
-  const rec = await wrapUnder(recoveryPhrase);
+  const rec = recoveryPhrase ? await wrapUnder(recoveryPhrase) : null;
   await saveKeyless({
     kdf: pass.kdf, udk_pass_wrapped: pass.wrapped,
-    recovery_kdf: rec.kdf, udk_recovery_wrapped: rec.wrapped,
+    ...(rec ? { recovery_kdf: rec.kdf, udk_recovery_wrapped: rec.wrapped } : {}),
     data_pubkey: kp.publicKey,
     data_privkey_wrapped: toB64(await encryptBlob(await udkAesGcm(), new TextEncoder().encode(kp.privateKey))),
     verifier: await verifier(),
   });
   dataPriv = await readPrivateKey({ armoredKey: kp.privateKey });
 }
+
+// Encryption with nothing to set up (D-32): the wrapping passphrase is random and thrown
+// away, because the key lives on in this browser. The member's way back in from another
+// device is the recovery phrase, which `hasRecovery` keeps asking them to save.
+export async function setUpSilently() {
+  const me = await (await fetch('/auth/session')).json();
+  await setUp(newPassphrase(12), null, me.handle);
+}
+export const hasRecovery = info => !!(info && info.udk_recovery_wrapped && info.recovery_kdf);
+export const keyInfo = keyless;
 
 // Passphrase → UDK → the data private key (an unlocked openpgp key, for mail). Throws a
 // plain 'wrong passphrase' on AES-GCM failure rather than leaking which step failed.
@@ -116,6 +129,15 @@ export async function unlockWithPassphrase(passphrase) {
   if (!isSetUp(info)) throw new Error('encryption is not set up yet');
   try { udk = await decryptBlob(await passKey(passphrase, info.kdf), fromB64(info.udk_pass_wrapped)); }
   catch { throw new Error('wrong passphrase'); }
+  return await openDataKey(info);
+}
+
+// The recovery phrase, used to open this account on a new device.
+export async function unlockWithRecovery(recoveryPhrase) {
+  const info = await keyless();
+  if (!hasRecovery(info)) throw new Error('no recovery phrase was saved for this account');
+  try { udk = await decryptBlob(await passKey(recoveryPhrase, info.recovery_kdf), fromB64(info.udk_recovery_wrapped)); }
+  catch { throw new Error('that recovery phrase does not match'); }
   return await openDataKey(info);
 }
 
@@ -147,6 +169,84 @@ export async function changeRecovery(newRecovery) {
   const rec = await wrapUnder(newRecovery);
   await saveKeyless({ kdf: pass.kdf, udk_pass_wrapped: pass.wrapped, recovery_kdf: rec.kdf, udk_recovery_wrapped: rec.wrapped,
     data_pubkey: info.data_pubkey, data_privkey_wrapped: info.data_privkey_wrapped, verifier: await verifier() });
+}
+
+// ── keys kept on this device (D-32) ──────────────────────────────────────────────────────
+// The UDK, encrypted under an AES key the browser made and will never export, both held in
+// IndexedDB. Signing out leaves them in place: without a session there's no ciphertext to
+// open, and signing back in on this device asks for nothing. Page scripts can use the key but
+// can't copy it out. Per account, so two people sharing a browser don't collide.
+const DEVICE_DB = 'n3xu5-keys', DEVICE_STORE = 'device';
+function deviceDb() {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open(DEVICE_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(DEVICE_STORE);
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+  });
+}
+async function deviceDo(mode, act) {
+  const db = await deviceDb();
+  try {
+    return await new Promise((ok, no) => {
+      const tx = db.transaction(DEVICE_STORE, mode);
+      const r = act(tx.objectStore(DEVICE_STORE));
+      tx.oncomplete = () => ok(r && r.result);
+      tx.onerror = () => no(tx.error);
+      tx.onabort = () => no(tx.error);
+    });
+  } finally { db.close(); }
+}
+async function deviceSlot(info) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(info.data_pubkey));
+  return b64urlEncode(new Uint8Array(hash).slice(0, 12));
+}
+// Whether this browser can keep a key at all (a private window often can't, for good).
+export async function deviceAvailable() {
+  try {
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    await deviceDo('readwrite', s => s.put(key, 'probe'));
+    await deviceDo('readwrite', s => s.delete('probe'));
+    return true;
+  } catch { return false; }
+}
+export async function rememberDevice() {
+  if (!udk) return;
+  const info = await keyless();
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const blob = await encryptBlob(key, udk);
+  const slot = await deviceSlot(info);
+  await deviceDo('readwrite', s => s.put({ key, blob }, slot));
+}
+// Open the keys this device holds, if it holds any. Returns the data private key, or null.
+export async function restoreDevice() {
+  try {
+    const info = await keyless();
+    if (!isSetUp(info)) return null;
+    const slot = await deviceSlot(info);
+    const entry = await deviceDo('readonly', s => s.get(slot));
+    if (!entry) return null;
+    udk = await decryptBlob(entry.key, entry.blob);
+    return await openDataKey(info);
+  } catch { clearUdk(); return null; }
+}
+// "Remove keys from this browser": for a shared computer. Only sensible with a recovery phrase.
+export async function forgetDevice() {
+  const info = await keyless();
+  const slot = await deviceSlot(info);
+  await deviceDo('readwrite', s => s.delete(slot));
+  await lock();
+}
+
+// ── a recovery phrase as a file ──────────────────────────────────────────────────────────
+export function saveRecoveryFile(phrase) {
+  const text = 'n3xu5 recovery phrase (' + location.host + ')\n\n' + phrase +
+    '\n\nThis opens your encrypted files and mail on a new device, or if this browser loses them.\n' +
+    'Keep it offline. Anyone with it and your account can read your data.\n';
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'n3xu5-recovery.txt'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 // ── unlock once per session (Proton's "persisted session") ───────────────────────────────

@@ -609,19 +609,14 @@ async fn delete_page(
 
 // ── pages ────────────────────────────────────────────────────────────────────────────────
 
-/// The member's encryption (D-27): set up or not, and where to manage it. Replaces the
-/// reference's `udkSection`, which took a data key wrapped to a PGP key by hand.
-fn udk_section(sess: &Session) -> String {
-    if sess.data_pubkey.as_deref().is_some_and(|k| !k.is_empty()) {
-        "<h2>your encryption</h2>
-<p class=\"ok\">set up. Files and mail unlock with your passphrase.</p>
-<p class=\"hint\">Change your passphrase or recovery phrase, or recover a forgotten passphrase: <a href=\"/mail/keys\">your encryption →</a></p>"
-            .to_string()
-    } else {
-        "<h2>your encryption</h2>
-<p class=\"hint\">Not set up yet. Your files and mail are encrypted in your browser with a key only you can open, behind a passphrase and a recovery phrase: <a href=\"/mail/keys\">set up encryption →</a></p>"
-            .to_string()
-    }
+/// The member's encryption (D-27, D-32). There's nothing to set up: this says so, and points
+/// at the opt-in choices. Replaces the reference's `udkSection`, which took a data key wrapped
+/// to a PGP key by hand.
+fn udk_section(_sess: &Session) -> String {
+    "<h2>your encryption</h2>
+<p class=\"ok\">on. Your files and mail are encrypted with a key only you can open.</p>
+<p class=\"hint\">Save a recovery phrase, choose your own passphrase, or take your keys off this browser: <a href=\"/mail/keys\">your encryption →</a></p>"
+        .to_string()
 }
 
 #[derive(sqlx::FromRow)]

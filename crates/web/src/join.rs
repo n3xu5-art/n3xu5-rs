@@ -210,8 +210,8 @@ async fn register(
 
     let mut tx = db.begin().await?;
     let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
-        "INSERT INTO users (handle, pass_hash, role, pgp_pubkey, pgp_fpr, invited_by)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO users (handle, pass_hash, role, pgp_pubkey, pgp_fpr, invited_by, js_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, 1) RETURNING id",
     )
     .bind(&f.handle)
     .bind(PasswordCredential.enroll(&f.password))
@@ -290,7 +290,7 @@ async fn open_register(
         fpr = Some(cert.fingerprint());
     }
     let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
-        "INSERT INTO users (handle, pass_hash, role, pgp_pubkey, pgp_fpr, joined_open, files_quota) VALUES (?, ?, 'user', ?, ?, 1, ?) RETURNING id",
+        "INSERT INTO users (js_enabled, handle, pass_hash, role, pgp_pubkey, pgp_fpr, joined_open, files_quota) VALUES (1, ?, ?, 'user', ?, ?, 1, ?) RETURNING id",
     )
     .bind(&f.handle)
     .bind(PasswordCredential.enroll(&f.password))

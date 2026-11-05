@@ -134,3 +134,38 @@ under the UDK", with no old key needed.
   (sqlx's idle timeout closed its only connection). Fixed in `n3xu5_db::open_memory`.
 - **Still JavaScript.** See D-28: the crypto moves to Rust (WebAssembly), and Tor Browser at
   Safest needs a native client.
+
+## 6. Nothing to set up (D-32, Nova, 2026-11-05)
+
+**Nova:** *"udk and platform-default encryption should be seamless, with the option to add
+increased or personalized encryption choices to a user's own boon or peril. Proton level UX ease
+and familiarity, Signal level privacy."* The default mode stays operator-blind
+(PROTECTION-MODES.md), so a server-held default key was never an option.
+
+- **First need of a key:** the browser makes the UDK and data keypair without asking. They're
+  wrapped under a random passphrase that's thrown away, so the account looks set up to the server.
+- **The device holds them:** the UDK, encrypted under a non-extractable AES key, both in
+  IndexedDB (`n3xu5-keys`), per account. This replaces "stay unlocked on this device": signing out
+  leaves it in place, because a browser alone has no ciphertext to open without a session.
+- **A recovery phrase is a standing offer, never a gate.** "No recovery wrapper on the account" is
+  what shows the offer, so no new column was needed.
+- **A device without the keys** is the only prompt: the recovery phrase, or a passphrase the
+  member chose.
+- **A browser that can't keep keys** (often a private window) can't set up silently, or closing it
+  would lose everything: there, the recovery phrase is required first.
+- **Opt-in, at `/mail/keys`:** a new recovery phrase, your own passphrase, removing keys from this
+  browser (offered only once a recovery phrase exists).
+- **In-browser decryption is on by default** (migration 0018; new accounts set it).
+
+**The cost, plainly:** until a member saves a recovery phrase, clearing this browser's data loses
+their encrypted mail and files for good. Keys are per origin too, so `beta.n3xu5.art` keys don't
+reach `n3xu5.art`: anyone using beta needs a saved recovery phrase before the cutover.
+
+**Next (D-32's second half):** one password, Proton-style. The browser splits the sign-in password
+into a login key and a key-encryption key that never leaves it, so a new device needs only the
+password. The same UDK gains a new wrapper; nothing is re-encrypted.
+
+**Checked in a browser** (local test mode, 2026-11-05): keys made with no prompt; reopened after
+the session half was deleted; recovery phrase saved and the offer gone; with the device keys wiped,
+the form appears, a wrong phrase is refused, the right one restores them, and later pages ask
+nothing. Not covered: a real mail or file through the whole path, or a browser that can't keep keys.

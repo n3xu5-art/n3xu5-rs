@@ -61,7 +61,7 @@ pub async fn add_user(
         return Err(AdminError::HandleTaken);
     }
     Ok(sqlx::query_scalar(
-        "INSERT INTO users (handle, pass_hash, role) VALUES (?, ?, ?) RETURNING id",
+        "INSERT INTO users (handle, pass_hash, role, js_enabled) VALUES (?, ?, ?, 1) RETURNING id",
     )
     .bind(handle)
     .bind(n3xu5_auth::password::hash(password))

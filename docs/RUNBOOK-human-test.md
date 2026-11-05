@@ -48,15 +48,16 @@ documentation bug.*
 5. Optional: add a second factor at **sign-in and security** (an authenticator app or a passkey),
    sign out, sign back in with it.
 
-## 4. Set up encryption (5 min)
+## 4. Encryption, with nothing to set up (5 min)
 
-1. **Account** → "your encryption" → **set up encryption** (or `/mail/keys`).
-   - **Expect:** a six-word passphrase and a twelve-word recovery phrase, generated for you.
-   - **Expect:** the page refuses to continue until you type the passphrase back **and** tick
-     "I've saved my recovery phrase". Try skipping each to see.
-2. Save both in your password manager, type the passphrase back, tick the box, **set up**.
-   - **Expect:** "done. Files and mail now unlock with your passphrase."
-3. **Note:** was it clear what each phrase is for, and what happens if you lose both?
+1. Open **mail** for the first time.
+   - **Expect:** no setup step and no question. A short "getting ready", then your inbox.
+   - **Expect:** an offer to save a recovery phrase, which you can ignore and keep working.
+2. Sign out and back in. **Expect:** nothing asks you anything.
+3. Save the recovery phrase from the offer. **Expect:** twelve words, then the offer goes away.
+4. Open n3xu5 in a different browser. **Expect:** it asks for the recovery phrase once, then never
+   again there.
+5. **Note:** was it clear what the phrase is for, and what happens without it?
 
 ## 5. Files and the office apps (10 min)
 

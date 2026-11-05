@@ -344,6 +344,12 @@ async fn open_sign_up_makes_plain_members_and_invites_still_make_crew() {
             .await
             .unwrap();
     assert_eq!((role.as_str(), invited_by), ("user", None));
+    // D-32: encryption needs nothing from a new member, so in-browser decryption starts on.
+    let js: i64 = sqlx::query_scalar("SELECT js_enabled FROM users WHERE handle = 'newcomer'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(js, 1);
 
     // The ordinary rules still hold without an invite.
     let r = join(&mut idp, "", "newcomer", PASSWORD, "").await;
@@ -364,6 +370,11 @@ async fn open_sign_up_makes_plain_members_and_invites_still_make_crew() {
     )
     .await;
     assert!(r.body.contains("You're in as <b>crew</b>"), "{}", r.body);
+    let js: i64 = sqlx::query_scalar("SELECT js_enabled FROM users WHERE handle = 'crewmate'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(js, 1);
 }
 
 #[tokio::test]

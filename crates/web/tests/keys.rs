@@ -193,7 +193,11 @@ async fn no_page_asks_for_a_private_key() {
         );
     }
     assert!(bob.get("/files").await.body.contains("id=\"unlock\""));
-    assert!(bob.get("/mail/keys").await.body.contains("id=\"kk-setup\""));
+    // Nothing to set up: the page starts the silent setup and offers no form.
+    let page = bob.get("/mail/keys").await.body;
+    assert!(page.contains("data-state=\"setup\""), "{page}");
+    assert!(page.contains("/unlock.mjs"), "{page}");
+    assert!(!page.contains("kk-setup"), "{page}");
     for gone in ["/api/account/udk", "/login.mjs", "/rewrap.mjs"] {
         assert_eq!(bob.get(gone).await.status, StatusCode::NOT_FOUND, "{gone}");
     }

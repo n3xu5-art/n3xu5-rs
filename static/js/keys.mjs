@@ -1,42 +1,9 @@
-import { setUp, recover, changePassphrase, changeRecovery, newPassphrase, newRecoveryPhrase, normPass, remember } from '/udk.mjs';
-// /mail/keys (D-27): set up encryption with no PGP key, recover with the recovery phrase,
-// or change either phrase. Everything here runs in this browser.
+import { recover, changePassphrase, changeRecovery, newPassphrase, newRecoveryPhrase, remember, rememberDevice, keyInfo, hasRecovery, forgetDevice, saveRecoveryFile } from '/udk.mjs';
+// /mail/keys (D-27, D-32): the opt-in side of encryption. A member's keys are made for them
+// (/unlock.mjs); here they can recover, choose their own passphrase, replace the recovery
+// phrase, or take the keys off this browser. Everything runs in this browser.
 const $ = id => document.getElementById(id);
 const say = (el, m, cls) => { el.textContent = m; el.className = cls; };
-
-function download(name, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
-const recoveryFile = (phrase) => 'n3xu5 recovery phrase (' + location.host + ')\n\n' + phrase +
-  '\n\nThis opens your encrypted files and mail if you forget your passphrase.\nKeep it offline. Anyone with it and your account can read your data.\n';
-
-// ── first-time setup ──────────────────────────────────────────────────────────────────────
-if ($('kk-setup')) {
-  let pp = '', rec = newRecoveryPhrase();
-  const fresh = () => { pp = newPassphrase(6); $('kk-pass').textContent = pp; $('kk-confirm').value = ''; };
-  fresh();
-  $('kk-rec').textContent = rec;
-  $('kk-new').addEventListener('click', fresh);
-  $('kk-rec-file').addEventListener('click', () => download('n3xu5-recovery.txt', recoveryFile(rec)));
-  const status = $('kk-status');
-  $('kk-go').addEventListener('click', async () => {
-    if (normPass($('kk-confirm').value) !== normPass(pp)) return say(status, 'the passphrase you typed back does not match: save it first, then type it', 'err');
-    if (!$('kk-rec-kept').checked) return say(status, 'save your recovery phrase first (write it down, or the file), then tick the box', 'err');
-    $('kk-go').disabled = true;
-    say(status, 'setting up (a few seconds)...', 'hint');
-    try {
-      const me = await (await fetch('/auth/session')).json();
-      await setUp(pp, rec, me.handle);
-      await remember(false).catch(() => {});
-      rec = ''; $('kk-rec').textContent = '';
-      say(status, 'done. Files and mail now unlock with your passphrase.', 'ok');
-      $('kk-go').remove();
-    } catch (e) { $('kk-go').disabled = false; say(status, 'error: ' + e.message, 'err'); }
-  });
-}
 
 // ── forgot the passphrase ─────────────────────────────────────────────────────────────────
 if ($('kk-recover')) {
@@ -51,6 +18,7 @@ if ($('kk-recover')) {
     try {
       await recover(phrase, np);
       $('kk-recovery').value = '';
+      await rememberDevice().catch(() => {});
       await remember(false).catch(() => {});
       say(status, 'done. Your new passphrase is: ' + np, 'ok');
     } catch (e) { $('kk-recover').disabled = false; say(status, e.message, 'err'); }
@@ -74,8 +42,16 @@ if ($('kk-manage')) {
       say(status, 'done. Your new recovery phrase is: ' + nr + ' (the old one no longer works)', 'ok');
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = 'save it as a file';
-      b.addEventListener('click', () => download('n3xu5-recovery.txt', recoveryFile(nr)));
+      b.addEventListener('click', () => saveRecoveryFile(nr));
       status.after(b);
     } catch (e) { if (/unlock first/.test(e.message)) return needUnlock(); say(status, 'error: ' + e.message, 'err'); }
+  });
+  // Taking the keys off this browser (a shared computer): only with a way back in.
+  const forget = $('kk-forget');
+  keyInfo().then(info => { if (hasRecovery(info)) forget.hidden = false; }).catch(() => {});
+  forget.addEventListener('click', async () => {
+    if (!confirm('Remove your keys from this browser? You will need your recovery phrase to read your mail and files here again.')) return;
+    await forgetDevice();
+    say(status, 'done. Your keys are no longer on this browser.', 'ok');
   });
 }

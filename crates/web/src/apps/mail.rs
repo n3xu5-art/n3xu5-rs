@@ -262,21 +262,22 @@ async fn object(state: &AppState, key: &str) -> Result<Option<Bytes>, AppError> 
 
 // ── /mail/keys ──────────────────────────────────────────────────────────────────────────
 
-/// D-27: setting up encryption with no PGP key (a passphrase and a recovery phrase, made and
-/// used only in the browser), recovering with the recovery phrase, and changing either.
+/// D-27, D-32: the opt-in side of encryption. Keys are made and kept for the member without
+/// asking (`/unlock.mjs`); this page is for choosing more: a recovery phrase, their own
+/// passphrase, or taking the keys off this browser.
 fn keys_page(sess: &Session) -> Response {
     let title = "your encryption";
     if !sess.js_enabled {
         return page(title, "<h1>your encryption</h1>
 <p class=\"note\">This runs in your browser, so it needs in-browser decryption turned on. Enable it in <a href=\"/account\">account</a>, then come back.</p>", StatusCode::OK, Some(sess));
     }
-    let set_up = enrolled(sess);
-    let main = if set_up {
+    let main = if enrolled(sess) {
         "<div class=\"panel\" id=\"kk-manage\">
-<h2>change your passphrase or recovery phrase</h2>
-<p class=\"hint\">Unlock first, then choose what to change. Your files and mail stay readable either way.</p>
-<button id=\"kk-new-pass\" type=\"button\">new passphrase</button>
+<h2>choose more</h2>
+<p class=\"hint\">None of this is needed: your mail and files are already encrypted. Your files and mail stay readable whichever you choose.</p>
 <button id=\"kk-new-recovery\" type=\"button\">new recovery phrase</button>
+<button id=\"kk-new-pass\" type=\"button\">my own passphrase</button>
+<button id=\"kk-forget\" type=\"button\" hidden>remove keys from this browser</button>
 <span id=\"kk-manage-status\" class=\"hint\" role=\"status\"></span>
 </div>
 <div class=\"panel\" id=\"recover\">
@@ -286,36 +287,16 @@ fn keys_page(sess: &Session) -> Response {
 <button id=\"kk-recover\" type=\"button\">use it to set a new passphrase →</button>
 <span id=\"kk-recover-status\" class=\"hint\" role=\"status\"></span>
 </div>"
-            .to_string()
-    } else {
-        "<div class=\"panel\" id=\"kk-setup\">
-<h2>1. your passphrase</h2>
-<p><code id=\"kk-pass\" style=\"font-size:1.05rem\"></code> <button id=\"kk-new\" type=\"button\">different words</button></p>
-<p class=\"hint\">Six random words. You type this to unlock, once per session. <strong>Put it in a password manager or write it down.</strong></p>
-<label for=\"kk-confirm\">type it back to confirm</label>
-<input id=\"kk-confirm\" autocomplete=\"off\" spellcheck=\"false\">
-<h2>2. your recovery phrase</h2>
-<p><code id=\"kk-rec\" style=\"font-size:1.05rem\"></code></p>
-<p class=\"hint\">Twelve words that open your data if you forget the passphrase. <strong>Keep it offline</strong>: on paper, or the file below somewhere safe.</p>
-<button id=\"kk-rec-file\" type=\"button\">save it as a file</button>
-<label><input type=\"checkbox\" id=\"kk-rec-kept\"> I've saved my recovery phrase</label>
-<button id=\"kk-go\" type=\"button\">set up encryption →</button>
-<span id=\"kk-status\" class=\"hint\" role=\"status\"></span>
-</div>"
-            .to_string()
-    };
-    let unlock = if set_up {
-        super::unlock_panel(sess)
     } else {
         ""
     };
     let body = format!("<h1>your encryption</h1>
-<p class=\"hint\">Your files and mail are encrypted in this browser with a key only you can open. The server stores it only locked, and never sees your passphrase or recovery phrase.</p>
+<p class=\"hint\">Your files and mail are encrypted in this browser with a key only you can open. The server stores it only locked, and never sees it or your recovery phrase.</p>
 {unlock}
 {main}
-<p class=\"hint\"><strong>If you lose both the passphrase and the recovery phrase, your files and mail can't be opened by anyone</strong>, including the co-op's admins. They can help you back into your account, not into your data. That's what keeps it private.</p>
+<p class=\"hint\"><strong>If you lose this browser's keys and don't have a recovery phrase, your files and mail can't be opened by anyone</strong>, including the co-op's admins. They can help you back into your account, but not your encrypted data.</p>
 <p class=\"hint\"><a href=\"/mail\">← inbox</a> · <a href=\"/files\">files</a></p>
-<script src=\"/keys.mjs\" type=\"module\"></script>");
+<script src=\"/keys.mjs\" type=\"module\"></script>", unlock = super::unlock_panel(sess));
     page(title, &body, StatusCode::OK, Some(sess))
 }
 

@@ -271,21 +271,23 @@ impl FromRequestParts<AppState> for App {
     }
 }
 
-/// The one unlock prompt (D-27, `/unlock.mjs`): the passphrase once per session, never a pasted
-/// key. Before encryption is set up, a pointer to setting it up instead.
+/// Encryption with nothing to set up (D-27, D-32, `/unlock.mjs`). A member with no keys yet
+/// gets them made in the browser; one with keys has them opened from this device without a
+/// prompt, so the form below only ever appears on a device that doesn't hold them.
 pub fn unlock_panel(sess: &Session) -> &'static str {
     if sess.data_pubkey.as_deref().is_none_or(str::is_empty) {
-        return "<div class=\"panel\" id=\"unlock\" data-state=\"setup\">
-<p>Your files and mail are encrypted in your browser with a key only you can open. <a href=\"/mail/keys\">Set up encryption →</a> (a passphrase and a recovery phrase, about a minute).</p>
-</div>";
+        return "<div class=\"panel\" id=\"unlock\" data-state=\"setup\" role=\"status\"></div>
+<script src=\"/unlock.mjs\" type=\"module\"></script>";
     }
-    "<div class=\"panel\" id=\"unlock\" data-state=\"locked\">
-<label for=\"unlock-pass\">your passphrase</label>
-<input type=\"password\" id=\"unlock-pass\" autocomplete=\"current-password\" placeholder=\"word-word-word-word-word-word\">
-<label><input type=\"checkbox\" id=\"unlock-stay\"> stay unlocked on this device until I sign out</label>
+    "<div class=\"panel\" id=\"unlock\" data-state=\"locked\" hidden>
+<div id=\"unlock-form\" hidden>
+<p>This device doesn't have your encryption keys yet.</p>
+<label for=\"unlock-pass\">your recovery phrase</label>
+<input type=\"password\" id=\"unlock-pass\" autocomplete=\"off\" placeholder=\"twelve words\">
 <button id=\"unlock-go\" type=\"button\">unlock</button>
 <span id=\"unlock-status\" class=\"hint\" role=\"status\"></span>
-<p class=\"hint\">Forgot it? <a href=\"/mail/keys#recover\">Use your recovery phrase</a>.</p>
+<p class=\"hint\">If you chose your own passphrase, it works here too. No recovery phrase yet? Sign in on the device you first used and save one there.</p>
+</div>
 </div>
 <script src=\"/unlock.mjs\" type=\"module\"></script>"
 }

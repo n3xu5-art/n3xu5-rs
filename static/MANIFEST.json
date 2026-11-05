@@ -62,8 +62,8 @@
       "source": "n3xu5 (GROUPS.md)",
       "sha256": "9c83da656cb57b9efc0a2947ff4c2c6aff52d502f90849b563217762247d8183"
     },
-    "/spaces.mjs": {
-      "file": "js/spaces.mjs",
+    "/boards.mjs": {
+      "file": "js/boards.mjs",
       "content_type": "application/javascript; charset=utf-8",
       "source": "n3xu5 (GROUPS.md)",
       "sha256": "d6b62b4a18ee1ffba7fc02ea074d8a9f3bf2897b2bfba57fcb333a1f1ec228c7"

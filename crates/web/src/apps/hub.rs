@@ -63,18 +63,18 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
                 "photo, design, video, audio, CAD and 3D",
                 false,
             ),
-            (
-                "/spaces",
-                "shared spaces",
-                "documents and boards only members can read",
-                false,
-            ),
         ],
     ),
     (
         "community",
         &[
             (FORUM_URL, "forum", "talk with other members", false),
+            (
+                "/boards",
+                "private boards",
+                "boards only their members can read",
+                false,
+            ),
             ("/games", "games", "play in your browser", false),
             ("/project", "projects", "the projects you crew on", false),
             (

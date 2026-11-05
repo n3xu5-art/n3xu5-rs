@@ -18,7 +18,7 @@ One page, `/drive`, laid out the way Google Drive and OneDrive are:
 - **Share:** type a member's name. That's the whole dialog. The key fingerprint is under "advanced".
 
 The words *group*, *space*, *key* and *rev* don't appear. `/files` and `/spaces/{id}` redirect here.
-Private boards aren't files: they move to `/boards`, next to the forum.
+Private boards aren't files: they live at `/boards`, next to the forum.
 
 ## 2. The model
 
@@ -125,3 +125,7 @@ and its own Trash. `/spaces/{id}` for a shared folder now redirects to `/drive#g
   readable, new ones use version 2, and they get a 404. **Not checked:** two real devices, the
   "someone saved a newer version" dialog in a browser (the 409 itself is tested), and a real
   document opened in an app from a shared folder through Drive.
+
+**Step 4 is done.** Private boards are at `/boards` (`static/js/boards.mjs`, renamed from `spaces.mjs`
+with the documents half removed). `/spaces` redirects to `/boards`, and `/spaces/{id}` to Drive or
+`/boards/{id}`.

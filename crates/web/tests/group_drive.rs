@@ -365,17 +365,20 @@ async fn saving_after_a_key_change_keeps_the_name_readable() {
 }
 
 #[tokio::test]
-async fn a_shared_space_page_opens_in_drive() {
+async fn old_space_links_land_in_drive_or_boards() {
     let (_, state) = Client::new().await;
     let gid = group(&state, "shared").await;
     let board = group(&state, "board").await;
     let mut bob = member(&state, "bob");
+    for (from, to) in [
+        (format!("/spaces/{gid}"), format!("/drive#g{gid}")),
+        (format!("/spaces/{board}"), format!("/boards/{board}")),
+        ("/spaces".to_string(), "/boards".to_string()),
+    ] {
+        assert_eq!(bob.get(&from).await.location, Some(to));
+    }
     assert_eq!(
-        bob.get(&format!("/spaces/{gid}")).await.location.as_deref(),
-        Some(format!("/drive#g{gid}").as_str())
-    );
-    assert_eq!(
-        bob.get(&format!("/spaces/{board}")).await.status,
+        bob.get(&format!("/boards/{board}")).await.status,
         StatusCode::OK
     );
 }

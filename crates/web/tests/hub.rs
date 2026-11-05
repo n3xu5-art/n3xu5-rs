@@ -22,7 +22,7 @@ async fn home_shows_every_app_a_member_can_use() {
         "/mail",
         "/drive",
         "/cal",
-        "/spaces",
+        "/boards",
         "https://forum.n3xu5.art",
         "/games",
         "/apps",

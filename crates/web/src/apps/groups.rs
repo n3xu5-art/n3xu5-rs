@@ -40,6 +40,9 @@ pub fn routes() -> Router<AppState> {
         .route("/spaces", get(spaces_list))
         .route("/spaces/", get(spaces_list))
         .route("/spaces/{id}", get(space_page))
+        .route("/boards", get(boards_list))
+        .route("/boards/", get(boards_list))
+        .route("/boards/{id}", get(board_page))
         .route("/api/groups", post(api_create).get(api_list))
         .route("/api/groups/pubkey", get(api_pubkey))
         .route("/api/groups/{id}", get(api_get))
@@ -94,45 +97,46 @@ const MAX_UPLOAD: usize = 100 * 1024 * 1024;
 
 // ── the page ─────────────────────────────────────────────────────────────────
 
-/// `/spaces` and `/spaces/{id}`: a shell. Everything readable is decrypted in the browser
-/// (`/spaces.mjs`), so the server has nothing to render but the frame.
-fn spaces_page(state: &AppState, app: &App, space: i64, path: &str) -> Response {
+/// `/boards` and `/boards/{id}`: a shell. Everything readable is decrypted in the browser
+/// (`/boards.mjs`), so the server has nothing to render but the frame.
+fn boards_page(app: &App, board: i64, path: &str) -> Response {
     let Some(sess) = app.session.as_ref() else {
         return super::sign_in(&app.site, path);
     };
-    let title = "private spaces";
+    let title = "private boards";
     if !sess.js_enabled {
         return super::doc(
             title,
-            "<h1><em>n3xu5</em> // private spaces</h1>
-<p class=\"note\">Spaces are encrypted in your browser, so they need in-browser decryption turned on. Enable it in <a href=\"/account\">account</a>, then come back.</p>",
+            "<h1><em>n3xu5</em> // private boards</h1>
+<p class=\"note\">Boards are encrypted in your browser, so they need in-browser decryption turned on. Enable it in <a href=\"/account\">account</a>, then come back.</p>",
             StatusCode::OK,
             Some(sess),
             "",
         );
     }
-    let office = (space != 0)
-        .then(|| super::files::office_panel(state, app.site.domain(), sess, true))
-        .flatten();
-    let (panel, csp) = office.map_or((String::new(), None), |(p, c)| (p, Some(c)));
     let body = format!(
-        "<h1><em>n3xu5</em> // private spaces</h1>
-<p class=\"sub\">Boards and shared documents only their members can read. Not even the co-op can open them.</p>
+        "<h1><em>n3xu5</em> // private boards</h1>
+<p class=\"sub\">Boards only their members can read. Not even the co-op can open them. For open talk, there's the <a href=\"{forum}\">forum</a>.</p>
 {unlock}
-<div id=\"spaces\" data-space=\"{space}\"></div>
-{panel}
-<script src=\"/spaces.mjs\" type=\"module\"></script>",
+<div id=\"spaces\" data-space=\"{board}\"></div>
+<script src=\"/boards.mjs\" type=\"module\"></script>",
+        forum = super::hub::FORUM_URL,
         unlock = super::unlock_panel(sess),
     );
-    let mut r = super::doc(title, &body, StatusCode::OK, Some(sess), "");
-    if let Some(v) = csp.and_then(|c| axum::http::HeaderValue::from_str(&c).ok()) {
-        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
-    }
-    r
+    super::doc(title, &body, StatusCode::OK, Some(sess), "")
 }
 
-async fn spaces_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
-    Ok(spaces_page(&state, &app, 0, "/spaces"))
+async fn boards_list(app: App) -> Result<Response, AppError> {
+    Ok(boards_page(&app, 0, "/boards"))
+}
+
+async fn board_page(app: App, Path(id): Path<i64>) -> Result<Response, AppError> {
+    Ok(boards_page(&app, id, &format!("/boards/{id}")))
+}
+
+/// `/spaces` retired: boards went to `/boards`, shared documents to Drive (DRIVE.md).
+async fn spaces_list() -> Response {
+    axum::response::Redirect::to("/boards").into_response()
 }
 
 async fn space_page(
@@ -140,14 +144,13 @@ async fn space_page(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    // Shared documents live in Drive now (DRIVE.md). Boards stay here for the moment.
     if let Some(s) = app.session.as_ref() {
         let db = state.db().await;
         if kind_ok(&db, id, s.user_id.0, "shared").await?.is_some() {
             return Ok(axum::response::Redirect::to(&format!("/drive#g{id}")).into_response());
         }
     }
-    Ok(spaces_page(&state, &app, id, &format!("/spaces/{id}")))
+    Ok(axum::response::Redirect::to(&format!("/boards/{id}")).into_response())
 }
 
 // ── the shared little pieces ──────────────────────────────────────────────────────────────

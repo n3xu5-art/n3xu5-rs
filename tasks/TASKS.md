@@ -1296,8 +1296,8 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
 - **5-8..10** WordCraft isn't broken: a 22 MB download (57 MB wasm, gzipped), 23 s on the laptop's line,
   more on a phone. Upstream size. Needs a phone retest on good signal, ideally with a progress note.
 - **5-11** PhotoCraft 0.20.2's release zip has its snippets at the top level but its loader in `app/`, so
-  it hangs on "Loading". Fixed in `fetch-office.sh`. `redeploy.sh` only sends new versions, so the box
-  needs the same copy once: `cp -r /opt/n3xu5d/office/photocraft/0.20.2/snippets /opt/n3xu5d/office/photocraft/0.20.2/app/snippets`.
+  it hangs on "Loading". Fixed in `fetch-office.sh`, and copied by hand on n3xu5-box 11-06 (`redeploy.sh`
+  only sends new versions). It now reaches its start screen on `office.n3xu5.art`.
 - **5a-3** Done: pieces slide, the reply comes after a pause, hover no longer repaints the board (that
   was also what hid the move squares). CSS only, so it still needs no JavaScript.
 - **7-1** Done: the password opens the keys on a new device, a recovery phrase is opt-in for keys the

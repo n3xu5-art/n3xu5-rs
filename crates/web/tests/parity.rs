@@ -261,7 +261,7 @@ fn same_shell(s: &str) -> String {
     let labels = Regex::new(r#"<(input|textarea|select) aria-label="[^"]*""#).unwrap();
     let dates = Regex::new(r#"<meta name="n3xu5-dates"[^>]*>"#).unwrap();
     let datefmt = Regex::new(r#"<script type="module" src="/datefmt.mjs"></script>"#).unwrap();
-    let prefs = Regex::new(r#"<details class="display-prefs">[\s\S]*?</details>"#).unwrap();
+    let prefs = Regex::new(r#"\n?<details class="display-prefs">[\s\S]*?</details>"#).unwrap();
     let unix = Regex::new(r#" data-unix="\d+""#).unwrap();
     let time = Regex::new(r#"</?time[^>]*>"#).unwrap();
     let s = css

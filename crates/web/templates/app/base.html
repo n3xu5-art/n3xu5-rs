@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
-{%- if let Some(n) = nav %}<meta name="n3xu5-dates" content="{{ n.dates }}">{% endif -%}
+{% if let Some(n) = nav %}<meta name="n3xu5-dates" content="{{ n.dates }}">{% endif -%}
 <title>n3xu5 // {% block title %}{% endblock %}</title><style>{% include "app/style.css" %}{% include "font.css" %}
 </style></head><body><div class="wrap">
 {%- if let Some(n) = nav %}<nav class="app-nav">{% for (label, href) in n.items %}<a href="{{ href }}"{% if *label == n.active %} class="active"{% endif %}>{{ label }}</a>{% endfor %}<span class="who">{{ n.handle }} · <a href="/settings" aria-label="settings">⚙</a> · <a href="/mail/logout">sign out</a></span></nav>{% endif -%}

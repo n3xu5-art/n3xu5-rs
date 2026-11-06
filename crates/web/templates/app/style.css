@@ -48,8 +48,8 @@ table.ck{border-collapse:collapse;width:min(100%,32rem);table-layout:fixed;margi
 .ck a,.ck span{display:block;width:100%;height:100%}.ck svg{display:block;width:100%;height:100%}
 .ck-a circle{fill:#c2410c;stroke:#fed7aa;stroke-width:3}.ck-b circle{fill:#e2d9f3;stroke:#4c3a70;stroke-width:3}
 .ck-go svg{animation:ck-slide .28s ease-out backwards}.ck-s2 svg{animation-delay:.7s}@keyframes ck-slide{from{transform:translate(calc(var(--dx)*100%),calc(var(--dy)*100%))}}
-.ck-ghost svg{animation:ck-gone .15s ease-in .2s forwards}.ck-ghost.ck-s2 svg{animation-delay:.9s}@keyframes ck-gone{to{opacity:0}}
-@media (prefers-reduced-motion:reduce){.ck-go svg{animation:none}.ck-ghost{display:none}}
+.ck-ghost svg{animation:ck-gone .15s ease-in .2s forwards}.ck-ghost.ck-s2 svg{animation-delay:.9s}@keyframes ck-gone{to{opacity:0}}@media (prefers-reduced-motion:reduce){.ck-go svg{animation:none}.ck-ghost{display:none}}
+.ck tr:hover td.ck-l{background:var(--bg2)}.ck tr:hover td.ck-d{background:var(--border)}.ck tr:hover td.ck-to{background:var(--accent2)}
 .ck-picked{outline:3px solid var(--accent);outline-offset:-3px}.ck-to{background:var(--accent2)}.ck a:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .drive-title{margin-bottom:.8rem}
 .drive{display:grid;grid-template-columns:11rem 1fr;gap:1.4rem;align-items:start}
@@ -83,7 +83,7 @@ table.ck{border-collapse:collapse;width:min(100%,32rem);table-layout:fixed;margi
 label.chk{display:flex;gap:.5rem;align-items:center;text-transform:none;letter-spacing:0;font-size:.85rem;color:var(--fg)}label.chk input{width:auto}
 .chat-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.8rem;margin:1rem 0}
 .chat-cards .panel{margin:0}.chat-cards h2{margin-top:0}
-table:not(.ck) tr:hover td{background:rgba(255,255,255,.02)}
+table tr:hover td{background:rgba(255,255,255,.02)}
 .badge{display:inline-block;font-size:.62rem;text-transform:uppercase;letter-spacing:.08em;padding:.1rem .45rem;border:1px solid var(--border);border-radius:2px}
 .badge.public{color:var(--ok);border-color:var(--ok)}.badge.crew{color:var(--accent);border-color:var(--accent2)}
 .event-card{display:flex;flex-direction:column;gap:.35rem}

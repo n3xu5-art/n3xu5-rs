@@ -5,6 +5,7 @@
 {% when HomeStage::Full %}
 <h1>Signed in as <em>{{ handle }}</em></h1>
 <p class="sub ok">You're signed in to n3xu5.</p>
+{% if let Some(url) = enter %}<p><a class="enter" href="{{ url }}">enter n3xu5 →</a></p>{% endif %}
 {% if let Some(n) = used_recovery_left %}
 <div class="panel" role="alert"><p>You signed in with a recovery code. You have <b>{{ n }}</b> left.
 {% if recovery_low %}Make new ones below.{% endif %}</p></div>
@@ -26,7 +27,7 @@
 {% endmatch %}
 
 {% if show_factors %}
-<h2 style="font-size:1rem;margin:1.4rem 0 .5rem">Second factors</h2>
+<h2 style="font-size:1rem;margin:1.4rem 0 .5rem">Second factors (optional)</h2>
 <div class="panel">
 {% if factors.is_empty() %}<p class="fine">None yet.</p>{% endif %}
 {% for f in factors %}
@@ -48,5 +49,5 @@
 {% if show_factors %}<p><a href="/password">Change your password</a></p>
 <p><a href="/recovery">Password recovery: choose how you'd get back in</a></p>{% endif %}
 {% if manages_policies %}<p><a href="/security">Security requirements for your projects</a></p>{% endif %}
-<form method="post" action="/logout"><button type="submit">Sign out</button></form>
+<form class="quiet" method="post" action="/logout"><button type="submit">sign out</button></form>
 {% endblock %}

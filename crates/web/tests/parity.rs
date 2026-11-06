@@ -264,6 +264,14 @@ fn same_shell(s: &str) -> String {
     let prefs = Regex::new(r#"\n?<details class="display-prefs">[\s\S]*?</details>"#).unwrap();
     let unix = Regex::new(r#" data-unix="\d+""#).unwrap();
     let time = Regex::new(r#"</?time[^>]*>"#).unwrap();
+    // Every member can add events now, with a personal calendar, and it says so on the page.
+    let add = Regex::new(r#"<a class="cta add-event"[^\n]*\n"#).unwrap();
+    let create = Regex::new(concat!(
+        r#"(<h2[^>]*>(propose an event|new event)</h2>\n<form method="post" action="/cal/event">[\s\S]*?</form>"#,
+        r#"(\n<p class="hint">Calendar events aren't[^\n]*</p>)?"#,
+        r#"|<p class="hint">you are not crew on any project yet[^\n]*</p>)"#,
+    ))
+    .unwrap();
     let s = css
         .replace_all(&nav.replace_all(s, "<nav>"), "")
         .into_owned();
@@ -274,6 +282,8 @@ fn same_shell(s: &str) -> String {
     let s = datefmt.replace_all(&s, "").into_owned();
     let s = prefs.replace_all(&s, "").into_owned();
     let s = unix.replace_all(&s, "").into_owned();
+    let s = add.replace_all(&s, "").into_owned();
+    let s = create.replace_all(&s, "").into_owned();
     time.replace_all(&s, "").into_owned()
 }
 

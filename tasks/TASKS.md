@@ -1341,6 +1341,14 @@ for week starts 0..=6 (first column of the grid is right), each allowlist's 400,
 anything but `/cal`. If a parity scenario for `/settings` or `/cal` differs on purpose, normalize that
 fragment in its scenario file with a comment saying why, as `scenarios/pages/user-pages.toml` does.
 
+### Human test round 2 (Nova, 2026-11-06)
+
+Done the same day: an "enter n3xu5" button after sign-in, a smaller sign-out; a bigger gear with no
+underline; the time zone is a dropdown with the browser default first, and a typed event time now
+means the member's zone; "+ new event" on both calendar views, with a personal calendar for every
+member (project `me:<id>`, which even admins can't open); `/admin/upgrades` for storage and project
+pages, given by hand as a gift or after a donation Nova has checked, each recorded in `upgrades`.
+
 ## Phase 3 — mail
 
 

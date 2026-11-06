@@ -71,7 +71,7 @@ async fn is_manager(db: &SqlitePool, sess: &Session, project: &str) -> Result<bo
 
 async fn managed_ids(db: &SqlitePool, sess: &Session) -> Result<Vec<String>, AppError> {
     Ok(if sess.role == Role::Admin {
-        sqlx::query_scalar("SELECT id FROM projects ORDER BY id")
+        sqlx::query_scalar("SELECT id FROM projects WHERE id NOT LIKE 'me:%' ORDER BY id")
             .fetch_all(db)
             .await?
     } else {

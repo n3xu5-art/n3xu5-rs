@@ -125,6 +125,8 @@ struct HomePage<'a> {
     recovery_low: bool,
     /// The factor list is hidden while a factor is still owed.
     show_factors: bool,
+    /// Where signing in leads: the co-op site that uses this IdP.
+    enter: Option<String>,
     /// During a step-up: the app asking, and what it needs.
     step_up_for: Option<String>,
     needs: &'static str,
@@ -603,6 +605,13 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
         HomePage {
             host: t.domain.as_str(),
             handle: &s.handle,
+            enter: state
+                .0
+                .config
+                .tenants
+                .iter()
+                .find(|c| c.kind == TenantKind::Coop && c.idp.as_deref() == Some(t.domain.as_str()))
+                .map(|c| format!("https://{}/sso/login", c.domain)),
             stage,
             has_factor: !factors.is_empty(),
             factors: factors

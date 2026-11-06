@@ -225,8 +225,7 @@ async fn the_date_preferences_are_saved_and_exported_in_the_page() {
         r.body
     );
     assert!(
-        r.body
-            .contains("name=\"time_zone\" value=\"Europe/Berlin\""),
+        r.body.contains("<option selected>Europe/Berlin</option>"),
         "{}",
         r.body
     );

@@ -87,16 +87,78 @@ if (calendar !== 'gregory' || numberingSystem !== 'latn') {
   }
 }
 
-// Fill the time-zone suggestions, when the settings form is on the page.
+// What's typed into a date-and-time field means the member's zone, as what's shown does. The
+// server takes a time with no offset as UTC, so the form sends it in UTC. Without this script
+// both typing and reading are in UTC, which still agree.
+function utcFrom(wall, zone) {
+  const asUtc = Date.parse(`${wall}Z`);
+  if (!zone) return new Date(wall).toISOString();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric', second: 'numeric',
+  });
+  const offsetAt = (t) => {
+    const p = Object.fromEntries(parts.formatToParts(t).map((x) => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - t;
+  };
+  // Twice, because the offset at the guess may be the other side of a clock change.
+  let t = asUtc - offsetAt(asUtc);
+  t = asUtc - offsetAt(t);
+  return new Date(t).toISOString();
+}
+
+for (const form of document.querySelectorAll('form')) {
+  const fields = form.querySelectorAll('input[type="datetime-local"]');
+  if (!fields.length) continue;
+  form.addEventListener('formdata', (e) => {
+    for (const field of fields) {
+      if (!field.value) continue;
+      try {
+        e.formData.set(field.name, utcFrom(field.value, timeZone));
+      } catch {
+        // An unknown zone: send what was typed, which the server reads as UTC.
+      }
+    }
+  });
+}
+
+// Fill the time-zone list, when the settings form is on the page, grouped by region. Without
+// this script it offers the browser default and the saved zone, and nothing here uses the choice.
 const zones = document.getElementById('tz-list');
 if (zones && typeof Intl.supportedValuesOf === 'function') {
   try {
+    const current = zones.value;
+    const here = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (here) zones.options[0].textContent = `browser default (${here})`;
+    if (current) zones.options[1].remove();
+    // The browser's list leaves UTC out.
+    const utc = document.createElement('option');
+    utc.textContent = 'UTC';
+    zones.append(utc);
+    const regions = new Map();
     for (const zone of Intl.supportedValuesOf('timeZone')) {
+      const region = zone.includes('/') ? zone.split('/')[0] : 'Other';
+      if (!regions.has(region)) {
+        const group = document.createElement('optgroup');
+        group.label = region;
+        regions.set(region, group);
+        zones.append(group);
+      }
       const option = document.createElement('option');
+      option.textContent = zone.replaceAll('_', ' ');
       option.value = zone;
-      zones.append(option);
+      regions.get(region).append(option);
+    }
+    zones.value = current;
+    // A saved zone this browser doesn't list keeps its place rather than being lost on save.
+    if (zones.value !== current) {
+      const kept = document.createElement('option');
+      kept.textContent = current;
+      kept.value = current;
+      zones.append(kept);
+      zones.value = current;
     }
   } catch {
-    // Older browsers simply offer the current value.
+    // Older browsers simply offer what the server printed.
   }
 }

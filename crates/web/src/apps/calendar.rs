@@ -71,10 +71,29 @@ const MONTHS: [&str; 13] = [
 
 // ── shared rules ──────────────────────────────────────────────────────────────────────────
 
-/// `userProjectIds`: every project for an admin, else the ones with a `crew:` grant.
+/// Every member's own calendar: a project of one, so events need nothing new. Its `crew` events
+/// are only theirs, and admins don't get in by being crew everywhere.
+fn personal(user_id: i64) -> String {
+    format!("me:{user_id}")
+}
+
+/// The project row a personal event hangs from, made the first time it's needed.
+async fn ensure_personal(db: &SqlitePool, project: &str, sess: &Session) -> Result<(), AppError> {
+    if project == personal(sess.user_id.0) {
+        sqlx::query("INSERT OR IGNORE INTO projects (id, name) VALUES (?, ?)")
+            .bind(project)
+            .bind(format!("{}'s calendar", sess.handle))
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+/// `userProjectIds`: every project for an admin, else the ones with a `crew:` grant, plus the
+/// member's own calendar.
 async fn project_ids(db: &SqlitePool, user_id: i64, role: Role) -> Result<Vec<String>, AppError> {
-    Ok(if role == Role::Admin {
-        sqlx::query_scalar("SELECT id FROM projects ORDER BY id")
+    let mut ids: Vec<String> = if role == Role::Admin {
+        sqlx::query_scalar("SELECT id FROM projects WHERE id NOT LIKE 'me:%' ORDER BY id")
             .fetch_all(db)
             .await?
     } else {
@@ -84,12 +103,17 @@ async fn project_ids(db: &SqlitePool, user_id: i64, role: Role) -> Result<Vec<St
         .bind(user_id)
         .fetch_all(db)
         .await?
-    })
+    };
+    ids.push(personal(user_id));
+    Ok(ids)
 }
 
 /// `isProjectCrew`.
 async fn is_crew(db: &SqlitePool, sess: Option<&Session>, project: &str) -> Result<bool, AppError> {
     let Some(s) = sess else { return Ok(false) };
+    if project.starts_with("me:") {
+        return Ok(project == personal(s.user_id.0));
+    }
     if s.role == Role::Admin {
         return Ok(true);
     }
@@ -450,6 +474,7 @@ async fn month(
     let body = format!(
         "<style>.wrap{{max-width:980px}}</style><h1>calendar — {handle}</h1>
 {note}
+<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a></div>
 <div class=\"cal-nav\">
   <a href=\"/cal/?view=month&y={prev_y}&m={prev_m}\">← {prev_name} {prev_y}</a>
@@ -555,7 +580,11 @@ async fn list(
             id = ev.id,
             title = esc(&ev.title),
             vis = ev.visibility,
-            project = esc(&ev.project),
+            project = if ev.project.starts_with("me:") {
+                "personal".to_string()
+            } else {
+                esc(&ev.project)
+            },
             when = fmt_when(ev.starts_at, sess.clock_24h),
             a = a.unwrap_or(0),
             d = d.unwrap_or(0),
@@ -567,29 +596,34 @@ async fn list(
             r3 = act("rsvp", "no", rs),
         ));
     }
+    let own = personal(sess.user_id.0);
     let opts: String = mine
         .iter()
-        .map(|p| format!("<option>{}</option>", esc(p)))
+        .map(|p| {
+            if *p == own {
+                format!("<option value=\"{}\" selected>just me</option>", esc(p))
+            } else {
+                format!("<option>{}</option>", esc(p))
+            }
+        })
         .collect();
-    let create = if mine.is_empty() {
-        "<p class=\"hint\">you are not crew on any project yet — ask an admin for a <code>crew:&lt;project&gt;</code> grant.</p>".to_string()
-    } else {
-        format!(
-            "<h2>propose an event</h2>
+    let create = format!(
+        "<h2 id=\"new-event\">new event</h2>
 <form method=\"post\" action=\"/cal/event\">
-  <label>project</label><select aria-label=\"project\" name=\"project\">{opts}</select>
+  <label>calendar</label><select aria-label=\"calendar\" name=\"project\">{opts}</select>
   <label>title</label><input aria-label=\"title\" name=\"title\" required>
   <label>starts</label><input aria-label=\"starts\" name=\"starts_at\" type=\"datetime-local\" required>
   <label>ends (optional)</label><input aria-label=\"ends (optional)\" name=\"ends_at\" type=\"datetime-local\">
   <label>location</label><input aria-label=\"location\" name=\"location\">
   <label>description</label><textarea aria-label=\"description\" name=\"descr\"></textarea>
   <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\">
-  <label>visibility</label><select aria-label=\"visibility\" name=\"visibility\"><option>crew</option><option>public</option></select>
-  <input type=\"submit\" value=\"create →\"></form>"
-        )
-    };
+  <label>who can see it</label><select aria-label=\"who can see it\" name=\"visibility\"><option value=\"crew\">only that calendar's people</option><option value=\"public\">anyone</option></select>
+  <input type=\"submit\" value=\"create →\"></form>
+<p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>"
+    );
     let feeds: Vec<String> = mine
         .iter()
+        .filter(|p| !p.starts_with("me:"))
         .map(|p| format!("<a href=\"/cal/{0}.ics\">{0}.ics</a>", esc(p)))
         .collect();
     let feeds = if feeds.is_empty() {
@@ -622,6 +656,7 @@ async fn list(
     let body = format!(
         "<h1>calendar — {handle}</h1>
 {note}
+<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a></div>
 <div class=\"note\"><strong>subscribe in Google/Apple Calendar (or any app):</strong> paste this link in as
 a URL/\"from URL\" calendar subscription — it includes every crew event you can see, not just public ones,
@@ -676,6 +711,7 @@ async fn create(
         ));
     };
     let ends = jsdate::parse(get("ends_at")).map(|ms| ms.div_euclid(1000));
+    ensure_personal(db, get("project"), sess).await?;
     sqlx::query(
         "INSERT INTO events (project,title,descr,location,starts_at,ends_at,visibility,chat_url,uid,created_by)
          VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -1137,6 +1173,7 @@ async fn api_event_create(
     if !is_crew(&db, Some(sess), &text(f("project"))).await? {
         return Ok(err(StatusCode::FORBIDDEN, "not project crew"));
     }
+    ensure_personal(&db, &text(f("project")), sess).await?;
     let Some(starts) = date_of(f("starts_at")) else {
         return Ok(err(StatusCode::BAD_REQUEST, "invalid starts_at"));
     };

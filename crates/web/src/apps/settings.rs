@@ -171,8 +171,13 @@ pub(crate) fn fields_html(p: &DisplayPrefs) -> String {
   <label>date format</label><select aria-label=\"date format\" name=\"date_format\">{date_formats}</select>
   <label>calendar</label><select aria-label=\"calendar\" name=\"calendar_system\">{calendars}</select>
   <label>numerals</label><select aria-label=\"numerals\" name=\"numerals\">{numerals}</select>
-  <label>time zone</label><input aria-label=\"time zone\" name=\"time_zone\" value=\"{tz}\" list=\"tz-list\" placeholder=\"your browser's zone\"><datalist id=\"tz-list\"></datalist>",
-        tz = esc(&p.time_zone),
+  <label>time zone</label><select aria-label=\"time zone\" name=\"time_zone\" id=\"tz-list\"><option value=\"\">browser default</option>{tz}</select>",
+        // The rest of the list comes from the browser (`datefmt.mjs`), which is also what uses it.
+        tz = if p.time_zone.is_empty() {
+            String::new()
+        } else {
+            format!("<option selected>{}</option>", esc(&p.time_zone))
+        },
     )
 }
 

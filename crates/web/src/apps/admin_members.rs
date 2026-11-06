@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/members", get(members))
         .route("/admin/members/act", post(member_act))
+        .route("/admin/upgrades", get(upgrades).post(upgrade_grant))
         .route("/admin/invites", get(invites))
         .route("/admin/invites/revoke", post(invite_revoke))
 }
@@ -70,7 +71,7 @@ fn back(path: &str, msg: &str) -> Response {
 }
 
 fn nav() -> &'static str {
-    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/invites\">invites</a></p>"
+    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/upgrades\">upgrades</a> · <a href=\"/admin/invites\">invites</a></p>"
 }
 
 // ── the member directory ────────────────────────────────────────────────────────────────
@@ -277,6 +278,231 @@ struct InviteRow {
     created_at: i64,
     expires_at: Option<i64>,
     used_by: Option<String>,
+}
+
+// ── upgrades given by hand ────────────────────────────────────────────────────
+
+const GIB: f64 = 1_073_741_824.0;
+
+#[derive(sqlx::FromRow)]
+struct Upgrade {
+    handle: Option<String>,
+    granted_by: String,
+    kind: String,
+    storage_bytes: Option<i64>,
+    project_pages: Option<i64>,
+    amount: String,
+    reference: String,
+    note: String,
+    created_at: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct Upgraded {
+    handle: String,
+    files_quota: Option<i64>,
+    max_project_pages: Option<i64>,
+}
+
+/// A new limit as the log shows it.
+fn limit(v: Option<i64>, show: impl Fn(i64) -> String) -> String {
+    match v {
+        None => "—".to_string(),
+        Some(0) => "default".to_string(),
+        Some(n) => show(n),
+    }
+}
+
+fn gib(bytes: i64) -> String {
+    format!("{:.1} GiB", bytes as f64 / GIB)
+}
+
+/// `/admin/upgrades`: more storage or project pages for a member, after a donation the admin has
+/// checked themself, or as a gift. Nothing here reads a payment: the admin confirms it, and the
+/// row records what they did.
+async fn upgrades(
+    app: App,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, AppError> {
+    let me = match admin(&app) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let db = state.db().await;
+    let handles: Vec<String> = sqlx::query_scalar(
+        "SELECT handle FROM users WHERE disabled = 0 ORDER BY handle COLLATE NOCASE",
+    )
+    .fetch_all(&db)
+    .await?;
+    let handles: String = handles
+        .iter()
+        .map(|h| format!("<option value=\"{}\">", esc(h)))
+        .collect();
+    let current: Vec<Upgraded> = sqlx::query_as(
+        "SELECT handle, files_quota, max_project_pages FROM users
+          WHERE id IN (SELECT user_id FROM upgrades) ORDER BY handle COLLATE NOCASE",
+    )
+    .fetch_all(&db)
+    .await?;
+    let defaults = &state.0.config;
+    let current: String = current
+        .iter()
+        .map(|u| {
+            format!(
+                "<tr><td><strong>{}</strong></td><td>{}</td><td>{}</td></tr>",
+                esc(&u.handle),
+                gib(u
+                    .files_quota
+                    .filter(|&q| q > 0)
+                    .unwrap_or(defaults.files.default_quota)),
+                u.max_project_pages
+                    .filter(|&n| n > 0)
+                    .unwrap_or(defaults.pages.max_project_pages),
+            )
+        })
+        .collect();
+    let log: Vec<Upgrade> = sqlx::query_as(
+        "SELECT u.handle, g.granted_by, g.kind, g.storage_bytes, g.project_pages, g.amount,
+                g.reference, g.note, g.created_at
+           FROM upgrades g LEFT JOIN users u ON u.id = g.user_id ORDER BY g.id DESC LIMIT 200",
+    )
+    .fetch_all(&db)
+    .await?;
+    let log: String = log
+        .iter()
+        .map(|g| {
+            format!(
+                "<tr><td>{when}</td><td><strong>{who}</strong></td><td>{kind}</td><td>{storage}</td><td>{pages}</td><td>{amount}</td><td><code>{reference}</code></td><td>{note}</td><td>{by}</td></tr>",
+                when = date(Some(g.created_at)),
+                who = esc(g.handle.as_deref().unwrap_or("?")),
+                kind = esc(&g.kind),
+                storage = limit(g.storage_bytes, gib),
+                pages = limit(g.project_pages, |n| n.to_string()),
+                amount = esc(&g.amount),
+                reference = esc(&g.reference),
+                note = esc(&g.note),
+                by = esc(&g.granted_by),
+            )
+        })
+        .collect();
+    let body = format!(
+        "<h1>upgrades</h1>
+{flash}{nav}
+<p class=\"hint\">Give a member more storage or project pages, after a donation you've checked yourself, or as a gift. Nothing here reads a payment: confirm it first in your wallet or on a block explorer, then record it here. To show a donation on the public ledger, add it at <a href=\"/admin\">admin</a> as well, without saying who gave it.</p>
+<form method=\"post\" action=\"/admin/upgrades\">
+  <label>member</label><input aria-label=\"member\" name=\"handle\" list=\"members\" required autocomplete=\"off\"><datalist id=\"members\">{handles}</datalist>
+  <label>why</label><select aria-label=\"why\" name=\"kind\"><option value=\"gift\">gift, no payment</option><option value=\"donation\">donation, checked</option></select>
+  <label>storage, in GiB (blank: no change, 0: back to the default of {storage})</label><input aria-label=\"storage in GiB\" name=\"storage_gib\" type=\"number\" min=\"0\" max=\"10000\" step=\"0.5\">
+  <label>project pages (blank: no change, 0: back to the default of {pages})</label><input aria-label=\"project pages\" name=\"project_pages\" type=\"number\" min=\"0\" max=\"1000\" step=\"1\">
+  <label>amount (optional)</label><input aria-label=\"amount\" name=\"amount\" maxlength=\"100\" placeholder=\"0.05 XMR\">
+  <label>transaction id (optional)</label><input aria-label=\"transaction id\" name=\"reference\" maxlength=\"200\">
+  <label>note (optional)</label><input aria-label=\"note\" name=\"note\" maxlength=\"500\">
+  <input type=\"submit\" value=\"give upgrade →\"></form>
+<p class=\"hint\">Giving project pages also lets an account made without an invite publish pages, so only give them to people you trust. This record is in the member's own data export, and linking a transaction to a handle is what an anonymous donor may not want: leave it out unless you need it.</p>
+<h2>members with upgrades</h2>
+<table class=\"stack\"><tr><th>member</th><th>storage</th><th>project pages</th></tr>{current}</table>
+<h2>every upgrade</h2>
+<table class=\"stack\"><tr><th>when</th><th>member</th><th>why</th><th>storage</th><th>pages</th><th>amount</th><th>transaction</th><th>note</th><th>by</th></tr>{log}</table>",
+        flash = flash(&uri),
+        nav = nav(),
+        storage = gib(defaults.files.default_quota),
+        pages = defaults.pages.max_project_pages,
+    );
+    Ok(super::doc("admin", &body, StatusCode::OK, Some(me), ""))
+}
+
+async fn upgrade_grant(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let me = match admin(&app) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    if !origin_ok(&headers) {
+        return Ok(super::doc(
+            "admin",
+            "<p class=\"err\">bad origin</p>",
+            StatusCode::FORBIDDEN,
+            None,
+            "",
+        ));
+    }
+    let f: Vec<(String, String)> = url::form_urlencoded::parse(&body).into_owned().collect();
+    let get = |k: &str| f.iter().find(|(n, _)| n == k).map_or("", |(_, v)| v.trim());
+    let here = "/admin/upgrades";
+    let kind = get("kind");
+    if !matches!(kind, "gift" | "donation") {
+        return Ok(back(here, "choose why: a gift or a donation"));
+    }
+    let storage = match get("storage_gib") {
+        "" => None,
+        v => match v.parse::<f64>() {
+            Ok(g) if g.is_finite() && (0.0..=10_000.0).contains(&g) => Some((g * GIB) as i64),
+            _ => return Ok(back(here, "storage must be between 0 and 10000 GiB")),
+        },
+    };
+    let pages = match get("project_pages") {
+        "" => None,
+        v => match v.parse::<i64>() {
+            Ok(n) if (0..=1000).contains(&n) => Some(n),
+            _ => return Ok(back(here, "project pages must be between 0 and 1000")),
+        },
+    };
+    if storage.is_none() && pages.is_none() {
+        return Ok(back(here, "nothing to give: set storage or project pages"));
+    }
+    if get("amount").len() > 100 || get("reference").len() > 200 || get("note").len() > 500 {
+        return Ok(back(here, "amount, transaction id or note is too long"));
+    }
+    let db = state.db().await;
+    let handle = get("handle").strip_prefix('@').unwrap_or(get("handle"));
+    let id: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM users WHERE handle = ? COLLATE NOCASE")
+            .bind(handle)
+            .fetch_optional(&db)
+            .await?;
+    let Some(id) = id else {
+        return Ok(back(here, "no member has that handle"));
+    };
+    let mut tx = db.begin().await?;
+    if let Some(bytes) = storage {
+        sqlx::query("UPDATE users SET files_quota = ? WHERE id = ?")
+            .bind(Some(bytes).filter(|&b| b > 0))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(n) = pages {
+        // A handed-out page allowance is also the admin's say-so that this account may publish.
+        sqlx::query(
+            "UPDATE users SET max_project_pages = ?, joined_open = CASE WHEN ? > 0 THEN 0 ELSE joined_open END WHERE id = ?",
+        )
+        .bind(Some(n).filter(|&n| n > 0))
+        .bind(n)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO upgrades (user_id, granted_by, kind, storage_bytes, project_pages, amount, reference, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(&me.handle)
+    .bind(kind)
+    .bind(storage)
+    .bind(pages)
+    .bind(get("amount"))
+    .bind(get("reference"))
+    .bind(get("note"))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(back(here, &format!("upgrade given to {handle}")))
 }
 
 async fn invites(

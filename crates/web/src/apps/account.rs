@@ -332,6 +332,11 @@ async fn delete_account(
         .bind(&sess.handle)
         .execute(&mut *tx)
         .await?;
+    // Their own calendar goes with them: deleting the project takes its events.
+    sqlx::query("DELETE FROM projects WHERE id = ?")
+        .bind(format!("me:{uid}"))
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(uid)
         .execute(&mut *tx)
@@ -551,7 +556,7 @@ async fn save_page(
                 .bind(user_id)
                 .fetch_one(ctx.db)
                 .await?;
-        let max_pages = ctx.state.0.config.pages.max_project_pages;
+        let max_pages = page_limit(ctx, user_id).await?;
         if count >= max_pages {
             return Ok(Err(format!(
                 "limit: {max_pages} project pages already used"
@@ -638,6 +643,17 @@ fn confirm_first() -> &'static str {
 }
 
 /// `accountPage(env, sess, msg)`, with the identity changes described at the top.
+/// How many project pages a member may have: a given upgrade (`/admin/upgrades`), else the default.
+async fn page_limit(ctx: &Ctx<'_>, user_id: i64) -> Result<i64, AppError> {
+    let own: Option<i64> = sqlx::query_scalar("SELECT max_project_pages FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(ctx.db)
+        .await?;
+    Ok(own
+        .filter(|&n| n > 0)
+        .unwrap_or(ctx.state.0.config.pages.max_project_pages))
+}
+
 async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Response, AppError> {
     let pages: Vec<PageRow> =
         sqlx::query_as("SELECT slug, bytes FROM user_pages WHERE user_id = ? ORDER BY slug")
@@ -709,7 +725,8 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
         String::new()
     };
     let pages_cfg = &ctx.state.0.config.pages;
-    let slug_placeholder = if projects >= pages_cfg.max_project_pages {
+    let max_pages = page_limit(ctx, sess.user_id.0).await?;
+    let slug_placeholder = if projects >= max_pages {
         "project slots full — edit an existing one"
     } else {
         "zines"
@@ -754,7 +771,6 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
         role = esc(sess.role.as_str()),
         udk = udk_section(sess),
         kb = pages_cfg.max_bytes / 1024,
-        max_pages = pages_cfg.max_project_pages,
         scripts_note = if pages_cfg.scripts { SCRIPTS_ON } else { SCRIPTS_OFF },
         idp = esc(ctx.idp),
     );

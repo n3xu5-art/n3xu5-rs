@@ -555,7 +555,9 @@ as = [""]
 
 [[page]]
 path = "/api/cal/events"
-as = ["root", "alice", "bob", ""]
+# bob differs on purpose: every member has a personal calendar now (crates/web/tests/upgrades.rs),
+# and the reference returned nothing at all, public events included, to someone with no project.
+as = ["root", "alice", ""]
 normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
 [[page.setup]]
 method = "POST"

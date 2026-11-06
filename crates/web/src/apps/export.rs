@@ -97,6 +97,7 @@ pages/         your public pages as you wrote them (Markdown or HTML), index.jso
 calendar.json  events you created, and your RSVPs
 forum.json     your forum threads and posts
 board.json     your crew-board posts (encrypted to the crew, as stored)
+upgrades.json  extra storage or pages given to your account, and any donation noted with them
 tickets.json   your support tickets and their messages
 
 Not included, on purpose: your password hash, your authenticator secrets (sealed with a server
@@ -144,7 +145,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         &db,
         "SELECT id, handle, role, created_at, home_domain, pgp_pubkey, pgp_fpr, data_pubkey,
                 udk_pass_kdf, udk_pass_wrapped, udk_recovery_kdf, udk_recovery_wrapped,
-                udk_login_kdf, udk_login_wrapped, data_privkey_wrapped, files_quota, week_start,
+                udk_login_kdf, udk_login_wrapped, data_privkey_wrapped, files_quota, max_project_pages, week_start,
                 clock_24h, js_enabled, date_format, time_zone, calendar_system, numerals
            FROM users WHERE id = ?",
         uid,
@@ -176,6 +177,12 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         "threads": rows_json(&db, "SELECT id, forum_id, title, created_at, deleted_at FROM forum_threads WHERE author_id = ? ORDER BY id", uid).await?,
         "posts": rows_json(&db, "SELECT id, thread_id, body, created_at, edited_at, deleted_at FROM forum_posts WHERE author_id = ? ORDER BY id", uid).await?,
     });
+    let upgrades = rows_json(
+        &db,
+        "SELECT kind, storage_bytes, project_pages, amount, reference, note, created_at FROM upgrades WHERE user_id = ? ORDER BY id",
+        uid,
+    )
+    .await?;
     let board = rows_json(
         &db,
         "SELECT id, body_ct, created_at FROM board_posts WHERE author_id = ? ORDER BY id",
@@ -230,6 +237,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     let mut head: Vec<u8> = Vec::new();
     head.extend(tar_entry("README.txt", README.as_bytes(), now));
     head.extend(tar_entry("account.json", &pretty(&account[0]), now));
+    head.extend(tar_entry("upgrades.json", &pretty(&upgrades), now));
     head.extend(tar_entry("files/index.json", &pretty(&files), now));
     head.extend(tar_entry("mail/index.json", &pretty(&mail), now));
     head.extend(tar_entry("pages/index.json", &pretty(&pages), now));

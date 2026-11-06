@@ -182,6 +182,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "udk_recovery_wrapped"), // 0015
     ("users", "udk_verifier"),         // 0015
     ("sessions", "client_key"),        // 0015
+    ("users", "max_project_pages"),    // 0024, upgrades
     ("users", "date_format"),          // 0022, date display
     ("users", "time_zone"),            // 0022
     ("users", "calendar_system"),      // 0022
@@ -195,6 +196,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
 
 /// Tables created by migrations 0002+ (not part of the reference schema).
 const POST_BASELINE_TABLES: &[&str] = &[
+    "upgrades", // 0024
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

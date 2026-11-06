@@ -277,7 +277,11 @@ fn keys_page(sess: &Session) -> Response {
 <p class=\"hint\">None of this is needed: your mail and files are already encrypted. Your files and mail stay readable whichever you choose.</p>
 <button id=\"kk-new-recovery\" type=\"button\">new recovery phrase</button>
 <button id=\"kk-new-pass\" type=\"button\">my own passphrase</button>
+<button id=\"kk-stop-password\" type=\"button\" hidden>stop using my password for this</button>
 <button id=\"kk-forget\" type=\"button\" hidden>remove keys from this browser</button>
+<div id=\"kk-use-password\" hidden><label for=\"kk-password\">let your password open your keys on a new device</label>
+<input type=\"password\" id=\"kk-password\" autocomplete=\"current-password\">
+<button id=\"kk-use-password-go\" type=\"button\">use my password</button></div>
 <span id=\"kk-manage-status\" class=\"hint\" role=\"status\"></span>
 </div>
 <div class=\"panel\" id=\"recover\">
@@ -291,10 +295,10 @@ fn keys_page(sess: &Session) -> Response {
         ""
     };
     let body = format!("<h1>your encryption</h1>
-<p class=\"hint\">Your files and mail are encrypted in this browser with a key only you can open. The server stores it only locked, and never sees it or your recovery phrase.</p>
+<p class=\"hint\">Your files and mail are encrypted in this browser. The server stores the key only locked, and never sees it or your recovery phrase. By default your password can unlock it on a new device. Your password passes through our sign-in server when you type it, so someone running that server could capture it. For keys only you can open, save a recovery phrase here, then stop using your password for this.</p>
 {unlock}
 {main}
-<p class=\"hint\"><strong>If you lose this browser's keys and don't have a recovery phrase, your files and mail can't be opened by anyone</strong>, including the co-op's admins. They can help you back into your account, but not your encrypted data.</p>
+<p class=\"hint\"><strong>If you lose this browser's keys and your password no longer opens them and you have no recovery phrase, your files and mail can't be opened by anyone</strong>, including the co-op's admins. They can help you back into your account, but not your encrypted data.</p>
 <p class=\"hint\"><a href=\"/mail\">← inbox</a> · <a href=\"/files\">files</a></p>
 <script src=\"/keys.mjs\" type=\"module\"></script>", unlock = super::unlock_panel(sess));
     page(title, &body, StatusCode::OK, Some(sess))

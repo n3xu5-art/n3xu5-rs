@@ -317,11 +317,11 @@ pub fn unlock_panel(sess: &Session) -> &'static str {
     "<div class=\"panel\" id=\"unlock\" data-state=\"locked\" hidden>
 <div id=\"unlock-form\" hidden>
 <p>This device doesn't have your encryption keys yet.</p>
-<label for=\"unlock-pass\">your recovery phrase</label>
-<input type=\"password\" id=\"unlock-pass\" autocomplete=\"off\" placeholder=\"twelve words\">
+<label for=\"unlock-pass\">your password</label>
+<input type=\"password\" id=\"unlock-pass\" autocomplete=\"current-password\">
 <button id=\"unlock-go\" type=\"button\">unlock</button>
 <span id=\"unlock-status\" class=\"hint\" role=\"status\"></span>
-<p class=\"hint\">If you chose your own passphrase, it works here too. No recovery phrase yet? Sign in on the device you first used and save one there.</p>
+<p class=\"hint\">Your recovery phrase or your own passphrase works here too. If none of them do, sign in on the device you first used.</p>
 </div>
 </div>
 <script src=\"/unlock.mjs\" type=\"module\"></script>"

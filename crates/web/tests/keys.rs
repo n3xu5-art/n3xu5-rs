@@ -205,3 +205,88 @@ async fn no_page_asks_for_a_private_key() {
     assert_eq!(module.status, StatusCode::OK);
     assert!(module.body.contains("whenUnlocked"));
 }
+
+#[tokio::test]
+async fn the_password_can_open_the_keys_and_only_the_right_one_is_stored() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let pass = "a Mixed-Case password";
+    let set_hash = async |p: &str| {
+        sqlx::query("UPDATE users SET pass_hash = ? WHERE handle = 'bob'")
+            .bind(n3xu5_auth::password::hash(p))
+            .execute(&state.db().await)
+            .await
+            .unwrap();
+    };
+    set_hash(pass).await;
+    let extra = format!(r#","verifier":"{VERIFIER}""#);
+    let path = "/api/account/login-wrapper";
+    let add = |password: &str, verifier: &str| {
+        format!(
+            r#"{{"password":"{password}","kdf":{KDF},"udk_login_wrapped":"{BLOB}","verifier":"{verifier}"}}"#
+        )
+    };
+
+    // Nothing to wrap yet, then proof of the key and the right password are both needed.
+    assert_eq!(
+        post_json(&mut bob, path, &add(pass, VERIFIER)).await.status,
+        StatusCode::FORBIDDEN
+    );
+    post_json(&mut bob, "/api/account/keyless", &keyless_body(&extra)).await;
+    let other = "b3RoZXJvdGhlcm90aGVyb3RoZXJvdGhlcm90aGVyb3Q=";
+    assert_eq!(
+        post_json(&mut bob, path, &add(pass, other)).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post_json(&mut bob, path, &add("not it", VERIFIER))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert!(
+        !bob.get("/api/account/keyless").await.body.contains("login"),
+        "a refused wrapper isn't stored"
+    );
+    assert_eq!(
+        post_json(&mut bob, path, &add(pass, VERIFIER)).await.status,
+        StatusCode::OK
+    );
+    let info = bob.get("/api/account/keyless").await.body;
+    assert!(
+        info.contains(&format!(r#""udk_login_wrapped":"{BLOB}""#)),
+        "{info}"
+    );
+    assert!(info.contains(r#""login_stale":false"#), "{info}");
+    assert!(!info.contains(pass), "the password isn't handed back");
+
+    // A new password leaves the wrapper in place, marked as out of date.
+    set_hash("a new password").await;
+    let info = bob.get("/api/account/keyless").await.body;
+    assert!(info.contains(r#""login_stale":true"#), "{info}");
+
+    // It can only be removed with another way in.
+    let remove = format!(r#"{{"remove":true,"verifier":"{VERIFIER}"}}"#);
+    assert_eq!(
+        post_json(&mut bob, path, &remove).await.status,
+        StatusCode::CONFLICT
+    );
+    post_json(
+        &mut bob,
+        "/api/account/keyless",
+        &keyless_body(&format!(
+            r#","recovery_kdf":{KDF},"udk_recovery_wrapped":"{BLOB}","verifier":"{VERIFIER}""#
+        )),
+    )
+    .await;
+    assert_eq!(
+        post_json(&mut bob, path, &remove).await.status,
+        StatusCode::OK
+    );
+    assert!(
+        !bob.get("/api/account/keyless")
+            .await
+            .body
+            .contains("udk_login")
+    );
+}

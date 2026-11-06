@@ -1,13 +1,14 @@
 import {
   restore, restoreDevice, rememberDevice, remember, deviceAvailable, setUpSilently, setUp,
-  unlockWithPassphrase, unlockWithRecovery, keyInfo, hasRecovery, changeRecovery,
-  newPassphrase, newRecoveryPhrase, normPass, saveRecoveryFile,
+  unlockWithAnything, keyInfo, hasRecovery, hasLogin, changeRecovery, addPassword,
+  newPassphrase, newRecoveryPhrase, saveRecoveryFile,
 } from '/udk.mjs';
 // Encryption with nothing to set up (D-27, D-32), shared by files, mail and the office editor.
 // A member's keys are made here the first time they're needed and kept on this device, so
 // nothing asks them anything. The only prompt left is on a device that doesn't have the keys
-// yet. Saving a recovery phrase is a standing offer, never a gate. Pages wait on
-// `whenUnlocked()` for the mail data key.
+// yet, which asks for the password. Adding the password is a standing offer, or a recovery
+// phrase instead for keys the server can't reach. Pages wait on `whenUnlocked()` for the mail
+// data key.
 const panel = document.getElementById('unlock');
 let resolveUnlocked;
 const unlocked = new Promise(r => { resolveUnlocked = r; });
@@ -41,40 +42,77 @@ function offerRecovery(intro, onSaved) {
   });
 }
 
+// Ask for the password once, so it can open the keys on a new device. `first` runs before it's
+// used, on a browser that has no keys yet; `instead` is the way to a recovery phrase.
+function offerPassword(intro, instead, first = async () => {}, then = async () => { panel.textContent = ''; panel.hidden = true; }) {
+  panel.textContent = '';
+  panel.hidden = false;
+  panel.appendChild(el('p', intro));
+  const label = el('label', 'your password'); label.htmlFor = 'unlock-add-pass';
+  const input = el('input'); input.type = 'password'; input.id = 'unlock-add-pass'; input.autocomplete = 'current-password';
+  const go = el('button', 'use my password'); go.type = 'button'; go.id = 'unlock-add-go';
+  const status = el('span', '', 'hint'); status.setAttribute('role', 'status');
+  const other = el('button', 'use a recovery phrase instead'); other.type = 'button';
+  other.addEventListener('click', instead);
+  const attempt = async () => {
+    if (!input.value) { status.textContent = 'enter your password'; status.className = 'err'; return; }
+    go.disabled = true; status.textContent = 'saving (a few seconds)...'; status.className = 'hint';
+    try { await first(); await addPassword(input.value); input.value = ''; await then(); }
+    catch (e) { go.disabled = false; status.textContent = e.message; status.className = 'err'; }
+  };
+  go.addEventListener('click', attempt);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') attempt(); });
+  panel.append(label, input, ' ', go, ' ', status);
+  panel.appendChild(el('p', 'Your password passes through our sign-in server when you type it, so for keys only you can open, use a recovery phrase instead.', 'hint'));
+  panel.appendChild(other);
+}
+
 async function showUnlocked(dataKey) {
   resolveUnlocked(dataKey);
   if (!panel) return;
   panel.textContent = '';
   panel.hidden = true;
   const info = await keyInfo().catch(() => null);
-  if (info && !hasRecovery(info)) {
-    offerRecovery(
-      'Your mail and files are encrypted, and the keys are on this device. Save a recovery phrase so you can read them on another device, or if this browser\'s data is ever cleared.',
-      async phrase => {
-        await changeRecovery(phrase);
-        panel.textContent = '';
-        panel.hidden = true;
-      });
-  }
+  const stale = hasLogin(info) && info.login_stale;
+  if (!info || (hasLogin(info) && !stale) || (!hasLogin(info) && hasRecovery(info))) return;
+  const toPhrase = () => offerRecovery(
+    'Save a recovery phrase so you can read your mail and files on another device, or if this browser\'s data is ever cleared.',
+    async phrase => {
+      await changeRecovery(phrase);
+      panel.textContent = '';
+      panel.hidden = true;
+    });
+  offerPassword(stale
+    ? 'Your password has changed. Enter the new one so it can still open your mail and files on a new device.'
+    : 'Your mail and files are encrypted, and the keys are on this device. Enter your password once so it can open them on a new device too, or if this browser\'s data is ever cleared.',
+  toPhrase);
 }
 
-// A browser that can't keep keys (often a private window): the recovery phrase can't be an
-// offer here, because closing the window would lose everything without it.
-function setUpWithPhrase() {
-  offerRecovery(
-    'This browser can\'t keep your encryption keys between visits, so you\'ll need a recovery phrase to get back in.',
-    async phrase => {
-      const me = await (await fetch('/auth/session')).json();
-      await setUp(newPassphrase(12), phrase, me.handle);
-      await remember(false).catch(() => {});
-      location.reload();
-    });
+// A browser that can't keep keys (often a private window): a way back in can't be an offer
+// here, because closing the window would lose everything without it. The keys are made at the
+// first attempt, so a mistyped password only means trying again.
+function setUpWithPassword() {
+  let made = false;
+  const make = async recovery => {
+    if (made) return recovery && changeRecovery(recovery);
+    const me = await (await fetch('/auth/session')).json();
+    await setUp(newPassphrase(12), recovery, me.handle);
+    made = true;
+  };
+  const done = async () => { await remember(false).catch(() => {}); location.reload(); };
+  offerPassword(
+    'This browser can\'t keep your encryption keys between visits. Enter your password so you can get back in.',
+    () => offerRecovery(
+      'You\'ll need a recovery phrase to get back in.',
+      async phrase => { await make(phrase); await done(); }),
+    () => make(null),
+    done);
 }
 
 async function setUpNow() {
   panel.textContent = '';
   panel.appendChild(el('p', 'Getting your encryption ready...', 'hint'));
-  if (!(await deviceAvailable())) return setUpWithPhrase();
+  if (!(await deviceAvailable())) return setUpWithPassword();
   try {
     await setUpSilently();
     await rememberDevice();
@@ -91,7 +129,7 @@ async function setUpNow() {
 }
 
 // A device that doesn't have the keys yet: the one case where we have to ask.
-function askForPhrase() {
+function askForPassword() {
   const form = document.getElementById('unlock-form');
   const pass = document.getElementById('unlock-pass');
   const go = document.getElementById('unlock-go');
@@ -99,11 +137,10 @@ function askForPhrase() {
   panel.hidden = false;
   form.hidden = false;
   const attempt = async () => {
-    if (!pass.value.trim()) { status.textContent = 'enter your recovery phrase'; status.className = 'err'; return; }
+    if (!pass.value) { status.textContent = 'enter your password'; status.className = 'err'; return; }
     go.disabled = true; status.textContent = 'unlocking (a second or two)...'; status.className = 'hint';
     try {
-      const twelve = normPass(pass.value).split('-').length === 12;
-      const dataKey = twelve ? await unlockWithRecovery(pass.value) : await unlockWithPassphrase(pass.value);
+      const dataKey = await unlockWithAnything(pass.value);
       pass.value = '';
       await rememberDevice().catch(() => {});
       await remember(false).catch(() => {});
@@ -125,6 +162,6 @@ async function start() {
     await rememberDevice().catch(() => {});
     return showUnlocked(kept);
   }
-  askForPhrase();
+  askForPassword();
 }
 start();

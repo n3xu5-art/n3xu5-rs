@@ -110,7 +110,7 @@ How to open the encrypted parts with your passphrase (what your browser does on 
    udk_pass_kdf, 32 bytes, gives a key.
 3. udk_pass_wrapped (base64) is 12 bytes of IV followed by AES-256-GCM ciphertext; that key
    opens it to your 32-byte data key. (Your recovery phrase opens udk_recovery_wrapped the
-   same way, with udk_recovery_kdf.)
+   same way, with udk_recovery_kdf, and your password udk_login_wrapped, with udk_login_kdf.)
 4. Each files/<id>.bin, and each file name in files/index.json (base64url), is 12 bytes of IV
    then AES-256-GCM ciphertext under the data key.
 5. data_privkey_wrapped (base64) opens the same way to your mail key, an armored OpenPGP private
@@ -143,7 +143,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     let account = rows_json(
         &db,
         "SELECT id, handle, role, created_at, home_domain, pgp_pubkey, pgp_fpr, data_pubkey,
-                udk_pass_kdf, udk_pass_wrapped, udk_recovery_kdf, udk_recovery_wrapped,
+                udk_pass_kdf, udk_pass_wrapped, udk_recovery_kdf, udk_recovery_wrapped, udk_login_kdf, udk_login_wrapped,
                 data_privkey_wrapped, files_quota, week_start, clock_24h, js_enabled
            FROM users WHERE id = ?",
         uid,

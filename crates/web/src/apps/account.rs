@@ -51,6 +51,7 @@ pub fn routes() -> Router<AppState> {
             "/api/account/keyless",
             get(api::keyless_get).post(api::keyless_post),
         )
+        .route("/api/account/login-wrapper", post(api::login_wrapper))
         .route("/api/account/session-key", get(api::session_key_get))
         .route(
             "/api/account/session-key/forget",
@@ -793,17 +794,21 @@ fn key_challenge_page(challenge: &str, fpr: &str) -> Response {
 /// reference's: the user data key and the keyless-unlock blobs are stored, shape-checked, and
 /// never opened.
 mod api {
+    use axum::Extension;
     use axum::body::Bytes;
     use axum::extract::State;
     use axum::http::{HeaderMap, StatusCode, header};
     use axum::response::{IntoResponse, Response};
+    use n3xu5_auth::credential::{Credential as _, PasswordCredential};
     use serde_json::{Map, Value};
 
     use super::super::admin::{raw, text, truthy};
     use super::super::rows::{json_str, rows_json};
     use super::{Ctx, fresh};
+    use crate::ClientIp;
     use crate::apps::App;
     use crate::error::AppError;
+    use crate::ratelimit::Bucket;
     use crate::session::{Session, sha256_hex};
     use crate::state::AppState;
 
@@ -1051,7 +1056,8 @@ mod api {
         let sess = try_r!(session(&app));
         let row: KeylessRow = sqlx::query_as(
             "SELECT udk_pass_kdf, udk_pass_wrapped, data_pubkey, data_privkey_wrapped,
-                    udk_recovery_kdf, udk_recovery_wrapped FROM users WHERE id = ?",
+                    udk_recovery_kdf, udk_recovery_wrapped, udk_login_kdf, udk_login_wrapped,
+                    udk_login_for, pass_hash FROM users WHERE id = ?",
         )
         .bind(sess.user_id.0)
         .fetch_one(&state.db().await)
@@ -1072,8 +1078,18 @@ mod api {
             ),
             _ => String::new(),
         };
+        // The same for the password wrapper; `login_stale` means the password has since changed.
+        let login = match (row.udk_login_kdf, row.udk_login_wrapped.as_deref()) {
+            (Some(k), Some(w)) if !w.is_empty() => format!(
+                ",\"login_kdf\":{},\"udk_login_wrapped\":{},\"login_stale\":{}",
+                parsed(Some(k)),
+                opt_str(Some(w)),
+                row.udk_login_for.as_deref() != Some(sha256_hex(&row.pass_hash).as_str())
+            ),
+            _ => String::new(),
+        };
         Ok(json(format!(
-            "{{\"kdf\":{},\"udk_pass_wrapped\":{},\"data_pubkey\":{},\"data_privkey_wrapped\":{}{recovery}}}",
+            "{{\"kdf\":{},\"udk_pass_wrapped\":{},\"data_pubkey\":{},\"data_privkey_wrapped\":{}{recovery}{login}}}",
             parsed(row.udk_pass_kdf),
             opt_str(row.udk_pass_wrapped.as_deref()),
             opt_str(row.data_pubkey.as_deref()),
@@ -1205,6 +1221,104 @@ mod api {
         data_privkey_wrapped: Option<String>,
         udk_recovery_kdf: Option<String>,
         udk_recovery_wrapped: Option<String>,
+        udk_login_kdf: Option<String>,
+        udk_login_wrapped: Option<String>,
+        udk_login_for: Option<String>,
+        pass_hash: String,
+    }
+
+    /// D-32, one password: add, replace or remove the wrapper of the data key under the sign-in
+    /// password. Made in the browser; the password comes along only to be checked, so a mistyped
+    /// one can't leave a wrapper nothing opens, and is never stored. Proof of holding the data
+    /// key is needed as for any other wrapper. Removing it needs a recovery phrase on file, or
+    /// the member would have no way in from a new device.
+    pub async fn login_wrapper(
+        app: App,
+        State(state): State<AppState>,
+        ip: Option<Extension<ClientIp>>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        let ip = ip.map(|Extension(c)| c.0).unwrap_or_default();
+        if !state.limiters().await.allow(Bucket::Auth, &ip) {
+            return Ok(AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response());
+        }
+        let shown = match b.get("verifier") {
+            Some(Value::String(v)) if b64(v) && v.len() == 44 => sha256_hex(v),
+            _ => return Ok(forbidden_without_key()),
+        };
+        let db = state.db().await;
+        let (held, pass_hash, recovery): (Option<String>, String, Option<String>) = sqlx::query_as(
+            "SELECT udk_verifier, pass_hash, udk_recovery_wrapped FROM users WHERE id = ?",
+        )
+        .bind(sess.user_id.0)
+        .fetch_one(&db)
+        .await?;
+        {
+            use subtle::ConstantTimeEq as _;
+            let held = held.unwrap_or_default();
+            if held.is_empty() || !bool::from(held.as_bytes().ct_eq(shown.as_bytes())) {
+                return Ok(forbidden_without_key());
+            }
+        }
+        if b.get("remove") == Some(&Value::Bool(true)) {
+            if recovery.as_deref().is_none_or(str::is_empty) {
+                return Ok(AppError::new(
+                    StatusCode::CONFLICT,
+                    "save a recovery phrase first: it would be your only way in from a new device",
+                )
+                .into_response());
+            }
+            sqlx::query(
+                "UPDATE users SET udk_login_kdf = NULL, udk_login_wrapped = NULL,
+                        udk_login_for = NULL WHERE id = ?",
+            )
+            .bind(sess.user_id.0)
+            .execute(&db)
+            .await?;
+            return Ok(json("{\"ok\":true}".into()));
+        }
+        let password = match b.get("password") {
+            Some(Value::String(p)) if !p.is_empty() => p,
+            _ => return Ok(wrong_password()),
+        };
+        let Some(stored) = stored_kdf(b.get("kdf")) else {
+            return Ok(AppError::new(StatusCode::BAD_REQUEST, KDF_RULE).into_response());
+        };
+        if !wrapped_ok(b.get("udk_login_wrapped")) {
+            return Ok(AppError::new(
+                StatusCode::BAD_REQUEST,
+                "udk_login_wrapped: not a plausible wrapped blob",
+            )
+            .into_response());
+        }
+        if !PasswordCredential.verify(password, &pass_hash) {
+            return Ok(wrong_password());
+        }
+        sqlx::query(
+            "UPDATE users SET udk_login_kdf = ?, udk_login_wrapped = ?, udk_login_for = ?
+              WHERE id = ?",
+        )
+        .bind(stored)
+        .bind(text(b.get("udk_login_wrapped")))
+        .bind(sha256_hex(&pass_hash))
+        .bind(sess.user_id.0)
+        .execute(&db)
+        .await?;
+        Ok(json("{\"ok\":true}".into()))
+    }
+
+    fn wrong_password() -> Response {
+        AppError::new(StatusCode::FORBIDDEN, "that isn't your password").into_response()
+    }
+
+    fn forbidden_without_key() -> Response {
+        AppError::new(
+            StatusCode::FORBIDDEN,
+            "unlock your data key first: changing how it's protected needs proof you hold it",
+        )
+        .into_response()
     }
 
     const KDF_RULE: &str =

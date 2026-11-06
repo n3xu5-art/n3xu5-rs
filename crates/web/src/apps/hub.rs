@@ -55,7 +55,12 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
                 "new spreadsheet",
                 false,
             ),
-            ("/apps#deckcraft", "presentations", "new presentation", false),
+            (
+                "/apps#deckcraft",
+                "presentations",
+                "new presentation",
+                false,
+            ),
             ("/apps#pdfcraft", "PDFs", "read and edit PDFs", false),
             (
                 "/apps",

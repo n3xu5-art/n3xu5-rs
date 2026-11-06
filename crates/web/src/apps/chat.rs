@@ -111,7 +111,7 @@ async fn page(app: App, State(state): State<AppState>) -> Response {
     };
     let body = format!(
         "<h1>chat</h1>
-<p class=\"hint\">n3xu5 doesn't run its own chat any more: talk on IRC or Matrix instead. For something private to a few people, Matrix rooms can be end-to-end encrypted, and <a href=\"/mail\">mail</a> and the <a href=\"/board\">board</a> are encrypted here.</p>
+<p class=\"hint\">n3xu5 doesn't run its own chat any more: talk on IRC or Matrix instead. Matrix rooms are end-to-end encrypted by default. IRC is encrypted between you and the server only, and the server keeps no history: messages reach whoever is in the channel at the time. <a href=\"/mail\">Mail</a> and the <a href=\"/board\">board</a> are encrypted here too.</p>
 {}
 <p class=\"hint\"><a href=\"/hub\">← home</a></p>",
         networks(

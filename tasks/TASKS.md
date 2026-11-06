@@ -1286,15 +1286,59 @@ Fixed the same day: 1-1 (join buttons on home and sign-in; tagline now "a co-op"
 linked the old VPS's 5dw URL, now `5dw.9-247-136-78.sslip.io`), 2-1 (join page brand line), 5-7
 rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile relabelled; `/sso` kept) and 3-4 chat link (members now get it). Open, needing a decision or real work:
 
-- **3-2 / 3-3** Settings: gear icon in the top bar; date format, time zone, any weekday as week start, many
-  calendar systems (incl. Chinese) and raw unix time, selectable on the calendar page and in settings.
-  Extends RS-81/RS-83.
-- **3-4** Members now see chat. Still open: the chat page defaults to the `#crew` IRC channel; encrypted IRC, 24 h IRC expiry, Matrix e2e on by default with a one-month default expiry.
-- **4-4** Nova didn't understand the step (second private window already signed in): rewrite it in `docs/RUNBOOK-human-test.md`.
-- **5-8..10** WordCraft too slow to load on a phone; untested. **5-11** PhotoCraft fails repeatedly: reproduce.
-- **5a-3** Checkers: animations, short bot delay, row hover darkening, inconsistent move hints.
-- **7-1** New-device sign-in asks for the 12-word phrase, not the password. Product decision (D-27 area):
-  Proton-style password-only on new devices vs. phrase only for accounts without 2FA.
+- **3-2 / 3-3** Settings and calendars: RS-91.
+- **3-4** Chat. Checked 11-06: IRC is TLS-only (ngircd on 6697, no plain port) and keeps no history, so
+  there's nothing on the server to expire after 24 h; clients' own logs are out of reach. Message-level
+  encryption on IRC isn't a thing the server can give. Matrix: e2e by default is already on
+  (`encryption_enabled_by_default_for_room_type = "all"`). **Tuwunel has no message retention**, so the
+  one-month default isn't available as a setting; Nova to decide (see the 11-06 report).
+- **4-4** Done: the step now says a different browser app.
+- **5-8..10** WordCraft isn't broken: a 22 MB download (57 MB wasm, gzipped), 23 s on the laptop's line,
+  more on a phone. Upstream size. Needs a phone retest on good signal, ideally with a progress note.
+- **5-11** PhotoCraft 0.20.2's release zip has its snippets at the top level but its loader in `app/`, so
+  it hangs on "Loading". Fixed in `fetch-office.sh`. `redeploy.sh` only sends new versions, so the box
+  needs the same copy once: `cp -r /opt/n3xu5d/office/photocraft/0.20.2/snippets /opt/n3xu5d/office/photocraft/0.20.2/app/snippets`.
+- **5a-3** Done: pieces slide, the reply comes after a pause, hover no longer repaints the board (that
+  was also what hid the move squares). CSS only, so it still needs no JavaScript.
+- **7-1** New-device sign-in asks for the 12-word phrase, not the password. Nova's decision: the login
+  password reaches the IdP in the clear, so using it as a key isn't operator-blind (D-27, KEYS.md).
+
+### RS-91 — every date format, any week start, a gear in the bar · O · M · brief (C, 2026-11-06)
+
+Nova: date formats, time zones, any weekday as week start, many calendars including Chinese, raw unix
+time, "everything is just a skin for 64bit unix time"; changeable in Settings and on the calendar page.
+
+**Design, decided, don't re-decide:** the browser's `Intl.DateTimeFormat` is the skin. It already knows
+every IANA zone and calendar, with no new crate. The server stays as it is (UTC Gregorian, so the site
+works with no JavaScript) and marks each time it prints; a small script restyles them.
+
+1. **Migration** `crates/db/migrations/0022_date_prefs.sql`: on `users`, add `date_format TEXT NOT NULL
+   DEFAULT 'auto'`, `time_zone TEXT NOT NULL DEFAULT ''` (empty = the browser's own),
+   `calendar_system TEXT NOT NULL DEFAULT 'gregory'`, `numerals TEXT NOT NULL DEFAULT 'latn'`.
+2. **Week start:** `week_start` takes 0..=6 (0 = Sunday). Fix the two places in `apps/calendar.rs` that
+   assume 0 or 1 (`grid_start`, `day_order`) and the check in `apps/settings.rs`.
+3. **Settings** (`apps/settings.rs`), each an allowlist checked on the server; anything else is a 400:
+   - `date_format`: `auto`, `iso` (2026-11-06), `dmy` (6/11/2026), `mdy` (11/6/2026), `long` (6 November 2026), `unix` (raw seconds).
+   - `calendar_system`: buddhist, chinese, coptic, dangi, ethioaa, ethiopic, gregory, hebrew, indian, islamic,
+     islamic-civil, islamic-rgsa, islamic-tbla, islamic-umalqura, iso8601, japanese, persian, roc.
+   - `numerals`: latn, arab, arabext, beng, deva, fullwide, hanidec, hebr, tamldec, thai, tibt.
+   - `time_zone`: empty, or 1..=64 chars of `A-Za-z0-9_+/-`. A free text field with a `datalist`, filled by
+     the script from `Intl.supportedValuesOf('timeZone')`.
+4. **The script** `static/js/datefmt.mjs`, loaded by `templates/app/base.html` on signed-in pages, with the
+   prefs in a `<meta name="n3xu5-dates">`. It restyles every `<time data-unix="SECONDS">`, using only `textContent`.
+   `unix` prints the seconds. An invalid zone or calendar leaves the server's text alone, never an error.
+5. **Mark the times:** `fmt_when` in `apps/calendar.rs` (and any other printed event time) wraps in
+   `<time data-unix=…>`. Each day in the month grid gets `data-unix` so the script can write that day's
+   number in the chosen calendar beside the Gregorian one (small, `.hint`).
+6. **On the calendar page:** a `<details>` "display" form with the same fields, posting to `/settings`,
+   returning to `/cal` (a `return=/cal` field; only that exact value is honoured, no open redirect).
+7. **Gear:** in `templates/app/base.html`'s nav, a `<a href="/settings" aria-label="settings">⚙</a>` by the handle.
+8. Keep the hub's `settings` link. Add the new fields to `apps/export.rs`.
+
+**Done when:** `cargo test -p n3xu5-web` and `cargo clippy -p n3xu5-web -- -D warnings` pass, with new tests
+for week starts 0..=6 (first column of the grid is right), each allowlist's 400, and `return` refusing
+anything but `/cal`. If a parity scenario for `/settings` or `/cal` differs on purpose, normalize that
+fragment in its scenario file with a comment saying why, as `scenarios/pages/user-pages.toml` does.
 
 ## Phase 3 — mail
 

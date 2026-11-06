@@ -149,3 +149,24 @@ async fn apps_needs_a_session_and_shows_nothing_broken_without_an_office_host() 
     nobody.host = COOP.into();
     assert!(!nobody.get("/apps").await.body.contains("<h1>apps</h1>"));
 }
+
+#[tokio::test]
+async fn a_checkers_move_is_shown_happening_and_a_forged_trail_changes_nothing() {
+    let (_, state) = Client::new().await;
+    let mut c = Client::on(&state);
+    c.host = COOP.into();
+    let start = c.get("/games/checkers").await.body;
+    let picked = c.get(&hrefs(&start, "pick=")[0]).await.body;
+    let moved = c.get(&hrefs(&picked, "to=")[0]).await;
+    let next = moved.location.expect("a move redirects");
+    assert!(next.contains("&m1=") && next.contains("&m2="), "{next}");
+    let page = c.get(&next).await.body;
+    assert!(
+        page.contains("ck-go ck-s1") && page.contains("ck-go ck-s2"),
+        "{page}"
+    );
+    for bad in ["99999-1", "x", "-", "1", "0-0-0-0"] {
+        let same = c.get(&format!("/games/checkers?m1={bad}")).await;
+        assert_eq!(same.status, StatusCode::OK, "{bad}");
+    }
+}

@@ -2,6 +2,8 @@
 //! no JavaScript: a game's whole position lives in the link, and the server only works out the
 //! next one (`n3xu5-board`). Nothing is stored.
 
+use std::collections::HashMap;
+
 use axum::Router;
 use axum::extract::{OriginalUri, State};
 use axum::http::StatusCode;
@@ -61,7 +63,65 @@ fn name(game: &Game, cell: usize) -> String {
     format!("row {}, column {}", c[0] + 1, c[1] + 1)
 }
 
-fn board(game: &Game, two: bool, picked: Option<usize>, moves: &[Move], live: bool) -> String {
+/// A move as link text, `from-to[-taken…]`, so the next page can show it happening. Only ever
+/// decoration: the position comes from `s`, and a made-up trail just animates something odd.
+fn trail(m: &Move) -> String {
+    let mut cells = vec![m.from(), m.to()];
+    cells.extend(&m.captured);
+    cells
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// How the last moves are drawn: a piece sliding in from where it was, and the pieces it took
+/// fading out. `step` is the CSS class that says when: 1 for your move, 2 for the reply after it.
+#[derive(Default)]
+struct Replay {
+    slides: HashMap<usize, (i64, i64, u8)>,
+    ghosts: HashMap<usize, (Side, u8)>,
+}
+
+impl Replay {
+    fn add(&mut self, game: &Game, text: Option<String>, step: u8) {
+        let shape = &game.rules().shape;
+        let (rows, cols) = (shape.dims()[0], shape.dims()[1]);
+        let cells: Vec<usize> = text
+            .iter()
+            .flat_map(|t| t.split('-'))
+            .filter_map(|c| c.parse().ok())
+            .filter(|c| *c < rows * cols)
+            .collect();
+        let [from, to, taken @ ..] = cells.as_slice() else {
+            return;
+        };
+        let Some(piece) = game.at(*to) else {
+            return;
+        };
+        let (a, b) = (shape.coords(*from), shape.coords(*to));
+        // The board is drawn top row first, so a higher row number is further up the screen.
+        let (dx, dy) = (a[1] as i64 - b[1] as i64, b[0] as i64 - a[0] as i64);
+        self.slides.insert(*to, (dx, dy, step));
+        let other = if piece.side == Side::First {
+            Side::Second
+        } else {
+            Side::First
+        };
+        for cell in taken.iter().filter(|c| game.at(**c).is_none()) {
+            self.ghosts.insert(*cell, (other, step));
+        }
+    }
+}
+
+fn board(
+    game: &Game,
+    two: bool,
+    picked: Option<usize>,
+    moves: &[Move],
+    live: bool,
+    replay: &Replay,
+) -> String {
     let shape = &game.rules().shape;
     let (rows, cols) = (shape.dims()[0], shape.dims()[1]);
     let mut out = String::from("<table class=\"ck\" aria-label=\"checkers board\">");
@@ -72,8 +132,21 @@ fn board(game: &Game, two: bool, picked: Option<usize>, moves: &[Move], live: bo
             let dark = (row + col) % 2 == 1;
             let piece = game.at(cell);
             let inner = piece.map_or(String::new(), |p| {
-                disc(if p.crowned { CROWNED_DISC } else { DISC }, p.side)
+                let drawn = disc(if p.crowned { CROWNED_DISC } else { DISC }, p.side);
+                match replay.slides.get(&cell) {
+                    Some((dx, dy, step)) => format!(
+                        "<span class=\"ck-go ck-s{step}\" style=\"--dx:{dx};--dy:{dy}\">{drawn}</span>"
+                    ),
+                    None => drawn,
+                }
             });
+            let inner = match replay.ghosts.get(&cell).filter(|_| piece.is_none()) {
+                Some((side, step)) => format!(
+                    "<span class=\"ck-ghost ck-s{step}\">{}</span>",
+                    disc(DISC, *side)
+                ),
+                None => inner,
+            };
             let who = piece.map_or("empty", |p| match (p.side, p.crowned) {
                 (Side::First, false) => "red piece",
                 (Side::First, true) => "red crowned piece",
@@ -134,10 +207,12 @@ async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
             return Redirect::to(&link(&game, two, "")).into_response();
         };
         let took = !m.captured.is_empty();
+        let mut shown = format!("&m1={}", trail(m));
         game.play(m);
         if !two && game.outcome().is_none() {
             if let Some(reply) = game.best_move(DEPTH, BUDGET) {
                 game.play(&reply);
+                shown.push_str(&format!("&m2={}", trail(&reply)));
                 note = if reply.captured.is_empty() {
                     ""
                 } else {
@@ -147,16 +222,15 @@ async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
         } else if took {
             note = "Piece taken.";
         }
-        return Redirect::to(&link(
-            &game,
-            two,
-            if note.is_empty() { "" } else { "&took=1" },
-        ))
-        .into_response();
+        let took = if note.is_empty() { "" } else { "&took=1" };
+        return Redirect::to(&link(&game, two, &format!("{took}{shown}"))).into_response();
     }
     if query(&uri, "took").is_some() {
         note = "A piece was taken.";
     }
+    let mut replay = Replay::default();
+    replay.add(&game, query(&uri, "m1"), 1);
+    replay.add(&game, query(&uri, "m2"), 2);
     let outcome = game.outcome();
     let moves = game.legal();
     let picked = number("pick").filter(|p| moves.iter().any(|m| m.from() == *p));
@@ -189,7 +263,7 @@ async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
 {board}
 <p class=\"hint\"><a href=\"{new}\">new game</a> · {other} · <a href=\"/games\">all games</a></p>
 <p class=\"hint\">Red moves first, up the board. Reach the far row to crown a piece, which then moves both ways. Nothing is saved: the game lives in this page's link, so bookmark it to come back.</p>",
-        board = board(&game, two, picked, &moves, outcome.is_none()),
+        board = board(&game, two, picked, &moves, outcome.is_none(), &replay),
     );
     super::doc("checkers", &body, StatusCode::OK, app.session.as_ref(), "")
 }

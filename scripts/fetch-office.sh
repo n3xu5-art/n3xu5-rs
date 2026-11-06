@@ -56,6 +56,11 @@ with zipfile.ZipFile(zpath) as z:
 if not (dest / 'index.html').is_file():
     sys.exit("no index.html at the top of the web build")
 PY
+  # PhotoCraft 0.20.2 ships its loader in app/ but the loader's snippets only at the top, so the
+  # app sits on "Loading" forever (a 404 on app/snippets/...). Put them where the loader looks.
+  if [ -d "$dest/app" ] && [ -d "$dest/snippets" ] && [ ! -d "$dest/app/snippets" ]; then
+    cp -r "$dest/snippets" "$dest/app/snippets"
+  fi
   touch "$dest/.verified-$got"
   python3 -I - "$MANIFEST" "$app" "$version" "$got" "$zip" <<'PY'
 import json, sys

@@ -57,8 +57,9 @@ documentation bug.*
    - **Expect:** an offer to save a recovery phrase, which you can ignore and keep working.
 2. Sign out and back in. **Expect:** nothing asks you anything.
 3. Save the recovery phrase from the offer. **Expect:** twelve words, then the offer goes away.
-4. Open n3xu5 in a different browser. **Expect:** it asks for the recovery phrase once, then never
-   again there.
+4. Open n3xu5 in a different browser app, one you haven't used for this test (Chromium if you've been
+   in Firefox). A second window of the same browser, even a private one, shares your sign-in and
+   doesn't count. Sign in. **Expect:** it asks for the recovery phrase once, then never again there.
 5. **Note:** was it clear what the phrase is for, and what happens without it?
 
 ## 5. Drive, Apps and sharing (20 min)

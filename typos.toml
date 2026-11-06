@@ -11,6 +11,7 @@ extend-ignore-re = [
 ]
 
 [default.extend-words]
+beng = "beng" # the Bengali numerals code (RS-91)
 ODF = "ODF"
 # project names and hex-ish identifiers that aren't typos
 n3xu5 = "n3xu5"

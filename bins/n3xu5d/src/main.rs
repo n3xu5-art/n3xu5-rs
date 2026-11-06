@@ -35,7 +35,7 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("TEST MODE: in-memory data, seed loaded, POST /__test/reset enabled");
     }
     let state = AppState::build(config).await.context("starting")?;
-    let app = n3xu5_web::router(state);
+    let app = n3xu5_web::router(state.clone());
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
@@ -46,6 +46,16 @@ async fn main() -> anyhow::Result<()> {
     )
     .with_graceful_shutdown(shutdown())
     .await?;
+    // Closing the pool checkpoints and removes the WAL, which is what makes a stopped server's
+    // files safe to copy cold. The backup refuses a leftover WAL, and with no close here it got
+    // one whenever the last writes hadn't reached a checkpoint (2026-11-06).
+    let db = state.db().await;
+    if tokio::time::timeout(std::time::Duration::from_secs(5), db.close())
+        .await
+        .is_err()
+    {
+        tracing::warn!("the database took too long to close");
+    }
     tracing::info!("n3xu5d stopped");
     Ok(())
 }

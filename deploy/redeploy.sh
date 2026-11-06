@@ -50,6 +50,11 @@ old=$(docker inspect -f '{{.Image}}' n3xu5d)
 new=$(docker image inspect -f '{{.Id}}' localhost/n3xu5d:test)
 [ "$old" != "$new" ] || { echo "the running image is already this build; nothing to do"; exit 0; }
 docker stop n3xu5d >/dev/null
+# A build from before the shutdown fix can leave a WAL behind. With the server stopped, this is
+# what its own close would have done: move those writes into the database.
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print("wal", c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()); c.close()' /opt/n3xu5d/data/n3xu5.db \
+  || { docker start n3xu5d >/dev/null; echo "CHECKPOINT FAILED: the old n3xu5d is running again" >&2; exit 1; }
+chown --reference=/opt/n3xu5d/data/n3xu5.db /opt/n3xu5d/data/n3xu5.db-* 2>/dev/null || true
 if ! /usr/local/sbin/n3xu5d-backup.sh --stopped; then
   docker start n3xu5d >/dev/null
   echo "BACKUP FAILED: the old n3xu5d is running again and nothing changed" >&2

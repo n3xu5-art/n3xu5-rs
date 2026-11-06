@@ -54,13 +54,14 @@ documentation bug.*
 
 1. Open **mail** for the first time.
    - **Expect:** no setup step and no question. A short "getting ready", then your inbox.
-   - **Expect:** an offer to save a recovery phrase, which you can ignore and keep working.
+   - **Expect:** an offer to enter your password once, which you can ignore and keep working.
 2. Sign out and back in. **Expect:** nothing asks you anything.
-3. Save the recovery phrase from the offer. **Expect:** twelve words, then the offer goes away.
+3. Enter your password in the offer. Try a wrong one first: **expect** a clear refusal. **Expect:** the
+   right one makes the offer go away.
 4. Open n3xu5 in a different browser app, one you haven't used for this test (Chromium if you've been
    in Firefox). A second window of the same browser, even a private one, shares your sign-in and
-   doesn't count. Sign in. **Expect:** it asks for the recovery phrase once, then never again there.
-5. **Note:** was it clear what the phrase is for, and what happens without it?
+   doesn't count. Sign in. **Expect:** it asks for your password once, then never again there.
+5. **Note:** was it clear why it asks for your password here, after you've just signed in?
 
 ## 5. Drive, Apps and sharing (20 min)
 
@@ -108,9 +109,11 @@ You'll need a second person or a second account for steps 7 to 10, ideally on an
 
 ## 7. Recovery (5 min)
 
-1. In a browser that has never signed in, sign in. **Expect:** Drive asks for your **recovery phrase**,
-   once. Type a wrong one: **expect** a clear refusal. Type the right one: **expect** your files.
+1. In a browser that has never signed in, sign in. **Expect:** Drive asks for your **password**, once.
+   Type a wrong one: **expect** a clear refusal. Type the right one: **expect** your files.
 2. Reload. **Expect:** no second prompt.
+3. At `/mail/keys`, save a recovery phrase, then **stop using my password for this**. In a fresh browser,
+   **expect** your password refused and the recovery phrase to work.
 
 ## 8. Report a problem (2 min)
 

@@ -161,9 +161,23 @@ and familiarity, Signal level privacy."* The default mode stays operator-blind
 their encrypted mail and files for good. Keys are per origin too, so `beta.n3xu5.art` keys don't
 reach `n3xu5.art`: anyone using beta needs a saved recovery phrase before the cutover.
 
-**Next (D-32's second half):** one password, Proton-style. The browser splits the sign-in password
-into a login key and a key-encryption key that never leaves it, so a new device needs only the
-password. The same UDK gains a new wrapper; nothing is re-encrypted.
+**One password (Nova, 2026-11-06, after the human test's 7-1):** the default way onto a new device
+is the sign-in password. The browser wraps the UDK under it (Argon2id, `udk_login_wrapped`), asking
+for it once: a standing offer on an unlocked page, or required where the browser can't keep keys.
+The server checks the password against the account before storing the wrapper, so a typo can't
+leave one that nothing opens, and doesn't keep it. `udk_login_for` hashes the `pass_hash` it was made
+against: after any password change `login_stale` is true, the old password still opens the keys,
+and an unlocked device asks for the new one. Nothing is re-encrypted.
+
+**The cost, plainly:** the password reaches the sign-in server in the clear, so this default isn't
+operator-blind: whoever runs that server could capture a password at login and open that member's
+wrapper. `/mail/keys` and the privacy page say so. Opt-in stays blind: a recovery phrase, then "stop
+using my password for this" (refused without a recovery phrase on file). Accounts offered a
+recovery phrase instead never get a password wrapper.
+
+**Next (D-32's second half):** close that gap the Proton way. The browser splits the password into a
+login key and a key-encryption key that never leaves it. That needs JavaScript at sign-in and
+a rehash of imported accounts, so it comes after launch.
 
 **Checked in a browser** (local test mode, 2026-11-05): keys made with no prompt; reopened after
 the session half was deleted; recovery phrase saved and the offer gone; with the device keys wiped,

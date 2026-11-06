@@ -67,6 +67,12 @@ async function wrapUnder(phrase) {
   const kdf = newKdf();
   return { kdf, wrapped: toB64(await encryptBlob(await passKey(phrase, kdf), udk)) };
 }
+// The sign-in password as a key (D-32). Unlike a diceware phrase it's kept exactly as typed:
+// folding case and separators would throw away what makes a password strong.
+async function passwordKey(password, kdf) {
+  const raw = await argon2idAsync(String(password).normalize('NFKC'), fromB64(kdf.salt), { t: kdf.t, m: kdf.m, p: kdf.p, dkLen: 32 });
+  return await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
 // Proof of holding the UDK, which the server asks for before its wrappers can change: a
 // stolen session alone can't overwrite them. SHA-256 of a fixed label and the key.
 async function verifier() {
@@ -119,6 +125,7 @@ export async function setUpSilently() {
   const me = await (await fetch('/auth/session')).json();
   await setUp(newPassphrase(12), null, me.handle);
 }
+export const hasLogin = info => !!(info && info.udk_login_wrapped && info.login_kdf);
 export const hasRecovery = info => !!(info && info.udk_recovery_wrapped && info.recovery_kdf);
 export const keyInfo = keyless;
 
@@ -130,6 +137,39 @@ export async function unlockWithPassphrase(passphrase) {
   try { udk = await decryptBlob(await passKey(passphrase, info.kdf), fromB64(info.udk_pass_wrapped)); }
   catch { throw new Error('wrong passphrase'); }
   return await openDataKey(info);
+}
+
+// Whatever a new device was given: the password, a recovery phrase or a chosen passphrase.
+export async function unlockWithAnything(typed) {
+  const info = await keyless();
+  const open = async (blob, key) => { udk = await decryptBlob(await key, fromB64(blob)); };
+  const tries = [];
+  if (hasLogin(info)) tries.push(() => open(info.udk_login_wrapped, passwordKey(typed, info.login_kdf)));
+  if (hasRecovery(info) && normPass(typed).split('-').length === 12) tries.unshift(() => open(info.udk_recovery_wrapped, passKey(typed, info.recovery_kdf)));
+  if (isSetUp(info)) tries.push(() => open(info.udk_pass_wrapped, passKey(typed, info.kdf)));
+  for (const attempt of tries) {
+    try { await attempt(); return await openDataKey(info); } catch { udk = null; }
+  }
+  throw new Error(hasLogin(info) && info.login_stale
+    ? 'That didn\'t open your keys. You\'ve changed your password since they were set up here: try the old one, or your recovery phrase.'
+    : 'That didn\'t open your keys. Try again, or use your recovery phrase.');
+}
+
+// Let the sign-in password open the UDK from a new device. The server checks the password
+// against the account, stores the wrapper, and doesn't keep the password.
+async function postLoginWrapper(body) {
+  const r = await fetch('/api/account/login-wrapper', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, verifier: await verifier() }) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'server refused (' + r.status + ')');
+}
+export async function addPassword(password) {
+  if (!udk) throw new Error('unlock first');
+  const kdf = newKdf();
+  const wrapped = toB64(await encryptBlob(await passwordKey(password, kdf), udk));
+  await postLoginWrapper({ password, kdf, udk_login_wrapped: wrapped });
+}
+export async function removePassword() {
+  if (!udk) throw new Error('unlock first');
+  await postLoginWrapper({ remove: true });
 }
 
 // The recovery phrase, used to open this account on a new device.

@@ -1,4 +1,4 @@
-import { recover, changePassphrase, changeRecovery, newPassphrase, newRecoveryPhrase, remember, rememberDevice, keyInfo, hasRecovery, forgetDevice, saveRecoveryFile } from '/udk.mjs';
+import { recover, changePassphrase, changeRecovery, newPassphrase, newRecoveryPhrase, remember, rememberDevice, keyInfo, hasRecovery, hasLogin, addPassword, removePassword, forgetDevice, saveRecoveryFile } from '/udk.mjs';
 // /mail/keys (D-27, D-32): the opt-in side of encryption. A member's keys are made for them
 // (/unlock.mjs); here they can recover, choose their own passphrase, replace the recovery
 // phrase, or take the keys off this browser. Everything runs in this browser.
@@ -44,7 +44,32 @@ if ($('kk-manage')) {
       b.type = 'button'; b.textContent = 'save it as a file';
       b.addEventListener('click', () => saveRecoveryFile(nr));
       status.after(b);
+      showPassword(await keyInfo());
     } catch (e) { if (/unlock first/.test(e.message)) return needUnlock(); say(status, 'error: ' + e.message, 'err'); }
+  });
+  // The password as a key: on by default, off for keys the server can't reach.
+  const useIt = $('kk-use-password'), stop = $('kk-stop-password');
+  const showPassword = info => {
+    useIt.hidden = hasLogin(info);
+    stop.hidden = !(hasLogin(info) && hasRecovery(info));
+  };
+  keyInfo().then(showPassword).catch(() => {});
+  $('kk-use-password-go').addEventListener('click', async () => {
+    const input = $('kk-password');
+    try {
+      await addPassword(input.value);
+      input.value = '';
+      say(status, 'done. Your password opens your keys on a new device.', 'ok');
+      showPassword(await keyInfo());
+    } catch (e) { if (/unlock first/.test(e.message)) return needUnlock(); say(status, e.message, 'err'); }
+  });
+  stop.addEventListener('click', async () => {
+    if (!confirm('Stop your password opening your keys? On a new device you will need your recovery phrase.')) return;
+    try {
+      await removePassword();
+      say(status, 'done. Only your recovery phrase opens your keys on a new device now.', 'ok');
+      showPassword(await keyInfo());
+    } catch (e) { if (/unlock first/.test(e.message)) return needUnlock(); say(status, e.message, 'err'); }
   });
   // Taking the keys off this browser (a shared computer): only with a way back in.
   const forget = $('kk-forget');

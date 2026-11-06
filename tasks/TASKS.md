@@ -1300,8 +1300,9 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   needs the same copy once: `cp -r /opt/n3xu5d/office/photocraft/0.20.2/snippets /opt/n3xu5d/office/photocraft/0.20.2/app/snippets`.
 - **5a-3** Done: pieces slide, the reply comes after a pause, hover no longer repaints the board (that
   was also what hid the move squares). CSS only, so it still needs no JavaScript.
-- **7-1** New-device sign-in asks for the 12-word phrase, not the password. Nova's decision: the login
-  password reaches the IdP in the clear, so using it as a key isn't operator-blind (D-27, KEYS.md).
+- **7-1** Done: the password opens the keys on a new device, a recovery phrase is opt-in for keys the
+  server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
+  password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
 ### RS-91 — every date format, any week start, a gear in the bar · O · M · brief (C, 2026-11-06) · ✅ done 11-06 by O, migration and review by C
 

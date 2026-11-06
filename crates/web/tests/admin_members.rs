@@ -130,3 +130,54 @@ async fn invites_are_listed_and_revocable() {
     let page = root.get("/admin/invites").await;
     assert!(page.body.contains("1 open · 2 in all") && page.body.contains("expired"));
 }
+
+#[tokio::test]
+async fn an_admin_changes_roles_and_it_applies_at_once() {
+    let (_, state) = Client::new().await;
+    let mut root = on_coop(&state, "root");
+    let id = id_of(&state, "bob").await;
+    let role = async |h: &str| -> String {
+        sqlx::query_scalar("SELECT role FROM users WHERE handle = ?")
+            .bind(h)
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap()
+    };
+    let set = |id: &str, r: &str| {
+        ([
+            ("id", id.to_string()),
+            ("action", "role".to_string()),
+            ("role", r.to_string()),
+        ],)
+    };
+
+    // Not for members, and not a made-up role.
+    let (f,) = set(&id, "admin");
+    let f: Vec<(&str, &str)> = f.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    on_coop(&state, "bob").post("/admin/members/act", &f).await;
+    assert_eq!(role("bob").await, "user");
+    let (bad,) = set(&id, "owner");
+    let bad: Vec<(&str, &str)> = bad.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    root.post("/admin/members/act", &bad).await;
+    assert_eq!(role("bob").await, "user");
+
+    // Promoted, the next request can do what the role allows; demoted, it can't.
+    root.post("/admin/members/act", &f).await;
+    assert_eq!(role("bob").await, "admin");
+    let mut bob = on_coop(&state, "bob");
+    assert_eq!(bob.get("/admin/members").await.status, StatusCode::OK);
+    let (down,) = set(&id, "user");
+    let down: Vec<(&str, &str)> = down.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    root.post("/admin/members/act", &down).await;
+    assert_eq!(
+        bob.get("/admin/members").await.status,
+        StatusCode::FORBIDDEN
+    );
+
+    // Nobody can demote themself, so an admin always remains.
+    let own = id_of(&state, "root").await;
+    let (me,) = set(&own, "user");
+    let me: Vec<(&str, &str)> = me.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    root.post("/admin/members/act", &me).await;
+    assert_eq!(role("root").await, "admin");
+}

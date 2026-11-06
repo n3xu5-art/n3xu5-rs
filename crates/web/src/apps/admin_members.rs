@@ -142,7 +142,24 @@ async fn members(
                 cls = if m.disabled != 0 { " class=\"dim\"" } else { "" },
                 handle = esc(&m.handle),
                 addr = m.address.as_deref().map(|a| format!("<br><span class=\"hint\">{}</span>", esc(a))).unwrap_or_default(),
-                role = esc(&m.role),
+                role = if m.id == me.user_id.0 {
+                    esc(&m.role)
+                } else {
+                    let option = |r: &str| {
+                        format!(
+                            "<option{}>{r}</option>",
+                            if m.role == r { " selected" } else { "" }
+                        )
+                    };
+                    format!(
+                        "<form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"hidden\" name=\"action\" value=\"role\"><select aria-label=\"role of {name}\" name=\"role\">{user}{crew}{admin}</select> <input type=\"submit\" value=\"set\"></form>",
+                        id = m.id,
+                        name = esc(&m.handle),
+                        user = option("user"),
+                        crew = option("crew"),
+                        admin = option("admin"),
+                    )
+                },
                 off = if m.disabled != 0 { " <span class=\"err\">disabled</span>" } else { "" },
                 joined = date(Some(m.created_at)),
                 last = date(m.last_sign_in),
@@ -220,6 +237,20 @@ async fn member_act(
                 if n == 1 { "" } else { "s" }
             )
         }
+        "role" if id == me.user_id.0 => "error: you can't change your own role".into(),
+        // The acting admin stays an admin, so an admin always remains. A session reads the role
+        // from the account on every request, so this applies at once.
+        "role" => match get("role") {
+            new @ ("user" | "crew" | "admin") => {
+                sqlx::query("UPDATE users SET role = ? WHERE id = ?")
+                    .bind(new)
+                    .bind(id)
+                    .execute(&db)
+                    .await?;
+                format!("{handle} is now {new}")
+            }
+            _ => "error: choose user, crew or admin".into(),
+        },
         "disable" if id == me.user_id.0 => "error: you can't disable yourself".into(),
         "disable" if disabled != 0 => format!("{handle} is already disabled"),
         // The acting admin is enabled and isn't the target, so an enabled admin always remains.

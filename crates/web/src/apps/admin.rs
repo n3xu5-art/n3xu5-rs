@@ -890,34 +890,34 @@ async fn page(
 <p class=\"hint\">Not in this version. It created the member's PGP key on the server, and n3xu5 never holds a private key. Invite them below instead: crew bring their own key, or join as a plain member first.</p>
 <h2>add ledger entry (public at /finances)</h2>
 <form method=\"post\" action=\"/auth/ledger\">
-  <label>date</label><input name=\"entry_date\" type=\"date\" required>
-  <label>description</label><input name=\"description\" required placeholder=\"Servers.guru VPS, August\">
-  <label>direction</label><select name=\"direction\"><option value=\"in\">in (donation)</option><option value=\"out\">out (expense)</option></select>
-  <label>amount (USD-equivalent)</label><input name=\"amount_usd\" type=\"number\" step=\"0.01\" required>
-  <label>currency actually used</label><input name=\"currency\" placeholder=\"USD, BTC, LTC, XMR\" value=\"USD\">
-  <label>native amount (optional)</label><input name=\"amount_native\" type=\"number\" step=\"0.00000001\">
+  <label>date</label><input aria-label=\"date\" name=\"entry_date\" type=\"date\" required>
+  <label>description</label><input aria-label=\"description\" name=\"description\" required placeholder=\"Servers.guru VPS, August\">
+  <label>direction</label><select aria-label=\"direction\" name=\"direction\"><option value=\"in\">in (donation)</option><option value=\"out\">out (expense)</option></select>
+  <label>amount (USD-equivalent)</label><input aria-label=\"amount (USD-equivalent)\" name=\"amount_usd\" type=\"number\" step=\"0.01\" required>
+  <label>currency actually used</label><input aria-label=\"currency actually used\" name=\"currency\" placeholder=\"USD, BTC, LTC, XMR\" value=\"USD\">
+  <label>native amount (optional)</label><input aria-label=\"native amount (optional)\" name=\"amount_native\" type=\"number\" step=\"0.00000001\">
   <input type=\"submit\" value=\"add to public ledger →\"></form>
 <h2>reset credentials (lost password / lost key)</h2>
 <p class=\"hint\">Not in this version yet. The reference set a temporary password for you to relay; here a password is only ever set at <a href=\"https://{idp}/\">{idp}</a>, so a reset will work differently.</p>
 <h2>invite</h2>
 <form method=\"post\" action=\"/auth/invite\">
-  <label>role</label><select name=\"role\"><option>user</option><option>crew</option></select>
-  <label>group (optional)</label><input name=\"group\" placeholder=\"zines\">
-  <label>scope (optional)</label><input name=\"scope\">
+  <label>role</label><select aria-label=\"role\" name=\"role\"><option>user</option><option>crew</option></select>
+  <label>group (optional)</label><input aria-label=\"group (optional)\" name=\"group\" placeholder=\"zines\">
+  <label>scope (optional)</label><input aria-label=\"scope (optional)\" name=\"scope\">
   <input type=\"submit\" value=\"mint invite link →\"></form>
 <h2>groups</h2>
-<form method=\"post\" action=\"/auth/group\"><label>new group</label><input name=\"name\" required><input type=\"submit\" value=\"create →\"></form>
-<form method=\"post\" action=\"/auth/group/member\"><label>handle</label><input name=\"handle\" required><label>group</label><input name=\"group\" required><input type=\"submit\" value=\"add member →\"></form>
-<form method=\"post\" action=\"/auth/group/alias\"><label>alias address</label><input name=\"address\" placeholder=\"zines@n3xu5.art\" required><label>group</label><input name=\"group\" required><input type=\"submit\" value=\"create alias →\"></form>
+<form method=\"post\" action=\"/auth/group\"><label>new group</label><input aria-label=\"new group\" name=\"name\" required><input type=\"submit\" value=\"create →\"></form>
+<form method=\"post\" action=\"/auth/group/member\"><label>handle</label><input aria-label=\"handle\" name=\"handle\" required><label>group</label><input aria-label=\"group\" name=\"group\" required><input type=\"submit\" value=\"add member →\"></form>
+<form method=\"post\" action=\"/auth/group/alias\"><label>alias address</label><input aria-label=\"alias address\" name=\"address\" placeholder=\"zines@n3xu5.art\" required><label>group</label><input aria-label=\"group\" name=\"group\" required><input type=\"submit\" value=\"create alias →\"></form>
 {groups_table}
 <h2>crew</h2>
-<form method=\"post\" action=\"/auth/elevate\"><label>elevate handle → crew</label><input name=\"handle\" required><input type=\"submit\" value=\"elevate →\"></form>
-<form method=\"post\" action=\"/auth/grant\"><label>handle</label><input name=\"handle\" required><label>scope</label><input name=\"scope\" required><label>level</label><select name=\"level\"><option>read</option><option>write</option><option>manage</option></select><input type=\"submit\" value=\"grant →\"></form>
-<form method=\"post\" action=\"/auth/grant/revoke\"><label>handle</label><input name=\"handle\" required><label>scope</label><input name=\"scope\" required><input type=\"submit\" value=\"revoke grant →\"></form>
+<form method=\"post\" action=\"/auth/elevate\"><label>elevate handle → crew</label><input aria-label=\"elevate handle → crew\" name=\"handle\" required><input type=\"submit\" value=\"elevate →\"></form>
+<form method=\"post\" action=\"/auth/grant\"><label>handle</label><input aria-label=\"handle\" name=\"handle\" required><label>scope</label><input aria-label=\"scope\" name=\"scope\" required><label>level</label><select aria-label=\"level\" name=\"level\"><option>read</option><option>write</option><option>manage</option></select><input type=\"submit\" value=\"grant →\"></form>
+<form method=\"post\" action=\"/auth/grant/revoke\"><label>handle</label><input aria-label=\"handle\" name=\"handle\" required><label>scope</label><input aria-label=\"scope\" name=\"scope\" required><input type=\"submit\" value=\"revoke grant →\"></form>
 <h2>crew email</h2>
-<form method=\"post\" action=\"/auth/email\"><label>handle</label><input name=\"handle\" required><label>address</label><input name=\"address\" placeholder=\"them@n3xu5.art\" required><label>forward to (verified)</label><input name=\"forward_to\" required><input type=\"submit\" value=\"assign →\"></form>
+<form method=\"post\" action=\"/auth/email\"><label>handle</label><input aria-label=\"handle\" name=\"handle\" required><label>address</label><input aria-label=\"address\" name=\"address\" placeholder=\"them@n3xu5.art\" required><label>forward to (verified)</label><input aria-label=\"forward to (verified)\" name=\"forward_to\" required><input type=\"submit\" value=\"assign →\"></form>
 <h2>projects</h2>
-<form method=\"post\" action=\"/auth/project\"><label>id (lowercase)</label><input name=\"id\" placeholder=\"savannah-underground\" required><label>name</label><input name=\"name\" placeholder=\"Savannah Underground\"><input type=\"submit\" value=\"create project →\"></form>
+<form method=\"post\" action=\"/auth/project\"><label>id (lowercase)</label><input aria-label=\"id (lowercase)\" name=\"id\" placeholder=\"savannah-underground\" required><label>name</label><input aria-label=\"name\" name=\"name\" placeholder=\"Savannah Underground\"><input type=\"submit\" value=\"create project →\"></form>
 <p class=\"hint\">Make someone <strong>crew on a project</strong> with a grant: handle + scope <code>crew:&lt;project-id&gt;</code> (using the grant form above). Per-project — crew on one project isn't crew on another.</p>",
         handle = esc(&sess.handle),
         tickets = tickets_html(&db).await?,

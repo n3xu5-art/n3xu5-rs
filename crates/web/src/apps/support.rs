@@ -55,9 +55,9 @@ fn ticket_form(f: &BTreeMap<String, String>, note: &str) -> Response {
             "<h1>support</h1>
 {note}
 <form method=\"post\" action=\"/support\">
-  <label>subject</label><input name=\"subject\" required value=\"{}\">
-  <label>what's going on</label><textarea name=\"body\" required>{}</textarea>
-  <label>contact (optional — Signal, an email, whatever you check)</label><input name=\"contact\" value=\"{}\">
+  <label>subject</label><input aria-label=\"subject\" name=\"subject\" required value=\"{}\">
+  <label>what's going on</label><textarea aria-label=\"what's going on\" name=\"body\" required>{}</textarea>
+  <label>contact (optional — Signal, an email, whatever you check)</label><input aria-label=\"contact (optional — Signal, an email, whatever you check)\" name=\"contact\" value=\"{}\">
   <input type=\"submit\" value=\"submit →\"></form>
 <p class=\"hint\">Already have a ticket link? Just open it — it's your own private thread, no login needed.</p>",
             v("subject"),
@@ -206,7 +206,7 @@ fn thread_page(ticket: &Ticket, msgs: &[Message], is_admin: bool, note: &str) ->
         format!(
             "<h2>admin</h2>
 <form method=\"post\" action=\"/support/t/{}/status\">
-  <label>set status</label><select name=\"status\">
+  <label>set status</label><select aria-label=\"set status\" name=\"status\">
     {}
     {}
     {}
@@ -230,7 +230,7 @@ fn thread_page(ticket: &Ticket, msgs: &[Message], is_admin: bool, note: &str) ->
 {note}
 {list}
 <form method=\"post\" action=\"/support/t/{}/reply\">
-  <label>reply</label><textarea name=\"body\" required></textarea>
+  <label>reply</label><textarea aria-label=\"reply\" name=\"body\" required></textarea>
   <input type=\"submit\" value=\"send reply →\"></form>
 {admin}",
             esc(&ticket.subject),

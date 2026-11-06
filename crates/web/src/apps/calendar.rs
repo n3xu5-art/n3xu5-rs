@@ -563,14 +563,14 @@ async fn list(
         format!(
             "<h2>propose an event</h2>
 <form method=\"post\" action=\"/cal/event\">
-  <label>project</label><select name=\"project\">{opts}</select>
-  <label>title</label><input name=\"title\" required>
-  <label>starts</label><input name=\"starts_at\" type=\"datetime-local\" required>
-  <label>ends (optional)</label><input name=\"ends_at\" type=\"datetime-local\">
-  <label>location</label><input name=\"location\">
-  <label>description</label><textarea name=\"descr\"></textarea>
-  <label>chat link (optional)</label><input name=\"chat_url\" placeholder=\"matrix/board URL\">
-  <label>visibility</label><select name=\"visibility\"><option>crew</option><option>public</option></select>
+  <label>project</label><select aria-label=\"project\" name=\"project\">{opts}</select>
+  <label>title</label><input aria-label=\"title\" name=\"title\" required>
+  <label>starts</label><input aria-label=\"starts\" name=\"starts_at\" type=\"datetime-local\" required>
+  <label>ends (optional)</label><input aria-label=\"ends (optional)\" name=\"ends_at\" type=\"datetime-local\">
+  <label>location</label><input aria-label=\"location\" name=\"location\">
+  <label>description</label><textarea aria-label=\"description\" name=\"descr\"></textarea>
+  <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\">
+  <label>visibility</label><select aria-label=\"visibility\" name=\"visibility\"><option>crew</option><option>public</option></select>
   <input type=\"submit\" value=\"create →\"></form>"
         )
     };

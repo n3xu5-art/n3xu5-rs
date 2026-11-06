@@ -240,10 +240,10 @@ fn report_form(app: &App, f: &BTreeMap<String, String>, note: &str) -> Response 
 <p class=\"hint\">Tell us what breaks the <a href=\"/terms\">terms</a> and where it is. You don't need an account.</p>
 <p class=\"note\"><strong>Never attach or copy abusive images</strong>, of children above all: sending them is a crime in itself. Give us the address and we'll take it from there.</p>
 <form method=\"post\" action=\"/report\">
-  <label>what is it</label><select name=\"kind\" required><option value=\"\"{none}>choose one</option>{options}</select>
-  <label>where (a link, a handle, or a page address)</label><input name=\"where\" required value=\"{}\">
-  <label>anything else we should know</label><textarea name=\"details\">{}</textarea>
-  <label>contact (optional, if you want to hear back: Signal, an email, whatever you check)</label><input name=\"contact\" value=\"{}\">
+  <label>what is it</label><select aria-label=\"what is it\" name=\"kind\" required><option value=\"\"{none}>choose one</option>{options}</select>
+  <label>where (a link, a handle, or a page address)</label><input aria-label=\"where (a link, a handle, or a page address)\" name=\"where\" required value=\"{}\">
+  <label>anything else we should know</label><textarea aria-label=\"anything else we should know\" name=\"details\">{}</textarea>
+  <label>contact (optional, if you want to hear back: Signal, an email, whatever you check)</label><input aria-label=\"contact (optional, if you want to hear back: Signal, an email, whatever you check)\" name=\"contact\" value=\"{}\">
   <input type=\"submit\" value=\"send report →\"></form>
 <p class=\"hint\">If someone is in danger right now, contact your local emergency services first.</p>",
             v("where"),

@@ -1378,7 +1378,7 @@ async fn vault_crew(
         format!("<table><tr><th>time</th><th>author</th><th></th></tr>{list}</table>")
     };
     let page = format!(
-        "<h1>encrypted crew board — {}</h1>\n<p class=\"hint\"><a href=\"/board\">← forum</a> · Encrypted to every crew key; download a post and <code>gpg -d board-&lt;id&gt;.asc</code> to read.</p>\n<form method=\"post\" action=\"/board/crew\"><label>new post</label><textarea name=\"body\" required placeholder=\"plaintext (server encrypts to all crew), or paste a PGP block you encrypted yourself\"></textarea><input type=\"submit\" value=\"post →\"></form>\n{table}",
+        "<h1>encrypted crew board — {}</h1>\n<p class=\"hint\"><a href=\"/board\">← forum</a> · Encrypted to every crew key; download a post and <code>gpg -d board-&lt;id&gt;.asc</code> to read.</p>\n<form method=\"post\" action=\"/board/crew\"><label>new post</label><textarea aria-label=\"new post\" name=\"body\" required placeholder=\"plaintext (server encrypts to all crew), or paste a PGP block you encrypted yourself\"></textarea><input type=\"submit\" value=\"post →\"></form>\n{table}",
         esc(&sess.handle)
     );
     Ok(super::doc(

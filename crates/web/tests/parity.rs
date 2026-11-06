@@ -248,7 +248,7 @@ fn same_font(s: &str) -> String {
     s
 }
 
-/// The shell is a deliberate divergence too: the bar on every page is shorter than the
+/// The shell is a deliberate divergence too: form fields gained accessible names, and the bar on every page is shorter than the
 /// reference's (the rest moved to the home page), with styles of its own for that page.
 fn same_shell(s: &str) -> String {
     let nav = Regex::new(r#"<nav class="app-nav">.*?</nav>"#).unwrap();
@@ -256,8 +256,13 @@ fn same_shell(s: &str) -> String {
         r"(?m)^(@media \(max-width:700px\)\{)?(table)?\.(hub-(head|more|ck)|drive|ck)[^\n]*\n",
     )
     .unwrap();
-    css.replace_all(&nav.replace_all(s, "<nav>"), "")
-        .into_owned()
+    let labels = Regex::new(r#"<(input|textarea|select) aria-label="[^"]*""#).unwrap();
+    let s = css
+        .replace_all(&nav.replace_all(s, "<nav>"), "")
+        .into_owned();
+    labels
+        .replace_all(&s, "<$1")
+        .replace(" for=\"files-input\"", "")
 }
 
 fn normalized(body: &[u8], patterns: &[Regex]) -> Vec<u8> {

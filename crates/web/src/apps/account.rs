@@ -679,7 +679,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
     let is_fresh = fresh(sess);
     let handle_form = if is_fresh {
         "<form method=\"post\" action=\"/account/handle\">
-  <label>new handle</label><input name=\"new_handle\" required placeholder=\"2-32 chars, a-z 0-9 _ -\">
+  <label>new handle</label><input aria-label=\"new handle\" name=\"new_handle\" required placeholder=\"2-32 chars, a-z 0-9 _ -\">
   <input type=\"submit\" value=\"change handle →\"></form>"
     } else {
         confirm_first()
@@ -692,7 +692,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
     let rotate = if sess.role.is_crew() {
         let form = if is_fresh {
             "<form method=\"post\" action=\"/account/key\">
-  <label>new PGP public key (armored)</label><textarea name=\"new_pubkey\" required placeholder=\"-----BEGIN PGP PUBLIC KEY BLOCK-----\"></textarea>
+  <label>new PGP public key (armored)</label><textarea aria-label=\"new PGP public key (armored)\" name=\"new_pubkey\" required placeholder=\"-----BEGIN PGP PUBLIC KEY BLOCK-----\"></textarea>
   <input type=\"submit\" value=\"stage new key →\"></form>"
         } else {
             confirm_first()
@@ -724,10 +724,10 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
 {scripts_note}
 {table}
 <form method=\"post\" action=\"/account/page\">
-  <label>slug (blank = homepage, else 1-32 chars a-z 0-9 _ -)</label><input name=\"slug\" placeholder=\"{slug_placeholder}\">
-  <label>title</label><input name=\"title\">
-  <label>format</label><select name=\"format\"><option value=\"md\">markdown</option><option value=\"html\">raw html</option></select>
-  <label>content</label><textarea name=\"content\" placeholder=\"# hello\"></textarea>
+  <label>slug (blank = homepage, else 1-32 chars a-z 0-9 _ -)</label><input aria-label=\"slug (blank = homepage, else 1-32 chars a-z 0-9 _ -)\" name=\"slug\" placeholder=\"{slug_placeholder}\">
+  <label>title</label><input aria-label=\"title\" name=\"title\">
+  <label>format</label><select aria-label=\"format\" name=\"format\"><option value=\"md\">markdown</option><option value=\"html\">raw html</option></select>
+  <label>content</label><textarea aria-label=\"content\" name=\"content\" placeholder=\"# hello\"></textarea>
   <input type=\"submit\" value=\"save page →\"></form>
 <h2>change password</h2>
 <p class=\"hint\">Your password is only ever typed at <a href=\"https://{idp}/password\">{idp}</a>, never on this site. Change it there.</p>
@@ -774,7 +774,7 @@ fn key_challenge_page(challenge: &str, fpr: &str) -> Response {
 <p>Decrypt this with your <strong>new</strong> private key (<code>gpg -d</code>) and paste the nonce to activate it. Until then, your old key still works.</p>
 <textarea class=\"challenge\" readonly rows=\"12\" aria-label=\"PGP challenge — select all and copy\">{}</textarea>
 <form method=\"post\" action=\"/account/key/verify\">
-  <label>nonce</label><input name=\"nonce\" autocomplete=\"off\" required>
+  <label>nonce</label><input aria-label=\"nonce\" name=\"nonce\" autocomplete=\"off\" required>
   <input type=\"submit\" value=\"activate new key →\"></form>
 <p class=\"hint\"><a href=\"/account\">← cancel</a></p>",
             esc(fpr),

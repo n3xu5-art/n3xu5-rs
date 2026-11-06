@@ -507,26 +507,26 @@ async fn project_page(
 <h2>members</h2>
 {members_html}
 <form method=\"post\" action=\"/project/{p}/member\">
-  <label>add a member</label><input name=\"handle\" required placeholder=\"handle\">
-  <label>level</label><select name=\"level\"><option value=\"read\">read</option><option value=\"write\">write</option></select>
+  <label>add a member</label><input aria-label=\"add a member\" name=\"handle\" required placeholder=\"handle\">
+  <label>level</label><select aria-label=\"level\" name=\"level\"><option value=\"read\">read</option><option value=\"write\">write</option></select>
   <input type=\"submit\" value=\"add member →\"></form>
 <p class=\"hint\">Members get <code>crew:&lt;project&gt;</code> at read or write. <code>manage</code> grants (ownership) are admin-issued only, so a project always has someone accountable for it.</p>
 <h2>groups &amp; aliases</h2>
 {groups_html}
 <form method=\"post\" action=\"/project/{p}/group\">
-  <label>new group</label><input name=\"name\" placeholder=\"{p} or {p}-events\" required>
+  <label>new group</label><input aria-label=\"new group\" name=\"name\" placeholder=\"{p} or {p}-events\" required>
   <input type=\"submit\" value=\"create group →\"></form>
 <form method=\"post\" action=\"/project/{p}/group/member\">
-  <label>handle</label><input name=\"handle\" required><label>group</label><input name=\"group\" required placeholder=\"{p}-events\">
+  <label>handle</label><input aria-label=\"handle\" name=\"handle\" required><label>group</label><input aria-label=\"group\" name=\"group\" required placeholder=\"{p}-events\">
   <input type=\"submit\" value=\"add member →\"></form>
 <form method=\"post\" action=\"/project/{p}/group/member/remove\">
-  <label>handle</label><input name=\"handle\" required><label>group</label><input name=\"group\" required placeholder=\"{p}-events\">
+  <label>handle</label><input aria-label=\"handle\" name=\"handle\" required><label>group</label><input aria-label=\"group\" name=\"group\" required placeholder=\"{p}-events\">
   <input type=\"submit\" value=\"remove member →\"></form>
 <form method=\"post\" action=\"/project/{p}/alias\">
-  <label>alias address</label><input name=\"address\" placeholder=\"{p}@n3xu5.art\" required><label>group</label><input name=\"group\" required placeholder=\"{p}-events\">
+  <label>alias address</label><input aria-label=\"alias address\" name=\"address\" placeholder=\"{p}@n3xu5.art\" required><label>group</label><input aria-label=\"group\" name=\"group\" required placeholder=\"{p}-events\">
   <input type=\"submit\" value=\"create alias →\"></form>
 <form method=\"post\" action=\"/project/{p}/alias/delete\">
-  <label>alias address</label><input name=\"address\" placeholder=\"{p}@n3xu5.art\" required>
+  <label>alias address</label><input aria-label=\"alias address\" name=\"address\" placeholder=\"{p}@n3xu5.art\" required>
   <input type=\"submit\" value=\"delete alias →\"></form>
 <p class=\"hint\">Groups and aliases are scoped to this project by name: <code>{p}</code> or <code>{p}-&lt;sub&gt;</code>. An alias like <code>{p}@n3xu5.art</code> fans inbound mail out to the group's members.</p>
 <p><a href=\"/project\">← all your projects</a></p>"

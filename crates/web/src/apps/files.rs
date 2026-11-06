@@ -563,7 +563,7 @@ fn js_panel(sess: &Session) -> String {
     format!(
         "{}
 <div class=\"panel\" id=\"files-upload\">
-<label>add a file</label><input type=\"file\" id=\"files-input\" multiple>
+<label for=\"files-input\">add a file</label><input type=\"file\" id=\"files-input\" multiple>
 <button id=\"files-upload-go\" type=\"button\">encrypt &amp; upload →</button>
 <span id=\"files-upload-status\" class=\"hint\"></span>
 </div>

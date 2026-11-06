@@ -103,8 +103,8 @@ async fn page(
 <h2>display</h2>
 <p class=\"hint\">how dates and times are shown to you.</p>
 <form method=\"post\" action=\"/settings\">
-  <label>week starts on</label><select name=\"week_start\"><option value=\"0\"{sun}>Sunday</option><option value=\"1\"{mon}>Monday</option></select>
-  <label>clock</label><select name=\"clock_24h\"><option value=\"1\"{c24}>24-hour (14:30)</option><option value=\"0\"{c12}>12-hour (2:30 pm)</option></select>
+  <label>week starts on</label><select aria-label=\"week starts on\" name=\"week_start\"><option value=\"0\"{sun}>Sunday</option><option value=\"1\"{mon}>Monday</option></select>
+  <label>clock</label><select aria-label=\"clock\" name=\"clock_24h\"><option value=\"1\"{c24}>24-hour (14:30)</option><option value=\"0\"{c12}>12-hour (2:30 pm)</option></select>
   <input type=\"submit\" value=\"save\">
 </form>
 <h2>chat</h2>

@@ -66,13 +66,14 @@ docker rm n3xu5d >/dev/null
 docker run -d --name n3xu5d --restart unless-stopped --log-opt max-size=5m --log-opt max-file=2 --network headscale-net \
   -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro -v /opt/n3xu5d/office:/office:ro \
   -v /opt/n3xu5d/config.toml:/app/config.toml:ro localhost/n3xu5d:test >/dev/null
+coop=$(grep -B1 'kind = "coop"' /opt/n3xu5d/config.toml | sed -n 's/^domain = "\(.*\)"/\1/p')
 ip=""
 for _ in $(seq 1 30); do
   ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "headscale-net").IPAddress}}' n3xu5d 2>/dev/null || true)
   if [ -n "$ip" ]; then
     a=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: sso.n3xu5.art' "http://$ip:8080/")
-    b=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: beta.n3xu5.art' "http://$ip:8080/")
-    case "$a$b" in [23]??[23]??) echo "deployed $rev: sso $a, beta $b; pre-deploy backup $snap"; exit 0 ;; esac
+    b=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H "Host: $coop" "http://$ip:8080/")
+    case "$a$b" in [23]??[23]??) echo "deployed $rev: sso $a, $coop $b; pre-deploy backup $snap"; exit 0 ;; esac
   fi
   sleep 1
 done

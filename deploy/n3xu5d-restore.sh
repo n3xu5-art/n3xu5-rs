@@ -29,6 +29,7 @@ fi
 
 SCRATCH=$(mktemp -d /var/tmp/n3xu5d-restore.XXXXXX)
 TEST=n3xu5d-restoretest
+COOP=$(grep -B1 'kind = "coop"' "$ROOT/config.toml" | sed -n 's/^domain = "\(.*\)"/\1/p')
 cleanup() {
   docker rm -f "$TEST" >/dev/null 2>&1 || true
   rm -rf -- "${SCRATCH:?}"
@@ -79,7 +80,7 @@ boot_and_check() {
   docker exec "$TEST" n3x db snapshot --db /data/n3xu5.db --out /data/.restore-check.db >/dev/null \
     || { echo "FAIL: the database failed its integrity check" >&2; exit 1; }
   ok=1
-  for host in sso.n3xu5.art beta.n3xu5.art; do
+  for host in sso.n3xu5.art "$COOP"; do
     code=$(answers "$ip" "$host")
     echo "$host → $code"
     case $code in 2??|3??) ;; *) ok=0 ;; esac
@@ -114,7 +115,7 @@ canary)
   cp -p "$ROOT/config.toml" "$SCRATCH/restored/config.toml"
   chown -R 10001:10001 "$SCRATCH/restored/data" "$SCRATCH/restored/keys"
   boot_and_check "$image"
-  for check in "beta.n3xu5.art /terms 200" "beta.n3xu5.art /api/files 401" "sso.n3xu5.art /join 200"; do
+  for check in "$COOP /terms 200" "$COOP /api/files 401" "sso.n3xu5.art /join 200"; do
     read -r host path want <<<"$check"
     got=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H "Host: $host" "http://$ip:8080$path")
     echo "$host$path → $got"

@@ -1589,6 +1589,11 @@ them. Recorded the way F5's `.restore-test-pass` is. Unproven backups don't coun
 Persona domains first, `n3xu5.art` last. Lower TTLs a week before cutover.
 
 ### RS-64 — Cutover · N-gated · after New Year
+
+**2026-11-06, Nova:** nothing on the old site or beta needs preserving, so `deploy/cutover.sh` now starts
+from beta's database and imports nothing (`START=old` keeps the import). Public pages stay by request,
+granted at `/admin/upgrades` and moderated by hand; the abuse-image service waits for funding (no
+self-serve option, PLAN 2.2). Site checks in the deploy scripts now read the domain from the box's config.
 Point DNS at Box M (**DNS-only, no proxy**); deploy the RS-41 `email-gate` dual-write; repoint
 Forsyth Zines `IDP_BASE` (their own repos; do not disturb
 their uncommitted work); watch logs; keep the Cloudflare deploy dormant (not deleted) for a

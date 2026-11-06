@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The box's half of deploy/cutover.sh. Run over ssh, as root, on n3xu5-box.
-#   cutover-box.sh build <stamp>        new database, objects and config in the work folder
+#   cutover-box.sh build <stamp>        new database, objects and config in the work folder, from
+#                                       the dump if one was sent, otherwise copied from beta
 #   cutover-box.sh canary <stamp>       boot them in a throwaway container; live is untouched
 #   cutover-box.sh links <stamp> [apply]  match forum accounts to the new user ids
 #   cutover-box.sh swap <stamp>         cold backup, then put the new data in place
@@ -27,15 +28,21 @@ start_live() {
 
 case $cmd in
 build)
-  [ -s "$WORK/d1.sql" ] || fail "no dump at $WORK/d1.sql"
-  rm -rf "$WORK/data"; mkdir -p "$WORK/data"; chown -R 10001:10001 "$WORK"
-  docker run --rm --entrypoint n3x -v "$WORK:/w" "$IMAGE" import d1 --db /w/data/n3xu5.db --dump /w/d1.sql
-  if [ -d "$WORK/r2" ]; then n3x import r2 --data-dir /w/data --from /w/r2; else mkdir -p "$WORK/data/objects"; chown 10001:10001 "$WORK/data/objects"; fi
-  n3x import check --db /w/data/n3xu5.db --data-dir /w/data
-  [ ! -e "$ROOT/data/canary.asc" ] || cp -p "$ROOT/data/canary.asc" "$WORK/data/canary.asc"
-  # Clients the live site doesn't know: this site, and the forum with its secret's hash as it is.
+  rm -rf "$WORK/data"; mkdir -p "$WORK/data"
   docker exec n3xu5d n3x db snapshot --db /data/n3xu5.db --out "/data/.cutover-$stamp.db" >/dev/null
   mv "$ROOT/data/.cutover-$stamp.db" "$WORK/beta.db"
+  if [ -s "$WORK/d1.sql" ]; then
+    chown -R 10001:10001 "$WORK"
+    docker run --rm --entrypoint n3x -v "$WORK:/w" "$IMAGE" import d1 --db /w/data/n3xu5.db --dump /w/d1.sql
+    if [ -d "$WORK/r2" ]; then n3x import r2 --data-dir /w/data --from /w/r2; else mkdir -p "$WORK/data/objects"; chown 10001:10001 "$WORK/data/objects"; fi
+  else
+    cp -p "$WORK/beta.db" "$WORK/data/n3xu5.db"
+    cp -a "$ROOT/data/objects" "$WORK/data/objects"
+    chown -R 10001:10001 "$WORK"
+  fi
+  n3x import check --db /w/data/n3xu5.db --data-dir /w/data
+  [ ! -e "$ROOT/data/canary.asc" ] || cp -p "$ROOT/data/canary.asc" "$WORK/data/canary.asc"
+  # Clients this site needs: its own, and the forum with its secret's hash as it is.
   python3 -I - "$WORK" <<'PY'
 import sqlite3, sys
 work = sys.argv[1]
@@ -47,7 +54,7 @@ sel = ", ".join({"rp_id": "'n3xu5-apex'", "label": "'n3xu5'",
                  "redirects": "replace(redirects, 'beta.n3xu5.art', 'n3xu5.art')"}.get(n, n) for n in cols)
 c.execute(f"INSERT OR REPLACE INTO sso_clients ({', '.join(cols)}) SELECT {sel} FROM beta.sso_clients WHERE rp_id = 'n3xu5-beta'")
 c.commit()
-print("members imported:", c.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+print("members:", c.execute("SELECT COUNT(*) FROM users").fetchone()[0])
 print("clients:", [r[0] for r in c.execute("SELECT rp_id FROM sso_clients ORDER BY rp_id")])
 PY
   chown -R 10001:10001 "$WORK/data"

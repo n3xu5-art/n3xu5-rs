@@ -23,7 +23,8 @@ alert() { # <check> <ok|fail> <message>
     -H "Priority: $([ "$2" = fail ] && echo high || echo default)" -d "$3" "${NTFY_URL:?}" || true
 }
 
-for site in sso.n3xu5.art beta.n3xu5.art; do
+coop=$(grep -B1 'kind = "coop"' /opt/n3xu5d/config.toml | sed -n 's/^domain = "\(.*\)"/\1/p')
+for site in sso.n3xu5.art "$coop"; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "https://$site/")
   case $code in
     2??|3??) alert "site-$site" ok "https://$site/ answers again ($code)" ;;
@@ -46,9 +47,9 @@ else
   alert backup ok "n3xu5d backups are succeeding again (last $last)"
 fi
 
-page=$(curl -s -m 15 https://beta.n3xu5.art/canary)
+page=$(curl -s -m 15 "https://$coop/canary")
 if printf '%s' "$page" | grep -q -E "Overdue|does not verify|can.t be read"; then
-  alert canary fail "the warrant canary is overdue or doesn't verify: https://beta.n3xu5.art/canary"
+  alert canary fail "the warrant canary is overdue or doesn't verify: https://$coop/canary"
 elif printf '%s' "$page" | grep -q "Current"; then
   alert canary ok "the warrant canary is current again"
 fi

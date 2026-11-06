@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-IDP, SITE = "sso.n3xu5.art", "beta.n3xu5.art"
+IDP, SITE = "sso.n3xu5.art", "n3xu5.art"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

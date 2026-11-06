@@ -57,4 +57,4 @@ if [ "$first" = --first-time ]; then
 fi
 scp -q "$work/canary.asc" "$VPS:/opt/n3xu5d/data/canary.asc.new"
 ssh "$VPS" 'cd /opt/n3xu5d/data && chown 10001:10001 canary.asc.new && chmod 0644 canary.asc.new && mv canary.asc.new canary.asc'
-echo "uploaded. Check https://beta.n3xu5.art/canary"
+echo "uploaded. Check https://n3xu5.art/canary"

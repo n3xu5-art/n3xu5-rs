@@ -3,10 +3,15 @@
 # from the laptop, in the repo. docs/RUNBOOK-cutover.md says when.
 #
 #   deploy/cutover.sh check      read-only: is everything ready? Changes nothing. (the default)
-#   deploy/cutover.sh rehearse   the whole build and a boot test, using the test dump, on the box.
-#                                Live is untouched. REAL=1 uses a fresh export of the live data.
+#   deploy/cutover.sh rehearse   the whole build and a boot test, on a copy, on the box. Live is
+#                                untouched.
 #   deploy/cutover.sh go         the real thing: asks you to type CUT OVER first.
 #   deploy/cutover.sh rollback <stamp>   back to beta, DNS included.
+#
+# The platform starts from beta's own database, so its accounts and forum links carry on (Nova,
+# 2026-11-06: nothing on the old site needs to move). START=old imports the old Cloudflare site
+# instead; that needs wrangler and an rclone remote called r2:, and REAL=1 rehearses it with a
+# fresh export rather than the test dump.
 set -Eeuo pipefail
 umask 077
 cd "$(dirname "$0")/.."
@@ -18,6 +23,7 @@ TOKEN=$HOME/.config/n3xu5/cloudflare-dns.token
 WORKER=$HOME/DevOps/WebDev/n3xu5/workers/auth
 API=https://api.cloudflare.com/client/v4
 cmd=${1:-check}
+START=${START:-beta}
 say() { printf '\n── %s\n' "$*"; }
 box() { ssh "$VPS" bash -s -- "$@" < deploy/cutover-box.sh; }
 no=0
@@ -42,10 +48,16 @@ preflight() {
   ssh "$VPS" 'test "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -gt 10' && ok "over 10 GB free on the box" || bad "under 10 GB free on the box"
   ssh "$VPS" "tail -1 /var/log/n3xu5d-backup.log | grep -q success" && ok "the last n3xu5d backup succeeded" || bad "the last n3xu5d backup didn't succeed"
   ssh "$VPS" 'test -e /opt/n3xu5d/.restore-test-pass' && ok "a restore has been proven on the box" || warn "no restore-test record on the box"
-  (cd "$WORKER" && timeout 60 npx --yes wrangler@4 whoami 2>&1 | grep -qi "logged in") && ok "wrangler is signed in" || bad "wrangler isn't signed in, so the live data can't be exported"
-  rclone lsd r2: >/dev/null 2>&1 && ok "rclone reaches R2" || bad "no working rclone remote called r2: (the live mail and files need it; see the runbook)"
-  warn "keys in browsers belong to beta.n3xu5.art and don't follow: anyone with data on beta needs a saved recovery phrase"
-  warn "Drive files, boards and accounts made on beta don't move: the live site's data replaces them (beta's copy is kept)"
+  if [ "$START" = old ]; then
+    (cd "$WORKER" && timeout 60 npx --yes wrangler@4 whoami 2>&1 | grep -qi "logged in") && ok "wrangler is signed in" || bad "wrangler isn't signed in, so the live data can't be exported"
+    rclone lsd r2: >/dev/null 2>&1 && ok "rclone reaches R2" || bad "no working rclone remote called r2: (the live mail and files need it; see the runbook)"
+    warn "Drive files, boards and accounts made on beta don't move: the live site's data replaces them (beta's copy is kept)"
+  else
+    ok "starting from beta's data, so nothing is exported from the old site"
+    warn "the old site's members, mail and files are left behind on Cloudflare, untouched and no longer served"
+    warn "services that sign in at n3xu5.art/oidc, like Forsyth Zines, stop working until they point at sso.n3xu5.art"
+  fi
+  warn "keys in browsers belong to beta.n3xu5.art and don't follow: members unlock on n3xu5.art with a saved password or recovery phrase"
   warn "members' mail needs the email-gate patch, which is yours to deploy afterwards"
   warn "member sites at *.n3xu5.art still need a wildcard certificate; they stay down until then"
 }
@@ -111,9 +123,9 @@ check)
   ;;
 rehearse)
   mkdir -p "$LOCAL/$stamp"
-  if [ "${REAL:-}" = 1 ]; then
+  if [ "$START" = old ] && [ "${REAL:-}" = 1 ]; then
     export_live "$stamp"
-  else
+  elif [ "$START" = old ]; then
     say "Using the test dump (REAL=1 uses the live data)"
     cp crates/db/tests/fixtures/d1-export.sql "$LOCAL/$stamp/d1.sql"
     cp -a crates/db/tests/fixtures/r2 "$LOCAL/$stamp/r2"
@@ -137,12 +149,13 @@ go)
   [ "$answer" = "CUT OVER" ] || { echo "Stopped. Nothing changed."; exit 1; }
   echo "$stamp" >"$LOCAL/last-stamp"
   mkdir -p "$LOCAL/$stamp"
-  export_live "$stamp"
+  if [ "$START" = old ]; then export_live "$stamp"; fi
   ship "$stamp"
   say "Building"; box build "$stamp"
   say "Boot test"; box canary "$stamp"
   say "Forum accounts"; box links "$stamp"
   say "Swapping (a short outage on beta)"; box swap "$stamp"
+  scp -q deploy/n3xu5d-watch.sh deploy/n3xu5d-restore.sh "$VPS:/usr/local/sbin/"
   box links "$stamp" apply
   say "Caddy"; box caddy "$stamp"
   say "DNS"; set_dns "$APEX" "$stamp"

@@ -44,6 +44,7 @@ if ($('kk-manage')) {
       b.type = 'button'; b.textContent = 'save it as a file';
       b.addEventListener('click', () => saveRecoveryFile(nr));
       status.after(b);
+      showPassword(await keyInfo());
     } catch (e) { if (/unlock first/.test(e.message)) return needUnlock(); say(status, 'error: ' + e.message, 'err'); }
   });
   // The password as a key: on by default, off for keys the server can't reach.

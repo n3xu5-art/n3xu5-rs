@@ -92,7 +92,7 @@ async fn modules_come_from_the_manifest_byte_for_byte() {
     )
     .unwrap();
     let files = manifest["files"].as_object().unwrap();
-    assert_eq!(files.len(), 11); // D-27: /login.mjs and /rewrap.mjs gone, /unlock.mjs added; /groups.mjs, /spaces.mjs (GROUPS.md)
+    assert_eq!(files.len(), 12); // D-27: /login.mjs and /rewrap.mjs gone, /unlock.mjs added; /groups.mjs, /spaces.mjs (GROUPS.md); /datefmt.mjs (RS-91)
     for (path, e) in files {
         let (status, h, body) = get(&app, "n3xu5.art", path).await;
         assert_eq!(status, StatusCode::OK, "{path}");

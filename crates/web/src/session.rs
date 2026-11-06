@@ -26,6 +26,14 @@ pub struct Session {
     pub week_start: i64,
     /// Display preference (RS-83): `false` = 12-hour clock.
     pub clock_24h: bool,
+    /// Date display (RS-91): `auto`, `iso`, `dmy`, `mdy`, `long` or `unix`.
+    pub date_format: String,
+    /// IANA zone for dates (RS-91); empty means the browser's own.
+    pub time_zone: String,
+    /// `Intl` calendar system (RS-91), e.g. `gregory` or `hebrew`.
+    pub calendar_system: String,
+    /// `Intl` numbering system (RS-91), e.g. `latn` or `arab`.
+    pub numerals: String,
     pub udk_wrapped: Option<String>,
     pub udk_created_at: Option<i64>,
     pub data_pubkey: Option<String>,
@@ -90,6 +98,10 @@ struct Row {
     js_enabled: Option<i64>,
     week_start: Option<i64>,
     clock_24h: Option<i64>,
+    date_format: Option<String>,
+    time_zone: Option<String>,
+    calendar_system: Option<String>,
+    numerals: Option<String>,
     udk_wrapped: Option<String>,
     udk_created_at: Option<i64>,
     data_pubkey: Option<String>,
@@ -111,7 +123,7 @@ pub async fn lookup(
     let token_hash = sha256_hex(&token);
     let row: Option<Row> = sqlx::query_as(
         "SELECT s.user_id, s.stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey, u.disabled, u.js_enabled,
-                u.week_start, u.clock_24h,
+                u.week_start, u.clock_24h, u.date_format, u.time_zone, u.calendar_system, u.numerals,
                 u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota, s.auth_time
            FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch()",
@@ -144,6 +156,10 @@ pub async fn lookup(
         js_enabled: r.js_enabled.unwrap_or(0) != 0,
         week_start: r.week_start.unwrap_or(0),
         clock_24h: r.clock_24h.unwrap_or(1) != 0,
+        date_format: r.date_format.unwrap_or_else(|| "auto".into()),
+        time_zone: r.time_zone.unwrap_or_default(),
+        calendar_system: r.calendar_system.unwrap_or_else(|| "gregory".into()),
+        numerals: r.numerals.unwrap_or_else(|| "latn".into()),
         udk_wrapped: r.udk_wrapped,
         udk_created_at: r.udk_created_at,
         data_pubkey: r.data_pubkey,

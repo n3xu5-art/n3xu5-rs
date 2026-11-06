@@ -130,6 +130,7 @@ fn day_key(p: &Parts) -> String {
 
 /// `fmtWhen`, honouring the member's clock preference (RS-83): `HH:MM` with `clock_24h`, else
 /// `h:MM am`/`h:MM pm` (12 am for midnight, 12 pm for noon, no leading zero on the hour).
+/// RS-91 wraps it in a `<time data-unix>` so `static/js/datefmt.mjs` can restyle it.
 fn fmt_when(secs: i64, clock_24h: bool) -> String {
     let p = jsdate::parts(secs);
     let time = if clock_24h {
@@ -142,7 +143,8 @@ fn fmt_when(secs: i64, clock_24h: bool) -> String {
         };
         format!("{hour}:{} {suffix}", pad(p.minute))
     };
-    format!("{}-{}-{} {time} UTC", p.year, pad(p.month0 + 1), pad(p.day),)
+    let text = format!("{}-{}-{} {time} UTC", p.year, pad(p.month0 + 1), pad(p.day),);
+    format!("<time data-unix=\"{secs}\">{text}</time>")
 }
 
 /// `getOrCreateCalToken`.
@@ -250,6 +252,20 @@ fn cal_page(body: &str, status: StatusCode, sess: Option<&Session>) -> Response 
     super::doc("calendar", body, status, sess, "")
 }
 
+/// The calendar page's own display form (RS-91): the same fields as `/settings`, posting there
+/// and coming back to `/cal`.
+fn display_form(sess: &Session) -> String {
+    format!(
+        "<details class=\"display-prefs\"><summary>display</summary>
+<form method=\"post\" action=\"/settings\">
+<input type=\"hidden\" name=\"return\" value=\"/cal\">
+{}
+<input type=\"submit\" value=\"save\">
+</form></details>",
+        super::settings::fields_html(&super::settings::DisplayPrefs::from_session(sess)),
+    )
+}
+
 fn json(status: StatusCode, body: String) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
@@ -349,14 +365,11 @@ async fn month(
     let y = int("y").unwrap_or(today_p.year);
     let m = int("m").unwrap_or(today_p.month0 + 1);
     let first = jsdate::utc(y, m - 1, 1, 0, 0, 0);
-    // RS-83: a week starts on Sunday (default) or Monday; the grid always starts on the first
+    // RS-83/RS-91: a week starts on any day (0 = Sunday); the grid always starts on the first
     // day of the week on or before the 1st.
     let weekday = jsdate::parts(first).weekday;
-    let grid_start = if sess.week_start == 1 {
-        first - ((weekday + 6) % 7) * 86_400
-    } else {
-        first - weekday * 86_400
-    };
+    let offset = (weekday - sess.week_start).rem_euclid(7);
+    let grid_start = first - offset * 86_400;
     let grid_end = grid_start + 41 * 86_400;
     let mine = project_ids(db, sess.user_id.0, sess.role).await?;
     let rows = visible(db, &mine, "AND starts_at < ?", &[grid_end]).await?;
@@ -407,8 +420,9 @@ async fn month(
             })
             .unwrap_or_default();
         grid.push_str(&format!(
-            "<div class=\"{}\"><div class=\"dn\">{}</div>{evts}</div>",
+            "<div class=\"{}\"><div class=\"dn\" data-unix=\"{}\">{}</div>{evts}</div>",
             cls.join(" "),
+            grid_start + i * 86_400,
             d.day
         ));
     }
@@ -424,13 +438,11 @@ async fn month(
         Some(msg) => format!("<p class=\"ok\">{}</p>", esc(&msg)),
         None => String::new(),
     };
-    // RS-83: the header follows the member's week start.
+    // RS-83/RS-91: the header follows the member's week start (0 = Sunday).
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    let day_order: Vec<&str> = if sess.week_start == 1 {
-        DAYS[1..].iter().chain(&DAYS[..1]).copied().collect()
-    } else {
-        DAYS.to_vec()
-    };
+    let day_order: Vec<&str> = (0..7)
+        .map(|i| DAYS[((sess.week_start as usize) + i) % 7])
+        .collect();
     let header: String = day_order
         .iter()
         .map(|d| format!("<div class=\"ch\">{d}</div>"))
@@ -448,11 +460,13 @@ async fn month(
   {header}
   {grid}
 </div>
-<p class=\"hint\">click an event to see details and RSVP · <a href=\"/cal/?view=list\">list view with full details →</a></p>",
+<p class=\"hint\">click an event to see details and RSVP · <a href=\"/cal/?view=list\">list view with full details →</a></p>
+{display}",
         handle = esc(&sess.handle),
         prev_name = name(prev_m),
         month_name = name(m),
         next_name = name(next_m),
+        display = display_form(sess),
     );
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
 }
@@ -618,9 +632,11 @@ logging in.</span>
 <a class=\"cta\" href=\"/cal/?view=list&amp;regen=confirm\">regenerate feed link</a></div>
 {feeds}
 {list}
-{create}",
+{create}
+{display}",
         handle = esc(&sess.handle),
         feed = esc(&my_feed),
+        display = display_form(sess),
     );
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
 }
@@ -1502,12 +1518,31 @@ mod tests {
     #[test]
     fn fmt_when_twelve_hour_clock() {
         let at = |h, mi| jsdate::utc(2026, 0, 1, h, mi, 0);
-        assert_eq!(fmt_when(at(0, 5), false), "2026-01-01 12:05 am UTC");
-        assert_eq!(fmt_when(at(9, 30), false), "2026-01-01 9:30 am UTC");
-        assert_eq!(fmt_when(at(12, 0), false), "2026-01-01 12:00 pm UTC");
-        assert_eq!(fmt_when(at(23, 59), false), "2026-01-01 11:59 pm UTC");
+        let expect = |secs: i64, text: &str| format!("<time data-unix=\"{secs}\">{text}</time>");
+        assert_eq!(
+            fmt_when(at(0, 5), false),
+            expect(at(0, 5), "2026-01-01 12:05 am UTC")
+        );
+        assert_eq!(
+            fmt_when(at(9, 30), false),
+            expect(at(9, 30), "2026-01-01 9:30 am UTC")
+        );
+        assert_eq!(
+            fmt_when(at(12, 0), false),
+            expect(at(12, 0), "2026-01-01 12:00 pm UTC")
+        );
+        assert_eq!(
+            fmt_when(at(23, 59), false),
+            expect(at(23, 59), "2026-01-01 11:59 pm UTC")
+        );
         // The default 24-hour clock is unchanged.
-        assert_eq!(fmt_when(at(9, 30), true), "2026-01-01 09:30 UTC");
-        assert_eq!(fmt_when(at(0, 5), true), "2026-01-01 00:05 UTC");
+        assert_eq!(
+            fmt_when(at(9, 30), true),
+            expect(at(9, 30), "2026-01-01 09:30 UTC")
+        );
+        assert_eq!(
+            fmt_when(at(0, 5), true),
+            expect(at(0, 5), "2026-01-01 00:05 UTC")
+        );
     }
 }

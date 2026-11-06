@@ -35,7 +35,32 @@ fn header_order(body: &str) -> Vec<String> {
 }
 
 fn first_day(body: &str) -> i64 {
-    cap(body, r#"<div class="dn">(\d+)</div>"#).parse().unwrap()
+    cap(body, r#"<div class="dn" data-unix="\d+">(\d+)</div>"#)
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn every_week_start_rotates_the_header_and_the_grid() {
+    let (_, state) = Client::new().await;
+    let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    // 2026-11-01 is a Sunday. With week start s, the grid starts (7 - s) % 7 days before it.
+    let expected_first = [1, 26, 27, 28, 29, 30, 31];
+    for start in 0..=6i64 {
+        set_prefs(&state, "bob", start, 1).await;
+        let mut bob = member(&state, "bob");
+        let r = bob.get("/cal/?view=month&y=2026&m=11").await;
+        assert_eq!(r.status, StatusCode::OK, "week_start={start}");
+        let want: Vec<String> = (0..7)
+            .map(|i| names[((start as usize) + i) % 7].to_string())
+            .collect();
+        assert_eq!(header_order(&r.body), want, "week_start={start}");
+        assert_eq!(
+            first_day(&r.body),
+            expected_first[start as usize],
+            "week_start={start}"
+        );
+    }
 }
 
 #[tokio::test]

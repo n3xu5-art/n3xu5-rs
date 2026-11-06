@@ -126,3 +126,135 @@ async fn a_post_from_another_origin_is_forbidden() {
     .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn every_display_allowlist_refuses_an_unknown_value() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    for form in [
+        "week_start=7",
+        "clock_24h=2",
+        "date_format=nope",
+        "calendar_system=martian",
+        "numerals=roman",
+        "time_zone=../../etc",
+        "time_zone=Europe%2FBerlin%20x",
+    ] {
+        let r = post_origin(&mut bob, "/settings", Some("https://n3xu5.art"), form).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{form}");
+    }
+}
+
+#[tokio::test]
+async fn every_week_start_saves_and_shows() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    for start in 0..=6 {
+        let r = post_origin(
+            &mut bob,
+            "/settings",
+            Some("https://n3xu5.art"),
+            &format!("week_start={start}&clock_24h=1"),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "week_start={start}");
+        let stored: i64 = sqlx::query_scalar("SELECT week_start FROM users WHERE handle = 'bob'")
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+        assert_eq!(stored, start);
+        let r = bob.get("/settings").await;
+        let name = [
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+        ][start as usize];
+        assert!(
+            r.body.contains(&format!(
+                "<option value=\"{start}\" selected>{name}</option>"
+            )),
+            "week_start={start} not selected:\n{}",
+            r.body
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_date_preferences_are_saved_and_exported_in_the_page() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "date_format=long&calendar_system=hebrew&numerals=arab&time_zone=Europe%2FBerlin",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let stored: (String, String, String, String) = sqlx::query_as(
+        "SELECT date_format, time_zone, calendar_system, numerals
+           FROM users WHERE handle = 'bob'",
+    )
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    assert_eq!(
+        stored,
+        (
+            "long".to_string(),
+            "Europe/Berlin".to_string(),
+            "hebrew".to_string(),
+            "arab".to_string()
+        )
+    );
+    let r = bob.get("/settings").await;
+    assert!(
+        r.body
+            .contains("<option value=\"long\" selected>6 November 2026</option>"),
+        "{}",
+        r.body
+    );
+    assert!(
+        r.body
+            .contains("<option value=\"hebrew\" selected>hebrew</option>"),
+        "{}",
+        r.body
+    );
+    assert!(
+        r.body
+            .contains("name=\"time_zone\" value=\"Europe/Berlin\""),
+        "{}",
+        r.body
+    );
+}
+
+#[tokio::test]
+async fn return_only_accepts_the_calendar() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "week_start=1&return=%2Fcal",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(r.location.as_deref(), Some("/cal"));
+
+    // Anything else is ignored (no open redirect).
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "week_start=1&return=https%3A%2F%2Fevil.example",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(r.location.as_deref(), Some("/settings?saved=1"));
+}

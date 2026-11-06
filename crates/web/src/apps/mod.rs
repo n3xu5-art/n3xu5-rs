@@ -76,6 +76,8 @@ pub struct Nav {
     pub items: Vec<(&'static str, String)>,
     pub active: &'static str,
     pub handle: String,
+    /// The member's date preferences (RS-91), as the `<meta name="n3xu5-dates">` JSON.
+    pub dates: String,
 }
 
 impl Nav {
@@ -99,6 +101,14 @@ impl Nav {
             items,
             active,
             handle: s.handle.clone(),
+            dates: serde_json::json!({
+                "date_format": s.date_format,
+                "time_zone": s.time_zone,
+                "calendar_system": s.calendar_system,
+                "numerals": s.numerals,
+                "clock_24h": s.clock_24h,
+            })
+            .to_string(),
         }
     }
 }

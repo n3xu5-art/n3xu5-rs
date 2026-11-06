@@ -1,6 +1,6 @@
-//! `/settings` (RS-81): one place that lists every setting a member has. The display settings
-//! (week start and clock format) are saved here; everything else links to where it lives: the
-//! account page, the IdP, and the chat page.
+//! `/settings` (RS-81, RS-91): one place that lists every setting a member has. The display
+//! settings are saved here; everything else links to where it lives: the account page, the IdP,
+//! and the chat page.
 
 use std::collections::BTreeMap;
 
@@ -14,6 +14,7 @@ use axum::routing::any;
 use super::{App, esc};
 use crate::error::AppError;
 use crate::idp::origin_ok;
+use crate::session::Session;
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
@@ -22,14 +23,188 @@ pub fn routes() -> Router<AppState> {
         .route("/settings/", any(page))
 }
 
+const WEEKDAYS: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+
+/// `value`, and the example the label shows.
+const DATE_FORMATS: [(&str, &str); 6] = [
+    ("auto", "automatic"),
+    ("iso", "2026-11-06"),
+    ("dmy", "6/11/2026"),
+    ("mdy", "11/6/2026"),
+    ("long", "6 November 2026"),
+    ("unix", "unix seconds"),
+];
+
+/// The calendar systems `Intl.DateTimeFormat` knows.
+const CALENDAR_SYSTEMS: [&str; 18] = [
+    "buddhist",
+    "chinese",
+    "coptic",
+    "dangi",
+    "ethioaa",
+    "ethiopic",
+    "gregory",
+    "hebrew",
+    "indian",
+    "islamic",
+    "islamic-civil",
+    "islamic-rgsa",
+    "islamic-tbla",
+    "islamic-umalqura",
+    "iso8601",
+    "japanese",
+    "persian",
+    "roc",
+];
+
+/// The numbering systems `Intl.DateTimeFormat` knows.
+const NUMERALS: [&str; 11] = [
+    "latn", "arab", "arabext", "beng", "deva", "fullwide", "hanidec", "hebr", "tamldec", "thai",
+    "tibt",
+];
+
+/// The member's display preferences, as stored (RS-83 and RS-91).
+#[derive(Clone)]
+pub(crate) struct DisplayPrefs {
+    pub week_start: i64,
+    pub clock_24h: i64,
+    pub date_format: String,
+    pub time_zone: String,
+    pub calendar_system: String,
+    pub numerals: String,
+}
+
+impl Default for DisplayPrefs {
+    fn default() -> DisplayPrefs {
+        DisplayPrefs {
+            week_start: 0,
+            clock_24h: 1,
+            date_format: "auto".into(),
+            time_zone: String::new(),
+            calendar_system: "gregory".into(),
+            numerals: "latn".into(),
+        }
+    }
+}
+
+impl DisplayPrefs {
+    pub(crate) fn from_session(s: &Session) -> DisplayPrefs {
+        DisplayPrefs {
+            week_start: s.week_start,
+            clock_24h: if s.clock_24h { 1 } else { 0 },
+            date_format: s.date_format.clone(),
+            time_zone: s.time_zone.clone(),
+            calendar_system: s.calendar_system.clone(),
+            numerals: s.numerals.clone(),
+        }
+    }
+}
+
+/// The display form's fields, shared by `/settings` and the calendar page's own form.
+pub(crate) fn fields_html(p: &DisplayPrefs) -> String {
+    let mut week = String::new();
+    for (i, name) in WEEKDAYS.iter().enumerate() {
+        week.push_str(&format!(
+            "<option value=\"{i}\"{}>{name}</option>",
+            if p.week_start == i as i64 {
+                " selected"
+            } else {
+                ""
+            }
+        ));
+    }
+    let clock = format!(
+        "<option value=\"1\"{}>24-hour (14:30)</option><option value=\"0\"{}>12-hour (2:30 pm)</option>",
+        if p.clock_24h == 1 { " selected" } else { "" },
+        if p.clock_24h == 0 { " selected" } else { "" },
+    );
+    let date_formats: String = DATE_FORMATS
+        .iter()
+        .map(|(value, label)| {
+            format!(
+                "<option value=\"{value}\"{}>{label}</option>",
+                if p.date_format == *value {
+                    " selected"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    let calendars: String = CALENDAR_SYSTEMS
+        .iter()
+        .map(|value| {
+            format!(
+                "<option value=\"{value}\"{}>{value}</option>",
+                if p.calendar_system == *value {
+                    " selected"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    let numerals: String = NUMERALS
+        .iter()
+        .map(|value| {
+            format!(
+                "<option value=\"{value}\"{}>{value}</option>",
+                if p.numerals == *value {
+                    " selected"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    format!(
+        "<label>week starts on</label><select aria-label=\"week starts on\" name=\"week_start\">{week}</select>
+  <label>clock</label><select aria-label=\"clock\" name=\"clock_24h\">{clock}</select>
+  <label>date format</label><select aria-label=\"date format\" name=\"date_format\">{date_formats}</select>
+  <label>calendar</label><select aria-label=\"calendar\" name=\"calendar_system\">{calendars}</select>
+  <label>numerals</label><select aria-label=\"numerals\" name=\"numerals\">{numerals}</select>
+  <label>time zone</label><input aria-label=\"time zone\" name=\"time_zone\" value=\"{tz}\" list=\"tz-list\" placeholder=\"your browser's zone\"><datalist id=\"tz-list\"></datalist>",
+        tz = esc(&p.time_zone),
+    )
+}
+
 /// The member's display preferences, as stored.
-async fn prefs(db: &sqlx::SqlitePool, user_id: i64) -> Result<(i64, i64), AppError> {
-    let row: Option<(i64, i64)> =
-        sqlx::query_as("SELECT week_start, clock_24h FROM users WHERE id = ?")
-            .bind(user_id)
-            .fetch_optional(db)
-            .await?;
-    Ok(row.unwrap_or((0, 1)))
+async fn prefs(db: &sqlx::SqlitePool, user_id: i64) -> Result<DisplayPrefs, AppError> {
+    let row: Option<(i64, i64, String, String, String, String)> = sqlx::query_as(
+        "SELECT week_start, clock_24h, date_format, time_zone, calendar_system, numerals
+           FROM users WHERE id = ?",
+    )
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map_or_else(DisplayPrefs::default, |r| DisplayPrefs {
+        week_start: r.0,
+        clock_24h: r.1,
+        date_format: r.2,
+        time_zone: r.3,
+        calendar_system: r.4,
+        numerals: r.5,
+    }))
+}
+
+fn bad_setting() -> AppError {
+    AppError::new(StatusCode::BAD_REQUEST, "invalid display setting")
+}
+
+/// Empty (the browser's own zone), or 1–64 characters of `A-Za-z0-9_+/-`.
+fn valid_time_zone(z: &str) -> bool {
+    z.is_empty()
+        || (z.len() <= 64
+            && z.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'/' | b'-')))
 }
 
 async fn page(
@@ -57,37 +232,74 @@ async fn page(
             ));
         }
         let f: BTreeMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
-        let field = |k: &str| f.get(k).map_or("", String::as_str);
-        let (Some(week_start), Some(clock_24h)) = (
-            field("week_start").parse::<i64>().ok(),
-            field("clock_24h").parse::<i64>().ok(),
-        ) else {
-            return Err(AppError::new(
-                StatusCode::BAD_REQUEST,
-                "week_start and clock_24h must be 0 or 1",
-            ));
-        };
-        if !matches!(week_start, 0 | 1) || !matches!(clock_24h, 0 | 1) {
-            return Err(AppError::new(
-                StatusCode::BAD_REQUEST,
-                "week_start and clock_24h must be 0 or 1",
-            ));
+        let mut p = prefs(&db, sess.user_id.0).await?;
+        // Every field is optional in the POST: an absent one keeps its stored value, so an
+        // older form (or the calendar's) can save only what it shows. Anything present must be
+        // one of the allowed values.
+        if let Some(v) = f.get("week_start") {
+            let n: i64 = v.parse().map_err(|_| bad_setting())?;
+            if !(0..=6).contains(&n) {
+                return Err(bad_setting());
+            }
+            p.week_start = n;
         }
-        sqlx::query("UPDATE users SET week_start = ?, clock_24h = ? WHERE id = ?")
-            .bind(week_start)
-            .bind(clock_24h)
-            .bind(sess.user_id.0)
-            .execute(&db)
-            .await?;
+        if let Some(v) = f.get("clock_24h") {
+            let n: i64 = v.parse().map_err(|_| bad_setting())?;
+            if !matches!(n, 0 | 1) {
+                return Err(bad_setting());
+            }
+            p.clock_24h = n;
+        }
+        if let Some(v) = f.get("date_format") {
+            if !DATE_FORMATS.iter().any(|(value, _)| value == v) {
+                return Err(bad_setting());
+            }
+            p.date_format = v.clone();
+        }
+        if let Some(v) = f.get("calendar_system") {
+            if !CALENDAR_SYSTEMS.contains(&v.as_str()) {
+                return Err(bad_setting());
+            }
+            p.calendar_system = v.clone();
+        }
+        if let Some(v) = f.get("numerals") {
+            if !NUMERALS.contains(&v.as_str()) {
+                return Err(bad_setting());
+            }
+            p.numerals = v.clone();
+        }
+        if let Some(v) = f.get("time_zone") {
+            if !valid_time_zone(v) {
+                return Err(bad_setting());
+            }
+            p.time_zone = v.clone();
+        }
+        sqlx::query(
+            "UPDATE users SET week_start = ?, clock_24h = ?, date_format = ?, time_zone = ?,
+                    calendar_system = ?, numerals = ? WHERE id = ?",
+        )
+        .bind(p.week_start)
+        .bind(p.clock_24h)
+        .bind(&p.date_format)
+        .bind(&p.time_zone)
+        .bind(&p.calendar_system)
+        .bind(&p.numerals)
+        .bind(sess.user_id.0)
+        .execute(&db)
+        .await?;
+        // The calendar page's own form comes back to the calendar; nothing else may be named
+        // here (no open redirect).
+        if f.get("return").map(String::as_str) == Some("/cal") {
+            return Ok(super::redirect("/cal"));
+        }
         return Ok(super::redirect("/settings?saved=1"));
     }
 
-    let (week_start, clock_24h) = prefs(&db, sess.user_id.0).await?;
+    let p = prefs(&db, sess.user_id.0).await?;
     let saved = uri.query().is_some_and(|q| {
         url::form_urlencoded::parse(q.as_bytes()).any(|(k, v)| k == "saved" && v == "1")
     });
     let idp = esc(app.site.idp_domain());
-    let sel = |v: i64, want: i64| if v == want { " selected" } else { "" };
     let body = format!(
         "<h1>settings</h1>
 {}
@@ -103,8 +315,7 @@ async fn page(
 <h2>display</h2>
 <p class=\"hint\">how dates and times are shown to you.</p>
 <form method=\"post\" action=\"/settings\">
-  <label>week starts on</label><select aria-label=\"week starts on\" name=\"week_start\"><option value=\"0\"{sun}>Sunday</option><option value=\"1\"{mon}>Monday</option></select>
-  <label>clock</label><select aria-label=\"clock\" name=\"clock_24h\"><option value=\"1\"{c24}>24-hour (14:30)</option><option value=\"0\"{c12}>12-hour (2:30 pm)</option></select>
+  {}
   <input type=\"submit\" value=\"save\">
 </form>
 <h2>chat</h2>
@@ -114,10 +325,7 @@ async fn page(
         } else {
             ""
         },
-        sun = sel(week_start, 0),
-        mon = sel(week_start, 1),
-        c24 = sel(clock_24h, 1),
-        c12 = sel(clock_24h, 0),
+        fields_html(&p),
     );
     Ok(super::doc(
         "settings",

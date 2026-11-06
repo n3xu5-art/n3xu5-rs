@@ -233,6 +233,7 @@ const AUTH_ROUTES: &[&str] = &[
     "/argon2id.min.mjs",
     "/eff-wordlist.mjs",
     "/unlock.mjs",
+    "/datefmt.mjs",
     "/files.mjs",
     "/drive",
     "/drive/*",

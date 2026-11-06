@@ -144,7 +144,8 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         &db,
         "SELECT id, handle, role, created_at, home_domain, pgp_pubkey, pgp_fpr, data_pubkey,
                 udk_pass_kdf, udk_pass_wrapped, udk_recovery_kdf, udk_recovery_wrapped,
-                data_privkey_wrapped, files_quota, week_start, clock_24h, js_enabled
+                data_privkey_wrapped, files_quota, week_start, clock_24h, js_enabled,
+                date_format, time_zone, calendar_system, numerals
            FROM users WHERE id = ?",
         uid,
     )

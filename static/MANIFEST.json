@@ -67,6 +67,11 @@
       "content_type": "application/javascript; charset=utf-8",
       "source": "n3xu5 (GROUPS.md)",
       "sha256": "d6b62b4a18ee1ffba7fc02ea074d8a9f3bf2897b2bfba57fcb333a1f1ec228c7"
+    },
+    "/datefmt.mjs": {
+      "file": "js/datefmt.mjs",
+      "content_type": "application/javascript; charset=utf-8",
+      "source": "n3xu5 (RS-91)"
     }
   }
 }

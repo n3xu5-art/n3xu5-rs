@@ -1303,7 +1303,7 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
 - **7-1** New-device sign-in asks for the 12-word phrase, not the password. Nova's decision: the login
   password reaches the IdP in the clear, so using it as a key isn't operator-blind (D-27, KEYS.md).
 
-### RS-91 — every date format, any week start, a gear in the bar · O · M · brief (C, 2026-11-06)
+### RS-91 — every date format, any week start, a gear in the bar · O · M · brief (C, 2026-11-06) · ✅ done 11-06 by O, migration and review by C
 
 Nova: date formats, time zones, any weekday as week start, many calendars including Chinese, raw unix
 time, "everything is just a skin for 64bit unix time"; changeable in Settings and on the calendar page.

@@ -250,6 +250,8 @@ fn same_font(s: &str) -> String {
 
 /// The shell is a deliberate divergence too: form fields gained accessible names, and the bar on every page is shorter than the
 /// reference's (the rest moved to the home page), with styles of its own for that page.
+/// RS-91 adds the date-preference meta, its script, `<time data-unix>` markers and the calendar's
+/// own display form; those are deliberate additions the reference doesn't have.
 fn same_shell(s: &str) -> String {
     let nav = Regex::new(r#"<nav class="app-nav">.*?</nav>"#).unwrap();
     let css = Regex::new(
@@ -257,12 +259,22 @@ fn same_shell(s: &str) -> String {
     )
     .unwrap();
     let labels = Regex::new(r#"<(input|textarea|select) aria-label="[^"]*""#).unwrap();
+    let dates = Regex::new(r#"<meta name="n3xu5-dates"[^>]*>"#).unwrap();
+    let datefmt = Regex::new(r#"<script type="module" src="/datefmt.mjs"></script>"#).unwrap();
+    let prefs = Regex::new(r#"<details class="display-prefs">[\s\S]*?</details>"#).unwrap();
+    let unix = Regex::new(r#" data-unix="\d+""#).unwrap();
+    let time = Regex::new(r#"</?time[^>]*>"#).unwrap();
     let s = css
         .replace_all(&nav.replace_all(s, "<nav>"), "")
         .into_owned();
-    labels
+    let s = labels
         .replace_all(&s, "<$1")
-        .replace(" for=\"files-input\"", "")
+        .replace(" for=\"files-input\"", "");
+    let s = dates.replace_all(&s, "").into_owned();
+    let s = datefmt.replace_all(&s, "").into_owned();
+    let s = prefs.replace_all(&s, "").into_owned();
+    let s = unix.replace_all(&s, "").into_owned();
+    time.replace_all(&s, "").into_owned()
 }
 
 fn normalized(body: &[u8], patterns: &[Regex]) -> Vec<u8> {

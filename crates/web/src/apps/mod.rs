@@ -81,7 +81,7 @@ pub struct Nav {
 impl Nav {
     pub fn new(s: &Session, active: &'static str) -> Nav {
         let mut items: Vec<(&'static str, String)> = [
-            ("home", "/sso"),
+            ("home", "/hub"),
             ("mail", "/mail"),
             ("drive", "/drive"),
             ("apps", "/apps"),
@@ -89,9 +89,7 @@ impl Nav {
         ]
         .map(|(label, href)| (label, href.to_string()))
         .into();
-        if s.role.is_crew() {
-            items.push(("chat", "/chat".to_string()));
-        }
+        items.push(("chat", "/chat".to_string()));
         if let Some(forum) = &s.forum {
             items.push(("forum", forum.clone()));
         }

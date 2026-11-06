@@ -66,7 +66,7 @@ table.ck{border-collapse:collapse;width:min(100%,32rem);table-layout:fixed;margi
 .drive-menu button{all:unset;cursor:pointer;padding:.5rem .8rem;color:var(--fg);text-align:left;font-size:.85rem}.drive-menu button:hover,.drive-menu button:focus-visible{background:var(--glow);color:var(--accent)}
 @media (max-width:700px){.drive-menu button{padding:.7rem .8rem}.drive-dots{padding:.5rem .7rem}.app-nav a,.hub-more a{display:inline-block;padding:.45rem .1rem}}
 .drive-empty{color:var(--dim);padding:3rem 1rem;text-align:center}
-.drive-dialog{background:var(--bg2);color:var(--fg);border:1px solid var(--border);padding:1.2rem;width:min(26rem,90vw)}.drive-dialog::backdrop{background:rgba(0,0,0,.6)}
+.drive-dialog{margin:auto;background:var(--bg2);color:var(--fg);border:1px solid var(--border);padding:1.2rem;width:min(26rem,90vw)}.drive-dialog::backdrop{background:rgba(0,0,0,.6)}
 .drive-dialog h2{margin-top:0;font-size:1rem}.drive-dialog input,.drive-dialog select{width:100%}
 .drive-buttons{text-align:right;margin:1rem 0 0}
 .drive-people{margin-left:.6rem;padding:.15rem .6rem;font-size:.78rem}

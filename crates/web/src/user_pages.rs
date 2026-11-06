@@ -239,7 +239,7 @@ fn shell(title: &str, body: &str) -> String {
 {FONT_CSS}</style>
 </head>
 <body><div class=\"wrap\">{body}
-<footer>hosted on <a href=\"https://n3xu5.art\">n3xu5</a> — a co-op, not a company.</footer>
+<footer>hosted on <a href=\"https://n3xu5.art\">n3xu5</a> — a co-op.</footer>
 </div></body></html>",
         esc(title)
     )

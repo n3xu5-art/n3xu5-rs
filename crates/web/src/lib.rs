@@ -199,6 +199,8 @@ const AUTH_ROUTES: &[&str] = &[
     "/board/*",
     "/chat",
     "/chat/*",
+    "/hub",
+    "/hub/",
     "/sso",
     "/sso/*",
     "/oidc/*",

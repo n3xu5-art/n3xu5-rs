@@ -13,6 +13,8 @@ use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/hub", get(hub))
+        .route("/hub/", get(hub))
         .route("/sso", get(hub))
         .route("/sso/", get(hub))
 }
@@ -40,7 +42,7 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
             ("/mail", "mail", "encrypted webmail", false),
             ("/drive", "drive", "your encrypted files", false),
             ("/cal", "calendar", "events and RSVPs", false),
-            ("/chat", "chat", "encrypted chat, IRC and Matrix", true),
+            ("/chat", "chat", "encrypted chat, IRC and Matrix", false),
         ],
     ),
     (
@@ -53,7 +55,7 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
                 "new spreadsheet",
                 false,
             ),
-            ("/apps#deckcraft", "presentations", "DeckCraft", false),
+            ("/apps#deckcraft", "presentations", "new presentation", false),
             ("/apps#pdfcraft", "PDFs", "read and edit PDFs", false),
             (
                 "/apps",

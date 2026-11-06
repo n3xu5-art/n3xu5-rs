@@ -1280,6 +1280,22 @@ cargo nextest run -p n3xu5-web --test parity
 just check
 ```
 
+## Human test round 1 — backlog (testrun-1106, 2026-11-06)
+
+Fixed the same day: 1-1 (join buttons on home and sign-in; tagline now "a co-op"), 1-4 (home
+linked the old VPS's 5dw URL, now `5dw.9-247-136-78.sslip.io`), 2-1 (join page brand line), 5-7
+rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile relabelled; `/sso` kept) and 3-4 chat link (members now get it). Open, needing a decision or real work:
+
+- **3-2 / 3-3** Settings: gear icon in the top bar; date format, time zone, any weekday as week start, many
+  calendar systems (incl. Chinese) and raw unix time, selectable on the calendar page and in settings.
+  Extends RS-81/RS-83.
+- **3-4** Members now see chat. Still open: the chat page defaults to the `#crew` IRC channel; encrypted IRC, 24 h IRC expiry, Matrix e2e on by default with a one-month default expiry.
+- **4-4** Nova didn't understand the step (second private window already signed in): rewrite it in `docs/RUNBOOK-human-test.md`.
+- **5-8..10** WordCraft too slow to load on a phone; untested. **5-11** PhotoCraft fails repeatedly: reproduce.
+- **5a-3** Checkers: animations, short bot delay, row hover darkening, inconsistent move hints.
+- **7-1** New-device sign-in asks for the 12-word phrase, not the password. Product decision (D-27 area):
+  Proton-style password-only on new devices vs. phrase only for accounts without 2FA.
+
 ## Phase 3 — mail
 
 

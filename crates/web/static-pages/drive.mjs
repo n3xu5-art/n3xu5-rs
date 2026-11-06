@@ -240,9 +240,9 @@ function renderCrumbs() {
     if (folder !== undefined) dropTarget(a, folder);
     return a;
   };
-  if (source.shared && view !== 'shared') parts.push(link('Shared with me', acting(showShared)), ' / ');
+  if (source.shared && view !== 'shared') parts.push(link('Shared files', acting(showShared)), ' / ');
   if (view === 'shared') {
-    parts.push(el('span', { textContent: 'Shared with me' }));
+    parts.push(el('span', { textContent: 'Shared files' }));
   } else {
     const rootName = source.shared ? source.name : 'My Drive';
     const chain = [];
@@ -660,7 +660,7 @@ async function shareDialog(item, kind) {
     setTimeout(() => input.focus());
     return form(done, 'Share "' + item.name + '"', [
       input,
-      el('p', { className: 'hint', textContent: 'It moves to Shared with me, encrypted so only you and these people can read it.' }),
+      el('p', { className: 'hint', textContent: 'It moves to Shared files, encrypted so only you and these people can read it.' }),
     ], 'Share', () => input.value);
   });
   if (!text) return;

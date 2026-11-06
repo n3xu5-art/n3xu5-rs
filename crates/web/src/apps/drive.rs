@@ -48,7 +48,7 @@ const SHELL: &str = "<div class=\"drive\" id=\"drive\">
 <aside class=\"drive-side\">
 <div class=\"drive-new\"><button id=\"new-btn\" type=\"button\" aria-haspopup=\"true\" aria-expanded=\"false\">+ New</button>
 </div>
-<nav aria-label=\"drive\"><a href=\"#\" id=\"go-root\">My Drive</a><a href=\"#\" id=\"go-shared\">Shared with me</a><a href=\"#\" id=\"go-trash\">Trash</a></nav>
+<nav aria-label=\"drive\"><a href=\"#\" id=\"go-root\">My Drive</a><a href=\"#\" id=\"go-shared\">Shared files</a><a href=\"#\" id=\"go-trash\">Trash</a></nav>
 <p id=\"drive-used\" class=\"hint\"></p>
 </aside>
 <section class=\"drive-main\" id=\"drive-main\" aria-label=\"files\">

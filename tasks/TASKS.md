@@ -1304,7 +1304,7 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
-### RS-92 — `n3x me`: a member's own client · O · M · brief (C, 2026-11-07) · needs `POST /auth/native`
+### RS-92 — `n3x me`: a member's own client · O · M · brief (C, 2026-11-07) · ✅ done 11-07 by O, reviewed by C
 Plan: `docs/design/CLIENT-AND-TOOLS.md` step 3. Proves sign-in and decryption natively, with no UI to
 build. All crypto comes from `n3xu5-client` and `n3xu5-pgp`; **don't write any here.** Add
 `n3xu5-client` and `n3xu5-pgp` to `bins/n3x/Cargo.toml`, plus these to `bins/n3x/src/me.rs` under a

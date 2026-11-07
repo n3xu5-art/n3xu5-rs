@@ -5,6 +5,7 @@
 
 mod admin;
 mod import;
+mod me;
 mod smoke;
 
 use clap::{Parser, Subcommand};
@@ -60,6 +61,17 @@ enum Cmd {
     MailBridge {
         #[command(subcommand)]
         cmd: MailBridgeCmd,
+    },
+    /// A member's own client: sign in, unlock, list and fetch files, read mail (RS-92).
+    Me {
+        #[command(subcommand)]
+        cmd: me::MeCmd,
+        /// The co-op site (a domain, or a base URL for tests).
+        #[arg(long, global = true, default_value = "n3xu5.art")]
+        site: String,
+        /// The IdP (a domain, or a base URL for tests).
+        #[arg(long, global = true, default_value = "sso.n3xu5.art")]
+        idp: String,
     },
 }
 
@@ -185,6 +197,7 @@ fn main() -> ExitCode {
         Cmd::MailBridge {
             cmd: MailBridgeCmd::Keygen { out },
         } => admin::mail_bridge_keygen(&out).map(|()| true),
+        Cmd::Me { cmd, site, idp } => me::run(&cmd, &site, &idp).map(|()| true),
         Cmd::Db {
             cmd: DbCmd::Snapshot { db, out },
         } => admin::db_snapshot(&db, &out).map(|()| true),

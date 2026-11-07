@@ -1,0 +1,431 @@
+//! RS-92: `n3x me` against an in-process `n3xu5d`.
+//!
+//! The server runs on two loopback addresses (the IdP on `127.0.0.1`, the co-op on `127.0.0.2`)
+//! so `Host` picks the tenant the way it does in production. The browser in the sign-in flow is
+//! this test: it logs in at the IdP, follows the authorization redirect, and hands the code to
+//! `n3x me login`'s loopback listener.
+
+use std::io::{BufRead, BufReader, Read as _, Write as _};
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use n3xu5_web::config::Config;
+use n3xu5_web::state::AppState;
+use pgp::composed::{
+    ArmorOptions, EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedPublicKey,
+    SubkeyParamsBuilder,
+};
+use pgp::crypto::ecc_curve::ECCCurve;
+use serde_json::{Value, json};
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+const PASSWORD: &str = "n3x-test-password";
+const FILE_BODY: &[u8] = b"hello file\n";
+const FILE_NAME: &str = "secret.txt";
+const MAIL_BODY: &str = "hello mail\n";
+
+/// What the test needs from the seeded instance.
+struct Fixture {
+    port: u16,
+    home: PathBuf,
+    file_id: i64,
+    mail_id: i64,
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("n3xu5-me-{tag}-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+/// Start an in-process server on a background thread and seed one member with keys, a file and
+/// a mail message. Returns once it is listening.
+fn instance() -> Fixture {
+    let dir = temp_dir("server");
+    let seed_path = dir.join("seed.json");
+    let mut seed: Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{ROOT}/scenarios/seed.json")).unwrap(),
+    )
+    .unwrap();
+    seed["oidc_clients"]
+        .as_array_mut()
+        .expect("seed has oidc_clients")
+        .push(json!({
+            "client_id": "n3x",
+            "redirects": ["http://127.0.0.1/callback"],
+            "label": "n3x",
+            "first_party": true
+        }));
+    std::fs::write(&seed_path, seed.to_string()).unwrap();
+
+    let config = Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        test_mode = true
+        seed = "{seed}"
+        [[tenant]]
+        domain = "127.0.0.1"
+        kind = "idp"
+        [[tenant]]
+        domain = "127.0.0.2"
+        kind = "coop"
+        idp = "127.0.0.1"
+        sso_client = "n3xu5-apex"
+        native_client = "n3x"
+        "#,
+        seed = seed_path.display()
+    ))
+    .unwrap();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let state = AppState::build(config).await.unwrap();
+            let fixture = seed_account(&state).await;
+            let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tx.send(Fixture { port, ..fixture }).unwrap();
+            axum::serve(listener, n3xu5_web::router(state))
+                .await
+                .unwrap();
+        });
+    });
+    rx.recv().unwrap()
+}
+
+async fn seed_account(state: &AppState) -> Fixture {
+    let uid: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'carol'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+
+    // Fixed key material, made inside the test: a UDK wrapped under the password split's unlock
+    // half, and a data keypair wrapped under the UDK.
+    let udk = [42u8; 32];
+    let salt = STANDARD.encode([9u8; 16]);
+    let split = n3xu5_client::split_password(PASSWORD, &salt).unwrap();
+    let login_wrapped = STANDARD.encode(n3xu5_client::seal_blob(&split.unlock, &udk).unwrap());
+    let kdf = json!({
+        "alg": "argon2id",
+        "t": n3xu5_client::SPLIT_TIME,
+        "m": n3xu5_client::SPLIT_KIB,
+        "p": n3xu5_client::SPLIT_LANES,
+        "salt": salt,
+        "v": 2
+    });
+
+    let sk = SecretKeyParamsBuilder::default()
+        .key_type(KeyType::Ed25519Legacy)
+        .can_certify(true)
+        .can_sign(true)
+        .primary_user_id("carol <carol@example.invalid>".into())
+        .subkeys(vec![
+            SubkeyParamsBuilder::default()
+                .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
+                .can_encrypt(EncryptionCaps::All)
+                .build()
+                .unwrap(),
+        ])
+        .build()
+        .unwrap()
+        .generate(rand::thread_rng())
+        .unwrap();
+    let secret_armored = sk.to_armored_string(ArmorOptions::default()).unwrap();
+    let public_armored = SignedPublicKey::from(sk)
+        .to_armored_string(ArmorOptions::default())
+        .unwrap();
+    let private_wrapped =
+        STANDARD.encode(n3xu5_client::seal_blob(&udk, secret_armored.as_bytes()).unwrap());
+
+    sqlx::query(
+        "UPDATE users SET udk_login_kdf = ?, udk_login_wrapped = ?, data_pubkey = ?,
+                          data_privkey_wrapped = ? WHERE id = ?",
+    )
+    .bind(kdf.to_string())
+    .bind(&login_wrapped)
+    .bind(&public_armored)
+    .bind(&private_wrapped)
+    .bind(uid)
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+
+    // A file: the object is IV||ciphertext under the UDK, and so is its name.
+    let ciphertext = n3xu5_client::seal_blob(&udk, FILE_BODY).unwrap();
+    let name_ct = STANDARD.encode(n3xu5_client::seal_blob(&udk, FILE_NAME.as_bytes()).unwrap());
+    let file_key = n3xu5_store::keys::file(uid);
+    state
+        .store()
+        .await
+        .put(
+            n3xu5_store::Namespace::Files,
+            &file_key,
+            ciphertext.clone().into(),
+        )
+        .await
+        .unwrap();
+    let file_id: i64 = sqlx::query_scalar(
+        "INSERT INTO user_files (user_id, r2_key, name_ct, size) VALUES (?, ?, ?, ?) RETURNING id",
+    )
+    .bind(uid)
+    .bind(file_key.as_str())
+    .bind(&name_ct)
+    .bind(ciphertext.len() as i64)
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+
+    // A mail message encrypted to the data key, as the mail bridge stores it.
+    let cert = n3xu5_pgp::Cert::from_armored(&public_armored).unwrap();
+    let message = n3xu5_pgp::encrypt(
+        &[&cert],
+        n3xu5_pgp::Payload::Text(MAIL_BODY),
+        n3xu5_pgp::Format::Armored,
+        now(),
+    )
+    .unwrap();
+    let mail_key = n3xu5_store::Key::parse(&format!("{uid}/me-mail")).unwrap();
+    state
+        .store()
+        .await
+        .put(
+            n3xu5_store::Namespace::Mail,
+            &mail_key,
+            message.clone().into(),
+        )
+        .await
+        .unwrap();
+    let mail_id: i64 = sqlx::query_scalar(
+        "INSERT INTO mail_objects (user_id, r2_key, size, received_at, read, enc_meta)
+         VALUES (?, ?, ?, ?, 0, 'x') RETURNING id",
+    )
+    .bind(uid)
+    .bind(mail_key.as_str())
+    .bind(message.len() as i64)
+    .bind(now())
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+
+    Fixture {
+        port: 0,
+        home: temp_dir("home"),
+        file_id,
+        mail_id,
+    }
+}
+
+fn n3x(fixture: &Fixture, args: &[&str], input: Option<&str>) -> Output {
+    let site = format!("http://127.0.0.2:{}", fixture.port);
+    let idp = format!("http://127.0.0.1:{}", fixture.port);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_n3x"));
+    command
+        .args(["me", "--site", &site, "--idp", &idp])
+        .args(args)
+        .env("HOME", &fixture.home)
+        .env_remove("XDG_CONFIG_HOME")
+        // Never launch a real browser from the test; `xdg-open` is looked up here.
+        .env("PATH", "")
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
+        stdin.write_all(text.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+    }
+    child.wait_with_output().unwrap()
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Sign in at the IdP as carol and hand the resulting code to `n3x me login`.
+fn sign_in(fixture: &Fixture) {
+    let site = format!("http://127.0.0.2:{}", fixture.port);
+    let idp = format!("http://127.0.0.1:{}", fixture.port);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_n3x"))
+        .args(["me", "--site", &site, "--idp", &idp, "login"])
+        .env("HOME", &fixture.home)
+        .env_remove("XDG_CONFIG_HOME")
+        .env("PATH", "")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut url = String::new();
+    out.read_line(&mut url).unwrap();
+    let url = url.trim().to_string();
+    assert!(
+        url.starts_with(&format!(
+            "http://127.0.0.1:{}/oidc/authorize?",
+            fixture.port
+        )),
+        "unexpected authorize URL: {url}"
+    );
+
+    let http = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let login = http
+        .post(format!("http://127.0.0.1:{}/login", fixture.port))
+        .form(&[("handle", "carol"), ("password", "correct-horse-battery")])
+        .send()
+        .unwrap();
+    assert!(
+        login.status().is_success() || login.status().is_redirection(),
+        "login failed: {}",
+        login.status()
+    );
+    let cookie = login
+        .headers()
+        .get_all("set-cookie")
+        .into_iter()
+        .filter_map(|v| v.to_str().ok())
+        .find_map(|c| {
+            let rest = c.strip_prefix("n3xu5_idp=")?;
+            Some(rest.split(';').next().unwrap_or("").to_string())
+        })
+        .expect("login set the IdP cookie");
+
+    let authorize = http
+        .get(&url)
+        .header("cookie", format!("n3xu5_idp={cookie}"))
+        .send()
+        .unwrap();
+    let location = authorize
+        .headers()
+        .get("location")
+        .expect("the authorization redirect")
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        location.starts_with("http://127.0.0.1:") && location.contains("/callback?"),
+        "unexpected redirect: {location}"
+    );
+
+    // The "browser" visits the app's callback; `n3x` redeems the code and stores the session.
+    let callback = http.get(&location).send().unwrap();
+    assert!(callback.status().is_success(), "{}", callback.status());
+
+    let status = child.wait().unwrap();
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).unwrap();
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert!(status.success(), "login failed: {err}");
+    assert!(rest.contains("signed in to"), "stdout: {rest}");
+}
+
+#[test]
+fn the_me_commands_work_against_a_live_instance() {
+    let fixture = instance();
+
+    // Sign in: the session file is private and holds a token.
+    sign_in(&fixture);
+    let session = fixture.home.join(".config/n3xu5/session.json");
+    let text = std::fs::read_to_string(&session).unwrap();
+    let stored: Value = serde_json::from_str(&text).unwrap();
+    assert!(stored["token"].as_str().is_some_and(|t| !t.is_empty()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&session).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "the session file is private");
+    }
+
+    // Unlock.
+    let unlocked = n3x(&fixture, &["unlock"], Some(PASSWORD));
+    assert!(unlocked.status.success(), "{}", stderr(&unlocked));
+    assert!(stdout(&unlocked).contains("unlocked"));
+
+    // Files: the name decrypts.
+    let files = n3x(&fixture, &["files"], Some(PASSWORD));
+    assert!(files.status.success(), "{}", stderr(&files));
+    let listing = stdout(&files);
+    assert!(listing.contains(FILE_NAME), "listing: {listing}");
+    assert!(
+        listing.contains(&fixture.file_id.to_string()),
+        "listing: {listing}"
+    );
+
+    // Download, then refuse to overwrite.
+    let path = fixture.home.join("downloaded.bin");
+    let got = n3x(
+        &fixture,
+        &["get", &fixture.file_id.to_string(), path.to_str().unwrap()],
+        Some(PASSWORD),
+    );
+    assert!(got.status.success(), "{}", stderr(&got));
+    assert_eq!(std::fs::read(&path).unwrap(), FILE_BODY);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "the file is private");
+    }
+    let again = n3x(
+        &fixture,
+        &["get", &fixture.file_id.to_string(), path.to_str().unwrap()],
+        Some(PASSWORD),
+    );
+    assert!(!again.status.success());
+    assert!(
+        stderr(&again).contains("refusing to overwrite"),
+        "{}",
+        stderr(&again)
+    );
+
+    // Mail: the list, then the decrypted body.
+    let mail = n3x(&fixture, &["mail"], Some(PASSWORD));
+    assert!(mail.status.success(), "{}", stderr(&mail));
+    assert!(
+        stdout(&mail).contains(&fixture.mail_id.to_string()),
+        "mail: {}",
+        stdout(&mail)
+    );
+    let read = n3x(
+        &fixture,
+        &["read", &fixture.mail_id.to_string()],
+        Some(PASSWORD),
+    );
+    assert!(read.status.success(), "{}", stderr(&read));
+    assert_eq!(stdout(&read), MAIL_BODY);
+}

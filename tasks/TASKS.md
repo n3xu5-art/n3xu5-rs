@@ -1588,7 +1588,7 @@ them. Recorded the way F5's `.restore-test-pass` is. Unproven backups don't coun
 ### RS-63 — DNS / registrar · N · S · deferred during the hybrid phase (D-4, D-5)
 Persona domains first, `n3xu5.art` last. Lower TTLs a week before cutover.
 
-### RS-64 — Cutover · N-gated · after New Year
+### RS-64 — Cutover · N-gated · ✅ 2026-11-06, `n3xu5.art` serves n3xu5d (docs/RUNBOOK-cutover.md)
 
 **2026-11-06, Nova:** nothing on the old site or beta needs preserving, so `deploy/cutover.sh` now starts
 from beta's database and imports nothing (`START=old` keeps the import). Public pages stay by request,

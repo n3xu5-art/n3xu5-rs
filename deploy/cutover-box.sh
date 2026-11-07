@@ -96,10 +96,12 @@ links)
   # A forum account is tied to an n3xu5 user id, and the import changes those ids. Left alone, the
   # next member to have an old id would sign in as someone else's forum account.
   python3 -I - "$WORK" "${3:-}" <<'PY'
-import json, sqlite3, subprocess, sys
+import json, os, sqlite3, subprocess, sys
 work, apply = sys.argv[1], sys.argv[2] == "apply"
 beta = sqlite3.connect(f"file:{work}/beta.db?mode=ro", uri=True)
-new = sqlite3.connect(f"file:{work}/data/n3xu5.db?mode=ro", uri=True)
+# After the swap the new database is the live one.
+db = f"{work}/data/n3xu5.db" if os.path.exists(f"{work}/data/n3xu5.db") else "/opt/n3xu5d/data/n3xu5.db"
+new = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
 def psql(sql):
     return subprocess.run(["docker", "exec", "-i", "lemmy-db", "psql", "-U", "lemmy", "-d", "lemmy", "-At", "-v", "ON_ERROR_STOP=1"],
                           input=sql, text=True, capture_output=True, check=True).stdout
@@ -112,8 +114,9 @@ for local, old in rows:
     (keep if now else drop).append((local, now[0] if now else None))
 if not apply:
     sys.exit(0)
-with open(f"{work}/links-before.json", "w") as f:
-    json.dump(rows, f)
+if not os.path.exists(f"{work}/links-before.json"):  # `finish` can run twice
+    with open(f"{work}/links-before.json", "w") as f:
+        json.dump(rows, f)
 sql = ["BEGIN;"]
 sql += [f"DELETE FROM oauth_account WHERE local_user_id = {int(l)};" for l, _ in drop]
 sql += [f"UPDATE oauth_account SET oauth_user_id = 'moving-{int(l)}' WHERE local_user_id = {int(l)};" for l, _ in keep]
@@ -136,6 +139,7 @@ swap)
   echo "swapped"
   ;;
 caddy)
+  if grep -q "^$APEX {" /opt/caddy/Caddyfile; then echo "Caddy already serves $APEX"; exit 0; fi
   cp -p /opt/caddy/Caddyfile "$WORK/Caddyfile.beta"
   python3 -I - /opt/caddy/Caddyfile "$BETA" "$APEX" <<'PY'
 import re, sys

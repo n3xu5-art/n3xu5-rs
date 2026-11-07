@@ -69,6 +69,11 @@ It restores DNS, beta's data and config, Caddy and the forum links. Anything mem
 
 ## What's been tested
 
-- **Rehearsed on the box, 2026-11-06:** building from beta's data, the object check, client setup, the
-  config rewrite, the boot test and the forum matching. Live was untouched.
-- **Not tested:** the swap, Caddy, DNS and rollback steps, which only run for real.
+Ran for real on 2026-11-06, stamp `20261106T232555Z`, and `n3xu5.art` now serves n3xu5d. It took three
+goes: the forum link step looked for the database after the swap had moved it, and the old `n3xu5-home`
+Worker held the domain as a custom domain, so Nova removed that in the dashboard. `deploy/cutover.sh
+finish <stamp>` reruns the steps after the swap and is safe to repeat. The site's certificate came about
+ten minutes after DNS, once Caddy retried.
+
+**Not tested:** `rollback`. The Worker's record can't be recreated with the DNS token, so going back
+also means adding the custom domain to `n3xu5-home` in the dashboard.

@@ -6,6 +6,7 @@
 #   deploy/cutover.sh rehearse   the whole build and a boot test, on a copy, on the box. Live is
 #                                untouched.
 #   deploy/cutover.sh go         the real thing: asks you to type CUT OVER first.
+#   deploy/cutover.sh finish <stamp>     the steps after the swap, if `go` stopped there.
 #   deploy/cutover.sh rollback <stamp>   back to beta, DNS included.
 #
 # The platform starts from beta's own database, so its accounts and forum links carry on (Nova,
@@ -81,7 +82,7 @@ ship() { # stamp
 set_dns() { # to prod
   local z r
   z=$(zone)
-  cf GET "/zones/$z/dns_records?name=$APEX" >"$LOCAL/$2-dns-before.json"
+  [ -e "$LOCAL/$2-dns-before.json" ] || cf GET "/zones/$z/dns_records?name=$APEX" >"$LOCAL/$2-dns-before.json"
   r=$(python3 -c 'import json,sys
 for x in json.load(open(sys.argv[1]))["result"]:
     if x["type"] in ("A","AAAA"): print(x["id"])' "$LOCAL/$2-dns-before.json")
@@ -112,6 +113,17 @@ smoke() {
   curl -s -o /dev/null -m 10 -w "/drive %{http_code}\n" --resolve "$APEX:443:$IP" "https://$APEX/drive"
   curl -s -o /dev/null -m 10 -w "sso.n3xu5.art/join %{http_code}\n" "https://sso.n3xu5.art/join"
   curl -s -o /dev/null -m 10 -w "beta redirect %{http_code} %{redirect_url}\n" "https://beta.n3xu5.art/terms"
+}
+
+finish() { # stamp: everything after the swap
+  box links "$1" apply
+  say "Caddy"; box caddy "$1"
+  say "DNS"; set_dns "$APEX" "$1"
+  if ! smoke; then
+    say "The site didn't come up. Roll back with: deploy/cutover.sh rollback $1"
+    exit 1
+  fi
+  say "Done. Next: docs/RUNBOOK-cutover.md, 'Straight after'."
 }
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -156,14 +168,10 @@ go)
   say "Forum accounts"; box links "$stamp"
   say "Swapping (a short outage on beta)"; box swap "$stamp"
   scp -q deploy/n3xu5d-watch.sh deploy/n3xu5d-restore.sh "$VPS:/usr/local/sbin/"
-  box links "$stamp" apply
-  say "Caddy"; box caddy "$stamp"
-  say "DNS"; set_dns "$APEX" "$stamp"
-  if ! smoke; then
-    say "The site didn't come up. Roll back with: deploy/cutover.sh rollback $stamp"
-    exit 1
-  fi
-  say "Done. Next: docs/RUNBOOK-cutover.md, 'Straight after'."
+  finish "$stamp"
+  ;;
+finish)
+  finish "${2:-$(cat "$LOCAL/last-stamp")}"
   ;;
 rollback)
   s=${2:-$(cat "$LOCAL/last-stamp")}
@@ -172,5 +180,5 @@ rollback)
   box undo "$s"
   say "Back on beta."
   ;;
-*) echo "usage: $0 [check|rehearse|go|rollback <stamp>]" >&2; exit 2 ;;
+*) echo "usage: $0 [check|rehearse|go|finish <stamp>|rollback <stamp>]" >&2; exit 2 ;;
 esac

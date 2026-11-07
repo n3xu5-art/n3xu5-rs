@@ -376,6 +376,10 @@ pub struct TenantConfig {
     /// `https://<domain>/auth/callback`.
     #[serde(default)]
     pub sso_client: Option<String>,
+    /// This site's native client's OIDC `client_id`: a public client with a loopback redirect,
+    /// which `POST /auth/native` trades an ID token for an API session. Absent: that's a 404.
+    #[serde(default)]
+    pub native_client: Option<String>,
     /// `coop` only: this site's forum, linked from the home page and the bar. Absent: no link.
     #[serde(default)]
     pub forum: Option<String>,

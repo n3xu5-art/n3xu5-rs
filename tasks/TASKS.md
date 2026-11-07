@@ -1304,6 +1304,36 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-92 — `n3x me`: a member's own client · O · M · brief (C, 2026-11-07) · needs `POST /auth/native`
+Plan: `docs/design/CLIENT-AND-TOOLS.md` step 3. Proves sign-in and decryption natively, with no UI to
+build. All crypto comes from `n3xu5-client` and `n3xu5-pgp`; **don't write any here.** Add
+`n3xu5-client` and `n3xu5-pgp` to `bins/n3x/Cargo.toml`, plus these to `bins/n3x/src/me.rs` under a
+new `n3x me` subcommand, with `--site` (default `n3xu5.art`) and `--idp` (default `sso.n3xu5.art`):
+
+- **`n3x me login`:** bind `127.0.0.1:0`. Make a PKCE verifier and S256 challenge, `state` and `nonce`.
+  Print `https://<idp>/oidc/authorize?response_type=code&client_id=n3x&redirect_uri=http://127.0.0.1:<port>/callback&scope=openid+profile&state=…&nonce=…&code_challenge=…&code_challenge_method=S256`,
+  and try `xdg-open` on it. Take one request on the listener, check `state`, answer a one-line page.
+  POST form `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id=n3x`,
+  `code_verifier` to `https://<idp>/oidc/token`. POST `{"id_token": …}` as JSON to
+  `https://<site>/auth/native`. Store `{site, token}` at `~/.config/n3xu5/session.json`, mode 600.
+  Refuse an ID token whose `nonce` claim differs (decode the payload; the server verifies the signature).
+- **`n3x me unlock`:** read the password or recovery phrase from the terminal with echo off (`stty -echo`
+  through `std::process::Command`; no new crate), `GET /api/account/keyless` with
+  `Authorization: Bearer`, parse `n3xu5_client::KeyInfo`, call `unlock`. Print "unlocked" or the error.
+  **Never store or print the UDK, or what was typed.** Each command below prompts the same way.
+- **`n3x me files`:** `GET /api/files`. For each `{id, name_ct, size, uploaded_at}`, base64url-decode
+  `name_ct`, `open_blob` it with the UDK, print id, size, name. An undecodable name prints `(unreadable)`.
+- **`n3x me get <id> <path>`:** `GET /api/files/dl?id=<id>`, `open_blob`, write `<path>` mode 600.
+  Refuse to overwrite.
+- **`n3x me mail`:** `GET /api/mail/list`, print each message's id and size.
+- **`n3x me read <id>`:** `GET /api/mail/obj?id=<id>`, read the data key with
+  `n3xu5_client::data_private_key`, `SecretCert::from_armored`, then `n3xu5_pgp::decrypt_text(.., "")`.
+  Print it.
+
+**Don't:** add crates, touch `crates/client`, `crates/web` or `tasks/`, or print tokens or keys.
+**Done when:** `just check` passes, and `tests/me.rs` runs each command against an in-process n3xu5d
+with a seeded account, using fixed test keys generated in the test.
+
 ### RS-91 — every date format, any week start, a gear in the bar · O · M · brief (C, 2026-11-06) · ✅ done 11-06 by O, migration and review by C
 
 Nova: date formats, time zones, any weekday as week start, many calendars including Chinese, raw unix

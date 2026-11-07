@@ -52,7 +52,9 @@ pub const APPS: [&str; 10] = [
 const PENDING_TTL: i64 = 600;
 
 pub fn routes() -> Router<AppState> {
-    let mut r = Router::new().route("/auth/callback", get(callback));
+    let mut r = Router::new()
+        .route("/auth/callback", get(callback))
+        .route("/auth/native", axum::routing::post(native));
     for app in APPS {
         r = r
             .route(&format!("/{app}/login"), get(login).post(login))
@@ -363,6 +365,68 @@ async fn callback(
     );
     h.append(SET_COOKIE, cookie(crate::cookies::rp(), "", 0, "/", "Lax"));
     res
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeSignIn {
+    id_token: String,
+}
+
+/// A native client signs in at the IdP as a public OIDC client, through the system browser, so
+/// no password reaches it and second factors still apply. It trades the ID token here for a
+/// bearer session on this site: the same row a browser gets, sent as `Authorization: Bearer`.
+async fn native(
+    site: RpSite,
+    State(state): State<AppState>,
+    axum::Json(body): axum::Json<NativeSignIn>,
+) -> Response {
+    let wanted = state
+        .0
+        .config
+        .tenants
+        .iter()
+        .find(|c| c.domain.eq_ignore_ascii_case(site.domain()))
+        .and_then(|c| c.native_client.clone());
+    let Some(wanted) = wanted else {
+        return AppError::not_found().into_response();
+    };
+    let now = crate::idp::now_secs() as i64;
+    let claims = state.0.oidc.as_ref().and_then(|k| k.verify(&body.id_token));
+    let user_id = claims
+        .as_ref()
+        .filter(|c| {
+            c["iss"] == oidc::issuer(&site.idp).as_str()
+                && c["aud"] == wanted.as_str()
+                && c["exp"].as_i64().is_some_and(|exp| exp > now)
+        })
+        .and_then(|c| c["sub"].as_str())
+        .and_then(|s| s.parse::<i64>().ok());
+    let Some(user_id) = user_id else {
+        return AppError::new(StatusCode::UNAUTHORIZED, "invalid id_token").into_response();
+    };
+    let ttl = state
+        .0
+        .env
+        .get("SESSION_TTL_H")
+        .and_then(|h| h.parse::<i64>().ok())
+        .unwrap_or(24)
+        * 3600;
+    let session = new_token();
+    if let Err(e) = sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time)
+         VALUES (?, ?, 'full', unixepoch() + ?, ?)",
+    )
+    .bind(sha256_hex(&session))
+    .bind(user_id)
+    .bind(ttl)
+    .bind(claims.as_ref().and_then(|c| c["auth_time"].as_i64()))
+    .execute(&state.db().await)
+    .await
+    {
+        return AppError::from(e).into_response();
+    }
+    axum::Json(serde_json::json!({ "token": session, "expires_in": ttl })).into_response()
 }
 
 /// `/<app>/logout`: end this origin's session. Unlike the reference (back to that app), it

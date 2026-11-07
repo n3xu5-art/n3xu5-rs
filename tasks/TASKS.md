@@ -1304,6 +1304,52 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-93 — `crates/member`: what `n3x me` does, as a library · O · M · brief (C, 2026-11-07)
+Plan: `docs/design/CLIENT-AND-TOOLS.md` step 4. No behaviour changes, so `bins/n3x/tests/me.rs` must
+pass with only its import lines changed, if that. Move the logic of `bins/n3x/src/me.rs` into
+`crates/member/src/lib.rs` (split into modules as it grows), leaving `me.rs` as argument parsing,
+prompts and printing. Add what it needs to `crates/member/Cargo.toml`, all from the root
+`[workspace.dependencies]`, and use `thiserror` for a `MemberError`.
+
+Public API, returning data and never printing or reading the terminal:
+- `Endpoints::new(site, idp)`, and `Member::load(eps) -> Result<Option<Member>>` (a stored session).
+- `SignIn::start(eps) -> Result<SignIn>` binds the port; `sign_in.url()`; `sign_in.finish() -> Result<Member>`
+  waits for the callback. Opening a browser is the caller's job, so the app and `n3x` can each do it.
+- `member.key_info()`, `member.remembered() -> Option<Unlocked>`, `member.unlock(typed) -> Result<Unlocked>`, `member.lock()`.
+- `unlocked.files() -> Vec<FileEntry { id, size, name: Option<String> }>`, `unlocked.file(id) -> Vec<u8>`,
+  `unlocked.mail() -> Vec<MailEntry { id, size }>`, `unlocked.message(id) -> String`.
+
+**Keys and tokens:** add a small `Keep` type with `get`, `put` and `delete` by name. It uses the OS keychain through
+`keyring` (service `n3xu5`), and falls back to today's mode-600 files in `~/.config/n3xu5` when no
+keychain answers, as on a server or in tests. The session token and the sealed unlock both go through
+it. `printable` stays in `me.rs`, because it's about terminals.
+
+**Don't:** add crates, change `crates/client` or `crates/web`, or put crypto in `crates/member` beyond
+calling `n3xu5-client` and `n3xu5-pgp`. `crates/member` is native-only, so keep it out of `just wasm`.
+**Done when:** `just check` passes.
+
+### RS-94 — the desktop app: sign in, unlock, files, mail · O · M · brief (C, 2026-11-07) · needs RS-93
+In `bins/n3xu5-app`, on `iced` as pinned (software renderer) and `n3xu5-member`. All of its calls
+block, so run them with `Task::perform` on `tokio::task::spawn_blocking`-style threads or
+`std::thread` plus a oneshot; never block `update`.
+
+Screens, one `enum Screen`:
+1. **Signed out:** a "Sign in" button. Start `SignIn`, open the URL with `xdg-open` (show it as
+   selectable text too), wait for `finish`.
+2. **Locked:** a password field with `.secure(true)`, "Unlock". `member.remembered()` first, so a kept
+   unlock skips this screen. Clear the field as soon as it's used, and show the error if it fails.
+3. **Home:** tabs for Files and Mail, plus "Lock" and "Sign out".
+4. **Files:** a list of name and size, `(unreadable)` when `name` is `None`. A "Save" button uses a
+   path typed into a field, refusing to overwrite. Saving is mode 600.
+5. **Mail:** a list of id and size; selecting one shows the decrypted text in a scrollable, read-only view.
+
+Keep `update` free of IO, so its state changes can be unit tested with made-up messages.
+**Accessibility:** every control has a text label; contrast on the default dark theme; Tab reaches
+every control; plain words. Match the site's wording where a word already exists.
+**Don't:** add crates, or anything beyond these screens: no compose, upload, calendar or forum yet.
+**Done when:** `just check` passes, with unit tests covering each `update` transition including failed
+unlock, and `cargo run -p n3xu5-app` opens a window.
+
 ### RS-92 — `n3x me`: a member's own client · O · M · brief (C, 2026-11-07) · ✅ done 11-07 by O, reviewed by C
 Plan: `docs/design/CLIENT-AND-TOOLS.md` step 3. Proves sign-in and decryption natively, with no UI to
 build. All crypto comes from `n3xu5-client` and `n3xu5-pgp`; **don't write any here.** Add

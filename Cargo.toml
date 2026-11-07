@@ -28,6 +28,7 @@ n3xu5-pgp = { path = "crates/pgp" }
 n3xu5-db = { path = "crates/db" }
 n3xu5-store = { path = "crates/store" }
 n3xu5-client = { path = "crates/client" }
+n3xu5-member = { path = "crates/member" }
 n3xu5-auth = { path = "crates/auth" }
 n3xu5-web = { path = "crates/web" }
 # web
@@ -54,6 +55,10 @@ argon2 = "0.6.0"
 # rPGP), and the same Unicode normalisation of passwords as `String.normalize('NFKC')`.
 aes-gcm = "0.10.3"
 hkdf = "0.13.0"
+# The desktop app (docs/design/CLIENT-AND-TOOLS.md): iced on its software renderer, so it needs no
+# GPU drivers; the OS keychain for what the client keeps.
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "x11", "wayland", "thread-pool", "crisp"] }
+keyring = "4.2.0"
 unicode-normalization = "0.1.26"
 pbkdf2 = "0.13.0"
 sha2 = "0.11.1"

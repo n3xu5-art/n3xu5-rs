@@ -13,6 +13,13 @@ ignore = [
     # RSA "Marvin" timing attack on private-key operations through a network oracle. The server
     # only encrypts TO RSA public keys; clients decrypt locally with no remote timing oracle.
     { id = "RUSTSEC-2023-0071", reason = "server never uses RSA private keys; no remote decryption oracle anywhere" },
+    # Unmaintained, not vulnerable, and only in the desktop app, never the server (Claude, 2026-11-07).
+    # ttf-parser reads fonts through iced's cosmic-text and has no successor yet. zbus folded its
+    # helper crates into itself, so these three go when keyring's zbus dependency moves.
+    { id = "RUSTSEC-2026-0192", reason = "desktop app only, through iced; reads fonts, no network input" },
+    { id = "RUSTSEC-2026-0370", reason = "desktop app only; merged into zbus, not a vulnerability" },
+    { id = "RUSTSEC-2026-0371", reason = "desktop app only; merged into zbus, not a vulnerability" },
+    { id = "RUSTSEC-2026-0372", reason = "desktop app only; merged into zbus, not a vulnerability" },
 ]
 
 [licenses]

@@ -1328,7 +1328,7 @@ it. `printable` stays in `me.rs`, because it's about terminals.
 calling `n3xu5-client` and `n3xu5-pgp`. `crates/member` is native-only, so keep it out of `just wasm`.
 **Done when:** `just check` passes.
 
-### RS-94 — the desktop app: sign in, unlock, files, mail · O · M · brief (C, 2026-11-07) · needs RS-93
+### RS-94 — the desktop app: sign in, unlock, files, mail · O · M · brief (C, 2026-11-07) · ✅ done 11-07 by O, reviewed by C; left: a Cancel while signing in
 In `bins/n3xu5-app`, on `iced` as pinned (software renderer) and `n3xu5-member`. All of its calls
 block, so run them with `Task::perform` on `tokio::task::spawn_blocking`-style threads or
 `std::thread` plus a oneshot; never block `update`.

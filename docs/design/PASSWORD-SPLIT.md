@@ -3,10 +3,10 @@
 Approved by Nova, 2026-11-07, with the three recommendations at the end. It's step 2 of
 `docs/design/CLIENT-AND-TOOLS.md`.
 
-**Status:** steps 1 to 3 are built, behind `password_split`, which is off. Checked in a real browser
-against a local server: joining, signing in, a wrong password, changing a password, an old account
-moving at sign-in, an old key wrapper still opening, and its replacement opening. Reset is covered
-only by reading the code, and no-JavaScript sign-in by server tests.
+**Status: on since 2026-11-07.** Tested live on a throwaway account (join, sign-in, change, reset
+with a recovery code, files) and on Nova's account (`auth_v = 1`, key wrapper rewritten as `v: 2`).
+The database from just before is `/opt/n3xu5d/snapshots/pre-split-20261107.db`. Sign-in with
+JavaScript off is covered by server tests only.
 
 **As built:** `split.mjs` posts `n3xu5-auth-v1:<hex>` in the password's own field, so the server's
 rules and forms stay as they were, and `password_split` switches everything at once.

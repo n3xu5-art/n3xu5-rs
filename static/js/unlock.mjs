@@ -63,7 +63,7 @@ function offerPassword(intro, instead, first = async () => {}, then = async () =
   go.addEventListener('click', attempt);
   input.addEventListener('keydown', e => { if (e.key === 'Enter') attempt(); });
   panel.append(label, input, ' ', go, ' ', status);
-  panel.appendChild(el('p', 'Your password passes through our sign-in server when you type it, so for keys only you can open, use a recovery phrase instead.', 'hint'));
+  panel.appendChild(el('p', 'We serve the code that handles your password here, so for keys only you can open, use a recovery phrase instead.', 'hint'));
   panel.appendChild(other);
 }
 

@@ -295,7 +295,7 @@ fn keys_page(sess: &Session) -> Response {
         ""
     };
     let body = format!("<h1>your encryption</h1>
-<p class=\"hint\">Your files and mail are encrypted in this browser. The server stores the key only locked, and never sees it or your recovery phrase. By default your password can unlock it on a new device. Your password passes through our sign-in server when you type it, so someone running that server could capture it. For keys only you can open, save a recovery phrase here, then stop using your password for this.</p>
+<p class=\"hint\">Your files and mail are encrypted in this browser. The server stores the key only locked, and never sees it or your recovery phrase. By default your password can unlock it on a new device. Your browser never sends your password to us, but we serve the code that handles it, so someone running our server could change that code to capture it. For keys only you can open, save a recovery phrase here, then stop using your password for this.</p>
 {unlock}
 {main}
 <p class=\"hint\"><strong>If you lose this browser's keys and your password no longer opens them and you have no recovery phrase, your files and mail can't be opened by anyone</strong>, including the co-op's admins. They can help you back into your account, but not your encrypted data.</p>

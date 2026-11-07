@@ -12,10 +12,11 @@ store only the locked versions.</li>
 <ul>
 <li><strong>Your account:</strong> your handle, a hash of your password (not the password), your
 role, and your settings. No email address is required.</li>
-<li><strong>Your password, briefly:</strong> it passes through our sign-in server when you type
-it, as on most sites. We're working on a sign-in where it never does. Unless you turn it off, it
-also unlocks your encryption keys on a new device, so someone running that server could capture it
-and open your files and mail. <a href="/mail/keys">Your encryption settings</a> let you use a
+<li><strong>Your password:</strong> your browser turns it into a value to sign in with and a
+separate key, so our server never receives the password itself. With JavaScript off it does pass
+through our server, and is then forgotten. Unless you turn it off, your password also unlocks your
+encryption keys on a new device. We serve the code that does all this, so someone running that server
+could change that code to capture a password and open your files and mail. <a href="/mail/keys">Your encryption settings</a> let you use a
 recovery phrase instead.</li>
 <li><strong>Upgrades:</strong> if we give your account more storage or pages, we keep a record of
 it, and of a donation's amount and transaction id if we noted them. It's in your data export.</li>

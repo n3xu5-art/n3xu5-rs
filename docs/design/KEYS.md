@@ -169,13 +169,13 @@ leave one that nothing opens, and doesn't keep it. `udk_login_for` hashes the `p
 against: after any password change `login_stale` is true, the old password still opens the keys,
 and an unlocked device asks for the new one. Nothing is re-encrypted.
 
-**The cost, plainly:** the password reaches the sign-in server in the clear, so this default isn't
-operator-blind: whoever runs that server could capture a password at login and open that member's
-wrapper. `/mail/keys` and the privacy page say so. Opt-in stays blind: a recovery phrase, then "stop
+**The cost, plainly (updated 2026-11-07):** the password split (`PASSWORD-SPLIT.md`) keeps the password
+off the server when JavaScript is on, but this default still isn't operator-blind: whoever runs the
+server serves that JavaScript, and could change it to capture a password and open a member's wrapper. `/mail/keys` and the privacy page say so. Opt-in stays blind: a recovery phrase, then "stop
 using my password for this" (refused without a recovery phrase on file). Accounts offered a
 recovery phrase instead never get a password wrapper.
 
-**Next (D-32's second half):** close that gap the Proton way. The browser splits the password into a
+**Done 2026-11-07 (D-32's second half):** close that gap the Proton way. The browser splits the password into a
 login key and a key-encryption key that never leaves it. That needs JavaScript at sign-in and
 a rehash of imported accounts, so it comes after launch.
 

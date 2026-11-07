@@ -27,8 +27,22 @@ pub enum MeCmd {
     Login,
     /// Open the user data key with the password (or a recovery phrase).
     Unlock,
+    /// Forget the unlock here and on the server, so the next command asks again.
+    Lock,
     /// List the member's encrypted files, decrypting their names.
-    Files,
+    Files {
+        #[command(subcommand)]
+        cmd: Option<FilesCmd>,
+    },
+    /// List mail (ids and ciphertext sizes).
+    Mail {
+        #[command(subcommand)]
+        cmd: Option<MailCmd>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum FilesCmd {
     /// Download and decrypt one file.
     Get {
         /// The file id (`n3x me files`).
@@ -36,8 +50,10 @@ pub enum MeCmd {
         /// Where to write the decrypted bytes. It never overwrites.
         path: PathBuf,
     },
-    /// List mail (ids and ciphertext sizes).
-    Mail,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum MailCmd {
     /// Download and decrypt one message.
     Read {
         /// The message id (`n3x me mail`).
@@ -79,10 +95,15 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             println!("unlocked");
             Ok(())
         }
-        MeCmd::Files => files(&eps),
-        MeCmd::Get { id, path } => get(&eps, *id, path),
-        MeCmd::Mail => mail(&eps),
-        MeCmd::Read { id } => read(&eps, *id),
+        MeCmd::Lock => lock(&eps),
+        MeCmd::Files { cmd: None } => files(&eps),
+        MeCmd::Files {
+            cmd: Some(FilesCmd::Get { id, path }),
+        } => get(&eps, *id, path),
+        MeCmd::Mail { cmd: None } => mail(&eps),
+        MeCmd::Mail {
+            cmd: Some(MailCmd::Read { id }),
+        } => read(&eps, *id),
     }
 }
 
@@ -183,6 +204,7 @@ fn login(eps: &Endpoints) -> Result<()> {
         .as_str()
         .context("the site returned no session token")?;
     store_session(&eps.site, token)?;
+    forget_local();
     println!("signed in to {}", eps.site);
     Ok(())
 }
@@ -238,8 +260,15 @@ impl Me {
             &token,
         )?)
         .context("the key settings aren't valid JSON")?;
-        let typed = read_secret("password or recovery phrase: ")?;
-        let udk = n3xu5_client::unlock(&typed, &info).map_err(|e| anyhow::anyhow!(e))?;
+        let udk = match remembered(&http, eps, &token) {
+            Some(udk) => udk,
+            None => {
+                let typed = read_secret("password or recovery phrase: ")?;
+                let udk = n3xu5_client::unlock(&typed, &info).map_err(|e| anyhow::anyhow!(e))?;
+                remember(&http, eps, &token, &udk)?;
+                udk
+            }
+        };
         Ok(Me {
             eps: Endpoints::new(&eps.site, &eps.idp),
             http,
@@ -265,6 +294,72 @@ impl Me {
 
 fn unlocked(eps: &Endpoints) -> Result<[u8; 32]> {
     Ok(Me::connect(eps)?.udk)
+}
+
+// ── staying unlocked ────────────────────────────
+//
+// The browser's "unlock once per session" (`remember` in `udk.mjs`, `docs/design/KEYS.md` §2.2).
+// The UDK stays here sealed under a key the server holds on this session's row, so it ends with
+// the session, and `n3x me lock` ends it sooner.
+
+fn session_key(http: &reqwest::blocking::Client, eps: &Endpoints, token: &str) -> Result<[u8; 32]> {
+    let text = get_text(
+        http,
+        &format!("{}/api/account/session-key", eps.site),
+        token,
+    )?;
+    let reply: serde_json::Value =
+        serde_json::from_str(&text).context("the session key isn't JSON")?;
+    let key = reply["key"].as_str().context("no session key")?;
+    b64_decode(key)
+        .ok()
+        .and_then(|k| <[u8; 32]>::try_from(k).ok())
+        .context("the session key isn't 32 bytes")
+}
+
+/// The unlock this device kept, if it still opens. One that doesn't is thrown away.
+fn remembered(http: &reqwest::blocking::Client, eps: &Endpoints, token: &str) -> Option<[u8; 32]> {
+    let blob = std::fs::read(unlock_path()).ok()?;
+    let key = session_key(http, eps, token).ok()?;
+    let udk = n3xu5_client::open_blob(&key, &blob)
+        .ok()
+        .and_then(|plain| <[u8; 32]>::try_from(plain).ok());
+    if udk.is_none() {
+        forget_local();
+    }
+    udk
+}
+
+fn remember(
+    http: &reqwest::blocking::Client,
+    eps: &Endpoints,
+    token: &str,
+    udk: &[u8; 32],
+) -> Result<()> {
+    let key = session_key(http, eps, token)?;
+    let blob = n3xu5_client::seal_blob(&key, udk).map_err(|e| anyhow::anyhow!(e))?;
+    write_private(&unlock_path(), &blob)
+}
+
+fn forget_local() {
+    let _ = std::fs::remove_file(unlock_path());
+}
+
+fn lock(eps: &Endpoints) -> Result<()> {
+    forget_local();
+    let token = load_session()?;
+    let response = http_client()?
+        .post(format!("{}/api/account/session-key/forget", eps.site))
+        .bearer_auth(&token)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body("{}")
+        .send()
+        .context("telling the server to forget the session key")?;
+    if !response.status().is_success() {
+        bail!("the server answered {}", response.status());
+    }
+    println!("locked");
+    Ok(())
 }
 
 fn files(eps: &Endpoints) -> Result<()> {
@@ -374,6 +469,10 @@ fn session_path() -> PathBuf {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("n3xu5").join("session.json")
+}
+
+fn unlock_path() -> PathBuf {
+    session_path().with_file_name("unlocked.bin")
 }
 
 fn store_session(site: &str, token: &str) -> Result<()> {

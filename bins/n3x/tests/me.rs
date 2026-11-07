@@ -377,7 +377,7 @@ fn the_me_commands_work_against_a_live_instance() {
     assert!(stdout(&unlocked).contains("unlocked"));
 
     // Files: the name decrypts.
-    let files = n3x(&fixture, &["files"], Some(PASSWORD));
+    let files = n3x(&fixture, &["files"], None);
     assert!(files.status.success(), "{}", stderr(&files));
     let listing = stdout(&files);
     assert!(listing.contains(FILE_NAME), "listing: {listing}");
@@ -390,8 +390,13 @@ fn the_me_commands_work_against_a_live_instance() {
     let path = fixture.home.join("downloaded.bin");
     let got = n3x(
         &fixture,
-        &["get", &fixture.file_id.to_string(), path.to_str().unwrap()],
-        Some(PASSWORD),
+        &[
+            "files",
+            "get",
+            &fixture.file_id.to_string(),
+            path.to_str().unwrap(),
+        ],
+        None,
     );
     assert!(got.status.success(), "{}", stderr(&got));
     assert_eq!(std::fs::read(&path).unwrap(), FILE_BODY);
@@ -403,8 +408,13 @@ fn the_me_commands_work_against_a_live_instance() {
     }
     let again = n3x(
         &fixture,
-        &["get", &fixture.file_id.to_string(), path.to_str().unwrap()],
-        Some(PASSWORD),
+        &[
+            "files",
+            "get",
+            &fixture.file_id.to_string(),
+            path.to_str().unwrap(),
+        ],
+        None,
     );
     assert!(!again.status.success());
     assert!(
@@ -414,7 +424,7 @@ fn the_me_commands_work_against_a_live_instance() {
     );
 
     // Mail: the list, then the decrypted body.
-    let mail = n3x(&fixture, &["mail"], Some(PASSWORD));
+    let mail = n3x(&fixture, &["mail"], None);
     assert!(mail.status.success(), "{}", stderr(&mail));
     assert!(
         stdout(&mail).contains(&fixture.mail_id.to_string()),
@@ -423,9 +433,25 @@ fn the_me_commands_work_against_a_live_instance() {
     );
     let read = n3x(
         &fixture,
-        &["read", &fixture.mail_id.to_string()],
-        Some(PASSWORD),
+        &["mail", "read", &fixture.mail_id.to_string()],
+        None,
     );
     assert!(read.status.success(), "{}", stderr(&read));
     assert_eq!(stdout(&read), MAIL_BODY);
+
+    // What's kept here doesn't hold the key in the clear, and locking ends it on both sides.
+    let kept = fixture.home.join(".config/n3xu5/unlocked.bin");
+    assert!(kept.exists());
+    let blob = std::fs::read(&kept).unwrap();
+    let locked = n3x(&fixture, &["lock"], None);
+    assert!(locked.status.success(), "{}", stderr(&locked));
+    assert!(!kept.exists());
+    let asks = n3x(&fixture, &["files"], None);
+    assert!(!asks.status.success(), "the next command asks again");
+
+    // A copy of the blob from before the lock opens nothing, because the server's half is gone.
+    std::fs::write(&kept, &blob).unwrap();
+    let copied = n3x(&fixture, &["files"], None);
+    assert!(!copied.status.success());
+    assert!(!kept.exists(), "a blob that doesn't open is thrown away");
 }

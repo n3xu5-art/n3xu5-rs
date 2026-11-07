@@ -1,26 +1,79 @@
---- a/workers/email-gate/src/index.js	2026-10-30 01:07:12.190582680 -0400
-+++ b/workers/email-gate/src/index.js	2026-10-30 01:07:12.198582807 -0400
-@@ -17,6 +17,8 @@
+--- a/workers/email-gate/src/index.js
++++ b/workers/email-gate/src/index.js
+@@ -17,6 +17,9 @@
  //      forward the plaintext to that destination for device convenience.
  //
  // Bindings: DB (D1, shared with auth worker), MAIL (R2 bucket n3xu5-mail).
-+// Hybrid phase (RS-41): with N3XU5D_MAIL_URL (a var) and MAIL_BRIDGE_KEY (a secret) set, each
-+// stored ciphertext is also POSTed, signed, to n3xu5d's /internal/mail.
++// After the move to n3xu5d: with N3XU5D_MAIL_URL (a var, https://n3xu5.art/internal/mail) and
++// MAIL_BRIDGE_KEY (a secret) set, n3xu5d says who an address belongs to and stores the
++// ciphertext; D1 and R2 aren't used. A failed delivery throws, so the sender hears about it.
  
  import PostalMime from 'postal-mime';
  import * as openpgp from 'openpgp';
-@@ -212,4 +214,35 @@
+@@ -28,6 +31,12 @@
+ }
+ 
+ async function lookupCrew(env, address) {
++  if (env.N3XU5D_MAIL_URL) {
++    const res = await bridgePost(env, '/internal/mail/rcpt', env.N3XU5D_MAIL_URL + '/rcpt', { address });
++    if (res.status === 404) return null;
++    if (!res.ok) throw new Error(`n3xu5d answered ${res.status}`);
++    return res.json();
++  }
+   return env.DB.prepare(
+     `SELECT ce.address, ce.user_id, ce.forward_to, u.pgp_pubkey, u.data_pubkey
+      FROM crew_emails ce JOIN users u ON u.id = ce.user_id
+@@ -100,7 +109,7 @@
+     // resolve the recipient BEFORE parsing, so unknown addresses (catch-all spam)
+     // are rejected without doing any work
+     const rcpt = await lookupCrew(env, to);
+-    const alias = rcpt ? null
++    const alias = rcpt || env.N3XU5D_MAIL_URL ? null
+       : await env.DB.prepare(`SELECT group_id, forward_to FROM group_aliases WHERE address = ? COLLATE NOCASE`).bind(to).first();
+     if (!rcpt && !alias) { message.setReject('no such address'); return; }
+ 
+@@ -116,13 +125,14 @@
+ 
+     // ── personal address (1:1) ────────────────────────────────────────────────
+     if (rcpt) {
+-      if (!rcpt.pgp_pubkey) { message.setReject('recipient has no key on file'); return; }
+-      if (!(await canEncryptTo(rcpt.pgp_pubkey))) {
++      const rcptKey = rcpt.pgp_pubkey || rcpt.data_pubkey;
++      if (!rcptKey) { message.setReject('recipient has no key on file'); return; }
++      if (!(await canEncryptTo(rcptKey))) {
+         message.setReject('recipient\'s pgp key has no encryption subkey — it can sign but mail can\'t be encrypted to it; ask them to fix their key');
+         return;
+       }
+       // crew↔crew must be PGP-encrypted to the recipient's current key
+-      const senderRow = await lookupCrew(env, from);
++      const senderRow = rcpt.pgp_pubkey ? await lookupCrew(env, from) : null;
+       const fromDomain = from.split('@')[1] || '';
+       if (senderRow && senderAuthenticated(parsed, fromDomain)) {
+         if (kind === 'absent') {
+@@ -195,7 +205,7 @@
+ // browser can read it with a passphrase. A data key that has gone bad is skipped, never
+ // fatal: the PGP key alone is always enough to deliver.
+ async function deliver(env, userId, pubkeyArmored, forwardTo, parsed, meta, dataPubkeyArmored) {
+-  const pubkey = [await openpgp.readKey({ armoredKey: pubkeyArmored })];
++  const pubkey = pubkeyArmored ? [await openpgp.readKey({ armoredKey: pubkeyArmored })] : [];
+   if (dataPubkeyArmored && await canEncryptTo(dataPubkeyArmored)) pubkey.push(await openpgp.readKey({ armoredKey: dataPubkeyArmored }));
+   const bodyCipher = await openpgp.encrypt({
+     message: await openpgp.createMessage({ text: plaintextBody(parsed, meta) }),
+@@ -208,8 +218,37 @@
+   });
+   const cipherBytes = bodyCipher instanceof Uint8Array ? bodyCipher : new Uint8Array(bodyCipher);
+   const r2key = `${userId}/${crypto.randomUUID()}`;
++  if (env.N3XU5D_MAIL_URL) {
++    const res = await bridgePost(env, '/internal/mail', env.N3XU5D_MAIL_URL,
++      { user_id: userId, key: r2key, enc_meta: metaCipher, body: b64(cipherBytes) });
++    if (!res.ok) throw new Error(`n3xu5d answered ${res.status}`);
++    return;
++  }
+   await env.MAIL.put(r2key, cipherBytes);
    await env.DB.prepare(
      `INSERT INTO mail_objects (user_id, r2_key, enc_meta, size) VALUES (?, ?, ?, ?)`)
      .bind(userId, r2key, metaCipher, cipherBytes.length).run();
-+  // RS-41 dual-write (hybrid phase): the same ciphertext, signed, to n3xu5d. Never fatal:
-+  // R2 + D1 above stay the record until cutover, so a failed POST only logs.
-+  if (env.N3XU5D_MAIL_URL && env.MAIL_BRIDGE_KEY) {
-+    try {
-+      await bridgeToN3xu5d(env, { user_id: userId, key: r2key, enc_meta: metaCipher, body: b64(cipherBytes) });
-+    } catch (e) { console.error('n3xu5d mail bridge failed:', e && e.message); }
-+  }
-+}
+ }
 +
 +function b64(bytes) {
 +  let s = '';
@@ -31,17 +84,16 @@
 +// Signed with the ed25519 key only this worker holds (the MAIL_BRIDGE_KEY secret, a JWK made by
 +// `n3x mail-bridge keygen`), over n3xu5d's canonical message for internal requests
 +// (crates/auth/src/signed.rs in n3xu5-rs): method, path, time, nonce and the body's SHA-256.
-+async function bridgeToN3xu5d(env, payload) {
++async function bridgePost(env, path, url, payload) {
 +  const body = JSON.stringify(payload);
 +  const ts = Math.floor(Date.now() / 1000);
 +  const nonce = b64(crypto.getRandomValues(new Uint8Array(16))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-+  const message = `n3xu5-internal-v1\nPOST\n/internal/mail\n${ts}\n${nonce}\n${await sha256hex(body)}`;
++  const message = `n3xu5-internal-v1\nPOST\n${path}\n${ts}\n${nonce}\n${await sha256hex(body)}`;
 +  const key = await crypto.subtle.importKey('jwk', JSON.parse(env.MAIL_BRIDGE_KEY), { name: 'Ed25519' }, false, ['sign']);
 +  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', key, enc.encode(message)));
-+  const res = await fetch(env.N3XU5D_MAIL_URL, {
++  return fetch(url, {
 +    method: 'POST',
 +    headers: { 'Content-Type': 'application/json', 'X-N3xu5-Timestamp': String(ts), 'X-N3xu5-Nonce': nonce, 'X-N3xu5-Signature': b64(sig) },
 +    body,
 +  });
-+  if (!res.ok) throw new Error(`n3xu5d answered ${res.status}`);
- }
++}

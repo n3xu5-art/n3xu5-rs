@@ -44,6 +44,7 @@ async fn bridged() -> (AppState, SigningKey, String) {
         [[tenant]]
         domain = "{HOST}"
         kind = "idp"
+        email_domain = "n3xu5.art"
         [[tenant]]
         domain = "{COOP}"
         kind = "coop"
@@ -98,9 +99,20 @@ async fn user_id(state: &AppState, handle: &str) -> i64 {
 
 /// POST `body` to the bridge, signed by `key` at `ts` with `nonce`.
 async fn post(state: &AppState, key: &SigningKey, ts: i64, nonce: &str, body: &str) -> Res {
+    post_to(state, key, "/internal/mail", ts, nonce, body).await
+}
+
+async fn post_to(
+    state: &AppState,
+    key: &SigningKey,
+    path: &str,
+    ts: i64,
+    nonce: &str,
+    body: &str,
+) -> Res {
     let msg = n3xu5_auth::signed::SignedRequest {
         method: "POST",
-        path: "/internal/mail",
+        path,
         timestamp: ts,
         nonce,
         body: body.as_bytes(),
@@ -110,7 +122,7 @@ async fn post(state: &AppState, key: &SigningKey, ts: i64, nonce: &str, body: &s
     let mut c = Client::on(state);
     c.host = COOP.into();
     c.send(
-        Request::post("/internal/mail")
+        Request::post(path)
             .header("content-type", "application/json")
             .header("x-n3xu5-timestamp", ts.to_string())
             .header("x-n3xu5-nonce", nonce)
@@ -118,6 +130,70 @@ async fn post(state: &AppState, key: &SigningKey, ts: i64, nonce: &str, body: &s
         Body::from(body.to_string()),
     )
     .await
+}
+
+#[tokio::test]
+async fn an_address_is_a_mailbox_or_a_members_handle() {
+    let (state, key, _) = bridged().await;
+    let bob = user_id(&state, "bob").await;
+    let db = state.db().await;
+    sqlx::query("UPDATE users SET data_pubkey = 'bobs-data-key' WHERE id = ?")
+        .bind(bob)
+        .execute(&db)
+        .await
+        .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let path = "/internal/mail/rcpt";
+    let ask = |n: &'static str, a: &'static str| {
+        let (state, key) = (state.clone(), key.clone());
+        let body = serde_json::json!({ "address": a }).to_string();
+        async move { post_to(&state, &key, path, now, n, &body).await }
+    };
+
+    let r = ask("nonce-rcpt-aaaaaaaaaaaa", "BOB@n3xu5.art").await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(v["user_id"], bob);
+    assert_eq!(v["data_pubkey"], "bobs-data-key");
+
+    assert_eq!(
+        ask("nonce-rcpt-bbbbbbbbbbbb", "nobody@n3xu5.art")
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        ask("nonce-rcpt-cccccccccccc", "bob@example.org")
+            .await
+            .status,
+        404
+    );
+    sqlx::query("UPDATE users SET disabled = 1 WHERE id = ?")
+        .bind(bob)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        ask("nonce-rcpt-dddddddddddd", "bob@n3xu5.art").await.status,
+        404,
+        "disabled"
+    );
+
+    // Signed by the wrong key.
+    let (other, _, _) = bridged().await;
+    let forged = post_to(
+        &other,
+        &key,
+        path,
+        now,
+        "nonce-rcpt-eeeeeeeeeeee",
+        "{\"address\":\"bob@n3xu5.art\"}",
+    )
+    .await;
+    assert_eq!(forged.status, 401);
 }
 
 fn delivery(user_id: i64, uuid: &str, body: &[u8]) -> String {
@@ -248,6 +324,13 @@ async fn the_patched_reference_email_gate_delivers_end_to_end() {
     let (state, _, jwk) = bridged().await;
     let (secret, public) = recipient();
     let bob = user_id(&state, "bob").await;
+    // A member with only the key their browser made, and no mailbox row.
+    sqlx::query("UPDATE users SET pgp_pubkey = NULL, pgp_fpr = NULL, data_pubkey = ? WHERE id = ?")
+        .bind(&public)
+        .bind(bob)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
 
     // A live n3xu5d on a port.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -292,9 +375,7 @@ async fn the_patched_reference_email_gate_delivers_end_to_end() {
             "url": format!("http://127.0.0.1:{port}/internal/mail"),
             "host": COOP,
             "jwk": jwk,
-            "user_id": bob,
             "address": "bob@n3xu5.art",
-            "pgp_pubkey": public,
         })
         .to_string(),
     )

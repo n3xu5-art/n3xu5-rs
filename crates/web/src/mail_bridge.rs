@@ -1,9 +1,12 @@
 //! The hybrid mail bridge (RS-41): `POST /internal/mail` on a co-op tenant. During the hybrid
 //! phase, Cloudflare Email Routing still hands inbound mail to the reference's `email-gate`,
-//! which encrypts it to the recipient's keys. With the dual-write in
-//! `deploy/email-gate-bridge.patch`, it then POSTs the result here as well as storing it in R2
-//! and D1. Nothing here ever sees plaintext: the body is the binary OpenPGP message
-//! `email-gate` put in R2, and `enc_meta` the armored one it put in `mail_objects`.
+//! which encrypts it to the recipient's keys. With `deploy/email-gate-bridge.patch` it asks
+//! `/internal/mail/rcpt` who an address belongs to, encrypts, and POSTs the result here. Nothing
+//! here ever sees plaintext: the body is a binary OpenPGP message and `enc_meta` an armored one.
+//!
+//! **Addresses:** a row in `crew_emails`, or `<handle>@<email domain>` for any member (the IdP
+//! tenant's `email_domain`). The handle needs no row, so a rename moves the address with it and
+//! members get mail without getting a sending identity.
 //!
 //! **Signed:** `X-N3xu5-Timestamp`, `X-N3xu5-Nonce` and `X-N3xu5-Signature` (base64 ed25519)
 //! over `n3xu5_auth::signed`'s canonical message (method, path, time, nonce, body hash), with
@@ -16,6 +19,7 @@
 //! MESSAGE-----…", "body": "<base64 of the binary message>"}`. Stored under the same key in
 //! the `mail` namespace, with the same `mail_objects` row `email-gate` writes.
 
+use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Request, State};
@@ -32,11 +36,14 @@ use crate::error::AppError;
 use crate::state::AppState;
 
 pub const PATH: &str = "/internal/mail";
+pub const RCPT_PATH: &str = "/internal/mail/rcpt";
 /// Cloudflare Email Routing's own message limit is 25 MiB; base64 and JSON add a third.
 const MAX_BODY: usize = 40 * 1024 * 1024;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route(PATH, post(receive))
+    Router::new()
+        .route(PATH, post(receive))
+        .route(RCPT_PATH, post(rcpt))
 }
 
 #[derive(Deserialize)]
@@ -57,6 +64,67 @@ fn header_str<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 async fn receive(State(state): State<AppState>, req: Request) -> Result<Response, AppError> {
+    let body = signed_body(&state, req, PATH).await?;
+    store(&state, &body).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lookup {
+    address: String,
+}
+
+type Recipient = (i64, Option<String>, Option<String>, Option<String>);
+
+/// Who an address belongs to, and the public keys to encrypt to. `404` for anyone else.
+async fn rcpt(State(state): State<AppState>, req: Request) -> Result<Response, AppError> {
+    let body = signed_body(&state, req, RCPT_PATH).await?;
+    let Ok(l) = serde_json::from_slice::<Lookup>(&body) else {
+        return Err(AppError::new(StatusCode::BAD_REQUEST, "body: {address}"));
+    };
+    let address = l.address.trim();
+    let db = state.db().await;
+    let mut found: Option<Recipient> = sqlx::query_as(
+        "SELECT u.id, u.pgp_pubkey, u.data_pubkey, ce.forward_to
+           FROM crew_emails ce JOIN users u ON u.id = ce.user_id
+          WHERE ce.address = ? COLLATE NOCASE AND u.disabled = 0",
+    )
+    .bind(address)
+    .fetch_optional(&db)
+    .await?;
+    if found.is_none()
+        && let Some((handle, domain)) = address.rsplit_once('@')
+        && state.0.config.tenants.iter().any(|t| {
+            t.email_domain
+                .as_deref()
+                .is_some_and(|d| d.eq_ignore_ascii_case(domain))
+        })
+    {
+        found = sqlx::query_as(
+            "SELECT id, pgp_pubkey, data_pubkey, NULL FROM users
+              WHERE handle = ? COLLATE NOCASE AND disabled = 0",
+        )
+        .bind(handle)
+        .fetch_optional(&db)
+        .await?;
+    }
+    let Some((user_id, pgp_pubkey, data_pubkey, forward_to)) = found else {
+        return Ok(json(
+            StatusCode::NOT_FOUND,
+            "{\"error\":\"no such address\"}",
+        ));
+    };
+    Ok(Json(serde_json::json!({
+        "user_id": user_id,
+        "pgp_pubkey": pgp_pubkey,
+        "data_pubkey": data_pubkey,
+        "forward_to": forward_to,
+    }))
+    .into_response())
+}
+
+/// The request's body, once its signature, time and nonce check out.
+async fn signed_body(state: &AppState, req: Request, path: &str) -> Result<Bytes, AppError> {
     let coop = req
         .extensions()
         .get::<Tenant>()
@@ -68,7 +136,7 @@ async fn receive(State(state): State<AppState>, req: Request) -> Result<Response
     let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else {
         return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too large"));
     };
-    let unauthorized = || Err(AppError::new(StatusCode::UNAUTHORIZED, "unauthorized"));
+    let unauthorized = || AppError::new(StatusCode::UNAUTHORIZED, "unauthorized");
     let h = &parts.headers;
     let (Some(ts), Some(nonce), Some(sig)) = (
         header_str(h, "x-n3xu5-timestamp").and_then(|t| t.parse::<i64>().ok()),
@@ -77,11 +145,11 @@ async fn receive(State(state): State<AppState>, req: Request) -> Result<Response
             .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok())
             .and_then(|v| <[u8; 64]>::try_from(v).ok()),
     ) else {
-        return unauthorized();
+        return Err(unauthorized());
     };
     let signed = n3xu5_auth::signed::SignedRequest {
         method: "POST",
-        path: PATH,
+        path,
         timestamp: ts,
         nonce,
         body: &body,
@@ -89,9 +157,9 @@ async fn receive(State(state): State<AppState>, req: Request) -> Result<Response
     let now = crate::idp::now_secs() as i64;
     if let Err(e) = n3xu5_auth::signed::verify(key, &signed, &sig, now, *max_skew, nonces) {
         tracing::warn!(error = %e, "mail bridge: refused");
-        return unauthorized();
+        return Err(unauthorized());
     }
-    store(&state, &body).await
+    Ok(body)
 }
 
 /// The signed delivery, checked and stored.

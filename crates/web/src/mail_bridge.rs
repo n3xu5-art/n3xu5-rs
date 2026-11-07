@@ -74,7 +74,51 @@ struct Lookup {
     address: String,
 }
 
-type Recipient = (i64, Option<String>, Option<String>, Option<String>);
+/// `(user id, PGP key, browser data key, forward address)`.
+pub(crate) type Recipient = (i64, Option<String>, Option<String>, Option<String>);
+
+/// Members' own addresses are on this domain, the IdP tenant's `email_domain`, once mail reaches
+/// n3xu5d. Without the bridge only `crew_emails` holds addresses, as in the reference.
+pub(crate) fn email_domain(state: &AppState) -> Option<&str> {
+    let config = &state.0.config;
+    config.mail_bridge.as_ref()?;
+    config
+        .tenants
+        .iter()
+        .find_map(|t| t.email_domain.as_deref())
+}
+
+/// An address's owner: a `crew_emails` row, else a member's `<handle>@<email domain>`.
+pub(crate) async fn resolve(
+    state: &AppState,
+    db: &sqlx::SqlitePool,
+    address: &str,
+) -> Result<Option<Recipient>, AppError> {
+    let row: Option<Recipient> = sqlx::query_as(
+        "SELECT u.id, u.pgp_pubkey, u.data_pubkey, ce.forward_to
+           FROM crew_emails ce JOIN users u ON u.id = ce.user_id
+          WHERE ce.address = ? COLLATE NOCASE AND u.disabled = 0",
+    )
+    .bind(address)
+    .fetch_optional(db)
+    .await?;
+    if row.is_some() {
+        return Ok(row);
+    }
+    let Some((handle, domain)) = address.rsplit_once('@') else {
+        return Ok(None);
+    };
+    if !email_domain(state).is_some_and(|d| d.eq_ignore_ascii_case(domain)) {
+        return Ok(None);
+    }
+    Ok(sqlx::query_as(
+        "SELECT id, pgp_pubkey, data_pubkey, NULL FROM users
+          WHERE handle = ? COLLATE NOCASE AND disabled = 0",
+    )
+    .bind(handle)
+    .fetch_optional(db)
+    .await?)
+}
 
 /// Who an address belongs to, and the public keys to encrypt to. `404` for anyone else.
 async fn rcpt(State(state): State<AppState>, req: Request) -> Result<Response, AppError> {
@@ -82,33 +126,10 @@ async fn rcpt(State(state): State<AppState>, req: Request) -> Result<Response, A
     let Ok(l) = serde_json::from_slice::<Lookup>(&body) else {
         return Err(AppError::new(StatusCode::BAD_REQUEST, "body: {address}"));
     };
-    let address = l.address.trim();
     let db = state.db().await;
-    let mut found: Option<Recipient> = sqlx::query_as(
-        "SELECT u.id, u.pgp_pubkey, u.data_pubkey, ce.forward_to
-           FROM crew_emails ce JOIN users u ON u.id = ce.user_id
-          WHERE ce.address = ? COLLATE NOCASE AND u.disabled = 0",
-    )
-    .bind(address)
-    .fetch_optional(&db)
-    .await?;
-    if found.is_none()
-        && let Some((handle, domain)) = address.rsplit_once('@')
-        && state.0.config.tenants.iter().any(|t| {
-            t.email_domain
-                .as_deref()
-                .is_some_and(|d| d.eq_ignore_ascii_case(domain))
-        })
-    {
-        found = sqlx::query_as(
-            "SELECT id, pgp_pubkey, data_pubkey, NULL FROM users
-              WHERE handle = ? COLLATE NOCASE AND disabled = 0",
-        )
-        .bind(handle)
-        .fetch_optional(&db)
-        .await?;
-    }
-    let Some((user_id, pgp_pubkey, data_pubkey, forward_to)) = found else {
+    let Some((user_id, pgp_pubkey, data_pubkey, forward_to)) =
+        resolve(&state, &db, l.address.trim()).await?
+    else {
         return Ok(json(
             StatusCode::NOT_FOUND,
             "{\"error\":\"no such address\"}",

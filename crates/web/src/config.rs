@@ -463,6 +463,10 @@ pub struct RateLimits {
     /// IP's five a minute. Absent from older configs, hence the default.
     #[serde(rename = "RL_TOKEN", default = "default_token_limit")]
     pub token: Limit,
+    /// Outbound mail per member (crew and admins aren't limited). Not in the reference, where
+    /// only crew could send; here every member can, and open sign-up makes that a spam route.
+    #[serde(rename = "RL_SEND", default = "default_send_limit")]
+    pub send: Limit,
 }
 
 /// 120 redemptions a minute per client: room for a busy site, still a cap on a leaked secret.
@@ -470,6 +474,13 @@ fn default_token_limit() -> Limit {
     Limit {
         limit: 120,
         period: 60,
+    }
+}
+
+fn default_send_limit() -> Limit {
+    Limit {
+        limit: 30,
+        period: 86_400,
     }
 }
 
@@ -486,6 +497,7 @@ impl Default for RateLimits {
                 period: 60,
             },
             token: default_token_limit(),
+            send: default_send_limit(),
         }
     }
 }

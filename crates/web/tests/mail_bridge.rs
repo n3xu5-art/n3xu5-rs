@@ -437,3 +437,33 @@ async fn the_patched_reference_email_gate_delivers_end_to_end() {
     let meta = n3xu5_pgp::decrypt_text(meta.as_bytes(), &secret, PASS).unwrap();
     assert!(meta.contains("\"subject\":\"Hello bridge\""), "{meta}");
 }
+
+#[tokio::test]
+async fn every_member_can_send_up_to_the_daily_limit() {
+    let (state, _, _) = bridged().await;
+    let db = state.db().await;
+    sqlx::query(
+        "DELETE FROM crew_emails WHERE user_id = (SELECT id FROM users WHERE handle = 'bob')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let mut bob = Client::on(&state);
+    bob.host = COOP.into();
+    bob.jar.insert("n3xu5_session".into(), "bob".into());
+    for n in 0..=30 {
+        let r = bob
+            .send(
+                Request::post("/api/mail/send").header("content-type", "application/json"),
+                Body::from(r#"{"to":"someone@example.org","subject":"s","body":"hello"}"#),
+            )
+            .await;
+        if n < 30 {
+            assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+        } else {
+            assert!(r.body.contains("sending limit"), "{}", r.body);
+        }
+    }
+    let m = state.0.mailer.outbox().last().unwrap().clone();
+    assert!(m.from.unwrap().starts_with("bob@"), "their own address");
+}

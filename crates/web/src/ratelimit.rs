@@ -17,6 +17,7 @@ pub struct Limiters {
     auth: DefaultKeyedRateLimiter<String>,
     msg: DefaultKeyedRateLimiter<String>,
     token: DefaultKeyedRateLimiter<String>,
+    send: DefaultKeyedRateLimiter<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub enum Bucket {
     Msg,
     /// Keyed by an authenticated confidential client's `client_id`, not an IP.
     Token,
+    /// Keyed by a member's user id: mail sent through the relay.
+    Send,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -42,6 +45,7 @@ impl Limiters {
             auth: limiter(limits.auth),
             msg: limiter(limits.msg),
             token: limiter(limits.token),
+            send: limiter(limits.send),
         }
     }
 
@@ -51,6 +55,7 @@ impl Limiters {
             Bucket::Auth => &self.auth,
             Bucket::Msg => &self.msg,
             Bucket::Token => &self.token,
+            Bucket::Send => &self.send,
         };
         l.check_key(&client.to_string()).is_ok()
     }

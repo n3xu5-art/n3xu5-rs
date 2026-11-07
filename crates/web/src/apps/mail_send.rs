@@ -41,6 +41,7 @@ use super::{App, esc};
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::mailer::Message;
+use crate::ratelimit::Bucket;
 use crate::session::Session;
 use crate::state::AppState;
 
@@ -65,11 +66,15 @@ pub async fn sender_identity(
     sess: &Session,
     site_domain: &str,
 ) -> Result<Option<Identity>, AppError> {
-    let real: Option<String> =
+    let row: Option<String> =
         sqlx::query_scalar("SELECT address FROM crew_emails WHERE user_id = ? LIMIT 1")
             .bind(sess.user_id.0)
             .fetch_optional(db)
             .await?;
+    // Every member has an address: their handle at the IdP's email domain.
+    let real = row.or_else(|| {
+        crate::mail_bridge::email_domain(state).map(|d| format!("{}@{d}", sess.handle))
+    });
     let Some(real) = real else { return Ok(None) };
     let sending = state
         .0
@@ -137,21 +142,14 @@ async fn recipient_keys(
     db: &SqlitePool,
     to: &str,
 ) -> Result<(Vec<Cert>, bool), AppError> {
-    let crew: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT u.pgp_pubkey, u.data_pubkey FROM crew_emails ce JOIN users u ON u.id = ce.user_id
-          WHERE ce.address = ? COLLATE NOCASE",
-    )
-    .bind(to)
-    .fetch_optional(db)
-    .await?;
+    let member = crate::mail_bridge::resolve(state, db, to).await?;
     let now = crate::idp::now_secs() as i64;
-    let is_crew = crew.is_some();
-    if let Some((Some(pgp), data)) = &crew
-        && !pgp.is_empty()
-    {
-        let keys: Vec<Cert> = [Some(pgp.as_str()), data.as_deref()]
+    let is_crew = member.is_some();
+    if let Some((_, pgp, data, _)) = &member {
+        let keys: Vec<Cert> = [pgp.as_deref(), data.as_deref()]
             .into_iter()
             .flatten()
+            .filter(|a| !a.is_empty())
             .filter_map(|a| Cert::from_armored(a).ok())
             .filter(|c| c.can_encrypt(now))
             .collect();
@@ -673,7 +671,7 @@ async fn send(
     } else {
         s(&f.subject)
     };
-    if let Err(e) = relay(state, &identity, to, subject, text, html).await {
+    if let Err(e) = relay(state, sess, &identity, to, subject, text, html).await {
         return Ok(compose_form(&f, &err_note(&esc(&e)), sess));
     }
     Ok(super::doc(
@@ -697,12 +695,22 @@ async fn send(
 /// `sendMail` through the configured relay.
 async fn relay(
     state: &AppState,
+    sess: &Session,
     id: &Identity,
     to: &str,
     subject: &str,
     text: String,
     html: Option<String>,
 ) -> Result<(), String> {
+    let limited = sess.role == n3xu5_core::Role::User;
+    if limited
+        && !state
+            .limiters()
+            .await
+            .allow(Bucket::Send, &sess.user_id.0.to_string())
+    {
+        return Err("you've reached today's sending limit: try again tomorrow".to_string());
+    }
     state
         .0
         .mailer
@@ -820,7 +828,7 @@ async fn api_send(
     } else {
         "(no subject)".into()
     };
-    if let Err(e) = relay(&state, &id, &to, &subject, body_text, None).await {
+    if let Err(e) = relay(&state, sess, &id, &to, &subject, body_text, None).await {
         return Ok(err(StatusCode::BAD_GATEWAY, e));
     }
     Ok(json(format!(

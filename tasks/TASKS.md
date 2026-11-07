@@ -1304,6 +1304,37 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-95 — the desktop app: cancel a sign-in, upload, send · O · M · brief (C, 2026-11-07)
+Builds on RS-93 and RS-94. Change `crates/member` and `bins/n3xu5-app` only.
+
+1. **Cancel a sign-in.** `SignIn::finish` blocks on `accept`. Add `SignIn::canceller(&self) -> Canceller`,
+   a small `Clone + Send` value that holds the loopback address, and `Canceller::cancel()`, which
+   connects to it and sends `GET /callback?cancelled=1`. `finish` then returns
+   `MemberError::Failed("sign-in cancelled")` without answering the browser with an error. The app
+   keeps the canceller and shows a **Cancel** button on the signing-in screen, which returns to
+   signed out.
+2. **Upload** (`Unlocked::upload(name: &str, bytes: &[u8]) -> Result<i64>`): exactly what
+   `static/js/files.mjs` does. Seal the name and the body with `n3xu5_client::seal_blob` and the UDK,
+   then `POST /api/files?name=<base64url, no padding, of the sealed name>` with the sealed body as
+   `application/octet-stream`, with the bearer token. Return the new id from the reply, and read
+   `files.mjs` and `crates/web/src/apps/files.rs` `api_upload` for the reply's shape. In the app, add an
+   **Upload** button and a path field on the Files tab, then reload the list. Refuse a directory or
+   a file over 100 MB with a plain message before sending.
+3. **Send** (`Member::send_mail(to, subject, body) -> Result<SendReport>`): `POST /api/mail/send` with
+   JSON `{to, subject, body}`. Read `crates/web/src/apps/mail_send.rs` `api_send` for the reply, which
+   says whether it was encrypted. The server encrypts and sends, so there's no crypto here. In the
+   app, add a **Write** button on the Mail tab with To, Subject and a multi-line body (`text_editor`),
+   and **Send**. Show "sent, encrypted" or "sent, not encrypted", or the server's error, such as the
+   daily limit.
+4. **`n3x me`** gets the same: `n3x me files put <path>` and `n3x me mail send --to <addr> --subject <s>`,
+   reading the body from stdin.
+
+**Tests:** extend `bins/n3x/tests/me.rs` so that a file put comes back through `files get` byte for
+byte, a sent message lands in the in-process server's outbox (test mode keeps one), and a cancelled
+sign-in returns an error. Add unit tests for the app's new `update` transitions.
+**Don't:** add crates, or change `crates/client`, `crates/web` or `tasks/`.
+**Done when:** `just check` passes.
+
 ### RS-93 — `crates/member`: what `n3x me` does, as a library · O · M · brief (C, 2026-11-07) · ✅ done 11-07 by C (OpenCode stalled twice)
 Plan: `docs/design/CLIENT-AND-TOOLS.md` step 4. No behaviour changes, so `bins/n3x/tests/me.rs` must
 pass with only its import lines changed, if that. Move the logic of `bins/n3x/src/me.rs` into

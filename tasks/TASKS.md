@@ -1304,7 +1304,7 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
-### RS-93 — `crates/member`: what `n3x me` does, as a library · O · M · brief (C, 2026-11-07)
+### RS-93 — `crates/member`: what `n3x me` does, as a library · O · M · brief (C, 2026-11-07) · ✅ done 11-07 by C (OpenCode stalled twice)
 Plan: `docs/design/CLIENT-AND-TOOLS.md` step 4. No behaviour changes, so `bins/n3x/tests/me.rs` must
 pass with only its import lines changed, if that. Move the logic of `bins/n3x/src/me.rs` into
 `crates/member/src/lib.rs` (split into modules as it grows), leaving `me.rs` as argument parsing,

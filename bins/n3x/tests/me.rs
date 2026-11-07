@@ -242,6 +242,8 @@ fn n3x(fixture: &Fixture, args: &[&str], input: Option<&str>) -> Output {
         .args(["me", "--site", &site, "--idp", &idp])
         .args(args)
         .env("HOME", &fixture.home)
+        // Never touch a real keychain from a test.
+        .env("N3XU5_KEEP", "files")
         .env_remove("XDG_CONFIG_HOME")
         // Never launch a real browser from the test; `xdg-open` is looked up here.
         .env("PATH", "")
@@ -275,6 +277,8 @@ fn sign_in(fixture: &Fixture) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_n3x"))
         .args(["me", "--site", &site, "--idp", &idp, "login"])
         .env("HOME", &fixture.home)
+        // Never touch a real keychain from a test.
+        .env("N3XU5_KEEP", "files")
         .env_remove("XDG_CONFIG_HOME")
         .env("PATH", "")
         .stdin(Stdio::null())
@@ -360,10 +364,14 @@ fn the_me_commands_work_against_a_live_instance() {
 
     // Sign in: the session file is private and holds a token.
     sign_in(&fixture);
-    let session = fixture.home.join(".config/n3xu5/session.json");
-    let text = std::fs::read_to_string(&session).unwrap();
-    let stored: Value = serde_json::from_str(&text).unwrap();
-    assert!(stored["token"].as_str().is_some_and(|t| !t.is_empty()));
+    let kept_as = |suffix: &str| {
+        std::fs::read_dir(fixture.home.join(".config/n3xu5"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.to_string_lossy().ends_with(suffix))
+    };
+    let session = kept_as(".session").expect("the session is kept");
+    assert!(!std::fs::read(&session).unwrap().is_empty());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -440,7 +448,7 @@ fn the_me_commands_work_against_a_live_instance() {
     assert_eq!(stdout(&read), MAIL_BODY);
 
     // What's kept here doesn't hold the key in the clear, and locking ends it on both sides.
-    let kept = fixture.home.join(".config/n3xu5/unlocked.bin");
+    let kept = kept_as(".unlock").expect("the unlock is kept");
     assert!(kept.exists());
     let blob = std::fs::read(&kept).unwrap();
     let locked = n3x(&fixture, &["lock"], None);

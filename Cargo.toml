@@ -49,6 +49,10 @@ pgp = { version = "0.21.0", default-features = false }
 rand = "0.8"
 getrandom = "0.2"
 argon2 = "0.6.0"
+# crates/client: AES-GCM for keys and file bodies, as the browser does (already in the tree via
+# rPGP), and the same Unicode normalisation of passwords as `String.normalize('NFKC')`.
+aes-gcm = "0.10.3"
+unicode-normalization = "0.1.26"
 pbkdf2 = "0.13.0"
 sha2 = "0.11.1"
 sha1 = "0.11.0"

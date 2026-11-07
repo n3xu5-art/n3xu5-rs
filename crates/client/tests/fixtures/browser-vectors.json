@@ -1,0 +1,39 @@
+{
+ "info": {
+  "kdf": {
+   "alg": "argon2id",
+   "t": 2,
+   "m": 8192,
+   "p": 1,
+   "salt": "bdNz92PRFyrhLDGsVBUShw=="
+  },
+  "udk_pass_wrapped": "WC+voMB1hQ92FftklOiqcRJqb1vba17pRE5ILp3nm2eWsVkVDNTVs7OABACdtMDoQO65oDsxrD+OBSty",
+  "recovery_kdf": {
+   "alg": "argon2id",
+   "t": 2,
+   "m": 8192,
+   "p": 1,
+   "salt": "UmDS/IshO0UXDgy5ZS+f8w=="
+  },
+  "udk_recovery_wrapped": "1Zvbb+CJA+ukw6pZMYIPLmsz3qqwq3WsKQhZ6gvu1KvMjovKBgwS2wd4twsJU7N4YXO8oor2kj/bShor",
+  "login_kdf": {
+   "alg": "argon2id",
+   "t": 2,
+   "m": 8192,
+   "p": 1,
+   "salt": "a27q1MtWeA9GNSnz+sIZOA=="
+  },
+  "udk_login_wrapped": "21YIUNtN4Le5iZVd988fYH7GTNnf3Ttr9FzjExyy4cR9bCKynyZYQRDU15phHaDdshuNZUJSP4PTeLfr",
+  "data_privkey_wrapped": "2Big9/KYq6w4/g0hNnSFD9eFqsGnWsv1Mzaf7k0m6bRhnaZjRTpr7UPFE7428lR4bFr6yw=="
+ },
+ "phrase": "  Alpha beta-gamma  delta-epsilon-zeta ",
+ "recovery": "one two three four five six seven eight nine ten eleven twelve",
+ "password": "Cáfe Pass-Word 9",
+ "udk": "x0EpD3774kPHwq1vbZ8Lxn7gS6QjtVnaq8jLxg/dOAo=",
+ "verifier": "4yARiLorstIEIRubBXU0DSNu61IjoigsHwCZgWdwcNY=",
+ "normalized": "alpha-beta-gamma-delta-epsilon-zeta",
+ "file": {
+  "plain": "a file body",
+  "blob": "Ep5bTcxyEeOPwP8PDtRIz8h1m+OYwLgbg7W9DLlYTU1f5OIMjGBZ"
+ }
+}

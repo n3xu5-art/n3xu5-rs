@@ -2141,6 +2141,22 @@ name = "n3xu5-board"
 version = "0.0.0"
 
 [[package]]
+name = "n3xu5-client"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm",
+ "argon2 0.6.0",
+ "base64 0.23.1",
+ "getrandom 0.2.17",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "n3xu5-core"
 version = "0.0.0"
 dependencies = [

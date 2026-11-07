@@ -28,7 +28,7 @@ typos:
 
 # The crates native clients and the browser will share must stay wasm-buildable.
 wasm:
-    cargo build -p n3xu5-core -p n3xu5-api -p n3xu5-pgp --target wasm32-unknown-unknown
+    cargo build -p n3xu5-core -p n3xu5-api -p n3xu5-pgp -p n3xu5-client --target wasm32-unknown-unknown
 
 # Pinned read-only export of WebDev/n3xu5 → .reference/<sha>/, linked as ./reference (never deletes; new sha = new dir)
 ref-sync:

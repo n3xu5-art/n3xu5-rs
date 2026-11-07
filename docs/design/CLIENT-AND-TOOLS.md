@@ -1,8 +1,7 @@
 # The native client and the tools after it
 
-Draft, 2026-11-07. Covers the native client (PLAN 4.2, D-28), then a password manager, an
-authenticator and crypto wallets. Nothing here is decided until Nova answers the questions at
-the end.
+Decided 2026-11-07 (Nova). Covers the native client (PLAN 4.2, D-28), then a password manager, an
+authenticator and crypto wallets.
 
 ## The rule all of this rests on
 
@@ -11,7 +10,7 @@ Password unlock is the default, and the sign-in password reaches the IdP in the 
 compromised server could capture a password and open it. That's an acceptable default for
 mail and files. It isn't for a password vault, and never for wallet keys.
 
-**So the first job is the password split:** the client derives two values from the password, one
+**So the first job after the core is the password split:** the client derives two values from the password, one
 to sign in and one to unlock, and the server only ever sees the first (Proton's approach, already
 named as the post-launch fix in KEYS.md). Every tool below is safer for it, and it costs members
 nothing in ease of use. It needs the same code in browsers and native, which is step 1.
@@ -44,8 +43,7 @@ Compiles for native and wasm32, so PLAN 4.1 (browser crypto in Rust) uses the sa
 Files, mail, calendar and the forum, decrypting locally. The app ships as a signed release, so a
 compromised server can't swap its code, which is the real gain over a web page.
 
-**To decide:** `iced`, `egui` or Tauri. Recommendation: `iced`. It's all Rust, as D-28 asks, and it
-suits forms and lists. Tauri is quicker but brings a web view back in.
+**Toolkit:** `iced`. It's all Rust, as D-28 asks, and it suits forms and lists.
 
 ## 5. Vault and authenticator
 
@@ -53,7 +51,7 @@ suits forms and lists. Tauri is quicker but brings a web view back in.
 It keeps its own master password, though, so members would have a second secret, which goes
 against one password (Nova, 11-06). Its clients are also not all Rust.
 
-Recommendation: **our own small vault** on the existing data key: items encrypted on the client,
+**Decided: our own small vault** on the existing data key: items encrypted on the client,
 synced as opaque blobs, with import from Bitwarden's export. Autofill stays out of the first
 version. Browser extensions and mobile autofill are most of the work in any password manager.
 
@@ -66,20 +64,24 @@ provider comes later.
 - **Never custody.** n3xu5 doesn't hold, transmit or exchange members' coins, and offers no
   swaps. Holding funds for others brings money-transmission law; that needs a lawyer before
   anything changes.
-- **Keys stay on the device.** A wallet seed gets its own secret and is never wrapped by the
-  password unlock, the recovery phrase or the data key, and is never synced by default.
-- **Order:** watch-only balances first (public addresses, no keys at stake), then signing on
-  desktop, then hardware wallets. Audit before any signing code ships.
+- **Keys stay on the device by default.** A wallet seed gets its own secret and is never wrapped
+  by the password unlock, the recovery phrase or the data key.
+- **Order:** Bitcoin first. Watch-only balances (public addresses, no keys at stake), then signing
+  on desktop, then hardware wallets. Audit before any signing code ships.
+- **Later, cloud storage for wallet keys (Nova, 11-07).** Members should eventually be able to store
+  and retrieve their keys easily through n3xu5. That comes well after signing, as an extremely
+  locked-down opt-in: encrypted on the device under a separate secret, so the server only ever
+  holds a blob it can't open, with its own audit first. Whether storing such blobs counts as
+  custody is a question for a lawyer before it ships.
 - **No financial advice** in the product: no prices nudging trades, no recommendations.
 
 BTCPay for paid upgrades (PLAN 2.9) is separate: the co-op receiving payments, not members'
 wallets.
 
-## Questions for Nova
+## Decisions (Nova, 2026-11-07)
 
-1. **Password split first?** It delays the vault, and it makes every member re-derive once at
-   next sign-in. Recommendation: yes.
-2. **Desktop toolkit:** `iced`, as recommended above?
-3. **Vault:** our own, or Vaultwarden with a second password?
-4. **Wallets:** which coins first, and is watch-only a useful first version for you?
-5. **Android:** does this replace `Native/n3xu5` (the C2-Panel app), or sit beside it?
+1. The password split comes first.
+2. The desktop toolkit is `iced`.
+3. The vault is our own, with Bitwarden import and no autofill at first.
+4. Wallets start with Bitcoin, watch-only. Cloud storage of keys comes later, as above.
+5. The Android member app is new. C2-Panel stays separate, as Nova's operator tool.

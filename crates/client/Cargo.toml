@@ -1,0 +1,26 @@
+[package]
+name = "n3xu5-client"
+description = "What a member's own device does: unlock their keys, open their data. No IO, no UI. Must build for wasm32."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aes-gcm = { workspace = true }
+argon2 = { workspace = true, default-features = false, features = ["alloc"] }
+base64 = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+unicode-normalization = { workspace = true }
+
+[target.wasm32-unknown-unknown.dependencies]
+getrandom = { workspace = true, features = ["js"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

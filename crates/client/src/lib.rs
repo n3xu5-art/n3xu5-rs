@@ -1,0 +1,204 @@
+//! What a member's own device does with their keys (`docs/design/CLIENT-AND-TOOLS.md`): the
+//! Rust twin of `static/js/udk.mjs`. No IO and no UI, so the `n3x` client, the desktop app, the
+//! Android app and the browser's WebAssembly can all share it. Must build for wasm32.
+//!
+//! The user data key (UDK) is 32 random bytes. The server only holds it wrapped, under keys
+//! stretched from what the member knows. `tests/browser_vectors.rs` holds this code to what the
+//! browser made, so a key set up in either opens in the other.
+//!
+//! Everything a blob needs travels with it: `IV (12 bytes) || AES-256-GCM(key, plaintext)`.
+
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Key, Nonce};
+use argon2::{Algorithm, Argon2, Params, Version};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use rand::RngCore as _;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use unicode_normalization::UnicodeNormalization as _;
+
+const IV_LEN: usize = 12;
+/// Far above anything `udk.mjs` writes (64 MiB). The parameters come from the server, and a
+/// hostile one shouldn't be able to make a device allocate without limit.
+const MAX_KDF_KIB: u32 = 1024 * 1024;
+const MAX_KDF_TIME: u32 = 64;
+const MAX_KDF_LANES: u32 = 16;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ClientError {
+    /// Kept vague on purpose: which step failed says nothing a member can use.
+    #[error("that didn't open your keys")]
+    NotOpened,
+    #[error("the key settings can't be read")]
+    BadSettings,
+}
+
+/// The Argon2id settings stored beside a wrapped key.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Kdf {
+    pub alg: String,
+    pub t: u32,
+    pub m: u32,
+    pub p: u32,
+    pub salt: String,
+}
+
+/// What `GET /api/account/keyless` returns, as far as unlocking goes.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct KeyInfo {
+    pub kdf: Option<Kdf>,
+    pub udk_pass_wrapped: Option<String>,
+    pub recovery_kdf: Option<Kdf>,
+    pub udk_recovery_wrapped: Option<String>,
+    pub login_kdf: Option<Kdf>,
+    pub udk_login_wrapped: Option<String>,
+    pub data_privkey_wrapped: Option<String>,
+}
+
+/// `normPass`: a diceware phrase however it was typed.
+pub fn normalize_phrase(phrase: &str) -> String {
+    let folded: String = phrase.nfkc().collect();
+    let mut out = String::new();
+    let mut gap = false;
+    for c in js_trim(&folded).to_lowercase().chars() {
+        if c == '-' || is_js_space(c) {
+            gap = true;
+        } else {
+            if gap {
+                out.push('-');
+            }
+            gap = false;
+            out.push(c);
+        }
+    }
+    if gap {
+        out.push('-');
+    }
+    out
+}
+
+/// A sign-in password is kept as typed: folding it would throw away what makes it strong.
+pub fn normalize_password(password: &str) -> String {
+    password.nfkc().collect()
+}
+
+/// JavaScript's `\s` and `trim()`, which differ from Rust's `char::is_whitespace` on U+FEFF
+/// and U+0085.
+fn is_js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
+    )
+}
+
+fn js_trim(s: &str) -> &str {
+    s.trim_matches(is_js_space)
+}
+
+/// Stretch already-normalised text into a 32-byte key.
+fn stretch(text: &str, kdf: &Kdf) -> Result<[u8; 32], ClientError> {
+    let sane = kdf.alg == "argon2id"
+        && (1..=MAX_KDF_TIME).contains(&kdf.t)
+        && kdf.m <= MAX_KDF_KIB
+        && (1..=MAX_KDF_LANES).contains(&kdf.p);
+    if !sane {
+        return Err(ClientError::BadSettings);
+    }
+    let salt = STANDARD
+        .decode(&kdf.salt)
+        .map_err(|_| ClientError::BadSettings)?;
+    let params =
+        Params::new(kdf.m, kdf.t, kdf.p, Some(32)).map_err(|_| ClientError::BadSettings)?;
+    let mut out = [0u8; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(text.as_bytes(), &salt, &mut out)
+        .map_err(|_| ClientError::BadSettings)?;
+    Ok(out)
+}
+
+/// `decryptBlob`.
+pub fn open_blob(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, ClientError> {
+    if blob.len() < IV_LEN {
+        return Err(ClientError::NotOpened);
+    }
+    let (iv, body) = blob.split_at(IV_LEN);
+    let iv: [u8; IV_LEN] = iv.try_into().map_err(|_| ClientError::NotOpened)?;
+    Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key))
+        .decrypt(&Nonce::from(iv), body)
+        .map_err(|_| ClientError::NotOpened)
+}
+
+/// `encryptBlob`.
+pub fn seal_blob(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, ClientError> {
+    let mut iv = [0u8; IV_LEN];
+    rand::rngs::OsRng.fill_bytes(&mut iv);
+    let body = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key))
+        .encrypt(&Nonce::from(iv), plain)
+        .map_err(|_| ClientError::NotOpened)?;
+    let mut out = iv.to_vec();
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+fn unwrap_udk(text: &str, kdf: &Kdf, wrapped: &str) -> Result<[u8; 32], ClientError> {
+    let blob = STANDARD
+        .decode(wrapped)
+        .map_err(|_| ClientError::BadSettings)?;
+    open_blob(&stretch(text, kdf)?, &blob)?
+        .try_into()
+        .map_err(|_| ClientError::NotOpened)
+}
+
+/// `unlockWithAnything`: whatever a new device was given, in the browser's order. A twelve-word
+/// phrase tries the recovery wrapper first, then the password, then a chosen passphrase.
+pub fn unlock(typed: &str, info: &KeyInfo) -> Result<[u8; 32], ClientError> {
+    let phrase = normalize_phrase(typed);
+    let mut tries: Vec<(String, &Kdf, &String)> = Vec::new();
+    if let (Some(k), Some(w)) = (&info.recovery_kdf, &info.udk_recovery_wrapped)
+        && phrase.split('-').count() == 12
+    {
+        tries.push((phrase.clone(), k, w));
+    }
+    if let (Some(k), Some(w)) = (&info.login_kdf, &info.udk_login_wrapped) {
+        tries.push((normalize_password(typed), k, w));
+    }
+    if let (Some(k), Some(w)) = (&info.kdf, &info.udk_pass_wrapped) {
+        tries.push((phrase, k, w));
+    }
+    let mut last = ClientError::NotOpened;
+    for (text, kdf, wrapped) in tries {
+        match unwrap_udk(&text, kdf, wrapped) {
+            Ok(udk) => return Ok(udk),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+/// The armored data private key, which mail is decrypted with.
+pub fn data_private_key(udk: &[u8; 32], info: &KeyInfo) -> Result<String, ClientError> {
+    let wrapped = info
+        .data_privkey_wrapped
+        .as_ref()
+        .ok_or(ClientError::BadSettings)?;
+    let blob = STANDARD
+        .decode(wrapped)
+        .map_err(|_| ClientError::BadSettings)?;
+    String::from_utf8(open_blob(udk, &blob)?).map_err(|_| ClientError::NotOpened)
+}
+
+/// `verifier`: proof of holding the UDK, which the server asks for before its wrappers change.
+pub fn verifier(udk: &[u8; 32]) -> String {
+    let mut h = Sha256::new();
+    h.update(b"n3xu5 udk verifier v1");
+    h.update(udk);
+    STANDARD.encode(h.finalize())
+}

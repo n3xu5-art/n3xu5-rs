@@ -748,7 +748,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
   <label>content</label><textarea aria-label=\"content\" name=\"content\" placeholder=\"# hello\"></textarea>
   <input type=\"submit\" value=\"save page →\"></form>
 <h2>change password</h2>
-<p class=\"hint\">Your password is only ever typed at <a href=\"https://{idp}/password\">{idp}</a>, never on this site. Change it there.</p>
+<p class=\"hint\">Change your password at <a href=\"https://{idp}/password\">{idp}</a>.</p>
 <h2>change handle</h2>
 <p class=\"hint\">Any @-address that matches your <em>old</em> handle renames with you automatically; mail to the old address stops working the instant you do this. Custom addresses are untouched. Posts and calendar entries you already made keep your old name attached — same as a git commit. Your pages above follow your handle automatically too, since their URL is derived from it live.</p>
 {handle_form}
@@ -815,7 +815,6 @@ mod api {
     use axum::extract::State;
     use axum::http::{HeaderMap, StatusCode, header};
     use axum::response::{IntoResponse, Response};
-    use n3xu5_auth::credential::{Credential as _, PasswordCredential};
     use serde_json::{Map, Value};
 
     use super::super::admin::{raw, text, truthy};
@@ -1073,7 +1072,7 @@ mod api {
         let row: KeylessRow = sqlx::query_as(
             "SELECT udk_pass_kdf, udk_pass_wrapped, data_pubkey, data_privkey_wrapped,
                     udk_recovery_kdf, udk_recovery_wrapped, udk_login_kdf, udk_login_wrapped,
-                    udk_login_for, pass_hash FROM users WHERE id = ?",
+                    udk_login_for, pass_hash, auth_salt, auth_v FROM users WHERE id = ?",
         )
         .bind(sess.user_id.0)
         .fetch_one(&state.db().await)
@@ -1104,6 +1103,12 @@ mod api {
             ),
             _ => String::new(),
         };
+        // On the password split, what a new wrapper needs. Absent otherwise, as for the rest.
+        let split = match (row.auth_v, row.auth_salt.as_deref()) {
+            (1, Some(salt)) => format!(",\"auth_salt\":{}", opt_str(Some(salt))),
+            _ => String::new(),
+        };
+        let login = format!("{login}{split}");
         Ok(json(format!(
             "{{\"kdf\":{},\"udk_pass_wrapped\":{},\"data_pubkey\":{},\"data_privkey_wrapped\":{}{recovery}{login}}}",
             parsed(row.udk_pass_kdf),
@@ -1240,6 +1245,8 @@ mod api {
         udk_login_kdf: Option<String>,
         udk_login_wrapped: Option<String>,
         udk_login_for: Option<String>,
+        auth_salt: Option<String>,
+        auth_v: i64,
         pass_hash: String,
     }
 
@@ -1265,12 +1272,14 @@ mod api {
             _ => return Ok(forbidden_without_key()),
         };
         let db = state.db().await;
-        let (held, pass_hash, recovery): (Option<String>, String, Option<String>) = sqlx::query_as(
-            "SELECT udk_verifier, pass_hash, udk_recovery_wrapped FROM users WHERE id = ?",
+        let row: (Option<String>, String, Option<String>, Option<String>, i64) = sqlx::query_as(
+            "SELECT udk_verifier, pass_hash, udk_recovery_wrapped, auth_salt, auth_v
+               FROM users WHERE id = ?",
         )
         .bind(sess.user_id.0)
         .fetch_one(&db)
         .await?;
+        let (held, pass_hash, recovery, auth_salt, auth_v) = row;
         {
             use subtle::ConstantTimeEq as _;
             let held = held.unwrap_or_default();
@@ -1309,7 +1318,7 @@ mod api {
             )
             .into_response());
         }
-        if !PasswordCredential.verify(password, &pass_hash) {
+        if !crate::split::verify(password, &pass_hash, auth_salt.as_deref(), auth_v) {
             return Ok(wrong_password());
         }
         sqlx::query(
@@ -1358,8 +1367,14 @@ mod api {
             && salt_ok;
         let null = Value::Null;
         ok.then(|| {
+            // `v: 2` marks a wrapper under the unlock half of the password split.
+            let v = if k("v").and_then(Value::as_i64) == Some(2) {
+                ",\"v\":2"
+            } else {
+                ""
+            };
             format!(
-                "{{\"alg\":\"argon2id\",\"t\":{},\"m\":{},\"p\":{},\"salt\":{}}}",
+                "{{\"alg\":\"argon2id\",\"t\":{},\"m\":{},\"p\":{},\"salt\":{}{v}}}",
                 raw(k("t").unwrap_or(&null)),
                 raw(k("m").unwrap_or(&null)),
                 raw(k("p").unwrap_or(&null)),

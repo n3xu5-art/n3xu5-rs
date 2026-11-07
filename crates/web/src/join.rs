@@ -18,7 +18,6 @@ use axum::extract::{FromRequestParts, Request, State};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use axum::routing::any;
-use n3xu5_auth::credential::{Credential, PasswordCredential};
 
 use crate::config::TenantKind;
 use crate::error::AppError;
@@ -53,6 +52,7 @@ struct JoinForm {
     invite: String,
     handle: String,
     password: String,
+    auth_salt: String,
     pgp_pubkey: String,
 }
 
@@ -117,6 +117,7 @@ async fn join(State(state): State<AppState>, req: Request) -> Result<Response, A
             "invite" => f.invite = v.into_owned(),
             "handle" => f.handle = v.into_owned(),
             "password" => f.password = v.into_owned(),
+            "auth_salt" => f.auth_salt = v.into_owned(),
             "pgp_pubkey" => f.pgp_pubkey = v.into_owned(),
             _ => {}
         }
@@ -175,6 +176,7 @@ async fn register(
     let db = state.db().await;
     if open_signup {
         return open_register(
+            state,
             &db,
             f,
             join.open_per_hour,
@@ -208,13 +210,18 @@ async fn register(
         return Ok(Err("crew invites require a pgp public key"));
     }
 
+    let Some(enrolled) = crate::split::enroll(state, &f.password, &f.auth_salt) else {
+        return Ok(Err("could not save that password"));
+    };
     let mut tx = db.begin().await?;
     let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
-        "INSERT INTO users (handle, pass_hash, role, pgp_pubkey, pgp_fpr, invited_by, js_enabled)
-         VALUES (?, ?, ?, ?, ?, ?, 1) RETURNING id",
+        "INSERT INTO users (handle, pass_hash, auth_salt, auth_v, role, pgp_pubkey, pgp_fpr, invited_by, js_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) RETURNING id",
     )
     .bind(&f.handle)
-    .bind(PasswordCredential.enroll(&f.password))
+    .bind(&enrolled.pass_hash)
+    .bind(&enrolled.salt)
+    .bind(enrolled.v)
     .bind(&inv.role)
     .bind((!pubkey.is_empty()).then_some(pubkey))
     .bind(&fpr)
@@ -263,6 +270,7 @@ async fn register(
 
 /// Open sign-up: a plain member, no invite, no grants. Capped instance-wide per hour.
 async fn open_register(
+    state: &AppState,
     db: &sqlx::SqlitePool,
     f: &JoinForm,
     per_hour: i64,
@@ -289,11 +297,16 @@ async fn open_register(
         }
         fpr = Some(cert.fingerprint());
     }
+    let Some(enrolled) = crate::split::enroll(state, &f.password, &f.auth_salt) else {
+        return Ok(Err("could not save that password"));
+    };
     let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
-        "INSERT INTO users (js_enabled, handle, pass_hash, role, pgp_pubkey, pgp_fpr, joined_open, files_quota) VALUES (1, ?, ?, 'user', ?, ?, 1, ?) RETURNING id",
+        "INSERT INTO users (js_enabled, handle, pass_hash, auth_salt, auth_v, role, pgp_pubkey, pgp_fpr, joined_open, files_quota) VALUES (1, ?, ?, ?, ?, 'user', ?, ?, 1, ?) RETURNING id",
     )
     .bind(&f.handle)
-    .bind(PasswordCredential.enroll(&f.password))
+    .bind(&enrolled.pass_hash)
+    .bind(&enrolled.salt)
+    .bind(enrolled.v)
     .bind((!pubkey.is_empty()).then_some(pubkey))
     .bind(&fpr)
     .bind(quota)

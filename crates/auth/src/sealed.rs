@@ -8,12 +8,13 @@
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
+use sha2::Digest as _;
 
 const NONCE_LEN: usize = 24;
 
 /// The instance sealing key. Debug output never shows the key.
 #[derive(Clone)]
-pub struct SealKey(XChaCha20Poly1305);
+pub struct SealKey(XChaCha20Poly1305, [u8; 32]);
 
 impl std::fmt::Debug for SealKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -23,7 +24,19 @@ impl std::fmt::Debug for SealKey {
 
 impl SealKey {
     pub fn from_bytes(key: &[u8; 32]) -> SealKey {
-        SealKey(XChaCha20Poly1305::new(&Key::from(*key)))
+        let mut h = sha2::Sha256::new();
+        h.update(b"n3xu5 label key v1");
+        h.update(key);
+        SealKey(
+            XChaCha20Poly1305::new(&Key::from(*key)),
+            h.finalize().into(),
+        )
+    }
+
+    /// A value derived from this key for keyed labels, separate from what it seals.
+    #[must_use]
+    pub fn label_key(&self) -> &[u8; 32] {
+        &self.1
     }
 
     /// A fresh random key (test mode, or `n3x` key generation).

@@ -30,6 +30,7 @@ pub mod rp;
 pub mod security;
 pub mod seed;
 pub mod session;
+pub mod split;
 pub mod state;
 pub mod user_pages;
 
@@ -68,6 +69,7 @@ pub fn router(state: AppState) -> Router {
         .merge(security::routes())
         .merge(recover::routes())
         .merge(passkey::routes())
+        .merge(split::routes())
         .merge(email_code::routes())
         .merge(join::routes())
         .merge(mail_bridge::routes())

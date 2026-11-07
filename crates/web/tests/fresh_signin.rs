@@ -43,7 +43,7 @@ async fn the_password_changes_only_at_the_idp_and_ends_other_sign_ins() {
     assert_eq!(idp_sessions(&state).await, 2);
 
     let page = c.get("/password").await;
-    assert!(page.body.contains("only ever typed here"), "{}", page.body);
+    assert!(page.body.contains("Check the address bar"), "{}", page.body);
     for (current, next, confirm, msg) in [
         (
             "wrong-password",

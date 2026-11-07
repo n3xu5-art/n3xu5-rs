@@ -73,7 +73,8 @@ async function showUnlocked(dataKey) {
   panel.textContent = '';
   panel.hidden = true;
   const info = await keyInfo().catch(() => null);
-  const stale = hasLogin(info) && info.login_stale;
+  // A wrapper from before the password split, or from before a password change.
+  const stale = hasLogin(info) && (info.login_stale || (info.auth_salt && info.login_kdf.v !== 2));
   if (!info || (hasLogin(info) && !stale) || (!hasLogin(info) && hasRecovery(info))) return;
   const toPhrase = () => offerRecovery(
     'Save a recovery phrase so you can read your mail and files on another device, or if this browser\'s data is ever cleared.',
@@ -83,7 +84,7 @@ async function showUnlocked(dataKey) {
       panel.hidden = true;
     });
   offerPassword(stale
-    ? 'Your password has changed. Enter the new one so it can still open your mail and files on a new device.'
+    ? 'Enter your password so it can still open your mail and files on a new device.'
     : 'Your mail and files are encrypted, and the keys are on this device. Enter your password once so it can open them on a new device too, or if this browser\'s data is ever cleared.',
   toPhrase);
 }

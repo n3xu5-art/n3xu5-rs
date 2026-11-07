@@ -57,8 +57,23 @@ impl Client {
     /// As `with_limit`, and `token`: OIDC redemptions allowed per minute per confidential
     /// client (`RL_TOKEN`; the config's default when `None`).
     pub async fn with_limits(rate_limit: u32, token: Option<u32>) -> (Client, AppState) {
+        Client::with_top(rate_limit, token, "", "").await
+    }
+
+    /// With the password split switched on.
+    pub async fn split() -> (Client, AppState) {
+        Client::with_top(1000, None, "password_split = true", "[join]\nopen = true").await
+    }
+
+    async fn with_top(
+        rate_limit: u32,
+        token: Option<u32>,
+        top: &str,
+        tail: &str,
+    ) -> (Client, AppState) {
         let config = Config::from_toml(&format!(
             r#"
+            {top}
             listen = "127.0.0.1:0"
             static_dir = "{ROOT}/static"
             test_mode = true
@@ -73,6 +88,7 @@ impl Client {
             idp = "{HOST}"
             sso_client = "n3xu5-apex"
             forum = "https://forum.n3xu5.art"
+            {tail}
             "#,
             seed = relaxed_seed_with(rate_limit, token).display()
         ))

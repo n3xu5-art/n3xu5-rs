@@ -3,8 +3,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use n3xu5_client::{
-    ClientError, KeyInfo, data_private_key, normalize_phrase, open_blob, seal_blob, unlock,
-    verifier,
+    ClientError, Kdf, KeyInfo, data_private_key, normalize_phrase, open_blob, seal_blob,
+    split_password, unlock, verifier,
 };
 use serde_json::Value;
 
@@ -74,4 +74,22 @@ fn a_hostile_server_cant_demand_absurd_settings() {
     info.login_kdf = None;
     info.recovery_kdf = None;
     assert_eq!(unlock("x", &info), Err(ClientError::BadSettings));
+}
+
+#[test]
+fn the_password_splits_as_it_does_in_the_browser() {
+    let (v, _, udk) = vectors();
+    let password = v["password"].as_str().unwrap();
+    let split = &v["split"];
+    let keys = split_password(password, split["salt"].as_str().unwrap()).unwrap();
+    assert_eq!(keys.auth, split["auth"]);
+
+    let kdf: Kdf = serde_json::from_value(split["kdf"].clone()).unwrap();
+    let info = KeyInfo {
+        login_kdf: Some(kdf),
+        udk_login_wrapped: split["wrapped"].as_str().map(String::from),
+        ..KeyInfo::default()
+    };
+    assert_eq!(unlock(password, &info).as_ref(), Ok(&udk));
+    assert_eq!(unlock("not it", &info), Err(ClientError::NotOpened));
 }

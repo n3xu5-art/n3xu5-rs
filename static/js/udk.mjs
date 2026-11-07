@@ -67,9 +67,20 @@ async function wrapUnder(phrase) {
   const kdf = newKdf();
   return { kdf, wrapped: toB64(await encryptBlob(await passKey(phrase, kdf), udk)) };
 }
+// The password split (docs/design/PASSWORD-SPLIT.md): one stretch of the password gives what the
+// server may see and, apart from it, the key that stays here. Each is unknowable from the other.
+async function splitHalf(password, kdf, label) {
+  const master = await argon2idAsync(String(password).normalize('NFKC'), fromB64(kdf.salt), { t: kdf.t, m: kdf.m, p: kdf.p, dkLen: 32 });
+  const base = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode(label) }, base, 256));
+}
 // The sign-in password as a key (D-32). Unlike a diceware phrase it's kept exactly as typed:
 // folding case and separators would throw away what makes a password strong.
 async function passwordKey(password, kdf) {
+  if (kdf.v === 2) {
+    return await crypto.subtle.importKey('raw', await splitHalf(password, kdf, 'n3xu5 unlock v1'), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  }
   const raw = await argon2idAsync(String(password).normalize('NFKC'), fromB64(kdf.salt), { t: kdf.t, m: kdf.m, p: kdf.p, dkLen: 32 });
   return await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
@@ -163,9 +174,13 @@ async function postLoginWrapper(body) {
 }
 export async function addPassword(password) {
   if (!udk) throw new Error('unlock first');
-  const kdf = newKdf();
+  const info = await keyless();
+  const kdf = info.auth_salt ? { ...KDF_DEFAULT, salt: info.auth_salt, v: 2 } : newKdf();
   const wrapped = toB64(await encryptBlob(await passwordKey(password, kdf), udk));
-  await postLoginWrapper({ password, kdf, udk_login_wrapped: wrapped });
+  const proof = info.auth_salt
+    ? 'n3xu5-auth-v1:' + [...await splitHalf(password, kdf, 'n3xu5 auth v1')].map(b => b.toString(16).padStart(2, '0')).join('')
+    : password;
+  await postLoginWrapper({ password: proof, kdf, udk_login_wrapped: wrapped });
 }
 export async function removePassword() {
   if (!udk) throw new Error('unlock first');

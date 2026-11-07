@@ -700,6 +700,8 @@ struct UserRow {
     id: i64,
     pass_hash: String,
     role: String,
+    auth_salt: Option<String>,
+    auth_v: i64,
 }
 
 /// A real Argon2id hash of nothing anyone knows, verified when the handle doesn't exist so
@@ -744,7 +746,7 @@ async fn login(
         return fail(StatusCode::OK, "handle, password required");
     }
     let user: Option<UserRow> = match sqlx::query_as(
-        "SELECT id, pass_hash, role FROM users WHERE handle = ? AND disabled = 0",
+        "SELECT id, pass_hash, role, auth_salt, auth_v FROM users WHERE handle = ? AND disabled = 0",
     )
     .bind(&form.handle)
     .fetch_optional(&db)
@@ -755,16 +757,38 @@ async fn login(
     };
     let cred = PasswordCredential;
     let ok = match &user {
-        Some(u) => cred.verify(&form.password, &u.pass_hash),
+        Some(u) => crate::split::verify(
+            &form.password,
+            &u.pass_hash,
+            u.auth_salt.as_deref(),
+            u.auth_v,
+        ),
         None => {
-            let _ = cred.verify(&form.password, &DUMMY_HASH);
+            crate::split::verify_nobody(&state, &form.password, &DUMMY_HASH);
             false
         }
     };
     let Some(user) = user.filter(|_| ok) else {
         return fail(StatusCode::OK, "bad credentials");
     };
-    if cred.needs_upgrade(&user.pass_hash)
+    if user.auth_v == 0 && crate::split::is_on(&state) {
+        // The last time this account's password arrives as it is.
+        let Some(next) = crate::split::enroll(&state, &form.password, "") else {
+            return fail(StatusCode::OK, "could not update your sign-in: try again");
+        };
+        if let Err(e) =
+            sqlx::query("UPDATE users SET pass_hash = ?, auth_salt = ?, auth_v = ? WHERE id = ?")
+                .bind(&next.pass_hash)
+                .bind(&next.salt)
+                .bind(next.v)
+                .bind(user.id)
+                .execute(&db)
+                .await
+        {
+            return AppError::from(e).into_response();
+        }
+    } else if user.auth_v == 0
+        && cred.needs_upgrade(&user.pass_hash)
         && let Err(e) = sqlx::query("UPDATE users SET pass_hash = ? WHERE id = ?")
             .bind(cred.enroll(&form.password))
             .bind(user.id)
@@ -1395,6 +1419,8 @@ struct PasswordForm {
     next: String,
     #[serde(default)]
     confirm: String,
+    #[serde(default)]
+    auth_salt: String,
 }
 
 /// The reference's `doChangePassword` rules (12+ characters, confirmed, current password
@@ -1440,8 +1466,8 @@ async fn password_change(
     if f.next != f.confirm {
         return fail(StatusCode::OK, "new passwords do not match");
     }
-    let stored: Option<String> =
-        match sqlx::query_scalar("SELECT pass_hash FROM users WHERE id = ?")
+    let stored: Option<(String, Option<String>, i64)> =
+        match sqlx::query_as("SELECT pass_hash, auth_salt, auth_v FROM users WHERE id = ?")
             .bind(s.user_id)
             .fetch_optional(&db)
             .await
@@ -1449,14 +1475,19 @@ async fn password_change(
             Ok(h) => h,
             Err(e) => return AppError::from(e).into_response(),
         };
-    let cred = PasswordCredential;
-    if !stored.is_some_and(|h| cred.verify(&f.current, &h)) {
+    if !stored.is_some_and(|(h, salt, v)| crate::split::verify(&f.current, &h, salt.as_deref(), v))
+    {
         return fail(StatusCode::OK, "current password is wrong");
     }
+    let Some(next) = crate::split::enroll(&state, &f.next, &f.auth_salt) else {
+        return fail(StatusCode::OK, "could not save that password: try again");
+    };
     let result: Result<(), AppError> = async {
         let mut tx = db.begin().await?;
-        sqlx::query("UPDATE users SET pass_hash = ? WHERE id = ?")
-            .bind(cred.enroll(&f.next))
+        sqlx::query("UPDATE users SET pass_hash = ?, auth_salt = ?, auth_v = ? WHERE id = ?")
+            .bind(&next.pass_hash)
+            .bind(&next.salt)
+            .bind(next.v)
             .bind(s.user_id)
             .execute(&mut *tx)
             .await?;

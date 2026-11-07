@@ -13,6 +13,7 @@ use aes_gcm::{Aes256Gcm, Key, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use hkdf::Hkdf;
 use rand::RngCore as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -42,6 +43,52 @@ pub struct Kdf {
     pub m: u32,
     pub p: u32,
     pub salt: String,
+    /// `2`: the wrapper is under the unlock half of the password split, not the stretched
+    /// password itself.
+    #[serde(default)]
+    pub v: Option<u32>,
+}
+
+/// What the password split sends the server instead of a password.
+pub const AUTH_PREFIX: &str = "n3xu5-auth-v1:";
+/// The settings the split uses (`KDF_DEFAULT` in `udk.mjs`).
+pub const SPLIT_KIB: u32 = 65_536;
+pub const SPLIT_TIME: u32 = 3;
+pub const SPLIT_LANES: u32 = 1;
+
+/// A password's two halves (`docs/design/PASSWORD-SPLIT.md`).
+pub struct Split {
+    /// Goes to the server, which hashes it again.
+    pub auth: String,
+    /// Stays here, and wraps the UDK.
+    pub unlock: [u8; 32],
+}
+
+/// Split a password. The server can't work out `unlock` from `auth`.
+pub fn split_password(password: &str, salt_b64: &str) -> Result<Split, ClientError> {
+    let kdf = Kdf {
+        alg: "argon2id".into(),
+        t: SPLIT_TIME,
+        m: SPLIT_KIB,
+        p: SPLIT_LANES,
+        salt: salt_b64.into(),
+        v: Some(2),
+    };
+    split_with(password, &kdf)
+}
+
+fn split_with(password: &str, kdf: &Kdf) -> Result<Split, ClientError> {
+    let master = stretch(&normalize_password(password), kdf)?;
+    let hk = Hkdf::<Sha256>::new(None, &master);
+    let (mut auth, mut unlock) = ([0u8; 32], [0u8; 32]);
+    hk.expand(b"n3xu5 auth v1", &mut auth)
+        .and_then(|()| hk.expand(b"n3xu5 unlock v1", &mut unlock))
+        .map_err(|_| ClientError::BadSettings)?;
+    let mut text = String::from(AUTH_PREFIX);
+    for b in auth {
+        text.push_str(&format!("{b:02x}"));
+    }
+    Ok(Split { auth: text, unlock })
 }
 
 /// What `GET /api/account/keyless` returns, as far as unlocking goes.
@@ -167,13 +214,30 @@ pub fn unlock(typed: &str, info: &KeyInfo) -> Result<[u8; 32], ClientError> {
     {
         tries.push((phrase.clone(), k, w));
     }
-    if let (Some(k), Some(w)) = (&info.login_kdf, &info.udk_login_wrapped) {
+    let recovery_first = tries.len();
+    if let (Some(k), Some(w)) = (&info.login_kdf, &info.udk_login_wrapped)
+        && k.v != Some(2)
+    {
         tries.push((normalize_password(typed), k, w));
     }
     if let (Some(k), Some(w)) = (&info.kdf, &info.udk_pass_wrapped) {
         tries.push((phrase, k, w));
     }
     let mut last = ClientError::NotOpened;
+    for (text, kdf, wrapped) in tries.drain(..recovery_first) {
+        match unwrap_udk(&text, kdf, wrapped) {
+            Ok(udk) => return Ok(udk),
+            Err(e) => last = e,
+        }
+    }
+    if let (Some(k), Some(w)) = (&info.login_kdf, &info.udk_login_wrapped)
+        && k.v == Some(2)
+    {
+        match unwrap_split(typed, k, w) {
+            Ok(udk) => return Ok(udk),
+            Err(e) => last = e,
+        }
+    }
     for (text, kdf, wrapped) in tries {
         match unwrap_udk(&text, kdf, wrapped) {
             Ok(udk) => return Ok(udk),
@@ -181,6 +245,15 @@ pub fn unlock(typed: &str, info: &KeyInfo) -> Result<[u8; 32], ClientError> {
         }
     }
     Err(last)
+}
+
+fn unwrap_split(password: &str, kdf: &Kdf, wrapped: &str) -> Result<[u8; 32], ClientError> {
+    let blob = STANDARD
+        .decode(wrapped)
+        .map_err(|_| ClientError::BadSettings)?;
+    open_blob(&split_with(password, kdf)?.unlock, &blob)?
+        .try_into()
+        .map_err(|_| ClientError::NotOpened)
 }
 
 /// The armored data private key, which mail is decrypted with.

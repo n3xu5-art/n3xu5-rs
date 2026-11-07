@@ -5,35 +5,48 @@
    "t": 2,
    "m": 8192,
    "p": 1,
-   "salt": "bdNz92PRFyrhLDGsVBUShw=="
+   "salt": "ZcATwXbXZpnaQJs+JcFv3w=="
   },
-  "udk_pass_wrapped": "WC+voMB1hQ92FftklOiqcRJqb1vba17pRE5ILp3nm2eWsVkVDNTVs7OABACdtMDoQO65oDsxrD+OBSty",
+  "udk_pass_wrapped": "Awz3m0fkBZjo6+skgegP0pPDb3dzGx9Ta6riqztHfzZ9RHmdUlO+RCI6+SVKNzy1Oh+G89HJHa/PeBvB",
   "recovery_kdf": {
    "alg": "argon2id",
    "t": 2,
    "m": 8192,
    "p": 1,
-   "salt": "UmDS/IshO0UXDgy5ZS+f8w=="
+   "salt": "q48ZHAD88JIoDRbz9BnUZQ=="
   },
-  "udk_recovery_wrapped": "1Zvbb+CJA+ukw6pZMYIPLmsz3qqwq3WsKQhZ6gvu1KvMjovKBgwS2wd4twsJU7N4YXO8oor2kj/bShor",
+  "udk_recovery_wrapped": "9tFcW/T5yDL1QXwZDo75VQa9Tis9QC/WdNEUVeJwyJVa+TBb5EXdKY4xEnBWJ8Y5gE2RNHM349i7gYEn",
   "login_kdf": {
    "alg": "argon2id",
    "t": 2,
    "m": 8192,
    "p": 1,
-   "salt": "a27q1MtWeA9GNSnz+sIZOA=="
+   "salt": "U5eRBLVzcj+oNYWlWTGcyQ=="
   },
-  "udk_login_wrapped": "21YIUNtN4Le5iZVd988fYH7GTNnf3Ttr9FzjExyy4cR9bCKynyZYQRDU15phHaDdshuNZUJSP4PTeLfr",
-  "data_privkey_wrapped": "2Big9/KYq6w4/g0hNnSFD9eFqsGnWsv1Mzaf7k0m6bRhnaZjRTpr7UPFE7428lR4bFr6yw=="
+  "udk_login_wrapped": "mDBoHDpnykPYwHi5/dh1YNzfQ19pcirDlUhSwHuZ4YWpzqVCF4D4aczH3uuZxHFZqGhd2DppspjvKZG/",
+  "data_privkey_wrapped": "w+3yTxhdXyZqN/vAcZ0C/M93ouG4YS6BA64c2XMYtMHSpxvEnO7HGYdkQMoHD9GuoWA/pw=="
  },
  "phrase": "  Alpha beta-gamma  delta-epsilon-zeta ",
  "recovery": "one two three four five six seven eight nine ten eleven twelve",
  "password": "Cáfe Pass-Word 9",
- "udk": "x0EpD3774kPHwq1vbZ8Lxn7gS6QjtVnaq8jLxg/dOAo=",
- "verifier": "4yARiLorstIEIRubBXU0DSNu61IjoigsHwCZgWdwcNY=",
+ "udk": "knpP0x31vBtuo0JXRS26NCGtGYo2W/4pqCNlXisB8MM=",
+ "verifier": "lC1sDo6ZLMrCl8AaJ1oH29+nCko0ps62FRMSA/lQulI=",
  "normalized": "alpha-beta-gamma-delta-epsilon-zeta",
+ "split": {
+  "auth": "n3xu5-auth-v1:779040f670787ffabd43e12ae11ed1e4230d08c4c40af37c48e0cb9cc4a5659a",
+  "salt": "Ta6mJVaQIqSH8NN3MhfxTw==",
+  "kdf": {
+   "alg": "argon2id",
+   "t": 3,
+   "m": 65536,
+   "p": 1,
+   "salt": "Ta6mJVaQIqSH8NN3MhfxTw==",
+   "v": 2
+  },
+  "wrapped": "rvKK+PsXec1UETzFiPud77W6HLyvrDG8aqR8yIpJA9uTfKvoxlzWXuvF97Ld4s2jwyQITKgR3W0zBUKA"
+ },
  "file": {
   "plain": "a file body",
-  "blob": "Ep5bTcxyEeOPwP8PDtRIz8h1m+OYwLgbg7W9DLlYTU1f5OIMjGBZ"
+  "blob": "m8Vot9gmuKKjn9hg/eQSxs6tfkCt8oGr9TomSadDQzxxbJdwfsiF"
  }
 }

@@ -47,6 +47,10 @@ pub struct Config {
     /// Requests per period, per client IP. In test mode the seed's `rate_limits` replace these.
     #[serde(default)]
     pub rate_limits: RateLimits,
+    /// The password split (`docs/design/PASSWORD-SPLIT.md`). Past this switch accounts move at
+    /// their next sign-in, and old code can't sign them in.
+    #[serde(default)]
+    pub password_split: bool,
     #[serde(default, rename = "tenant")]
     pub tenants: Vec<TenantConfig>,
     /// The global security floor (D-22): projects may only tighten it.

@@ -29,7 +29,6 @@ use axum::extract::{Form, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use n3xu5_auth::credential::{Credential, PasswordCredential};
 use n3xu5_auth::recovery;
 use n3xu5_pgp::{Cert, Format, Payload};
 use serde::Deserialize;
@@ -500,6 +499,8 @@ struct ResetForm {
     next: String,
     #[serde(default)]
     confirm: String,
+    #[serde(default)]
+    auth_salt: String,
 }
 
 /// The checks every POST shares: Origin, then the login rate limit.
@@ -546,10 +547,19 @@ async fn reset(
     user_id: i64,
     via: RecoveryMethod,
     next: &str,
+    auth_salt: &str,
 ) -> Result<Response, AppError> {
     let mut tx = db.begin().await?;
-    sqlx::query("UPDATE users SET pass_hash = ? WHERE id = ?")
-        .bind(PasswordCredential.enroll(next))
+    let Some(enrolled) = crate::split::enroll(state, next, auth_salt) else {
+        return Err(AppError::new(
+            StatusCode::BAD_REQUEST,
+            "could not save that password",
+        ));
+    };
+    sqlx::query("UPDATE users SET pass_hash = ?, auth_salt = ?, auth_v = ? WHERE id = ?")
+        .bind(&enrolled.pass_hash)
+        .bind(&enrolled.salt)
+        .bind(enrolled.v)
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
@@ -649,7 +659,16 @@ async fn with_code(
     if spent.rows_affected() != 1 {
         return Ok(show(host, StatusCode::OK, Step::Start, Some(DIDNT_WORK)));
     }
-    reset(host, &state, &db, uid, RecoveryMethod::Codes, &f.next).await
+    reset(
+        host,
+        &state,
+        &db,
+        uid,
+        RecoveryMethod::Codes,
+        &f.next,
+        &f.auth_salt,
+    )
+    .await
 }
 
 async fn issue_token(
@@ -776,7 +795,7 @@ async fn finish_with_token(
     if !can_use(&db, uid, m).await? || !token_ok(&db, uid, m, &f.code).await? {
         return Ok(show(host, StatusCode::OK, again, Some(DIDNT_WORK)));
     }
-    reset(host, state, &db, uid, m, &f.next).await
+    reset(host, state, &db, uid, m, &f.next, &f.auth_salt).await
 }
 
 async fn pgp_finish(

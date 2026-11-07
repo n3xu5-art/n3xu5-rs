@@ -71,8 +71,8 @@ ip=""
 for _ in $(seq 1 30); do
   ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "headscale-net").IPAddress}}' n3xu5d 2>/dev/null || true)
   if [ -n "$ip" ]; then
-    a=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: sso.n3xu5.art' "http://$ip:8080/")
-    b=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H "Host: $coop" "http://$ip:8080/")
+    a=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: sso.n3xu5.art' "http://$ip:8080/" || true)
+    b=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H "Host: $coop" "http://$ip:8080/" || true)
     case "$a$b" in [23]??[23]??) echo "deployed $rev: sso $a, $coop $b; pre-deploy backup $snap"; exit 0 ;; esac
   fi
   sleep 1

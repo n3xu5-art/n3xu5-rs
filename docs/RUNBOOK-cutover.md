@@ -53,8 +53,8 @@ It stops at the first failure. Up to the swap, beta is untouched.
 4. **Mail:** apply the `email-gate` patch and deploy it, so members' mail reaches n3xu5d
    (`docs/`, RS-41).
 5. **Forsyth Zines:** repoint `IDP_BASE`.
-6. **Member sites** at `*.n3xu5.art` need a wildcard certificate, which needs a Caddy build with
-   the Cloudflare DNS plugin. Until then those sites stay down. Grant pages at `/admin/upgrades`.
+6. **Member sites** at `*.n3xu5.art`: `deploy/member-sites.sh` (done 2026-11-07). Grant pages at
+   `/admin/upgrades`.
 7. Leave the Cloudflare workers dormant for your rollback window. Don't delete them.
 8. Delete `/opt/n3xu5d/cutover/<stamp>` once you're happy: it holds a copy of the database.
 

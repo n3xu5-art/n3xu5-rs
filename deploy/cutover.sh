@@ -60,7 +60,6 @@ preflight() {
   fi
   warn "keys in browsers belong to beta.n3xu5.art and don't follow: members unlock on n3xu5.art with a saved password or recovery phrase"
   warn "members' mail needs the email-gate patch, which is yours to deploy afterwards"
-  warn "member sites at *.n3xu5.art still need a wildcard certificate; they stay down until then"
 }
 
 export_live() { # stamp

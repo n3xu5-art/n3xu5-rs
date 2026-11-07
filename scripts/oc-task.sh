@@ -2,6 +2,7 @@
 # Run one O task from tasks/TASKS.md through OpenCode, then the checks Claude would run first.
 #
 #   scripts/oc-task.sh RS-82            # free model pinned, 90-minute cap
+#   OC_CAP=25m scripts/oc-task.sh RS-93 # a shorter cap
 #   OC_MODEL=opencode/glm-5.3-flash-free scripts/oc-task.sh RS-83
 #
 # It never commits or pushes. The log goes to target/oc-logs/ (ignored by git). Afterwards a
@@ -20,11 +21,11 @@ mkdir -p target/oc-logs
 log="target/oc-logs/$task-$(date +%Y%m%d-%H%M%S).log"
 echo "running $task on $model, log: $log"
 
-timeout 90m opencode run --dir . -m "$model" \
+timeout "${OC_CAP:-90m}" opencode run --dir . -m "$model" \
   "Do task $task from tasks/TASKS.md. Read tasks/00-RESTACK.md first. Stop when its Done-when commands pass; do not start another task." \
   >"$log" 2>&1
 rc=$?
-[ "$rc" = 124 ] && echo "opencode hit the 90-minute cap (stalled?)"
+[ "$rc" = 124 ] && echo "opencode hit the ${OC_CAP:-90m} cap (stalled?)"
 echo "opencode exit: $rc"
 
 echo; echo "── changed files"; git status --short

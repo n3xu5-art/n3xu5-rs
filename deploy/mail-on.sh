@@ -32,6 +32,8 @@ REMOTE
 
 git -C "$WORKER" apply "$PWD/deploy/email-gate-bridge.patch"
 cd "$WORKER/workers/email-gate"
-npx --yes wrangler@4 secret put MAIL_BRIDGE_KEY <"$KEY"
-npx --yes wrangler@4 deploy --var N3XU5D_MAIL_URL:https://n3xu5.art/internal/mail
+# -c matters: without it wrangler finds the homepage's wrangler.jsonc at the repo root first.
+# The deploy goes first because a deploy can drop a secret set before it.
+npx --yes wrangler@4 deploy -c wrangler.toml --var N3XU5D_MAIL_URL:https://n3xu5.art/internal/mail
+npx --yes wrangler@4 secret put MAIL_BRIDGE_KEY -c wrangler.toml <"$KEY"
 echo "Done. Send a test message to your n3xu5.art address."

@@ -1466,6 +1466,8 @@ stale timestamp and a replayed nonce are all rejected.
   copy, against a D1/R2 shim. It encrypts a message and POSTs it to a live in-process n3xu5d,
   and the stored blob and its metadata decrypt with the recipient's key.
 
+**2026-11-07, RS-41 changed:** the cutover left D1 behind, so `email-gate` now asks signed `/internal/mail/rcpt` who an address belongs to and stores only through n3xu5d, no dual-write. Any active member's handle is an address, with no `crew_emails` row, so members receive but get no sending identity. A real message from Proton arrived and is stored as ciphertext. The patch is applied in `WebDev/n3xu5`, uncommitted. **Deploy that Worker with `-c wrangler.toml`:** without it wrangler picks the homepage's `wrangler.jsonc` at the repo root.
+
 ### RS-42 — Stalwart (end state) · C design → O build · M · needs RS-03 + a box with :25
 `n3x stalwart sync` provisions accounts and pushes each user's `data_pubkey`/`pgp_pubkey` as
 their encryption key via Stalwart's management API; webmail reads ciphertext over JMAP. Retires

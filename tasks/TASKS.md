@@ -1304,7 +1304,7 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
-### RS-95 — the desktop app: cancel a sign-in, upload, send · O · M · brief (C, 2026-11-07)
+### RS-95 — the desktop app: cancel a sign-in, upload, send · O · M · brief (C, 2026-11-07) · ✅ done 11-07 by O (hit its cap), finished by C
 Builds on RS-93 and RS-94. Change `crates/member` and `bins/n3xu5-app` only.
 
 1. **Cancel a sign-in.** `SignIn::finish` blocks on `accept`. Add `SignIn::canceller(&self) -> Canceller`,

@@ -13,8 +13,8 @@
 mod keep;
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write as _};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read as _, Write as _};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
@@ -99,6 +99,7 @@ pub struct SignIn {
     eps: Endpoints,
     keep: Keep,
     listener: TcpListener,
+    addr: SocketAddr,
     redirect: String,
     verifier: String,
     state: String,
@@ -110,10 +111,8 @@ impl SignIn {
     pub fn start(eps: &Endpoints, keep: Keep) -> Result<SignIn> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .map_err(|e| fail(format!("binding a loopback port: {e}")))?;
-        let port = listener
-            .local_addr()
-            .map_err(|e| fail(e.to_string()))?
-            .port();
+        let addr = listener.local_addr().map_err(|e| fail(e.to_string()))?;
+        let port = addr.port();
         let redirect = format!("http://127.0.0.1:{port}/callback");
         let verifier = random_token(32);
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -132,6 +131,7 @@ impl SignIn {
             eps: eps.clone(),
             keep,
             listener,
+            addr,
             redirect,
             verifier,
             state,
@@ -143,6 +143,11 @@ impl SignIn {
     /// Where to send the browser.
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// A handle that can stop [`SignIn::finish`] from another thread (a Cancel button).
+    pub fn canceller(&self) -> Canceller {
+        Canceller { addr: self.addr }
     }
 
     /// Wait for the browser to come back, then make the session.
@@ -160,6 +165,10 @@ impl SignIn {
         let params: BTreeMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
             .into_owned()
             .collect();
+        if params.get("cancelled").map(String::as_str) == Some("1") {
+            respond(&mut stream, 200, "Sign-in cancelled.");
+            return Err(fail("sign-in cancelled"));
+        }
         if params.get("state") != Some(&self.state) {
             respond(&mut stream, 400, "State didn't match. Try again.");
             return Err(fail("the callback state didn't match"));
@@ -206,6 +215,29 @@ impl SignIn {
             http,
             token: token.to_string(),
         })
+    }
+}
+
+/// Stops a sign-in from another thread: the loopback listener's address, and a request to it.
+#[derive(Debug, Clone)]
+pub struct Canceller {
+    addr: SocketAddr,
+}
+
+impl Canceller {
+    /// Make [`SignIn::finish`] return "sign-in cancelled" instead of waiting for a browser.
+    pub fn cancel(&self) -> Result<()> {
+        let mut stream = TcpStream::connect(self.addr)
+            .map_err(|e| fail(format!("stopping the sign-in: {e}")))?;
+        let request =
+            "GET /callback?cancelled=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|e| fail(format!("stopping the sign-in: {e}")))?;
+        // Read the answer so `finish` can finish writing before this connection closes.
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        Ok(())
     }
 }
 
@@ -293,6 +325,45 @@ impl Member {
             .bytes()
             .map_err(|e| fail(format!("reading {path}: {e}")))?
             .to_vec())
+    }
+
+    fn post(&self, path: &str, content_type: &str, body: Vec<u8>) -> Result<serde_json::Value> {
+        let response = self
+            .http
+            .post(format!("{}{path}", self.eps.site))
+            .bearer_auth(&self.token)
+            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .body(body)
+            .send()
+            .map_err(|e| fail(format!("POST {path}: {e}")))?;
+        let status = response.status();
+        let text = response
+            .text()
+            .map_err(|e| fail(format!("reading {path}: {e}")))?;
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        if !status.is_success() {
+            let why = value["error"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{path} answered {status}"));
+            return Err(fail(why));
+        }
+        Ok(value)
+    }
+
+    fn post_json(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value> {
+        self.post(path, "application/json", body.to_string().into_bytes())
+    }
+
+    /// Send a message. The server encrypts it to the recipient's key when it has one.
+    pub fn send_mail(&self, to: &str, subject: &str, body: &str) -> Result<SendReport> {
+        let reply = self.post_json(
+            "/api/mail/send",
+            serde_json::json!({ "to": to, "subject": subject, "body": body }),
+        )?;
+        Ok(SendReport {
+            encrypted: reply["encrypted"].as_bool().unwrap_or(false),
+        })
     }
 
     pub fn key_info(&self) -> Result<KeyInfo> {
@@ -386,6 +457,13 @@ pub struct MailEntry {
     pub size: i64,
 }
 
+/// What happened to a sent message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendReport {
+    /// The server encrypted it to the recipient's PGP key.
+    pub encrypted: bool,
+}
+
 /// A member whose keys are open on this device.
 pub struct Unlocked {
     member: Member,
@@ -426,6 +504,21 @@ impl Unlocked {
         Ok(n3xu5_client::open_blob(&self.udk, &blob)?)
     }
 
+    /// Add a file: seal its name and its body under the data key, then upload the ciphertext.
+    /// The server only ever sees the sealed bytes.
+    pub fn upload(&self, name: &str, bytes: &[u8]) -> Result<i64> {
+        let name_ct = URL_SAFE_NO_PAD.encode(n3xu5_client::seal_blob(&self.udk, name.as_bytes())?);
+        let body = n3xu5_client::seal_blob(&self.udk, bytes)?;
+        let reply = self.member.post(
+            &format!("/api/files?name={name_ct}"),
+            "application/octet-stream",
+            body,
+        )?;
+        reply["id"]
+            .as_i64()
+            .ok_or_else(|| fail("the upload reply has no id"))
+    }
+
     pub fn mail(&self) -> Result<Vec<MailEntry>> {
         let list = self.member.get_json("/api/mail/list")?;
         Ok(list
@@ -446,5 +539,23 @@ impl Unlocked {
         let key = n3xu5_pgp::SecretCert::from_armored(&armored)
             .map_err(|_| fail("the mail key can't be read"))?;
         n3xu5_pgp::decrypt_text(&blob, &key, "").map_err(|_| fail("that message doesn't decrypt"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sign_in_can_be_cancelled_from_another_thread() {
+        let eps = Endpoints::new("example.test", "idp.test");
+        let keep = Keep::for_site(&eps.site);
+        let sign_in = SignIn::start(&eps, keep).expect("bind a loopback port");
+        let canceller = sign_in.canceller();
+        let waiting = std::thread::spawn(move || sign_in.finish());
+        canceller.cancel().expect("reach the loopback listener");
+        let result = waiting.join().expect("the waiting thread");
+        let error = result.err().expect("a cancelled sign-in isn't a session");
+        assert!(error.to_string().contains("sign-in cancelled"));
     }
 }

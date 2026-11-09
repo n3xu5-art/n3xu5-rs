@@ -2,12 +2,15 @@
 //!
 //! The terminal around `n3xu5-member`, which does the work: arguments, prompts and printing.
 
-use std::io::{BufRead as _, IsTerminal, Write as _};
+use std::io::{BufRead as _, IsTerminal, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
 use clap::Subcommand;
 use n3xu5_member::{Endpoints, Keep, Member, SignIn, Unlocked};
+
+/// The upload limit the server enforces (`crates/web/src/apps/files.rs`).
+const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
 
 #[derive(Subcommand, Debug)]
 pub enum MeCmd {
@@ -38,6 +41,11 @@ pub enum FilesCmd {
         /// Where to write the decrypted bytes. It never overwrites.
         path: PathBuf,
     },
+    /// Encrypt and upload a local file.
+    Put {
+        /// The file to upload.
+        path: PathBuf,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -46,6 +54,15 @@ pub enum MailCmd {
     Read {
         /// The message id (`n3x me mail`).
         id: i64,
+    },
+    /// Send a message. The body is read from standard input.
+    Send {
+        /// The recipient's address.
+        #[arg(long)]
+        to: String,
+        /// The subject line.
+        #[arg(long)]
+        subject: String,
     },
 }
 
@@ -90,6 +107,27 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             println!("wrote {}", path.display());
             Ok(())
         }
+        MeCmd::Files {
+            cmd: Some(FilesCmd::Put { path }),
+        } => {
+            let meta =
+                std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
+            if !meta.is_file() {
+                return Err(anyhow!("{} isn't a file", path.display()));
+            }
+            if meta.len() > MAX_UPLOAD {
+                return Err(anyhow!("{} is over 100 MB", path.display()));
+            }
+            let bytes =
+                std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| anyhow!("{} has no file name", path.display()))?;
+            let id = unlocked(&eps, keep)?.upload(name, &bytes)?;
+            println!("uploaded {}", id);
+            Ok(())
+        }
         MeCmd::Mail { cmd: None } => {
             for m in unlocked(&eps, keep)?.mail()? {
                 println!("{} {}", m.id, m.size);
@@ -100,6 +138,24 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             cmd: Some(MailCmd::Read { id }),
         } => {
             print!("{}", printable(&unlocked(&eps, keep)?.message(*id)?));
+            Ok(())
+        }
+        MeCmd::Mail {
+            cmd: Some(MailCmd::Send { to, subject }),
+        } => {
+            let mut body = String::new();
+            std::io::stdin()
+                .read_to_string(&mut body)
+                .context("reading the message body from standard input")?;
+            let report = signed_in(&eps, keep)?.send_mail(to, subject, &body)?;
+            println!(
+                "sent, {}",
+                if report.encrypted {
+                    "encrypted"
+                } else {
+                    "not encrypted"
+                }
+            );
             Ok(())
         }
     }

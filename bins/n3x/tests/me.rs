@@ -6,6 +6,7 @@
 //! `n3x me login`'s loopback listener.
 
 use std::io::{BufRead, BufReader, Read as _, Write as _};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -33,6 +34,7 @@ struct Fixture {
     home: PathBuf,
     file_id: i64,
     mail_id: i64,
+    state: AppState,
 }
 
 fn now() -> i64 {
@@ -78,9 +80,12 @@ fn instance() -> Fixture {
         static_dir = "{ROOT}/static"
         test_mode = true
         seed = "{seed}"
+        [mail_bridge]
+        public_key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         [[tenant]]
         domain = "127.0.0.1"
         kind = "idp"
+        email_domain = "example.test"
         [[tenant]]
         domain = "127.0.0.2"
         kind = "coop"
@@ -231,6 +236,7 @@ async fn seed_account(state: &AppState) -> Fixture {
         home: temp_dir("home"),
         file_id,
         mail_id,
+        state: state.clone(),
     }
 }
 
@@ -431,6 +437,34 @@ fn the_me_commands_work_against_a_live_instance() {
         stderr(&again)
     );
 
+    // Upload: a local file goes up sealed, and comes back byte for byte.
+    let source = fixture.home.join("to-upload.txt");
+    let uploaded_body = b"uploaded from n3x\n";
+    std::fs::write(&source, uploaded_body).unwrap();
+    let put = n3x(&fixture, &["files", "put", source.to_str().unwrap()], None);
+    assert!(put.status.success(), "{}", stderr(&put));
+    let new_id: i64 = stdout(&put)
+        .trim()
+        .rsplit(' ')
+        .next()
+        .expect("uploaded <id>")
+        .parse()
+        .expect("the upload prints an id");
+    assert_ne!(new_id, fixture.file_id);
+    let round_trip = fixture.home.join("round-trip.bin");
+    let got_new = n3x(
+        &fixture,
+        &[
+            "files",
+            "get",
+            &new_id.to_string(),
+            round_trip.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert!(got_new.status.success(), "{}", stderr(&got_new));
+    assert_eq!(std::fs::read(&round_trip).unwrap(), uploaded_body);
+
     // Mail: the list, then the decrypted body.
     let mail = n3x(&fixture, &["mail"], None);
     assert!(mail.status.success(), "{}", stderr(&mail));
@@ -447,6 +481,35 @@ fn the_me_commands_work_against_a_live_instance() {
     assert!(read.status.success(), "{}", stderr(&read));
     assert_eq!(stdout(&read), MAIL_BODY);
 
+    // Send: the server encrypts when it can, and test mode keeps the message in its outbox.
+    let sent = n3x(
+        &fixture,
+        &[
+            "mail",
+            "send",
+            "--to",
+            "friend@example.net",
+            "--subject",
+            "hello from n3x",
+        ],
+        Some("a body from standard input"),
+    );
+    assert!(sent.status.success(), "{}", stderr(&sent));
+    assert!(
+        stdout(&sent).contains("sent, not encrypted"),
+        "{}",
+        stdout(&sent)
+    );
+    let outbox = fixture.state.0.mailer.outbox();
+    let last = outbox.last().expect("the message reached the outbox");
+    assert_eq!(last.to, "friend@example.net");
+    assert_eq!(last.subject, "hello from n3x");
+    assert!(
+        last.text.contains("a body from standard input"),
+        "outbox body: {}",
+        last.text
+    );
+
     // What's kept here doesn't hold the key in the clear, and locking ends it on both sides.
     let kept = kept_as(".unlock").expect("the unlock is kept");
     assert!(kept.exists());
@@ -462,4 +525,69 @@ fn the_me_commands_work_against_a_live_instance() {
     let copied = n3x(&fixture, &["files"], None);
     assert!(!copied.status.success());
     assert!(!kept.exists(), "a blob that doesn't open is thrown away");
+}
+
+/// A sign-in can be stopped: the loopback listener takes a `/callback?cancelled=1` request and
+/// `finish` gives up instead of waiting for a browser.
+#[test]
+fn a_cancelled_sign_in_returns_an_error() {
+    let fixture = instance();
+    let site = format!("http://127.0.0.2:{}", fixture.port);
+    let idp = format!("http://127.0.0.1:{}", fixture.port);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_n3x"))
+        .args(["me", "--site", &site, "--idp", &idp, "login"])
+        .env("HOME", &fixture.home)
+        .env("N3XU5_KEEP", "files")
+        .env_remove("XDG_CONFIG_HOME")
+        .env("PATH", "")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut url = String::new();
+    out.read_line(&mut url).unwrap();
+    let url = url.trim();
+    let redirect = url
+        .split("redirect_uri=")
+        .nth(1)
+        .expect("the authorize URL names the redirect")
+        .split('&')
+        .next()
+        .unwrap()
+        .replace("%3A", ":")
+        .replace("%2F", "/");
+    let port: u16 = redirect
+        .rsplit(':')
+        .next()
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|p| p.parse().ok())
+        .expect("the redirect's loopback port");
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .write_all(
+            b"GET /callback?cancelled=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        )
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.contains("Sign-in cancelled"), "answer: {answer}");
+
+    let status = child.wait().unwrap();
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert!(!status.success(), "a cancelled sign-in isn't a success");
+    assert!(err.contains("sign-in cancelled"), "stderr: {err}");
+    assert!(
+        !fixture.home.join(".config/n3xu5").exists(),
+        "a cancelled sign-in keeps nothing"
+    );
 }

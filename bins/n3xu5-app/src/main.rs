@@ -10,10 +10,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use iced::futures::channel::oneshot;
-use iced::widget::{Space, button, column, row, scrollable, text, text_input};
+use iced::widget::{Space, button, column, row, scrollable, text, text_editor, text_input};
 use iced::{Alignment, Element, Length, Task, Theme};
 
-use n3xu5_member::{Endpoints, FileEntry, Keep, MailEntry, Member, SignIn, Unlocked};
+use n3xu5_member::{Canceller, Endpoints, FileEntry, Keep, MailEntry, Member, SignIn, Unlocked};
+
+/// The upload limit the server enforces.
+const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
 
 /// A blocking call's answer, already worded for a person.
 type Routed<T> = std::result::Result<T, String>;
@@ -67,6 +70,7 @@ struct HomeData {
 enum Message {
     StartSignIn,
     SignInUrl(Routed<String>),
+    CancelSignIn,
     SignedIn(Routed<()>),
     Booted(Routed<Start>),
     Noop,
@@ -80,8 +84,17 @@ enum Message {
     SavePathChanged(String),
     Save,
     Saved(Routed<String>),
+    UploadPathChanged(String),
+    Upload,
+    Uploaded(Routed<()>),
     SelectMail(i64),
     MailBody(Routed<String>),
+    Write,
+    ComposeToChanged(String),
+    ComposeSubjectChanged(String),
+    ComposeEdit(text_editor::Action),
+    Send,
+    Sent(Routed<bool>),
     Lock,
     Locked(Routed<()>),
     SignOut,
@@ -104,6 +117,8 @@ struct App {
     keep: Keep,
     session: Slot,
     pending: Pending,
+    canceller: Option<Canceller>,
+    cancelling: bool,
     screen: Screen,
     tab: Tab,
     secret: String,
@@ -112,8 +127,13 @@ struct App {
     mail: Arc<Vec<MailEntry>>,
     selected_file: Option<i64>,
     save_path: String,
+    upload_path: String,
     selected_mail: Option<i64>,
     mail_body: Option<String>,
+    compose_open: bool,
+    compose_to: String,
+    compose_subject: String,
+    compose: text_editor::Content,
     error: Option<String>,
     notice: Option<String>,
     busy: bool,
@@ -126,6 +146,8 @@ impl App {
             keep: keep.clone(),
             session: Arc::new(Mutex::new(None)),
             pending: Arc::new(Mutex::new(None)),
+            canceller: None,
+            cancelling: false,
             screen: Screen::SignedOut,
             tab: Tab::Files,
             secret: String::new(),
@@ -134,8 +156,13 @@ impl App {
             mail: Arc::new(Vec::new()),
             selected_file: None,
             save_path: String::new(),
+            upload_path: String::new(),
             selected_mail: None,
             mail_body: None,
+            compose_open: false,
+            compose_to: String::new(),
+            compose_subject: String::new(),
+            compose: text_editor::Content::new(),
             error: None,
             notice: None,
             busy: false,
@@ -148,7 +175,8 @@ impl App {
         match message {
             Message::Noop => Task::none(),
             Message::StartSignIn => {
-                if self.busy {
+                // Not while a cancelled sign-in is still winding down.
+                if self.busy || self.cancelling {
                     return Task::none();
                 }
                 self.busy = true;
@@ -165,22 +193,66 @@ impl App {
             }
             Message::SignInUrl(result) => match result {
                 Ok(url) => {
-                    self.sign_in_url = url;
+                    let canceller = pending_lock(&self.pending).as_ref().map(SignIn::canceller);
                     let (pending, slot) = (self.pending.clone(), self.session.clone());
-                    Task::perform(
+                    let finish = Task::perform(
                         on_thread(move || finish_sign_in(&pending, &slot)),
                         Message::SignedIn,
-                    )
+                    );
+                    if self.cancelling {
+                        // Cancelled before the sign-in had started: end it as soon as it has.
+                        let Some(canceller) = canceller else {
+                            return finish;
+                        };
+                        return Task::batch([
+                            finish,
+                            Task::perform(
+                                on_thread(move || canceller.cancel().map_err(|e| e.to_string())),
+                                |_| Message::Noop,
+                            ),
+                        ]);
+                    }
+                    self.sign_in_url = url;
+                    self.canceller = canceller;
+                    finish
                 }
                 Err(error) => {
                     self.busy = false;
                     self.screen = Screen::SignedOut;
-                    self.error = Some(error);
+                    if !std::mem::take(&mut self.cancelling) {
+                        self.error = Some(error);
+                    }
                     Task::none()
                 }
             },
+            Message::CancelSignIn => {
+                if self.screen != Screen::SigningIn {
+                    return Task::none();
+                }
+                self.cancelling = true;
+                self.busy = false;
+                self.error = None;
+                self.notice = None;
+                self.screen = Screen::SignedOut;
+                self.sign_in_url.clear();
+                let Some(canceller) = self.canceller.take() else {
+                    return Task::none();
+                };
+                Task::perform(
+                    on_thread(move || canceller.cancel().map_err(|e| e.to_string())),
+                    |_| Message::Noop,
+                )
+            }
             Message::SignedIn(result) => {
                 self.busy = false;
+                self.canceller = None;
+                if self.cancelling {
+                    self.cancelling = false;
+                    self.screen = Screen::SignedOut;
+                    self.sign_in_url.clear();
+                    self.error = None;
+                    return Task::none();
+                }
                 match result {
                     Ok(()) => {
                         self.screen = Screen::Locked;
@@ -325,6 +397,41 @@ impl App {
                 }
                 Task::none()
             }
+            Message::UploadPathChanged(path) => {
+                self.upload_path = path;
+                Task::none()
+            }
+            Message::Upload => {
+                if self.busy {
+                    return Task::none();
+                }
+                let path = self.upload_path.trim().to_string();
+                if path.is_empty() {
+                    self.error = Some("type the file to upload".to_string());
+                    return Task::none();
+                }
+                self.busy = true;
+                self.error = None;
+                self.notice = None;
+                let slot = self.session.clone();
+                Task::perform(
+                    on_thread(move || upload_now(&slot, &path)),
+                    Message::Uploaded,
+                )
+            }
+            Message::Uploaded(result) => match result {
+                Ok(()) => {
+                    self.notice = Some("uploaded".to_string());
+                    self.error = None;
+                    self.busy = true;
+                    home_task(self.session.clone())
+                }
+                Err(error) => {
+                    self.busy = false;
+                    self.error = Some(error);
+                    Task::none()
+                }
+            },
             Message::SelectMail(id) => {
                 if self.busy {
                     return Task::none();
@@ -343,6 +450,67 @@ impl App {
                     Ok(body) => {
                         self.mail_body = Some(body);
                         self.error = None;
+                    }
+                    Err(error) => self.error = Some(error),
+                }
+                Task::none()
+            }
+            Message::Write => {
+                self.compose_open = !self.compose_open;
+                self.error = None;
+                self.notice = None;
+                Task::none()
+            }
+            Message::ComposeToChanged(to) => {
+                self.compose_to = to;
+                Task::none()
+            }
+            Message::ComposeSubjectChanged(subject) => {
+                self.compose_subject = subject;
+                Task::none()
+            }
+            Message::ComposeEdit(action) => {
+                self.compose.perform(action);
+                Task::none()
+            }
+            Message::Send => {
+                if self.busy {
+                    return Task::none();
+                }
+                let to = self.compose_to.trim().to_string();
+                if to.is_empty() {
+                    self.error = Some("type who to send it to".to_string());
+                    return Task::none();
+                }
+                let body = self.compose.text();
+                if body.trim().is_empty() {
+                    self.error = Some("type a message".to_string());
+                    return Task::none();
+                }
+                let subject = self.compose_subject.trim().to_string();
+                self.busy = true;
+                self.error = None;
+                self.notice = None;
+                let slot = self.session.clone();
+                Task::perform(
+                    on_thread(move || send_now(&slot, &to, &subject, &body)),
+                    Message::Sent,
+                )
+            }
+            Message::Sent(result) => {
+                self.busy = false;
+                match result {
+                    Ok(encrypted) => {
+                        self.notice = Some(if encrypted {
+                            "sent, encrypted".to_string()
+                        } else {
+                            "sent, not encrypted".to_string()
+                        });
+                        self.error = None;
+                        self.compose = text_editor::Content::new();
+                        self.compose_to.clear();
+                        self.compose_subject.clear();
+                        self.compose_open = false;
                     }
                     Err(error) => self.error = Some(error),
                 }
@@ -440,6 +608,7 @@ impl App {
             return column![
                 text("Opening your browser…"),
                 text("If nothing opens, wait a moment."),
+                button("Cancel").on_press(Message::CancelSignIn),
             ]
             .spacing(12)
             .into();
@@ -450,6 +619,7 @@ impl App {
                 .on_input(|_| Message::Noop)
                 .width(Length::Fill),
             text("Waiting for the browser to come back…"),
+            button("Cancel").on_press(Message::CancelSignIn),
         ]
         .spacing(12)
         .into()
@@ -546,10 +716,25 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center);
 
-        column![text("Files"), scrollable(list).height(Length::Fill), save,]
-            .spacing(12)
-            .height(Length::Fill)
-            .into()
+        let upload = row![
+            text("Upload:"),
+            text_input("a file on this computer", &self.upload_path)
+                .on_input(Message::UploadPathChanged)
+                .width(Length::Fill),
+            button("Upload").on_press(Message::Upload),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+
+        column![
+            text("Files"),
+            scrollable(list).height(Length::Fill),
+            save,
+            upload,
+        ]
+        .spacing(12)
+        .height(Length::Fill)
+        .into()
     }
 
     fn view_mail(&self) -> Element<'_, Message> {
@@ -579,14 +764,50 @@ impl App {
             None => text("Select a message to read it.").into(),
         };
 
-        column![
-            text("Mail"),
+        let mut layout = column![
+            row![
+                text("Mail"),
+                Space::new().width(Length::Fill),
+                button("Write").on_press(Message::Write),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
             scrollable(list).height(Length::Fixed(160.0)),
             body,
         ]
         .spacing(12)
-        .height(Length::Fill)
-        .into()
+        .height(Length::Fill);
+
+        if self.compose_open {
+            layout = layout.push(
+                column![
+                    row![
+                        text("To:"),
+                        text_input("someone@example.net", &self.compose_to)
+                            .on_input(Message::ComposeToChanged)
+                            .width(Length::Fill),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                    row![
+                        text("Subject:"),
+                        text_input("subject", &self.compose_subject)
+                            .on_input(Message::ComposeSubjectChanged)
+                            .width(Length::Fill),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                    text_editor(&self.compose)
+                        .placeholder("your message")
+                        .on_action(Message::ComposeEdit)
+                        .height(Length::Fixed(140.0)),
+                    button("Send").on_press(Message::Send),
+                ]
+                .spacing(8),
+            );
+        }
+
+        layout.into()
     }
 }
 
@@ -703,6 +924,41 @@ fn read_mail(slot: &Slot, id: i64) -> Routed<String> {
         return Err("the keys aren't open".to_string());
     };
     open.message(id).map_err(|e| e.to_string())
+}
+
+fn upload_now(slot: &Slot, path: &str) -> Routed<()> {
+    let path = Path::new(path);
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} isn't a file", path.display()));
+    }
+    if meta.len() > MAX_UPLOAD {
+        return Err(format!("{} is over 100 MB", path.display()));
+    }
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("{} has no file name", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let guard = slot_lock(slot);
+    let Some(Session::Open(open)) = guard.as_ref() else {
+        return Err("the keys aren't open".to_string());
+    };
+    open.upload(name, &bytes).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn send_now(slot: &Slot, to: &str, subject: &str, body: &str) -> Routed<bool> {
+    let guard = slot_lock(slot);
+    let Some(Session::Open(open)) = guard.as_ref() else {
+        return Err("the keys aren't open".to_string());
+    };
+    let report = open
+        .member()
+        .send_mail(to, subject, body)
+        .map_err(|e| e.to_string())?;
+    Ok(report.encrypted)
 }
 
 fn lock_now(slot: &Slot) -> Routed<()> {
@@ -1003,6 +1259,105 @@ mod tests {
         let mut app = test_app();
         let _ = app.update(Message::Noop);
         assert_eq!(app.screen, Screen::SignedOut);
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn cancel_returns_to_signed_out_without_an_error() {
+        let mut app = test_app();
+        let _ = app.update(Message::StartSignIn);
+        let _ = app.update(Message::SignInUrl(Ok(
+            "http://idp.test/authorize".to_string()
+        )));
+        let _ = app.update(Message::CancelSignIn);
+        assert_eq!(app.screen, Screen::SignedOut);
+        assert!(!app.busy);
+        assert!(app.error.is_none());
+        // The worker thread reports a cancelled sign-in; it stays signed out, quietly.
+        let _ = app.update(Message::SignedIn(Err("sign-in cancelled".to_string())));
+        assert_eq!(app.screen, Screen::SignedOut);
+        assert!(app.error.is_none());
+    }
+
+    #[test]
+    fn upload_needs_a_path() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::Upload);
+        assert_eq!(app.error.as_deref(), Some("type the file to upload"));
+        assert!(!app.busy);
+
+        let _ = app.update(Message::UploadPathChanged("/tmp/notes.txt".to_string()));
+        let _ = app.update(Message::Upload);
+        assert!(app.busy);
+    }
+
+    #[test]
+    fn an_upload_reloads_the_lists() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::Uploaded(Ok(())));
+        assert_eq!(app.notice.as_deref(), Some("uploaded"));
+        assert!(app.busy);
+    }
+
+    #[test]
+    fn a_failed_upload_shows_the_error() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::Uploaded(Err("over 100 MB".to_string())));
+        assert_eq!(app.error.as_deref(), Some("over 100 MB"));
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn write_opens_the_compose_form() {
+        let mut app = test_app();
+        assert!(!app.compose_open);
+        let _ = app.update(Message::Write);
+        assert!(app.compose_open);
+        let _ = app.update(Message::Write);
+        assert!(!app.compose_open);
+    }
+
+    #[test]
+    fn send_needs_a_recipient_and_a_body() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::Send);
+        assert_eq!(app.error.as_deref(), Some("type who to send it to"));
+
+        let _ = app.update(Message::ComposeToChanged("friend@example.net".to_string()));
+        let _ = app.update(Message::Send);
+        assert_eq!(app.error.as_deref(), Some("type a message"));
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn a_sent_message_is_reported() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        app.compose_open = true;
+        app.compose_to = "friend@example.net".to_string();
+        app.compose_subject = "hi".to_string();
+        app.compose = text_editor::Content::with_text("hello");
+        let _ = app.update(Message::Send);
+        assert!(app.busy);
+        let _ = app.update(Message::Sent(Ok(true)));
+        assert_eq!(app.notice.as_deref(), Some("sent, encrypted"));
+        assert!(!app.busy);
+        assert!(!app.compose_open);
+
+        let _ = app.update(Message::Sent(Ok(false)));
+        assert_eq!(app.notice.as_deref(), Some("sent, not encrypted"));
+    }
+
+    #[test]
+    fn a_failed_send_shows_the_server_error() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::Sent(Err("daily limit reached".to_string())));
+        assert_eq!(app.error.as_deref(), Some("daily limit reached"));
         assert!(!app.busy);
     }
 }

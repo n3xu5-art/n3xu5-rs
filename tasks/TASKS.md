@@ -1304,6 +1304,28 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-96 — an audit, as a report · O · M · brief (C, 2026-11-09)
+Read, run and report; **change no code.** Write one file, `docs/audit-2026-11-09.md`, with a section for
+each item below. Each finding gives the file and line, what's wrong, why it matters, and a one-line fix.
+Rank them within each section, most serious first. Say plainly where you found nothing.
+
+1. **Secrets and logging:** anything that could log or return a password, token, key, session or
+   decrypted mail (`tracing::` calls, error messages, JSON replies). Grep, then read each hit.
+2. **Auth on every route:** list each route in `crates/web/src` without a session or IdP check, and
+   say whether that's deliberate (public pages are).
+3. **Unchecked input:** sizes, lengths and counts read from requests with no upper bound.
+4. **`unwrap`/`expect` in non-test server code** that a request can reach.
+5. **Dead code and duplication:** functions nothing calls (`cargo clippy` won't show all), and copies of the
+   same helper across modules (`b64`, `json`, `esc`, `now_secs`).
+6. **Docs that disagree with the code:** check `docs/ROUTES.md`, `docs/design/KEYS.md`,
+   `docs/design/PASSWORD-SPLIT.md`, `docs/RUNBOOK-cutover.md` against what the code does.
+7. **Slow paths:** queries with no index on a filtered column (`EXPLAIN QUERY PLAN` on a test database),
+   whole-file reads into memory, anything O(n²) on request data.
+8. **Tests:** important behaviour with no test, from reading the routes against `crates/web/tests`.
+
+**Don't:** edit anything except that report, add crates, or run anything against the live site.
+**Done when:** the report exists and `just check` still passes.
+
 ### RS-95 — the desktop app: cancel a sign-in, upload, send · O · M · brief (C, 2026-11-07) · ✅ done 11-07 by O (hit its cap), finished by C
 Builds on RS-93 and RS-94. Change `crates/member` and `bins/n3xu5-app` only.
 

@@ -436,6 +436,55 @@ async fn the_patched_reference_email_gate_delivers_end_to_end() {
         .unwrap();
     let meta = n3xu5_pgp::decrypt_text(meta.as_bytes(), &secret, PASS).unwrap();
     assert!(meta.contains("\"subject\":\"Hello bridge\""), "{meta}");
+
+    // The attachment: its own encrypted object under the message, kept out of the list, and its
+    // bytes and name decrypt with the recipient's key.
+    let att = result["attachments"][0]
+        .as_str()
+        .expect("one attachment sent");
+    let (parent, att_meta): (i64, String) =
+        sqlx::query_as("SELECT parent_id, enc_meta FROM mail_objects WHERE r2_key = ?")
+            .bind(att)
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+    let message_id: i64 = sqlx::query_scalar("SELECT id FROM mail_objects WHERE r2_key = ?")
+        .bind(r2key)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(parent, message_id);
+    let blob = state
+        .store()
+        .await
+        .get(Namespace::Mail, &Key::parse(att).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        n3xu5_pgp::decrypt_binary(&blob, &secret, PASS).unwrap(),
+        [0, 1, 2, 250, 251, 252, 13, 10]
+    );
+    let name = n3xu5_pgp::decrypt_text(att_meta.as_bytes(), &secret, PASS).unwrap();
+    assert!(name.contains("\"name\":\"data.bin\""), "{name}");
+
+    let mut c = Client::on(&state);
+    c.host = COOP.into();
+    c.jar.insert("n3xu5_session".into(), "bob".into());
+    let list = c.get("/api/mail/list").await;
+    assert!(!list.body.contains(att), "attachments stay out of the list");
+    let atts = c
+        .get(&format!("/api/mail/attachments?id={message_id}"))
+        .await;
+    let atts: serde_json::Value = serde_json::from_str(&atts.body).unwrap();
+    assert_eq!(atts.as_array().unwrap().len(), 1);
+    let mut alice = Client::on(&state);
+    alice.host = COOP.into();
+    alice.jar.insert("n3xu5_session".into(), "alice".into());
+    let theirs = alice
+        .get(&format!("/api/mail/attachments?id={message_id}"))
+        .await;
+    assert_eq!(theirs.body, "[]", "nobody else sees them");
 }
 
 #[tokio::test]

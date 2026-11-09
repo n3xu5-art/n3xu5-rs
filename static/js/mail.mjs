@@ -101,10 +101,46 @@ async function openMsg(id) {
     document.getElementById('rp-subject').value = /^re:/i.test(m.subj) ? m.subj : 'Re: ' + m.subj;
     document.getElementById('rp-body').value = '\n\n' + (m.from ? m.from : 'they') + ' wrote:\n' + m.body.split('\n').map(l => '> ' + l).join('\n');
     document.querySelectorAll('.rp-id').forEach(i => { i.value = id; });
+    showAttachments(id);
     await fetch('/api/mail/read', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({id}) });
     const tr = document.querySelector('tr[data-id="'+id+'"]');
     if (tr) { tr.classList.remove('unread'); const nc = tr.querySelector('.ok'); if (nc) nc.remove(); }
   } catch (e) { msgSubj.textContent = 'could not open message'; msgBody.textContent = e.message; }
+}
+// Attachments come as their own encrypted objects. Each is decrypted here, only when asked for,
+// and saved as a download, never shown inline.
+async function showAttachments(id) {
+  let box = document.getElementById('msg-atts');
+  if (!box) { box = document.createElement('div'); box.id = 'msg-atts'; msgBody.after(box); }
+  box.textContent = '';
+  const res = await fetch('/api/mail/attachments?id=' + encodeURIComponent(id));
+  const list = res.ok ? await res.json() : [];
+  if (!list.length || openId !== id) return;
+  const head = document.createElement('p'); head.className = 'hint'; head.textContent = 'attachments:';
+  box.append(head);
+  for (const a of list) {
+    let meta = { name: 'attachment' };
+    try {
+      const d = await decrypt({ message: await readMessage({ armoredMessage: a.enc_meta }), decryptionKeys: unlocked });
+      meta = JSON.parse(d.data);
+    } catch {}
+    const label = (meta.name || 'attachment') + ' (' + Math.ceil(a.size / 1024) + ' KB)';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'save ' + label;
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        const r = await fetch('/api/mail/obj?id=' + encodeURIComponent(a.id));
+        if (!r.ok) throw new Error(String(r.status));
+        const bin = new Uint8Array(await r.arrayBuffer());
+        const out = await decrypt({ message: await readMessage({ binaryMessage: bin }), decryptionKeys: unlocked, format: 'binary' });
+        const url = URL.createObjectURL(new Blob([out.data], { type: 'application/octet-stream' }));
+        const link = document.createElement('a'); link.href = url; link.download = meta.name || 'attachment'; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch { b.textContent = 'could not open ' + label; }
+      b.disabled = false;
+    });
+    box.append(b, ' ');
+  }
 }
 document.addEventListener('click', e => {
   const a = e.target.closest ? e.target.closest('tr[data-id] a[href^="/mail/dl"]') : null;

@@ -53,6 +53,9 @@ struct Delivery {
     key: String,
     enc_meta: String,
     body: String,
+    /// For an attachment: its message's key. The message must already be here.
+    #[serde(default)]
+    parent: Option<String>,
 }
 
 fn json(status: StatusCode, body: &'static str) -> Response {
@@ -226,6 +229,22 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
     if existing.is_some() {
         return Ok(json(StatusCode::OK, "{\"ok\":true,\"duplicate\":true}"));
     }
+    let parent_id: Option<i64> = match &d.parent {
+        None => None,
+        Some(p) => {
+            let found = sqlx::query_scalar(
+                "SELECT id FROM mail_objects WHERE r2_key = ? AND user_id = ? AND parent_id IS NULL",
+            )
+            .bind(p)
+            .bind(d.user_id)
+            .fetch_optional(&db)
+            .await?;
+            if found.is_none() {
+                return bad("parent: no such message for this member");
+            }
+            found
+        }
+    };
     let k = Key::parse(&d.key).map_err(|e| AppError::Internal(format!("mail key: {e}")))?;
     let size = cipher.len() as i64;
     if let Some(full) = crate::disk::refuse(state, cipher.len() as u64) {
@@ -237,11 +256,14 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
         .put(Namespace::Mail, &k, Bytes::from(cipher))
         .await
         .map_err(|e| AppError::Internal(format!("store: {e}")))?;
-    sqlx::query("INSERT INTO mail_objects (user_id, r2_key, enc_meta, size) VALUES (?, ?, ?, ?)")
+    sqlx::query(
+        "INSERT INTO mail_objects (user_id, r2_key, enc_meta, size, parent_id) VALUES (?, ?, ?, ?, ?)",
+    )
         .bind(d.user_id)
         .bind(&d.key)
         .bind(meta)
         .bind(size)
+        .bind(parent_id)
         .execute(&db)
         .await?;
     Ok(json(StatusCode::OK, "{\"ok\":true}"))

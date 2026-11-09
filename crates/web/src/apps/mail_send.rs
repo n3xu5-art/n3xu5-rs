@@ -715,7 +715,7 @@ pub async fn web(
     let md = f.fmt.as_deref() == Some("md");
     let shown = if md {
         format!(
-            "<p class=\"hint\">preview{}:</p><div class=\"md-preview\">{}</div>",
+            "<p class=\"hint\">preview{}:</p><div class=\"md-preview\" style=\"background:#f6f4fa;color-scheme:light\">{}</div>",
             if has_key {
                 " (the recipient sees this only in a Markdown-aware reader; gpg shows the source)"
             } else {

@@ -43,6 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/mail/list", get(api_list))
         .route("/api/mail/obj", get(api_obj))
         .route("/api/mail/read", post(api_read))
+        .route("/api/mail/attachments", get(api_attachments))
 }
 
 const PAGE: i64 = 50;
@@ -341,13 +342,14 @@ async fn inbox(
     let (total, unread, bytes, last): (i64, i64, i64, Option<i64>) = sqlx::query_as(
         "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN read = 0 THEN 1 ELSE 0 END), 0) AS unread,
                 COALESCE(SUM(size), 0) AS bytes, MAX(received_at) AS last
-           FROM mail_objects WHERE user_id = ? AND deleted_at IS NULL",
+           FROM mail_objects WHERE user_id = ? AND deleted_at IS NULL AND parent_id IS NULL",
     )
     .bind(sess.user_id.0)
     .fetch_one(db)
     .await?;
     let trashed: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) AS n FROM mail_objects WHERE user_id = ? AND deleted_at IS NOT NULL",
+        "SELECT COUNT(*) AS n FROM mail_objects
+          WHERE user_id = ? AND deleted_at IS NOT NULL AND parent_id IS NULL",
     )
     .bind(sess.user_id.0)
     .fetch_one(db)
@@ -365,7 +367,7 @@ async fn inbox(
     // Only constants are interpolated; the user, limit and offset are bound.
     let sql = format!(
         "SELECT id, size, received_at, read, enc_meta FROM mail_objects
-          WHERE user_id = ? AND deleted_at IS {}{}
+          WHERE user_id = ? AND parent_id IS NULL AND deleted_at IS {}{}
           ORDER BY received_at {dir}, id {dir} LIMIT ? OFFSET ?",
         if trash { "NOT NULL" } else { "NULL" },
         if unread_only { " AND read = 0" } else { "" }
@@ -633,13 +635,47 @@ async fn inbox(
 
 // ── the JSON API ────────────────────────────────────────────────────────────────────────
 
+/// A message's attachments: `[{id, enc_meta, size}]`, each fetched like a message from
+/// `/api/mail/obj`. `enc_meta` is an armored message holding `{"name","type"}`.
+async fn api_attachments(
+    app: App,
+    State(state): State<AppState>,
+    uri: axum::http::Uri,
+) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
+    };
+    let q = query(&uri);
+    let Some(id) = q
+        .iter()
+        .find(|(k, _)| k == "id")
+        .and_then(|(_, v)| v.parse::<i64>().ok())
+    else {
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());
+    };
+    let rows = sqlx::query(
+        "SELECT id, enc_meta, size FROM mail_objects
+          WHERE user_id = ? AND parent_id = ? ORDER BY id",
+    )
+    .bind(sess.user_id.0)
+    .bind(id)
+    .fetch_all(&state.db().await)
+    .await?;
+    Ok((
+        [(header::CONTENT_TYPE, "application/json")],
+        super::rows::rows_json(&rows),
+    )
+        .into_response())
+}
+
 async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let rows = sqlx::query(
         "SELECT id, enc_meta, size, received_at, read FROM mail_objects
-          WHERE user_id = ? AND deleted_at IS NULL ORDER BY received_at DESC LIMIT 200",
+          WHERE user_id = ? AND deleted_at IS NULL AND parent_id IS NULL
+          ORDER BY received_at DESC LIMIT 200",
     )
     .bind(sess.user_id.0)
     .fetch_all(&state.db().await)

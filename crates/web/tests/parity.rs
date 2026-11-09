@@ -265,7 +265,9 @@ fn same_shell(s: &str) -> String {
     let unix = Regex::new(r#" data-unix="\d+""#).unwrap();
     let attach = Regex::new(concat!(
         r#" enctype="multipart/form-data""#,
-        r#"|\n  <label for="c-files">[^\n]*"#
+        r#"|\n  <label for="c-files">[^\n]*"#,
+        // The Markdown preview's light card, so it reads as an email on a dark page.
+        r#"| style="background:#f6f4fa;color-scheme:light""#
     ))
     .unwrap();
     let split = Regex::new(concat!(

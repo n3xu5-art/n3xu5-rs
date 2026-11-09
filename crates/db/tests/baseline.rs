@@ -183,6 +183,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "udk_verifier"),         // 0015
     ("sessions", "client_key"),        // 0015
     ("users", "auth_salt"),            // 0025, the password split
+    ("mail_objects", "parent_id"),     // 0026, attachments
     ("users", "auth_v"),               // 0025
     ("users", "max_project_pages"),    // 0024, upgrades
     ("users", "date_format"),          // 0022, date display

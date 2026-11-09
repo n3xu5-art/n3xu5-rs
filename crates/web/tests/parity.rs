@@ -263,6 +263,11 @@ fn same_shell(s: &str) -> String {
     let datefmt = Regex::new(r#"<script type="module" src="/datefmt.mjs"></script>"#).unwrap();
     let prefs = Regex::new(r#"\n?<details class="display-prefs">[\s\S]*?</details>"#).unwrap();
     let unix = Regex::new(r#" data-unix="\d+""#).unwrap();
+    let attach = Regex::new(concat!(
+        r#" enctype="multipart/form-data""#,
+        r#"|\n  <label for="c-files">[^\n]*"#
+    ))
+    .unwrap();
     let split = Regex::new(concat!(
         r#"<script type="module" src="/idp/split.mjs"></script>\n"#,
         r#"|<noscript><p class="fine">With JavaScript off[^\n]*\n"#
@@ -284,6 +289,7 @@ fn same_shell(s: &str) -> String {
         .replace_all(&s, "<$1")
         .replace(" for=\"files-input\"", "");
     let s = split.replace_all(&s, "").into_owned();
+    let s = attach.replace_all(&s, "").into_owned();
     let s = dates.replace_all(&s, "").into_owned();
     let s = datefmt.replace_all(&s, "").into_owned();
     let s = prefs.replace_all(&s, "").into_owned();

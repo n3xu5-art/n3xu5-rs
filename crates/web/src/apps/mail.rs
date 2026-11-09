@@ -33,7 +33,13 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/mail", any(web))
         .route("/mail/", any(web))
-        .route("/mail/{*rest}", any(web))
+        // Compose takes attachments (`mail_send::MAX_ATTACHMENTS`) plus the form around them.
+        .route(
+            "/mail/{*rest}",
+            any(web).layer(axum::extract::DefaultBodyLimit::max(
+                super::mail_send::MAX_ATTACHMENTS + 1024 * 1024,
+            )),
+        )
         .route("/api/mail/list", get(api_list))
         .route("/api/mail/obj", get(api_obj))
         .route("/api/mail/read", post(api_read))

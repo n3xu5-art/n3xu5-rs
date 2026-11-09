@@ -6,11 +6,20 @@
 //! tests read. The relay sees each recipient address, which is the cost recorded in
 //! `tasks/00-RESTACK.md` § Second factors.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use std::sync::Mutex;
 
 use serde_json::json;
 
 use crate::config::{MailConfig, Relay};
+
+/// A file sent with a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub filename: String,
+    pub bytes: Vec<u8>,
+}
 
 /// A message as handed to the relay (or the test outbox).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,6 +32,8 @@ pub struct Message {
     /// The display name, when it isn't the configured `from_name`.
     pub from_name: Option<String>,
     pub reply_to: Option<String>,
+    /// Files sent with it: as typed, or each encrypted to the recipient when the text is.
+    pub attachments: Vec<Attachment>,
     /// A styled HTML part alongside the text (webmail's Markdown, unencrypted mail only).
     pub html: Option<String>,
 }
@@ -83,7 +94,7 @@ impl Mailer {
             .to_string()
         });
         let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(90))
             .build()
             .map_err(|e| format!("http client: {e}"))?;
         Ok(Mailer::Relay {
@@ -148,6 +159,13 @@ impl Mailer {
                 if let Some(r) = &m.reply_to {
                     payload["reply_to"] = json!(r);
                 }
+                if !m.attachments.is_empty() {
+                    payload["attachments"] = m
+                        .attachments
+                        .iter()
+                        .map(|a| json!({ "filename": a.filename, "content": STANDARD.encode(&a.bytes) }))
+                        .collect();
+                }
                 client.post(endpoint).bearer_auth(key).json(&payload)
             }
             Relay::Brevo => {
@@ -160,6 +178,15 @@ impl Mailer {
                 }
                 if let Some(r) = &m.reply_to {
                     payload["replyTo"] = json!({ "email": r });
+                }
+                if !m.attachments.is_empty() {
+                    payload["attachment"] = m
+                        .attachments
+                        .iter()
+                        .map(
+                            |a| json!({ "name": a.filename, "content": STANDARD.encode(&a.bytes) }),
+                        )
+                        .collect();
                 }
                 client
                     .post(endpoint)

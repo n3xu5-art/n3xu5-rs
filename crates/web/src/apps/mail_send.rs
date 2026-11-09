@@ -40,7 +40,7 @@ use super::rows::json_str;
 use super::{App, esc};
 use crate::error::AppError;
 use crate::idp::origin_ok;
-use crate::mailer::Message;
+use crate::mailer::{Attachment, Message};
 use crate::ratelimit::Bucket;
 use crate::session::Session;
 use crate::state::AppState;
@@ -438,6 +438,142 @@ struct Fields {
     subject: Option<String>,
     body: Option<String>,
     fmt: Option<String>,
+    /// The stash holding this message's attachments between preview and send.
+    att: Option<String>,
+    /// Files that came with this request (multipart compose only).
+    files: Vec<Attachment>,
+}
+
+// ── attachments ─────────────────────────────────────────
+
+/// All of one message's attachments, before encryption. Resend takes 40 MB with base64 included.
+pub const MAX_ATTACHMENTS: usize = 20 * 1024 * 1024;
+
+type Stash = std::collections::HashMap<String, (i64, i64, Vec<Attachment>)>;
+
+/// Attachments between the preview and the send, in memory for an hour, for their owner only. A
+/// restart forgets them, and the send then asks to start again.
+static STASH: LazyLock<std::sync::Mutex<Stash>> = LazyLock::new(Default::default);
+
+fn stash_put(user_id: i64, files: Vec<Attachment>) -> String {
+    let now = crate::idp::now_secs() as i64;
+    let token = crate::idp::new_token();
+    let mut stash = STASH.lock().unwrap_or_else(|p| p.into_inner());
+    stash.retain(|_, (_, expires, _)| *expires > now);
+    stash.insert(token.clone(), (user_id, now + 3600, files));
+    token
+}
+
+fn stash_get(user_id: i64, token: &str) -> Option<Vec<Attachment>> {
+    let now = crate::idp::now_secs() as i64;
+    let stash = STASH.lock().unwrap_or_else(|p| p.into_inner());
+    stash
+        .get(token)
+        .filter(|(owner, expires, _)| *owner == user_id && *expires > now)
+        .map(|(_, _, files)| files.clone())
+}
+
+fn stash_drop(token: &str) {
+    STASH
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(token);
+}
+
+/// A file name as the recipient will see it: no path, no control characters, no quotes.
+fn clean_filename(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !c.is_control() && *c != '"')
+        .take(200)
+        .collect();
+    let cleaned = cleaned.trim().to_string();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "attachment".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if needle.is_empty() || from > hay.len() {
+        return None;
+    }
+    hay[from..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|i| i + from)
+}
+
+/// `multipart/form-data`: the text fields, and the files that were chosen (an empty file input
+/// sends a part with no filename, which is skipped). `None` if it can't be read.
+type Parts = (Vec<(String, String)>, Vec<Attachment>);
+
+fn multipart(body: &[u8], boundary: &str) -> Option<Parts> {
+    let delimiter = format!("--{boundary}").into_bytes();
+    let mut fields = Vec::new();
+    let mut files = Vec::new();
+    let mut at = find(body, &delimiter, 0)? + delimiter.len();
+    loop {
+        if body.get(at..at + 2) == Some(b"--") {
+            return Some((fields, files));
+        }
+        at += 2; // CRLF after the delimiter
+        let head_end = find(body, b"\r\n\r\n", at)?;
+        let head = std::str::from_utf8(&body[at..head_end]).ok()?;
+        let next = find(
+            body,
+            &[b"\r\n", delimiter.as_slice()].concat(),
+            head_end + 4,
+        )?;
+        let content = &body[head_end + 4..next];
+        let disposition = head
+            .lines()
+            .find(|l| l.to_ascii_lowercase().starts_with("content-disposition:"))?;
+        let param = |key: &str| {
+            let pat = format!("{key}=\"");
+            let i = disposition.find(&pat)? + pat.len();
+            let j = disposition[i..].find('"')? + i;
+            Some(disposition[i..j].to_string())
+        };
+        let name = param("name")?;
+        match param("filename") {
+            Some(filename) if !filename.is_empty() => files.push(Attachment {
+                filename: clean_filename(&filename),
+                bytes: content.to_vec(),
+            }),
+            Some(_) => {}
+            None => fields.push((name, String::from_utf8_lossy(content).into_owned())),
+        }
+        at = next + 2 + delimiter.len();
+    }
+}
+
+/// The compose form, posted either way.
+fn parse_form(headers: &HeaderMap, body: &[u8]) -> Fields {
+    let ct = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let boundary = ct
+        .to_ascii_lowercase()
+        .starts_with("multipart/form-data")
+        .then(|| ct.split("boundary=").nth(1))
+        .flatten()
+        .map(|b| b.trim_matches('"').to_string());
+    let Some(boundary) = boundary else {
+        return form_fields(body);
+    };
+    let Some((pairs, files)) = multipart(body, &boundary) else {
+        return Fields::default();
+    };
+    let encoded: String = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(pairs)
+        .finish();
+    let mut f = form_fields(encoded.as_bytes());
+    f.files = files;
+    f
 }
 
 fn s(v: &Option<String>) -> &str {
@@ -449,11 +585,12 @@ fn compose_form(f: &Fields, note: &str, sess: &Session) -> Response {
     let body = format!(
         "<h1>compose</h1>
 {note}
-<form method=\"post\" action=\"/mail/compose\">
+<form method=\"post\" action=\"/mail/compose\" enctype=\"multipart/form-data\">
   <label for=\"c-to\">to</label><input id=\"c-to\" name=\"to\" type=\"email\" value=\"{to}\" required autocomplete=\"off\">
   <label for=\"c-subject\">subject</label><input id=\"c-subject\" name=\"subject\" value=\"{subject}\">
   <label for=\"c-body\">message</label><textarea id=\"c-body\" class=\"compose\" name=\"body\" required>{text}</textarea>
   <label class=\"chk\"><input type=\"checkbox\" name=\"fmt\" value=\"md\"{chk}> format with Markdown</label>
+  <label for=\"c-files\">attach files (up to 20 MB in all, encrypted too when the message is)</label><input id=\"c-files\" name=\"attach\" type=\"file\" multiple>
   <p class=\"hint\">**bold** *italic* `code` [link](https://…) · # headings · - lists · &gt; quotes. Unencrypted mail goes out as styled HTML plus the plain text; encrypted mail carries your Markdown inside the PGP message (plain text in gpg; rendered in n3xu5 webmail).</p>
   <input type=\"submit\" value=\"preview →\"></form>
 <p class=\"hint\"><a href=\"/mail\">← inbox</a> · encrypted to the recipient if they have a PGP key.</p>",
@@ -473,6 +610,7 @@ fn form_fields(body: &[u8]) -> Fields {
             "subject" => &mut f.subject,
             "body" => &mut f.body,
             "fmt" => &mut f.fmt,
+            "att" => &mut f.att,
             _ => continue,
         };
         *slot = Some(v.into_owned()); // formData → object: the last value wins
@@ -525,10 +663,25 @@ pub async fn web(
             "",
         ));
     }
-    let f = form_fields(body);
+    let mut f = parse_form(headers, body);
     if s(&f.to).is_empty() || s(&f.body).is_empty() {
         return Ok(compose_form(&f, &err_note("to and message required"), sess));
     }
+    let total: usize = f.files.iter().map(|a| a.bytes.len()).sum();
+    if total > MAX_ATTACHMENTS {
+        return Ok(compose_form(
+            &f,
+            &err_note("attachments: up to 20 MB in all"),
+            sess,
+        ));
+    }
+    if !f.files.is_empty() {
+        f.att = Some(stash_put(sess.user_id.0, std::mem::take(&mut f.files)));
+    }
+    let attached = match f.att.as_deref() {
+        Some(t) => stash_get(sess.user_id.0, t).unwrap_or_default(),
+        None => Vec::new(),
+    };
     let Some(identity) = sender_identity(state, &db, sess, site).await? else {
         return Ok(compose_form(
             &f,
@@ -581,12 +734,33 @@ pub async fn web(
         "  <input type=\"hidden\" name=\"fmt\" value=\"{}\">
   <input type=\"hidden\" name=\"to\" value=\"{}\">
   <input type=\"hidden\" name=\"subject\" value=\"{}\">
-  <input type=\"hidden\" name=\"body\" value=\"{}\">",
+  <input type=\"hidden\" name=\"body\" value=\"{}\">{}",
         if md { "md" } else { "" },
         esc(s(&f.to)),
         esc(subject),
-        esc(s(&f.body))
+        esc(s(&f.body)),
+        f.att.as_deref().map_or(String::new(), |t| format!(
+            "\n  <input type=\"hidden\" name=\"att\" value=\"{}\">",
+            esc(t)
+        ))
     );
+    let shown = if attached.is_empty() {
+        shown
+    } else {
+        let list: Vec<String> = attached
+            .iter()
+            .map(|a| format!("{} ({} KB)", esc(&a.filename), a.bytes.len().div_ceil(1024)))
+            .collect();
+        format!(
+            "{shown}\n<p><strong>attached</strong> {}{}</p>",
+            list.join(", "),
+            if has_key {
+                ", each encrypted to the recipient"
+            } else {
+                ""
+            }
+        )
+    };
     let page = format!(
         "<h1>send this?</h1>
 {status}
@@ -636,6 +810,19 @@ async fn send(
         ));
     }
     let f = form_fields(body);
+    let attachments = match f.att.as_deref() {
+        Some(t) => match stash_get(sess.user_id.0, t) {
+            Some(files) => files,
+            None => {
+                return Ok(compose_form(
+                    &f,
+                    &err_note("the attachments were too old to send: add them again"),
+                    sess,
+                ));
+            }
+        },
+        None => Vec::new(),
+    };
     let identity = sender_identity(state, db, sess, site).await?;
     let (Some(identity), false, false) = (identity, s(&f.to).is_empty(), s(&f.body).is_empty())
     else {
@@ -664,6 +851,29 @@ async fn send(
             }
         }
     };
+    let attachments = if keys.is_empty() {
+        attachments
+    } else {
+        let refs: Vec<&Cert> = keys.iter().collect();
+        let now = crate::idp::now_secs() as i64;
+        let mut sealed = Vec::new();
+        for a in attachments {
+            match n3xu5_pgp::encrypt(&refs, Payload::Binary(&a.bytes), Format::Binary, now) {
+                Ok(bytes) => sealed.push(Attachment {
+                    filename: format!("{}.pgp", a.filename),
+                    bytes,
+                }),
+                Err(e) => {
+                    return Ok(compose_form(
+                        &f,
+                        &err_note(&format!("encryption failed: {}", esc(&e.to_string()))),
+                        sess,
+                    ));
+                }
+            }
+        }
+        sealed
+    };
     let html = (keys.is_empty() && f.fmt.as_deref() == Some("md"))
         .then(|| email_html(&render_markdown(s(&f.body))));
     let subject = if s(&f.subject).is_empty() {
@@ -671,8 +881,11 @@ async fn send(
     } else {
         s(&f.subject)
     };
-    if let Err(e) = relay(state, sess, &identity, to, subject, text, html).await {
+    if let Err(e) = relay(state, sess, &identity, to, subject, text, html, attachments).await {
         return Ok(compose_form(&f, &err_note(&esc(&e)), sess));
+    }
+    if let Some(t) = f.att.as_deref() {
+        stash_drop(t);
     }
     Ok(super::doc(
         "sent",
@@ -693,6 +906,7 @@ async fn send(
 }
 
 /// `sendMail` through the configured relay.
+#[allow(clippy::too_many_arguments)] // each is one part of the message
 async fn relay(
     state: &AppState,
     sess: &Session,
@@ -701,6 +915,7 @@ async fn relay(
     subject: &str,
     text: String,
     html: Option<String>,
+    attachments: Vec<Attachment>,
 ) -> Result<(), String> {
     let limited = sess.role == n3xu5_core::Role::User;
     if limited
@@ -721,6 +936,7 @@ async fn relay(
             from: Some(id.from.clone()),
             from_name: Some(id.from_name.clone()),
             reply_to: id.reply_to.clone(),
+            attachments,
             html,
         })
         .await
@@ -828,7 +1044,18 @@ async fn api_send(
     } else {
         "(no subject)".into()
     };
-    if let Err(e) = relay(&state, sess, &id, &to, &subject, body_text, None).await {
+    if let Err(e) = relay(
+        &state,
+        sess,
+        &id,
+        &to,
+        &subject,
+        body_text,
+        None,
+        Vec::new(),
+    )
+    .await
+    {
         return Ok(err(StatusCode::BAD_GATEWAY, e));
     }
     Ok(json(format!(

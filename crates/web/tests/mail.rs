@@ -178,3 +178,121 @@ async fn sending_encrypts_to_crew_and_styles_plain_markdown() {
         Some("/mail/compose")
     );
 }
+
+/// A compose form as a browser posts it with files chosen.
+fn multipart(fields: &[(&str, &str)], files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
+    let boundary = "----n3xu5test7MA4YWxkTrZu0gW";
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    for (filename, bytes) in files {
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"attach\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    // An empty file input, as browsers send when nothing was chosen in a second picker.
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"attach\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--{boundary}--\r\n").as_bytes(),
+    );
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+#[tokio::test]
+async fn attachments_go_with_the_message_and_are_encrypted_with_it() {
+    let (_, state) = Client::new().await;
+    let (secret, public) = key();
+    let db = state.db().await;
+    sqlx::query("UPDATE users SET pgp_pubkey = ?, role = 'crew' WHERE handle = 'bob'")
+        .bind(&public)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO crew_emails (address, user_id, forward_to) SELECT 'bob@n3xu5.art', id, 'bob@example.org' FROM users WHERE handle = 'bob'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let mut alice = member(&state, "alice");
+    let binary: &[u8] = &[0, 159, 146, 150, 13, 10, 45, 45, 255];
+
+    for (to, encrypted) in [("someone@example.org", false), ("bob@n3xu5.art", true)] {
+        let (ct, body) = multipart(
+            &[("to", to), ("subject", "files"), ("body", "see attached")],
+            &[("../../notes v2.txt", b"plain words"), ("pic.bin", binary)],
+        );
+        let preview = alice
+            .send(
+                Request::post("/mail/compose").header("content-type", ct),
+                Body::from(body),
+            )
+            .await;
+        assert!(preview.body.contains("notes v2.txt"), "{}", preview.body);
+        let att = cap(&preview.body, r#"name="att" value="([^"]+)""#);
+        let r = alice
+            .post(
+                "/mail/send",
+                &[
+                    ("to", to),
+                    ("subject", "files"),
+                    ("body", "see attached"),
+                    ("att", &att),
+                ],
+            )
+            .await;
+        assert!(r.body.contains("delivered to"), "{}", r.body);
+        let m = state.0.mailer.outbox().last().unwrap().clone();
+        let names: Vec<&str> = m.attachments.iter().map(|a| a.filename.as_str()).collect();
+        if encrypted {
+            assert_eq!(names, ["notes v2.txt.pgp", "pic.bin.pgp"]);
+            let plain = n3xu5_pgp::decrypt_binary(&m.attachments[1].bytes, &secret, PASS).unwrap();
+            assert_eq!(plain, binary);
+            assert!(!m.attachments[0].bytes.windows(5).any(|w| w == b"plain"));
+        } else {
+            assert_eq!(names, ["notes v2.txt", "pic.bin"]);
+            assert_eq!(m.attachments[1].bytes, binary);
+        }
+        // Spent: the same stash can't send twice.
+        let again = alice
+            .post(
+                "/mail/send",
+                &[
+                    ("to", to),
+                    ("subject", "files"),
+                    ("body", "see attached"),
+                    ("att", &att),
+                ],
+            )
+            .await;
+        assert!(again.body.contains("add them again"), "{}", again.body);
+    }
+
+    // Someone else's stash isn't theirs to send.
+    let (ct, body) = multipart(
+        &[("to", "someone@example.org"), ("body", "x")],
+        &[("a.txt", b"a")],
+    );
+    let preview = alice
+        .send(
+            Request::post("/mail/compose").header("content-type", ct),
+            Body::from(body),
+        )
+        .await;
+    let att = cap(&preview.body, r#"name="att" value="([^"]+)""#);
+    let r = member(&state, "bob")
+        .post(
+            "/mail/send",
+            &[("to", "someone@example.org"), ("body", "x"), ("att", &att)],
+        )
+        .await;
+    assert!(r.body.contains("add them again"), "{}", r.body);
+}

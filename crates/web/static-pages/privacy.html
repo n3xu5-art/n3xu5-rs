@@ -48,6 +48,10 @@ for <code>n3xu5.art</code> addresses and encrypts it to you before passing it on
 briefly in plaintext while doing so; moving that onto our own server is planned.</li>
 <li><strong>Let's Encrypt</strong> issues our HTTPS certificates.</li>
 <li>Email sign-in codes, if you use them, are sent through an outside mail service.</li>
+<li><strong>Mail you send</strong> passes through our server, which encrypts it when the recipient
+has a key, and is delivered by an outside mail service (Resend), which sees whatever wasn't
+encrypted. Attachments you add wait in the server's memory, unencrypted, for up to an hour between
+the preview and sending, and are then dropped.</li>
 </ul>
 
 <h2>if someone asks us for your data</h2>

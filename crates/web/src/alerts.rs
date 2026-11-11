@@ -34,7 +34,9 @@ pub fn notify(state: &AppState, title: &str, message: String) {
             .body(message)
             .send()
             .await;
+        // The topic URL is the secret: reqwest's errors print it unless told not to.
         if let Err(e) = r.and_then(reqwest::Response::error_for_status) {
+            let e = e.without_url();
             tracing::warn!(error = %e, "alert not delivered");
         }
     });

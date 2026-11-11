@@ -1497,6 +1497,13 @@ async fn password_change(
             .bind(&s.token_hash)
             .execute(&mut *tx)
             .await?;
+        // So is every site session and native-client token: they were minted under the old
+        // password and would otherwise live out their day (audit 2026-11-11). This browser keeps
+        // its sign-in here, so the sites take it back in one redirect.
+        sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(s.user_id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }

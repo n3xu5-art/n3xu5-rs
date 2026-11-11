@@ -41,6 +41,15 @@ async fn the_password_changes_only_at_the_idp_and_ends_other_sign_ins() {
     let mut other = Client::on(&state);
     other.login("carol", "correct-horse-battery").await;
     assert_eq!(idp_sessions(&state).await, 2);
+    // A site session (or a native client's token) minted under the old password.
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, expires_at)
+         SELECT 'minted-under-the-old-password', id, unixepoch() + 86400
+           FROM users WHERE handle = 'carol'",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
 
     let page = c.get("/password").await;
     assert!(page.body.contains("Check the address bar"), "{}", page.body);
@@ -80,6 +89,13 @@ async fn the_password_changes_only_at_the_idp_and_ends_other_sign_ins() {
         .await;
     assert!(ok.body.contains("Password changed"), "{}", ok.body);
     assert_eq!(idp_sessions(&state).await, 1, "the other sign-in is gone");
+    let left: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sessions WHERE token_hash = 'minted-under-the-old-password'",
+    )
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    assert_eq!(left, 0, "site sessions from the old password are gone too");
     assert!(
         c.get("/").await.body.contains("Signed in as"),
         "this one stays"

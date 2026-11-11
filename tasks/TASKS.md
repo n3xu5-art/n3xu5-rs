@@ -1304,6 +1304,77 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-100 — the routes this server really has, generated · O · M · brief (C, 2026-11-11)
+`docs/ROUTES.md` and `docs/routes.json` list the old JavaScript worker's routes (they're what the port
+was checked against). Nothing lists this server's. The 11-11 audit counted about 95 Rust routes that
+appear in neither, and 17 rows marked `port: yes` with no Rust route. Change `scripts/` and `docs/` only.
+
+1. Write `scripts/routes-rust.mjs` (plain Node, no packages, in the style of `scripts/routes-md.mjs`).
+   It reads `crates/web/src/**/*.rs` and finds every route registration: `.route("<path>", <methods>)`
+   where methods are chains of `get(h)`, `post(h)`, `put(h)`, `delete(h)`, `patch(h)`, `any(h)`
+   (also spelled `axum::routing::get(…)` and `routing::get(…)`), possibly across several lines. First
+   read how routers are put together (`grep -rn "\.nest(\|\.merge(\|Router::new" crates/web/src`):
+   if a router is mounted under a prefix with `.nest`, the listed path must include the prefix; if
+   the same path is registered on different hosts (the IdP host and the site host), say which, taken
+   from the module (`idp.rs`, `oidc.rs`, `recover.rs`, `passkey.rs`, `email_code.rs`, `split.rs`,
+   `security.rs` are the identity provider; `apps/*` and `rp.rs` are the sites; others: read them).
+   Don't guess: a registration the script can't parse must make it exit 1 naming the file and line.
+2. It writes `docs/ROUTES-RS.md`: a short header (what this is, that it's generated, the command, the
+   count), then one table sorted by path then method: `| Method | Path | Handler | Where | Host |`,
+   with Where as `crates/web/src/<file>:<line>`. No dates in the output, so it's stable.
+3. `node scripts/routes-rust.mjs --check` exits 1 if the file on disk differs from what it would
+   write, printing the first differing line.
+4. At the end of `docs/ROUTES-RS.md`, a second generated section, "Listed for porting, not found
+   here": every row of `docs/routes.json` with `"port": "yes"` and `"worker": "auth"` whose path has
+   no registration in the Rust list. Compare paths after turning both spellings of a parameter
+   (`:name`, `{name}`, `{*rest}`, `*`) into `{}`; a Rust wildcard route (`{*rest}`) covers any JSON
+   path under its prefix. Print method, path and the JSON row's `notes`.
+5. Add one line at the top of `docs/ROUTES.md`, under its title: a pointer saying it lists the frozen
+   JavaScript reference and that `docs/ROUTES-RS.md` lists this server. Change nothing else in it.
+
+**Tests:** none in Rust. Instead the script has a `--self-test` flag that runs it on three small
+inline samples (a one-line route, a multi-line chain with two methods, a nested router) and exits 1
+if the parsed result isn't what's expected.
+**Don't:** edit any `.rs` file, `docs/routes.json`, `crates/api/src/routes_table.rs`, the `justfile`
+(Claude adds the gate line), or `tasks/`. Don't add packages.
+**Done when:** `node scripts/routes-rust.mjs --self-test`, `node scripts/routes-rust.mjs` then
+`node scripts/routes-rust.mjs --check`, and `just check` all pass.
+
+### RS-99 — the shell is accessible: skip link, main, labels, focus · O · M · brief (C, 2026-11-11)
+`docs/design/UX-OPTIONS.md`, slice 2. Change `crates/web` only. Read
+`crates/web/templates/app/base.html`, `templates/app/style.css`, `templates/idp/base.html`,
+`crates/web/src/apps/settings.rs` (`fields_html`) and `same_shell` in `crates/web/tests/parity.rs` first.
+
+1. **Skip link.** In `app/base.html`, the first thing inside `<body>`:
+   `<a class="skip" href="#main">skip to content</a>`. In `style.css`, one new line directly after the
+   existing `a:focus-visible,…` line: `.skip{position:absolute;left:-999px;top:0;background:var(--bg2);color:var(--fg);padding:.5rem .8rem;z-index:10}.skip:focus{left:0}`.
+   The same link and rule in `idp/base.html`, pointing at its existing `<main>` (give it `id="main"`).
+2. **A main landmark.** In `app/base.html` wrap the body block: `<main id="main">{% block body %}{% endblock %}</main>`.
+   The nav stays outside it.
+3. **Focus you can see on text fields.** In `style.css` the rule
+   `input:focus,textarea:focus{outline:none;border-color:var(--accent2)}` becomes
+   `input:focus,textarea:focus{border-color:var(--accent2)}input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`.
+   Do the matching change in `idp/base.html` if it has the same `outline:none` rule.
+4. **Settings labels belong to their controls.** In `fields_html`, every `<label>` gets
+   `for="<id>"` and its `<select>` or `<input>` the same `id` (`set-week`, `set-clock`, `set-date`,
+   `set-zone`, `set-calendar`, `set-numerals`, or names in that style). Keep the existing
+   `aria-label`s. The calendar's display form uses the same function: its markup changes with it.
+5. **Page parity** (`crates/web/tests/parity.rs`): these are deliberate divergences from the frozen
+   reference, like the ones `same_shell` already excuses. Add to `same_shell`, as narrowly as the
+   existing entries, with one comment line saying why: the exact skip-link element, the exact
+   `<main id="main">` and `</main>` tags, the exact new `.skip…` CSS line, and the changed focus rule
+   (normalise the new rule text back to the reference's `input:focus,textarea:focus{outline:none;border-color:var(--accent2)}`).
+   Exact strings or tight patterns only: never a pattern that could hide other differences, and
+   never change what the reference side sends. If parity can't be made to pass this narrowly, stop
+   and report what differed instead of widening anything.
+
+**Tests** (`crates/web/tests/settings.rs` or `hub.rs`, following what's there): a signed-in page has
+the skip link as the first element of the body and exactly one `<main id="main">`; on `/settings`
+every `<label for="X">` has exactly one control with `id="X"`, and there are at least six; the IdP's
+`/login` page has the skip link and `<main id="main">`.
+**Don't:** change colours, wording other than the skip link, `crates/web/src/headers.rs`, or `tasks/`.
+**Done when:** `just check` passes (page parity runs, since `crates/web` changes).
+
 ### RS-98 — the audit's remaining bounds and sweeps · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O in one run, reviewed by C (the purge now keeps OIDC rows the hour `oidc::token` keeps them)
 From `docs/audit-2026-11-11.md` (read its sections 2, 3 and 7 first). Change `crates/web` and
 `bins/n3xu5d` only. Migration `0027_expiry_indexes.sql` is already written: don't add another.

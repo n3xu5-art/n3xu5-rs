@@ -1304,7 +1304,7 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
-### RS-100 — the routes this server really has, generated · O · M · brief (C, 2026-11-11)
+### RS-100 — the routes this server really has, generated · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O in one run, checked by C: 242 registrations; 29 reference routes marked for porting aren't here (listed at the end of `docs/ROUTES-RS.md`, to be sorted into "dropped on purpose" and "still owed")
 `docs/ROUTES.md` and `docs/routes.json` list the old JavaScript worker's routes (they're what the port
 was checked against). Nothing lists this server's. The 11-11 audit counted about 95 Rust routes that
 appear in neither, and 17 rows marked `port: yes` with no Rust route. Change `scripts/` and `docs/` only.
@@ -1340,7 +1340,7 @@ if the parsed result isn't what's expected.
 **Done when:** `node scripts/routes-rust.mjs --self-test`, `node scripts/routes-rust.mjs` then
 `node scripts/routes-rust.mjs --check`, and `just check` all pass.
 
-### RS-99 — the shell is accessible: skip link, main, labels, focus · O · M · brief (C, 2026-11-11)
+### RS-99 — the shell is accessible: skip link, main, labels, focus · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O in one run, reviewed by C; needs a look in a browser and with a screen reader
 `docs/design/UX-OPTIONS.md`, slice 2. Change `crates/web` only. Read
 `crates/web/templates/app/base.html`, `templates/app/style.css`, `templates/idp/base.html`,
 `crates/web/src/apps/settings.rs` (`fields_html`) and `same_shell` in `crates/web/tests/parity.rs` first.

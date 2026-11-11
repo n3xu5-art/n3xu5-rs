@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client
+check: fmt-check clippy test deny typos wasm web-client routes
 
 fmt-check:
     cargo fmt --all --check
@@ -45,6 +45,10 @@ deny:
 
 typos:
     typos
+
+# docs/ROUTES-RS.md lists the routes this server really registers; it must match the code.
+routes:
+    node scripts/routes-rust.mjs --check
 
 # The sign-in module websites copy (docs/SSO.md), against forged tokens. Its test against this
 # server's real tokens is in crates/web/tests/oidc.rs.

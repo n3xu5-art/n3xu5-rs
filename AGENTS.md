@@ -35,8 +35,10 @@ plus `just guard`, before anything counts as done. A self-report of "done" isn't
 - **Port behaviour, not structure.** Match status codes, redirects, form fields and visible text
   from `reference/`; don't transliterate the 5k-line JS file.
 - **No hardcoded tenant.** Never assume `n3xu5.art`; the tenant comes from `Host` plus config.
-- **Never commit, push or deploy.** Claude commits after review, only when Nova asks. Pushing goes
-  to `origin` = Gitea (`git.n3xu5.art/n0v4p4x/n3xu5-rs`), Nova-gated.
+- **OpenCode never commits, pushes or deploys.** Claude commits after review and a green gate, and
+  pushes to `origin` = Gitea (`git.n3xu5.art/n0v4p4x/n3xu5-rs`) as it goes (Nova, 2026-11-11).
+  Deploys (`deploy/redeploy.sh`, the `email-gate` Worker) wait for the weekly window, Wednesdays
+  01:00 US Eastern, and for Nova's go each time.
 - **Never print or log key material, passwords, session tokens or decrypted user data**, in
   tests or otherwise. Test keys are generated inside the test.
 - `unsafe` is forbidden workspace-wide.

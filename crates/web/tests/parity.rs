@@ -298,6 +298,19 @@ fn same_shell(s: &str) -> String {
     let s = unix.replace_all(&s, "").into_owned();
     let s = add.replace_all(&s, "").into_owned();
     let s = create.replace_all(&s, "").into_owned();
+    // RS-99: the accessible shell is a deliberate divergence from the frozen reference.
+    let s = s
+        .replace("<a class=\"skip\" href=\"#main\">skip to content</a>", "")
+        .replace("<main id=\"main\">", "")
+        .replace("</main>", "")
+        .replace(
+            "\n.skip{position:absolute;left:-999px;top:0;background:var(--bg2);color:var(--fg);padding:.5rem .8rem;z-index:10}.skip:focus{left:0}",
+            "",
+        )
+        .replace(
+            "input:focus,textarea:focus{border-color:var(--accent2)}input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
+            "input:focus,textarea:focus{outline:none;border-color:var(--accent2)}",
+        );
     time.replace_all(&s, "").into_owned()
 }
 

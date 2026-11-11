@@ -6,6 +6,12 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
 use n3xu5_web::state::AppState;
+use regex::Regex;
+
+fn body_start(body: &str) -> &str {
+    let at = body.find("<body>").expect("a body element") + "<body>".len();
+    &body[at..]
+}
 
 fn member(state: &AppState, handle: &str) -> Client {
     let mut c = Client::on(state);
@@ -256,4 +262,58 @@ async fn return_only_accepts_the_calendar() {
     .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     assert_eq!(r.location.as_deref(), Some("/settings?saved=1"));
+}
+
+#[tokio::test]
+async fn a_signed_in_page_starts_with_the_skip_link_and_has_one_main() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = bob.get("/settings").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        body_start(&r.body).starts_with("<a class=\"skip\" href=\"#main\">skip to content</a>"),
+        "the skip link isn't the first element of the body:\n{}",
+        r.body
+    );
+    assert_eq!(r.body.matches("<main id=\"main\">").count(), 1);
+    assert_eq!(r.body.matches("</main>").count(), 1);
+}
+
+#[tokio::test]
+async fn every_settings_label_points_at_exactly_one_control() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = bob.get("/settings").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let label = Regex::new(r#"<label for="([^"]+)">"#).unwrap();
+    let mut labels = 0;
+    for cap in label.captures_iter(&r.body) {
+        labels += 1;
+        let id = &cap[1];
+        let control = format!("id=\"{id}\"");
+        assert_eq!(
+            r.body.matches(&control).count(),
+            1,
+            "label for {id} should point at exactly one control:\n{}",
+            r.body
+        );
+    }
+    assert!(labels >= 6, "only {labels} labelled controls on /settings");
+}
+
+#[tokio::test]
+async fn the_idp_login_page_has_the_skip_link_and_a_main() {
+    let (mut idp, _state) = Client::new().await;
+    let r = idp.get("/login").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        body_start(&r.body).starts_with("<a class=\"skip\" href=\"#main\">skip to content</a>"),
+        "the skip link isn't the first element of the IdP body:\n{}",
+        r.body
+    );
+    assert!(
+        r.body.contains("<main id=\"main\""),
+        "the IdP page has no main landmark:\n{}",
+        r.body
+    );
 }

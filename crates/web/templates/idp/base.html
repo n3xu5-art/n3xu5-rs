@@ -19,6 +19,7 @@ form,.panel{background:var(--bg2);border:1px solid var(--border);padding:1.2rem;
 label{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.15em;color:var(--accent2);margin:.8rem 0 .25rem}
 input{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--fg);font-family:inherit;font-size:1rem;padding:.6rem .7rem}
 input:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.skip{position:absolute;left:-999px;top:0;background:var(--bg2);color:var(--fg);padding:.5rem .8rem;z-index:10}.skip:focus{left:0}
 button{margin-top:1rem;width:100%;background:var(--accent2);color:#fff;border:0;font-family:inherit;font-size:1rem;padding:.7rem;cursor:pointer}
 .err{color:var(--bad);margin:.4rem 0}
 .ok{color:var(--ok)}
@@ -30,7 +31,7 @@ a{color:var(--accent)}
 {% include "font.css" %}
 </style>
 </head>
-<body><main class="wrap">
+<body><a class="skip" href="#main">skip to content</a><main id="main" class="wrap">
 <p class="brand"><b>n3xu5</b> // {% block brand %}sign-in{% endblock %}</p>
 {% block body %}{% endblock %}
 <script type="module" src="/idp/split.mjs"></script>

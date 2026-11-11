@@ -166,12 +166,12 @@ pub(crate) fn fields_html(p: &DisplayPrefs) -> String {
         })
         .collect();
     format!(
-        "<label>week starts on</label><select aria-label=\"week starts on\" name=\"week_start\">{week}</select>
-  <label>clock</label><select aria-label=\"clock\" name=\"clock_24h\">{clock}</select>
-  <label>date format</label><select aria-label=\"date format\" name=\"date_format\">{date_formats}</select>
-  <label>calendar</label><select aria-label=\"calendar\" name=\"calendar_system\">{calendars}</select>
-  <label>numerals</label><select aria-label=\"numerals\" name=\"numerals\">{numerals}</select>
-  <label>time zone</label><select aria-label=\"time zone\" name=\"time_zone\" id=\"tz-list\"><option value=\"\">browser default</option>{tz}</select>",
+        "<label for=\"set-week\">week starts on</label><select id=\"set-week\" aria-label=\"week starts on\" name=\"week_start\">{week}</select>
+  <label for=\"set-clock\">clock</label><select id=\"set-clock\" aria-label=\"clock\" name=\"clock_24h\">{clock}</select>
+  <label for=\"set-date\">date format</label><select id=\"set-date\" aria-label=\"date format\" name=\"date_format\">{date_formats}</select>
+  <label for=\"set-calendar\">calendar</label><select id=\"set-calendar\" aria-label=\"calendar\" name=\"calendar_system\">{calendars}</select>
+  <label for=\"set-numerals\">numerals</label><select id=\"set-numerals\" aria-label=\"numerals\" name=\"numerals\">{numerals}</select>
+  <label for=\"tz-list\">time zone</label><select id=\"tz-list\" aria-label=\"time zone\" name=\"time_zone\"><option value=\"\">browser default</option>{tz}</select>",
         // The rest of the list comes from the browser (`datefmt.mjs`), which is also what uses it.
         tz = if p.time_zone.is_empty() {
             String::new()

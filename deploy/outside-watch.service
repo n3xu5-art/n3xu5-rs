@@ -1,0 +1,9 @@
+[Unit]
+Description=n3xu5 outside watch: do the public sites answer, seen from another machine
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/n3xu5-outside-watch.sh
+Nice=10

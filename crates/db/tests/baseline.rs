@@ -156,6 +156,21 @@ async fn baseline_matches_reference_schema() {
             "{table}.{column} is listed as post-baseline but no migration adds it"
         );
     }
+    // Indexes later migrations add to baseline tables, also listed by name. Those on
+    // post-baseline tables go with their table below.
+    for (table, index) in POST_BASELINE_INDEXES {
+        let t = actual
+            .tables
+            .get_mut(*table)
+            .unwrap_or_else(|| panic!("{table} missing"));
+        let before = t.indexes.len();
+        t.indexes.retain(|i| i.name != *index);
+        assert_eq!(
+            t.indexes.len() + 1,
+            before,
+            "{table}.{index} is listed as post-baseline but no migration adds it"
+        );
+    }
     for later in POST_BASELINE_TABLES {
         assert!(
             actual.tables.remove(*later).is_some(),
@@ -165,6 +180,12 @@ async fn baseline_matches_reference_schema() {
 
     assert_eq!(actual, expected);
 }
+
+/// Indexes migrations 0002+ add to reference tables (0027: the expiry sweeps).
+const POST_BASELINE_INDEXES: &[(&str, &str)] = &[
+    ("sessions", "idx_sessions_exp"),
+    ("pgp_challenges", "idx_pgp_challenges_exp"),
+];
 
 /// Columns migrations 0002+ add to reference tables.
 const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[

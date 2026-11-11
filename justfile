@@ -17,8 +17,28 @@ fmt-check:
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
+# Page parity (crates/web/tests/parity.rs) is about five of the gate's six minutes, so `test` skips it
+# when every change since HEAD is somewhere that can't alter a served page. A clean tree, or any other
+# change, runs everything. PARITY=1 forces it, PARITY=0 skips it; `just check-full` always runs it.
 test:
-    cargo nextest run --workspace --no-tests=pass
+    #!/usr/bin/env bash
+    set -euo pipefail
+    parity="${PARITY:-}"
+    if [ -z "$parity" ]; then
+        changed=$( (git diff --name-only HEAD; git ls-files --others --exclude-standard) | sort -u)
+        rest=$(printf '%s\n' "$changed" | grep -Ev '^(docs/|tasks/|upstream/|scripts/|deploy/|crates/member/|bins/n3xu5-app/|bins/n3x/|justfile$|[^/]*\.md$)' || true)
+        if [ -n "$changed" ] && [ -z "$rest" ]; then parity=0; else parity=1; fi
+    fi
+    if [ "$parity" = 0 ]; then
+        echo "test: page parity skipped (no change that can alter a page; PARITY=1 or just check-full runs it)"
+        cargo nextest run --workspace --no-tests=pass -E 'not (package(n3xu5-web) & binary(parity))'
+    else
+        cargo nextest run --workspace --no-tests=pass
+    fi
+
+# The whole gate with page parity, whatever changed. Run before a deploy.
+check-full:
+    PARITY=1 just check
 
 deny:
     cargo deny check

@@ -1304,6 +1304,47 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-98 — the audit's remaining bounds and sweeps · O · M · brief (C, 2026-11-11)
+From `docs/audit-2026-11-11.md` (read its sections 2, 3 and 7 first). Change `crates/web` and
+`bins/n3xu5d` only. Migration `0027_expiry_indexes.sql` is already written: don't add another.
+
+1. **Guest messages have a limit that nothing reads.** `n3xu5_core::policy::GUEST_MESSAGE_MAX` (10,000,
+   counted as JavaScript counts, in UTF-16 units: `str::encode_utf16().count()`) must bound each free-text
+   field of `POST /support` and `POST /report`. Over it, refuse the way those handlers already refuse
+   an empty field (same status, same page), with the text `that message is too long (10,000 characters
+   at most)`. Find the handlers with `grep -rn '"/support"\|"/report"' crates/web/src`.
+2. **`/<app>/login` is anonymous and unlimited** (`crates/web/src/rp.rs`, `login`). Count it against
+   `Bucket::Auth` per client address, exactly as the IdP's `POST /login` does (find that call with
+   `grep -rn "Bucket::Auth" crates/web/src` and copy how it gets the client address and what it
+   answers when refused). Remove the `DELETE FROM rp_logins WHERE expires_at < unixepoch()` that runs
+   on every call; item 4 replaces it.
+3. **`POST /login/salt` is unlimited** (`crates/web/src/split.rs`). Same `Bucket::Auth` check, same
+   refusal. Don't change what it returns.
+4. **Nothing removes expired rows.** Add `crates/web/src/purge.rs` with
+   `pub async fn purge_expired(db: &sqlx::SqlitePool) -> Result<u64, sqlx::Error>` that deletes rows
+   whose `expires_at < unixepoch()` from `sessions`, `idp_sessions`, `pgp_challenges`, `rp_logins`,
+   `email_codes`, `recovery_tokens`, `oidc_codes` and `oidc_tokens`, and returns how many went.
+   **Before adding each table, read every query that reads it:** if any reader treats an expired row
+   differently from a missing one (a different message, a replay check, an audit trail), leave that
+   table out and say so in your final message. Never touch `invites`, `sso_tickets` or
+   `key_rotations`. Call it once at start and then hourly from wherever `n3xu5d` already starts its
+   background work (`grep -rn "tokio::spawn" bins/n3xu5d crates/web/src/lib.rs crates/web/src/state.rs`);
+   log only the count, at `debug`. Not in test mode.
+5. **`test_mode = true` on a public address** would expose `/__test/reset`. In `bins/n3xu5d`, refuse to
+   start (a clear error, exit non-zero) when `test_mode` is on and the listen address isn't loopback.
+   Put the decision in a small pure function and unit-test it: `127.0.0.1:8080` and `[::1]:8080` pass,
+   `0.0.0.0:8080` and a public address don't.
+
+**Tests** (`crates/web/tests`, following the files already there): a 10,001-character guest message
+is refused and a 10,000-character one accepted, on both routes; the sixth `/<app>/login` and the sixth
+`/login/salt` in a minute from one address are refused (the test config's `RL_AUTH` is 5 a minute:
+check `scenarios/seed.json`); `purge_expired` removes an expired row from each table it covers and
+leaves a live one. The page-parity scenarios must still pass: if a scenario calls `/<app>/login` more
+than five times as one client, stop and report it rather than raising the limit.
+**Don't:** add crates or migrations, change `crates/web/src/apps/mail_send.rs`, `tasks/`, or what any
+route returns on success.
+**Done when:** `just check` passes (page parity runs, since `crates/web` changes).
+
 ### RS-97 — attachments in `n3x me` and the desktop app · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O (one run, about 40 minutes, in a scratch worktree), reviewed by C; not yet tried against the live site
 Builds on RS-95. Change `crates/member`, `bins/n3x` and `bins/n3xu5-app` only. Receiving only: sending
 attachments from the app is a later task.

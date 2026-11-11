@@ -31,10 +31,35 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("reading {}", args.config.display()))?;
     let config = Config::from_toml(&text).context("parsing config")?;
     let listen = config.listen;
-    if config.test_mode {
+    let test_mode = config.test_mode;
+    if !test_mode_listen_ok(test_mode, listen) {
+        anyhow::bail!(
+            "test_mode needs a loopback listen address (got {listen}): /__test/reset would be public"
+        );
+    }
+    if test_mode {
         tracing::warn!("TEST MODE: in-memory data, seed loaded, POST /__test/reset enabled");
     }
     let state = AppState::build(config).await.context("starting")?;
+    if !test_mode {
+        // Expired rows pile up otherwise (audit 2026-11-11, §7.2): once now, then hourly.
+        let db = state.db().await;
+        match n3xu5_web::purge::purge_expired(&db).await {
+            Ok(n) => tracing::debug!("purged {n} expired rows"),
+            Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
+        }
+        let state = state.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                let db = state.db().await;
+                match n3xu5_web::purge::purge_expired(&db).await {
+                    Ok(n) => tracing::debug!("purged {n} expired rows"),
+                    Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
+                }
+            }
+        });
+    }
     let app = n3xu5_web::router(state.clone());
     let listener = tokio::net::TcpListener::bind(listen)
         .await
@@ -60,6 +85,12 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Test mode wipes everything at `POST /__test/reset`, so it may only listen where that
+/// endpoint can't be reached from another machine.
+fn test_mode_listen_ok(test_mode: bool, listen: SocketAddr) -> bool {
+    !test_mode || listen.ip().is_loopback()
+}
+
 /// Ctrl-C, or SIGTERM: what `docker stop`, Podman and systemd send. As a container's PID 1,
 /// n3xu5d gets no default action for SIGTERM, so without this a stop would hang until the
 /// runtime kills it.
@@ -77,4 +108,20 @@ async fn shutdown() {
         _ = term.recv() => {}
     }
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_mode_listen_ok;
+
+    #[test]
+    fn test_mode_only_on_loopback() {
+        let ok = |s: &str| test_mode_listen_ok(true, s.parse().unwrap());
+        let bad = |s: &str| !test_mode_listen_ok(true, s.parse().unwrap());
+        assert!(ok("127.0.0.1:8080"));
+        assert!(ok("[::1]:8080"));
+        assert!(bad("0.0.0.0:8080"));
+        assert!(bad("203.0.113.9:8080"));
+        assert!(test_mode_listen_ok(false, "0.0.0.0:8080".parse().unwrap()));
+    }
 }

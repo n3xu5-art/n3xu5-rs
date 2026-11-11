@@ -40,7 +40,7 @@ use crate::headers::page_headers;
 use crate::idp::{message, new_token, now_secs};
 use crate::session::{sha256_hex, token};
 use crate::state::AppState;
-use crate::{Tenant, oidc};
+use crate::{ClientIp, Tenant, oidc};
 
 /// The reference's login surfaces (`authStep` bases), plus `sso` so the `/sso` hub can send a
 /// signed-out member to sign in and back to the hub, and `portal` for private portals
@@ -141,8 +141,18 @@ fn see_other(location: &str) -> Response {
 async fn login(
     site: RpSite,
     State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     OriginalUri(uri): OriginalUri,
 ) -> Response {
+    // Anonymous and, without this, unlimited: every call writes a row. Share the IdP's login
+    // budget (audit 2026-11-11, §7.1).
+    if !state
+        .limiters()
+        .await
+        .allow(crate::ratelimit::Bucket::Auth, &ip)
+    {
+        return AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response();
+    }
     let app_base = uri
         .path()
         .strip_suffix("/login")
@@ -153,9 +163,6 @@ async fn login(
     let challenge = b64u(&sha2::Sha256::digest(verifier.as_bytes()));
     let db = state.db().await;
     let stored: Result<(), AppError> = async {
-        sqlx::query("DELETE FROM rp_logins WHERE expires_at < unixepoch()")
-            .execute(&db)
-            .await?;
         sqlx::query(
             "INSERT INTO rp_logins (state_hash, tenant, verifier, nonce, return_to, expires_at)
              VALUES (?, ?, ?, ?, ?, unixepoch() + ?)",

@@ -12,6 +12,7 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use n3xu5_core::Role;
+use n3xu5_core::policy::{GUEST_MESSAGE_MAX, js_len};
 use sqlx::SqlitePool;
 
 use super::{App, esc};
@@ -105,6 +106,15 @@ async fn submit(
         return Ok(ticket_form(
             &f,
             "<p class=\"err\">subject and description required</p>",
+        ));
+    }
+    if ["subject", "body", "contact"]
+        .iter()
+        .any(|k| js_len(field(k)) > GUEST_MESSAGE_MAX)
+    {
+        return Ok(ticket_form(
+            &f,
+            "<p class=\"err\">that message is too long (10,000 characters at most)</p>",
         ));
     }
     let token = crate::idp::new_token();

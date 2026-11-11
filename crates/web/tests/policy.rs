@@ -137,6 +137,74 @@ async fn members_from_open_sign_up_cannot_publish_pages_yet() {
 }
 
 #[tokio::test]
+async fn a_support_message_is_capped() {
+    let (_, state) = Client::new().await;
+    let mut guest = on_coop(&state, None);
+    let too_long = "x".repeat(n3xu5_core::policy::GUEST_MESSAGE_MAX + 1);
+    let r = guest
+        .post("/support", &[("subject", "hi"), ("body", &too_long)])
+        .await;
+    assert!(
+        r.body
+            .contains("that message is too long (10,000 characters at most)"),
+        "{}",
+        r.body
+    );
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(n, 0, "nothing was stored");
+
+    let at_max = "x".repeat(n3xu5_core::policy::GUEST_MESSAGE_MAX);
+    let r = guest
+        .post("/support", &[("subject", "hi"), ("body", &at_max)])
+        .await;
+    assert!(r.body.contains("submitted"), "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_report_is_capped() {
+    let (_, state) = Client::new().await;
+    let mut guest = on_coop(&state, None);
+    let too_long = "x".repeat(n3xu5_core::policy::GUEST_MESSAGE_MAX + 1);
+    let r = guest
+        .post(
+            "/report",
+            &[
+                ("kind", "spam"),
+                ("where", "https://spam.example/x"),
+                ("details", &too_long),
+            ],
+        )
+        .await;
+    assert!(
+        r.body
+            .contains("that message is too long (10,000 characters at most)"),
+        "{}",
+        r.body
+    );
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tickets")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(n, 0, "nothing was stored");
+
+    let at_max = "x".repeat(n3xu5_core::policy::GUEST_MESSAGE_MAX);
+    let r = guest
+        .post(
+            "/report",
+            &[
+                ("kind", "spam"),
+                ("where", "https://spam.example/x"),
+                ("details", &at_max),
+            ],
+        )
+        .await;
+    assert!(r.body.contains("report sent"), "{}", r.body);
+}
+
+#[tokio::test]
 async fn the_idp_serves_the_policies_too() {
     let (mut idp, _) = Client::new().await;
     for path in ["/terms", "/privacy"] {

@@ -24,6 +24,7 @@ pub mod oidc;
 pub mod oidc_keys;
 pub mod passkey;
 pub mod portal;
+pub mod purge;
 pub mod ratelimit;
 pub mod recover;
 pub mod rp;

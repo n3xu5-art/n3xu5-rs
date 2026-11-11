@@ -18,6 +18,7 @@ use n3xu5_client::{AUTH_PREFIX, split_password};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::ClientIp;
 use crate::error::AppError;
 use crate::idp::{IdpHost, origin_ok};
 use crate::state::AppState;
@@ -59,6 +60,7 @@ struct SaltAsk {
 async fn salt(
     _: IdpHost,
     State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     headers: HeaderMap,
     Json(ask): Json<SaltAsk>,
 ) -> Result<Response, AppError> {
@@ -67,6 +69,14 @@ async fn salt(
     }
     if !origin_ok(&headers) {
         return Err(AppError::new(StatusCode::FORBIDDEN, "bad origin"));
+    }
+    // A cheap but open oracle: share the login budget (audit 2026-11-11, §7.5).
+    if !state
+        .limiters()
+        .await
+        .allow(crate::ratelimit::Bucket::Auth, &ip)
+    {
+        return Err(AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down"));
     }
     let db = state.db().await;
     let row: Option<(Option<String>, i64)> =

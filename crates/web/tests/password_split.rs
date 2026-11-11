@@ -49,6 +49,17 @@ fn signed_in(r: &Res) -> bool {
 }
 
 #[tokio::test]
+async fn the_salt_endpoint_is_rate_limited() {
+    let (mut c, _) = Client::split_with_limit(5).await;
+    for _ in 0..5 {
+        assert_eq!(ask_salt(&mut c, "carol").await.0, StatusCode::OK);
+    }
+    let (status, body) = ask_salt(&mut c, "carol").await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["error"], "slow down");
+}
+
+#[tokio::test]
 async fn off_by_default_nothing_changes() {
     let (mut c, state) = Client::new().await;
     assert_eq!(ask_salt(&mut c, "carol").await.0, StatusCode::NOT_FOUND);

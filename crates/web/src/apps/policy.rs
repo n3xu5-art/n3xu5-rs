@@ -16,6 +16,8 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 
+use n3xu5_core::policy::{GUEST_MESSAGE_MAX, js_len};
+
 use super::{App, esc};
 use crate::config::TenantKind;
 use crate::error::AppError;
@@ -287,6 +289,16 @@ async fn report(
             &app,
             &f,
             "<p class=\"err\">say where it is</p>",
+        ));
+    }
+    if ["where", "details", "contact"]
+        .iter()
+        .any(|k| js_len(field(k)) > GUEST_MESSAGE_MAX)
+    {
+        return Ok(report_form(
+            &app,
+            &f,
+            "<p class=\"err\">that message is too long (10,000 characters at most)</p>",
         ));
     }
     let urgent = matches!(*kind, "child-abuse" | "trafficking");

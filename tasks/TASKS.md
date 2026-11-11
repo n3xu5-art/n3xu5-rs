@@ -1304,7 +1304,7 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
-### RS-98 — the audit's remaining bounds and sweeps · O · M · brief (C, 2026-11-11)
+### RS-98 — the audit's remaining bounds and sweeps · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O in one run, reviewed by C (the purge now keeps OIDC rows the hour `oidc::token` keeps them)
 From `docs/audit-2026-11-11.md` (read its sections 2, 3 and 7 first). Change `crates/web` and
 `bins/n3xu5d` only. Migration `0027_expiry_indexes.sql` is already written: don't add another.
 
@@ -1390,10 +1390,10 @@ decrypted content in a test.
 ### RS-96 — an audit, as a report · O · M · brief (C, 2026-11-09) · ✅ report done 11-11 by a Claude subagent (OpenCode stalled 11-09): `docs/audit-2026-11-11.md`
 **Fixed from it, 11-11 (C):** quote nesting capped (stack overflow from a body of `>`), the attachment
 stash bounded, a password change ends site sessions and native tokens, the ntfy URL kept out of the log.
-**Still open, in its order:** `/{app}/login` unlimited with an unindexed sweep; expired sessions and
-tokens never purged; 2 MiB guest messages; `/login/salt` unlimited and telling old accounts apart;
-uploads buffered before the quota check; `docs/ROUTES.md` and `routes.json` describing the JS worker,
-not this server; `test_mode` accepted on any listen address.
+**Fixed by RS-98 and migration 0027:** `/{app}/login` and `/login/salt` rate limits, the expiry
+indexes and hourly purge, the guest-message limit, `test_mode` refused off loopback.
+**Still open:** `/login/salt` tells not-yet-moved accounts apart; uploads buffered before the quota
+check; `docs/ROUTES.md` and `routes.json` describing the JS worker, not this server.
 Read, run and report; **change no code.** Write one file, `docs/audit-2026-11-09.md`, with a section for
 each item below. Each finding gives the file and line, what's wrong, why it matters, and a one-line fix.
 Rank them within each section, most serious first. Say plainly where you found nothing.

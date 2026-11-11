@@ -62,7 +62,18 @@ impl Client {
 
     /// With the password split switched on.
     pub async fn split() -> (Client, AppState) {
-        Client::with_top(1000, None, "password_split = true", "[join]\nopen = true").await
+        Client::split_with_limit(1000).await
+    }
+
+    /// With the password split switched on, and `rate_limit` for `RL_AUTH`.
+    pub async fn split_with_limit(rate_limit: u32) -> (Client, AppState) {
+        Client::with_top(
+            rate_limit,
+            None,
+            "password_split = true",
+            "[join]\nopen = true",
+        )
+        .await
     }
 
     async fn with_top(

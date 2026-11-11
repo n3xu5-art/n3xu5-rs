@@ -151,6 +151,18 @@ async fn app_login_goes_through_the_idp_and_comes_back_with_a_session() {
 }
 
 #[tokio::test]
+async fn app_login_is_rate_limited() {
+    let (mut c, _) = Client::with_limit(5).await;
+    c.host = COOP.into();
+    for _ in 0..5 {
+        assert_eq!(c.get("/mail/login").await.status, StatusCode::SEE_OTHER);
+    }
+    let r = c.get("/mail/login").await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(r.body.contains("slow down"), "{}", r.body);
+}
+
+#[tokio::test]
 async fn app_logins_never_take_a_password() {
     let (mut c, state) = Client::new().await;
     c.host = COOP.into();

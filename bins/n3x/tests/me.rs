@@ -27,6 +27,10 @@ const PASSWORD: &str = "n3x-test-password";
 const FILE_BODY: &[u8] = b"hello file\n";
 const FILE_NAME: &str = "secret.txt";
 const MAIL_BODY: &str = "hello mail\n";
+const ATT_ONE_NAME: &str = "notes.txt";
+const ATT_ONE_BODY: &[u8] = b"first attachment\n";
+const ATT_TWO_NAME: &str = "../evil";
+const ATT_TWO_BODY: &[u8] = &[0, 159, 146, 150, 13, 10];
 
 /// What the test needs from the seeded instance.
 struct Fixture {
@@ -34,6 +38,7 @@ struct Fixture {
     home: PathBuf,
     file_id: i64,
     mail_id: i64,
+    attachment_ids: [i64; 2],
     state: AppState,
 }
 
@@ -231,11 +236,59 @@ async fn seed_account(state: &AppState) -> Fixture {
     .await
     .unwrap();
 
+    // Two attachments under the message, each its own encrypted object: a normal name and one
+    // that tries to climb out of the directory it's saved into.
+    let mut attachment_ids = [0i64; 2];
+    for (i, (name, body)) in [(ATT_ONE_NAME, ATT_ONE_BODY), (ATT_TWO_NAME, ATT_TWO_BODY)]
+        .into_iter()
+        .enumerate()
+    {
+        let meta = json!({ "name": name, "type": "application/octet-stream" }).to_string();
+        let meta_ct = String::from_utf8(
+            n3xu5_pgp::encrypt(
+                &[&cert],
+                n3xu5_pgp::Payload::Text(&meta),
+                n3xu5_pgp::Format::Armored,
+                now(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let body_ct = n3xu5_pgp::encrypt(
+            &[&cert],
+            n3xu5_pgp::Payload::Binary(body),
+            n3xu5_pgp::Format::Binary,
+            now(),
+        )
+        .unwrap();
+        let key = n3xu5_store::Key::parse(&format!("{uid}/att-{i}")).unwrap();
+        state
+            .store()
+            .await
+            .put(n3xu5_store::Namespace::Mail, &key, body_ct.clone().into())
+            .await
+            .unwrap();
+        attachment_ids[i] = sqlx::query_scalar(
+            "INSERT INTO mail_objects (user_id, r2_key, size, received_at, read, enc_meta, parent_id)
+             VALUES (?, ?, ?, ?, 0, ?, ?) RETURNING id",
+        )
+        .bind(uid)
+        .bind(key.as_str())
+        .bind(body_ct.len() as i64)
+        .bind(now())
+        .bind(&meta_ct)
+        .bind(mail_id)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    }
+
     Fixture {
         port: 0,
         home: temp_dir("home"),
         file_id,
         mail_id,
+        attachment_ids,
         state: state.clone(),
     }
 }
@@ -479,7 +532,66 @@ fn the_me_commands_work_against_a_live_instance() {
         None,
     );
     assert!(read.status.success(), "{}", stderr(&read));
-    assert_eq!(stdout(&read), MAIL_BODY);
+    let read_text = stdout(&read);
+    assert!(
+        read_text.starts_with(MAIL_BODY),
+        "read: {read_text}\nstderr: {}",
+        stderr(&read)
+    );
+    assert!(read_text.contains("attachments:"), "read: {read_text}");
+    assert!(
+        read_text.contains(ATT_ONE_NAME),
+        "read: {read_text}\nstderr: {}",
+        stderr(&read)
+    );
+    assert!(read_text.contains("evil"), "read: {read_text}");
+    for id in fixture.attachment_ids {
+        assert!(read_text.contains(&id.to_string()), "read: {read_text}");
+    }
+
+    // Attachments decrypt byte for byte, and a name that climbs paths stays inside the directory.
+    let saves = fixture.home.join("saved");
+    std::fs::create_dir_all(&saves).unwrap();
+    let save = |id: i64| {
+        n3x(
+            &fixture,
+            &[
+                "mail",
+                "save",
+                &id.to_string(),
+                "--from",
+                &fixture.mail_id.to_string(),
+                "--to",
+                saves.to_str().unwrap(),
+            ],
+            None,
+        )
+    };
+    let first = save(fixture.attachment_ids[0]);
+    assert!(first.status.success(), "{}", stderr(&first));
+    assert_eq!(
+        std::fs::read(saves.join(ATT_ONE_NAME)).unwrap(),
+        ATT_ONE_BODY
+    );
+    let second = save(fixture.attachment_ids[1]);
+    assert!(second.status.success(), "{}", stderr(&second));
+    assert_eq!(std::fs::read(saves.join("evil")).unwrap(), ATT_TWO_BODY);
+    assert!(
+        !fixture.home.join("evil").exists(),
+        "nothing was written outside the directory"
+    );
+
+    // Saving the same one again doesn't replace the first.
+    let again = save(fixture.attachment_ids[0]);
+    assert!(again.status.success(), "{}", stderr(&again));
+    assert_eq!(
+        std::fs::read(saves.join(ATT_ONE_NAME)).unwrap(),
+        ATT_ONE_BODY
+    );
+    assert_eq!(
+        std::fs::read(saves.join("notes (1).txt")).unwrap(),
+        ATT_ONE_BODY
+    );
 
     // Send: the server encrypts when it can, and test mode keeps the message in its outbox.
     let sent = n3x(

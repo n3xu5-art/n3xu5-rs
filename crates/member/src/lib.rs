@@ -15,6 +15,7 @@ mod keep;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
@@ -457,6 +458,77 @@ pub struct MailEntry {
     pub size: i64,
 }
 
+/// One attachment on a message, with its name decrypted from `enc_meta`.
+#[derive(Debug, Clone)]
+pub struct Attachment {
+    pub id: i64,
+    /// The sender's file name, or `"attachment"` when its metadata can't be read.
+    pub name: String,
+    /// The MIME type from the metadata, or empty when it's unknown.
+    pub kind: String,
+    pub size: i64,
+}
+
+/// A name from a stranger, made safe to write: only the last path component (split on `/` and
+/// `\`), no control characters, no leading dot, at most 120 characters, and never empty.
+pub fn safe_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base.chars().filter(|c| !c.is_control()).collect();
+    let cleaned = match cleaned.strip_prefix('.') {
+        Some(rest) => format!("_{rest}"),
+        None => cleaned,
+    };
+    let mut out = String::new();
+    for (i, c) in cleaned.chars().enumerate() {
+        if i >= 120 {
+            break;
+        }
+        out.push(c);
+    }
+    if out.is_empty() {
+        "attachment".to_string()
+    } else {
+        out
+    }
+}
+
+/// Write `bytes` into `dir` as a new file, adding ` (1)`, ` (2)`… before the extension when the
+/// name is taken. It never replaces a file, even in a race. On Unix it's readable only by its
+/// owner.
+pub fn write_new_file(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => (stem, ext),
+        _ => (name, ""),
+    };
+    for n in 0.. {
+        let candidate = if n == 0 {
+            name.to_string()
+        } else if ext.is_empty() {
+            format!("{stem} ({n})")
+        } else {
+            format!("{stem} ({n}).{ext}")
+        };
+        let path = dir.join(candidate);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
+            Ok(mut file) => {
+                file.write_all(bytes)
+                    .map_err(|e| fail(format!("writing {}: {e}", path.display())))?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(fail(format!("writing {}: {e}", path.display()))),
+        }
+    }
+    unreachable!()
+}
+
 /// What happened to a sent message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SendReport {
@@ -535,10 +607,58 @@ impl Unlocked {
 
     pub fn message(&self, id: i64) -> Result<String> {
         let blob = self.member.get_bytes(&format!("/api/mail/obj?id={id}"))?;
-        let armored = n3xu5_client::data_private_key(&self.udk, &self.info)?;
-        let key = n3xu5_pgp::SecretCert::from_armored(&armored)
-            .map_err(|_| fail("the mail key can't be read"))?;
+        let key = self.mail_key()?;
         n3xu5_pgp::decrypt_text(&blob, &key, "").map_err(|_| fail("that message doesn't decrypt"))
+    }
+
+    /// A message's attachments, each with its name decrypted from `enc_meta`. One whose metadata
+    /// can't be read is still listed, as `attachment`.
+    pub fn attachments(&self, message_id: i64) -> Result<Vec<Attachment>> {
+        let list = self
+            .member
+            .get_json(&format!("/api/mail/attachments?id={message_id}"))?;
+        let key = self.mail_key()?;
+        Ok(list
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .map(|a| {
+                let meta = a["enc_meta"]
+                    .as_str()
+                    .and_then(|m| n3xu5_pgp::decrypt_text(m.as_bytes(), &key, "").ok())
+                    .and_then(|plain| serde_json::from_str::<serde_json::Value>(&plain).ok());
+                Attachment {
+                    id: a["id"].as_i64().unwrap_or_default(),
+                    name: meta
+                        .as_ref()
+                        .and_then(|m| m["name"].as_str())
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or("attachment")
+                        .to_string(),
+                    kind: meta
+                        .as_ref()
+                        .and_then(|m| m["type"].as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    size: a["size"].as_i64().unwrap_or_default(),
+                }
+            })
+            .collect())
+    }
+
+    /// Download and decrypt one attachment's bytes.
+    pub fn attachment(&self, id: i64) -> Result<Vec<u8>> {
+        let blob = self.member.get_bytes(&format!("/api/mail/obj?id={id}"))?;
+        let key = self.mail_key()?;
+        n3xu5_pgp::decrypt_binary(&blob, &key, "")
+            .map_err(|_| fail("that attachment doesn't decrypt"))
+    }
+
+    fn mail_key(&self) -> Result<n3xu5_pgp::SecretCert> {
+        let armored = n3xu5_client::data_private_key(&self.udk, &self.info)?;
+        n3xu5_pgp::SecretCert::from_armored(&armored)
+            .map_err(|_| fail("the mail key can't be read"))
     }
 }
 
@@ -557,5 +677,15 @@ mod tests {
         let result = waiting.join().expect("the waiting thread");
         let error = result.err().expect("a cancelled sign-in isn't a session");
         assert!(error.to_string().contains("sign-in cancelled"));
+    }
+
+    #[test]
+    fn a_strangers_name_is_reduced_to_a_safe_file_name() {
+        assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
+        assert_eq!(safe_file_name("C:\\x\\y.txt"), "y.txt");
+        assert_eq!(safe_file_name(".bashrc"), "_bashrc");
+        assert_eq!(safe_file_name(""), "attachment");
+        assert_eq!(safe_file_name("bad\nname\x1b[2J"), "badname[2J");
+        assert_eq!(safe_file_name(&"a".repeat(300)), "a".repeat(120));
     }
 }

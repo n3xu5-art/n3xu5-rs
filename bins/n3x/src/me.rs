@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
 use clap::Subcommand;
-use n3xu5_member::{Endpoints, Keep, Member, SignIn, Unlocked};
+use n3xu5_member::{Endpoints, Keep, Member, SignIn, Unlocked, safe_file_name, write_new_file};
 
 /// The upload limit the server enforces (`crates/web/src/apps/files.rs`).
 const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
@@ -63,6 +63,17 @@ pub enum MailCmd {
         /// The subject line.
         #[arg(long)]
         subject: String,
+    },
+    /// Save one attachment to a directory. Never overwrites a file.
+    Save {
+        /// The attachment id (`n3x me mail read <message id>`).
+        id: i64,
+        /// The message it came from, so its file name is known (`n3x me mail read`).
+        #[arg(long)]
+        from: i64,
+        /// The directory to write into. Defaults to the current directory.
+        #[arg(long)]
+        to: Option<PathBuf>,
     },
 }
 
@@ -137,7 +148,35 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
         MeCmd::Mail {
             cmd: Some(MailCmd::Read { id }),
         } => {
-            print!("{}", printable(&unlocked(&eps, keep)?.message(*id)?));
+            let open = unlocked(&eps, keep)?;
+            print!("{}", printable(&open.message(*id)?));
+            let attachments = open.attachments(*id)?;
+            if !attachments.is_empty() {
+                println!("attachments:");
+                for a in &attachments {
+                    println!(
+                        "  {} {} KB {}",
+                        a.id,
+                        (a.size + 1023) / 1024,
+                        printable(&a.name)
+                    );
+                }
+            }
+            Ok(())
+        }
+        MeCmd::Mail {
+            cmd: Some(MailCmd::Save { id, from, to }),
+        } => {
+            let open = unlocked(&eps, keep)?;
+            let attachments = open.attachments(*from)?;
+            let att = attachments
+                .iter()
+                .find(|a| a.id == *id)
+                .ok_or_else(|| anyhow!("no attachment {id} in message {from}"))?;
+            let bytes = open.attachment(*id)?;
+            let dir = to.clone().unwrap_or_else(|| PathBuf::from("."));
+            let path = write_new_file(&dir, &safe_file_name(&att.name), &bytes)?;
+            println!("wrote {}", path.display());
             Ok(())
         }
         MeCmd::Mail {

@@ -6,14 +6,17 @@
 //! without a server or a window.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use iced::futures::channel::oneshot;
 use iced::widget::{Space, button, column, row, scrollable, text, text_editor, text_input};
 use iced::{Alignment, Element, Length, Task, Theme};
 
-use n3xu5_member::{Canceller, Endpoints, FileEntry, Keep, MailEntry, Member, SignIn, Unlocked};
+use n3xu5_member::{
+    Attachment, Canceller, Endpoints, FileEntry, Keep, MailEntry, Member, SignIn, Unlocked,
+    safe_file_name, write_new_file,
+};
 
 /// The upload limit the server enforces.
 const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
@@ -66,6 +69,13 @@ struct HomeData {
     mail: Arc<Vec<MailEntry>>,
 }
 
+/// A message's decrypted body and the attachments that came with it.
+#[derive(Clone)]
+struct MailView {
+    body: String,
+    attachments: Arc<Vec<Attachment>>,
+}
+
 #[derive(Clone)]
 enum Message {
     StartSignIn,
@@ -88,7 +98,9 @@ enum Message {
     Upload,
     Uploaded(Routed<()>),
     SelectMail(i64),
-    MailBody(Routed<String>),
+    MailBody(Routed<MailView>),
+    SaveAttachment(i64),
+    AttachmentSaved(Routed<String>),
     Write,
     ComposeToChanged(String),
     ComposeSubjectChanged(String),
@@ -130,6 +142,7 @@ struct App {
     upload_path: String,
     selected_mail: Option<i64>,
     mail_body: Option<String>,
+    attachments: Arc<Vec<Attachment>>,
     compose_open: bool,
     compose_to: String,
     compose_subject: String,
@@ -159,6 +172,7 @@ impl App {
             upload_path: String::new(),
             selected_mail: None,
             mail_body: None,
+            attachments: Arc::new(Vec::new()),
             compose_open: false,
             compose_to: String::new(),
             compose_subject: String::new(),
@@ -438,6 +452,7 @@ impl App {
                 }
                 self.selected_mail = Some(id);
                 self.mail_body = None;
+                self.attachments = Arc::new(Vec::new());
                 self.busy = true;
                 self.error = None;
                 self.notice = None;
@@ -447,8 +462,37 @@ impl App {
             Message::MailBody(result) => {
                 self.busy = false;
                 match result {
-                    Ok(body) => {
-                        self.mail_body = Some(body);
+                    Ok(view) => {
+                        self.mail_body = Some(view.body);
+                        self.attachments = view.attachments;
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(error),
+                }
+                Task::none()
+            }
+            Message::SaveAttachment(id) => {
+                if self.busy {
+                    return Task::none();
+                }
+                let Some(att) = self.attachments.iter().find(|a| a.id == id).cloned() else {
+                    self.error = Some("choose an attachment first".to_string());
+                    return Task::none();
+                };
+                self.busy = true;
+                self.error = None;
+                self.notice = None;
+                let slot = self.session.clone();
+                Task::perform(
+                    on_thread(move || save_attachment_now(&slot, &att)),
+                    Message::AttachmentSaved,
+                )
+            }
+            Message::AttachmentSaved(result) => {
+                self.busy = false;
+                match result {
+                    Ok(path) => {
+                        self.notice = Some(format!("saved to {path}"));
                         self.error = None;
                     }
                     Err(error) => self.error = Some(error),
@@ -566,6 +610,7 @@ impl App {
         self.selected_file = None;
         self.selected_mail = None;
         self.mail_body = None;
+        self.attachments = Arc::new(Vec::new());
     }
 
     // ── view ─────────────────────────────────────────────
@@ -778,6 +823,18 @@ impl App {
         .spacing(12)
         .height(Length::Fill);
 
+        if !self.attachments.is_empty() {
+            let mut saves = row![text("Attachments:")]
+                .spacing(8)
+                .align_y(Alignment::Center);
+            for att in self.attachments.iter() {
+                let kb = (att.size + 1023) / 1024;
+                let label = format!("save {} ({} KB)", att.name, kb);
+                saves = saves.push(button(text(label)).on_press(Message::SaveAttachment(att.id)));
+            }
+            layout = layout.push(saves);
+        }
+
         if self.compose_open {
             layout = layout.push(
                 column![
@@ -918,12 +975,38 @@ fn save_now(slot: &Slot, id: i64, path: &str) -> Routed<String> {
     Ok(path.to_string())
 }
 
-fn read_mail(slot: &Slot, id: i64) -> Routed<String> {
+fn read_mail(slot: &Slot, id: i64) -> Routed<MailView> {
     let guard = slot_lock(slot);
     let Some(Session::Open(open)) = guard.as_ref() else {
         return Err("the keys aren't open".to_string());
     };
-    open.message(id).map_err(|e| e.to_string())
+    let body = open.message(id).map_err(|e| e.to_string())?;
+    // A message is still worth reading when its attachment list can't be fetched.
+    let attachments = open.attachments(id).unwrap_or_default();
+    Ok(MailView {
+        body,
+        attachments: Arc::new(attachments),
+    })
+}
+
+fn save_attachment_now(slot: &Slot, att: &Attachment) -> Routed<String> {
+    let guard = slot_lock(slot);
+    let Some(Session::Open(open)) = guard.as_ref() else {
+        return Err("the keys aren't open".to_string());
+    };
+    let bytes = open.attachment(att.id).map_err(|e| e.to_string())?;
+    let dir = downloads_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+    let path =
+        write_new_file(&dir, &safe_file_name(&att.name), &bytes).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
+fn downloads_dir() -> PathBuf {
+    match std::env::var_os("HOME") {
+        Some(home) if !home.is_empty() => PathBuf::from(home).join("Downloads"),
+        _ => PathBuf::from("Downloads"),
+    }
 }
 
 fn upload_now(slot: &Slot, path: &str) -> Routed<()> {
@@ -1215,8 +1298,12 @@ mod tests {
         let _ = app.update(Message::SelectMail(3));
         assert_eq!(app.selected_mail, Some(3));
         assert!(app.busy);
-        let _ = app.update(Message::MailBody(Ok("hello mail".to_string())));
+        let _ = app.update(Message::MailBody(Ok(MailView {
+            body: "hello mail".to_string(),
+            attachments: Arc::new(Vec::new()),
+        })));
         assert_eq!(app.mail_body.as_deref(), Some("hello mail"));
+        assert!(app.attachments.is_empty());
         assert!(!app.busy);
     }
 
@@ -1228,6 +1315,75 @@ mod tests {
         let _ = app.update(Message::MailBody(Err("it won't decrypt".to_string())));
         assert_eq!(app.error.as_deref(), Some("it won't decrypt"));
         assert!(app.mail_body.is_none());
+    }
+
+    #[test]
+    fn a_message_with_attachments_lists_them() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::MailBody(Ok(MailView {
+            body: "see attached".to_string(),
+            attachments: Arc::new(vec![Attachment {
+                id: 9,
+                name: "notes.txt".to_string(),
+                kind: "text/plain".to_string(),
+                size: 2048,
+            }]),
+        })));
+        assert_eq!(app.attachments.len(), 1);
+        assert_eq!(app.attachments[0].name, "notes.txt");
+    }
+
+    #[test]
+    fn saving_an_attachment_needs_one_to_be_listed() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::SaveAttachment(9));
+        assert_eq!(app.error.as_deref(), Some("choose an attachment first"));
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn saving_an_attachment_starts_a_background_task() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        app.attachments = Arc::new(vec![Attachment {
+            id: 9,
+            name: "notes.txt".to_string(),
+            kind: String::new(),
+            size: 10,
+        }]);
+        let _ = app.update(Message::SaveAttachment(9));
+        assert!(app.busy);
+    }
+
+    #[test]
+    fn a_saved_attachment_is_reported() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::AttachmentSaved(Ok(
+            "/home/me/Downloads/notes.txt".to_string()
+        )));
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("saved to /home/me/Downloads/notes.txt")
+        );
+        assert!(app.error.is_none());
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn a_failed_attachment_save_shows_the_error() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::AttachmentSaved(Err(
+            "that attachment doesn't decrypt".to_string(),
+        )));
+        assert_eq!(
+            app.error.as_deref(),
+            Some("that attachment doesn't decrypt")
+        );
+        assert!(!app.busy);
     }
 
     #[test]

@@ -7,3 +7,7 @@
 
 # ArtCraft web builds (RS-70): fetched and verified by scripts/fetch-office.sh; MANIFEST.json is the record
 /static/office/*/
+
+# The email-gate Worker's packages and wrangler's local state (workers/email-gate/README.md)
+/workers/*/node_modules/
+/workers/*/.wrangler/

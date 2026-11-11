@@ -1,0 +1,18 @@
+name = "n3xu5-email-gate"
+main = "src/index.js"
+compatibility_date = "2026-07-01"
+compatibility_flags = ["nodejs_compat"]   # openpgp.js + postal-mime need Node builtins
+
+# Shares the auth worker's D1 database (crew_emails, users, mail_objects tables).
+[[d1_databases]]
+binding = "DB"
+database_name = "n3xu5-auth"
+database_id = "1964e109-2e41-4c48-ac9b-e0380a2d7ea5"
+
+# Encrypted mail bodies (write side). Same bucket the auth worker reads from.
+[[r2_buckets]]
+binding = "MAIL"
+bucket_name = "n3xu5-mail"
+
+# Deploying (Nova only; see README.md here): always name this file with -c, or wrangler may pick
+# another config.

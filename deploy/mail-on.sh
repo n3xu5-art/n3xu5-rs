@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# HISTORICAL (ran 2026-11-07): the Worker now lives in workers/email-gate/ and is deployed from
+# there (its README). Kept as the record of how the bridge was switched on; do not run it again.
 # Turn on members' mail. Nova runs this, from the laptop, in the repo, after n3xu5d has the
 # /internal/mail/rcpt route. It makes email-gate's signing key, gives n3xu5d the public half,
 # patches email-gate in WebDev/n3xu5, sets its secret and deploys it.

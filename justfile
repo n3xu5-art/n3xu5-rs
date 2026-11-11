@@ -59,13 +59,36 @@ ref-sync:
         mkdir -p "$dir"
         git -C "{{ref_src}}" archive "{{ref_sha}}" | tar -x -C "$dir"
         (cd "$dir" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > ".reference/{{ref_sha}}.sha256"
-        for w in auth email-gate; do
-            ln -s "{{ref_src}}/workers/$w/node_modules" "$dir/workers/$w/node_modules"
-        done
         chmod -R a-w "$dir"
     fi
     ln -sfn "$dir" reference
+    just ref-modules
     echo "reference -> $dir ($(git -C "{{ref_src}}" log -1 --format='%h %cs %s' {{ref_sha}}))"
+
+# The reference's own runtime packages (openpgp.js, postal-mime), installed from the export's pinned
+# lockfiles into .reference/modules-<sha>/ and linked into the export. Until 2026-11-11 these were
+# symlinks into WebDev/n3xu5's node_modules, which tied the gate to that repo staying on disk.
+ref-modules:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=".reference/{{ref_sha}}"
+    for w in auth email-gate; do
+        mods=".reference/modules-{{ref_sha}}/$w"
+        if [ ! -d "$mods/node_modules/openpgp" ]; then
+            mkdir -p "$mods"
+            cp "$dir/workers/$w/package.json" "$dir/workers/$w/package-lock.json" "$mods/"
+            chmod u+w "$mods"/package*.json
+            (cd "$mods" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --silent)
+        fi
+        link="$dir/workers/$w/node_modules"
+        want="../../../modules-{{ref_sha}}/$w/node_modules"
+        if [ "$(readlink "$link" 2>/dev/null)" != "$want" ]; then
+            chmod u+w "$dir/workers/$w"
+            ln -sfn "$want" "$link"
+            chmod a-w "$dir/workers/$w"
+        fi
+    done
+    echo "reference packages: $(ls .reference/modules-{{ref_sha}}/*/node_modules | grep -c -v '^$\|:$') installed, linked"
 
 # JS reference server on :8787 (RS-02).
 ref-serve:

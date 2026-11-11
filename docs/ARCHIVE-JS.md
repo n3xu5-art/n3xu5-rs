@@ -19,7 +19,7 @@ repos. Nothing here has been done yet. **N** = Nova, **C** = Claude, **O** = Ope
 | # | Dependency | Where | What breaks if the repo moves or goes |
 |---|---|---|---|
 | 1 | **`email-gate` Worker receives all members' mail** | Cloudflare, source in `workers/email-gate/` | Nothing at once (it's deployed), but its only source would be an archived repo with the patch uncommitted |
-| 2 | **`node_modules` symlinks** | `n3xu5-rs/.reference/2a85790/workers/{auth,email-gate}/node_modules` → the old repo | Page parity, the OpenPGP interop tests (`crates/pgp/tests/interop`) and the mail-bridge test all load openpgp.js through them: **the gate fails** |
+| 2 | ~~**`node_modules` symlinks**~~ (cut 11-11, step 2) | `n3xu5-rs/.reference/2a85790/workers/{auth,email-gate}/node_modules` → the old repo | Page parity, the OpenPGP interop tests (`crates/pgp/tests/interop`) and the mail-bridge test all load openpgp.js through them: **the gate fails** |
 | 3 | `just ref-sync` | `n3xu5-rs/justfile` (`ref_src`) | Only a fresh export fails; the existing export (3.1 MB, read-only, checksummed) keeps working |
 | 4 | `deploy/mail-on.sh`, `deploy/cutover.sh`, `tasks/spike-pgp/harness/js.mjs` | `n3xu5-rs` | One-time scripts that already ran; they'd need the path changed to run again |
 | 5 | Cloudflare leftovers | Workers `auth`, `n3xu5-home`, `n3xu5-pages`, `management-portal`; the D1 database, R2 and KV | Not checked from here. `auth` was kept dormant for a rollback window; the old members' data "stays on Cloudflare" (N, 11-06) |
@@ -48,12 +48,17 @@ repos. Nothing here has been done yet. **N** = Nova, **C** = Claude, **O** = Ope
 
 ## The order
 
-1. **C:** copy `email-gate` into `n3xu5-rs/workers/email-gate/` (decision 2) and check it's the same
-   bytes as what's deployed, by building both and comparing. **N:** one deploy from the new place to
-   prove it, with the line C gives.
-2. **C:** make the reference self-contained: an `npm ci` for openpgp.js into an `n3xu5-rs`-owned
-   folder (pinned by the lockfiles already in the export), repoint the two symlinks, run
-   `just check-full`. After this the gate no longer needs the old repo on disk.
+1. ✅ **Done 11-11 (C):** `email-gate` is in `n3xu5-rs/workers/email-gate/`. Its `src/index.js` is byte
+   for byte the old repo's working copy, which equals the pinned reference plus
+   `deploy/email-gate-bridge.patch` (checked with `diff`). The mail-bridge test now runs this copy.
+   **Still N:** one deploy from the new place to prove it (`workers/email-gate/README.md`). Not
+   checked: that Cloudflare is running exactly these bytes, which only that deploy settles.
+2. ✅ **Done 11-11 (C):** `just ref-modules` installs the reference's packages (openpgp 5.11.3,
+   postal-mime 2.7.5) from the export's own lockfiles into `.reference/modules-2a85790/` and links
+   them in; `just ref-sync` calls it. No link in `n3xu5-rs` resolves into the old repo any more, and
+   `just check-full` passes that way. A *fresh* export (`ref-sync` on a machine without
+   `.reference/`) still reads the old repo's git history, so keep the repo, archived, on disk or
+   on Gitea.
 3. **C, with N's OK to commit there:** in `WebDev/n3xu5`, commit the remaining docs and lockfiles as
    "state at archive", add `ARCHIVED.md` (what replaced it, where each piece went), tag it.
    **N:** push both remotes, then archive the GitHub repo in its settings.

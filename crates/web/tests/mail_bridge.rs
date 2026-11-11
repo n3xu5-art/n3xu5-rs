@@ -1,5 +1,5 @@
-//! RS-41: the hybrid mail bridge. Done when the reference `email-gate`, with
-//! `deploy/email-gate-bridge.patch` applied, delivers into a running `n3xu5d`; the stored blob
+//! RS-41: the hybrid mail bridge. Done when the `email-gate` Worker as deployed
+//! (`workers/email-gate`) delivers into a running `n3xu5d`; the stored blob
 //! decrypts with the recipient's key; and a bad signature, a stale timestamp and a replayed
 //! nonce are all refused. Also: duplicates, key shapes, plaintext bodies and unknown users.
 
@@ -367,13 +367,14 @@ async fn the_patched_reference_email_gate_delivers_end_to_end() {
     let app = n3xu5_web::router(state.clone());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-    // The reference email-gate, patched in a scratch copy (the reference itself is untouched).
+    // The Worker as deployed (`workers/email-gate`), in a scratch copy beside the reference's
+    // pinned packages.
     let root = std::path::Path::new(ROOT);
     let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("email-gate-{port}"));
     let src = work.join("workers/email-gate/src");
     std::fs::create_dir_all(&src).unwrap();
     std::fs::copy(
-        root.join("reference/workers/email-gate/src/index.js"),
+        root.join("workers/email-gate/src/index.js"),
         src.join("index.js"),
     )
     .unwrap();
@@ -385,17 +386,6 @@ async fn the_patched_reference_email_gate_delivers_end_to_end() {
         )
         .unwrap();
     }
-    let patched = std::process::Command::new("patch")
-        .args(["-p1", "-s", "-d"])
-        .arg(&work)
-        .arg("-i")
-        .arg(root.join("deploy/email-gate-bridge.patch"))
-        .status()
-        .unwrap();
-    assert!(
-        patched.success(),
-        "the patch applies to the pinned reference"
-    );
 
     let args = work.join("args.json");
     std::fs::write(

@@ -1,6 +1,6 @@
 [files]
 extend-exclude = [
-  "crates/web/static-pages/credits-rust.html", "crates/client/tests/fixtures","reference", ".reference", "target", "Cargo.lock", "static/vendor", "static/js", "tasks/spike-pgp/harness/work"]
+  "crates/web/static-pages/credits-rust.html", "crates/client/tests/fixtures","reference", ".reference", "workers/email-gate/src", "workers/email-gate/package-lock.json", "target", "Cargo.lock", "static/vendor", "static/js", "tasks/spike-pgp/harness/work"]
 
 [default]
 extend-ignore-re = [

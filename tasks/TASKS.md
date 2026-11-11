@@ -1304,7 +1304,55 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
-### RS-96 — an audit, as a report · O · M · brief (C, 2026-11-09)
+### RS-97 — attachments in `n3x me` and the desktop app · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O (one run, about 40 minutes, in a scratch worktree), reviewed by C; not yet tried against the live site
+Builds on RS-95. Change `crates/member`, `bins/n3x` and `bins/n3xu5-app` only. Receiving only: sending
+attachments from the app is a later task.
+
+The browser already does this in `static/js/mail.mjs` (`showAttachments`); do exactly what it does.
+The server side is `crates/web/src/apps/mail.rs` `api_attachments`. Read both first.
+
+1. **List** (`Unlocked::attachments(message_id: i64) -> Result<Vec<Attachment>>`):
+   `GET /api/mail/attachments?id=<message id>` returns `[{id, enc_meta, size}]`. `enc_meta` is an
+   armored OpenPGP message holding JSON `{"name","type"}`, encrypted to the member's data key: decrypt
+   it with `n3xu5_pgp::decrypt_text` and the same key `Unlocked::message` uses. `Attachment` is
+   `{ id: i64, name: String, kind: String, size: i64 }`. If a meta doesn't decrypt or parse, the name
+   is `"attachment"` and the kind is empty; one bad row must not fail the whole list.
+2. **Fetch** (`Unlocked::attachment(id: i64) -> Result<Vec<u8>>`): `GET /api/mail/obj?id=<attachment
+   id>` is a binary OpenPGP message; decrypt it with `n3xu5_pgp::decrypt_binary`.
+3. **A safe file name** (`pub fn safe_file_name(name: &str) -> String` in `crates/member`): names come
+   from strangers. Keep only the last path component (split on both `/` and `\`), drop control
+   characters, turn a leading `.` into `_`, cut it to 120 characters at a character boundary, and fall
+   back to `"attachment"` when nothing is left. Unit-test it: `../../etc/passwd`, `C:\x\y.txt`,
+   `.bashrc`, an empty name, a name with `\n` and an escape character, a 300-character name.
+4. **`n3x me`:** `n3x me mail read <id>` lists the attachments under the message (name, size in KB, id),
+   each name passed through the same cleaning the subject already gets. `n3x me mail save <attachment
+   id> [--to <dir>]` writes it into `<dir>` (default: the current directory) under its safe name, and
+   **never overwrites**: if the name is taken, add ` (1)`, ` (2)` … before the extension. Print the path
+   written. To learn the name, `save` takes `--from <message id>` as well, or looks the attachment up
+   in that message's list; pick whichever is simpler and say so in `--help`.
+5. **The app:** when a message is open and has attachments, show them under the body as a row of
+   buttons, `save <name> (<n> KB)`. A click saves into the user's download directory (use what the app
+   already uses for paths; if there's nothing, `$HOME/Downloads`, created if missing) with the same
+   no-overwrite rule, then shows `saved to <path>` or the error. Fetch and save off the UI thread the
+   way the app's other requests already run. Never open or run the file.
+
+**Tests:** extend `bins/n3x/tests/me.rs`: put a message with two attachments into the in-process test
+server the way the existing incoming-mail test in `crates/web/tests` does (find it with
+`grep -rn "parent_id\|attachments" crates/web/tests`), then check that the list has both names, that
+each comes back byte for byte, that a second save of the same one writes ` (1)` and leaves the first
+alone, and that an attachment named `../evil` lands inside the target directory. Unit tests for
+`safe_file_name` and for the app's new `update` transitions.
+**Don't:** add crates, change `crates/client`, `crates/pgp`, `crates/web` or `tasks/`, or print
+decrypted content in a test.
+**Done when:** `just check` passes.
+
+### RS-96 — an audit, as a report · O · M · brief (C, 2026-11-09) · ✅ report done 11-11 by a Claude subagent (OpenCode stalled 11-09): `docs/audit-2026-11-11.md`
+**Fixed from it, 11-11 (C):** quote nesting capped (stack overflow from a body of `>`), the attachment
+stash bounded, a password change ends site sessions and native tokens, the ntfy URL kept out of the log.
+**Still open, in its order:** `/{app}/login` unlimited with an unindexed sweep; expired sessions and
+tokens never purged; 2 MiB guest messages; `/login/salt` unlimited and telling old accounts apart;
+uploads buffered before the quota check; `docs/ROUTES.md` and `routes.json` describing the JS worker,
+not this server; `test_mode` accepted on any listen address.
 Read, run and report; **change no code.** Write one file, `docs/audit-2026-11-09.md`, with a section for
 each item below. Each finding gives the file and line, what's wrong, why it matters, and a one-line fix.
 Rank them within each section, most serious first. Say plainly where you found nothing.

@@ -215,3 +215,24 @@ wasm). DeckCraft's landed after v0.15.1; FigCraft and FilmCraft don't have it in
 `office.mjs` lists only those four, so `.pptx` files download from Drive for now. When a new release
 has `deckcraft:ready`, pin it with `scripts/fetch-office.sh`, add its extensions back and set its flag
 in `apps/craft.rs`. New Spreadsheet was checked in a browser and works, opening straight to a blank sheet.
+
+**Checked 2026-11-11 (PLAN 0.8, step 1), nothing pinned yet.** Every app had a new release on 11-09 or
+11-10 (WordCraft 0.17.0, GridCraft 0.18.0, PdfCraft 0.20.0, CADCraft 0.19.0, DeckCraft 0.17.0, FigCraft
+0.17.0, FilmCraft 0.19.0, PhotoCraft 0.22.0 and the rest). From each release's own `HOSTING.md`:
+
+- **Document the parent bridge (`?host=parent`):** WordCraft, GridCraft, PdfCraft, CADCraft, and now
+  **DeckCraft, FigCraft and FilmCraft** too. So `.pptx` and FigCraft files could open from Drive once
+  these are pinned and tried.
+- **Don't:** PhotoCraft (so PSD still needs the upstream PR), VectorCraft, DesignCraft, SoundCraft,
+  EffectCraft, MaterialCraft, TextureCraft. LightCraft's build contains `lightcraft:ready` but its
+  `HOSTING.md` says nothing, so it's unknown until tried.
+- **The bridge moved into the shared `craft-web-host` crate** (storytold/craft-libs#420), with a
+  contract version (`version: "1"` in `<app>:ready`), a `saved` message, and a second transport: "page
+  host mode" (`data-host="page"` on a canvas, DOM events instead of `postMessage`, no iframe). The
+  message names are built at run time now, so **grepping the wasm for `<app>:ready` no longer proves
+  anything** (it found none in WordCraft 0.17.0, which has the bridge); read `HOSTING.md` and try it
+  in a browser instead.
+- **Before pinning:** read craft-web-host's README for what changed against what `office.mjs` sends
+  ("a host sends `bytes`, not a `File`"), pin one app (`scripts/fetch-office.sh wordcraft 0.17.0`), open
+  and save a real file in a browser with an unlocked key, then do the others. The cross-origin limit
+  (§5's RFC) still stands: the bridge answers only a same-origin parent.

@@ -28,7 +28,7 @@ repos. Nothing here has been done yet. **N** = Nova, **C** = Claude, **O** = Ope
 
 ## Decisions that are Nova's
 
-1. **Page parity: keep or retire?** It compares n3xu5d's pages byte for byte with the old JS server.
+1. **Page parity: keep or retire?** ✅ **Decided 2026-11-11 (Nova): keep it, without page bodies.** Status, redirects, content type and every non-page body are still compared; the look is free. The original question, for the record: It compares n3xu5d's pages byte for byte with the old JS server.
    It caught real porting bugs, but the site has moved on and new pages have no JS twin.
    *Recommended:* keep it for now. It costs nothing day to day since `just check` skips it unless a
    page can change, and step 2 below makes it independent of the old repo. Retire it when the first

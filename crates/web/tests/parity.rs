@@ -1,6 +1,8 @@
-//! Page parity: the same page, as the same seeded member, from the JS reference and from
-//! `n3xu5d`, must be **byte-identical** (status, `Location`, `Content-Type` and body). This is the
-//! "done when" for every area port (RS-23 … RS-33).
+//! Parity: the same request, as the same seeded member, to the JS reference and to `n3xu5d`,
+//! must get the same status, `Location` and `Content-Type`, and for anything that isn't an HTML
+//! page (JSON, feeds, files) a **byte-identical** body. Page bodies were compared too until
+//! 2026-11-11, which was the "done when" for every area port (RS-23 … RS-33); the look is now
+//! free to change, and behaviour is held by each area's own tests.
 //!
 //! Pages are listed in `scenarios/pages/*.toml`, one file per area:
 //!
@@ -36,7 +38,6 @@ use std::process::{Child, Command, Stdio};
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use n3xu5_web::config::Config;
-use n3xu5_web::fonts::FONT_CSS;
 use n3xu5_web::state::AppState;
 use regex::Regex;
 use serde::Deserialize;
@@ -228,94 +229,16 @@ async fn on_n3xu5d(app: &axum::Router, host: &str, step: &Step) -> Got {
     }
 }
 
-/// The typeface is a deliberate divergence: n3xu5d's pages use Obel Mono (`fonts::FONT_CSS`), the
-/// frozen reference doesn't. Applied to both bodies, these put each server's font declarations
-/// in one form; nothing else on a page is excused.
-fn same_font(s: &str) -> String {
-    let mut s = s.replace(FONT_CSS, "");
-    for token in [
-        "    --font-display:'Cinzel',serif;\n",
-        "    --font-body:'Share Tech Mono',ui-monospace,'Courier New',monospace;\n",
-    ] {
-        s = s.replace(token, "");
-    }
-    for declaration in [
-        "font-family:'Inconsolata',ui-monospace,monospace",
-        "font-family:ui-monospace,'Courier New',monospace",
-    ] {
-        s = s.replace(declaration, "font-family:var(--font-body)");
-    }
-    s
-}
-
-/// The shell is a deliberate divergence too: form fields gained accessible names, and the bar on every page is shorter than the
-/// reference's (the rest moved to the home page), with styles of its own for that page.
-/// RS-91 adds the date-preference meta, its script, `<time data-unix>` markers and the calendar's
-/// own display form; those are deliberate additions the reference doesn't have.
-fn same_shell(s: &str) -> String {
-    let nav = Regex::new(r#"<nav class="app-nav">.*?</nav>"#).unwrap();
-    let css = Regex::new(
-        r"(?m)^(@media \(max-width:700px\)\{)?(table)?\.(hub-(head|more|ck)|drive|ck)[^\n]*\n",
-    )
-    .unwrap();
-    let labels = Regex::new(r#"<(input|textarea|select) aria-label="[^"]*""#).unwrap();
-    let dates = Regex::new(r#"<meta name="n3xu5-dates"[^>]*>"#).unwrap();
-    let datefmt = Regex::new(r#"<script type="module" src="/datefmt.mjs"></script>"#).unwrap();
-    let prefs = Regex::new(r#"\n?<details class="display-prefs">[\s\S]*?</details>"#).unwrap();
-    let unix = Regex::new(r#" data-unix="\d+""#).unwrap();
-    let attach = Regex::new(concat!(
-        r#" enctype="multipart/form-data""#,
-        r#"|\n  <label for="c-files">[^\n]*"#,
-        // The Markdown preview's light card, so it reads as an email on a dark page.
-        r#"| style="background:#f6f4fa;color-scheme:light""#
-    ))
-    .unwrap();
-    let split = Regex::new(concat!(
-        r#"<script type="module" src="/idp/split.mjs"></script>\n"#,
-        r#"|<noscript><p class="fine">With JavaScript off[^\n]*\n"#
-    ))
-    .unwrap();
-    let time = Regex::new(r#"</?time[^>]*>"#).unwrap();
-    // Every member can add events now, with a personal calendar, and it says so on the page.
-    let add = Regex::new(r#"<a class="cta add-event"[^\n]*\n"#).unwrap();
-    let create = Regex::new(concat!(
-        r#"(<h2[^>]*>(propose an event|new event)</h2>\n<form method="post" action="/cal/event">[\s\S]*?</form>"#,
-        r#"(\n<p class="hint">Calendar events aren't[^\n]*</p>)?"#,
-        r#"|<p class="hint">you are not crew on any project yet[^\n]*</p>)"#,
-    ))
-    .unwrap();
-    let s = css
-        .replace_all(&nav.replace_all(s, "<nav>"), "")
-        .into_owned();
-    let s = labels
-        .replace_all(&s, "<$1")
-        .replace(" for=\"files-input\"", "");
-    let s = split.replace_all(&s, "").into_owned();
-    let s = attach.replace_all(&s, "").into_owned();
-    let s = dates.replace_all(&s, "").into_owned();
-    let s = datefmt.replace_all(&s, "").into_owned();
-    let s = prefs.replace_all(&s, "").into_owned();
-    let s = unix.replace_all(&s, "").into_owned();
-    let s = add.replace_all(&s, "").into_owned();
-    let s = create.replace_all(&s, "").into_owned();
-    // RS-99: the accessible shell is a deliberate divergence from the frozen reference.
-    let s = s
-        .replace("<a class=\"skip\" href=\"#main\">skip to content</a>", "")
-        .replace("<main id=\"main\">", "")
-        .replace("</main>", "")
-        .replace(
-            "\n.skip{position:absolute;left:-999px;top:0;background:var(--bg2);color:var(--fg);padding:.5rem .8rem;z-index:10}.skip:focus{left:0}",
-            "",
-        )
-        .replace(
-            "input:focus,textarea:focus{border-color:var(--accent2)}input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
-            "input:focus,textarea:focus{outline:none;border-color:var(--accent2)}",
-        );
-    time.replace_all(&s, "").into_owned()
+/// Bodies are compared for everything that isn't a page: JSON, calendar feeds, files. Those are
+/// contracts other programs read. An HTML page's body isn't compared any more (Nova, 2026-11-11):
+/// the look is free to change (themes, the accessible shell, UX-OPTIONS.md), and the reference is
+/// frozen. Until then every deliberate difference in a page had to be excused here by hand.
+fn is_page(content_type: Option<&str>) -> bool {
+    content_type.is_some_and(|c| c.starts_with("text/html"))
 }
 
 fn normalized(body: &[u8], patterns: &[Regex]) -> Vec<u8> {
-    let mut s = same_shell(&same_font(&String::from_utf8_lossy(body)));
+    let mut s = String::from_utf8_lossy(body).into_owned();
     for re in patterns {
         s = re.replace_all(&s, "<normalized>").into_owned();
     }
@@ -411,7 +334,7 @@ async fn pages_match_the_reference() {
         .build()
         .unwrap();
 
-    let (mut checked, mut failures) = (0, Vec::new());
+    let (mut checked, mut pages, mut failures) = (0usize, 0usize, Vec::new());
     for file in page_files() {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
         if !only.is_empty() && !only.iter().any(|o| name.contains(o.as_str())) {
@@ -511,12 +434,16 @@ async fn pages_match_the_reference() {
                         a.content_type, b.content_type
                     ));
                 }
-                let (ref_body, rs_body) = (
-                    normalized(&a.body, &patterns),
-                    normalized(&b.body, &patterns),
-                );
-                if ref_body != rs_body {
-                    why.push(first_difference(&ref_body, &rs_body));
+                if is_page(a.content_type.as_deref()) && is_page(b.content_type.as_deref()) {
+                    pages += 1;
+                } else {
+                    let (ref_body, rs_body) = (
+                        normalized(&a.body, &patterns),
+                        normalized(&b.body, &patterns),
+                    );
+                    if ref_body != rs_body {
+                        why.push(first_difference(&ref_body, &rs_body));
+                    }
                 }
                 if why.is_empty() {
                     eprintln!("  same   {label}");
@@ -534,5 +461,8 @@ async fn pages_match_the_reference() {
         failures.len(),
         failures.join("\n\n")
     );
-    eprintln!("parity: {checked} page checks, all identical");
+    eprintln!(
+        "parity: {checked} checks agree on status, redirect and type; {} bodies compared, {pages} pages not",
+        checked - pages
+    );
 }

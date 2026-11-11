@@ -21,14 +21,10 @@ Only time and number display, all on `/settings` (`crates/web/src/apps/settings.
 
 ## What blocks it
 
-1. **Page parity.** `style.css` is inlined into every app page, and the parity test compares those
-   pages byte for byte with the old JavaScript site. Any change to shared CSS breaks parity for
-   `/account`, `/mail`, `/board`, `/cal`, `/files`, `/finances`, `/admin`, `/support`, the project
-   pages and the member pages. `/settings`, `/hub`, `/drive`, `/apps`, `/chat`, `/games` and
-   `/credits` aren't under parity and can change freely.
-   **Decision for Nova (also decision 1 in `docs/ARCHIVE-JS.md`):** retire parity for *appearance*
-   when slice 1 lands. *Recommended:* keep comparing status, redirects and content type, and stop
-   comparing bodies, so the port stays checked but the look is free.
+1. ~~**Page parity.**~~ **Settled 2026-11-11 (Nova):** the parity test no longer compares the bodies of
+   HTML pages. It still checks status, redirects and content type for every request, and compares
+   bodies byte for byte for everything that isn't a page (JSON, feeds, files): 375 checks, 202 with
+   bodies. So shared CSS and markup can change freely; behaviour is held by each area's own tests.
 2. **The CSP allows inline styles** (`style-src 'self' 'unsafe-inline'`, `headers.rs:19`), which is
    looser than `THEMES.md` assumes. Serving the theme as `/theme.css` lets that be tightened later.
 3. **Accessibility gaps found by reading:** no skip link, no `<main>` in the app shell, settings
@@ -54,7 +50,7 @@ Slices 1 and 2 are the first week's work and make every later one cheap. Each sl
 
 ## Questions for Nova
 
-1. Parity: stop comparing page bodies when slice 1 lands (recommended), or keep the look frozen?
+1. ~~Parity~~: settled, page bodies are no longer compared.
 2. Which presets beyond light, dark and high-contrast do you want at the start (a 5DW look, a paper look)?
 3. Should the sign-in pages (`sso.`) follow the member's theme, or stay one fixed look so they're recognisable?
 4. Is a second typeface wanted, and is there one you already like?

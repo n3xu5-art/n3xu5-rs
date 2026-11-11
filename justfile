@@ -17,7 +17,8 @@ fmt-check:
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
-# Page parity (crates/web/tests/parity.rs) is about five of the gate's six minutes, so `test` skips it
+# Parity with the reference (crates/web/tests/parity.rs: status, redirects, types, non-page bodies)
+# is about five of the gate's six minutes, so `test` skips it
 # when every change since HEAD is somewhere that can't alter a served page. A clean tree, or any other
 # change, runs everything. PARITY=1 forces it, PARITY=0 skips it; `just check-full` always runs it.
 test:

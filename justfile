@@ -8,8 +8,8 @@ ref_src := env_var('HOME') / "DevOps/WebDev/n3xu5"
 default:
     @just --list
 
-# fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates
-check: fmt-check clippy test deny typos wasm
+# fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
+check: fmt-check clippy test deny typos wasm web-client
 
 fmt-check:
     cargo fmt --all --check
@@ -45,6 +45,11 @@ deny:
 
 typos:
     typos
+
+# The sign-in module websites copy (docs/SSO.md), against forged tokens. Its test against this
+# server's real tokens is in crates/web/tests/oidc.rs.
+web-client:
+    node clients/web/oidc-rp.test.mjs
 
 # The crates native clients and the browser will share must stay wasm-buildable.
 wasm:

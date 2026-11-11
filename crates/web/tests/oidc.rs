@@ -266,6 +266,94 @@ async fn code_flow_from_rp_redirect_to_verified_id_token() {
     assert!(none.headers.contains_key("www-authenticate"));
 }
 
+/// `clients/web/oidc-rp.mjs`, the module websites copy, finishing a sign-in with what this
+/// server really sends: its discovery document, its keys, its callback and its ID token.
+#[tokio::test]
+async fn the_website_module_accepts_this_servers_sign_in_and_nothing_altered() {
+    let (mut c, _) = Client::new().await;
+    let p = pkce();
+    let url = authorize_url("mail", MAIL_CB, "openid profile groups", Some(&p.challenge));
+    let login = c.get(&url).await.location.unwrap();
+    let page = c.get(&login).await;
+    let return_to = cap(&page.body, r#"name="return_to" value="([^"]+)""#);
+    c.post(
+        "/login",
+        &[
+            ("handle", "carol"),
+            ("password", "correct-horse-battery"),
+            ("return_to", &return_to),
+        ],
+    )
+    .await;
+    let to = c.get(&return_to).await.location.unwrap();
+    let callback = to.split_once('?').unwrap().1.to_string();
+    let code = query(&to)["code"].clone();
+    let (status, token) = c
+        .token(
+            "mail",
+            Some(MAIL_SECRET),
+            true,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", MAIL_CB),
+                ("code_verifier", &p.verifier),
+            ],
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{token}");
+    let discovery: Value =
+        serde_json::from_str(&c.get("/.well-known/openid-configuration").await.body).unwrap();
+    let jwks: Value = serde_json::from_str(&c.get("/oidc/jwks.json").await.body).unwrap();
+
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let run = |name: &str, nonce: &str, token: &Value| {
+        let args = dir.join(name);
+        std::fs::write(
+            &args,
+            serde_json::json!({
+                "issuer": ISS, "clientId": "mail", "redirectUri": MAIL_CB,
+                "callback": callback,
+                "pending": { "state": "st-123", "nonce": nonce, "verifier": p.verifier },
+                "discovery": discovery, "jwks": jwks, "token": token,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::process::Command::new("node")
+            .arg("clients/web/oidc-rp-drive.mjs")
+            .arg(&args)
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .output()
+            .expect("node runs the website module")
+    };
+
+    let ok = run("oidc-rp-ok.json", "n-456", &token);
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let claims: Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(claims["preferred_username"], "carol");
+    assert_eq!(claims["n3xu5_role"], "user");
+    assert!(claims["sub"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(claims["groups"].is_array());
+
+    // The same token against another nonce, and with one character of its payload changed.
+    let other = run("oidc-rp-nonce.json", "not-the-nonce", &token);
+    assert!(!other.status.success());
+    assert_eq!(String::from_utf8_lossy(&other.stderr).trim(), "bad_token");
+    let jwt = token["id_token"].as_str().unwrap();
+    let dot = jwt.find('.').unwrap() + 2;
+    let flipped = if &jwt[dot..=dot] == "A" { "B" } else { "A" };
+    let mut altered = token.clone();
+    altered["id_token"] = format!("{}{flipped}{}", &jwt[..dot], &jwt[dot + 1..]).into();
+    let bad = run("oidc-rp-altered.json", "n-456", &altered);
+    assert!(!bad.status.success());
+    assert_eq!(String::from_utf8_lossy(&bad.stderr).trim(), "bad_token");
+}
+
 #[tokio::test]
 async fn sign_in_with_a_second_factor_returns_to_the_rp() {
     let (mut c, state) = Client::new().await;

@@ -5,22 +5,19 @@ app that wants n3xu5 accounts, whether a website, a native app or a game, uses s
 **OpenID Connect** (authorization code flow + PKCE S256) against it. **Never build your own
 login form for n3xu5 accounts.** A password is only ever typed on `sso.n3xu5.art`.
 
-> **Status, 2026-10-25: planned, not live.** `sso.n3xu5.art` arrives with the Rust restack
-> (task RS-35, cutover after New Year 2027). Until then the live provider is the old JS one at
-> `https://n3xu5.art/oidc/*` (issuer `https://n3xu5.art`). **Build against the discovery
-> document, not hardcoded URLs**, and the move becomes a config change.
+> **Status, 2026-11-11: live.** `sso.n3xu5.art` has been the provider since the cutover on
+> 2026-11-06 (`n3xu5d`). The old JavaScript provider at `https://n3xu5.art/oidc/*` and the ticket
+> scheme (`/sso/authorize`, `/sso/verify`) are gone with the old site: anything still built on
+> them can't sign anyone in. **Build against the discovery document, not hardcoded URLs.**
 
 ## Where things are
 
-| | Today (live, Cloudflare JS) | After cutover (Rust, `n3xu5d`) |
-|---|---|---|
-| Issuer | `https://n3xu5.art` | `https://sso.n3xu5.art` |
-| Discovery | `https://n3xu5.art/.well-known/openid-configuration` | `https://sso.n3xu5.art/.well-known/openid-configuration` |
-| Authorize | `/oidc/authorize` | `/oidc/authorize` (same paths, new host) |
-| Token | `/oidc/token` | `/oidc/token` |
-| Userinfo | `/oidc/userinfo` | `/oidc/userinfo` |
-| Keys (JWKS) | `/oidc/jwks.json` | `/oidc/jwks.json` |
-| Old ticket SSO (`/sso/authorize`, `/sso/verify`) | works, **deprecated** | **retired** (decision D-17); don't start new code on it |
+| | |
+|---|---|
+| Issuer | `https://sso.n3xu5.art` |
+| Discovery | `https://sso.n3xu5.art/.well-known/openid-configuration` |
+| Authorize, token, userinfo, keys | `/oidc/authorize`, `/oidc/token`, `/oidc/userinfo`, `/oidc/jwks.json` |
+| A ready-made client for websites | `clients/web/oidc-rp.mjs` in this repo (below) |
 
 `WebDev/n3xu5/workers/SSO.md` documents that old ticket scheme. It's kept for history, and
 that repo is now the frozen reference for the port, so it isn't updated. **This file is the
@@ -50,12 +47,22 @@ session, but **not yet** the app sessions: that needs back-channel logout (plann
 
 ## Integrating a website
 
+**The short way:** copy `clients/web/oidc-rp.mjs` into your server-side code (a Cloudflare Worker,
+Node 20+, Deno, Bun; it needs only `fetch` and WebCrypto). `begin()` gives you the URL to send the
+member to and three values to keep in a signed, HttpOnly cookie; `finish()` takes the callback's
+query and returns the verified claims, or throws an `OidcError` with a stable `code`. It does
+steps 2 to 4 below, and it's tested against this server's real tokens
+(`crates/web/tests/oidc.rs`) and against forged ones (`clients/web/oidc-rp.test.mjs`). Don't edit
+your copy: fix it here and copy it again. MythOS and Forsyth Zines use it. Steps 1, 5 and 6 are
+still yours.
+
+
 1. **Register a client.** You get a `client_id` and a `client_secret`. You give the **exact**
    redirect URI(s) (no wildcards, no prefix matching), a label shown on the consent screen, and
    optionally a required scope (e.g. `crew:git`, to admit only members holding that grant).
-   - Today: Nova runs `node workers/auth/scripts/oidc-client.mjs <id> "<label>" <redirect_uri>
-     [--scope <grant>]` in `WebDev/n3xu5`. It prints the secret once and writes SQL for D1.
-   - After cutover: `n3x oidc client register` (planned, RS-35).
+   - Nova runs, on the server: `n3x oidc client add --db <database> --id <id> --label "<label>"
+     --redirect <uri> [--require-scope <grant>] [--public] [--first-party]`. It prints the
+     secret once.
 2. **Send the user to authorize:** `GET {authorization_endpoint}?response_type=code`
    `&client_id=…&redirect_uri=…&scope=openid profile email&state=…&nonce=…`
    `&code_challenge=…&code_challenge_method=S256`. PKCE **S256 is required**; `plain` is
@@ -82,10 +89,8 @@ and the `state`. If the popup is blocked, fall back to a full redirect.
 
 ## Native apps and games
 
-The live JS provider **always requires a client secret**, which an installed app or game can't
-keep secret, so there's no correct native flow there today. Don't ship a secret inside a
-binary. **The Rust provider supports public clients** (built and tested in RS-35 core, live at
-cutover):
+An installed app or game can't keep a secret, so don't ship one inside a binary. The provider
+supports **public clients** (RS-35; `n3x me` and the desktop app sign in this way):
 
 - Register the client as **public**. It has no secret, and the token request sends `client_id`
   with no `client_secret` (`token_endpoint_auth_method` `none`).

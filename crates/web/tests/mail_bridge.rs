@@ -28,6 +28,35 @@ fn b64() -> base64::engine::GeneralPurpose {
 
 /// An instance with the bridge on: (state, its signing key, the JWK `email-gate` would hold).
 async fn bridged() -> (AppState, SigningKey, String) {
+    bridged_with(&[]).await
+}
+
+/// `bridged()` with the seed's `rate_limits` keys overridden (a temp copy of the shared seed).
+async fn bridged_with(limits: &[(&str, serde_json::Value)]) -> (AppState, SigningKey, String) {
+    let seed_path = if limits.is_empty() {
+        format!("{ROOT}/scenarios/seed.json")
+    } else {
+        let mut seed: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(format!("{ROOT}/scenarios/seed.json")).unwrap(),
+        )
+        .unwrap();
+        for (k, v) in limits {
+            seed["rate_limits"][*k] = v.clone();
+        }
+        let p = std::env::temp_dir().join(format!(
+            "n3xu5-send-seed-{}-{}.json",
+            std::process::id(),
+            limits
+                .iter()
+                .map(|(k, v)| format!("{k}{v}"))
+                .collect::<String>()
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>()
+        ));
+        std::fs::write(&p, seed.to_string()).unwrap();
+        p.to_string_lossy().into_owned()
+    };
     let (jwk, public) = n3xu5_web::admin::new_mail_bridge_key();
     let v: serde_json::Value = serde_json::from_str(&jwk).unwrap();
     let seed: [u8; 32] = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -40,7 +69,7 @@ async fn bridged() -> (AppState, SigningKey, String) {
         listen = "127.0.0.1:0"
         static_dir = "{ROOT}/static"
         test_mode = true
-        seed = "{ROOT}/scenarios/seed.json"
+        seed = "{seed_path}"
         [[tenant]]
         domain = "{HOST}"
         kind = "idp"
@@ -515,4 +544,123 @@ async fn every_member_can_send_up_to_the_daily_limit() {
     }
     let m = state.0.mailer.outbox().last().unwrap().clone();
     assert!(m.from.unwrap().starts_with("bob@"), "their own address");
+}
+
+const SEND_BODY: &str = r#"{"to":"someone@example.org","subject":"s","body":"hello"}"#;
+
+async fn send_as(state: &AppState, who: &str) -> Res {
+    let mut c = Client::on(state);
+    c.host = COOP.into();
+    c.jar.insert("n3xu5_session".into(), who.into());
+    c.send(
+        Request::post("/api/mail/send").header("content-type", "application/json"),
+        Body::from(SEND_BODY),
+    )
+    .await
+}
+
+async fn drop_crew_address(state: &AppState, handle: &str) {
+    sqlx::query("DELETE FROM crew_emails WHERE user_id = (SELECT id FROM users WHERE handle = ?)")
+        .bind(handle)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_new_account_cannot_send_until_it_is_old_enough() {
+    let (state, _, _) = bridged_with(&[("SEND_MIN_AGE", 86_400.into())]).await;
+    drop_crew_address(&state, "bob").await;
+    let r = send_as(&state, "bob").await;
+    assert!(r.body.contains("new accounts can't send"), "{}", r.body);
+    assert!(r.body.contains("about 24 hours"), "{}", r.body);
+    assert!(state.0.mailer.outbox().is_empty());
+    // The compose page tells them before they write the mail.
+    let mut c = Client::on(&state);
+    c.host = COOP.into();
+    c.jar.insert("n3xu5_session".into(), "bob".into());
+    let page = c.get("/mail/compose").await;
+    assert!(page.body.contains("new accounts can"), "{}", page.body);
+
+    // Old enough: sends.
+    sqlx::query("UPDATE users SET created_at = unixepoch() - 90000 WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let r = send_as(&state, "bob").await;
+    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    assert_eq!(state.0.mailer.outbox().len(), 1);
+    let page = c.get("/mail/compose").await;
+    assert!(!page.body.contains("new accounts can"), "{}", page.body);
+}
+
+#[tokio::test]
+async fn crew_and_admins_skip_the_new_account_wait() {
+    let (state, _, _) = bridged_with(&[("SEND_MIN_AGE", 86_400.into())]).await;
+    for who in ["alice", "root"] {
+        let r = send_as(&state, who).await;
+        assert!(!r.body.contains("new accounts"), "{who}: {}", r.body);
+    }
+}
+
+#[tokio::test]
+async fn the_site_cap_stops_members_but_not_admins() {
+    let (state, _, _) = bridged_with(&[(
+        "RL_SEND_SITE",
+        serde_json::json!({"limit": 2, "period": 86400}),
+    )])
+    .await;
+    drop_crew_address(&state, "bob").await;
+    // Crew sends count against the cap too.
+    for who in ["alice", "bob"] {
+        let r = send_as(&state, who).await;
+        assert!(r.body.contains("\"ok\":true"), "{who}: {}", r.body);
+    }
+    let r = send_as(&state, "bob").await;
+    assert!(
+        r.body.contains("daily limit for outgoing mail"),
+        "{}",
+        r.body
+    );
+    let r = send_as(&state, "alice").await;
+    assert!(
+        r.body.contains("daily limit for outgoing mail"),
+        "{}",
+        r.body
+    );
+    // The operator is never blocked.
+    let r = send_as(&state, "root").await;
+    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    assert_eq!(state.0.mailer.outbox().len(), 3);
+}
+
+#[tokio::test]
+async fn system_mail_ignores_both_limits() {
+    let (state, _, _) = bridged_with(&[
+        ("SEND_MIN_AGE", 86_400.into()),
+        (
+            "RL_SEND_SITE",
+            serde_json::json!({"limit": 1, "period": 86400}),
+        ),
+    ])
+    .await;
+    // Fill the cap, then send system mail straight through the mailer, as sign-in codes do.
+    assert!(send_as(&state, "root").await.body.contains("\"ok\":true"));
+    assert!(
+        state
+            .0
+            .mailer
+            .send(n3xu5_web::mailer::Message {
+                to: "bob@example.org".into(),
+                subject: "code".into(),
+                text: "123456".into(),
+                from: None,
+                from_name: None,
+                reply_to: None,
+                attachments: Vec::new(),
+                html: None,
+            })
+            .await
+            .is_ok()
+    );
 }

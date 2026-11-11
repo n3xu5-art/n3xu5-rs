@@ -475,6 +475,33 @@ pub struct RateLimits {
     /// only crew could send; here every member can, and open sign-up makes that a spam route.
     #[serde(rename = "RL_SEND", default = "default_send_limit")]
     pub send: Limit,
+    /// Site-wide cap on outbound member mail, below the relay's own daily limit (Resend's free
+    /// tier is 100 a day) so one abuser can't stop everyone's mail. Counts every member send,
+    /// crew and admins included, since they use the same relay quota; blocks members and crew
+    /// once reached, but never admins, so the operator can always send. System mail (sign-in
+    /// codes, recovery) doesn't go through this path: it isn't counted and isn't blocked. Kept
+    /// in memory like the other limits, so a restart resets the count. Absent from older
+    /// configs, hence the default.
+    #[serde(rename = "RL_SEND_SITE", default = "default_send_site_limit")]
+    pub send_site: Limit,
+    /// Seconds after sign-up before a member may send mail (crew and admins are exempt); 0
+    /// turns the wait off. Makes a batch of fresh accounts useless for spam. Absent from older
+    /// configs, hence the default.
+    #[serde(rename = "SEND_MIN_AGE", default = "default_send_min_age")]
+    pub send_min_age: u64,
+}
+
+/// 80 a day, leaving the relay's 100 a day some headroom for system mail.
+fn default_send_site_limit() -> Limit {
+    Limit {
+        limit: 80,
+        period: 86_400,
+    }
+}
+
+/// A new account can't send for its first 24 hours.
+fn default_send_min_age() -> u64 {
+    86_400
 }
 
 /// 120 redemptions a minute per client: room for a busy site, still a cap on a leaked secret.
@@ -506,6 +533,8 @@ impl Default for RateLimits {
             },
             token: default_token_limit(),
             send: default_send_limit(),
+            send_site: default_send_site_limit(),
+            send_min_age: default_send_min_age(),
         }
     }
 }

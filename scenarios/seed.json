@@ -16,7 +16,8 @@
     "RL_MSG": {
       "limit": 3,
       "period": 60
-    }
+    },
+    "SEND_MIN_AGE": 0
   },
   "users": [
     {

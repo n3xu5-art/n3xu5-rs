@@ -387,3 +387,19 @@ n3xu5d and the forum. Each kept its data and keys, and each hostname stayed the 
 - **RustDesk checked by Nova:** closing the session and connecting afresh worked, on the new box.
 - **Open:** the laptop's Tailscale client didn't rejoin after Headscale moved. Headscale itself is healthy;
   `sudo systemctl restart tailscaled` on the laptop is the next thing to try.
+
+## Outbound mail limits (2026-11-11)
+
+Webmail and `/api/mail/send` are limited three ways. All three live under `[rate_limits]` in the
+config and are optional (an older config keeps the defaults). Counts are in memory, so a restart
+resets them.
+
+| Key | Default | What it does |
+|---|---|---|
+| `RL_SEND` | 30 per 86400 s | Per member. Crew and admins aren't limited. |
+| `SEND_MIN_AGE` | 86400 (seconds) | A plain member can't send until their account is this old; the page says roughly how long to wait. Crew and admins skip it. `0` turns it off. |
+| `RL_SEND_SITE` | 80 per 86400 s | Site-wide, kept under Resend's 100 a day. Every member send counts, crew and admins included. Once it's full, members and crew are refused; **admins are never blocked**. Sign-in codes and recovery mail don't go through this path, so they aren't counted or blocked. |
+
+Example: `RL_SEND_SITE = { limit = 80, period = 86400 }` and `SEND_MIN_AGE = 86400`. The limiter
+refills steadily (one send every `period/limit` seconds) rather than resetting at midnight. The
+test seed (`scenarios/seed.json`) sets `SEND_MIN_AGE` to 0 so fixture accounts can send.

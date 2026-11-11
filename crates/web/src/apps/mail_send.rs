@@ -335,8 +335,18 @@ fn js_trim_empty(s: &str) -> bool {
     })
 }
 
+/// How deep quotes may nest before the rest is shown as plain text. The renderer calls itself
+/// once per level, and a body is up to 21 MiB: without a limit, a body of nothing but `>` ran the
+/// stack out and took the whole server with it (audit 2026-11-11). Real mail threads don't get
+/// near this.
+const MAX_QUOTE_DEPTH: usize = 32;
+
 /// The reference's email `renderMarkdown`.
 pub fn render_markdown(src: &str) -> String {
+    render_markdown_at(src, 0)
+}
+
+fn render_markdown_at(src: &str, depth: usize) -> String {
     let src = src.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = src.split('\n').collect();
     let mut out: Vec<String> = Vec::new();
@@ -367,9 +377,14 @@ pub fn render_markdown(src: &str) -> String {
                 buf.push(QUOTE.replace(lines[i], "").into_owned());
                 i += 1;
             }
+            let inner = buf.join("\n");
             out.push(format!(
                 "<blockquote>{}</blockquote>",
-                render_markdown(&buf.join("\n"))
+                if depth < MAX_QUOTE_DEPTH {
+                    render_markdown_at(&inner, depth + 1)
+                } else {
+                    format!("<p>{}</p>", esc(&inner))
+                }
             ));
         } else if LIST.is_match(ln) {
             let tag = if OL.is_match(ln) { "ol" } else { "ul" };
@@ -455,13 +470,59 @@ type Stash = std::collections::HashMap<String, (i64, i64, Vec<Attachment>)>;
 /// restart forgets them, and the send then asks to start again.
 static STASH: LazyLock<std::sync::Mutex<Stash>> = LazyLock::new(Default::default);
 
+/// Pending previews one member may hold (a second compose tab is fine, a hundred aren't).
+const STASH_PER_MEMBER: usize = 2;
+/// Everything waiting in memory, for all members together. Past it the oldest previews go, and
+/// their senders are asked to start again; before this, repeated previews could fill the RAM.
+const STASH_TOTAL: usize = 256 * 1024 * 1024;
+
 fn stash_put(user_id: i64, files: Vec<Attachment>) -> String {
     let now = crate::idp::now_secs() as i64;
     let token = crate::idp::new_token();
     let mut stash = STASH.lock().unwrap_or_else(|p| p.into_inner());
     stash.retain(|_, (_, expires, _)| *expires > now);
+    stash_make_room(
+        &mut stash,
+        user_id,
+        files.iter().map(|f| f.bytes.len()).sum(),
+    );
     stash.insert(token.clone(), (user_id, now + 3600, files));
     token
+}
+
+/// Drops the oldest entries until `user_id` holds fewer than `STASH_PER_MEMBER` and `incoming`
+/// more bytes fit under `STASH_TOTAL`.
+fn stash_make_room(stash: &mut Stash, user_id: i64, incoming: usize) {
+    let oldest = |stash: &Stash, only: Option<i64>| {
+        stash
+            .iter()
+            .filter(|(_, (owner, _, _))| only.is_none_or(|u| *owner == u))
+            .min_by_key(|(_, (_, expires, _))| *expires)
+            .map(|(token, _)| token.clone())
+    };
+    while stash
+        .values()
+        .filter(|(owner, _, _)| *owner == user_id)
+        .count()
+        >= STASH_PER_MEMBER
+    {
+        let Some(token) = oldest(stash, Some(user_id)) else {
+            break;
+        };
+        stash.remove(&token);
+    }
+    let held = |stash: &Stash| -> usize {
+        stash
+            .values()
+            .flat_map(|(_, _, files)| files.iter().map(|f| f.bytes.len()))
+            .sum()
+    };
+    while held(stash).saturating_add(incoming) > STASH_TOTAL {
+        let Some(token) = oldest(stash, None) else {
+            break;
+        };
+        stash.remove(&token);
+    }
 }
 
 fn stash_get(user_id: i64, token: &str) -> Option<Vec<Attachment>> {
@@ -652,7 +713,11 @@ pub async fn web(
             subject: Some(get("subject")),
             ..Fields::default()
         };
-        return Ok(compose_form(&f, "", sess));
+        let note = match too_new(state, sess).await {
+            Some(why) => err_note(&esc(&why)),
+            None => String::new(),
+        };
+        return Ok(compose_form(&f, &note, sess));
     }
     if !origin_ok(headers) {
         return Ok(super::doc(
@@ -682,6 +747,9 @@ pub async fn web(
         Some(t) => stash_get(sess.user_id.0, t).unwrap_or_default(),
         None => Vec::new(),
     };
+    if let Some(why) = too_new(state, sess).await {
+        return Ok(compose_form(&f, &err_note(&esc(&why)), sess));
+    }
     let Some(identity) = sender_identity(state, &db, sess, site).await? else {
         return Ok(compose_form(
             &f,
@@ -905,6 +973,37 @@ async fn send(
     ))
 }
 
+/// A member's first hours: `Some(message)` while the account is younger than `SEND_MIN_AGE`
+/// (crew and admins are exempt; 0 turns the wait off). Says when sending opens, nothing more.
+async fn too_new(state: &AppState, sess: &Session) -> Option<String> {
+    let min_age = state.0.rate_limits.send_min_age;
+    if min_age == 0 || sess.role != n3xu5_core::Role::User {
+        return None;
+    }
+    let created: i64 = sqlx::query_scalar("SELECT created_at FROM users WHERE id = ?")
+        .bind(sess.user_id.0)
+        .fetch_optional(&state.db().await)
+        .await
+        .ok()
+        .flatten()?;
+    let wait = created
+        .saturating_add(i64::try_from(min_age).unwrap_or(i64::MAX))
+        .saturating_sub(crate::idp::now_secs() as i64);
+    if wait <= 0 {
+        return None;
+    }
+    let when = if wait >= 3600 {
+        let h = (wait + 3599) / 3600;
+        format!("{h} hour{}", if h == 1 { "" } else { "s" })
+    } else {
+        let m = (wait + 59) / 60;
+        format!("{m} minute{}", if m == 1 { "" } else { "s" })
+    };
+    Some(format!(
+        "new accounts can't send mail at first: you'll be able to in about {when}. You can still read and receive mail"
+    ))
+}
+
 /// `sendMail` through the configured relay.
 #[allow(clippy::too_many_arguments)] // each is one part of the message
 async fn relay(
@@ -917,14 +1016,21 @@ async fn relay(
     html: Option<String>,
     attachments: Vec<Attachment>,
 ) -> Result<(), String> {
-    let limited = sess.role == n3xu5_core::Role::User;
-    if limited
-        && !state
-            .limiters()
-            .await
-            .allow(Bucket::Send, &sess.user_id.0.to_string())
+    if let Some(why) = too_new(state, sess).await {
+        return Err(why);
+    }
+    let limiters = state.limiters().await;
+    if sess.role == n3xu5_core::Role::User
+        && !limiters.allow(Bucket::Send, &sess.user_id.0.to_string())
     {
         return Err("you've reached today's sending limit: try again tomorrow".to_string());
+    }
+    // Everyone's send counts against the site cap; only admins get through once it's full.
+    if !limiters.allow(Bucket::SendSite, "site") && sess.role != n3xu5_core::Role::Admin {
+        return Err(
+            "n3xu5 has reached its daily limit for outgoing mail: try again later today"
+                .to_string(),
+        );
     }
     state
         .0
@@ -973,6 +1079,9 @@ async fn api_preview(
         return Ok(err(StatusCode::BAD_REQUEST, "to required"));
     }
     let db = state.db().await;
+    if let Some(why) = too_new(&state, sess).await {
+        return Ok(err(StatusCode::FORBIDDEN, why));
+    }
     let Some(id) = sender_identity(&state, &db, sess, app.site.domain()).await? else {
         return Ok(err(
             StatusCode::FORBIDDEN,
@@ -1068,6 +1177,38 @@ async fn api_send(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_body_of_nothing_but_quote_marks_renders_instead_of_overflowing() {
+        // 200,000 levels overflowed the stack before the depth limit.
+        let html = render_markdown(&">".repeat(200_000));
+        assert_eq!(html.matches("<blockquote>").count(), MAX_QUOTE_DEPTH + 1);
+        assert_eq!(
+            render_markdown("> a\n>> b"),
+            render_markdown_at("> a\n>> b", 0)
+        );
+        assert!(render_markdown("> a\n>> b").contains("<blockquote><p>a</p>"));
+    }
+
+    #[test]
+    fn the_attachment_stash_is_bounded_per_member_and_in_total() {
+        let file = |n: usize| Attachment {
+            filename: "f".into(),
+            bytes: vec![0; n],
+        };
+        let mut stash = Stash::new();
+        for (i, user) in [(1, 7), (2, 7), (3, 8)] {
+            stash.insert(format!("t{i}"), (user, i, vec![file(10)]));
+        }
+        // Member 7 already holds two: the older one goes, member 8's stays.
+        stash_make_room(&mut stash, 7, 10);
+        let mut left: Vec<_> = stash.keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, ["t2", "t3"]);
+        // Something that only fits alone pushes out everything, oldest first.
+        stash_make_room(&mut stash, 9, STASH_TOTAL - 5);
+        assert!(stash.is_empty());
+    }
 
     #[test]
     fn wkd_hash_matches_the_spec_example() {

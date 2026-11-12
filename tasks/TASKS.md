@@ -1304,6 +1304,59 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-102 — every n3xu5 page follows the member's look, the sign-in pages too · O · M · brief (C, 2026-11-11)
+Nova, 11-11: the sign-in pages follow the member. After RS-101, only pages drawn with the signed-in
+bar carry the theme link. Two kinds don't: site pages drawn without the bar (`/support`, `/finances`
+and the like, from `templates/app/base.html` with no nav), and everything at the identity provider
+(`templates/idp/base.html`, twenty templates). Change `crates/web` only.
+
+**The design, decided: don't thread a theme through every page's template data.** Those pages link
+one fixed URL, `/theme.css` with no `t`, and the route works out whose look it is from the request.
+No handler that signs anyone in, checks a factor or issues a token changes at all.
+
+1. **Site hosts** (`theme_css` in `apps/settings.rs`): with a `t`, exactly as now (public, cacheable).
+   Without `t`: the signed-in member's theme if the request carries a valid site session (the `App`
+   extractor already has it), otherwise the default. That answer is personal, so it gets
+   `Cache-Control: private, max-age=300` and `Vary: Cookie`.
+2. **`templates/app/base.html`:** when there's no nav, link `<link rel="stylesheet" href="/theme.css">`
+   after `</style>`. With a nav, keep RS-101's behaviour unchanged (`?t=` only when a look is chosen).
+3. **The identity provider host:** register `GET /theme.css` there too, in a new small module
+   `crates/web/src/idp_theme.rs` (so `idp.rs` isn't edited beyond one `.merge`/`.route` line; read how
+   the IdP router is assembled first). It answers, in this order:
+   a. a valid IdP session of stage `full` (use the existing lookup in `idp.rs`; read it, don't copy
+      it): that member's `users.theme`;
+   b. otherwise the **look cookie**: the last look a member used on this device;
+   c. otherwise the default.
+   Always `Cache-Control: private, max-age=300`, `Vary: Cookie`, `text/css; charset=utf-8`.
+4. **The look cookie** remembers only a preset's name, so the sign-in form can match the member
+   before they've said who they are. Add it to `crates/web/src/cookies.rs` beside the others
+   (`look`: `__Host-n3xu5_look` in production, `n3xu5_look` in test mode). In case (a), when the
+   member's theme name differs from the cookie's value, the CSS response also sets it:
+   `<name>=<preset name>; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Lax` (follow how the
+   other cookies are written, including what test mode leaves off). A member on the default clears
+   it (`Max-Age=0`) if one is set. Reading it always goes through `Theme::parse`, so a forged value
+   can only pick another preset or the default. It never holds an id, a handle or anything else.
+5. **`templates/idp/base.html`:** link `<link rel="stylesheet" href="/theme.css">` after its
+   `</style>`. Its inline `:root` stays as the fallback. Give its `:root` the `--glow` token it lacks
+   (the same value as `templates/app/style.css`), so both declare the same ten.
+6. `node scripts/routes-rust.mjs` afterwards for `docs/ROUTES-RS.md`, and add one sentence to
+   `crates/web/static-pages/privacy.html`, in the list of what's kept on your device or in cookies
+   if there is one, else beside the other cookie wording: the sign-in site remembers which look
+   you chose (light, dark, …) in a cookie, and nothing else about you. Plain words, one sentence.
+
+**Tests** (`crates/web/tests/settings.rs` for the site, `crates/web/tests/idp.rs` for the provider,
+following what's there): signed out, `/theme.css` on both hosts is the default with the private
+cache header; a member who chose `light` gets `Theme::Light.css()` from the site's `/theme.css`
+without `t`, and `/support` carries exactly one `/theme.css` link with no `t`; at the provider, the
+same member signed in gets light and a `Set-Cookie` for the look cookie with value `light`; a
+request with only that cookie (no session) gets light; a cookie value of `"><script>` gets the
+default; a session at stage `pgp` (half signed in) does not count as signed in; choosing the
+default again clears the cookie; the `/login` page has exactly one `/theme.css` link.
+**Don't:** change any sign-in, factor, recovery or token handler, any status code or redirect,
+`theme.rs`, `headers.rs`, the static home page, or `tasks/`. If the IdP session lookup can't be
+reused without editing those handlers, stop and report.
+**Done when:** `just check` passes.
+
 ### RS-101 — choose a look: light, dark, high contrast, or follow my device · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O in one run, reviewed and checked in a browser by C
 **Checked in a browser (test server, all three presets, ten signed-in pages):** no text under 4.5:1.
 **Fixed in review:** hover text was hard-coded white (invisible on light); today's calendar cell laid its

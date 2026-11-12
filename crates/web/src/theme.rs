@@ -128,6 +128,55 @@ impl Theme {
     }
 }
 
+/// A member's text size (RS-106), stored in `users.text_size`. `Normal` is the empty string: the
+/// stylesheet's own size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextSize {
+    Normal,
+    Small,
+    Large,
+    Larger,
+}
+
+impl TextSize {
+    /// Every choice, in the order the settings page lists them, with its label.
+    pub const ALL: [(TextSize, &'static str); 4] = [
+        (TextSize::Normal, "normal"),
+        (TextSize::Small, "small"),
+        (TextSize::Large, "large"),
+        (TextSize::Larger, "larger"),
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TextSize::Normal => "",
+            TextSize::Small => "s",
+            TextSize::Large => "l",
+            TextSize::Larger => "xl",
+        }
+    }
+
+    /// The stored name back to a size. Anything unknown is normal, so a removed size never
+    /// breaks a page.
+    pub fn parse(name: &str) -> TextSize {
+        TextSize::ALL
+            .iter()
+            .map(|(t, _)| *t)
+            .find(|t| t.name() == name)
+            .unwrap_or(TextSize::Normal)
+    }
+
+    /// The one rule that scales everything: the stylesheet sizes in `rem`.
+    pub fn css(self) -> &'static str {
+        match self {
+            TextSize::Normal => "",
+            TextSize::Small => "html{font-size:90%}",
+            TextSize::Large => "html{font-size:115%}",
+            TextSize::Larger => "html{font-size:130%}",
+        }
+    }
+}
+
 fn root(p: &Palette) -> String {
     format!(
         ":root{{--bg:{};--bg2:{};--border:{};--fg:{};--dim:{};--accent:{};--accent2:{};--glow:{};--ok:{};--bad:{};color-scheme:{}}}",
@@ -223,6 +272,16 @@ mod tests {
         assert!((4.47..4.49).contains(&grey), "{grey}");
         assert_eq!(contrast("#fff", "#000000"), None);
         assert_eq!(contrast("red", "#000000"), None);
+    }
+
+    #[test]
+    fn text_sizes_round_trip_and_unknown_ones_are_normal() {
+        for (size, _) in TextSize::ALL {
+            assert_eq!(TextSize::parse(size.name()), size);
+        }
+        assert_eq!(TextSize::parse("huge"), TextSize::Normal);
+        assert_eq!(TextSize::Normal.css(), "");
+        assert_eq!(TextSize::Larger.css(), "html{font-size:130%}");
     }
 
     #[test]

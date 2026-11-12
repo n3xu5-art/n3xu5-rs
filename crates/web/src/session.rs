@@ -36,6 +36,8 @@ pub struct Session {
     pub numerals: String,
     /// The member's choice of look (RS-101); `Theme::Default` means the site's own.
     pub theme: crate::theme::Theme,
+    /// The member's text size (RS-106); `TextSize::Normal` means the stylesheet's own.
+    pub text_size: crate::theme::TextSize,
     pub udk_wrapped: Option<String>,
     pub udk_created_at: Option<i64>,
     pub data_pubkey: Option<String>,
@@ -105,6 +107,7 @@ struct Row {
     calendar_system: Option<String>,
     numerals: Option<String>,
     theme: Option<String>,
+    text_size: Option<String>,
     udk_wrapped: Option<String>,
     udk_created_at: Option<i64>,
     data_pubkey: Option<String>,
@@ -127,7 +130,7 @@ pub async fn lookup(
     let row: Option<Row> = sqlx::query_as(
         "SELECT s.user_id, s.stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey, u.disabled, u.js_enabled,
                 u.week_start, u.clock_24h, u.date_format, u.time_zone, u.calendar_system, u.numerals,
-                u.theme, u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota, s.auth_time
+                u.theme, u.text_size, u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota, s.auth_time
            FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch()",
     )
@@ -164,6 +167,7 @@ pub async fn lookup(
         calendar_system: r.calendar_system.unwrap_or_else(|| "gregory".into()),
         numerals: r.numerals.unwrap_or_else(|| "latn".into()),
         theme: crate::theme::Theme::parse(r.theme.as_deref().unwrap_or("")),
+        text_size: crate::theme::TextSize::parse(r.text_size.as_deref().unwrap_or("")),
         udk_wrapped: r.udk_wrapped,
         udk_created_at: r.udk_created_at,
         data_pubkey: r.data_pubkey,

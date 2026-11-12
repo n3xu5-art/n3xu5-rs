@@ -19,7 +19,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
 use crate::state::AppState;
-use crate::theme::Theme;
+use crate::theme::{TextSize, Theme};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -86,6 +86,7 @@ pub(crate) struct DisplayPrefs {
     pub calendar_system: String,
     pub numerals: String,
     pub theme: Theme,
+    pub text_size: TextSize,
 }
 
 impl Default for DisplayPrefs {
@@ -98,6 +99,7 @@ impl Default for DisplayPrefs {
             calendar_system: "gregory".into(),
             numerals: "latn".into(),
             theme: Theme::Default,
+            text_size: TextSize::Normal,
         }
     }
 }
@@ -112,6 +114,7 @@ impl DisplayPrefs {
             calendar_system: s.calendar_system.clone(),
             numerals: s.numerals.clone(),
             theme: s.theme,
+            text_size: s.text_size,
         }
     }
 }
@@ -130,6 +133,22 @@ pub(crate) fn theme_html(p: &DisplayPrefs) -> String {
     }
     format!(
         "<label for=\"set-theme\">look</label><select id=\"set-theme\" aria-label=\"look\" name=\"theme\">{options}</select>"
+    )
+}
+
+/// The text size picker (RS-106), only on `/settings`, directly under the look picker.
+pub(crate) fn size_html(p: &DisplayPrefs) -> String {
+    let mut options = String::new();
+    for (size, label) in TextSize::ALL {
+        options.push_str(&format!(
+            "<option value=\"{}\"{}>{}</option>",
+            size.name(),
+            if p.text_size == size { " selected" } else { "" },
+            label
+        ));
+    }
+    format!(
+        "<label for=\"set-size\">text size</label><select id=\"set-size\" aria-label=\"text size\" name=\"text_size\">{options}</select>"
     )
 }
 
@@ -207,22 +226,36 @@ pub(crate) fn fields_html(p: &DisplayPrefs) -> String {
 }
 
 /// The member's display preferences, as stored.
+#[derive(sqlx::FromRow)]
+struct PrefsRow {
+    week_start: i64,
+    clock_24h: i64,
+    date_format: String,
+    time_zone: String,
+    calendar_system: String,
+    numerals: String,
+    theme: String,
+    text_size: String,
+}
+
 async fn prefs(db: &sqlx::SqlitePool, user_id: i64) -> Result<DisplayPrefs, AppError> {
-    let row: Option<(i64, i64, String, String, String, String, String)> = sqlx::query_as(
-        "SELECT week_start, clock_24h, date_format, time_zone, calendar_system, numerals, theme
+    let row: Option<PrefsRow> = sqlx::query_as(
+        "SELECT week_start, clock_24h, date_format, time_zone, calendar_system, numerals, theme,
+                text_size
            FROM users WHERE id = ?",
     )
     .bind(user_id)
     .fetch_optional(db)
     .await?;
     Ok(row.map_or_else(DisplayPrefs::default, |r| DisplayPrefs {
-        week_start: r.0,
-        clock_24h: r.1,
-        date_format: r.2,
-        time_zone: r.3,
-        calendar_system: r.4,
-        numerals: r.5,
-        theme: Theme::parse(&r.6),
+        week_start: r.week_start,
+        clock_24h: r.clock_24h,
+        date_format: r.date_format,
+        time_zone: r.time_zone,
+        calendar_system: r.calendar_system,
+        numerals: r.numerals,
+        theme: Theme::parse(&r.theme),
+        text_size: TextSize::parse(&r.text_size),
     }))
 }
 
@@ -310,9 +343,13 @@ async fn page(
         if let Some(v) = f.get("theme") {
             p.theme = Theme::parse(v);
         }
+        // Same for the text size (RS-106): only a preset's name (or nothing) is stored.
+        if let Some(v) = f.get("text_size") {
+            p.text_size = TextSize::parse(v);
+        }
         sqlx::query(
             "UPDATE users SET week_start = ?, clock_24h = ?, date_format = ?, time_zone = ?,
-                    calendar_system = ?, numerals = ?, theme = ? WHERE id = ?",
+                    calendar_system = ?, numerals = ?, theme = ?, text_size = ? WHERE id = ?",
         )
         .bind(p.week_start)
         .bind(p.clock_24h)
@@ -321,6 +358,7 @@ async fn page(
         .bind(&p.calendar_system)
         .bind(&p.numerals)
         .bind(p.theme.name())
+        .bind(p.text_size.name())
         .bind(sess.user_id.0)
         .execute(&db)
         .await?;
@@ -354,6 +392,7 @@ async fn page(
 <form method=\"post\" action=\"/settings\">
   {}
   {}
+  {}
   <input type=\"submit\" value=\"save\">
 </form>
 <h2>chat</h2>
@@ -364,6 +403,7 @@ async fn page(
             ""
         },
         theme_html(&p),
+        size_html(&p),
         fields_html(&p),
     );
     Ok(super::doc(
@@ -378,13 +418,15 @@ async fn page(
 #[derive(serde::Deserialize)]
 pub(crate) struct ThemeQuery {
     t: Option<String>,
+    s: Option<String>,
 }
 
-/// `GET /theme.css` (RS-101, RS-102). With `?t=<name>` it's the preset's `:root` block: it reads
-/// no session, so it says nothing about the member, and the same name always gives the same
-/// bytes (public and cacheable). Without `t` the answer depends on who's asking: on a site, the
-/// signed-in member's own look, otherwise the site default; on the identity provider, the IdP
-/// session or the look cookie. That answer is personal, so it's private and varies by cookie.
+/// `GET /theme.css` (RS-101, RS-102, RS-106). With `?t=<look>&s=<size>` it's the preset's `:root`
+/// block followed by the size rule; it reads no session, so it says nothing about the member, and
+/// the same names always give the same bytes (public and cacheable). Either may be absent. Without
+/// a query the answer depends on who's asking: on a site, the signed-in member's own look and size,
+/// otherwise the defaults; on the identity provider, the IdP session or the look cookie. That
+/// answer is personal, so it's private and varies by cookie.
 async fn theme_css(
     Extension(tenant): Extension<Tenant>,
     State(state): State<AppState>,
@@ -395,23 +437,30 @@ async fn theme_css(
     if tenant.kind == TenantKind::Idp {
         return crate::idp_theme::theme_css(&state, &headers).await;
     }
-    Ok(site_theme_css(&app?, q.t.as_deref()))
+    Ok(site_theme_css(&app?, q.t.as_deref(), q.s.as_deref()))
 }
 
-/// The site host's answer (RS-101, RS-102), shared with the dispatcher above.
-fn site_theme_css(app: &App, t: Option<&str>) -> Response {
-    if let Some(name) = t {
+/// The site host's answer (RS-101, RS-102, RS-106), shared with the dispatcher above.
+fn site_theme_css(app: &App, t: Option<&str>, s: Option<&str>) -> Response {
+    if t.is_some() || s.is_some() {
+        let theme = Theme::parse(t.unwrap_or(""));
+        let size = TextSize::parse(s.unwrap_or(""));
         return (
             StatusCode::OK,
             [
                 (CONTENT_TYPE, "text/css; charset=utf-8"),
                 (CACHE_CONTROL, "public, max-age=3600"),
             ],
-            Theme::parse(name).css(),
+            format!("{}{}", theme.css(), size.css()),
         )
             .into_response();
     }
-    let theme = app.session.as_ref().map_or(Theme::Default, |s| s.theme);
+    let (theme, size) = app
+        .session
+        .as_ref()
+        .map_or((Theme::Default, TextSize::Normal), |s| {
+            (s.theme, s.text_size)
+        });
     (
         StatusCode::OK,
         [
@@ -419,7 +468,7 @@ fn site_theme_css(app: &App, t: Option<&str>) -> Response {
             (CACHE_CONTROL, "private, no-store"),
             (VARY, "Cookie"),
         ],
-        theme.css(),
+        format!("{}{}", theme.css(), size.css()),
     )
         .into_response()
 }

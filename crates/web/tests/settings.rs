@@ -431,6 +431,108 @@ async fn a_form_without_theme_keeps_the_stored_choice() {
 }
 
 #[tokio::test]
+async fn choosing_large_shows_it_selected_and_links_the_size() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "text_size=l",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+
+    let stored: String = sqlx::query_scalar("SELECT text_size FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(stored, "l");
+
+    let r = bob.get("/settings").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        r.body
+            .contains("<option value=\"l\" selected>large</option>"),
+        "{}",
+        r.body
+    );
+    assert_eq!(
+        r.body
+            .matches("<link rel=\"stylesheet\" href=\"/theme.css?t=&s=l\">")
+            .count(),
+        1,
+        "exactly one size link:\n{}",
+        r.body
+    );
+}
+
+#[tokio::test]
+async fn theme_css_serves_a_size_with_the_look() {
+    let (_, state) = Client::new().await;
+    let mut c = signed_out(&state);
+
+    let r = c.get("/theme.css?t=light&s=xl").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.body,
+        format!(
+            "{}{}",
+            n3xu5_web::theme::Theme::Light.css(),
+            "html{font-size:130%}"
+        )
+    );
+    assert_eq!(
+        r.headers.get("cache-control").unwrap().to_str().unwrap(),
+        "public, max-age=3600"
+    );
+
+    // An unknown size adds nothing; the look is still the default.
+    let r = c.get("/theme.css?s=nonsense").await;
+    assert_eq!(r.body, n3xu5_web::theme::Theme::Default.css());
+}
+
+#[tokio::test]
+async fn a_form_without_text_size_keeps_the_stored_size() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "text_size=l",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+
+    // The calendar page's own display form posts this handler, without a text size field.
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "week_start=1",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+
+    let stored: String = sqlx::query_scalar("SELECT text_size FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(stored, "l");
+
+    let r = bob.get("/settings").await;
+    assert_eq!(
+        r.body
+            .matches("<link rel=\"stylesheet\" href=\"/theme.css?t=&s=l\">")
+            .count(),
+        1,
+        "{}",
+        r.body
+    );
+}
+
+#[tokio::test]
 async fn theme_css_serves_a_preset_to_anyone() {
     let (_, state) = Client::new().await;
     let mut c = signed_out(&state);

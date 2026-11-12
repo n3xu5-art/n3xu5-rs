@@ -80,6 +80,8 @@ pub struct Nav {
     pub dates: String,
     /// The member's choice of look (RS-101), a preset name or empty for the site's own.
     pub theme: &'static str,
+    /// The member's text size (RS-106), a preset name or empty for the stylesheet's own.
+    pub text_size: &'static str,
 }
 
 impl Nav {
@@ -112,6 +114,7 @@ impl Nav {
             })
             .to_string(),
             theme: s.theme.name(),
+            text_size: s.text_size.name(),
         }
     }
 }

@@ -199,6 +199,61 @@ async fn theme_css_on_the_idp_follows_the_member_and_the_look_cookie() {
 }
 
 #[tokio::test]
+async fn text_size_travels_with_the_look_at_the_idp() {
+    use n3xu5_web::theme::{TextSize, Theme};
+    let (mut idp, state) = common::Client::new().await;
+    sqlx::query("UPDATE users SET theme = 'light', text_size = 'l' WHERE handle = 'carol'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+
+    let r = idp
+        .post(
+            "/login",
+            &[("handle", "carol"), ("password", "correct-horse-battery")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+
+    let r = idp.get("/theme.css").await;
+    assert_eq!(
+        r.body,
+        format!("{}{}", Theme::Light.css(), TextSize::Large.css())
+    );
+    let set = r
+        .headers
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(set.starts_with("n3xu5_look=light.l;"), "{set}");
+
+    // Only the cookie (no session) still carries both halves.
+    let mut cookie_only = common::Client::on(&state);
+    cookie_only
+        .jar
+        .insert(n3xu5_web::cookies::look().into(), "contrast.xl".into());
+    let r = cookie_only.get("/theme.css").await;
+    assert_eq!(
+        r.body,
+        format!("{}{}", Theme::Contrast.css(), TextSize::Larger.css())
+    );
+
+    // A forged look half can only pick another preset; a valid size still applies.
+    let mut forged = common::Client::on(&state);
+    forged
+        .jar
+        .insert(n3xu5_web::cookies::look().into(), "\"><script>.l".into());
+    let r = forged.get("/theme.css").await;
+    assert_eq!(
+        r.body,
+        format!("{}{}", Theme::Default.css(), TextSize::Large.css())
+    );
+    assert!(!r.body.contains("script"), "{}", r.body);
+}
+
+#[tokio::test]
 async fn a_half_signed_in_idp_session_does_not_pick_a_look() {
     use n3xu5_web::theme::Theme;
     let (mut idp, state) = common::Client::new().await;

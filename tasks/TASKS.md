@@ -1304,6 +1304,44 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-110 — one Markdown renderer in `crates/core` (D-42) · O · M · brief (C, 2026-11-12)
+D-42 in `tasks/00-RESTACK.md`, `docs/design/SLIM.md` §4. Today `crates/web/src/apps/mail_send.rs`
+(`render_markdown`, `render_markdown_at`, `inline`, their regexes and `replace_unless_followed`) and
+`crates/web/src/user_pages.rs` (`render_markdown`, `inline`, `js_trim`) each port a different
+reference renderer. **The mail one wins.** Change `crates/core` and those two files only.
+
+1. **`crates/core/src/markdown.rs`**, `pub mod markdown;` in `crates/core/src/lib.rs`, and
+   `regex = { workspace = true }` in `crates/core/Cargo.toml` (it's already in the workspace table and
+   builds for `wasm32-unknown-unknown`; `just wasm` must still pass). Move the mail renderer there
+   **unchanged in behaviour**, with its own private `esc` (copy `apps/mod.rs`'s `esc` exactly), as
+   `pub fn render(src: &str, links: Links) -> String`, plus
+   `#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Links { Mail, Page }`.
+   Keep `MAX_QUOTE_DEPTH` and its comment.
+2. **Two differences, both deliberate:**
+   - **Headings 1 to 6** (`^(#{1,6})\s+(.+)$`, and `PARA_STOP` with `#{1,6}`), for both kinds. Mail
+     used to stop at 3.
+   - **Links.** `Links::Mail` keeps today's mail rule exactly (`https?://…` or `mailto:…`).
+     `Links::Page` also accepts a site path, `/` followed by anything but another `/`, and a fragment
+     starting `#`: extend the `LINK` alternation, with the same excluded characters
+     (`[^\s)"<>]`), and nothing else. Protocol-relative `//host` is **not** a site path.
+   A link that doesn't match stays as its literal text, as the mail renderer already does.
+3. **Callers.** `mail_send.rs` calls `n3xu5_core::markdown::render(src, Links::Mail)` wherever it
+   called `render_markdown` (keep a one-line `pub fn render_markdown` there only if other modules
+   call it; `grep -rn render_markdown crates`). `user_pages.rs` calls it with `Links::Page`. Delete
+   the moved and the replaced code, and `user_pages.rs`'s `js_trim` if nothing else uses it.
+   `email_html` stays in `mail_send.rs`.
+4. **Tests.** Move `mail_send.rs`'s renderer tests (including the 200,000-`>` one) into
+   `markdown.rs` unchanged. Replace `user_pages.rs`'s `markdown_matches_the_reference` with tests in
+   `markdown.rs` for `Links::Page`: `[a](/x)` and `[b](#y)` become links, `[c](//evil.example)` and
+   `[d](javascript:alert(1))` stay literal text, `[e](https://x.example/?a=1&b=2)` has its `&`
+   escaped once (`&amp;`), and `#### four` is `<h4>four</h4>` for both kinds. Keep one test in
+   `user_pages.rs` that a member page's body goes through the renderer.
+
+**Don't:** change `email_html`, `static/js/md.mjs` (the browser copy goes later, with the WebAssembly
+work), headers, or `tasks/`; add crates beyond `regex` in `crates/core`.
+**Done when:** `just check` passes (it runs `just wasm` and page parity; page **bodies** are no longer
+compared, ARCHIVE-JS decision 1, so member-page markup may change).
+
 ### RS-109 — one JSON reply helper (D-43) · O · S · brief (C, 2026-11-12)
 `docs/design/SLIM.md` §4 ("JSON and error replies") and D-43 in `tasks/00-RESTACK.md`. Change
 `crates/web/src` only. **No response may change by a single byte or header**: this is a merge of

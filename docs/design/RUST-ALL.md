@@ -53,9 +53,9 @@ subagent, S = Sonnet subagent, C = Claude, N = Nova.
 
 | Repo | Now | Becomes | Lines | Who | Notes |
 |---|---|---|---|---|---|
-| `Native/LicenseInjector` | Python CLI + Tk GUI | Rust CLI; the GUI on `iced` (the desktop toolkit) only if Nova wants it kept | 1.1k | O or H | Gitea only. Tests first: today it has none, so the brief writes Python-side cases to port |
-| `WebDev/TelevisionTimeMachine` | design docs + 2 Python tools | 2 small Rust bins | 0.6k | H | Docs stay |
-| `Native/forge` | Python `forge` CLI + bash | Rust `forge` CLI; `hooks/` stay shell (§1); `scripts/` move into the CLI where they don't run as root | 0.6k | O | Its `just check` (11-12) is the parity test: `show` and `generate --no-lb` must match byte for byte |
+| `Native/LicenseInjector` | Python CLI + Tk GUI | Rust CLI; the GUI on `iced` (the desktop toolkit) only if Nova wants it kept | 1.1k | O or H | **CLI done 11-12** (`6fb7233`), byte-for-byte fixtures. The Python (kept for the GUI) is broken as committed: four undefined constants |
+| `WebDev/TelevisionTimeMachine` | design docs + 2 Python tools | 2 small Rust bins | 0.6k | H | **11-12:** its binding docs now name the Rust stack (Postgres stays, through sqlx); the tools are next |
+| `Native/forge` | Python `forge` CLI + bash | Rust `forge` CLI; `hooks/` stay shell (§1); `scripts/` move into the CLI where they don't run as root | 0.6k | O | **CLI done 11-12** (`aa5d9cc`); `build` and real `lb config` untested (root). `scripts/` still shell |
 | `WebDev/n0v4-35C4P3` tools | `bin/*.py` (build, guard, a stub IdP) | Rust bins | small | C reviews | Holds legal-emergency material: read its own `AGENTS.md` first; its gate moves in wave 2 |
 | `Native/change-jar` | Python paper trader | Rust | 0.7k | O | **Waits:** another session's uncommitted work is there. Paper trading only: no keys, no orders (the standing financial rules) |
 

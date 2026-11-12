@@ -18,9 +18,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 2 | Sort the 29 "listed for porting, not found" routes | S | C | End of `docs/ROUTES-RS.md` | For each: retired on purpose (cite the decision), served another way (show where), or owed. Output: a table appended to `docs/audit-2026-11-11.md` |
 | 3 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 4 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
-| 5 | LicenseInjector to Rust (CLI) | H | C | `docs/design/RUST-ALL.md` wave 1; tests first, then port | Gitea only. GUI waits on Nova (RUST-ALL Q2) |
-| 6 | forge's CLI to Rust | O | C | `docs/design/RUST-ALL.md` wave 1 | Parity: `show` and `generate --no-lb` output byte for byte; `hooks/` stay shell |
-| 7 | TelevisionTimeMachine's two tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1 | |
+| 5 | TelevisionTimeMachine's two fixture tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1; its docs now name the Rust stack (`d9f20a7`) | Needs ffmpeg; the scorer's floors (AGENTS.md) are the parity test |
 
 ## Waiting on Nova
 
@@ -63,6 +61,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | forge CLI and LicenseInjector CLI in Rust (D-33 wave 1) · TelevisionTimeMachine docs onto the Rust stack | H, C; reviewed by C | forge `aa5d9cc` · LicenseInjector `6fb7233` · TTM `65f5d52` `d9f20a7` |
 | 11-12 | One constant-time compare (`n3xu5_auth::ct_eq`), one RNG path (`getrandom`) | C | `f075b1b` |
 | 11-12 | `just check` gates: opencampus (C), forge (H), s-ide (H) | H, C; reviewed by C | opencampus `558604a` · forge `fd0d870` `ab0472b` · s-ide `5d52c1d` |
 | 11-12 | OpenCampus sign-in onto OIDC (in `WebDev/opencampus`) | H, reviewed by C | `adcad43` |

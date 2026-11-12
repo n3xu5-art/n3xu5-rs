@@ -38,7 +38,7 @@ about its one networked piece:
 | 1 | **No `AGENTS.md`, no gate, one test file** | An `AGENTS.md` and a `just check` (`dart format --set-exit-if-changed`, `flutter analyze`, `flutter test`); an `opencode.json` only when work is first delegated there, as the DevOps rules say | O, from a brief |
 | 2 | **The crowdsource server** takes uploads over HTTPS with its own JWT or API-key auth (per its docs; the code wasn't read) | Decide whether it should ever run for other people. If yes: sign-in through the n3xu5 IdP, and a logging and retention statement, because location-tagged radio observations are sensitive. If no: say so in its README and leave it local | N decides; C designs if yes |
 | 3 | **Data at rest is plain SQLite** | If the app is for people at risk, encrypt the database with a key the user holds. A design question, not a quick fix | C, after N says who it's for |
-| 4 | **It's Flutter, and n3xu5's rule is all Rust (D-28)** | Not worth a rewrite on principle. Revisit only if it's to share code with the n3xu5 native client | N |
+| 4 | **It's Flutter, and n3xu5's rule is all Rust (D-28)** | ~~Not worth a rewrite on principle.~~ **Superseded by D-33 (11-12):** it moves to a Rust core with thin radio shells, last, in `RUST-ALL.md` wave 3 | N |
 
 Order: 1 now (cheap, makes later work safe), 2 and 3 after Nova answers the questions below.
 

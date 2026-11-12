@@ -18,6 +18,9 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 2 | Sort the 29 "listed for porting, not found" routes | S | C | End of `docs/ROUTES-RS.md` | For each: retired on purpose (cite the decision), served another way (show where), or owed. Output: a table appended to `docs/audit-2026-11-11.md` |
 | 3 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 4 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
+| 5 | LicenseInjector to Rust (CLI) | H | C | `docs/design/RUST-ALL.md` wave 1; tests first, then port | Gitea only. GUI waits on Nova (RUST-ALL Q2) |
+| 6 | forge's CLI to Rust | O | C | `docs/design/RUST-ALL.md` wave 1 | Parity: `show` and `generate --no-lb` output byte for byte; `hooks/` stay shell |
+| 7 | TelevisionTimeMachine's two tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1 | |
 
 ## Waiting on Nova
 
@@ -29,7 +32,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Where Jellyfin runs; whether friends share the library | `docs/design/MEDIA.md` §4 |
 | Governance path | Vault `00-core/governance/governance-options.md` |
 | MythOS licence; who LittleBrother is for | `docs/design/ALIGNMENT.md` |
-| A ceiling on the server's dependency tree? Does "compatible" require Rust? | `docs/design/SLIM.md` §8 |
+| A ceiling on the server's dependency tree? Does "compatible" (for others' tools) require Rust? Our own tools: yes (D-33) | `docs/design/SLIM.md` §8 |
+| Leptos as the one Rust browser UI; LicenseInjector's GUI; VIPLuxVac | `docs/design/RUST-ALL.md` §5 |
 
 ## Needs the strongest model (don't start these with less)
 
@@ -37,6 +41,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 |---|---|
 | `chacha20poly1305` → `aes-gcm` for sealed secrets, with a re-encrypt migration (`SLIM.md` §2) | Cryptography and a data migration |
 | One `new_token()`, one constant-time compare (`SLIM.md` §4) | Security primitives |
+| `crates/oidc-rp`: Rust sign-in for ported sites, then `rp.rs` on it (`RUST-ALL.md` S1) | Sign-in; every wave-2 port waits on it |
+| The site pattern (`RUST-ALL.md` S2) | One skeleton for every ported site; design |
 | `/login/salt` tells old accounts apart (audit top ten, 8) | Sign-in design |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | One Markdown renderer in `crates/core` (`SLIM.md` §4) | Two renderers with different rules: decide which behaviour wins, then it's an `O` task |

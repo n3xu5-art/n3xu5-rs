@@ -17,10 +17,9 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 1 | `just check` in `change-jar` and `sensitive-archive` | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | **Waits on Nova:** both hold another session's uncommitted work (and sensitive-archive the archive itself). Never run anything that needs root, a key, or the network |
 | 2 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
-| 4 | TelevisionTimeMachine's two fixture tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1; its docs now name the Rust stack (`d9f20a7`) | Needs ffmpeg; the scorer's floors (AGENTS.md) are the parity test |
-| 5 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (2 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1; the brief works) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
-| 6 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
-| 7 | `GET /.well-known/matrix/client`: the reference's Matrix discovery JSON (CORS `*`, 404 unless `CHAT_MATRIX_HOMESERVER` is set) | O | C | `docs/audit-2026-11-11.md`, routes sorted 11-12 | Small; scenario test against the reference |
+| 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (2 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1; the brief works) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
+| 5 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
+| 6 | `GET /.well-known/matrix/client`: the reference's Matrix discovery JSON (CORS `*`, 404 unless `CHAT_MATRIX_HOMESERVER` is set) | O | C | `docs/audit-2026-11-11.md`, routes sorted 11-12 | Small; scenario test against the reference |
 
 ## Waiting on Nova
 
@@ -62,6 +61,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | TelevisionTimeMachine fixture tools in Rust, byte-identical output (D-33 wave 1) | H; reviewed by C | TTM `21f8cc2` |
 | 11-12 | The 29 "listed, not found" routes sorted: 8 retired, 18 served another way, 3 owed | S; checked by C | `4a1527b` |
 | 11-12 | `n3xu5.standard-document` 0.1.0 (18 formal rules, check, 27 tests, compliance report); media-record 0.2.1 and script-transcript-record 0.3.1 check paths fixed | C, reviews S/H/S | Vault (not in git) |
 | 11-12 | Learn courses 2 to 6 (keys, sign-in and sites, standards, how work gets done, forum and Lemmy) | S x5; reviewed by C | `7f3fd3c` |

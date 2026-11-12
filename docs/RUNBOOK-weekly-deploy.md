@@ -71,6 +71,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 | A look: light, dark, high contrast, or follow my device, on every page and the sign-in pages | `7d942c7` `8d482f1` `e3be0dd` |
 | Text size: small, normal, large or larger, on `/settings`, every page and the sign-in pages | `dd55942` |
 | `/learn`: the stack as courses, and OpenCampus's charter; linked from the homepage and the app nav | `01f2023` |
+| Homepage and member pages: muted text, nav and footer in a lighter bronze that passes 4.5:1 (was 3.70:1) | this commit |
 | Skip link, a main landmark, visible focus, labelled settings | `62568c2` |
 | Attachments show in `n3x me` and the desktop app (the app is a separate build, not this deploy) | `5ab13f4` |
 | New accounts wait 24 hours before sending mail; a site-wide cap of 80 a day | `5d4205b` |

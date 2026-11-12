@@ -228,14 +228,14 @@ fn shell(title: &str, body: &str) -> String {
 <title>{}</title>
 <style>
   *,*::before,*::after{{box-sizing:border-box;margin:0;padding:0}}
-  :root{{--ink:#14110F;--bone:#F2F2F2;--verdigris:#0AA64D;--amethyst:#643B8C;--lift:#B491DC;--bronze:#7A6C5D;--border:rgba(100,59,140,.45)}}
+  :root{{--ink:#14110F;--bone:#F2F2F2;--verdigris:#0AA64D;--amethyst:#643B8C;--lift:#B491DC;--bronze:#7A6C5D;--bronze-text:#938372;--border:rgba(100,59,140,.45)}}
   body{{background:var(--ink);color:var(--bone);font-family:var(--font-body);font-size:1.05rem;line-height:1.6;padding:0 1rem}}
   .wrap{{max-width:680px;margin:0 auto;padding:3rem 0 6rem}}
   a{{color:var(--verdigris)}} a:focus-visible{{outline:2px solid var(--verdigris)}}
   h1,h2,h3,h4,h5,h6{{margin:1.4rem 0 .6rem;color:var(--lift)}}
   p{{margin:.8rem 0}} ul,ol{{margin:.8rem 0 .8rem 1.4rem}}
   code{{background:rgba(100,59,140,.15);padding:.1rem .3rem;border-radius:3px}}
-  footer{{border-top:1px solid var(--border);margin-top:3rem;padding-top:1rem;font-size:.85rem;color:var(--bronze)}}
+  footer{{border-top:1px solid var(--border);margin-top:3rem;padding-top:1rem;font-size:.85rem;color:var(--bronze-text)}}
 {FONT_CSS}</style>
 </head>
 <body><div class=\"wrap\">{body}

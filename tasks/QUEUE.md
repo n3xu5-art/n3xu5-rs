@@ -20,6 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (2 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1; the brief works) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
 | 5 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
 | 6 | `GET /.well-known/matrix/client`: the reference's Matrix discovery JSON (CORS `*`, 404 unless `CHAT_MATRIX_HOMESERVER` is set) | O | C | `docs/audit-2026-11-11.md`, routes sorted 11-12 | Small; scenario test against the reference |
+| 7 | Suspected-CSAM reports per content-policy CP-11: on a member's report (kind CSAM) or a hash match, hold the item at once (hidden, kept), alert the operator, log the event with category/time/ids and no content, and prepare the CyberTipline report from what n3xu5 holds | C | — | Vault `standards/content-policy.md` 0.2.0 CP-11; `crates/web/src/apps/policy.rs` (reports) | Strongest model: it touches members' content and a legal duty. Automatic sending waits on NCMEC registration (Nova) |
 
 ## Waiting on Nova
 
@@ -33,11 +34,9 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | MythOS licence; who LittleBrother is for | `docs/design/ALIGNMENT.md` |
 | A ceiling on the server's dependency tree? Does "compatible" (for others' tools) require Rust? Our own tools: yes (D-33) | `docs/design/SLIM.md` §8 |
 | Leptos as the one Rust browser UI; LicenseInjector's GUI; VIPLuxVac | `docs/design/RUST-ALL.md` §5 |
+| Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | `/api/messages` (the old public contact form and its admin list): retire it, since `/support` tickets cover it (recommended), or port it? | `docs/audit-2026-11-11.md`, routes sorted 11-12 |
 | Does anything outside n3xu5d (Caddy `forward_auth`, nginx `auth_request`) still call the old `/auth/authorize` check? Not built in Rust | the same |
-| Content policy: HUMAN-REVIEW sends novel suspected CSAM to human review, while CSAM-ENFORCE says humans never view it. Which wins? (carried as written into CP-05/CP-07) | Vault `standards/content-policy.md` 0.1.1, Changes |
-| Accessibility AX-20 says public pages have no client JavaScript; the Learn courses use `main.js` for quizzes (all content works without it). Read the clause as "No-JS first: works fully without JS" (recommended), or drop the quizzes? | Vault `standards/accessibility.md` AX-20; `docs/design/LEARN.md` §3 |
-| Accessibility's status note says `--bronze #7A6C5D` is 3.70:1; on white it's 5.08:1. Which background was meant? | Vault `standards/accessibility.md` |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
 
 ## Needs the strongest model (don't start these with less)

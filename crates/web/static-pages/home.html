@@ -11,7 +11,7 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
     --ink:#14110F; --pitch:#01200F; --bone:#F2F2F2;
-    --verdigris:#0AA64D; --amethyst:#643B8C; --lift:#B491DC; --bronze:#7A6C5D;
+    --verdigris:#0AA64D; --amethyst:#643B8C; --lift:#B491DC; --bronze:#7A6C5D; --bronze-text:#938372;
     --border:rgba(100,59,140,0.45); --glow:rgba(10,166,77,0.14);
   }
   html { scroll-behavior: smooth; }
@@ -24,7 +24,7 @@
   a { color: var(--verdigris); }
   a:focus-visible { outline: 2px solid var(--verdigris); outline-offset: 2px; }
   nav { display:flex; gap:1.4rem; margin-bottom:2.5rem; font-size:0.95rem; align-items:baseline; flex-wrap:wrap; }
-  nav a { color:var(--bronze); text-decoration:none; text-transform:lowercase; letter-spacing:0.05em; }
+  nav a { color:var(--bronze-text); text-decoration:none; text-transform:lowercase; letter-spacing:0.05em; }
   nav a:hover { color:var(--verdigris); }
   nav .auth { margin-left:auto; border:1px solid var(--border); padding:0.1rem 0.7rem; }
   nav .auth:hover { border-color:var(--amethyst); background:var(--glow); }
@@ -35,16 +35,16 @@
   .section-label::after { content:''; flex:1; height:1px; background:var(--border); }
   p + p { margin-top:0.6rem; }
   .lede { color:var(--bone); }
-  .muted { color:var(--bronze); font-size:0.92rem; }
+  .muted { color:var(--bronze-text); font-size:0.92rem; }
   .services { display:grid; gap:0.6rem; }
   .service { border:1px solid var(--border); padding:0.8rem 1rem; }
   .service h3 { font-family:var(--font-display); font-weight:400; font-size:1rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--bone); margin-bottom:0.15rem; }
-  .service p { color:var(--bronze); font-size:0.92rem; }
+  .service p { color:var(--bronze-text); font-size:0.92rem; }
   .service .status { float:right; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.08em; }
   .status.live { color:var(--verdigris); }
-  .status.wip { color:var(--bronze); }
-  footer { border-top:1px solid var(--border); padding-top:1.5rem; font-size:0.85rem; color:var(--bronze); }
-  footer a { color:var(--bronze); }
+  .status.wip { color:var(--bronze-text); }
+  footer { border-top:1px solid var(--border); padding-top:1.5rem; font-size:0.85rem; color:var(--bronze-text); }
+  footer a { color:var(--bronze-text); }
   footer a:hover { color:var(--verdigris); }
 </style>
 </head>

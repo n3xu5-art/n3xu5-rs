@@ -263,6 +263,52 @@ mod tests {
         }
     }
 
+    /// The homepage and members' pages have their own palette, outside the presets: every token
+    /// that colours text must reach 4.5:1 on the page background (accessibility standard AX-03).
+    #[test]
+    fn the_homepage_palette_text_meets_wcag_aa() {
+        for (page, src) in [
+            ("home.html", include_str!("../static-pages/home.html")),
+            ("user_pages.rs", include_str!("user_pages.rs")),
+        ] {
+            let token = |name: &str| -> Option<String> {
+                let at = src.find(&format!("--{name}:"))? + name.len() + 3;
+                let v: String = src[at..]
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_ascii_hexdigit() || *c == '#')
+                    .collect();
+                Some(v)
+            };
+            let bg = token("ink").expect("--ink");
+            let mut checked = 0;
+            for (i, _) in src
+                .match_indices("color:var(--")
+                .chain(src.match_indices("color: var(--"))
+            {
+                let before = &src[i.saturating_sub(11)..i];
+                if before.ends_with("background-") || before.ends_with("border-") {
+                    continue;
+                }
+                let rest = &src[i..];
+                let name: String = rest[rest.find("--").unwrap() + 2..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+                    .collect();
+                let Some(hex) = token(&name).filter(|h| h.len() == 7) else {
+                    continue;
+                };
+                let ratio = contrast(&hex, &bg).unwrap();
+                assert!(
+                    ratio >= 4.5,
+                    "{page}: --{name} {hex} on --ink {bg} is {ratio:.2}:1, under 4.5:1"
+                );
+                checked += 1;
+            }
+            assert!(checked > 0, "{page}: found no text colours to check");
+        }
+    }
+
     #[test]
     fn the_ratio_is_the_wcag_one() {
         assert!((contrast("#000000", "#ffffff").unwrap() - 21.0).abs() < 1e-9);

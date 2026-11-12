@@ -331,7 +331,9 @@ async fn callback(
             issuer: &issuer,
             client_id: &site.client_id,
             nonce: Some(&p.nonce),
-            now,
+            // Read the clock after the code was redeemed: the token is issued after the pending
+            // row was checked, so the earlier `now` can be a second before its `iat`.
+            now: i64::try_from(now_secs()).unwrap_or(i64::MAX),
             // Our own tokens, our own clock.
             skew_secs: 0,
         },

@@ -62,6 +62,11 @@ The list under "This week" is rewritten after each deploy from `git log <live co
       site on it", "The standards", "How the work gets done", "The forum and Lemmy") and the **OpenCampus charter draft** (`crates/web/static-pages/opencampus-charter.md`,
       a copy of `WebDev/opencampus/docs/CHARTER.md`). Read both; drop either from this deploy by removing its
       `COURSES.json` entry or the charter link.
+- [ ] **Suspected-CSAM reports (content policy CP-11)**: a report of that kind holds the page at
+      once (451), alerts you with an event number only, and lists what n3xu5 holds at
+      `/admin/safety` for the CyberTipline report you send by hand until n3xu5 is registered. Read
+      the new privacy-page paragraph ("One exception we act on…"). Migration `0030_safety` adds two
+      tables and rewrites nothing.
 - [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
 
 ### Going out with the server (one `redeploy.sh`)
@@ -84,7 +89,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 | `rustix` 1.1.6 | `373ddd5` |
 | Sites' sign-in checks the ID token through `crates/oidc-rp` (adds `iat`, `azp`, a string `sub`); one constant-time compare | `e1432f2` `f075b1b` |
 
-**Migrations that will run on live data:** `0027_expiry_indexes` (six indexes), `0028_theme`
+**Migrations that will run on live data:** `0030_safety` (two new tables), `0027_expiry_indexes` (six indexes), `0028_theme`
 (one column, default `''`), `0029_text_size` (one column, default `''`; RS-106 landed in
 `dd55942`). All three only add; none rewrites a row.
 

@@ -328,7 +328,10 @@ async fn report(
         .bind(&message)
         .execute(&db)
         .await?;
-    if urgent {
+    if *kind == "child-abuse" {
+        // CP-11: hold, log and alert by machine; nobody views it. Its own alert names no one.
+        crate::apps::safety::on_csam_report(&state, &db, ticket_id, field("where")).await?;
+    } else if urgent {
         crate::alerts::notify(
             &state,
             "n3xu5: urgent abuse report",

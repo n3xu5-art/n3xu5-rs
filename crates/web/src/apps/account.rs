@@ -258,6 +258,12 @@ async fn delete_account(
     sess: &Session,
 ) -> Result<Result<(), &'static str>, AppError> {
     let uid = sess.user_id.0;
+    if crate::apps::safety::any_held(db, uid).await? {
+        // CP-11: held material is preserved; the account goes once the hold is resolved.
+        return Ok(Err(
+            "your account can't be deleted right now; contact support",
+        ));
+    }
     if sess.role == n3xu5_core::Role::Admin {
         let admins: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0")
@@ -520,6 +526,12 @@ async fn save_page(
         }
     }
     let slug = slug.trim().to_lowercase();
+    if crate::apps::safety::held(ctx.db, user_id, &slug).await? {
+        // CP-11: a held page is kept unchanged (preservation, 18 U.S.C. § 2258A(h)).
+        return Ok(Err(
+            "this page can't be changed right now; contact support".into()
+        ));
+    }
     let slug_ok = (1..=32).contains(&slug.len())
         && slug
             .bytes()
@@ -592,6 +604,9 @@ async fn delete_page(
     user_id: i64,
     slug: &str,
 ) -> Result<Result<(), &'static str>, AppError> {
+    if crate::apps::safety::held(ctx.db, user_id, slug).await? {
+        return Ok(Err("this page can't be changed right now; contact support"));
+    }
     let key: Option<String> =
         sqlx::query_scalar("SELECT r2_key FROM user_pages WHERE user_id = ? AND slug = ?")
             .bind(user_id)

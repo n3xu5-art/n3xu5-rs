@@ -240,6 +240,8 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "recovery_choices",  // 0012, member-chosen password recovery
     "recovery_tokens",   // 0012
     "deleted_handles",   // 0017, account deletion
+    "safety_events",     // 0030, content policy CP-11
+    "content_holds",     // 0030
 ];
 
 #[tokio::test]

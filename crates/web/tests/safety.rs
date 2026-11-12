@@ -1,0 +1,212 @@
+//! Content policy CP-11 (Vault `standards/content-policy.md` 0.2.0): a report of suspected child
+//! sexual abuse material holds the item at once, keeps it unchanged, alerts and logs, and nobody
+//! sees the content: not the alert, not the log, not the admin page.
+
+mod common;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use common::*;
+use n3xu5_web::config::Config;
+use n3xu5_web::state::AppState;
+
+const SECRET_CONTENT: &str = "page-body-that-must-never-be-shown";
+const REPORTER_WORDS: &str = "reporter-details-that-must-never-be-logged";
+
+async fn instance() -> AppState {
+    let config = Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        test_mode = true
+        seed = "{ROOT}/scenarios/seed.json"
+        [alerts]
+        ntfy_url = "https://ntfy.invalid/topic"
+        [[tenant]]
+        domain = "{HOST}"
+        kind = "idp"
+        [[tenant]]
+        domain = "{COOP}"
+        kind = "coop"
+        idp = "{HOST}"
+        sso_client = "n3xu5-apex"
+        user_pages = true
+        "#
+    ))
+    .unwrap();
+    AppState::build(config).await.unwrap()
+}
+
+fn as_member(state: &AppState, session: &str) -> Client {
+    let mut c = Client::on(state);
+    c.host = COOP.into();
+    c.jar.insert("n3xu5_session".into(), session.into());
+    c
+}
+
+async fn save_page(state: &AppState, json: &str) -> Res {
+    as_member(state, "bob")
+        .send(
+            Request::post("/api/account/page").header("content-type", "application/json"),
+            Body::from(json.to_string()),
+        )
+        .await
+}
+
+async fn visit(state: &AppState, path: &str) -> Res {
+    let mut v = Client::on(state);
+    v.host = format!("bob.{COOP}");
+    v.get(path).await
+}
+
+async fn report(state: &AppState, kind: &str, where_: &str) -> Res {
+    let mut g = Client::on(state);
+    g.host = COOP.into();
+    g.post(
+        "/report",
+        &[
+            ("kind", kind),
+            ("where", where_),
+            ("details", REPORTER_WORDS),
+        ],
+    )
+    .await
+}
+
+async fn published(state: &AppState) {
+    let r = save_page(state, &format!(r#"{{"content":"{SECRET_CONTENT}"}}"#)).await;
+    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    assert_eq!(visit(state, "/").await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_csam_report_holds_the_page_at_once_and_keeps_it_unchanged() {
+    let state = instance().await;
+    published(&state).await;
+    let r = report(&state, "child-abuse", &format!("https://bob.{COOP}/")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    let v = visit(&state, "/").await;
+    assert_eq!(v.status, StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS);
+    assert!(!v.body.contains(SECRET_CONTENT));
+
+    // Kept unchanged: the member can't edit or delete it, or delete the account.
+    let edit = save_page(&state, r#"{"content":"replaced"}"#).await;
+    assert!(
+        edit.body.contains("can't be changed right now"),
+        "{}",
+        edit.body
+    );
+    let stored: i64 = sqlx::query_scalar("SELECT bytes FROM user_pages WHERE slug = ''")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(stored, SECRET_CONTENT.len() as i64);
+}
+
+#[tokio::test]
+async fn the_alert_and_the_log_name_no_one_and_carry_no_content() {
+    let state = instance().await;
+    published(&state).await;
+    report(&state, "child-abuse", &format!("bob.{COOP}")).await;
+
+    let sent = state.0.alerts_sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(
+        sent[0].contains("Safety event #1") && sent[0].contains("1 item(s) held"),
+        "{sent:?}"
+    );
+    for leak in ["bob", SECRET_CONTENT, REPORTER_WORDS, COOP] {
+        assert!(!sent[0].contains(leak), "alert leaks {leak:?}: {sent:?}");
+    }
+
+    let (category, items): (String, String) =
+        sqlx::query_as("SELECT category, items FROM safety_events")
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+    assert_eq!(category, "csam-report");
+    assert!(
+        items.starts_with("page:") && !items.contains("bob"),
+        "{items}"
+    );
+    assert!(!items.contains(REPORTER_WORDS));
+}
+
+#[tokio::test]
+async fn the_admin_page_shows_the_draft_without_content_and_can_lift_the_hold() {
+    let state = instance().await;
+    published(&state).await;
+    report(&state, "child-abuse", "@bob").await;
+
+    // Not for members.
+    assert_eq!(
+        as_member(&state, "bob").get("/admin/safety").await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let mut root = as_member(&state, "root");
+    let page = root.get("/admin/safety").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(
+        page.body.contains("event #1") && page.body.contains("bob"),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains("the whole site"));
+    assert!(!page.body.contains(SECRET_CONTENT) && !page.body.contains(REPORTER_WORDS));
+    assert!(
+        !page.body.contains("href=\"https://bob."),
+        "never a link to the reported page"
+    );
+    assert_eq!(
+        visit(&state, "/").await.status,
+        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS
+    );
+
+    let hold: i64 = sqlx::query_scalar("SELECT id FROM content_holds")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let lifted = root
+        .send(
+            Request::post("/admin/safety")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .header("origin", format!("https://{COOP}")),
+            Body::from(format!("lift={hold}")),
+        )
+        .await;
+    assert!(lifted.body.contains("hold lifted"), "{}", lifted.body);
+    assert_eq!(visit(&state, "/").await.status, StatusCode::OK);
+    let logged: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM safety_events WHERE category = 'hold-lifted'")
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+    assert_eq!(logged, 1);
+}
+
+#[tokio::test]
+async fn other_kinds_and_unresolvable_places_hold_nothing() {
+    let state = instance().await;
+    published(&state).await;
+    report(&state, "spam", &format!("https://bob.{COOP}/")).await;
+    report(&state, "trafficking", &format!("https://bob.{COOP}/")).await;
+    assert_eq!(visit(&state, "/").await.status, StatusCode::OK);
+
+    // A CSAM report pointing elsewhere is logged and alerted, with nothing held here.
+    report(&state, "child-abuse", "https://elsewhere.example/x").await;
+    assert_eq!(visit(&state, "/").await.status, StatusCode::OK);
+    let (n, items): (i64, String) = sqlx::query_as(
+        "SELECT COUNT(*), MAX(items) FROM safety_events WHERE category = 'csam-report'",
+    )
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    assert_eq!((n, items.as_str()), (1, ""));
+    let sent = state.0.alerts_sent.lock().unwrap().clone();
+    assert!(
+        sent.iter().any(|s| s.contains("0 item(s) held")),
+        "{sent:?}"
+    );
+}

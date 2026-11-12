@@ -43,6 +43,7 @@ pub mod mail_send;
 pub mod policy;
 pub mod project;
 pub mod rows;
+pub mod safety;
 pub mod settings;
 pub mod support;
 
@@ -69,6 +70,7 @@ pub fn routes() -> Router<AppState> {
         .merge(settings::routes())
         .merge(policy::routes())
         .merge(learn::routes())
+        .merge(safety::routes())
         .merge(export::routes())
 }
 

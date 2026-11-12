@@ -20,7 +20,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (2 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1; the brief works) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
 | 5 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
 | 6 | `GET /.well-known/matrix/client`: the reference's Matrix discovery JSON (CORS `*`, 404 unless `CHAT_MATRIX_HOMESERVER` is set) | O | C | `docs/audit-2026-11-11.md`, routes sorted 11-12 | Small; scenario test against the reference |
-| 7 | Suspected-CSAM reports per content-policy CP-11: on a member's report (kind CSAM) or a hash match, hold the item at once (hidden, kept), alert the operator, log the event with category/time/ids and no content, and prepare the CyberTipline report from what n3xu5 holds | C | — | Vault `standards/content-policy.md` 0.2.0 CP-11; `crates/web/src/apps/policy.rs` (reports) | Strongest model: it touches members' content and a legal duty. Automatic sending waits on NCMEC registration (Nova) |
 
 ## Waiting on Nova
 
@@ -60,6 +59,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | Content policy CP-11 in n3xu5d: hold (451, kept unchanged), alert (event number only), log (no content), `/admin/safety` draft; migration 0030 | C | this commit |
 | 11-12 | TelevisionTimeMachine fixture tools in Rust, byte-identical output (D-33 wave 1) | H; reviewed by C | TTM `21f8cc2` |
 | 11-12 | The 29 "listed, not found" routes sorted: 8 retired, 18 served another way, 3 owed | S; checked by C | `4a1527b` |
 | 11-12 | `n3xu5.standard-document` 0.1.0 (18 formal rules, check, 27 tests, compliance report); media-record 0.2.1 and script-transcript-record 0.3.1 check paths fixed | C, reviews S/H/S | Vault (not in git) |

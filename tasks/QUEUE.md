@@ -19,6 +19,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 4 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
 | 5 | TelevisionTimeMachine's two fixture tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1; its docs now name the Rust stack (`d9f20a7`) | Needs ffmpeg; the scorer's floors (AGENTS.md) are the parity test |
+| 6 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
+| 7 | OpenCampus onto `n3xu5-site` (its own binary) | O | C | `docs/design/SITES.md`, `crates/site/examples/hello.rs`; its 53 tests are the parity suite | **Waits on Nova:** enrollments keyed by handle or `sub` (Parked for review). Sign-in is already OIDC (`adcad43`) |
 
 ## Waiting on Nova
 

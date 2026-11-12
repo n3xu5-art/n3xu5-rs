@@ -19,10 +19,9 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (3 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1, controlled-vocabulary 1.0.1; the brief works, but C must check each formula against the check's behaviour: H's CV-03 loosened the rule and was corrected) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
 | 7 | D-44 sealed secrets onto `aes-gcm`, step 1 (read both, re-seal at startup) | C | C | `tasks/00-RESTACK.md` D-44 | Crypto and a data rewrite: C writes it |
-| 8 | D-38 tree-check fails on unexplained growth | C | C | D-38 | Small |
 | 9 | D-42 one Markdown renderer in `crates/core` | O | C | brief to write | After 8 |
 | 10 | D-43 one JSON reply shape | O | C | brief to write | |
-| 11 | D-36 one read-only Caddy check in the weekly-deploy runbook | C | C | D-36 | Docs |
+| 13 | RS-108 the audit's last small bounds (WKD, one recipient, calendar lengths, IPv6 /64 keys) | O | C | `tasks/TASKS.md` RS-108 | Running 11-12 |
 | 12 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field | H | C | D-40 | Gitea only; check MythOS's remotes first |
 
 ## Waiting on Nova

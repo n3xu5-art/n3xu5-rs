@@ -1304,6 +1304,46 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-108 — the audit's last small bounds: WKD, recipients, calendar, IPv6 keys · O · M · brief (C, 2026-11-12)
+From `docs/audit-2026-11-11.md` §3 items 6–8 and §7 item 8 (read them first). Change `crates/web` and
+`bins/n3xu5d/src/main.rs` only. Each part is separate; do them in order.
+
+1. **WKD reads at most 1 MiB** (`crates/web/src/apps/mail_send.rs`, the `fetched` block that calls
+   `res.bytes()`). Replace `res.bytes()` with a loop over `res.chunk().await` that appends to a
+   `Vec<u8>` and gives up (the lookup returns `None`, as any other failure does) as soon as the total
+   would pass `const WKD_MAX: usize = 1 << 20;`. Put the loop in a small function generic enough to
+   unit-test without a network (it may take an iterator or stream of chunks).
+2. **One recipient, a bounded subject** (the same file: find where the compose and send paths read
+   `to` and `subject`). `to` must be exactly one address: refuse a value containing `,` `;` `<` `>`,
+   whitespace inside it, or other than exactly one `@` with text on both sides. `subject` is at most
+   300 characters (`chars().count()`). Refuse the way that handler already refuses a missing `to`
+   (same status, same page or JSON shape), with the texts `one address, please` and
+   `that subject is too long (300 characters at most)`.
+3. **Calendar text has limits** (`crates/web/src/apps/calendar.rs`, every path that creates or updates
+   an event). Title and location at most 200 characters each, description at most
+   `n3xu5_core::policy::GUEST_MESSAGE_MAX` counted as `encode_utf16().count()` (as RS-98 did for
+   `/support`). Refuse as that handler already refuses a missing title, with
+   `that <field> is too long (<n> characters at most)`.
+4. **IPv6 clients share their /64; limiters forget old keys** (`crates/web/src/ratelimit.rs`).
+   In `Limiters::allow`, before `check_key`, pass the key through a new pure
+   `fn bucket_key(client: &str) -> String`: if it parses as an `Ipv6Addr` that isn't an IPv4-mapped
+   address, return its first four segments as `a:b:c:d::/64` (canonical lower-case hex); otherwise
+   (IPv4, a mapped IPv4, a `client_id`, a user id) return it unchanged. Add
+   `pub fn shrink(&self)` that calls `retain_recent()` and then `shrink_to_fit()` on all five
+   limiters. In `bins/n3xu5d/src/main.rs`, call it in the same hourly loop that already calls
+   `purge_expired`, not in test mode, logging nothing.
+
+**Tests:** unit tests beside each change: the WKD reader returns the bytes at exactly 1 MiB and gives
+up one byte over; `bucket_key` on `2001:db8:1:2:3:4:5:6`, `2001:DB8:1:2::9` (same key as the first),
+`::ffff:192.0.2.1`, `192.0.2.1` and `client-abc`; two different addresses in one /64 share a
+limiter's budget. Integration tests (`crates/web/tests`, beside the existing mail-send and calendar
+tests): `to = "a@x.example, b@x.example"` is refused with `one address, please`; a 301-character
+subject is refused and a 300-character one accepted; a 201-character event title is refused and a
+200-character one accepted.
+**Don't:** add crates or migrations; change `crates/web/src/rp.rs`, `idp.rs`, `oidc.rs`, `headers.rs`
+or `tasks/`; change what any route returns on success, or the existing limits' numbers.
+**Done when:** `just check` passes.
+
 ### RS-107 — `GET /.well-known/matrix/client`: Matrix discovery · O · S · brief (C, 2026-11-12) · ✅ done 11-12 by C (`af70cf2`); OpenCode stopped after a denied compound shell call
 `docs/audit-2026-11-11.md` (the `/.well-known/matrix/client` row: owed, no handler). Change
 `crates/web/src/apps/chat.rs` and add one scenario file; nothing else. Read first: the reference at

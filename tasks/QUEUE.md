@@ -36,7 +36,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | MythOS licence; who LittleBrother is for | `docs/design/ALIGNMENT.md` |
 | A ceiling on the server's dependency tree? Does "compatible" (for others' tools) require Rust? Our own tools: yes (D-33) | `docs/design/SLIM.md` §8 |
 | Leptos as the one Rust browser UI; LicenseInjector's GUI; VIPLuxVac | `docs/design/RUST-ALL.md` §5 |
-| Which charter draft goes under Learn → OpenCampus | `docs/design/LEARN.md` §5 |
+| Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
 
 ## Needs the strongest model (don't start these with less)
 

@@ -12,7 +12,7 @@ the signed-in app nav (`apps/mod.rs` `Nav`). No account needed. Two sections:
 | Section | State | What's there |
 |---|---|---|
 | **Docs** | live, marked *work in progress* | one interactive course per part of the stack, each saying which commit it was built from |
-| **OpenCampus** | not live, marked so | the current charter draft only; the campus itself stays unpublished until it deploys |
+| **OpenCampus** | not live, marked so | its charter draft only (`WebDev/opencampus/docs/CHARTER.md`); nothing else until it deploys |
 
 Served by n3xu5d from `static/learn/` (one folder per course), so it ships with the server in the
 weekly window like any other page.
@@ -56,9 +56,12 @@ judgment about what to teach), from a brief naming the sources and the rules abo
 each for rules 3.4 and 3.5; the CSP and no-JS checks are automatic. The `/learn` page and serving
 are a small n3xu5d change (an `O` task from a brief).
 
+**The rule for every project (Nova, 11-12):** until a project is live, its core document (its
+charter, or whatever its central document is called) is the only thing published about it. Courses
+about a project's code wait until it's live.
+
 ## 5. Open
 
-- Which charter draft goes under OpenCampus: n3xu5's standards charter (`00-core/charter.md`), the
-  co-op charter (`governance/coop-charter-alpha.md`), or the ethics charter.
+- **Answered 11-12:** OpenCampus gets its own charter (drafted, `docs/CHARTER.md` there), not one of n3xu5's.
 - Courses link to source on Gitea (private): readers without access see dead links. Either the
   course embeds what it shows (the default here) or the repos become public (Nova's call, D-13).

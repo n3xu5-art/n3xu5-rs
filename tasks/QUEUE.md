@@ -18,7 +18,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 2 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (3 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1, controlled-vocabulary 1.0.1; the brief works, but C must check each formula against the check's behaviour: H's CV-03 loosened the rule and was corrected) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
-| 5 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
 
 ## Waiting on Nova
 
@@ -36,6 +35,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | `/api/messages` (the old public contact form and its admin list): retire it, since `/support` tickets cover it (recommended), or port it? | `docs/audit-2026-11-11.md`, routes sorted 11-12 |
 | Does anything outside n3xu5d (Caddy `forward_auth`, nginx `auth_request`) still call the old `/auth/authorize` check? Not built in Rust | the same |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
+| p0rkch0p-intake: port it (RUST-ALL wave 2) or retire it? Found 11-12: its page only copies or downloads the answers and never calls the Worker, which emails you and is unused; it's one questionnaire for Doug. *Recommended:* retire the Worker; if the page is still wanted, it's a static page, not a module | `WebDev/p0rkch0p-intake`, `docs/design/SITES.md` §1 |
 
 ## Needs the strongest model (don't start these with less)
 

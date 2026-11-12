@@ -57,7 +57,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
-| 11-12 | `/learn` (Docs + OpenCampus charter), course 1 "How n3xu5 works", publishing-rules test | C, S; reviewed by C | this commit |
+| 11-12 | `/learn` (Docs + OpenCampus charter), course 1 "How n3xu5 works", publishing-rules test | C, S; reviewed by C | `01f2023` |
 | 11-12 | OpenCampus server in Rust on `n3xu5-site`; enrollments keyed on `sub` (decision 0009); charter draft | S, C; reviewed by C | opencampus `c084100` `90f58f1` `c475392` `2a0054d` |
 | 11-12 | S2: `crates/site` and `docs/design/SITES.md`, one way to run a site; n3xu5d shares its headers and cookie reader | C | `cc68338` |
 | 11-12 | S1: `crates/oidc-rp`, Rust sign-in for ported sites; n3xu5d's `rp.rs` verifies with it | C | `e1432f2` |

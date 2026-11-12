@@ -18,7 +18,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 2 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
 | 4 | TelevisionTimeMachine's two fixture tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1; its docs now name the Rust stack (`d9f20a7`) | Needs ffmpeg; the scorer's floors (AGENTS.md) are the parity test |
-| 5 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
+| 5 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (2 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1; the brief works) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
 | 6 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
 | 7 | `GET /.well-known/matrix/client`: the reference's Matrix discovery JSON (CORS `*`, 404 unless `CHAT_MATRIX_HOMESERVER` is set) | O | C | `docs/audit-2026-11-11.md`, routes sorted 11-12 | Small; scenario test against the reference |
 
@@ -36,6 +36,9 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Leptos as the one Rust browser UI; LicenseInjector's GUI; VIPLuxVac | `docs/design/RUST-ALL.md` §5 |
 | `/api/messages` (the old public contact form and its admin list): retire it, since `/support` tickets cover it (recommended), or port it? | `docs/audit-2026-11-11.md`, routes sorted 11-12 |
 | Does anything outside n3xu5d (Caddy `forward_auth`, nginx `auth_request`) still call the old `/auth/authorize` check? Not built in Rust | the same |
+| Content policy: HUMAN-REVIEW sends novel suspected CSAM to human review, while CSAM-ENFORCE says humans never view it. Which wins? (carried as written into CP-05/CP-07) | Vault `standards/content-policy.md` 0.1.1, Changes |
+| Accessibility AX-20 says public pages have no client JavaScript; the Learn courses use `main.js` for quizzes (all content works without it). Read the clause as "No-JS first: works fully without JS" (recommended), or drop the quizzes? | Vault `standards/accessibility.md` AX-20; `docs/design/LEARN.md` §3 |
+| Accessibility's status note says `--bronze #7A6C5D` is 3.70:1; on white it's 5.08:1. Which background was meant? | Vault `standards/accessibility.md` |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
 
 ## Needs the strongest model (don't start these with less)

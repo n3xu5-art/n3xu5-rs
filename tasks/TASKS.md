@@ -1304,6 +1304,36 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-107 — `GET /.well-known/matrix/client`: Matrix discovery · O · S · brief (C, 2026-11-12)
+`docs/audit-2026-11-11.md` (the `/.well-known/matrix/client` row: owed, no handler). Change
+`crates/web/src/apps/chat.rs` and add one scenario file; nothing else. Read first: the reference at
+`reference/workers/auth/src/index.js` (search `/.well-known/matrix/client`, 5 lines), its checks in
+`reference/workers/auth/scripts/web-smoke.mjs` ("matrix discovery"), `crates/web/src/apps/chat.rs`
+(`host_ok`, `routes`, and how `page` reads `state.0.env`), and `MatrixClient` / `Homeserver` in
+`crates/api/src/federation.rs`.
+
+1. **A pure function** in `chat.rs`: `fn matrix_client(hs: &str) -> Option<MatrixClient>`. `None`
+   unless `host_ok(hs)`; otherwise `MatrixClient { homeserver: Homeserver { base_url: format!("https://{hs}") } }`.
+   Use the types from `n3xu5_api::federation` (the crate already depends on `n3xu5-api`); don't define new ones.
+2. **The route** in `chat.rs`'s `routes()`: `.route("/.well-known/matrix/client", get(matrix_discovery))`.
+   The handler reads `CHAT_MATRIX_HOMESERVER` from `state.0.env` exactly as `page` does (missing = `""`).
+   `None` → status 404, body `not found`, `content-type: text/plain; charset=utf-8`. `Some` → 200, the
+   JSON (serde_json), `content-type: application/json`, `access-control-allow-origin: *`. No session,
+   no sign-in check: it's public. GET only (axum's `get` also answers HEAD; that's fine).
+3. **No `/.well-known/matrix/server`.** Federation is off, as the reference's comment says. Don't add one.
+
+**Tests:**
+- In `chat.rs`'s `mod tests`: `matrix_client("matrix.example.org")` serialises to exactly
+  `{"m.homeserver":{"base_url":"https://matrix.example.org"}}`; `matrix_client("")` and
+  `matrix_client("x\"><script>")` are `None`.
+- New scenario `scenarios/platform/05-matrix-discovery.toml`, both servers (no `servers =` line):
+  one step, `GET /.well-known/matrix/client`, expect status 404 (the seed sets no homeserver). Don't
+  touch `scenarios/seed.json`.
+
+**Don't:** change `lib.rs` (its `AUTH_ROUTES` already lists `/.well-known/matrix/*`), `headers.rs`,
+the `/chat` page, `crates/api`, `seed.json`, or `tasks/`. Don't add packages.
+**Done when:** `just check` passes and `just smoke-rs` runs the new scenario green.
+
 ### RS-106 — text size: small, normal, large, larger · O · M · brief (C, 2026-11-12)
 `docs/design/UX-OPTIONS.md` slice 3, the text half (spacing is a later task). Change `crates/web` only.
 Written by Claude, **don't change:** `crates/db/migrations/0029_text_size.sql` (`users.text_size`,

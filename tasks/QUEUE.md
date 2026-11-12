@@ -19,7 +19,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
 | 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (2 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1; the brief works) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
 | 5 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
-| 6 | `GET /.well-known/matrix/client`: the reference's Matrix discovery JSON (CORS `*`, 404 unless `CHAT_MATRIX_HOMESERVER` is set) | O | C | `docs/audit-2026-11-11.md`, routes sorted 11-12 | Small; scenario test against the reference |
+| 6 | RS-107 `GET /.well-known/matrix/client`: the reference's Matrix discovery JSON (CORS `*`, 404 unless `CHAT_MATRIX_HOMESERVER` is set) | O | C | `tasks/TASKS.md` RS-107 | Brief written 11-12; running |
 
 ## Waiting on Nova
 

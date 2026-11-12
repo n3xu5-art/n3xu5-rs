@@ -14,13 +14,11 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 | # | Task | Who | Reviewer | Brief | Notes |
 |---|---|---|---|---|---|
-| 1 | One copy of each helper | O | S | `TASKS.md` RS-103 | Behaviour must not change; the brief's last grep proves it |
-| 2 | Text size choice | O | S | `TASKS.md` RS-106 | Follows RS-101/102's paths; check in a browser as `WORKFLOW.md` §6 |
-| 3 | OpenCampus sign-in onto OIDC | H | S | `clients/web/PORTING.md`, filled in for `~/DevOps/WebDev/opencampus` (`src/auth.js`) | Its ticket sign-in went away at the cutover. Check for auto-deploy before pushing |
-| 4 | `just check` in repos that lack a gate (`s-ide`, `change-jar`, `sensitive-archive`, `forge`, `opencampus`) | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | One repo per run. Never run anything that needs root, a key, or the network |
-| 5 | Sort the 29 "listed for porting, not found" routes | S | C | End of `docs/ROUTES-RS.md` | For each: retired on purpose (cite the decision), served another way (show where), or owed. Output: a table appended to `docs/audit-2026-11-11.md` |
-| 6 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
-| 7 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
+| 1 | OpenCampus sign-in onto OIDC | H | S | `clients/web/PORTING.md`, filled in for `~/DevOps/WebDev/opencampus` (`src/auth.js`) | Its ticket sign-in went away at the cutover. Check for auto-deploy before pushing |
+| 2 | `just check` in repos that lack a gate (`s-ide`, `change-jar`, `sensitive-archive`, `forge`, `opencampus`) | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | One repo per run. Never run anything that needs root, a key, or the network |
+| 3 | Sort the 29 "listed for porting, not found" routes | S | C | End of `docs/ROUTES-RS.md` | For each: retired on purpose (cite the decision), served another way (show where), or owed. Output: a table appended to `docs/audit-2026-11-11.md` |
+| 4 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
+| 5 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
 
 ## Waiting on Nova
 
@@ -56,4 +54,5 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | RS-103 one copy of each helper (`util.rs`) · RS-106 text size | O, reviewed by C | `cd1aa8a` `dd55942` |
 | 11-11 | RS-97 attachments in the app · RS-98 audit bounds · RS-99 accessible shell · RS-100 routes list · RS-101 looks | O | `5ab13f4` `d670fae` `62568c2` `75777a7` `8d482f1` |

@@ -20,9 +20,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 4 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
 | 5 | TelevisionTimeMachine's two fixture tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1; its docs now name the Rust stack (`d9f20a7`) | Needs ffmpeg; the scorer's floors (AGENTS.md) are the parity test |
 | 6 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
-| 7 | OpenCampus onto `n3xu5-site` (its own binary) | O | C | `docs/design/SITES.md`, `crates/site/examples/hello.rs`; its 53 tests are the parity suite | Enrollments keyed on `sub` (Nova 11-12; OpenCampus decision 0009, `c084100`). Sign-in is already OIDC (`adcad43`) |
-| 8 | `/learn` page and `static/learn/` serving (Docs live-WIP, OpenCampus not live) | O | C | `docs/design/LEARN.md` §1, §3.1 test | Public, no account; links in `home.html` and the app nav |
-| 9 | Courses 1 to 6 with the codebase-to-course skill, one subagent each | S | C | `docs/design/LEARN.md` §2, §3 | C reads each before publishing; Nova's go to publish |
+| 7 | `/learn` page and `static/learn/` serving (Docs live-WIP, OpenCampus not live) | O | C | `docs/design/LEARN.md` §1, §3.1 test | Public, no account; links in `home.html` and the app nav |
+| 8 | Courses 1 to 6 with the codebase-to-course skill, one subagent each | S | C | `docs/design/LEARN.md` §2, §3 | C reads each before publishing; Nova's go to publish |
 
 ## Waiting on Nova
 
@@ -59,6 +58,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | OpenCampus server in Rust on `n3xu5-site`; enrollments keyed on `sub` (decision 0009); charter draft | S, C; reviewed by C | opencampus `c084100` `90f58f1` `c475392` `2a0054d` |
 | 11-12 | S2: `crates/site` and `docs/design/SITES.md`, one way to run a site; n3xu5d shares its headers and cookie reader | C | `cc68338` |
 | 11-12 | S1: `crates/oidc-rp`, Rust sign-in for ported sites; n3xu5d's `rp.rs` verifies with it | C | `e1432f2` |
 | 11-12 | forge CLI and LicenseInjector CLI in Rust (D-33 wave 1) · TelevisionTimeMachine docs onto the Rust stack | H, C; reviewed by C | forge `aa5d9cc` · LicenseInjector `6fb7233` · TTM `65f5d52` `d9f20a7` |

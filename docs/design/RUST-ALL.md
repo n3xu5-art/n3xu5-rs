@@ -71,7 +71,7 @@ none.
 | `WebDev/p0rkch0p-intake` | 56-line Worker | an `n3xu5d` app | O | |
 | `WebDev/p0rkch0p` | draft site | an `n3xu5d` tenant | O | The non-technical tenant the restack names |
 | `WebDev/SAVUG` | draft site + gate Worker | an `n3xu5d` tenant on the module system | O, C designs | Exactly D-9's plan: "the test of whether the modules are actually reusable" |
-| `WebDev/opencampus` | Worker + D1 (2.6k) | its own binary, SQLite, S1 sign-in | O, C reviews | Separate on purpose (its decision 0002). Its 53 tests are the parity suite. The handle-keyed enrollments question (QUEUE, parked) should be settled first: the schema moves anyway |
+| `WebDev/opencampus` | Worker + D1 (2.6k) | its own binary, SQLite, S1 sign-in | O, C reviews | **Server done 11-12** (`c475392`); the Node content build and `src/graph.js` are next |
 | `WebDev/n0v4-35C4P3` gate | Worker | its own binary | C | Sensitive; C does it |
 | `WebDev/ForsythZines` | gate Worker + 11 Python tools | its own binary; tools as one Rust CLI | O; C does `seal_research.py` | Deploys itself from GitHub today: that stops. Encryption in `seal_research.py` is §3 work |
 | `WebDev/teardown` | Bevy app (Rust) + a frozen web Worker | the Bevy app's own WebAssembly build, served as static files | O | Already mostly Rust |

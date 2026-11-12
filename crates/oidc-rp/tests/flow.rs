@@ -1,11 +1,11 @@
 //! The whole flow against a stand-in provider with a real ES256 key, the cases
 //! `clients/web/oidc-rp.test.mjs` runs against the JavaScript module.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as B64U};
-use n3xu5_oidc_rp::http::{Answer, Finish, Rp, Transport};
+use n3xu5_oidc_rp::http::{Answer, Finish, InFlight, Rp, Transport};
 use n3xu5_oidc_rp::{Code, Pending};
 use p256::ecdsa::SigningKey;
 use p256::ecdsa::signature::Signer as _;
@@ -60,8 +60,8 @@ impl Provider {
     }
 }
 
-impl Transport for &Provider {
-    async fn get_json(&self, url: &str) -> Result<Value, String> {
+impl Provider {
+    async fn get(&self, url: &str) -> Result<Value, String> {
         self.seen
             .lock()
             .unwrap()
@@ -87,12 +87,7 @@ impl Transport for &Provider {
         Err(format!("{url} answered 404"))
     }
 
-    async fn post_form(
-        &self,
-        url: &str,
-        basic: Option<String>,
-        form: String,
-    ) -> Result<Answer, String> {
+    async fn post(&self, url: &str, basic: Option<String>, form: String) -> Result<Answer, String> {
         self.seen
             .lock()
             .unwrap()
@@ -141,13 +136,34 @@ impl Transport for &Provider {
     }
 }
 
+/// The stand-in as a transport, shared with the test that inspects it afterwards.
+struct Shared(Arc<Provider>);
+
+impl Transport for Shared {
+    fn get_json<'a>(&'a self, url: &'a str) -> InFlight<'a, Value> {
+        Box::pin(self.0.get(url))
+    }
+    fn post_form<'a>(
+        &'a self,
+        url: &'a str,
+        basic: Option<String>,
+        form: String,
+    ) -> InFlight<'a, Answer> {
+        Box::pin(self.0.post(url, basic, form))
+    }
+}
+
+fn rp(p: &Arc<Provider>) -> Rp {
+    Rp::new(Shared(Arc::clone(p)))
+}
+
 /// Start a sign-in and come back to the callback with `query` (the state filled in unless given).
 async fn round(
-    p: &Provider,
+    p: &Arc<Provider>,
     secret: Option<&str>,
     query: &[(&str, &str)],
 ) -> (String, Result<n3xu5_oidc_rp::Claims, n3xu5_oidc_rp::Error>) {
-    let rp = Rp::new(p);
+    let rp = rp(p);
     let (url, pending) = rp
         .begin(ISS, CLIENT, CB, "openid profile groups", &[])
         .await
@@ -182,7 +198,7 @@ async fn round(
     (url, r)
 }
 
-fn posts(p: &Provider) -> Vec<(String, Option<String>, String)> {
+fn posts(p: &Arc<Provider>) -> Vec<(String, Option<String>, String)> {
     p.seen
         .lock()
         .unwrap()
@@ -194,7 +210,7 @@ fn posts(p: &Provider) -> Vec<(String, Option<String>, String)> {
 
 #[tokio::test]
 async fn a_good_sign_in_returns_the_claims() {
-    let p = Provider::new();
+    let p = Arc::new(Provider::new());
     let (_, r) = round(&p, Some(SECRET), &[("code", "the-code"), ("iss", ISS)]).await;
     let claims = r.unwrap();
     assert_eq!(
@@ -208,7 +224,7 @@ async fn a_good_sign_in_returns_the_claims() {
 
 #[tokio::test]
 async fn authorize_asks_for_a_code_with_pkce_s256_and_the_exact_callback() {
-    let p = Provider::new();
+    let p = Arc::new(Provider::new());
     let (url, _) = round(&p, Some(SECRET), &[("code", "the-code")]).await;
     let u = url::Url::parse(&url).unwrap();
     assert_eq!(
@@ -227,7 +243,7 @@ async fn authorize_asks_for_a_code_with_pkce_s256_and_the_exact_callback() {
 
 #[tokio::test]
 async fn the_verifier_and_secret_go_only_to_the_token_endpoint_by_basic() {
-    let p = Provider::new();
+    let p = Arc::new(Provider::new());
     let (url, r) = round(&p, Some(SECRET), &[("code", "the-code")]).await;
     r.unwrap();
     assert!(!url.contains("code_verifier") && !url.contains(SECRET));
@@ -252,7 +268,7 @@ async fn the_verifier_and_secret_go_only_to_the_token_endpoint_by_basic() {
 
 #[tokio::test]
 async fn a_public_client_sends_its_id_and_no_secret() {
-    let p = Provider::new();
+    let p = Arc::new(Provider::new());
     let (_, r) = round(&p, None, &[("code", "the-code")]).await;
     r.unwrap();
     let (_, basic, body) = &posts(&p)[0];
@@ -262,7 +278,7 @@ async fn a_public_client_sends_its_id_and_no_secret() {
 
 #[tokio::test]
 async fn a_wrong_state_is_refused_before_anything_is_sent() {
-    let p = Provider::new();
+    let p = Arc::new(Provider::new());
     let (_, r) = round(
         &p,
         Some(SECRET),
@@ -275,7 +291,7 @@ async fn a_wrong_state_is_refused_before_anything_is_sent() {
 
 #[tokio::test]
 async fn another_issuer_on_the_way_back_is_refused() {
-    let p = Provider::new();
+    let p = Arc::new(Provider::new());
     let (_, r) = round(
         &p,
         Some(SECRET),
@@ -288,7 +304,7 @@ async fn another_issuer_on_the_way_back_is_refused() {
 
 #[tokio::test]
 async fn the_provider_saying_no_is_denied() {
-    let p = Provider::new();
+    let p = Arc::new(Provider::new());
     let (_, r) = round(&p, Some(SECRET), &[("error", "access_denied")]).await;
     let e = r.unwrap_err();
     assert_eq!((e.code, e.detail.as_str()), (Code::Denied, "access_denied"));
@@ -298,6 +314,7 @@ async fn the_provider_saying_no_is_denied() {
 async fn a_refused_code_is_token_exchange_failed() {
     let mut p = Provider::new();
     p.mint = Mint::Refuse;
+    let p = Arc::new(p);
     let (_, r) = round(&p, Some(SECRET), &[("code", "the-code")]).await;
     let e = r.unwrap_err();
     assert_eq!(
@@ -310,6 +327,7 @@ async fn a_refused_code_is_token_exchange_failed() {
 async fn a_token_signed_by_another_key_is_refused_after_one_fresh_look() {
     let mut p = Provider::new();
     p.mint = Mint::OtherKey;
+    let p = Arc::new(p);
     let (_, r) = round(&p, Some(SECRET), &[("code", "the-code")]).await;
     assert_eq!(r.unwrap_err().code, Code::BadToken);
 }
@@ -326,6 +344,7 @@ async fn bad_claims_are_refused() {
     ] {
         let mut p = Provider::new();
         p.mint = Mint::Claims(change.clone());
+        let p = Arc::new(p);
         let (_, r) = round(&p, Some(SECRET), &[("code", "the-code")]).await;
         let e = r.unwrap_err();
         assert_eq!(
@@ -340,7 +359,8 @@ async fn bad_claims_are_refused() {
 async fn a_discovery_document_naming_another_issuer_is_refused() {
     let mut p = Provider::new();
     p.issuer = "https://evil.example".into();
-    let e = Rp::new(&p)
+    let p = Arc::new(p);
+    let e = rp(&p)
         .begin(ISS, CLIENT, CB, "openid", &[])
         .await
         .unwrap_err();
@@ -351,7 +371,8 @@ async fn a_discovery_document_naming_another_issuer_is_refused() {
 async fn an_unreachable_provider_is_idp_unreachable() {
     let mut p = Provider::new();
     p.reachable = false;
-    let e = Rp::new(&p)
+    let p = Arc::new(p);
+    let e = rp(&p)
         .begin(ISS, CLIENT, CB, "openid", &[])
         .await
         .unwrap_err();
@@ -360,8 +381,8 @@ async fn an_unreachable_provider_is_idp_unreachable() {
 
 #[tokio::test]
 async fn discovery_is_cached() {
-    let p = Provider::new();
-    let rp = Rp::new(&p);
+    let p = Arc::new(Provider::new());
+    let rp = rp(&p);
     rp.discover(ISS).await.unwrap();
     rp.discover(ISS).await.unwrap();
     assert_eq!(p.seen.lock().unwrap().len(), 1);

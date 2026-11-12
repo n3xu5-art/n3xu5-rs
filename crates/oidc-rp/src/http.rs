@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -30,22 +31,24 @@ pub struct Answer {
     pub body: Value,
 }
 
+/// A request in flight.
+pub type InFlight<'a, T> =
+    Pin<Box<dyn Future<Output = std::result::Result<T, String>> + Send + 'a>>;
+
 /// The two requests the flow makes. [`Reqwest`] is the real one; tests stand in a provider.
-/// Errors are short descriptions for logs.
+/// Errors are short descriptions for logs. The futures are boxed so a site can hold any
+/// transport behind one [`Rp`].
 pub trait Transport: Send + Sync {
     /// GET a JSON document; anything but a 2xx JSON answer is an error.
-    fn get_json(
-        &self,
-        url: &str,
-    ) -> impl Future<Output = std::result::Result<Value, String>> + Send;
+    fn get_json<'a>(&'a self, url: &'a str) -> InFlight<'a, Value>;
     /// POST a form; `basic` is the full `Authorization` value when there is one. An error only
     /// when no answer came back at all.
-    fn post_form(
-        &self,
-        url: &str,
+    fn post_form<'a>(
+        &'a self,
+        url: &'a str,
         basic: Option<String>,
         form: String,
-    ) -> impl Future<Output = std::result::Result<Answer, String>> + Send;
+    ) -> InFlight<'a, Answer>;
 }
 
 /// The real transport.
@@ -59,42 +62,46 @@ impl Reqwest {
 }
 
 impl Transport for Reqwest {
-    async fn get_json(&self, url: &str) -> std::result::Result<Value, String> {
-        let res = self
-            .0
-            .get(url)
-            .header("Accept", "application/json")
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        if !res.status().is_success() {
-            return Err(format!("{url} answered {}", res.status().as_u16()));
-        }
-        let bytes = res.bytes().await.map_err(|e| e.to_string())?;
-        serde_json::from_slice(&bytes).map_err(|_| format!("{url} isn't JSON"))
+    fn get_json<'a>(&'a self, url: &'a str) -> InFlight<'a, Value> {
+        Box::pin(async move {
+            let res = self
+                .0
+                .get(url)
+                .header("Accept", "application/json")
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !res.status().is_success() {
+                return Err(format!("{url} answered {}", res.status().as_u16()));
+            }
+            let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+            serde_json::from_slice(&bytes).map_err(|_| format!("{url} isn't JSON"))
+        })
     }
 
-    async fn post_form(
-        &self,
-        url: &str,
+    fn post_form<'a>(
+        &'a self,
+        url: &'a str,
         basic: Option<String>,
         form: String,
-    ) -> std::result::Result<Answer, String> {
-        let mut req = self
-            .0
-            .post(url)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .header("Accept", "application/json")
-            .body(form);
-        if let Some(b) = basic {
-            req = req.header("Authorization", b);
-        }
-        let res = req.send().await.map_err(|e| e.to_string())?;
-        let status = res.status().as_u16();
-        let bytes = res.bytes().await.unwrap_or_default();
-        let body =
-            serde_json::from_slice(&bytes).unwrap_or_else(|_| Value::Object(Default::default()));
-        Ok(Answer { status, body })
+    ) -> InFlight<'a, Answer> {
+        Box::pin(async move {
+            let mut req = self
+                .0
+                .post(url)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", "application/json")
+                .body(form);
+            if let Some(b) = basic {
+                req = req.header("Authorization", b);
+            }
+            let res = req.send().await.map_err(|e| e.to_string())?;
+            let status = res.status().as_u16();
+            let bytes = res.bytes().await.unwrap_or_default();
+            let body = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| Value::Object(Default::default()));
+            Ok(Answer { status, body })
+        })
     }
 }
 
@@ -114,15 +121,15 @@ pub struct Finish<'a> {
 }
 
 /// A relying party: a transport plus the discovery and key-set cache.
-pub struct Rp<T: Transport> {
-    transport: T,
+pub struct Rp {
+    transport: Box<dyn Transport>,
     cache: Mutex<HashMap<String, (Instant, Value)>>,
 }
 
-impl<T: Transport> Rp<T> {
-    pub fn new(transport: T) -> Self {
+impl Rp {
+    pub fn new(transport: impl Transport + 'static) -> Self {
         Self {
-            transport,
+            transport: Box::new(transport),
             cache: Mutex::new(HashMap::new()),
         }
     }
@@ -176,28 +183,32 @@ impl<T: Transport> Rp<T> {
     pub async fn finish(&self, f: &Finish<'_>) -> Result<Claims> {
         let code = crate::check_callback(f.params, f.pending, f.issuer)?;
         let doc = self.discover(f.issuer).await?;
-        let mut form = url::form_urlencoded::Serializer::new(String::new());
-        form.append_pair("grant_type", "authorization_code")
-            .append_pair("code", &code)
-            .append_pair("redirect_uri", f.redirect_uri)
-            .append_pair("code_verifier", &f.pending.verifier);
-        let basic = match f.client_secret {
-            Some(secret) => Some(format!(
-                "Basic {}",
-                STANDARD.encode(format!(
-                    "{}:{}",
-                    encode_uri_component(f.client_id),
-                    encode_uri_component(secret)
-                ))
-            )),
-            None => {
-                form.append_pair("client_id", f.client_id);
-                None
-            }
+        // Built in a block: the form builder isn't `Send`, so it mustn't live across an await.
+        let (basic, form) = {
+            let mut form = url::form_urlencoded::Serializer::new(String::new());
+            form.append_pair("grant_type", "authorization_code")
+                .append_pair("code", &code)
+                .append_pair("redirect_uri", f.redirect_uri)
+                .append_pair("code_verifier", &f.pending.verifier);
+            let basic = match f.client_secret {
+                Some(secret) => Some(format!(
+                    "Basic {}",
+                    STANDARD.encode(format!(
+                        "{}:{}",
+                        encode_uri_component(f.client_id),
+                        encode_uri_component(secret)
+                    ))
+                )),
+                None => {
+                    form.append_pair("client_id", f.client_id);
+                    None
+                }
+            };
+            (basic, form.finish())
         };
         let answer = self
             .transport
-            .post_form(&doc.token_endpoint, basic, form.finish())
+            .post_form(&doc.token_endpoint, basic, form)
             .await
             .map_err(|detail| Error {
                 code: Code::IdpUnreachable,
@@ -246,6 +257,15 @@ fn encode_uri_component(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A site serves sign-in from a multi-threaded runtime: every future here must be `Send`.
+    #[allow(dead_code)]
+    fn futures_are_send(rp: &super::Rp, f: &super::Finish<'_>) {
+        fn is_send<T: Send>(_: &T) {}
+        is_send(&rp.discover("x"));
+        is_send(&rp.begin("x", "c", "r", "openid", &[]));
+        is_send(&rp.finish(f));
+    }
+
     #[test]
     fn encode_uri_component_matches_javascript() {
         assert_eq!(

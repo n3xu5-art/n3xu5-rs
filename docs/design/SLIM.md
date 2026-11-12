@@ -139,6 +139,10 @@ publishing our own suite:
 - **Publishing our own piece is justified when it replaces more than one thing** across the stack
   (the candidate here is one sealed-file format), not when it adds an alternative.
 
+**Server tree record** (read by `scripts/tree-check.sh`; the gate fails if `n3xu5d`'s tree is bigger than the last such line. To grow it, add a new line with the new count, the date and why):
+
+- Server tree: 393 · 2026-11-12 · the count when D-38 was decided
+
 **Decided 2026-11-12, D-38:** no fixed ceiling, growth must be explained (the gate checks); "compatible" means interfaces for others' tools, Rust for ours.
 
 Open questions (answered by D-38): should the standard set a ceiling for the server's tree, or only require that

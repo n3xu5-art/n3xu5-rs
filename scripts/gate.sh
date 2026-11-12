@@ -16,7 +16,7 @@ log="target/gate-logs/$(date +%Y%m%d-%H%M%S)-$recipe.log"
 echo "gate: just $recipe, log: $log"
 just "$recipe" >"$log" 2>&1
 rc=$?
-grep -a -E "Summary \[|parity skipped|^parity:|passed, [0-9]+ failed|ROUTES-RS.md is|advisories (ok|FAILED)|^dependency trees|desktop-only|^scenarios" "$log" | sed 's/^ */  /'
+grep -a -E "Summary \[|parity skipped|^parity:|passed, [0-9]+ failed|ROUTES-RS.md is|advisories (ok|FAILED)|^dependency trees|desktop-only|tree (grew|matches|shrank)|^scenarios" "$log" | sed 's/^ */  /'
 if [ "$rc" = 0 ]; then
   echo "GATE PASS"
 else

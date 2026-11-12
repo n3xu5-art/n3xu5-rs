@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # How big is each binary's dependency tree, and is the server's still free of desktop-only crates?
 # (docs/design/SLIM.md §1, §3). Part of the gate. The numbers are printed so growth shows in review;
-# the check fails only if a desktop toolkit or keychain crate reaches the server, which runs with
+# the check fails if a desktop toolkit or keychain crate reaches the server, or (D-38) if the
+# server's tree grows past the count recorded in SLIM.md without a new line saying why, which runs with
 # members' data and should carry nothing it doesn't use.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,3 +14,14 @@ if [ -n "$bad" ]; then
   echo "FAIL: desktop-only crates in the server's tree:"; echo "$bad"; exit 1
 fi
 echo "ok: no desktop-only crate in the server's tree"
+# D-38: growth must be explained. The record is the last "- Server tree: N · date · why" line in SLIM.md.
+have=$(echo "$server" | wc -l)
+rec=$(grep -E '^- Server tree: [0-9]+ · ' docs/design/SLIM.md | tail -1 | sed -E 's/^- Server tree: ([0-9]+).*/\1/')
+[ -n "$rec" ] || { echo "FAIL: no '- Server tree: N · date · why' line in docs/design/SLIM.md"; exit 1; }
+if [ "$have" -gt "$rec" ]; then
+  echo "FAIL: n3xu5d's tree grew from $rec to $have; add '- Server tree: $have · <date> · <why>' to docs/design/SLIM.md"; exit 1
+elif [ "$have" -lt "$rec" ]; then
+  echo "ok: n3xu5d's tree shrank from $rec to $have (record the new count in SLIM.md when convenient)"
+else
+  echo "ok: n3xu5d's tree matches its record ($rec)"
+fi

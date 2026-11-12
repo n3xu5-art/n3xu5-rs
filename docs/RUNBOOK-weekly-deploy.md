@@ -122,6 +122,13 @@ defaults.
    `/usr/local/sbin/n3xu5-outside-watch.sh`, the two unit files to `/etc/systemd/system/`, put
    `NTFY_URL=…` in `/etc/n3xu5-outside-watch.env`, then `systemctl enable --now outside-watch.timer`.
 
+5. **Read-only, once (D-36):** does anything on the box still call the old `/auth/authorize` check?
+   ```bash
+   ssh n3xu5-box 'grep -rnE "forward_auth|auth_request|auth/authorize" /etc/caddy'
+   ```
+   No output is the expected answer; tell the agent either way. A hit becomes an OIDC client with
+   `require_scope`, built before that service needs it.
+
 ### Not this week
 
 The desktop app has no release process yet; the Craft app updates need a browser test first

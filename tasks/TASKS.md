@@ -1304,6 +1304,67 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-111 — uploads are refused before they're read, one at a time per owner (D-47) · O · M · brief (C, 2026-11-12)
+D-47 in `tasks/00-RESTACK.md`; `docs/audit-2026-11-11.md` §3 items 4–5. Change `crates/web/src` only.
+Read the upload handlers first: `apps/files.rs` (the one that calls `axum::body::to_bytes(req.into_body(), MAX_UPLOAD)`)
+and `apps/groups.rs` (the two `to_bytes(Body::from(raw), MAX_UPLOAD)` sites), with `used`/`quota` in
+`files.rs` and `used_by_owner`/`quota_of` in `groups.rs`.
+
+1. **Refuse on the declared size first.** Before reading any body: no `Content-Length`, or one over
+   `MAX_UPLOAD`, gets the same answer the handler gives today for a too-big body. Then run the quota
+   check (today's arithmetic, with the declared length in place of `body.len()`) and
+   `crate::disk::refuse(&state, declared)`, and refuse exactly as they refuse today. Keep the checks
+   after reading too (the body may be shorter than declared; the real length is what's stored).
+   For the group paths the body arrives inside another request: apply the declared-size check
+   wherever that outer body is read, and the quota check before buffering the inner part if the
+   code allows; if it doesn't, say so in your final message rather than restructuring.
+2. **One upload at a time per quota owner.** Add to the shared state (find where `AppState`'s
+   `Inner` holds other runtime maps, e.g. `alerts_sent`) a `std::sync::Mutex<std::collections::HashSet<i64>>`
+   of owners with an upload in flight, and a small RAII guard type in `apps/files.rs`
+   (`pub(super) struct UploadSlot`) whose constructor inserts the owner id or returns `None` if it's
+   already there, and whose `Drop` removes it. Take it **before** reading the body, keyed on the user
+   whose quota pays (the member for their own files, the group's owner for group files). Busy:
+   `429` with the text `one upload at a time, please`.
+3. **At most four bodies in memory.** A `tokio::sync::Semaphore` with 4 permits in the same state;
+   acquire a permit (waiting is fine) after the slot and before reading the body; hold it until the
+   object is stored.
+4. **At most 10,000 live files per member** (`const MAX_FILES: i64 = 10_000;` in `files.rs`): a new
+   file (not a replacement) when the member already has that many rows with `deleted_at IS NULL` is
+   refused with `413` and `file limit reached (10,000)`. Group files count against the group, not the
+   member: apply the same cap per group in `groups.rs`.
+
+**Tests** (`crates/web/tests/files.rs` and `group_drive.rs`, beside the existing quota tests): a
+declared `Content-Length` over the remaining quota is refused before any body is sent (send the header
+with a short body: the refusal is the quota one); an upload while another by the same member holds its
+slot gets 429 (hold a slot with the guard type directly if the test can reach it, else via two
+concurrent requests); the 10,001st file is refused and a replacement at 10,000 is not (insert rows
+directly to reach the limit; don't upload 10,000 objects).
+**Don't:** change response bodies or statuses other than the new refusals, `headers.rs`, `rp.rs`,
+`idp.rs`, or `tasks/`; add crates; touch downloads (that's RS-112).
+**Done when:** `just check` passes.
+
+### RS-112 — downloads stream from the store (D-47) · O · M · brief (C, 2026-11-12)
+D-47; `docs/audit-2026-11-11.md` §7 item 4. Change `crates/store` and `crates/web/src` only. Copy the
+streaming pattern already in `crates/web/src/apps/export.rs` (`Body::from_stream`).
+
+1. **`crates/store`:** add `pub async fn get_stream(&self, ns: Namespace, key: &Key) -> Result<Option<(u64, BoxStream)>, StoreError>`
+   returning the object's size and a stream of `Bytes` chunks, from `object_store`'s
+   `get(..).await?.into_stream()`, with `None` for a missing object exactly as `get` treats one. Use
+   `futures-util` (already a workspace dependency) for the boxed stream type. Unit-test it against
+   `Store::memory()`: the chunks concatenate to what `put` stored; a missing key is `None`.
+2. **Use it** where a whole object is read only to be sent back unchanged: the member file download in
+   `apps/files.rs` (the handler that calls `.get(Namespace::Files, ..)` and returns `Body::from(obj)`),
+   the mail object download in `apps/mail.rs` (find `.get(Namespace::Mail`), and the no-`Range`
+   branch of `portal.rs`'s media handler. Set `Content-Length` from the size, and keep every other
+   header and status exactly as today. Leave any path that inspects or transforms the bytes alone, and
+   list those in your final message.
+
+**Tests:** the existing download tests must pass unchanged; add one in `crates/web/tests/files.rs`
+that a file larger than one chunk (2 MiB of known bytes) downloads byte-identical with the right
+`Content-Length`.
+**Don't:** change `get` or `get_range`, uploads, `headers.rs`, or `tasks/`; add crates.
+**Done when:** `just check` passes.
+
 ### RS-110 — one Markdown renderer in `crates/core` (D-42) · O · M · brief (C, 2026-11-12)
 D-42 in `tasks/00-RESTACK.md`, `docs/design/SLIM.md` §4. Today `crates/web/src/apps/mail_send.rs`
 (`render_markdown`, `render_markdown_at`, `inline`, their regexes and `replace_unless_followed`) and

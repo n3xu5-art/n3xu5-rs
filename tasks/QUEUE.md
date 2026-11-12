@@ -22,6 +22,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 9 | RS-110 one Markdown renderer in `crates/core` (D-42) | O | C | `tasks/TASKS.md` RS-110 | After RS-109 |
 | 10 | RS-109 one JSON reply helper (D-43) | O | C | `tasks/TASKS.md` RS-109 | After RS-108 (one OpenCode run at a time) |
 | 13 | RS-108 the audit's last small bounds (WKD, one recipient, calendar lengths, IPv6 /64 keys) | O | C | `tasks/TASKS.md` RS-108 | Running 11-12 |
+| 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
+| 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 12 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field | H | C | D-40 | Gitea only; check MythOS's remotes first |
 
 ## Waiting on Nova

@@ -19,7 +19,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (3 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1, controlled-vocabulary 1.0.1; the brief works, but C must check each formula against the check's behaviour: H's CV-03 loosened the rule and was corrected) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
 | 5 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
-| 6 | RS-107 `GET /.well-known/matrix/client`: the reference's Matrix discovery JSON (CORS `*`, 404 unless `CHAT_MATRIX_HOMESERVER` is set) | O | C | `tasks/TASKS.md` RS-107 | Brief written 11-12; running |
 
 ## Waiting on Nova
 
@@ -59,6 +58,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | RS-107 Matrix client discovery (OpenCode stalled on its first shell call; written by C) | C | `af70cf2` |
 | 11-12 | Content policy CP-11 in n3xu5d: hold (451, kept unchanged), alert (event number only), log (no content), `/admin/safety` draft; migration 0030 | C | `0ef857a` |
 | 11-12 | TelevisionTimeMachine fixture tools in Rust, byte-identical output (D-33 wave 1) | H; reviewed by C | TTM `21f8cc2` |
 | 11-12 | The 29 "listed, not found" routes sorted: 8 retired, 18 served another way, 3 owed | S; checked by C | `4a1527b` |

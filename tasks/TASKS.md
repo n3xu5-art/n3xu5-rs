@@ -1304,7 +1304,7 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
-### RS-107 — `GET /.well-known/matrix/client`: Matrix discovery · O · S · brief (C, 2026-11-12)
+### RS-107 — `GET /.well-known/matrix/client`: Matrix discovery · O · S · brief (C, 2026-11-12) · ✅ done 11-12 by C (`af70cf2`); OpenCode stopped after a denied compound shell call
 `docs/audit-2026-11-11.md` (the `/.well-known/matrix/client` row: owed, no handler). Change
 `crates/web/src/apps/chat.rs` and add one scenario file; nothing else. Read first: the reference at
 `reference/workers/auth/src/index.js` (search `/.well-known/matrix/client`, 5 lines), its checks in

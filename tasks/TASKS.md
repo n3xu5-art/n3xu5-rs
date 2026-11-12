@@ -1304,6 +1304,36 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-109 — one JSON reply helper (D-43) · O · S · brief (C, 2026-11-12)
+`docs/design/SLIM.md` §4 ("JSON and error replies") and D-43 in `tasks/00-RESTACK.md`. Change
+`crates/web/src` only. **No response may change by a single byte or header**: this is a merge of
+copies, not a redesign.
+
+1. Add to `crates/web/src/util.rs`:
+   `pub fn json(status: StatusCode, body: String) -> Response` returning
+   `(status, [(CONTENT_TYPE, "application/json")], body).into_response()`.
+2. Delete each local copy and call `crate::util::json` instead (pass `StatusCode::OK` where the copy
+   had no status): `apps/files.rs` `json`, `apps/groups.rs` `json`, `apps/calendar.rs` `json`,
+   `apps/mail_send.rs` `json`, `apps/account.rs` the inner `fn json`, `apps/admin.rs` `json_body`,
+   `apps/finances.rs` `json_response`, `mail_bridge.rs` `json` (its `&'static str` bodies become
+   `.to_string()` or `String::from`). Find any other copy with
+   `grep -rn 'CONTENT_TYPE, "application/json"' crates/web/src` and merge it the same way, unless
+   its content type or status differs: then leave it and list it in your final message.
+3. Delete each local `err(status, msg)` that only wraps `AppError::new(status, msg).into_response()`
+   (`apps/files.rs`, `apps/groups.rs`, `apps/calendar.rs`, `apps/mail_send.rs`) and call
+   `AppError::new(status, msg).into_response()` at each call site, or return `Err(AppError::new(..))`
+   where the handler already returns `Result<_, AppError>`. Where a module re-exports one of these
+   (`pub(super)`), update its users in the same module tree.
+4. `oidc.rs`'s `bad` and `apps/mod.rs`'s `json_only` are different (OAuth error bodies; a guard):
+   leave them.
+
+**Tests:** none new; this changes no behaviour. Every existing test and the page-parity check must
+pass unchanged.
+**Don't:** change any JSON body's text, a status, a header, `rp.rs`, `idp.rs`, `oidc.rs`, `headers.rs`
+or `tasks/`; add crates.
+**Done when:** `just check` passes and `grep -rn 'CONTENT_TYPE, "application/json"' crates/web/src`
+finds only `util.rs` plus anything you listed as different.
+
 ### RS-108 — the audit's last small bounds: WKD, recipients, calendar, IPv6 keys · O · M · brief (C, 2026-11-12)
 From `docs/audit-2026-11-11.md` §3 items 6–8 and §7 item 8 (read them first). Change `crates/web` and
 `bins/n3xu5d/src/main.rs` only. Each part is separate; do them in order.

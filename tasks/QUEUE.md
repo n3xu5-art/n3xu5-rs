@@ -63,7 +63,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
-| 11-12 | One constant-time compare (`n3xu5_auth::ct_eq`), one RNG path (`getrandom`) | C | this commit |
+| 11-12 | One constant-time compare (`n3xu5_auth::ct_eq`), one RNG path (`getrandom`) | C | `f075b1b` |
 | 11-12 | `just check` gates: opencampus (C), forge (H), s-ide (H) | H, C; reviewed by C | opencampus `558604a` · forge `fd0d870` `ab0472b` · s-ide `5d52c1d` |
 | 11-12 | OpenCampus sign-in onto OIDC (in `WebDev/opencampus`) | H, reviewed by C | `adcad43` |
 | 11-12 | RS-103 one copy of each helper (`util.rs`) · RS-106 text size | O, reviewed by C | `cd1aa8a` `dd55942` |

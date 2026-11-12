@@ -59,7 +59,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
-| 11-12 | Content policy CP-11 in n3xu5d: hold (451, kept unchanged), alert (event number only), log (no content), `/admin/safety` draft; migration 0030 | C | this commit |
+| 11-12 | Content policy CP-11 in n3xu5d: hold (451, kept unchanged), alert (event number only), log (no content), `/admin/safety` draft; migration 0030 | C | `0ef857a` |
 | 11-12 | TelevisionTimeMachine fixture tools in Rust, byte-identical output (D-33 wave 1) | H; reviewed by C | TTM `21f8cc2` |
 | 11-12 | The 29 "listed, not found" routes sorted: 8 retired, 18 served another way, 3 owed | S; checked by C | `4a1527b` |
 | 11-12 | `n3xu5.standard-document` 0.1.0 (18 formal rules, check, 27 tests, compliance report); media-record 0.2.1 and script-transcript-record 0.3.1 check paths fixed | C, reviews S/H/S | Vault (not in git) |

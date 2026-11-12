@@ -1,0 +1,250 @@
+//! Themes as token sets (`docs/design/THEMES.md` §2, `UX-OPTIONS.md` slice 1). A theme is only
+//! the ten colour tokens every page already colours itself with, so it can't break a page or
+//! hide a prompt. The presets are checked for contrast in this file's tests: change a colour and
+//! a failing test says which pair fell below the line.
+
+/// The ten tokens, in the order `templates/app/style.css` declares them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    pub bg: &'static str,
+    pub bg2: &'static str,
+    pub border: &'static str,
+    pub fg: &'static str,
+    pub dim: &'static str,
+    pub accent: &'static str,
+    pub accent2: &'static str,
+    /// A translucent wash behind hovered and selected things; not text, so not contrast-checked.
+    pub glow: &'static str,
+    pub ok: &'static str,
+    pub bad: &'static str,
+    /// What to tell the browser for its own controls and scrollbars.
+    pub scheme: &'static str,
+}
+
+/// The violet the site has always had. Its border is decoration (1.3:1), which is why
+/// `contrast` exists.
+pub const DARK: Palette = Palette {
+    bg: "#100d18",
+    bg2: "#0a0812",
+    border: "#2e1f4a",
+    fg: "#e2d9f3",
+    dim: "#9a8bb8",
+    accent: "#c084fc",
+    accent2: "#a855f7",
+    glow: "rgba(192,132,252,.12)",
+    ok: "#6ee7a0",
+    bad: "#f87171",
+    scheme: "dark",
+};
+
+/// The same violet on paper.
+pub const LIGHT: Palette = Palette {
+    bg: "#faf8ff",
+    bg2: "#f0ecfa",
+    border: "#8f7fb5",
+    fg: "#1d1530",
+    dim: "#55476f",
+    accent: "#6d28d9",
+    accent2: "#6b21c8",
+    glow: "rgba(109,40,217,.10)",
+    ok: "#166534",
+    bad: "#b91c1c",
+    scheme: "light",
+};
+
+/// White on black, every text pair past 7:1 (WCAG AAA) and borders past 3:1.
+pub const CONTRAST: Palette = Palette {
+    bg: "#000000",
+    bg2: "#0d0d0d",
+    border: "#9a9a9a",
+    fg: "#ffffff",
+    dim: "#d6d6d6",
+    accent: "#e9d5ff",
+    accent2: "#d8b4fe",
+    glow: "rgba(255,255,255,.18)",
+    ok: "#86efac",
+    bad: "#fca5a5",
+    scheme: "dark",
+};
+
+/// A member's choice, as stored in `users.theme`. `Default` is the empty string: whatever the
+/// site uses, today `Dark`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    Default,
+    Dark,
+    Light,
+    Contrast,
+    /// Light or dark, as the member's device asks (`prefers-color-scheme`), and the high-contrast
+    /// palette when it asks for more contrast.
+    System,
+}
+
+impl Theme {
+    /// Every choice, in the order the settings page lists them, with its label.
+    pub const ALL: [(Theme, &'static str); 5] = [
+        (Theme::Default, "site default"),
+        (Theme::Dark, "dark"),
+        (Theme::Light, "light"),
+        (Theme::Contrast, "high contrast"),
+        (Theme::System, "follow my device"),
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::Default => "",
+            Theme::Dark => "dark",
+            Theme::Light => "light",
+            Theme::Contrast => "contrast",
+            Theme::System => "system",
+        }
+    }
+
+    /// The stored name back to a theme. Anything unknown is the default, so a preset removed
+    /// later never breaks a page.
+    pub fn parse(name: &str) -> Theme {
+        Theme::ALL
+            .iter()
+            .map(|(t, _)| *t)
+            .find(|t| t.name() == name)
+            .unwrap_or(Theme::Default)
+    }
+
+    /// The stylesheet for this choice: one `:root` block, or for `System` the dark block with
+    /// the others inside media queries. Only preset constants go in, never anything a member
+    /// typed.
+    pub fn css(self) -> String {
+        match self {
+            Theme::Default | Theme::Dark => root(&DARK),
+            Theme::Light => root(&LIGHT),
+            Theme::Contrast => root(&CONTRAST),
+            Theme::System => format!(
+                "{}@media (prefers-color-scheme:light){{{}}}@media (prefers-contrast:more){{{}}}",
+                root(&DARK),
+                root(&LIGHT),
+                root(&CONTRAST)
+            ),
+        }
+    }
+}
+
+fn root(p: &Palette) -> String {
+    format!(
+        ":root{{--bg:{};--bg2:{};--border:{};--fg:{};--dim:{};--accent:{};--accent2:{};--glow:{};--ok:{};--bad:{};color-scheme:{}}}",
+        p.bg, p.bg2, p.border, p.fg, p.dim, p.accent, p.accent2, p.glow, p.ok, p.bad, p.scheme
+    )
+}
+
+/// WCAG 2 contrast ratio between two `#rrggbb` colours, from 1.0 to 21.0. `None` if either isn't
+/// six hex digits. Here for the presets' tests and, later, for checking a member's own theme
+/// when it's saved (THEMES §5).
+pub fn contrast(a: &str, b: &str) -> Option<f64> {
+    fn luminance(hex: &str) -> Option<f64> {
+        let h = hex.strip_prefix('#')?;
+        if h.len() != 6 || !h.is_ascii() {
+            return None;
+        }
+        let mut sum = 0.0;
+        for (i, weight) in [0.2126, 0.7152, 0.0722].into_iter().enumerate() {
+            let c = f64::from(u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()?) / 255.0;
+            let linear = if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            };
+            sum += weight * linear;
+        }
+        Some(sum)
+    }
+    let (la, lb) = (luminance(a)?, luminance(b)?);
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    Some((hi + 0.05) / (lo + 0.05))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every colour text is drawn in, against both backgrounds it's drawn on.
+    fn text_pairs(p: &Palette) -> Vec<(&'static str, f64)> {
+        let mut out = Vec::new();
+        for (name, colour) in [
+            ("fg", p.fg),
+            ("dim", p.dim),
+            ("accent", p.accent),
+            ("accent2", p.accent2),
+            ("ok", p.ok),
+            ("bad", p.bad),
+        ] {
+            for bg in [p.bg, p.bg2] {
+                out.push((name, contrast(colour, bg).expect("presets are #rrggbb")));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_presets_text_meets_wcag_aa() {
+        for (name, p) in [("dark", DARK), ("light", LIGHT), ("contrast", CONTRAST)] {
+            for (token, ratio) in text_pairs(&p) {
+                assert!(ratio >= 4.5, "{name}: {token} is {ratio:.2}:1, under 4.5:1");
+            }
+        }
+    }
+
+    #[test]
+    fn high_contrast_meets_aaa_and_its_borders_can_be_seen() {
+        for (token, ratio) in text_pairs(&CONTRAST) {
+            assert!(ratio >= 7.0, "contrast: {token} is {ratio:.2}:1, under 7:1");
+        }
+        for (name, p) in [("light", LIGHT), ("contrast", CONTRAST)] {
+            for bg in [p.bg, p.bg2] {
+                let ratio = contrast(p.border, bg).unwrap();
+                assert!(ratio >= 3.0, "{name}: border is {ratio:.2}:1, under 3:1");
+            }
+        }
+    }
+
+    #[test]
+    fn the_ratio_is_the_wcag_one() {
+        assert!((contrast("#000000", "#ffffff").unwrap() - 21.0).abs() < 1e-9);
+        assert!((contrast("#ffffff", "#ffffff").unwrap() - 1.0).abs() < 1e-9);
+        // WCAG's own worked example: #777 on white is just under 4.5.
+        let grey = contrast("#777777", "#ffffff").unwrap();
+        assert!((4.47..4.49).contains(&grey), "{grey}");
+        assert_eq!(contrast("#fff", "#000000"), None);
+        assert_eq!(contrast("red", "#000000"), None);
+    }
+
+    #[test]
+    fn names_round_trip_and_unknown_ones_fall_back() {
+        for (theme, _) in Theme::ALL {
+            assert_eq!(Theme::parse(theme.name()), theme);
+        }
+        assert_eq!(Theme::parse("solarized"), Theme::Default);
+        assert_eq!(Theme::Default.css(), Theme::Dark.css());
+    }
+
+    #[test]
+    fn the_default_is_the_stylesheets_own_palette() {
+        let css = include_str!("../templates/app/style.css");
+        let first = css.lines().find(|l| !l.is_empty()).unwrap();
+        // The stylesheet's first line is the fallback when /theme.css can't load: keep them equal.
+        let ours = Theme::Dark.css().replace(";color-scheme:dark}", "}");
+        assert_eq!(first, ours);
+    }
+
+    #[test]
+    fn following_the_device_carries_all_three() {
+        let css = Theme::System.css();
+        assert!(css.starts_with(&root(&DARK)));
+        assert!(css.contains(&format!(
+            "@media (prefers-color-scheme:light){{{}}}",
+            root(&LIGHT)
+        )));
+        assert!(css.contains(&format!(
+            "@media (prefers-contrast:more){{{}}}",
+            root(&CONTRAST)
+        )));
+    }
+}

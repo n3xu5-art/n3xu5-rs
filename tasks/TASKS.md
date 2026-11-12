@@ -1304,6 +1304,48 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-101 — choose a look: light, dark, high contrast, or follow my device · O · M · brief (C, 2026-11-11)
+`docs/design/UX-OPTIONS.md` slice 1 and `THEMES.md` §2–4. Change `crates/web` only. Already written
+by Claude, **don't change them:** `crates/web/src/theme.rs` (the presets, `Theme::ALL`, `Theme::parse`,
+`Theme::name`, `Theme::css`, with their contrast tests) and `crates/db/migrations/0028_theme.sql`
+(`users.theme`, `''` meaning the site default). Read both first, then `apps/settings.rs`,
+`session.rs`, `apps/mod.rs` (`Nav`) and `templates/app/base.html`.
+
+1. **The session knows the choice.** `Session` gains `pub theme: crate::theme::Theme`, read from
+   `users.theme` with `Theme::parse` in the same query that reads the other display preferences.
+2. **Choosing it.** On `/settings`, a field in the existing display form, first in the list:
+   `<label for="set-theme">look</label><select id="set-theme" aria-label="look" name="theme">` with one
+   `<option value="{name}">{label}</option>` per entry of `Theme::ALL`, the current one `selected`.
+   Saving stores `Theme::parse(&submitted).name()`, so nothing but a preset's name (or `''`) can ever be
+   stored. A form posted without a `theme` field (the calendar page's own display form posts the same
+   handler) must leave the stored theme as it is: check how that form is built and don't add the
+   field to it.
+3. **Serving it.** `GET /theme.css?t=<name>` on the site hosts returns `Theme::parse(t).css()` with
+   `Content-Type: text/css; charset=utf-8` and `Cache-Control: public, max-age=3600`. It needs no
+   session and reveals nothing: the body depends only on `t`. No `t`, or an unknown one, is the
+   default. Register it beside the other static site routes (`grep -n '"/datefmt.mjs"' -r crates/web/src`).
+4. **Using it.** `Nav` gains `pub theme: &'static str` (the name). In `templates/app/base.html`,
+   directly after `</style>`: when there's a nav and its theme isn't empty,
+   `<link rel="stylesheet" href="/theme.css?t={{ n.theme }}">`. Signed-out pages and members on the
+   default get no link and look exactly as today. Don't touch `templates/idp/` (whether the sign-in
+   pages follow a member's look is an open question for Nova).
+5. **Colours that bypass the tokens.** In `templates/app/style.css` only, below its first `:root`
+   line: where a literal colour is exactly the value of a `DARK` token in `theme.rs`, use the token
+   (`var(--…)`). Leave every other literal as it is and list each one (line and value) in your final
+   message, for Claude to decide. Don't touch colours in `.rs` files or other templates: mail HTML,
+   the QR code and members' own pages keep fixed colours on purpose.
+6. `node scripts/routes-rust.mjs` afterwards, so `docs/ROUTES-RS.md` lists the new route (this one
+   file outside `crates/web` is allowed).
+
+**Tests** (`crates/web/tests/settings.rs`, following what's there): choosing `light` then reloading
+`/settings` shows it selected and the page carries exactly one `/theme.css?t=light` link; posting
+`theme=<script>` stores the default and no link appears; a display form posted without `theme` keeps
+`light`; `/theme.css?t=light`, `?t=system` and `?t=nonsense` return `Theme::Light.css()`,
+`Theme::System.css()` and the default's, with the content type and cache header above, signed out;
+a member on the default and a signed-out page have no `/theme.css` link.
+**Don't:** change `theme.rs`, the migration, `headers.rs`, `templates/idp/`, any colour value, or `tasks/`.
+**Done when:** `just check` passes.
+
 ### RS-100 — the routes this server really has, generated · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O in one run, checked by C: 242 registrations; 29 reference routes marked for porting aren't here (listed at the end of `docs/ROUTES-RS.md`, to be sorted into "dropped on purpose" and "still owed")
 `docs/ROUTES.md` and `docs/routes.json` list the old JavaScript worker's routes (they're what the port
 was checked against). Nothing lists this server's. The 11-11 audit counted about 95 Rust routes that

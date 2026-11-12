@@ -33,6 +33,7 @@ pub mod seed;
 pub mod session;
 pub mod split;
 pub mod state;
+pub mod theme;
 pub mod user_pages;
 
 use std::net::SocketAddr;

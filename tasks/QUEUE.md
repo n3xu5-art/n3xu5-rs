@@ -21,6 +21,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 5 | TelevisionTimeMachine's two fixture tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1; its docs now name the Rust stack (`d9f20a7`) | Needs ffmpeg; the scorer's floors (AGENTS.md) are the parity test |
 | 6 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
 | 7 | OpenCampus onto `n3xu5-site` (its own binary) | O | C | `docs/design/SITES.md`, `crates/site/examples/hello.rs`; its 53 tests are the parity suite | Enrollments keyed on `sub` (Nova 11-12; OpenCampus decision 0009, `c084100`). Sign-in is already OIDC (`adcad43`) |
+| 8 | `/learn` page and `static/learn/` serving (Docs live-WIP, OpenCampus not live) | O | C | `docs/design/LEARN.md` §1, §3.1 test | Public, no account; links in `home.html` and the app nav |
+| 9 | Courses 1 to 6 with the codebase-to-course skill, one subagent each | S | C | `docs/design/LEARN.md` §2, §3 | C reads each before publishing; Nova's go to publish |
 
 ## Waiting on Nova
 
@@ -34,6 +36,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | MythOS licence; who LittleBrother is for | `docs/design/ALIGNMENT.md` |
 | A ceiling on the server's dependency tree? Does "compatible" (for others' tools) require Rust? Our own tools: yes (D-33) | `docs/design/SLIM.md` §8 |
 | Leptos as the one Rust browser UI; LicenseInjector's GUI; VIPLuxVac | `docs/design/RUST-ALL.md` §5 |
+| Which charter draft goes under Learn → OpenCampus | `docs/design/LEARN.md` §5 |
 
 ## Needs the strongest model (don't start these with less)
 

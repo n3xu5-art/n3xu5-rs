@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run the gate and say plainly whether it passed. Use this, not `just check | tail`: a pipe hides
+# the exit code (2026-11-11: a failing test was committed and pushed that way).
+#
+#   scripts/gate.sh            # just check   (skips page parity when no page can change)
+#   scripts/gate.sh full       # just check-full
+#
+# Prints one last line, `GATE PASS` or `GATE FAIL`, and exits 0 or 1. The whole output is in the
+# log it names. A pass means "safe to commit", not "reviewed": read the diff too.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+recipe=check
+[ "${1:-}" = full ] && recipe=check-full
+mkdir -p target/gate-logs
+log="target/gate-logs/$(date +%Y%m%d-%H%M%S)-$recipe.log"
+echo "gate: just $recipe, log: $log"
+just "$recipe" >"$log" 2>&1
+rc=$?
+grep -a -E "Summary \[|parity skipped|^parity:|passed, [0-9]+ failed|ROUTES-RS.md is|advisories (ok|FAILED)|^dependency trees|desktop-only" "$log" | sed 's/^ */  /'
+if [ "$rc" = 0 ]; then
+  echo "GATE PASS"
+else
+  echo "── first failures"
+  grep -a -n -E "FAIL \[|^error|panicked at|GUARD FAIL|recipe .* failed" "$log" | head -15
+  echo "GATE FAIL (exit $rc): read $log"
+fi
+exit "$rc"

@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes
+check: fmt-check clippy test deny typos wasm web-client routes tree
 
 fmt-check:
     cargo fmt --all --check
@@ -46,6 +46,10 @@ deny:
 
 typos:
     typos
+
+# Dependency-tree sizes, and no desktop-only crate in the server (docs/design/SLIM.md).
+tree:
+    scripts/tree-check.sh
 
 # docs/ROUTES-RS.md lists the routes this server really registers; it must match the code.
 routes:
@@ -121,7 +125,7 @@ guard:
     #!/usr/bin/env bash
     set -euo pipefail
     git rev-parse -q --verify HEAD >/dev/null || { echo "GUARD: no commit yet - needs a baseline commit first"; exit 1; }
-    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh scripts/canary-sign.sh deploy crates/db/migrations)
+    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh scripts/oc-run.sh scripts/oc-apply.sh scripts/gate.sh scripts/tree-check.sh scripts/canary-sign.sh deploy crates/db/migrations)
     if ! git diff --quiet HEAD -- "${guarded[@]}" || [ -n "$(git ls-files --others --exclude-standard -- "${guarded[@]}")" ]; then
         echo "GUARD FAIL: guarded files changed:"; git status --short -- "${guarded[@]}"; exit 1
     fi

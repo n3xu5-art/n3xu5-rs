@@ -118,6 +118,8 @@ in a port touches `n3xu5d`'s live behaviour until its window.
 
 ## 5. Questions for Nova
 
+**Decided 2026-11-12 (C, D-39 and D-40):** Leptos yes; LicenseInjector CLI only; VIPLuxVac stays on Pages until its client asks; OpenCampus settled by its decision 0009; MythOS GPL-3.0-or-later; LittleBrother is for people at risk.
+
 1. **S3:** Leptos as the one Rust browser UI (MythOS, and our `lemmy-ui-leptos` work)?
 2. **LicenseInjector:** keep a GUI (on `iced`), or CLI only?
 3. **VIPLuxVac:** port it, leave it on Cloudflare Pages, or ask the client?

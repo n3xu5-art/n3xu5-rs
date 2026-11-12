@@ -191,6 +191,8 @@ the VPS (expected 0).
 
 ## 4. Open questions for Nova
 
+**Decided 2026-11-12, D-41:** 4, `media.<handle>.n3xu5.art`; 6, the size leak is accepted for a personal library. The rest are facts only Nova knows.
+
 1. Where will her Jellyfin run: her house, her parents' house, or the VPS? (This decides
    everything in section 1.2.)
 2. Is 773 GB the whole library, or will it grow towards 2 TB?

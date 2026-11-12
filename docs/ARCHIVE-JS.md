@@ -28,6 +28,8 @@ repos. Nothing here has been done yet. **N** = Nova, **C** = Claude, **O** = Ope
 
 ## Decisions that are Nova's
 
+**Decided 2026-11-12 (C, under Nova's delegation): 2 to 4 as recommended, with dates. See D-37 in `tasks/00-RESTACK.md`.**
+
 1. **Page parity: keep or retire?** ✅ **Decided 2026-11-11 (Nova): keep it, without page bodies.** Status, redirects, content type and every non-page body are still compared; the look is free. The original question, for the record: It compares n3xu5d's pages byte for byte with the old JS server.
    It caught real porting bugs, but the site has moved on and new pages have no JS twin.
    *Recommended:* keep it for now. It costs nothing day to day since `just check` skips it unless a

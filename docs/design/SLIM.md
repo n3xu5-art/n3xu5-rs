@@ -139,5 +139,7 @@ publishing our own suite:
 - **Publishing our own piece is justified when it replaces more than one thing** across the stack
   (the candidate here is one sealed-file format), not when it adds an alternative.
 
-Open questions: should the standard set a ceiling for the server's tree, or only require that
+**Decided 2026-11-12, D-38:** no fixed ceiling, growth must be explained (the gate checks); "compatible" means interfaces for others' tools, Rust for ours.
+
+Open questions (answered by D-38): should the standard set a ceiling for the server's tree, or only require that
 growth is explained? And does "n3xu5-compatible" require Rust, or only the interfaces?

@@ -18,34 +18,31 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 2 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (3 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1, controlled-vocabulary 1.0.1; the brief works, but C must check each formula against the check's behaviour: H's CV-03 loosened the rule and was corrected) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
+| 7 | D-44 sealed secrets onto `aes-gcm`, step 1 (read both, re-seal at startup) | C | C | `tasks/00-RESTACK.md` D-44 | Crypto and a data rewrite: C writes it |
+| 8 | D-38 tree-check fails on unexplained growth | C | C | D-38 | Small |
+| 9 | D-42 one Markdown renderer in `crates/core` | O | C | brief to write | After 8 |
+| 10 | D-43 one JSON reply shape | O | C | brief to write | |
+| 11 | D-36 one read-only Caddy check in the weekly-deploy runbook | C | C | D-36 | Docs |
+| 12 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field | H | C | D-40 | Gitea only; check MythOS's remotes first |
 
 ## Waiting on Nova
 
 | What | Where the steps are |
 |---|---|
+| Archiving the JS site, D-37: your go for the D1/R2 export, then deleting the dormant Workers and p0rkch0p-intake's (D-45) in the 11-25 window; archiving the GitHub repo in its settings | `docs/ARCHIVE-JS.md` |
 | Restore a backup downloaded from B2 | `docs/RUNBOOK-b2-restore.md` |
 | The weekly deploy, Wednesday 01:00 ET | `docs/RUNBOOK-weekly-deploy.md` |
-| Archive decisions 2 to 4 | `docs/ARCHIVE-JS.md` |
-| Where Jellyfin runs; whether friends share the library | `docs/design/MEDIA.md` §4 |
+| Where Jellyfin runs, how big the library gets, whether friends watch, the VPS's bandwidth (facts only you know; the design questions are D-41) | `docs/design/MEDIA.md` §4 |
 | Governance path | Vault `00-core/governance/governance-options.md` |
-| MythOS licence; who LittleBrother is for | `docs/design/ALIGNMENT.md` |
-| A ceiling on the server's dependency tree? Does "compatible" (for others' tools) require Rust? Our own tools: yes (D-33) | `docs/design/SLIM.md` §8 |
-| Leptos as the one Rust browser UI; LicenseInjector's GUI; VIPLuxVac | `docs/design/RUST-ALL.md` §5 |
 | Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
-| `/api/messages` (the old public contact form and its admin list): retire it, since `/support` tickets cover it (recommended), or port it? | `docs/audit-2026-11-11.md`, routes sorted 11-12 |
-| Does anything outside n3xu5d (Caddy `forward_auth`, nginx `auth_request`) still call the old `/auth/authorize` check? Not built in Rust | the same |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
-| p0rkch0p-intake: port it (RUST-ALL wave 2) or retire it? Found 11-12: its page only copies or downloads the answers and never calls the Worker, which emails you and is unused; it's one questionnaire for Doug. *Recommended:* retire the Worker; if the page is still wanted, it's a static page, not a module | `WebDev/p0rkch0p-intake`, `docs/design/SITES.md` §1 |
 
 ## Needs the strongest model (don't start these with less)
 
 | Task | Why |
 |---|---|
-| `chacha20poly1305` → `aes-gcm` for sealed secrets, with a re-encrypt migration (`SLIM.md` §2) | Cryptography and a data migration |
 | `/login/salt` tells old accounts apart (audit top ten, 8) | Sign-in design |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
-| One Markdown renderer in `crates/core` (`SLIM.md` §4) | Two renderers with different rules: decide which behaviour wins, then it's an `O` task |
-| The JSON reply builders (`SLIM.md` §4) | They differ by module; decide the one shape |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
 

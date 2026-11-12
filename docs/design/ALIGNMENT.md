@@ -44,6 +44,8 @@ Order: 1 now (cheap, makes later work safe), 2 and 3 after Nova answers the ques
 
 ## Questions for Nova
 
+**Decided 2026-11-12, D-40:** 1, GPL-3.0-or-later; 3, people at risk of surveillance (encrypted at rest, the crowdsource server for no one else until it signs in through the IdP). 2 and 4 stay open.
+
 1. MythOS: open source under GPL-3.0-or-later, or closed?
 2. MythOS: is anyone using sign-in there today? If so, item 1 jumps the queue.
 3. LittleBrother: who is it for, and should the crowdsource server ever be offered to others?

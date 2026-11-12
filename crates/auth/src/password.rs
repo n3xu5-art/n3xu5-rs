@@ -21,7 +21,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use pbkdf2::pbkdf2_hmac;
 use sha2::Sha256;
-use subtle::ConstantTimeEq;
 
 /// Iteration count for new PBKDF2 hashes, as in the reference's `PBKDF2_ITERS`.
 pub const PBKDF2_ITERS: u32 = 100_000;
@@ -145,7 +144,7 @@ fn verify_pbkdf2(password: &str, stored: &str) -> bool {
         STANDARD.encode(&salt),
         STANDARD.encode(derived)
     );
-    constant_time_eq(candidate.as_bytes(), stored.as_bytes())
+    crate::ct_eq(candidate.as_bytes(), stored.as_bytes())
 }
 
 /// `parseInt` for the leading decimal digits, which is what the reference feeds to
@@ -168,10 +167,6 @@ fn js_parse_int(s: &str) -> Option<i64> {
 
     let value: i64 = digits.parse().ok()?;
     Some(if negative { -value } else { value })
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && bool::from(a.ct_eq(b))
 }
 
 #[cfg(test)]

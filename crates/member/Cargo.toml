@@ -14,7 +14,7 @@ base64 = { workspace = true }
 keyring = { workspace = true }
 n3xu5-client = { workspace = true }
 n3xu5-pgp = { workspace = true }
-rand = { workspace = true }
+getrandom = { workspace = true }
 reqwest = { workspace = true, features = ["native-tls"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

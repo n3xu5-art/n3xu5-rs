@@ -1186,9 +1186,8 @@ mod api {
         // Once a verifier is on file, only someone who has unwrapped the data key can replace
         // its wrappers (a stolen session alone can't lock the member out of their data).
         if let Some(held) = held.as_deref().filter(|h| !h.is_empty()) {
-            use subtle::ConstantTimeEq as _;
             let shown = verifier.as_deref().unwrap_or("");
-            if !bool::from(held.as_bytes().ct_eq(shown.as_bytes())) {
+            if !n3xu5_auth::ct_eq(held.as_bytes(), shown.as_bytes()) {
                 return Ok(AppError::new(
                     StatusCode::FORBIDDEN,
                     "unlock your data key first: changing how it's protected needs proof you hold it",
@@ -1274,9 +1273,8 @@ mod api {
         .await?;
         let (held, pass_hash, recovery, auth_salt, auth_v) = row;
         {
-            use subtle::ConstantTimeEq as _;
             let held = held.unwrap_or_default();
-            if held.is_empty() || !bool::from(held.as_bytes().ct_eq(shown.as_bytes())) {
+            if held.is_empty() || !n3xu5_auth::ct_eq(held.as_bytes(), shown.as_bytes()) {
                 return Ok(forbidden_without_key());
             }
         }

@@ -40,7 +40,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Task | Why |
 |---|---|
 | `chacha20poly1305` → `aes-gcm` for sealed secrets, with a re-encrypt migration (`SLIM.md` §2) | Cryptography and a data migration |
-| One `new_token()`, one constant-time compare (`SLIM.md` §4) | Security primitives |
 | `crates/oidc-rp`: Rust sign-in for ported sites, then `rp.rs` on it (`RUST-ALL.md` S1) | Sign-in; every wave-2 port waits on it |
 | The site pattern (`RUST-ALL.md` S2) | One skeleton for every ported site; design |
 | `/login/salt` tells old accounts apart (audit top ten, 8) | Sign-in design |
@@ -64,6 +63,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | One constant-time compare (`n3xu5_auth::ct_eq`), one RNG path (`getrandom`) | C | this commit |
 | 11-12 | `just check` gates: opencampus (C), forge (H), s-ide (H) | H, C; reviewed by C | opencampus `558604a` · forge `fd0d870` `ab0472b` · s-ide `5d52c1d` |
 | 11-12 | OpenCampus sign-in onto OIDC (in `WebDev/opencampus`) | H, reviewed by C | `adcad43` |
 | 11-12 | RS-103 one copy of each helper (`util.rs`) · RS-106 text size | O, reviewed by C | `cd1aa8a` `dd55942` |

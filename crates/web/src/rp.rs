@@ -31,7 +31,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::Deserialize;
 use sha2::Digest as _;
-use subtle::ConstantTimeEq;
 
 use crate::config::TenantKind;
 use crate::error::AppError;
@@ -260,8 +259,9 @@ async fn callback(
         r
     };
     // Only the browser that started this sign-in may finish it.
-    let started_here = token(&headers, crate::cookies::rp())
-        .is_some_and(|c| !q.state.is_empty() && bool::from(c.as_bytes().ct_eq(q.state.as_bytes())));
+    let started_here = token(&headers, crate::cookies::rp()).is_some_and(|c| {
+        !q.state.is_empty() && n3xu5_auth::ct_eq(c.as_bytes(), q.state.as_bytes())
+    });
     if !started_here {
         return fail("This sign-in wasn't started in this browser, or it expired. Start again.");
     }

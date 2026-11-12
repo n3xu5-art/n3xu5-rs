@@ -14,7 +14,6 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use hkdf::Hkdf;
-use rand::RngCore as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization as _;
@@ -186,7 +185,7 @@ pub fn open_blob(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, ClientError> {
 /// `encryptBlob`.
 pub fn seal_blob(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, ClientError> {
     let mut iv = [0u8; IV_LEN];
-    rand::rngs::OsRng.fill_bytes(&mut iv);
+    getrandom::getrandom(&mut iv).expect("the OS random number generator is required");
     let body = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key))
         .encrypt(&Nonce::from(iv), plain)
         .map_err(|_| ClientError::NotOpened)?;

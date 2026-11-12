@@ -36,7 +36,6 @@ use n3xu5_api::federation::{Claims, Discovery, TokenResponse};
 use n3xu5_api::wire::OAuthError;
 use serde::Deserialize;
 use sqlx::SqlitePool;
-use subtle::ConstantTimeEq;
 
 use crate::error::AppError;
 use crate::idp::{
@@ -103,7 +102,7 @@ fn public_cache(mut res: Response) -> Response {
 }
 
 fn ct_eq(a: &str, b: &str) -> bool {
-    a.len() == b.len() && bool::from(a.as_bytes().ct_eq(b.as_bytes()))
+    n3xu5_auth::ct_eq(a.as_bytes(), b.as_bytes())
 }
 
 // ── discovery and keys ───────────────────────────────────────────────────────────────────

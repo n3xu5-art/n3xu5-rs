@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use n3xu5_client::KeyInfo;
-use rand::RngCore as _;
 use sha2::{Digest as _, Sha256};
 
 pub use keep::Keep;
@@ -81,7 +80,7 @@ fn http_client() -> Result<reqwest::blocking::Client> {
 
 fn random_token(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
-    rand::rngs::OsRng.fill_bytes(&mut buf);
+    getrandom::getrandom(&mut buf).expect("the OS random number generator is required");
     URL_SAFE_NO_PAD.encode(buf)
 }
 

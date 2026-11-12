@@ -30,7 +30,6 @@ futures-util = { workspace = true }
 reqwest = { workspace = true, features = ["json", "native-tls"] }
 p256 = { workspace = true }
 rand = { workspace = true }
-subtle = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 webauthn-rs = { workspace = true }

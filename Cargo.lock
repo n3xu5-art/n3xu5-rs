@@ -3183,7 +3183,6 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.2.17",
  "hkdf 0.13.0",
- "rand 0.8.8",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -3214,10 +3213,10 @@ name = "n3xu5-member"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "getrandom 0.2.17",
  "keyring",
  "n3xu5-client",
  "n3xu5-pgp",
- "rand 0.8.8",
  "reqwest",
  "serde_json",
  "sha2 0.11.1",
@@ -3281,7 +3280,6 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.1",
  "sqlx",
- "subtle",
  "thiserror 2.0.21",
  "tokio",
  "toml",

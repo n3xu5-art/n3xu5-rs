@@ -46,7 +46,7 @@ helpers (§4), and doing the same cryptography in Rust and in JavaScript (§5).
 | Encryption with a key | `aes-gcm` (keys and files, must match the browser's WebCrypto) and `chacha20poly1305` (authenticator secrets at rest, server only) | **merge:** move the server-only use to `aes-gcm`, with a re-encrypt migration. C designs it (crypto); small |
 | Signatures | `ed25519-dalek` (signed requests from the mail bridge) and `p256` (ID tokens must be ES256 for OIDC clients) | **keep:** different jobs, both fixed by outside formats |
 | Hashing | `sha2` everywhere; `sha1` once (WKD lookups, which the spec defines with SHA-1) | **keep:** the one SHA-1 is a protocol requirement, not a choice |
-| Randomness | `rand` (27 sites) and `getrandom` (12 sites), and two ways to make a token | **merge:** one `new_token()` on `getrandom`, used everywhere; `rand` stays only where a library's API demands its traits |
+| Randomness | `rand` (27 sites) and `getrandom` (12 sites), and two ways to make a token | **merged 11-12:** every crate gets OS randomness from `getrandom`; `client` and `member` no longer name `rand`. `rand` stays only where a library demands its traits (rPGP, `p256` key generation, tests). **Kept:** one token helper per crate (`web`'s `idp::new_token`, `store`'s file key, `member`'s), because a shared home would pull Argon2, PBKDF2 and TOTP into the desktop app's tree. The dependency counts didn't move (`rand` still arrives through rPGP) |
 | Errors | `anyhow` in the two binaries, `thiserror` in libraries | **keep:** that split is the usual one and each has nine sites |
 | Declared, used by no crate | `tower-http`, `tower_governor`, `time` | **cut** from `[workspace.dependencies]`. They add no weight today, but the table is the list of what agents may reach for |
 | Rate limiting | `governor` directly; `tower_governor` declared | covered by the row above |
@@ -80,7 +80,7 @@ These are ours to fix, cheap, and they're where "seven ways" is literally true:
 | Query-string reading | 4 | `axum::extract::Query` | **merge** |
 | Form parsing | 4 (`mail_send` twice, `support`, `mail`) | `url::form_urlencoded`, already used in `crates/member` | **merge** |
 | Percent-decoding | 1 by hand (`portal.rs`) | `percent-encoding`, already in the tree | **merge** |
-| Constant-time compare | 3 (one is only a length check) | `subtle::ConstantTimeEq` behind one function | **merge**; C reads this one, it's security code |
+| Constant-time compare | 4 (`password.rs`, `oidc.rs`, `rp.rs`, `account.rs` twice); `groups.rs` `ct_ok` is a ciphertext size check, not a compare | **merged 11-12:** `n3xu5_auth::ct_eq`; `web` no longer names `subtle` |
 | Random token | 2 (two RNG paths) | §2's `new_token()` | **merge** |
 | SHA-256 as hex | 1, with hand-written hex | fine as one function; no new crate for hex | **keep** |
 | "now" in seconds | 3 wrappers of one | call `idp::now_secs` directly | **merge** |

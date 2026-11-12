@@ -1,0 +1,7 @@
+name = "Matrix client discovery"
+
+[[step]]
+name = "404 until a homeserver is configured (the seed sets none)"
+path = "/.well-known/matrix/client"
+[step.expect]
+status = 404

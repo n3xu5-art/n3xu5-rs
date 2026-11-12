@@ -9,12 +9,13 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 250 (250 distinct method/path pairs)
-- **Listed for porting but not found here:** 29
+- **Registrations:** 251 (251 distinct method/path pairs)
+- **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
 |---|---|---|---|---|
 | ANY | `/` | `root` | `crates/web/src/idp.rs:72` | idp |
+| GET | `/.well-known/matrix/client` | `matrix_discovery` | `crates/web/src/apps/chat.rs:26` | site |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:57` | idp |
 | POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:83` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
@@ -143,13 +144,13 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/canary` | `canary` | `crates/web/src/apps/policy.rs:42` | site |
 | GET | `/canary.asc` | `canary_signed` | `crates/web/src/apps/policy.rs:43` | site |
 | GET | `/canary/key.asc` | `canary_key` | `crates/web/src/apps/policy.rs:44` | site |
-| ANY | `/chat` | `page` | `crates/web/src/apps/chat.rs:21` | site |
-| ANY | `/chat/` | `page` | `crates/web/src/apps/chat.rs:22` | site |
+| ANY | `/chat` | `page` | `crates/web/src/apps/chat.rs:23` | site |
+| ANY | `/chat/` | `page` | `crates/web/src/apps/chat.rs:24` | site |
 | GET | `/chat/login` | `login` | `crates/web/src/rp.rs:58` | site |
 | POST | `/chat/login` | `login` | `crates/web/src/rp.rs:58` | site |
 | GET | `/chat/logout` | `logout` | `crates/web/src/rp.rs:59` | site |
 | POST | `/chat/logout` | `logout` | `crates/web/src/rp.rs:59` | site |
-| ANY | `/chat/{*rest}` | `page` | `crates/web/src/apps/chat.rs:23` | site |
+| ANY | `/chat/{*rest}` | `page` | `crates/web/src/apps/chat.rs:25` | site |
 | GET | `/credits` | `credits` | `crates/web/src/apps/policy.rs:40` | site |
 | GET | `/drive` | `page` | `crates/web/src/apps/drive.rs:27` | site |
 | GET | `/drive.mjs` | `module` | `crates/web/src/apps/drive.rs:29` | site |
@@ -271,7 +272,6 @@ Rows in `docs/routes.json` with `"worker": "auth"` and `"port": "yes"` whose met
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/.well-known/matrix/client` | 404 unless CHAT_MATRIX_HOMESERVER is configured; CORS *. |
 | GET | `/admin/verify` |  |
 | POST | `/admin/verify` |  |
 | GET | `/api/account/udk` |  |

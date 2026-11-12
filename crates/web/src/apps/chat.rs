@@ -9,8 +9,10 @@
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::Response;
-use axum::routing::any;
+use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
+use n3xu5_api::federation::{Homeserver, MatrixClient};
 use n3xu5_core::Role;
 
 use super::{App, esc};
@@ -21,6 +23,41 @@ pub fn routes() -> Router<AppState> {
         .route("/chat", any(page))
         .route("/chat/", any(page))
         .route("/chat/{*rest}", any(page))
+        .route("/.well-known/matrix/client", get(matrix_discovery))
+}
+
+/// Matrix client discovery, as the reference serves it: public, CORS `*`, and 404 until
+/// `CHAT_MATRIX_HOMESERVER` holds a valid host. Federation is off, so there is no `/server` file.
+fn matrix_client(hs: &str) -> Option<MatrixClient> {
+    host_ok(hs).then(|| MatrixClient {
+        homeserver: Homeserver {
+            base_url: format!("https://{hs}"),
+        },
+    })
+}
+
+async fn matrix_discovery(State(state): State<AppState>) -> Response {
+    let hs = state
+        .0
+        .env
+        .get("CHAT_MATRIX_HOMESERVER")
+        .map_or("", String::as_str);
+    match matrix_client(hs).and_then(|m| serde_json::to_string(&m).ok()) {
+        Some(json) => (
+            [
+                (CONTENT_TYPE, "application/json"),
+                (ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+            ],
+            json,
+        )
+            .into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            [(CONTENT_TYPE, "text/plain; charset=utf-8")],
+            "not found",
+        )
+            .into_response(),
+    }
 }
 
 fn host_ok(v: &str) -> bool {
@@ -125,6 +162,17 @@ async fn page(app: App, State(state): State<AppState>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matrix_discovery_from_config_checked() {
+        let m = matrix_client("matrix.example.org").unwrap();
+        assert_eq!(
+            serde_json::to_string(&m).unwrap(),
+            r#"{"m.homeserver":{"base_url":"https://matrix.example.org"}}"#
+        );
+        assert!(matrix_client("").is_none());
+        assert!(matrix_client("x\"><script>").is_none());
+    }
 
     #[test]
     fn cards_from_config_checked_and_escaped() {

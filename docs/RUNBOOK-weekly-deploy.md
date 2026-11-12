@@ -57,7 +57,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
       database and `-wal`, and we only open our own; sqlx 0.9.0 pins the old version.
 - [ ] **Two new sentences on the privacy page:** what happens to mail you send (it passes through
       the server and Resend; attachments wait in memory up to an hour), and that the sign-in site
-      remembers which look you chose in a cookie. Read them at `crates/web/static-pages/privacy.html`.
+      remembers which look and text size you chose in a cookie (text size added with RS-106). Read them at `crates/web/static-pages/privacy.html`.
 - [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
 
 ### Going out with the server (one `redeploy.sh`)
@@ -65,6 +65,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 | What members will notice | Commit |
 |---|---|
 | A look: light, dark, high contrast, or follow my device, on every page and the sign-in pages | `7d942c7` `8d482f1` `e3be0dd` |
+| Text size: small, normal, large or larger, on `/settings`, every page and the sign-in pages | `dd55942` |
 | Skip link, a main landmark, visible focus, labelled settings | `62568c2` |
 | Attachments show in `n3x me` and the desktop app (the app is a separate build, not this deploy) | `5ab13f4` |
 | New accounts wait 24 hours before sending mail; a site-wide cap of 80 a day | `5d4205b` |
@@ -77,8 +78,8 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 | `rustix` 1.1.6 | `373ddd5` |
 
 **Migrations that will run on live data:** `0027_expiry_indexes` (six indexes), `0028_theme`
-(one column, default `''`). Both only add; neither rewrites a row. `0029_text_size` goes too if
-RS-106 has landed by then.
+(one column, default `''`), `0029_text_size` (one column, default `''`; RS-106 landed in
+`dd55942`). All three only add; none rewrites a row.
 
 **Config keys available after the deploy** (all optional, defaults in brackets): under
 `[rate_limits]`: `SEND_MIN_AGE` (86400), `RL_SEND_SITE` (80 a day). Leave them out to take the

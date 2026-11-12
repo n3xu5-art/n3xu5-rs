@@ -78,6 +78,8 @@ pub struct Nav {
     pub handle: String,
     /// The member's date preferences (RS-91), as the `<meta name="n3xu5-dates">` JSON.
     pub dates: String,
+    /// The member's choice of look (RS-101), a preset name or empty for the site's own.
+    pub theme: &'static str,
 }
 
 impl Nav {
@@ -109,6 +111,7 @@ impl Nav {
                 "clock_24h": s.clock_24h,
             })
             .to_string(),
+            theme: s.theme.name(),
         }
     }
 }

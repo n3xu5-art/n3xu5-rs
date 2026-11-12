@@ -35,8 +35,8 @@ Only time and number display, all on `/settings` (`crates/web/src/apps/settings.
 
 | # | What a member gets | Work | Owner |
 |---|---|---|---|
-| 1 | **Light, dark, high-contrast, or follow my system.** One choice on `/settings`, no JavaScript | A `users.theme` column; presets as token sets; `GET /theme.css` per member (THEMES §3, §4); the hard-coded colours moved onto tokens; the parity change above | C designs the presets and contrast pairs; O does the token sweep from a brief |
-| 2 | **The shell is accessible:** skip link, `<main>`, real labels, visible focus | Template edits; a check in the gate that every preset's text pairs meet WCAG AA (THEMES §5) | O, from a brief; C writes the contrast check |
+| 1 ✅ built 11-11 (RS-101), not deployed | **Light, dark, high-contrast, or follow my system.** One choice on `/settings`, no JavaScript | A `users.theme` column; presets as token sets; `GET /theme.css` per member (THEMES §3, §4); the hard-coded colours moved onto tokens; the parity change above | C designs the presets and contrast pairs; O does the token sweep from a brief |
+| 2 ✅ built 11-11 (RS-99), not deployed | **The shell is accessible:** skip link, `<main>`, real labels, visible focus | Template edits; a check in the gate that every preset's text pairs meet WCAG AA (THEMES §5) | O, from a brief; C writes the contrast check |
 | 3 | **Text size and spacing:** small, normal, large; compact or roomy | Two more columns, two more tokens (`--scale`, `--gap`); the 560 px column widens with it | O |
 | 4 | **Less motion, and a readable font option** beside Obel Mono | `prefers-reduced-motion` honoured everywhere plus an explicit switch; a second bundled face (licence checked first) | O; N picks the face |
 | 5 | **A home page you arrange:** choose and order the hub's tiles, pick the start page | A small JSON preference; `/hub` reads it | C designs, O builds |

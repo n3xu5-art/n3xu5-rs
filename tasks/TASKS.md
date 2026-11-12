@@ -1304,7 +1304,12 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
-### RS-101 — choose a look: light, dark, high contrast, or follow my device · O · M · brief (C, 2026-11-11)
+### RS-101 — choose a look: light, dark, high contrast, or follow my device · O · M · brief (C, 2026-11-11) · ✅ done 11-11 by O in one run, reviewed and checked in a browser by C
+**Checked in a browser (test server, all three presets, ten signed-in pages):** no text under 4.5:1.
+**Fixed in review:** hover text was hard-coded white (invisible on light); today's calendar cell laid its
+wash over the grid's border colour; a checkers piece had been tied to the text colour.
+**Left for RS-102:** pages drawn without the signed-in shell (`/support`, `/finances`, the home page, the
+legal pages) and the sign-in pages don't follow the member's look yet.
 `docs/design/UX-OPTIONS.md` slice 1 and `THEMES.md` §2–4. Change `crates/web` only. Already written
 by Claude, **don't change them:** `crates/web/src/theme.rs` (the presets, `Theme::ALL`, `Theme::parse`,
 `Theme::name`, `Theme::css`, with their contrast tests) and `crates/db/migrations/0028_theme.sql`

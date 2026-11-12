@@ -11,7 +11,7 @@ a:focus-visible,button:focus-visible,input[type=submit]:focus-visible,input[type
 textarea.compose{font-size:.9rem;min-height:14rem;word-break:normal;field-sizing:content;max-height:60vh}
 input[type=submit],button{width:auto;background:none;border:1px solid var(--accent2);color:var(--accent);font-family:inherit;font-size:.85rem;padding:.55rem 1.25rem;cursor:pointer}
 input[type=submit]{margin-top:1rem}
-input[type=submit]:hover,button:hover{background:var(--glow);color:#fff}.ok{color:var(--ok)}.err{color:var(--bad)}.hint{font-size:.74rem;color:var(--dim);font-style:italic;margin-top:.4rem}
+input[type=submit]:hover,button:hover{background:var(--glow);color:var(--fg)}.ok{color:var(--ok)}.err{color:var(--bad)}.hint{font-size:.74rem;color:var(--dim);font-style:italic;margin-top:.4rem}
 h1{font-weight:900;font-size:1.4rem;margin-bottom:.6rem}h1 em{color:var(--accent);font-style:normal}h2{font-size:.72rem;text-transform:uppercase;letter-spacing:.15em;color:var(--accent2);margin:1.4rem 0 .5rem}
 select{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--fg);font-family:inherit;font-size:.9rem;padding:.55rem .7rem}
 table{width:100%;border-collapse:collapse;font-size:.85rem;margin:.6rem 0}td,th{text-align:left;padding:.45rem .3rem;border-bottom:1px solid var(--border)}th{color:var(--accent2);font-size:.66rem;text-transform:uppercase;letter-spacing:.1em}pre{white-space:pre-wrap;word-break:break-all;font-size:.66rem;color:var(--dim);background:var(--bg);border:1px solid var(--border);padding:.7rem;max-height:200px;overflow:auto}
@@ -21,7 +21,7 @@ table{width:100%;border-collapse:collapse;font-size:.85rem;margin:.6rem 0}td,th{
 .app-nav a:hover{color:var(--accent)}.app-nav a.active{color:var(--accent);border-bottom:1px solid var(--accent2)}
 .app-nav .who{margin-left:auto;color:var(--dim);font-size:.78rem}.app-nav .who a{color:var(--dim);text-decoration:underline}
 .cta{display:inline-block;border:1px solid var(--accent2);color:var(--accent);font-size:.85rem;padding:.4rem 1rem;text-decoration:none;margin:.4rem 0}
-.cta:hover{background:var(--glow);color:#fff}
+.cta:hover{background:var(--glow);color:var(--fg)}
 .summary{color:var(--dim);font-size:.82rem;margin-bottom:.8rem}
 textarea.challenge{width:100%;font-size:.68rem;line-height:1.35;word-break:break-all;resize:vertical;color:var(--dim);background:var(--bg);cursor:text}
 textarea.challenge:focus{border-color:var(--accent2);color:var(--fg);outline:none}
@@ -99,7 +99,7 @@ table tr:hover td{background:rgba(255,255,255,.02)}
 .cal-grid .ch{background:var(--bg);color:var(--accent2);text-align:center;font-size:.66rem;text-transform:uppercase;letter-spacing:.1em;padding:.4rem .2rem;font-weight:600}
 .cal-grid .cd{background:var(--bg2);min-height:5rem;padding:.35rem .4rem;vertical-align:top;min-width:0;overflow:hidden}
 .cal-grid .cd.empty{opacity:.3}
-.cal-grid .cd.today{border:1px solid var(--accent2);background:var(--glow)}
+.cal-grid .cd.today{border:1px solid var(--accent2);background:linear-gradient(var(--glow),var(--glow)),var(--bg2)}
 .cal-grid .dn{color:var(--dim);font-size:.72rem;margin-bottom:.2rem}
 .cal-grid .de{font-size:.68rem;padding:.12rem .25rem;margin:.1rem 0;border-left:2px solid var(--accent2);color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-decoration:none;display:block}
 .cal-grid .de.pub{border-color:var(--ok)}

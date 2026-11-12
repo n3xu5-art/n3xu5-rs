@@ -317,3 +317,154 @@ async fn the_idp_login_page_has_the_skip_link_and_a_main() {
         r.body
     );
 }
+
+fn signed_out(state: &n3xu5_web::state::AppState) -> Client {
+    let mut c = Client::on(state);
+    c.host = COOP.into();
+    c
+}
+
+#[tokio::test]
+async fn choosing_light_saves_it_and_links_the_stylesheet() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "theme=light",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+
+    let stored: String = sqlx::query_scalar("SELECT theme FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(stored, "light");
+
+    let r = bob.get("/settings").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        r.body
+            .contains("<option value=\"light\" selected>light</option>"),
+        "{}",
+        r.body
+    );
+    assert_eq!(
+        r.body
+            .matches("<link rel=\"stylesheet\" href=\"/theme.css?t=light\">")
+            .count(),
+        1,
+        "exactly one theme link:\n{}",
+        r.body
+    );
+}
+
+#[tokio::test]
+async fn a_tampered_theme_stores_the_default_and_links_nothing() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "theme=%3Cscript%3E",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+
+    let stored: String = sqlx::query_scalar("SELECT theme FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(stored, "", "only a preset name (or nothing) is stored");
+
+    let r = bob.get("/settings").await;
+    assert!(!r.body.contains("/theme.css"), "{}", r.body);
+    assert!(
+        r.body
+            .contains("<option value=\"\" selected>site default</option>"),
+        "{}",
+        r.body
+    );
+}
+
+#[tokio::test]
+async fn a_form_without_theme_keeps_the_stored_choice() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "theme=light",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+
+    // The calendar page's own display form posts this handler, without a theme field.
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "week_start=1",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+
+    let stored: String = sqlx::query_scalar("SELECT theme FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(stored, "light");
+
+    let r = bob.get("/settings").await;
+    assert_eq!(
+        r.body
+            .matches("<link rel=\"stylesheet\" href=\"/theme.css?t=light\">")
+            .count(),
+        1,
+        "{}",
+        r.body
+    );
+}
+
+#[tokio::test]
+async fn theme_css_serves_a_preset_to_anyone() {
+    let (_, state) = Client::new().await;
+    let mut c = signed_out(&state);
+
+    let r = c.get("/theme.css?t=light").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.headers.get("content-type").unwrap().to_str().unwrap(),
+        "text/css; charset=utf-8"
+    );
+    assert_eq!(
+        r.headers.get("cache-control").unwrap().to_str().unwrap(),
+        "public, max-age=3600"
+    );
+    assert_eq!(r.body, n3xu5_web::theme::Theme::Light.css());
+
+    let r = c.get("/theme.css?t=system").await;
+    assert_eq!(r.body, n3xu5_web::theme::Theme::System.css());
+
+    let r = c.get("/theme.css?t=nonsense").await;
+    assert_eq!(r.body, n3xu5_web::theme::Theme::Default.css());
+
+    let r = c.get("/theme.css").await;
+    assert_eq!(r.body, n3xu5_web::theme::Theme::Default.css());
+}
+
+#[tokio::test]
+async fn a_member_on_the_default_and_a_signed_out_page_have_no_theme_link() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = bob.get("/settings").await;
+    assert!(!r.body.contains("/theme.css"), "{}", r.body);
+
+    let mut nobody = signed_out(&state);
+    let r = nobody.get("/settings").await;
+    assert!(!r.body.contains("/theme.css"), "{}", r.body);
+}

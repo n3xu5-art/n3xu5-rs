@@ -6,21 +6,24 @@ use std::collections::BTreeMap;
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{OriginalUri, State};
+use axum::extract::{OriginalUri, Query, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::Response;
-use axum::routing::any;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
 
 use super::{App, esc};
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
 use crate::state::AppState;
+use crate::theme::Theme;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/settings", any(page))
         .route("/settings/", any(page))
+        .route("/theme.css", get(theme_css))
 }
 
 const WEEKDAYS: [&str; 7] = [
@@ -80,6 +83,7 @@ pub(crate) struct DisplayPrefs {
     pub time_zone: String,
     pub calendar_system: String,
     pub numerals: String,
+    pub theme: Theme,
 }
 
 impl Default for DisplayPrefs {
@@ -91,6 +95,7 @@ impl Default for DisplayPrefs {
             time_zone: String::new(),
             calendar_system: "gregory".into(),
             numerals: "latn".into(),
+            theme: Theme::Default,
         }
     }
 }
@@ -104,8 +109,26 @@ impl DisplayPrefs {
             time_zone: s.time_zone.clone(),
             calendar_system: s.calendar_system.clone(),
             numerals: s.numerals.clone(),
+            theme: s.theme,
         }
     }
+}
+
+/// The look picker (RS-101), only on `/settings`: the calendar's own display form posts the same
+/// handler without it, and an absent field leaves the stored choice alone.
+pub(crate) fn theme_html(p: &DisplayPrefs) -> String {
+    let mut options = String::new();
+    for (theme, label) in Theme::ALL {
+        options.push_str(&format!(
+            "<option value=\"{}\"{}>{}</option>",
+            theme.name(),
+            if p.theme == theme { " selected" } else { "" },
+            label
+        ));
+    }
+    format!(
+        "<label for=\"set-theme\">look</label><select id=\"set-theme\" aria-label=\"look\" name=\"theme\">{options}</select>"
+    )
 }
 
 /// The display form's fields, shared by `/settings` and the calendar page's own form.
@@ -183,8 +206,8 @@ pub(crate) fn fields_html(p: &DisplayPrefs) -> String {
 
 /// The member's display preferences, as stored.
 async fn prefs(db: &sqlx::SqlitePool, user_id: i64) -> Result<DisplayPrefs, AppError> {
-    let row: Option<(i64, i64, String, String, String, String)> = sqlx::query_as(
-        "SELECT week_start, clock_24h, date_format, time_zone, calendar_system, numerals
+    let row: Option<(i64, i64, String, String, String, String, String)> = sqlx::query_as(
+        "SELECT week_start, clock_24h, date_format, time_zone, calendar_system, numerals, theme
            FROM users WHERE id = ?",
     )
     .bind(user_id)
@@ -197,6 +220,7 @@ async fn prefs(db: &sqlx::SqlitePool, user_id: i64) -> Result<DisplayPrefs, AppE
         time_zone: r.3,
         calendar_system: r.4,
         numerals: r.5,
+        theme: Theme::parse(&r.6),
     }))
 }
 
@@ -279,9 +303,14 @@ async fn page(
             }
             p.time_zone = v.clone();
         }
+        // The look is a preset name or empty; anything else falls back to the site default rather
+        // than being stored (RS-101). No 400 here: a stale or tampered picker just gets the default.
+        if let Some(v) = f.get("theme") {
+            p.theme = Theme::parse(v);
+        }
         sqlx::query(
             "UPDATE users SET week_start = ?, clock_24h = ?, date_format = ?, time_zone = ?,
-                    calendar_system = ?, numerals = ? WHERE id = ?",
+                    calendar_system = ?, numerals = ?, theme = ? WHERE id = ?",
         )
         .bind(p.week_start)
         .bind(p.clock_24h)
@@ -289,6 +318,7 @@ async fn page(
         .bind(&p.time_zone)
         .bind(&p.calendar_system)
         .bind(&p.numerals)
+        .bind(p.theme.name())
         .bind(sess.user_id.0)
         .execute(&db)
         .await?;
@@ -321,6 +351,7 @@ async fn page(
 <p class=\"hint\">how dates and times are shown to you.</p>
 <form method=\"post\" action=\"/settings\">
   {}
+  {}
   <input type=\"submit\" value=\"save\">
 </form>
 <h2>chat</h2>
@@ -330,6 +361,7 @@ async fn page(
         } else {
             ""
         },
+        theme_html(&p),
         fields_html(&p),
     );
     Ok(super::doc(
@@ -339,4 +371,25 @@ async fn page(
         Some(sess),
         "",
     ))
+}
+
+#[derive(serde::Deserialize)]
+struct ThemeQuery {
+    #[serde(default)]
+    t: String,
+}
+
+/// `GET /theme.css?t=<name>` (RS-101): the preset's `:root` block. It reads no session, so it
+/// says nothing about the member, and the body depends only on `t`: no `t` or an unknown name is
+/// the site default. Cacheable because the same name always gives the same bytes.
+async fn theme_css(_app: App, Query(q): Query<ThemeQuery>) -> Response {
+    (
+        StatusCode::OK,
+        [
+            (CONTENT_TYPE, "text/css; charset=utf-8"),
+            (CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        Theme::parse(&q.t).css(),
+    )
+        .into_response()
 }

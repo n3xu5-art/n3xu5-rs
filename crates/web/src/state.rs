@@ -288,7 +288,7 @@ impl AppState {
         };
 
         let live = fresh_live(&config, seed.as_ref(), rate_limits).await?;
-        Ok(AppState(Arc::new(Inner {
+        let state = AppState(Arc::new(Inner {
             config,
             tenants,
             user_pages,
@@ -309,7 +309,12 @@ impl AppState {
             mail_bridge,
             live: RwLock::new(live),
             alerts_sent: std::sync::Mutex::new(Vec::new()),
-        })))
+        }));
+        // D-44 step 2: every sealed secret in the current format before the first request.
+        if n3xu5_auth::sealed::WRITE_V2 {
+            crate::sealed_rows::reseal_all(&state.db().await, &state.0.seal).await?;
+        }
+        Ok(state)
     }
 
     /// Test mode only: rebuild DB, store and limiters from the seed.

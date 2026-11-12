@@ -341,7 +341,7 @@ pub(crate) fn new_token() -> String {
 
 pub(crate) use crate::util::now_secs;
 
-fn totp_aad(user_id: i64, factor_id: i64) -> Vec<u8> {
+pub(crate) fn totp_aad(user_id: i64, factor_id: i64) -> Vec<u8> {
     format!("totp:{user_id}:{factor_id}").into_bytes()
 }
 

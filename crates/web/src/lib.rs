@@ -30,6 +30,7 @@ pub mod purge;
 pub mod ratelimit;
 pub mod recover;
 pub mod rp;
+pub mod sealed_rows;
 pub mod security;
 pub mod seed;
 pub mod session;

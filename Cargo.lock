@@ -3157,6 +3157,7 @@ dependencies = [
 name = "n3xu5-auth"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm",
  "argon2 0.6.0",
  "base64 0.23.1",
  "chacha20poly1305",

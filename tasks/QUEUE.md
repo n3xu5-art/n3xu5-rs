@@ -20,7 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 4 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
 | 5 | TelevisionTimeMachine's two fixture tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1; its docs now name the Rust stack (`d9f20a7`) | Needs ffmpeg; the scorer's floors (AGENTS.md) are the parity test |
 | 6 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
-| 7 | OpenCampus onto `n3xu5-site` (its own binary) | O | C | `docs/design/SITES.md`, `crates/site/examples/hello.rs`; its 53 tests are the parity suite | **Waits on Nova:** enrollments keyed by handle or `sub` (Parked for review). Sign-in is already OIDC (`adcad43`) |
+| 7 | OpenCampus onto `n3xu5-site` (its own binary) | O | C | `docs/design/SITES.md`, `crates/site/examples/hello.rs`; its 53 tests are the parity suite | Enrollments keyed on `sub` (Nova 11-12; OpenCampus decision 0009, `c084100`). Sign-in is already OIDC (`adcad43`) |
 
 ## Waiting on Nova
 
@@ -51,11 +51,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 *(A weaker model that hits a judgment call writes one line here: date, task, the question, what it
 did meanwhile. The next stronger session answers and removes it.)*
-
-- 11-12, OpenCampus OIDC port: enrollments (and so coursework) are keyed by `idp_handle`, and n3xu5
-  handles can change. A renamed member loses their courses; whoever takes the old handle gets them.
-  Key enrollments on `sub` (a migration plus a cookie-format change: §3, and an OpenCampus stop
-  condition)? Meanwhile the port keeps the handle; nothing is enrolled or deployed yet.
 
 ## Done
 

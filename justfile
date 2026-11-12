@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes tree
+check: fmt-check clippy test deny typos wasm web-client routes tree scenarios
 
 fmt-check:
     cargo fmt --all --check
@@ -111,6 +111,10 @@ ref-serve:
 # n3xu5d in test mode on :8080 (in-memory, seeded; scenarios run against it like the reference).
 serve-test:
     cargo run -q -p n3xu5d -- --config n3xu5d.test.toml
+
+# The scenarios on both servers, each started on a free port and stopped after (in `check`).
+scenarios:
+    scripts/smoke-both.sh
 
 # Parity scenarios against a running server (RS-02).
 smoke base="http://127.0.0.1:8787" server="reference":

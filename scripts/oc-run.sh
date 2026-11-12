@@ -21,7 +21,9 @@ wt="${OC_WORKTREE:-$HOME/.cache/n3xu5-rs-oc}"
 head=$(git -C "$main" rev-parse HEAD)
 for t in "$@"; do
   [[ "$t" =~ ^RS-[0-9]+$ ]] || { echo "not a task id: $t" >&2; exit 2; }
-  git -C "$main" show "HEAD:tasks/TASKS.md" | grep -q "^### $t\b" \
+  # Not `git show | grep -q`: grep leaving early breaks the pipe, and pipefail calls that a failure.
+  briefs=$(git -C "$main" show "HEAD:tasks/TASKS.md") || { echo "can't read tasks/TASKS.md at HEAD" >&2; exit 2; }
+  grep -q "^### $t\b" <<<"$briefs" \
     || { echo "$t has no brief in the COMMITTED tasks/TASKS.md: commit the brief first" >&2; exit 2; }
 done
 pgrep -f "opencode run --dir" >/dev/null && { echo "an OpenCode run is already going: one at a time" >&2; exit 2; }

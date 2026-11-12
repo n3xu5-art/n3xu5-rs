@@ -21,6 +21,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::ratelimit::Bucket;
 use crate::state::AppState;
+use crate::util::is_form;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -32,19 +33,8 @@ fn doc(title: &str, body: &str, status: StatusCode) -> Response {
     super::doc(title, body, status, None, "")
 }
 
-/// The Workers runtime's `req.formData()` throws without a form Content-Type; the reference's
-/// top-level catch turns that into a 500.
-fn is_form(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| {
-            ct.contains("application/x-www-form-urlencoded") || ct.contains("multipart/form-data")
-        })
-}
-
 fn form(body: &[u8]) -> BTreeMap<String, String> {
-    url::form_urlencoded::parse(body).into_owned().collect()
+    crate::util::form_pairs(body).into_iter().collect()
 }
 
 /// `ticketForm(f, note)`.

@@ -37,9 +37,10 @@ async fn list(app: App, State(_): State<AppState>) -> Response {
 }
 
 fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
-    url::form_urlencoded::parse(uri.query()?.as_bytes())
+    crate::util::query_pairs(uri)
+        .into_iter()
         .find(|(k, _)| k == key)
-        .map(|(_, v)| v.into_owned())
+        .map(|(_, v)| v)
 }
 
 fn link(game: &Game, two: bool, extra: &str) -> String {

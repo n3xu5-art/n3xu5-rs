@@ -336,14 +336,10 @@ fn cookie(token: &str, max_age: i64) -> HeaderValue {
 pub(crate) fn new_token() -> String {
     let mut b = [0u8; 32];
     getrandom::getrandom(&mut b).expect("OS RNG");
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+    crate::util::b64u(&b)
 }
 
-pub(crate) fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
+pub(crate) use crate::util::now_secs;
 
 fn totp_aad(user_id: i64, factor_id: i64) -> Vec<u8> {
     format!("totp:{user_id}:{factor_id}").into_bytes()
@@ -647,10 +643,10 @@ struct ReturnTo {
 /// The label of the OIDC client a `return_to` names, if it's a registered one.
 async fn asking_label(db: &SqlitePool, return_to: &str) -> Option<String> {
     let query = return_to.split_once('?')?.1;
-    let client_id = url::form_urlencoded::parse(query.as_bytes())
+    let client_id = crate::util::form_pairs(query.as_bytes())
+        .into_iter()
         .find(|(k, _)| k == "client_id")?
-        .1
-        .into_owned();
+        .1;
     sqlx::query_scalar::<_, String>(
         "SELECT CASE label WHEN '' THEN rp_id ELSE label END FROM sso_clients WHERE rp_id = ? AND oidc = 1",
     )

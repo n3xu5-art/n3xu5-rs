@@ -6,12 +6,13 @@
 //! reference, its RFC 7638 thumbprint. A previous public key can sit in the JWKS during a
 //! rotation. Debug output never shows the private key.
 
-use base64::Engine as _;
 use n3xu5_api::federation::{Jwk, Jwks};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+
+use crate::util::b64u;
 
 pub struct OidcKeys {
     signing: SigningKey,
@@ -39,14 +40,8 @@ struct JwkFile {
     kid: Option<String>,
 }
 
-fn b64u(bytes: &[u8]) -> String {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
-}
-
 fn unb64u(s: &str) -> Result<Vec<u8>, String> {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(s)
-        .map_err(|_| "not base64url".to_string())
+    crate::util::unb64u(s).map_err(|_| "not base64url".to_string())
 }
 
 /// RFC 7638 thumbprint of a P-256 public key (members in lexicographic order, no spaces).

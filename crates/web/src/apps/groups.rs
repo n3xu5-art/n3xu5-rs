@@ -289,9 +289,10 @@ fn wrapped_ok(s: &str) -> bool {
 }
 
 fn query(uri: &Uri, key: &str) -> Option<String> {
-    url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+    crate::util::query_pairs(uri)
+        .into_iter()
         .find(|(k, _)| k == key)
-        .map(|(_, v)| v.into_owned())
+        .map(|(_, v)| v)
 }
 
 /// The upload's own gate, as in [`super::files`]: JSON (which the reference's API allowed), or

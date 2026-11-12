@@ -383,9 +383,10 @@ async fn web(
         };
         return project_page(&db, sess, &id, &msg).await;
     }
-    let msg = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+    let msg = crate::util::query_pairs(&uri)
+        .into_iter()
         .find(|(k, _)| k == "msg")
-        .map(|(_, v)| v.into_owned())
+        .map(|(_, v)| v)
         .unwrap_or_default();
     project_page(&db, sess, &id, &msg).await
 }

@@ -270,10 +270,7 @@ async fn api_upload(
     let Some(sess) = app.session.as_ref() else {
         return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
     };
-    let query: Vec<(String, String)> =
-        url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
-            .into_owned()
-            .collect();
+    let query: Vec<(String, String)> = crate::util::query_pairs(req.uri());
     let param = |k: &str| {
         query
             .iter()
@@ -386,9 +383,10 @@ async fn api_download(
     let Some(sess) = app.session.as_ref() else {
         return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
     };
-    let id = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+    let id = crate::util::query_pairs(&uri)
+        .into_iter()
         .find(|(k, _)| k == "id")
-        .map(|(_, v)| Value::String(v.into_owned()));
+        .map(|(_, v)| Value::String(v));
     let db = state.db().await;
     let row = super::rows::bind(
         sqlx::query(
@@ -741,9 +739,10 @@ async fn web(
                 "",
             ));
         }
-        let id = url::form_urlencoded::parse(&body)
+        let id = crate::util::form_pairs(&body)
+            .into_iter()
             .find(|(k, _)| k == "id")
-            .map(|(_, v)| Value::String(v.into_owned()));
+            .map(|(_, v)| Value::String(v));
         let bad = delete_row(&state, &db, sess.user_id.0, id.as_ref()).await?;
         let msg = bad.map_or_else(|| "deleted.".to_string(), |e| format!("error: {e}"));
         // The delete form's response is the reference's page, byte for byte (RS-82).
@@ -767,7 +766,7 @@ async fn web(
                 "",
             ));
         }
-        let form: Vec<(String, String)> = url::form_urlencoded::parse(&body).into_owned().collect();
+        let form: Vec<(String, String)> = crate::util::form_pairs(&body);
         let param = |k: &str| {
             form.iter()
                 .find(|(key, _)| key == k)
@@ -805,9 +804,10 @@ async fn web(
         }
         return Ok(super::redirect("/files"));
     }
-    let msg = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+    let msg = crate::util::query_pairs(&uri)
+        .into_iter()
         .find(|(k, _)| k == "msg")
-        .map(|(_, v)| v.into_owned())
+        .map(|(_, v)| v)
         .unwrap_or_default();
     Ok(file_page(
         &state,

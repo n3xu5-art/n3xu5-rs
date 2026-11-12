@@ -228,10 +228,7 @@ pub fn encode_uri_component(s: &str) -> String {
 
 /// The reference's `redirectCookie(location)` without a cookie: a `303` to `location`.
 pub fn redirect(location: &str) -> Response {
-    match axum::http::HeaderValue::from_str(location) {
-        Ok(l) => (StatusCode::SEE_OTHER, [(axum::http::header::LOCATION, l)]).into_response(),
-        Err(_) => AppError::Internal("unencodable location".into()).into_response(),
-    }
+    crate::util::see_other(location)
 }
 
 /// A rendered app page with the reference's page headers.

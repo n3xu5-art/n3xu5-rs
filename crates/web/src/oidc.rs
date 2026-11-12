@@ -45,6 +45,7 @@ use crate::idp::{
 use crate::ratelimit::Bucket;
 use crate::session::sha256_hex;
 use crate::state::AppState;
+use crate::util::b64u;
 use crate::{ClientIp, Tenant};
 
 const SCOPES: [&str; 4] = ["openid", "profile", "email", "groups"];
@@ -99,10 +100,6 @@ fn public_cache(mut res: Response) -> Response {
         HeaderValue::from_static("public, max-age=300"),
     );
     res
-}
-
-fn b64u(bytes: &[u8]) -> String {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
 fn ct_eq(a: &str, b: &str) -> bool {

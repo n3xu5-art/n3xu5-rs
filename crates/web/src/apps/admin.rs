@@ -184,8 +184,8 @@ where
     if !origin_ok(headers) {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response());
     }
-    let b: Fields = url::form_urlencoded::parse(body)
-        .into_owned()
+    let b: Fields = crate::util::form_pairs(body)
+        .into_iter()
         .map(|(k, v)| (k, Value::String(v)))
         .collect();
     let msg = match f(b).await? {
@@ -864,9 +864,10 @@ async fn page(
             join(&aliases)
         ));
     }
-    let msg = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+    let msg = crate::util::query_pairs(&uri)
+        .into_iter()
         .find(|(k, _)| k == "msg")
-        .map(|(_, v)| v.into_owned())
+        .map(|(_, v)| v)
         .unwrap_or_default();
     let note = if msg.is_empty() {
         String::new()

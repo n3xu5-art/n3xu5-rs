@@ -141,7 +141,7 @@ fn new_uid() -> String {
 }
 
 fn now() -> i64 {
-    crate::idp::now_secs() as i64
+    crate::util::now_secs() as i64
 }
 
 fn pad(n: i64) -> String {
@@ -190,9 +190,10 @@ async fn cal_token(db: &SqlitePool, user_id: i64) -> Result<String, AppError> {
 }
 
 fn query_param(uri: &axum::http::Uri, key: &str) -> Option<String> {
-    url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+    crate::util::query_pairs(uri)
+        .into_iter()
         .find(|(k, _)| k == key)
-        .map(|(_, v)| v.into_owned())
+        .map(|(_, v)| v)
 }
 
 // ── events as the pages see them ──────────────────────────────────────────────────────────
@@ -326,8 +327,8 @@ async fn web(
     if method == Method::POST {
         let form = || -> std::collections::HashMap<String, String> {
             let mut f = std::collections::HashMap::new();
-            for (k, v) in url::form_urlencoded::parse(&body) {
-                f.insert(k.into_owned(), v.into_owned());
+            for (k, v) in crate::util::form_pairs(&body) {
+                f.insert(k, v);
             }
             f
         };
@@ -988,8 +989,8 @@ fn body_of(headers: &HeaderMap, bytes: &Bytes) -> Body {
         .and_then(|v| v.to_str().ok())
         .is_some_and(|c| c.contains("application/x-www-form-urlencoded"));
     if form {
-        url::form_urlencoded::parse(bytes)
-            .into_owned()
+        crate::util::form_pairs(bytes)
+            .into_iter()
             .map(|(k, v)| (k, Value::String(v)))
             .collect()
     } else {

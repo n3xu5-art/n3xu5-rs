@@ -88,9 +88,10 @@ async fn join(State(state): State<AppState>, req: Request) -> Result<Response, A
         )
     };
     if parts.method == Method::GET || parts.method == Method::HEAD {
-        let code = url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes())
+        let code = crate::util::query_pairs(&parts.uri)
+            .into_iter()
             .find(|(k, _)| k == "code")
-            .map(|(_, v)| v.into_owned())
+            .map(|(_, v)| v)
             .unwrap_or_default();
         return Ok(render(StatusCode::OK, &code, None, None));
     }
@@ -112,13 +113,13 @@ async fn join(State(state): State<AppState>, req: Request) -> Result<Response, A
         .await
         .map_err(|_| AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too large"))?;
     let mut f = JoinForm::default();
-    for (k, v) in url::form_urlencoded::parse(&bytes) {
-        match k.as_ref() {
-            "invite" => f.invite = v.into_owned(),
-            "handle" => f.handle = v.into_owned(),
-            "password" => f.password = v.into_owned(),
-            "auth_salt" => f.auth_salt = v.into_owned(),
-            "pgp_pubkey" => f.pgp_pubkey = v.into_owned(),
+    for (k, v) in crate::util::form_pairs(&bytes) {
+        match k.as_str() {
+            "invite" => f.invite = v,
+            "handle" => f.handle = v,
+            "password" => f.password = v,
+            "auth_salt" => f.auth_salt = v,
+            "pgp_pubkey" => f.pgp_pubkey = v,
             _ => {}
         }
     }

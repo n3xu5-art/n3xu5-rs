@@ -45,7 +45,8 @@ fn date(t: Option<i64>) -> String {
 }
 
 fn flash(uri: &axum::http::Uri) -> String {
-    url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+    crate::util::query_pairs(uri)
+        .into_iter()
         .find(|(k, _)| k == "msg")
         .map(|(_, v)| format!("<p class=\"ok\">{}</p>", esc(&v)))
         .unwrap_or_default()
@@ -213,7 +214,7 @@ async fn member_act(
             "",
         ));
     }
-    let f: Vec<(String, String)> = url::form_urlencoded::parse(&body).into_owned().collect();
+    let f: Vec<(String, String)> = crate::util::form_pairs(&body);
     let get = |k: &str| {
         f.iter()
             .find(|(key, _)| key == k)
@@ -462,7 +463,7 @@ async fn upgrade_grant(
             "",
         ));
     }
-    let f: Vec<(String, String)> = url::form_urlencoded::parse(&body).into_owned().collect();
+    let f: Vec<(String, String)> = crate::util::form_pairs(&body);
     let get = |k: &str| f.iter().find(|(n, _)| n == k).map_or("", |(_, v)| v.trim());
     let here = "/admin/upgrades";
     let kind = get("kind");
@@ -630,9 +631,10 @@ async fn invite_revoke(
             "",
         ));
     }
-    let id = url::form_urlencoded::parse(&body)
+    let id = crate::util::form_pairs(&body)
+        .into_iter()
         .find(|(k, _)| k == "id")
-        .map(|(_, v)| v.into_owned())
+        .map(|(_, v)| v)
         .unwrap_or_default();
     let r = sqlx::query(
         "UPDATE invites SET expires_at = unixepoch() - 1

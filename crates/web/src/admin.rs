@@ -141,12 +141,11 @@ pub fn new_mail_bridge_key() -> (String, String) {
     getrandom::getrandom(&mut seed).expect("OS RNG unavailable");
     let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
     let public = signing.verifying_key().to_bytes();
-    let url = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let jwk = serde_json::json!({
         "kty": "OKP",
         "crv": "Ed25519",
-        "d": url.encode(seed),
-        "x": url.encode(public),
+        "d": crate::util::b64u(&seed),
+        "x": crate::util::b64u(&public),
     })
     .to_string();
     (
@@ -165,9 +164,7 @@ mod tests {
         use ed25519_dalek::Signer as _;
         let (jwk, public) = new_mail_bridge_key();
         let v: serde_json::Value = serde_json::from_str(&jwk).unwrap();
-        let url = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        let seed: [u8; 32] = url
-            .decode(v["d"].as_str().unwrap())
+        let seed: [u8; 32] = crate::util::unb64u(v["d"].as_str().unwrap())
             .unwrap()
             .try_into()
             .unwrap();
@@ -178,7 +175,10 @@ mod tests {
             .try_into()
             .unwrap();
         let verifying = ed25519_dalek::VerifyingKey::from_bytes(&public).unwrap();
-        assert_eq!(url.decode(v["x"].as_str().unwrap()).unwrap(), public);
+        assert_eq!(
+            crate::util::unb64u(v["x"].as_str().unwrap()).unwrap(),
+            public
+        );
         verifying.verify_strict(b"m", &signing.sign(b"m")).unwrap();
     }
 

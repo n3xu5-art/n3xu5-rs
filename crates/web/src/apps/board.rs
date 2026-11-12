@@ -27,6 +27,7 @@ use crate::error::AppError;
 use crate::idp::{now_secs, origin_ok};
 use crate::session::Session;
 use crate::state::AppState;
+use crate::util::is_form;
 
 const THREADS_PER_PAGE: i64 = 30;
 const POSTS_PER_PAGE: i64 = 20;
@@ -60,21 +61,12 @@ fn esc(s: &str) -> String {
 }
 
 fn parse_pairs(bytes: &[u8]) -> BTreeMap<String, String> {
-    url::form_urlencoded::parse(bytes).into_owned().collect()
+    crate::util::form_pairs(bytes).into_iter().collect()
 }
 
 /// What the Workers `req.formData()` accepts: `formData` is called for every board POST.
-fn has_form_content_type(headers: &HeaderMap) -> bool {
-    headers
-        .get(axum::http::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| {
-            ct.contains("application/x-www-form-urlencoded") || ct.contains("multipart/form-data")
-        })
-}
-
 fn query_map(uri: &Uri) -> BTreeMap<String, String> {
-    parse_pairs(uri.query().unwrap_or("").as_bytes())
+    crate::util::query_pairs(uri).into_iter().collect()
 }
 
 /// The reference's `page(body, status)`: the forum's max-width style plus the shared shell.
@@ -574,7 +566,7 @@ async fn forum(
     if is_post && !origin_ok(&headers) {
         return Ok(fail(&sess, "bad origin", "/board", StatusCode::FORBIDDEN));
     }
-    if is_post && !has_form_content_type(&headers) {
+    if is_post && !is_form(&headers) {
         // The reference calls `req.formData()` on every POST and the Workers runtime throws
         // when there's no form Content-Type, which the top-level catch turns into a 500.
         return Err(AppError::Internal(
@@ -1339,7 +1331,7 @@ async fn vault_crew(
                 None,
             ));
         }
-        if !has_form_content_type(headers) {
+        if !is_form(headers) {
             return Err(AppError::Internal(
                 "board form POST without a form content type".into(),
             ));

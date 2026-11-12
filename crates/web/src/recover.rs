@@ -281,8 +281,9 @@ async fn settings_save(
         Ok(s) => s,
         Err(r) => return Ok(*r),
     };
-    let on: Vec<String> = url::form_urlencoded::parse(&body)
-        .map(|(k, _)| k.into_owned())
+    let on: Vec<String> = crate::util::form_pairs(&body)
+        .into_iter()
+        .map(|(k, _)| k)
         .collect();
     let current = methods_for(&db, s.user_id).await?;
     for m in RecoveryMethod::ALL {
@@ -403,7 +404,7 @@ async fn policy_save(
     if !origin_ok(&headers) {
         return Err(AppError::new(StatusCode::FORBIDDEN, "bad origin"));
     }
-    let fields: Vec<(String, String)> = url::form_urlencoded::parse(&body).into_owned().collect();
+    let fields: Vec<(String, String)> = crate::util::form_pairs(&body);
     let scope = fields
         .iter()
         .find(|(k, _)| k == "scope")

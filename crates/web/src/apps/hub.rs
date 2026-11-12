@@ -108,9 +108,9 @@ const MORE: [(&str, &str, bool, bool); 6] = [
 
 async fn hub(app: App, OriginalUri(uri): OriginalUri) -> Response {
     let Some(s) = app.session else {
-        let signed_out = uri.query().is_some_and(|q| {
-            url::form_urlencoded::parse(q.as_bytes()).any(|(k, v)| k == "signed_out" && v == "1")
-        });
+        let signed_out = crate::util::query_pairs(&uri)
+            .iter()
+            .any(|(k, v)| k == "signed_out" && v == "1");
         return super::sign_in_page(&app.site, "/sso", signed_out);
     };
     let crew = s.role.is_crew();

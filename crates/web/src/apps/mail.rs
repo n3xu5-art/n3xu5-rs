@@ -52,12 +52,6 @@ fn page(title: &str, body: &str, status: StatusCode, sess: Option<&Session>) -> 
     super::doc(title, body, status, sess, "")
 }
 
-fn query(uri: &axum::http::Uri) -> Vec<(String, String)> {
-    url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
-        .into_owned()
-        .collect()
-}
-
 fn get_param<'a>(q: &'a [(String, String)], k: &str) -> Option<&'a str> {
     q.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str())
 }
@@ -154,7 +148,7 @@ async fn act(
             Some(sess),
         ));
     }
-    let fields: Vec<(String, String)> = url::form_urlencoded::parse(body).into_owned().collect();
+    let fields: Vec<(String, String)> = crate::util::form_pairs(body);
     let first = |k: &str| {
         fields
             .iter()
@@ -217,7 +211,7 @@ async fn download(
     let Some(sess) = sess else {
         return Ok(super::redirect("/mail"));
     };
-    let q = query(uri);
+    let q = crate::util::query_pairs(uri);
     let id = get_param(&q, "id").unwrap_or("").to_string();
     let db = state.db().await;
     let key: Option<String> =
@@ -329,7 +323,7 @@ async fn inbox(
     uri: &axum::http::Uri,
     site: &str,
 ) -> Result<Response, AppError> {
-    let q = query(uri);
+    let q = crate::util::query_pairs(uri);
     let p = |k: &str| get_param(&q, k);
     let trash = p("view") == Some("trash");
     let oldest = p("sort") == Some("oldest");
@@ -645,7 +639,7 @@ async fn api_attachments(
     let Some(sess) = app.session.as_ref() else {
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
-    let q = query(&uri);
+    let q = crate::util::query_pairs(&uri);
     let Some(id) = q
         .iter()
         .find(|(k, _)| k == "id")
@@ -695,7 +689,7 @@ async fn api_obj(
     let Some(sess) = app.session.as_ref() else {
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
-    let q = query(&uri);
+    let q = crate::util::query_pairs(&uri);
     let Some(id) = get_param(&q, "id").filter(|s| !s.is_empty()) else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());
     };

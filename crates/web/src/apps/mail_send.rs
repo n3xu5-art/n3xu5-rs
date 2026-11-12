@@ -665,8 +665,8 @@ fn compose_form(f: &Fields, note: &str, sess: &Session) -> Response {
 
 fn form_fields(body: &[u8]) -> Fields {
     let mut f = Fields::default();
-    for (k, v) in url::form_urlencoded::parse(body) {
-        let slot = match k.as_ref() {
+    for (k, v) in crate::util::form_pairs(body) {
+        let slot = match k.as_str() {
             "to" => &mut f.to,
             "subject" => &mut f.subject,
             "body" => &mut f.body,
@@ -674,7 +674,7 @@ fn form_fields(body: &[u8]) -> Fields {
             "att" => &mut f.att,
             _ => continue,
         };
-        *slot = Some(v.into_owned()); // formData → object: the last value wins
+        *slot = Some(v); // formData → object: the last value wins
     }
     f
 }
@@ -698,10 +698,7 @@ pub async fn web(
         return send(state, &db, sess, site, method, headers, body).await;
     }
     if method == Method::GET {
-        let q: Vec<(String, String)> =
-            url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
-                .into_owned()
-                .collect();
+        let q: Vec<(String, String)> = crate::util::query_pairs(uri);
         let get = |k: &str| {
             q.iter()
                 .find(|(key, _)| key == k)

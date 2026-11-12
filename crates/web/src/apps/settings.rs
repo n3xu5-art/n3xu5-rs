@@ -262,7 +262,7 @@ async fn page(
                 "",
             ));
         }
-        let f: BTreeMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
+        let f: BTreeMap<String, String> = crate::util::form_pairs(&body).into_iter().collect();
         let mut p = prefs(&db, sess.user_id.0).await?;
         // Every field is optional in the POST: an absent one keeps its stored value, so an
         // older form (or the calendar's) can save only what it shows. Anything present must be
@@ -333,9 +333,9 @@ async fn page(
     }
 
     let p = prefs(&db, sess.user_id.0).await?;
-    let saved = uri.query().is_some_and(|q| {
-        url::form_urlencoded::parse(q.as_bytes()).any(|(k, v)| k == "saved" && v == "1")
-    });
+    let saved = crate::util::query_pairs(&uri)
+        .iter()
+        .any(|(k, v)| k == "saved" && v == "1");
     let idp = esc(app.site.idp_domain());
     let body = format!(
         "<h1>settings</h1>

@@ -24,12 +24,11 @@
 use askama::Template;
 use axum::Router;
 use axum::extract::{FromRequestParts, OriginalUri, Query, State};
-use axum::http::header::{LOCATION, SET_COOKIE};
+use axum::http::header::SET_COOKIE;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use base64::Engine as _;
 use serde::Deserialize;
 use sha2::Digest as _;
 use subtle::ConstantTimeEq;
@@ -40,6 +39,7 @@ use crate::headers::page_headers;
 use crate::idp::{message, new_token, now_secs};
 use crate::session::{sha256_hex, token};
 use crate::state::AppState;
+use crate::util::{b64u, see_other};
 use crate::{ClientIp, Tenant, oidc};
 
 /// The reference's login surfaces (`authStep` bases), plus `sso` so the `/sso` hub can send a
@@ -119,22 +119,11 @@ impl RpSite {
     }
 }
 
-fn b64u(bytes: &[u8]) -> String {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
-}
-
 fn cookie(name: &str, value: &str, max_age: i64, path: &str, same_site: &str) -> HeaderValue {
     HeaderValue::from_str(&format!(
         "{name}={value}; Max-Age={max_age}; Path={path}; Secure; HttpOnly; SameSite={same_site}"
     ))
     .expect("tokens are base64url")
-}
-
-fn see_other(location: &str) -> Response {
-    match HeaderValue::from_str(location) {
-        Ok(l) => (StatusCode::SEE_OTHER, [(LOCATION, l)]).into_response(),
-        Err(_) => AppError::Internal("unencodable location".into()).into_response(),
-    }
 }
 
 /// `/<app>/login`, GET or POST: start a sign-in at the IdP. A POSTed password is ignored.
@@ -192,9 +181,10 @@ async fn login(
         .append_pair("code_challenge_method", "S256");
     // `?fresh=1`: the app needs proof it's really the member right now (RS-24), so the IdP
     // asks for the password (and any second factor) again even if already signed in there.
-    if uri.query().is_some_and(|q| {
-        url::form_urlencoded::parse(q.as_bytes()).any(|(k, v)| k == "fresh" && v == "1")
-    }) {
+    if crate::util::query_pairs(&uri)
+        .iter()
+        .any(|(k, v)| k == "fresh" && v == "1")
+    {
         q.append_pair("prompt", "login");
     }
     let mut res = see_other(&format!(

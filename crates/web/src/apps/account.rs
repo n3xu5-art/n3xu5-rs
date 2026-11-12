@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{OriginalUri, State};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use n3xu5_pgp::{Cert, Format, Payload};
@@ -27,9 +27,10 @@ use sqlx::SqlitePool;
 
 use super::{App, esc};
 use crate::error::AppError;
-use crate::idp::{now_secs, origin_ok};
+use crate::idp::origin_ok;
 use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
+use crate::util::{is_form, now_secs};
 
 /// How recent a sign-in must be for a handle change or a key rotation.
 pub const FRESH_SECS: i64 = 600;
@@ -68,15 +69,6 @@ pub fn fresh(s: &Session) -> bool {
     s.auth_time.is_some_and(|t| now() - t <= FRESH_SECS)
 }
 
-fn is_form(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| {
-            ct.contains("application/x-www-form-urlencoded") || ct.contains("multipart/form-data")
-        })
-}
-
 async fn account(
     app: App,
     State(state): State<AppState>,
@@ -107,7 +99,7 @@ async fn account(
                 "account POST without a form body".into(),
             ));
         }
-        let f: BTreeMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
+        let f: BTreeMap<String, String> = crate::util::form_pairs(&body).into_iter().collect();
         let field = |k: &str| f.get(k).map_or("", String::as_str).to_string();
         let ctx = Ctx {
             state: &state,
@@ -228,9 +220,10 @@ async fn account(
             _ => {}
         }
     }
-    let msg = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+    let msg = crate::util::query_pairs(&uri)
+        .into_iter()
         .find(|(k, _)| k == "msg")
-        .map(|(_, v)| v.into_owned())
+        .map(|(_, v)| v)
         .unwrap_or_default();
     let ctx = Ctx {
         state: &state,

@@ -24,6 +24,8 @@ start_wait="${OC_START_WAIT:-120}"   # seconds for a session to appear in the lo
 idle_max="${OC_IDLE:-900}"           # seconds the log may stay silent once it has (a quiet test run is ~5 min)
 mkdir -p target/oc-logs
 
+# The prompt's middle sentences come from RS-107 (2026-11-12): a refused `ls && sed` call ended the
+# run with nothing changed.
 # One OpenCode run under a watchdog. The free tier stalls about one run in three, and used to burn the
 # whole cap first. Two signs, both read from the log: no "> build · model" line (no session ever
 # started), or a started session whose log stops growing. Returns 0 done, 124 cap, 125 never started,
@@ -32,7 +34,7 @@ run_once() {
   local m="$1" log="$2" t0 last size prev=-1 why=""
   echo "running $task on $m, log: $log"
   timeout "$cap" opencode run --dir . -m "$m" \
-    "Do task $task from tasks/TASKS.md. Read tasks/00-RESTACK.md first. Stop when its Done-when commands pass; do not start another task." \
+    "Do task $task from tasks/TASKS.md. Read tasks/00-RESTACK.md first. Read files with your read tool, not sed or awk, and run one shell command per call, no && or pipes. A refused command is not the end of the task: do it another allowed way and carry on. Stop when its Done-when commands pass; do not start another task." \
     >"$log" 2>&1 &
   local pid=$!
   t0=$(date +%s); last=$t0

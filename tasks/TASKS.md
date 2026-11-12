@@ -1304,6 +1304,82 @@ rename ("Shared files"), 5-5 (dialogs centred), 3-1 (hub also at `/hub`, tile re
   server can't reach (Nova, 11-06; KEYS.md, "One password"). Checked in a browser: setup, a wrong
   password refused, a wiped device reopened by the password, the opt-out, then the phrase alone.
 
+### RS-106 — text size: small, normal, large, larger · O · M · brief (C, 2026-11-12)
+`docs/design/UX-OPTIONS.md` slice 3, the text half (spacing is a later task). Change `crates/web` only.
+Written by Claude, **don't change:** `crates/db/migrations/0029_text_size.sql` (`users.text_size`,
+`''` = normal). Read `crates/web/src/theme.rs`, and how RS-101 and RS-102 did the look: this follows
+the same paths exactly.
+
+1. **`theme.rs` gains the sizes.** `pub enum TextSize { Normal, Small, Large, Larger }` with
+   `ALL: [(TextSize, &str); 4]` (labels `normal`, `small`, `large`, `larger`), `name()` (`""`, `"s"`,
+   `"l"`, `"xl"`), `parse()` (unknown → `Normal`) and `css()`: `""` for normal, otherwise
+   `html{font-size:<p>%}` with 90, 115 and 130. The stylesheet sizes everything in `rem`, so this one
+   rule scales the page.
+2. **The session knows it** (`Session.text_size`, read with the other display preferences).
+3. **Choosing it:** on `/settings`, directly under the look picker, the same way:
+   `<label for="set-size">text size</label><select id="set-size" aria-label="text size" name="text_size">`.
+   Saving stores `TextSize::parse(v).name()`. A form posted without the field leaves it alone.
+4. **Serving it:** `/theme.css` returns the look's CSS followed by the size's CSS, everywhere it
+   answers: with `?t=<look>&s=<size>` (public, cacheable, both parsed, either may be absent); without
+   `t` on a site (from the session); on the identity provider (from the IdP session's member; the
+   look cookie's value becomes `<look>.<size>`, for example `light.l` or `.xl`, split on the first
+   `.`, each half through its `parse`; a cookie with no `.` is a look alone).
+5. **Using it:** `Nav` gains `text_size: &'static str`; `templates/app/base.html` links
+   `/theme.css?t={{ n.theme }}&s={{ n.text_size }}` when either isn't empty.
+
+**Tests** (beside RS-101's and RS-102's, same style): choosing `large` shows it selected and the page
+links `/theme.css?t=&s=l`; `/theme.css?t=light&s=xl` is `Theme::Light.css()` followed by
+`html{font-size:130%}`; `?s=nonsense` adds nothing; a display form without the field keeps `large`;
+at the identity provider a member with `light` and `large` gets both and the cookie `light.l`, and a
+request with only the cookie `contrast.xl` gets both; `"><script>.l` gets the default look with the
+large size, and nothing else from the value reaches the response.
+**Don't:** change the presets' colours, `headers.rs`, any sign-in handler, or `tasks/`.
+**Done when:** `just check` passes.
+
+### RS-103 — one copy of each helper · O · M · brief (C, 2026-11-12)
+`docs/design/SLIM.md` §4 (read it). `crates/web/src` has the same small helper written several times.
+Give each one home and delete the copies. **Behaviour must not change at all:** same bytes out, same
+status codes, same headers. Change `crates/web/src` only.
+
+Make `crates/web/src/util.rs` (declare it in `lib.rs`) and move into it, one at a time, running
+`cargo check -p n3xu5-web` after each:
+
+1. **`b64u(bytes: &[u8]) -> String`**: base64url without padding. Copies today: `oidc_keys.rs`,
+   `oidc.rs`, `rp.rs` (find them: `grep -rn "URL_SAFE_NO_PAD" crates/web/src`). Every caller uses
+   `crate::util::b64u`.
+2. **`is_form(headers: &HeaderMap) -> bool`**: copies in `apps/account.rs`, `apps/support.rs`,
+   `apps/admin.rs`, and `apps/board.rs` (`has_form_content_type`). Merge only the ones whose bodies are
+   the same test; if one differs, leave it and say which and how.
+3. **`see_other(location: &str) -> Response`**: copies in `oidc.rs`, `rp.rs`, `idp.rs`,
+   `apps/mod.rs` (`redirect`). Same rule: merge only identical behaviour (status 303, the same
+   headers); report any that differ.
+4. **`now_secs()`**: `apps/account.rs` and `apps/calendar.rs` have their own `now` that wrap
+   `idp::now_secs`. Move `now_secs` to `util.rs`, keep `idp::now_secs` as `pub use` so nothing else
+   breaks, and make the two wrappers call it directly (delete them if nothing else is left).
+5. **Query-string and form reading:** `apps/mail.rs` (`query`), `apps/games.rs`, `apps/groups.rs`,
+   `apps/calendar.rs` each parse a query string; `mail_send.rs` (`parse_form`, `form_fields`),
+   `apps/support.rs` (`form`) parse a form body. Read all of them first. Where two do exactly the same
+   thing with the same result type, one `util::query_pairs(&Uri) -> Vec<(String, String)>` and one
+   `util::form_pairs(&[u8]) -> Vec<(String, String)>` built on `url::form_urlencoded` (already a
+   dependency of this crate? check `crates/web/Cargo.toml`: if `url` isn't listed there, stop this
+   item and report, don't add it). Anything that handles multipart, limits, or duplicates specially
+   stays where it is.
+6. **`portal.rs` `percent_decode`:** leave it, and say in your final message what it does that
+   `url::form_urlencoded` or `percent-encoding` wouldn't, if anything.
+
+**Leave alone, on purpose:** the constant-time comparisons (`ct_eq`, `ct_ok`, `constant_time_eq`),
+`new_token`, `sha256_hex`, `esc`, both Markdown renderers, and the JSON reply builders (they differ
+by module; Claude decides those).
+
+**Tests:** unit tests in `util.rs` for each helper (base64url of empty, one, two and three bytes
+against the known strings; `is_form` for the three content types the copies accepted and one they
+didn't; `see_other` status and `Location`). No existing test may change.
+**In your final message:** for each helper, how many copies there were, how many remain, and which
+you left with the reason.
+**Don't:** add or remove dependencies, change any response, touch `crates/auth`, `crates/client`,
+`crates/pgp` or `tasks/`.
+**Done when:** `just check` passes, and `grep -rn "URL_SAFE_NO_PAD" crates/web/src | grep -v util.rs | grep -v "decode"` prints nothing.
+
 ### RS-102 — every n3xu5 page follows the member's look, the sign-in pages too · O · M · brief (C, 2026-11-11)
 Nova, 11-11: the sign-in pages follow the member. After RS-101, only pages drawn with the signed-in
 bar carry the theme link. Two kinds don't: site pages drawn without the bar (`/support`, `/finances`

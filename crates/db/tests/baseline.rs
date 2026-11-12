@@ -200,6 +200,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "week_start"),           // 0014, display settings
     ("users", "clock_24h"),            // 0014
     ("users", "theme"),                // 0028, UX-OPTIONS slice 1
+    ("users", "text_size"),            // 0029, UX-OPTIONS slice 3
     ("users", "udk_recovery_kdf"),     // 0015, keys without pasting
     ("users", "udk_recovery_wrapped"), // 0015
     ("users", "udk_verifier"),         // 0015

@@ -1,0 +1,59 @@
+# The queue: what's ready to run, cheapest hands first
+
+Read this before starting work. Take the first row you're allowed to take (`Who`), do it the way
+`~/DevOps/WORKFLOW.md` says, move the row to "Done" with the commit, and stop at anything marked for
+a stronger model: add a line under "Parked for review" instead of deciding it yourself.
+
+**Who:** `O` OpenCode free model, from the brief, through `scripts/oc-run.sh` ·
+`H` Haiku subagent · `S` Sonnet subagent or session · `C` the strongest model available (design,
+cryptography, sign-in code) · `N` Nova.
+**Reviewer** is who reads the result before it's committed: one step up from who did it, and `C`
+for anything under "Always the strongest model" in `WORKFLOW.md`.
+
+## Ready
+
+| # | Task | Who | Reviewer | Brief | Notes |
+|---|---|---|---|---|---|
+| 1 | One copy of each helper | O | S | `TASKS.md` RS-103 | Behaviour must not change; the brief's last grep proves it |
+| 2 | Text size choice | O | S | `TASKS.md` RS-106 | Follows RS-101/102's paths; check in a browser as `WORKFLOW.md` §6 |
+| 3 | OpenCampus sign-in onto OIDC | H | S | `clients/web/PORTING.md`, filled in for `~/DevOps/WebDev/opencampus` (`src/auth.js`) | Its ticket sign-in went away at the cutover. Check for auto-deploy before pushing |
+| 4 | `just check` in repos that lack a gate (`s-ide`, `change-jar`, `sensitive-archive`, `forge`, `opencampus`) | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | One repo per run. Never run anything that needs root, a key, or the network |
+| 5 | Sort the 29 "listed for porting, not found" routes | S | C | End of `docs/ROUTES-RS.md` | For each: retired on purpose (cite the decision), served another way (show where), or owed. Output: a table appended to `docs/audit-2026-11-11.md` |
+| 6 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
+| 7 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
+
+## Waiting on Nova
+
+| What | Where the steps are |
+|---|---|
+| Restore a backup downloaded from B2 | `docs/RUNBOOK-b2-restore.md` |
+| The weekly deploy, Wednesday 01:00 ET | `docs/RUNBOOK-weekly-deploy.md` |
+| Archive decisions 2 to 4 | `docs/ARCHIVE-JS.md` |
+| Where Jellyfin runs; whether friends share the library | `docs/design/MEDIA.md` §4 |
+| Governance path | Vault `00-core/governance/governance-options.md` |
+| MythOS licence; who LittleBrother is for | `docs/design/ALIGNMENT.md` |
+| A ceiling on the server's dependency tree? Does "compatible" require Rust? | `docs/design/SLIM.md` §8 |
+
+## Needs the strongest model (don't start these with less)
+
+| Task | Why |
+|---|---|
+| `chacha20poly1305` → `aes-gcm` for sealed secrets, with a re-encrypt migration (`SLIM.md` §2) | Cryptography and a data migration |
+| One `new_token()`, one constant-time compare (`SLIM.md` §4) | Security primitives |
+| `/login/salt` tells old accounts apart (audit top ten, 8) | Sign-in design |
+| Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
+| One Markdown renderer in `crates/core` (`SLIM.md` §4) | Two renderers with different rules: decide which behaviour wins, then it's an `O` task |
+| The JSON reply builders (`SLIM.md` §4) | They differ by module; decide the one shape |
+| Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
+| Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
+
+## Parked for review
+
+*(A weaker model that hits a judgment call writes one line here: date, task, the question, what it
+did meanwhile. The next stronger session answers and removes it.)*
+
+## Done
+
+| Date | Task | Who | Commit |
+|---|---|---|---|
+| 11-11 | RS-97 attachments in the app · RS-98 audit bounds · RS-99 accessible shell · RS-100 routes list · RS-101 looks | O | `5ab13f4` `d670fae` `62568c2` `75777a7` `8d482f1` |

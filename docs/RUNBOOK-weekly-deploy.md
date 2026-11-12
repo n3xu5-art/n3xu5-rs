@@ -1,0 +1,115 @@
+# The weekly deploy (Wednesdays, about 01:00 US Eastern)
+
+Production changes go out once a week, at Nova's usage reset, and only with her go. Between
+windows nothing touches `n3xu5-box`, no Worker is deployed, and nothing that auto-deploys is pushed
+to GitHub. Any model can walk through this with her; **every command that changes production is
+run by Nova, or by the agent only after she says "go" for that step.**
+
+The list under "This week" is rewritten after each deploy from `git log <live commit>..HEAD`.
+
+## Before (the agent, any model; nothing here changes production)
+
+1. `bash ~/DevOps/bin/devops-brief.sh`: the tree must be clean and level with `origin/main`.
+2. `scripts/gate.sh full` in `~/DevOps/Native/n3xu5-rs`: must end in `GATE PASS`.
+3. List what's going out: `git log --oneline <live commit>..HEAD` (the live commit is the last line
+   of `docs/TEST-DEPLOY.md`'s deploy record, and in `~/DevOps/STATE.md`). Read the list to Nova
+   in plain words, migrations first: each new file in `crates/db/migrations/` runs on live data.
+4. Ask Nova the open confirmations for this week (below). Don't deploy past an unanswered one.
+
+## The deploy (Nova runs these; about 20 minutes)
+
+1. Deploy the server. It builds, runs the new build as a canary on a copy of live data, takes a cold
+   backup to B2, then swaps. If the canary or the backup fails, it stops and nothing has changed.
+
+   ```bash
+   cd ~/DevOps/Native/n3xu5-rs && deploy/redeploy.sh
+   ```
+
+2. Check it from outside:
+
+   ```bash
+   curl -s -o /dev/null -w "site %{http_code}\n" https://n3xu5.art/ && curl -s -o /dev/null -w "sso %{http_code}\n" https://sso.n3xu5.art/.well-known/openid-configuration
+   ```
+
+   Both must say 200. Then sign in as yourself and open mail, files and settings.
+
+3. **Only after step 1 succeeds**, add any new config keys to `/opt/n3xu5d/config.toml` on the box
+   and restart: an old build refuses keys it doesn't know (the 11-04 incident). This week's keys
+   are listed below; all have defaults, so adding none is fine.
+
+4. If it didn't come up: `redeploy.sh` prints the one rollback command. Run it, then stop and tell
+   the agent what the output said. Don't try a second deploy the same night.
+
+## After (the agent)
+
+1. Record it in `docs/TEST-DEPLOY.md` (date, commit, image id, migrations applied, anything odd)
+   and set the live commit in `~/DevOps/STATE.md`.
+2. Empty "This week" below, moving anything not done to next week.
+3. Commit and push both.
+
+---
+
+## This week (Wednesday 2026-11-18; live is `31d80fc`)
+
+### Nova confirms first
+
+- [ ] **The SQLite advisory ignore** in `deny.toml` (RUSTSEC-2026-0459): needs an attacker-written
+      database and `-wal`, and we only open our own; sqlx 0.9.0 pins the old version.
+- [ ] **Two new sentences on the privacy page:** what happens to mail you send (it passes through
+      the server and Resend; attachments wait in memory up to an hour), and that the sign-in site
+      remembers which look you chose in a cookie. Read them at `crates/web/static-pages/privacy.html`.
+- [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
+
+### Going out with the server (one `redeploy.sh`)
+
+| What members will notice | Commit |
+|---|---|
+| A look: light, dark, high contrast, or follow my device, on every page and the sign-in pages | `7d942c7` `8d482f1` `e3be0dd` |
+| Skip link, a main landmark, visible focus, labelled settings | `62568c2` |
+| Attachments show in `n3x me` and the desktop app (the app is a separate build, not this deploy) | `5ab13f4` |
+| New accounts wait 24 hours before sending mail; a site-wide cap of 80 a day | `5d4205b` |
+
+| What they won't | Commit |
+|---|---|
+| A password change ends site sessions and native tokens; the ntfy URL stays out of the log | `403f884` |
+| Quote nesting capped; attachment stash bounded | `5d4205b` |
+| Rate limits on `/<app>/login` and `/login/salt`; hourly purge of expired rows; guest-message limit; `test_mode` refused off loopback | `d670fae` |
+| `rustix` 1.1.6 | `373ddd5` |
+
+**Migrations that will run on live data:** `0027_expiry_indexes` (six indexes), `0028_theme`
+(one column, default `''`). Both only add; neither rewrites a row. `0029_text_size` goes too if
+RS-106 has landed by then.
+
+**Config keys available after the deploy** (all optional, defaults in brackets): under
+`[rate_limits]`: `SEND_MIN_AGE` (86400), `RL_SEND_SITE` (80 a day). Leave them out to take the
+defaults.
+
+### Separate steps, same night, each its own go
+
+1. **Register the two sign-in clients** (they can't sign anyone in until this is done; each prints a
+   secret once, so have the Worker's secret prompt ready). On the box, with the live database path
+   from `/opt/n3xu5d/config.toml`:
+
+   ```bash
+   n3x oidc client add --db <database> --id mythos --label "MythOS" --redirect https://<the MythOS host>/auth/callback
+   ```
+
+   ```bash
+   n3x oidc client add --db <database> --id forsythzines --label "Forsyth Zines research" --redirect https://forsythzines.art/research/callback --require-scope zines:research
+   ```
+
+   Then the rest of each list: `~/DevOps/WebDev/mythos-os/worker/README.md` ("Moving to OIDC") and
+   `~/DevOps/WebDev/ForsythZines/gate/README.md`. Forsyth Zines deploys when its `main` is pushed
+   to GitHub, so that push is its deploy.
+2. **Give `zines:research`** to the members who should get into the research section: grants didn't
+   carry over from the old site.
+3. **`email-gate`** needs no deploy for its own sake (same bytes, new home). One deploy from
+   `workers/email-gate/` would prove Cloudflare runs exactly those bytes: its README has the line.
+4. **The outside uptime check** on the old VPS (`deploy/outside-watch.*`): copy the script to
+   `/usr/local/sbin/n3xu5-outside-watch.sh`, the two unit files to `/etc/systemd/system/`, put
+   `NTFY_URL=…` in `/etc/n3xu5-outside-watch.env`, then `systemctl enable --now outside-watch.timer`.
+
+### Not this week
+
+The desktop app has no release process yet; the Craft app updates need a browser test first
+(`docs/design/OFFICE.md`).

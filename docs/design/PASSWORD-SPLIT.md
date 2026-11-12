@@ -11,6 +11,22 @@ JavaScript off is covered by server tests only.
 **As built:** `split.mjs` posts `n3xu5-auth-v1:<hex>` in the password's own field, so the server's
 rules and forms stay as they were, and `password_split` switches everything at once.
 
+
+**Status 2026-11-12 (Opus I, the audit's ruling 6.2 applied).** Built and on behind
+`password_split` since 11-07; this document was the plan, and four things in it are no longer true:
+
+- **Accounts:** sign-up is open, so "only five accounts" is history.
+- **The page module** is `/idp/split.mjs` (`crates/web/assets/split.mjs`), not `login.mjs`.
+- **The fake salt** is `SHA-256(label_key ‖ handle)` (`split.rs`, `fake_salt`), not an HMAC.
+- **`/login/salt` does show one thing:** an account still on `auth_v = 0` gets `{"salt":"","v":0}`
+  where an unknown handle gets a fake salt and `v: 1`. So it tells "an account that hasn't signed in
+  since the split" apart from "nobody". It can't be hidden in code: a v0 account's hash is over the
+  plain password, so its browser must send that once. **Ruling (D-46): deferred with a trigger.** The
+  endpoint shares the sign-in rate limit (`Bucket::Auth`); the weekly-deploy runbook counts v0
+  accounts; when the count is 0 the v0 branch is deleted and the answer is uniform.
+
+The questions at the end were answered by building it as recommended.
+
 ## The problem
 
 When a member signs in, their password reaches `sso.n3xu5.art` as typed. By default that same

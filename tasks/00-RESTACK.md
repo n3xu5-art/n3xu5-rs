@@ -436,6 +436,7 @@ anymore), leptos/dioxus for n3xu5 (no-JS/Tor-Safest pages are the house rule; as
 | **D-42** ✅ (11-12, C) | One Markdown renderer (SLIM §4) | **The mail renderer's behaviour wins** (quote depth limit, `\r` handling), with the page renderer's link allowlist, as one function in `crates/core` (it must build for WebAssembly). Page bodies aren't compared any more (ARCHIVE-JS decision 1), so pages may change |
 | **D-43** ✅ (11-12, C) | JSON replies (SLIM §4) | **One shape:** `axum::Json` for success and `n3xu5_api::wire::ApiError` (`{"error": …}` with the status) for failure, everywhere the six modules now build their own |
 | **D-44** ✅ (11-12, C) | Sealed secrets: `chacha20poly1305` → `aes-gcm` (SLIM §2) | **AES-256-GCM with a random 96-bit nonce and a version prefix**, over two deploys: the first reads both formats and re-seals every row at startup (count logged, no values); the next drops `chacha20poly1305`. C writes it (WORKFLOW §3) |
+| **D-46** ✅ (11-12, C) | `/login/salt` and old accounts (audit top ten 8, second half; 6.2) | **Deferred with a trigger:** a v0 account's hash is over the plain password, so hiding it would lock it out. The limiter already covers the endpoint; the runbook counts v0 accounts each window; at 0 the v0 branch goes and the answer is uniform. `PASSWORD-SPLIT.md` says so at the top |
 | **D-45** ✅ (11-12, C) | p0rkch0p-intake | **Retired, not ported:** its page never called the Worker. The Worker is deleted with the Cloudflare leftovers (D-37, Nova's go); the page stays in its repo |
 
 ## 8. Sequence

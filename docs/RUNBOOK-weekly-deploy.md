@@ -129,6 +129,12 @@ defaults.
    No output is the expected answer; tell the agent either way. A hit becomes an OIDC client with
    `require_scope`, built before that service needs it.
 
+6. **Read-only count (D-46):** how many accounts are still on the old password hash?
+   ```bash
+   ssh n3xu5-box 'python3 -I -c "import sqlite3; print(sqlite3.connect(\"file:/opt/n3xu5d/data/n3xu5.db?mode=ro\", uri=True).execute(\"SELECT count(*) FROM users WHERE auth_v = 0\").fetchone()[0])"'
+   ```
+   Tell the agent the number. At 0, the v0 branch of `/login/salt` and `split::verify` is deleted.
+
 ### Not this week
 
 The desktop app has no release process yet; the Craft app updates need a browser test first

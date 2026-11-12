@@ -1,0 +1,36 @@
+name = "browser modules after D-27 (n3xu5d only)"
+# D-27: keys are unlocked with the password through /unlock.mjs, never pasted, so files.mjs and
+# keys.mjs no longer import loadPrivateKey, and /login.mjs and /rewrap.mjs are gone
+# (docs/design/KEYS.md §5). The reference's versions are in 02b-modules-reference.toml.
+servers = ["n3xu5d"]
+
+[[step]]
+name = "/files.mjs unlocks through /unlock.mjs"
+path = "/files.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+contains = ["from '/unlock.mjs'"]
+not_contains = ["loadPrivateKey"]
+
+[[step]]
+name = "/keys.mjs takes no pasted key"
+path = "/keys.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+not_contains = ["loadPrivateKey"]
+
+[[step]]
+name = "/login.mjs is gone"
+path = "/login.mjs"
+[step.expect]
+status = 404
+
+[[step]]
+name = "/rewrap.mjs is gone"
+path = "/rewrap.mjs"
+[step.expect]
+status = 404

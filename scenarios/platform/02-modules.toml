@@ -1,6 +1,7 @@
 name = "browser modules: bytes, content types, global headers"
 
-# RS-20. Every module the reference serves (static/MANIFEST.json), minus /chat.mjs (D-8).
+# RS-20. Every module the reference serves (static/MANIFEST.json), minus /chat.mjs (D-8), and minus
+# the four D-27 changed: 02b-modules-reference.toml and 02c-modules-d27.toml hold those.
 
 [[step]]
 name = "/argon2id.min.mjs is served as text/javascript; charset=utf-8"
@@ -19,33 +20,6 @@ status = 200
 headers = { "content-type" = "text/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
 header_not_contains = { "strict-transport-security" = "includeSubDomains" }
 body_prefix = "export const WORDS = [\"a"
-
-[[step]]
-name = "/files.mjs is served as application/javascript; charset=utf-8"
-path = "/files.mjs"
-[step.expect]
-status = 200
-headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
-header_not_contains = { "strict-transport-security" = "includeSubDomains" }
-body_prefix = "import { udk, loadPrivat"
-
-[[step]]
-name = "/keys.mjs is served as application/javascript; charset=utf-8"
-path = "/keys.mjs"
-[step.expect]
-status = 200
-headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
-header_not_contains = { "strict-transport-security" = "includeSubDomains" }
-body_prefix = "import { loadPrivateKey,"
-
-[[step]]
-name = "/login.mjs is served as application/javascript; charset=utf-8"
-path = "/login.mjs"
-[step.expect]
-status = 200
-headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
-header_not_contains = { "strict-transport-security" = "includeSubDomains" }
-body_prefix = "import { loadPrivateKey,"
 
 [[step]]
 name = "/mail.mjs is served as application/javascript; charset=utf-8"
@@ -73,15 +47,6 @@ status = 200
 headers = { "content-type" = "text/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
 header_not_contains = { "strict-transport-security" = "includeSubDomains" }
 body_prefix = "/*! OpenPGP.js v5.11.3 -"
-
-[[step]]
-name = "/rewrap.mjs is served as application/javascript; charset=utf-8"
-path = "/rewrap.mjs"
-[step.expect]
-status = 200
-headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
-header_not_contains = { "strict-transport-security" = "includeSubDomains" }
-body_prefix = "import { loadPrivateKey,"
 
 [[step]]
 name = "/udk.mjs is served as application/javascript; charset=utf-8"

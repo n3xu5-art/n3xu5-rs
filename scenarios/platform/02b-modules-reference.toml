@@ -1,0 +1,40 @@
+name = "browser modules the reference still serves as they were before D-27 (reference only)"
+# D-27 (keys without pasting, tasks/00-RESTACK.md; docs/design/KEYS.md §5) changed files.mjs and
+# keys.mjs and retired login.mjs and rewrap.mjs in n3xu5d. 02c-modules-d27.toml checks n3xu5d's side.
+servers = ["reference"]
+
+[[step]]
+name = "/files.mjs is served as application/javascript; charset=utf-8"
+path = "/files.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { udk, loadPrivat"
+
+[[step]]
+name = "/keys.mjs is served as application/javascript; charset=utf-8"
+path = "/keys.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { loadPrivateKey,"
+
+[[step]]
+name = "/login.mjs is served as application/javascript; charset=utf-8"
+path = "/login.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { loadPrivateKey,"
+
+[[step]]
+name = "/rewrap.mjs is served as application/javascript; charset=utf-8"
+path = "/rewrap.mjs"
+[step.expect]
+status = 200
+headers = { "content-type" = "application/javascript; charset=utf-8", "x-content-type-options" = "nosniff", "x-frame-options" = "DENY", "strict-transport-security" = "max-age=31536000", "permissions-policy" = "camera=()" }
+header_not_contains = { "strict-transport-security" = "includeSubDomains" }
+body_prefix = "import { loadPrivateKey,"

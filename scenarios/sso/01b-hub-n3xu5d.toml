@@ -1,0 +1,31 @@
+name = "/sso hub by role (n3xu5d only)"
+# The hub is three groups of tiles (7aab6d1) plus a quiet row (the old board, admin for admins);
+# chat is linked for every member, not just crew (8775f71). The reference's hub is 01-hub.toml.
+servers = ["n3xu5d"]
+
+[[step]]
+name = "user sees mail, boards and chat, no admin"
+path = "/sso"
+as = "bob"
+[step.expect]
+status = 200
+region = '<main id="main">([\s\S]*?)</main>'
+contains = ['href="/mail"', 'href="/boards"', 'href="/chat"']
+not_contains = ['href="/admin"']
+
+[[step]]
+name = "crew sees chat, no admin"
+path = "/sso"
+as = "alice"
+[step.expect]
+region = '<main id="main">([\s\S]*?)</main>'
+contains = ['href="/chat"']
+not_contains = ['href="/admin"']
+
+[[step]]
+name = "admin gets an admin link"
+path = "/sso"
+as = "root"
+[step.expect]
+region = '<main id="main">([\s\S]*?)</main>'
+contains = ['href="/admin"']

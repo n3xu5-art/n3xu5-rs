@@ -20,7 +20,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 4 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
 | 5 | TelevisionTimeMachine's two fixture tools to Rust | H | C | `docs/design/RUST-ALL.md` wave 1; its docs now name the Rust stack (`d9f20a7`) | Needs ffmpeg; the scorer's floors (AGENTS.md) are the parity test |
 | 6 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
-| 7 | Two broken `enforced-by` paths (media-record, script-transcript: the validators moved under `00-ecosystem/`) | C | — | the same report, SD-06 | Front-matter fix plus a clarify version; asks Nova first (standards are hers) |
 | 6 | p0rkch0p-intake into n3xu5d as a module (D-33 wave 2) | O | C | `docs/design/SITES.md` §1 (module), the Worker in `WebDev/p0rkch0p-intake` (56 lines) | Behaviour as tests first; deploys with n3xu5d |
 
 ## Waiting on Nova
@@ -58,6 +57,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | `n3xu5.standard-document` 0.1.0 (18 formal rules, check, 27 tests, compliance report); media-record 0.2.1 and script-transcript-record 0.3.1 check paths fixed | C, reviews S/H/S | Vault (not in git) |
 | 11-12 | Learn courses 2 to 6 (keys, sign-in and sites, standards, how work gets done, forum and Lemmy) | S x5; reviewed by C | `7f3fd3c` |
 | 11-12 | `/learn` (Docs + OpenCampus charter), course 1 "How n3xu5 works", publishing-rules test | C, S; reviewed by C | `01f2023` |
 | 11-12 | OpenCampus server in Rust on `n3xu5-site`; enrollments keyed on `sub` (decision 0009); charter draft | S, C; reviewed by C | opencampus `c084100` `90f58f1` `c475392` `2a0054d` |

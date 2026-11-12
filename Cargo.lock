@@ -3225,6 +3225,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "n3xu5-oidc-rp"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.2.17",
+ "n3xu5-api",
+ "p256",
+ "rand 0.8.8",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "n3xu5-pgp"
 version = "0.0.0"
 dependencies = [
@@ -3266,6 +3285,7 @@ dependencies = [
  "n3xu5-client",
  "n3xu5-core",
  "n3xu5-db",
+ "n3xu5-oidc-rp",
  "n3xu5-pgp",
  "n3xu5-store",
  "p256",

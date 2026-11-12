@@ -17,7 +17,7 @@ login form for n3xu5 accounts.** A password is only ever typed on `sso.n3xu5.art
 | Issuer | `https://sso.n3xu5.art` |
 | Discovery | `https://sso.n3xu5.art/.well-known/openid-configuration` |
 | Authorize, token, userinfo, keys | `/oidc/authorize`, `/oidc/token`, `/oidc/userinfo`, `/oidc/jwks.json` |
-| A ready-made client for websites | `clients/web/oidc-rp.mjs` in this repo (below) |
+| A ready-made client for websites | `clients/web/oidc-rp.mjs` (JavaScript) or `crates/oidc-rp` (Rust), in this repo (below) |
 
 `WebDev/n3xu5/workers/SSO.md` documents that old ticket scheme. It's kept for history, and
 that repo is now the frozen reference for the port, so it isn't updated. **This file is the
@@ -55,6 +55,12 @@ steps 2 to 4 below, and it's tested against this server's real tokens
 (`crates/web/tests/oidc.rs`) and against forged ones (`clients/web/oidc-rp.test.mjs`). Don't edit
 your copy: fix it here and copy it again. MythOS and Forsyth Zines use it. Steps 1, 5 and 6 are
 still yours.
+
+**In Rust:** `crates/oidc-rp` (`n3xu5-oidc-rp`) does the same checks in the same order with the same
+refusal codes. With the `http` feature, `Rp::begin` and `Rp::finish` match `begin()` and `finish()`;
+without it you get the checks alone (`Pending`, `Discovery::authorize_url`, `check_callback`,
+`verify_id_token`), which is how n3xu5d's own sites use it (`crates/web/src/rp.rs`). Its tests
+(`tests/flow.rs`) run the JavaScript module's cases against a stand-in provider with a real key.
 
 
 1. **Register a client.** You get a `client_id` and a `client_secret`. You give the **exact**

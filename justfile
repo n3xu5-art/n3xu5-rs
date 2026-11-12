@@ -15,7 +15,7 @@ fmt-check:
     cargo fmt --all --check
 
 clippy:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets --features n3xu5-oidc-rp/http -- -D warnings
 
 # Parity with the reference (crates/web/tests/parity.rs: status, redirects, types, non-page bodies)
 # is about five of the gate's six minutes, so `test` skips it
@@ -32,9 +32,9 @@ test:
     fi
     if [ "$parity" = 0 ]; then
         echo "test: page parity skipped (no change that can alter a page; PARITY=1 or just check-full runs it)"
-        cargo nextest run --workspace --no-tests=pass -E 'not (package(n3xu5-web) & binary(parity))'
+        cargo nextest run --workspace --features n3xu5-oidc-rp/http --no-tests=pass -E 'not (package(n3xu5-web) & binary(parity))'
     else
-        cargo nextest run --workspace --no-tests=pass
+        cargo nextest run --workspace --features n3xu5-oidc-rp/http --no-tests=pass
     fi
 
 # The whole gate with page parity, whatever changed. Run before a deploy.

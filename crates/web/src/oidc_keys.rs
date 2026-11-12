@@ -18,8 +18,6 @@ pub struct OidcKeys {
     signing: SigningKey,
     kid: String,
     jwks: Jwks,
-    /// Every key in the JWKS, by `kid`, for [`OidcKeys::verify`].
-    verifying: Vec<(String, VerifyingKey)>,
 }
 
 impl std::fmt::Debug for OidcKeys {
@@ -99,7 +97,6 @@ impl OidcKeys {
         }
         let kid = j.kid.clone().unwrap_or_else(|| thumbprint(&j.x, &j.y));
         let mut keys = vec![public_jwk(signing.verifying_key(), &kid)];
-        let mut verifying = vec![(kid.clone(), *signing.verifying_key())];
         if let Some(prev) = previous {
             let p: JwkFile =
                 serde_json::from_str(prev).map_err(|e| format!("previous key: not a JWK: {e}"))?;
@@ -109,13 +106,11 @@ impl OidcKeys {
             }
             let pk = verifying_key(&p)?;
             keys.push(public_jwk(&pk, &pkid));
-            verifying.push((pkid, pk));
         }
         Ok(OidcKeys {
             signing,
             kid,
             jwks: Jwks { keys },
-            verifying,
         })
     }
 
@@ -127,13 +122,7 @@ impl OidcKeys {
         let jwks = Jwks {
             keys: vec![public_jwk(signing.verifying_key(), &kid)],
         };
-        let verifying = vec![(kid.clone(), *signing.verifying_key())];
-        OidcKeys {
-            signing,
-            kid,
-            jwks,
-            verifying,
-        }
+        OidcKeys { signing, kid, jwks }
     }
 
     /// A new private signing key as a JWK (`kty`, `crv`, `x`, `y`, `d`, `kid`): the format
@@ -174,7 +163,9 @@ impl OidcKeys {
 
 impl OidcKeys {
     /// The claims of a compact JWS this provider signed (ES256, a `kid` in the JWKS), or
-    /// `None`. Checks the signature only; the caller checks `iss`, `aud`, `nonce`, `exp`.
+    /// `None`: a signature-only check for this module's own tests. Relying parties, n3xu5d's
+    /// included (`rp.rs`), verify with `n3xu5_oidc_rp::verify_id_token`.
+    #[cfg(test)]
     pub fn verify(&self, jwt: &str) -> Option<serde_json::Value> {
         use p256::ecdsa::signature::Verifier;
         let mut parts = jwt.split('.');
@@ -187,7 +178,16 @@ impl OidcKeys {
             return None;
         }
         let kid = header["kid"].as_str()?;
-        let (_, vk) = self.verifying.iter().find(|(k, _)| k == kid)?;
+        let jwk = self.jwks.keys.iter().find(|k| k.kid == kid)?;
+        let vk = verifying_key(&JwkFile {
+            kty: jwk.kty.clone(),
+            crv: jwk.crv.clone(),
+            x: jwk.x.clone(),
+            y: jwk.y.clone(),
+            d: None,
+            kid: None,
+        })
+        .ok()?;
         let sig = Signature::from_slice(&unb64u(sig).ok()?).ok()?;
         vk.verify(format!("{h}.{c}").as_bytes(), &sig).ok()?;
         serde_json::from_slice(&unb64u(c).ok()?).ok()

@@ -187,7 +187,11 @@ async fn an_app_can_ask_for_a_fresh_sign_in_and_records_when() {
     let plain = c.get("/account/login").await.location.unwrap();
     assert!(!plain.contains("prompt="), "{plain}");
     let fresh = c.get("/account/login?fresh=1").await.location.unwrap();
-    assert!(fresh.contains("&prompt=login"), "{fresh}");
+    let asks = url::Url::parse(&fresh)
+        .unwrap()
+        .query_pairs()
+        .any(|(k, v)| k == "prompt" && v == "login");
+    assert!(asks, "{fresh}");
 
     // Through the IdP and back: the app session records the sign-in time.
     let (host, path) = {

@@ -1,0 +1,37 @@
+[package]
+name = "n3xu5-oidc-rp"
+description = "\"Sign in with n3xu5\" for Rust sites: OIDC code flow with PKCE, ID-token checks. The Rust twin of clients/web/oidc-rp.mjs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Discovery, the token exchange and the key set over HTTPS, for a site that runs on its own.
+# n3xu5d leaves it off: it redeems codes in-process and only needs the checks.
+http = ["dep:reqwest"]
+
+[dependencies]
+base64 = { workspace = true }
+getrandom = { workspace = true }
+n3xu5-api = { workspace = true }
+p256 = { workspace = true }
+reqwest = { workspace = true, features = ["native-tls"], optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+rand = { workspace = true }
+tokio = { workspace = true }
+
+[[test]]
+name = "flow"
+required-features = ["http"]

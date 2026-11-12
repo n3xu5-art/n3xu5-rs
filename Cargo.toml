@@ -30,6 +30,7 @@ n3xu5-store = { path = "crates/store" }
 n3xu5-client = { path = "crates/client" }
 n3xu5-member = { path = "crates/member" }
 n3xu5-auth = { path = "crates/auth" }
+n3xu5-oidc-rp = { path = "crates/oidc-rp" }
 n3xu5-web = { path = "crates/web" }
 # web
 axum = "0.8.9"

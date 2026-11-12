@@ -30,7 +30,6 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::Deserialize;
-use sha2::Digest as _;
 
 use crate::config::TenantKind;
 use crate::error::AppError;
@@ -38,7 +37,7 @@ use crate::headers::page_headers;
 use crate::idp::{message, new_token, now_secs};
 use crate::session::{sha256_hex, token};
 use crate::state::AppState;
-use crate::util::{b64u, see_other};
+use crate::util::see_other;
 use crate::{ClientIp, Tenant, oidc};
 
 /// The reference's login surfaces (`authStep` bases), plus `sso` so the `/sso` hub can send a
@@ -147,18 +146,17 @@ async fn login(
         .filter(|b| APPS.iter().any(|a| b.strip_prefix('/') == Some(a)))
         .unwrap_or("/")
         .to_string();
-    let (st, verifier, nonce) = (new_token(), new_token(), new_token());
-    let challenge = b64u(&sha2::Sha256::digest(verifier.as_bytes()));
+    let pending = n3xu5_oidc_rp::Pending::new();
     let db = state.db().await;
     let stored: Result<(), AppError> = async {
         sqlx::query(
             "INSERT INTO rp_logins (state_hash, tenant, verifier, nonce, return_to, expires_at)
              VALUES (?, ?, ?, ?, ?, unixepoch() + ?)",
         )
-        .bind(sha256_hex(&st))
+        .bind(sha256_hex(&pending.state))
         .bind(site.tenant.domain.as_str())
-        .bind(&verifier)
-        .bind(&nonce)
+        .bind(&pending.verifier)
+        .bind(&pending.nonce)
         .bind(&app_base)
         .bind(PENDING_TTL)
         .execute(&db)
@@ -169,32 +167,36 @@ async fn login(
     if let Err(e) = stored {
         return e.into_response();
     }
-    let mut q = url::form_urlencoded::Serializer::new(String::new());
-    q.append_pair("response_type", "code")
-        .append_pair("client_id", &site.client_id)
-        .append_pair("redirect_uri", &site.redirect_uri())
-        .append_pair("scope", "openid profile")
-        .append_pair("state", &st)
-        .append_pair("nonce", &nonce)
-        .append_pair("code_challenge", &challenge)
-        .append_pair("code_challenge_method", "S256");
     // `?fresh=1`: the app needs proof it's really the member right now (RS-24), so the IdP
     // asks for the password (and any second factor) again even if already signed in there.
-    if crate::util::query_pairs(&uri)
+    let fresh = crate::util::query_pairs(&uri)
         .iter()
-        .any(|(k, v)| k == "fresh" && v == "1")
-    {
-        q.append_pair("prompt", "login");
-    }
-    let mut res = see_other(&format!(
-        "{}/oidc/authorize?{}",
-        oidc::issuer(&site.idp),
-        q.finish()
+        .any(|(k, v)| k == "fresh" && v == "1");
+    let extra: &[(&str, &str)] = if fresh { &[("prompt", "login")] } else { &[] };
+    let iss = oidc::issuer(&site.idp);
+    let idp = n3xu5_oidc_rp::Discovery {
+        authorization_endpoint: format!("{iss}/oidc/authorize"),
+        token_endpoint: format!("{iss}/oidc/token"),
+        jwks_uri: format!("{iss}/oidc/jwks.json"),
+        issuer: iss,
+    };
+    let mut res = see_other(&idp.authorize_url(
+        &site.client_id,
+        &site.redirect_uri(),
+        "openid profile",
+        extra,
+        &pending,
     ));
     // Lax, not Strict: it must come back on the IdP's top-level redirect to the callback.
     res.headers_mut().insert(
         SET_COOKIE,
-        cookie(crate::cookies::rp(), &st, PENDING_TTL, "/", "Lax"),
+        cookie(
+            crate::cookies::rp(),
+            &pending.state,
+            PENDING_TTL,
+            "/",
+            "Lax",
+        ),
     );
     res
 }
@@ -314,21 +316,32 @@ async fn callback(
         Ok(Err(_)) => return fail("The sign-in code didn't work. Start again."),
         Err(e) => return e.into_response(),
     };
-    // Verify the ID token as an outside relying party would.
-    let claims = state
+    // Verify the ID token as an outside relying party would, with the same checks
+    // (crates/oidc-rp, the Rust twin of clients/web/oidc-rp.mjs).
+    let keys = state
         .0
         .oidc
         .as_ref()
-        .and_then(|k| k.verify(&tokens.id_token));
-    let valid = claims.as_ref().is_some_and(|c| {
-        c["iss"] == issuer.as_str()
-            && c["aud"] == site.client_id.as_str()
-            && c["nonce"] == p.nonce.as_str()
-            && c["exp"].as_i64().is_some_and(|exp| exp > now)
-    });
+        .map(|k| n3xu5_oidc_rp::keys_from_jwks(k.jwks()))
+        .unwrap_or_default();
+    let claims = n3xu5_oidc_rp::verify_id_token(
+        &tokens.id_token,
+        &keys,
+        &n3xu5_oidc_rp::Expect {
+            issuer: &issuer,
+            client_id: &site.client_id,
+            nonce: Some(&p.nonce),
+            now,
+            // Our own tokens, our own clock.
+            skew_secs: 0,
+        },
+    )
+    .ok();
+    let valid = claims.is_some();
     let user_id = claims
         .as_ref()
-        .and_then(|c| c["sub"].as_str())
+        .and_then(|c| c.get("sub"))
+        .and_then(serde_json::Value::as_str)
         .and_then(|s| s.parse::<i64>().ok());
     let (true, Some(user_id)) = (valid, user_id) else {
         return AppError::Internal("ID token failed verification".into()).into_response();
@@ -348,7 +361,12 @@ async fn callback(
     .bind(sha256_hex(&session))
     .bind(user_id)
     .bind(ttl)
-    .bind(claims.as_ref().and_then(|c| c["auth_time"].as_i64()))
+    .bind(
+        claims
+            .as_ref()
+            .and_then(|c| c.get("auth_time"))
+            .and_then(serde_json::Value::as_i64),
+    )
     .execute(&db)
     .await
     {
@@ -389,15 +407,30 @@ async fn native(
         return AppError::not_found().into_response();
     };
     let now = crate::idp::now_secs() as i64;
-    let claims = state.0.oidc.as_ref().and_then(|k| k.verify(&body.id_token));
+    let keys = state
+        .0
+        .oidc
+        .as_ref()
+        .map(|k| n3xu5_oidc_rp::keys_from_jwks(k.jwks()))
+        .unwrap_or_default();
+    // No nonce here: the native app sent it and checks it itself.
+    let claims = n3xu5_oidc_rp::verify_id_token(
+        &body.id_token,
+        &keys,
+        &n3xu5_oidc_rp::Expect {
+            issuer: &oidc::issuer(&site.idp),
+            client_id: &wanted,
+            nonce: None,
+            now,
+            // Our own tokens, our own clock.
+            skew_secs: 0,
+        },
+    )
+    .ok();
     let user_id = claims
         .as_ref()
-        .filter(|c| {
-            c["iss"] == oidc::issuer(&site.idp).as_str()
-                && c["aud"] == wanted.as_str()
-                && c["exp"].as_i64().is_some_and(|exp| exp > now)
-        })
-        .and_then(|c| c["sub"].as_str())
+        .and_then(|c| c.get("sub"))
+        .and_then(serde_json::Value::as_str)
         .and_then(|s| s.parse::<i64>().ok());
     let Some(user_id) = user_id else {
         return AppError::new(StatusCode::UNAUTHORIZED, "invalid id_token").into_response();
@@ -417,7 +450,12 @@ async fn native(
     .bind(sha256_hex(&session))
     .bind(user_id)
     .bind(ttl)
-    .bind(claims.as_ref().and_then(|c| c["auth_time"].as_i64()))
+    .bind(
+        claims
+            .as_ref()
+            .and_then(|c| c.get("auth_time"))
+            .and_then(serde_json::Value::as_i64),
+    )
     .execute(&state.db().await)
     .await
     {

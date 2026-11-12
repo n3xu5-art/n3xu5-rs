@@ -87,7 +87,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 | Quote nesting capped; attachment stash bounded | `5d4205b` |
 | Rate limits on `/<app>/login` and `/login/salt`; hourly purge of expired rows; guest-message limit; `test_mode` refused off loopback | `d670fae` |
 | `rustix` 1.1.6 | `373ddd5` |
-| Sealed secrets can be read in AES-GCM as well (D-44 step 1; nothing is written in it yet, so a rollback stays safe) | this commit |
+| Sealed secrets can be read in AES-GCM as well (D-44 step 1; nothing is written in it yet, so a rollback stays safe) | `5a31c16` |
 | Sites' sign-in checks the ID token through `crates/oidc-rp` (adds `iat`, `azp`, a string `sub`); one constant-time compare | `e1432f2` `f075b1b` |
 
 **Migrations that will run on live data:** `0030_safety` (two new tables), `0027_expiry_indexes` (six indexes), `0028_theme`

@@ -12,7 +12,8 @@ pub mod disk;
 pub mod email_code;
 pub mod error;
 pub mod fonts;
-pub mod headers;
+/// The house headers, shared with every site on `n3xu5-site`.
+pub use n3xu5_site::headers;
 pub mod idp;
 pub mod idp_theme;
 pub mod join;

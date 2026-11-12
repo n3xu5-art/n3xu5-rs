@@ -16,7 +16,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 |---|---|---|---|---|
 | ANY | `/` | `root` | `crates/web/src/idp.rs:72` | idp |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:57` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:82` | any |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:83` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |

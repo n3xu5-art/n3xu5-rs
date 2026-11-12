@@ -38,7 +38,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Task | Why |
 |---|---|
 | `chacha20poly1305` → `aes-gcm` for sealed secrets, with a re-encrypt migration (`SLIM.md` §2) | Cryptography and a data migration |
-| The site pattern (`RUST-ALL.md` S2) | One skeleton for every ported site; design |
 | `/login/salt` tells old accounts apart (audit top ten, 8) | Sign-in design |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | One Markdown renderer in `crates/core` (`SLIM.md` §4) | Two renderers with different rules: decide which behaviour wins, then it's an `O` task |
@@ -60,6 +59,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | S2: `crates/site` and `docs/design/SITES.md`, one way to run a site; n3xu5d shares its headers and cookie reader | C | this commit |
 | 11-12 | S1: `crates/oidc-rp`, Rust sign-in for ported sites; n3xu5d's `rp.rs` verifies with it | C | `e1432f2` |
 | 11-12 | forge CLI and LicenseInjector CLI in Rust (D-33 wave 1) · TelevisionTimeMachine docs onto the Rust stack | H, C; reviewed by C | forge `aa5d9cc` · LicenseInjector `6fb7233` · TTM `65f5d52` `d9f20a7` |
 | 11-12 | One constant-time compare (`n3xu5_auth::ct_eq`), one RNG path (`getrandom`) | C | `f075b1b` |

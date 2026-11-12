@@ -16,6 +16,11 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// Open a fresh in-memory database with foreign keys enforced and the baseline applied.
 pub async fn open_memory() -> sqlx::Result<SqlitePool> {
+    open_memory_with(&MIGRATOR).await
+}
+
+/// [`open_memory`] with another schema: a site on `n3xu5-site` passes its own migrations.
+pub async fn open_memory_with(migrator: &Migrator) -> sqlx::Result<SqlitePool> {
     let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
     // The database lives only as long as its one connection: sqlx's default idle timeout
     // (10 min) and max lifetime (30 min) would close it and silently start an empty one.
@@ -26,20 +31,28 @@ pub async fn open_memory() -> sqlx::Result<SqlitePool> {
         .max_lifetime(None)
         .connect_with(options)
         .await?;
-    MIGRATOR.run(&pool).await?;
+    migrator.run(&pool).await?;
     Ok(pool)
 }
 
 /// Open (creating if needed) the database file at `path`, with foreign keys enforced, WAL
 /// journaling, and the baseline applied.
 pub async fn open_file(path: &std::path::Path) -> sqlx::Result<SqlitePool> {
+    open_file_with(path, &MIGRATOR).await
+}
+
+/// [`open_file`] with another schema: a site on `n3xu5-site` passes its own migrations.
+pub async fn open_file_with(
+    path: &std::path::Path,
+    migrator: &Migrator,
+) -> sqlx::Result<SqlitePool> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
         .foreign_keys(true)
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
     let pool = SqlitePoolOptions::new().connect_with(options).await?;
-    MIGRATOR.run(&pool).await?;
+    migrator.run(&pool).await?;
     Ok(pool)
 }
 

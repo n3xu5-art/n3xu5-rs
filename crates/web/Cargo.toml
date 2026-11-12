@@ -18,6 +18,7 @@ sha1 = { workspace = true }
 n3xu5-core = { workspace = true }
 n3xu5-db = { workspace = true }
 n3xu5-oidc-rp = { workspace = true }
+n3xu5-site = { workspace = true }
 n3xu5-pgp = { workspace = true }
 n3xu5-store = { workspace = true }
 axum = { workspace = true }

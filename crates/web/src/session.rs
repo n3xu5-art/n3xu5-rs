@@ -5,9 +5,8 @@
 //!   (or `pgp` where a route explicitly allows the mid-2FA stage).
 
 use axum::http::HeaderMap;
-use axum::http::header::{AUTHORIZATION, COOKIE};
+use axum::http::header::AUTHORIZATION;
 use n3xu5_core::{Role, SessionStage, UserId};
-use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
 /// The signed-in user as the handlers see it.
@@ -57,15 +56,7 @@ pub enum Stage {
     AllowPgp,
 }
 
-pub fn sha256_hex(s: &str) -> String {
-    let digest = Sha256::digest(s.as_bytes());
-    let mut out = String::with_capacity(64);
-    for b in digest {
-        out.push(char::from(b"0123456789abcdef"[usize::from(b >> 4)]));
-        out.push(char::from(b"0123456789abcdef"[usize::from(b & 0xf)]));
-    }
-    out
-}
+pub use n3xu5_site::sha256_hex;
 
 /// The bearer token, then the cookie, like `bearer()`. The cookie match is the reference's
 /// regex, `(?:^|;\s*)<name>=([^;]+)`.
@@ -75,19 +66,7 @@ pub fn token(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
     {
         return Some(t.to_string());
     }
-    let cookies = headers.get(COOKIE)?.to_str().ok()?;
-    let mut rest = cookies;
-    loop {
-        if let Some(v) = rest
-            .strip_prefix(cookie_name)
-            .and_then(|r| r.strip_prefix('='))
-            && let Some(value) = v.split(';').next().filter(|s| !s.is_empty())
-        {
-            return Some(value.to_string());
-        }
-        let next = rest.find(';')?;
-        rest = rest[next + 1..].trim_start();
-    }
+    n3xu5_site::cookie(headers, cookie_name)
 }
 
 #[derive(sqlx::FromRow)]

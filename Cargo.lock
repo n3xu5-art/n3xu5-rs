@@ -3255,6 +3255,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "n3xu5-site"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "askama",
+ "axum",
+ "base64 0.23.1",
+ "getrandom 0.2.17",
+ "n3xu5-db",
+ "n3xu5-oidc-rp",
+ "p256",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tokio",
+ "toml",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
 name = "n3xu5-store"
 version = "0.0.0"
 dependencies = [
@@ -3287,6 +3312,7 @@ dependencies = [
  "n3xu5-db",
  "n3xu5-oidc-rp",
  "n3xu5-pgp",
+ "n3xu5-site",
  "n3xu5-store",
  "p256",
  "pgp",

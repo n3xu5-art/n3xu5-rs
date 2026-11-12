@@ -20,18 +20,23 @@ pub struct Names {
     /// A relying party's pending sign-in (`state`, PKCE verifier), between `/<app>/login` and
     /// `/auth/callback`.
     pub rp: &'static str,
+    /// The last look a member used on this device (RS-102): a preset name only, never an id or a
+    /// handle. It lets the sign-in pages match the member before they've said who they are.
+    pub look: &'static str,
 }
 
 const PRODUCTION: Names = Names {
     session: "__Host-n3xu5_session",
     idp: "__Host-n3xu5_idp",
     rp: "__Host-n3xu5_rp",
+    look: "__Host-n3xu5_look",
 };
 
 const TEST: Names = Names {
     session: "n3xu5_session",
     idp: "n3xu5_idp",
     rp: "n3xu5_rp",
+    look: "n3xu5_look",
 };
 
 static NAMES: OnceLock<Names> = OnceLock::new();
@@ -53,13 +58,22 @@ pub fn rp() -> &'static str {
     names().rp
 }
 
+pub fn look() -> &'static str {
+    names().look
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn production_names_are_host_prefixed() {
-        for n in [PRODUCTION.session, PRODUCTION.idp, PRODUCTION.rp] {
+        for n in [
+            PRODUCTION.session,
+            PRODUCTION.idp,
+            PRODUCTION.rp,
+            PRODUCTION.look,
+        ] {
             assert!(n.starts_with("__Host-"), "{n}");
         }
     }

@@ -458,13 +458,71 @@ async fn theme_css_serves_a_preset_to_anyone() {
 }
 
 #[tokio::test]
-async fn a_member_on_the_default_and_a_signed_out_page_have_no_theme_link() {
+async fn a_member_on_the_default_has_no_theme_link_and_a_signed_out_page_has_the_plain_one() {
     let (_, state) = Client::new().await;
+    // With the nav, the default member gets no theme link at all (RS-101).
     let mut bob = member(&state, "bob");
     let r = bob.get("/settings").await;
     assert!(!r.body.contains("/theme.css"), "{}", r.body);
 
+    // Without the nav the page links the personal route, which answers with the default for a
+    // signed-out visitor (RS-102).
     let mut nobody = signed_out(&state);
     let r = nobody.get("/settings").await;
-    assert!(!r.body.contains("/theme.css"), "{}", r.body);
+    assert_eq!(
+        r.body
+            .matches("<link rel=\"stylesheet\" href=\"/theme.css\">")
+            .count(),
+        1,
+        "{}",
+        r.body
+    );
+    assert!(!r.body.contains("/theme.css?t="), "{}", r.body);
+}
+
+#[tokio::test]
+async fn theme_css_without_t_is_private_and_follows_the_member() {
+    let (_, state) = Client::new().await;
+
+    // Signed out: the default. It may depend on the cookie, so it's private.
+    let mut nobody = signed_out(&state);
+    let r = nobody.get("/theme.css").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body, n3xu5_web::theme::Theme::Default.css());
+    assert_eq!(
+        r.headers.get("cache-control").unwrap().to_str().unwrap(),
+        "private, no-store"
+    );
+    assert_eq!(r.headers.get("vary").unwrap().to_str().unwrap(), "Cookie");
+
+    // The member chose light: the site's /theme.css without `t` follows them.
+    let mut bob = member(&state, "bob");
+    let r = post_origin(
+        &mut bob,
+        "/settings",
+        Some("https://n3xu5.art"),
+        "theme=light",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    let r = bob.get("/theme.css").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body, n3xu5_web::theme::Theme::Light.css());
+    assert_eq!(
+        r.headers.get("cache-control").unwrap().to_str().unwrap(),
+        "private, no-store"
+    );
+
+    // A page drawn without the bar carries exactly one plain link, no `?t=`.
+    let r = bob.get("/support").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.body
+            .matches("<link rel=\"stylesheet\" href=\"/theme.css\">")
+            .count(),
+        1,
+        "{}",
+        r.body
+    );
+    assert!(!r.body.contains("/theme.css?t="), "{}", r.body);
 }

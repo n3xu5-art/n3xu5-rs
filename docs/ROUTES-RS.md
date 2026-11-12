@@ -16,7 +16,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 |---|---|---|---|---|
 | ANY | `/` | `root` | `crates/web/src/idp.rs:72` | idp |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:57` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:80` | any |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:81` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:39` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |
@@ -232,8 +232,8 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/security/policy/delete` | `policy_delete` | `crates/web/src/security.rs:40` | idp |
 | GET | `/security/recovery` | `policy_page` | `crates/web/src/recover.rs:48` | idp |
 | POST | `/security/recovery` | `policy_save` | `crates/web/src/recover.rs:48` | idp |
-| ANY | `/settings` | `page` | `crates/web/src/apps/settings.rs:24` | site |
-| ANY | `/settings/` | `page` | `crates/web/src/apps/settings.rs:25` | site |
+| ANY | `/settings` | `page` | `crates/web/src/apps/settings.rs:26` | site |
+| ANY | `/settings/` | `page` | `crates/web/src/apps/settings.rs:27` | site |
 | GET | `/spaces` | `spaces_list` | `crates/web/src/apps/groups.rs:40` | site |
 | GET | `/spaces/` | `spaces_list` | `crates/web/src/apps/groups.rs:41` | site |
 | GET | `/spaces/{id}` | `space_page` | `crates/web/src/apps/groups.rs:42` | site |
@@ -247,7 +247,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/support` | `submit` | `crates/web/src/apps/support.rs:27` | site |
 | ANY | `/support/t/{*rest}` | `thread` | `crates/web/src/apps/support.rs:28` | site |
 | GET | `/terms` | `terms` | `crates/web/src/apps/policy.rs:38` | site |
-| GET | `/theme.css` | `theme_css` | `crates/web/src/apps/settings.rs:26` | site |
+| GET | `/theme.css` | `theme_css` | `crates/web/src/apps/settings.rs:28` | site |
 | GET | `/verify` | `verify_page` | `crates/web/src/idp.rs:77` | idp |
 | POST | `/verify` | `verify_totp` | `crates/web/src/idp.rs:77` | idp |
 | POST | `/verify/email` | `verify` | `crates/web/src/email_code.rs:43` | idp |

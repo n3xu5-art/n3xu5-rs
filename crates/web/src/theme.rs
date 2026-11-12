@@ -192,6 +192,15 @@ mod tests {
         }
     }
 
+    /// The sign-in pages' filled buttons: page-colour text on `accent2`.
+    #[test]
+    fn filled_buttons_can_be_read_in_every_preset() {
+        for (name, p) in [("dark", DARK), ("light", LIGHT), ("contrast", CONTRAST)] {
+            let ratio = contrast(p.bg, p.accent2).unwrap();
+            assert!(ratio >= 4.5, "{name}: button text is {ratio:.2}:1");
+        }
+    }
+
     #[test]
     fn high_contrast_meets_aaa_and_its_borders_can_be_seen() {
         for (token, ratio) in text_pairs(&CONTRAST) {

@@ -6,13 +6,15 @@ use std::collections::BTreeMap;
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{OriginalUri, Query, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::extract::{Extension, OriginalUri, Query, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, VARY};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
+use axum::routing::any;
 
 use super::{App, esc};
+use crate::Tenant;
+use crate::config::TenantKind;
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
@@ -23,7 +25,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/settings", any(page))
         .route("/settings/", any(page))
-        .route("/theme.css", get(theme_css))
+        .route("/theme.css", axum::routing::get(theme_css))
 }
 
 const WEEKDAYS: [&str; 7] = [
@@ -374,22 +376,50 @@ async fn page(
 }
 
 #[derive(serde::Deserialize)]
-struct ThemeQuery {
-    #[serde(default)]
-    t: String,
+pub(crate) struct ThemeQuery {
+    t: Option<String>,
 }
 
-/// `GET /theme.css?t=<name>` (RS-101): the preset's `:root` block. It reads no session, so it
-/// says nothing about the member, and the body depends only on `t`: no `t` or an unknown name is
-/// the site default. Cacheable because the same name always gives the same bytes.
-async fn theme_css(_app: App, Query(q): Query<ThemeQuery>) -> Response {
+/// `GET /theme.css` (RS-101, RS-102). With `?t=<name>` it's the preset's `:root` block: it reads
+/// no session, so it says nothing about the member, and the same name always gives the same
+/// bytes (public and cacheable). Without `t` the answer depends on who's asking: on a site, the
+/// signed-in member's own look, otherwise the site default; on the identity provider, the IdP
+/// session or the look cookie. That answer is personal, so it's private and varies by cookie.
+async fn theme_css(
+    Extension(tenant): Extension<Tenant>,
+    State(state): State<AppState>,
+    app: Result<App, AppError>,
+    headers: HeaderMap,
+    Query(q): Query<ThemeQuery>,
+) -> Result<Response, AppError> {
+    if tenant.kind == TenantKind::Idp {
+        return crate::idp_theme::theme_css(&state, &headers).await;
+    }
+    Ok(site_theme_css(&app?, q.t.as_deref()))
+}
+
+/// The site host's answer (RS-101, RS-102), shared with the dispatcher above.
+fn site_theme_css(app: &App, t: Option<&str>) -> Response {
+    if let Some(name) = t {
+        return (
+            StatusCode::OK,
+            [
+                (CONTENT_TYPE, "text/css; charset=utf-8"),
+                (CACHE_CONTROL, "public, max-age=3600"),
+            ],
+            Theme::parse(name).css(),
+        )
+            .into_response();
+    }
+    let theme = app.session.as_ref().map_or(Theme::Default, |s| s.theme);
     (
         StatusCode::OK,
         [
             (CONTENT_TYPE, "text/css; charset=utf-8"),
-            (CACHE_CONTROL, "public, max-age=3600"),
+            (CACHE_CONTROL, "private, no-store"),
+            (VARY, "Cookie"),
         ],
-        Theme::parse(&q.t).css(),
+        theme.css(),
     )
         .into_response()
 }

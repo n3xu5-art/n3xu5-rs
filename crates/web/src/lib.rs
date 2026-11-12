@@ -14,6 +14,7 @@ pub mod error;
 pub mod fonts;
 pub mod headers;
 pub mod idp;
+pub mod idp_theme;
 pub mod join;
 pub mod mail_bridge;
 pub mod mailer;

@@ -3,6 +3,6 @@
 <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
 {% if let Some(n) = nav %}<meta name="n3xu5-dates" content="{{ n.dates }}">{% endif -%}
 <title>n3xu5 // {% block title %}{% endblock %}</title><style>{% include "app/style.css" %}{% include "font.css" %}
-</style>{% if let Some(n) = nav %}{% if n.theme != "" %}<link rel="stylesheet" href="/theme.css?t={{ n.theme }}">{% endif %}{% endif %}</head><body><a class="skip" href="#main">skip to content</a><div class="wrap">
+</style>{% if let Some(n) = nav %}{% if n.theme != "" %}<link rel="stylesheet" href="/theme.css?t={{ n.theme }}">{% endif %}{% else %}<link rel="stylesheet" href="/theme.css">{% endif %}</head><body><a class="skip" href="#main">skip to content</a><div class="wrap">
 {%- if let Some(n) = nav %}<nav class="app-nav">{% for (label, href) in n.items %}<a href="{{ href }}"{% if *label == n.active %} class="active"{% endif %}>{{ label }}</a>{% endfor %}<span class="who">{{ n.handle }} · <a href="/settings" aria-label="settings" style="font-size:1.3rem;line-height:1;text-decoration:none;vertical-align:-.12em">⚙</a> · <a href="/mail/logout">sign out</a></span></nav>{% endif -%}
 <main id="main">{% block body %}{% endblock %}</main></div>{% block scripts %}{% endblock %}{% if let Some(_n) = nav %}<script type="module" src="/datefmt.mjs"></script>{% endif %}</body></html>

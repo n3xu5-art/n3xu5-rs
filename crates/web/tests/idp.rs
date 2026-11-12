@@ -1,5 +1,8 @@
 //! RS-22a behaviour the scenarios can't reach: a member imported with a legacy PBKDF2 hash
 //! (from the reference's own hashPassword) signs in at the IdP and is rehashed to Argon2id.
+//! RS-102: `/theme.css` at the IdP follows the signed-in member, then the look cookie.
+
+mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -110,4 +113,131 @@ fn urlencode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+async fn set_theme(state: &AppState, handle: &str, theme: &str) {
+    sqlx::query("UPDATE users SET theme = ? WHERE handle = ?")
+        .bind(theme)
+        .bind(handle)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn theme_css_on_the_idp_follows_the_member_and_the_look_cookie() {
+    use n3xu5_web::theme::Theme;
+    let (mut idp, state) = common::Client::new().await;
+
+    // Signed out: the default, private, and nothing remembered yet.
+    let r = idp.get("/theme.css").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.body, Theme::Default.css());
+    assert_eq!(
+        r.headers.get("cache-control").unwrap().to_str().unwrap(),
+        "private, no-store"
+    );
+    assert_eq!(r.headers.get("vary").unwrap().to_str().unwrap(), "Cookie");
+    assert!(
+        r.headers.get("set-cookie").is_none(),
+        "signed out, nothing to remember"
+    );
+
+    // carol is a plain member: a password sign-in reaches stage `full`.
+    set_theme(&state, "carol", "light").await;
+    let r = idp
+        .post(
+            "/login",
+            &[("handle", "carol"), ("password", "correct-horse-battery")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+
+    let r = idp.get("/theme.css").await;
+    assert_eq!(r.body, Theme::Light.css());
+    let set = r
+        .headers
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(set.starts_with("n3xu5_look=light;"), "{set}");
+    assert!(set.contains("Max-Age=31536000"), "{set}");
+    assert!(set.contains("HttpOnly"), "{set}");
+    assert!(set.contains("SameSite=Lax"), "{set}");
+
+    // With only the cookie (no session) the same look comes back.
+    let mut cookie_only = common::Client::on(&state);
+    cookie_only
+        .jar
+        .insert(n3xu5_web::cookies::look().into(), "light".into());
+    let r = cookie_only.get("/theme.css").await;
+    assert_eq!(r.body, Theme::Light.css());
+
+    // A forged value can only pick another preset or the default.
+    let mut forged = common::Client::on(&state);
+    forged
+        .jar
+        .insert(n3xu5_web::cookies::look().into(), "\"><script>".into());
+    let r = forged.get("/theme.css").await;
+    assert_eq!(r.body, Theme::Default.css());
+
+    // Going back to the default clears the remembered look.
+    set_theme(&state, "carol", "").await;
+    let r = idp.get("/theme.css").await;
+    assert_eq!(r.body, Theme::Default.css());
+    let set = r
+        .headers
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(set.starts_with("n3xu5_look=;"), "{set}");
+    assert!(set.contains("Max-Age=0"), "{set}");
+}
+
+#[tokio::test]
+async fn a_half_signed_in_idp_session_does_not_pick_a_look() {
+    use n3xu5_web::theme::Theme;
+    let (mut idp, state) = common::Client::new().await;
+    set_theme(&state, "carol", "light").await;
+    let r = idp
+        .post(
+            "/login",
+            &[("handle", "carol"), ("password", "correct-horse-battery")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    // `second_factor` is the IdP's half-signed-in stage (the site's `pgp` stage is elsewhere).
+    sqlx::query(
+        "UPDATE idp_sessions SET stage = 'second_factor'
+          WHERE user_id = (SELECT id FROM users WHERE handle = 'carol')",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+
+    let r = idp.get("/theme.css").await;
+    assert_eq!(
+        r.body,
+        Theme::Default.css(),
+        "only a completed sign-in counts"
+    );
+}
+
+#[tokio::test]
+async fn the_idp_login_page_links_the_personal_theme_once() {
+    let (mut idp, _state) = common::Client::new().await;
+    let r = idp.get("/login").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.body
+            .matches("<link rel=\"stylesheet\" href=\"/theme.css\">")
+            .count(),
+        1,
+        "{}",
+        r.body
+    );
 }

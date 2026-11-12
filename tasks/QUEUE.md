@@ -14,11 +14,10 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 | # | Task | Who | Reviewer | Brief | Notes |
 |---|---|---|---|---|---|
-| 1 | OpenCampus sign-in onto OIDC | H | S | `clients/web/PORTING.md`, filled in for `~/DevOps/WebDev/opencampus` (`src/auth.js`) | Its ticket sign-in went away at the cutover. Check for auto-deploy before pushing |
-| 2 | `just check` in repos that lack a gate (`s-ide`, `change-jar`, `sensitive-archive`, `forge`, `opencampus`) | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | One repo per run. Never run anything that needs root, a key, or the network |
-| 3 | Sort the 29 "listed for porting, not found" routes | S | C | End of `docs/ROUTES-RS.md` | For each: retired on purpose (cite the decision), served another way (show where), or owed. Output: a table appended to `docs/audit-2026-11-11.md` |
-| 4 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
-| 5 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
+| 1 | `just check` in repos that lack a gate (`s-ide`, `change-jar`, `sensitive-archive`, `forge`, `opencampus`) | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | One repo per run. Never run anything that needs root, a key, or the network |
+| 2 | Sort the 29 "listed for porting, not found" routes | S | C | End of `docs/ROUTES-RS.md` | For each: retired on purpose (cite the decision), served another way (show where), or owed. Output: a table appended to `docs/audit-2026-11-11.md` |
+| 3 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
+| 4 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | One repo per run; docs only |
 
 ## Waiting on Nova
 
@@ -50,9 +49,15 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 *(A weaker model that hits a judgment call writes one line here: date, task, the question, what it
 did meanwhile. The next stronger session answers and removes it.)*
 
+- 11-12, OpenCampus OIDC port: enrollments (and so coursework) are keyed by `idp_handle`, and n3xu5
+  handles can change. A renamed member loses their courses; whoever takes the old handle gets them.
+  Key enrollments on `sub` (a migration plus a cookie-format change: §3, and an OpenCampus stop
+  condition)? Meanwhile the port keeps the handle; nothing is enrolled or deployed yet.
+
 ## Done
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | OpenCampus sign-in onto OIDC (in `WebDev/opencampus`) | H, reviewed by C | `adcad43` |
 | 11-12 | RS-103 one copy of each helper (`util.rs`) · RS-106 text size | O, reviewed by C | `cd1aa8a` `dd55942` |
 | 11-11 | RS-97 attachments in the app · RS-98 audit bounds · RS-99 accessible shell · RS-100 routes list · RS-101 looks | O | `5ab13f4` `d670fae` `62568c2` `75777a7` `8d482f1` |

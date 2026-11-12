@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The standards</title>
+<meta name="description" content="Why n3xu5 competes on standards instead of features, how a standard becomes a check that fails a build, and the rules for one way to do each thing and upstream first.">
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the course</a>
+<div class="progress" aria-hidden="true"></div>
+<header class="top">
+<p class="stamp">Describes n3xu5 standards as of 2026-11-12 (n3xu5-rs at 014e0ec)</p>
+<h1>The standards</h1>
+<p class="lede">Why n3xu5 competes on standards instead of features, how a standard stops being a sentence and becomes a check that can fail a build, and two habits that keep the stack small: one way to do each thing, and upstream first. No programming background needed. Anyone curious can read it, and contributors will find the rules they are held to.</p>
+<p>Quoted text is copied from the project's files, with the file named above each piece. Code is from n3xu5-rs at that commit; the standards documents are as they stood on that date. If they have changed since, the date tells you how old this course is.</p>
+</header>
+<nav class="toc" aria-label="Modules"><h2 class="toch">In this course</h2><ol><li><a href="#not-features">Why standards, not features</a></li><li><a href="#four-kinds">Four kinds of rule</a></li><li><a href="#the-cycle">The cycle and the exit</a></li><li><a href="#rule-to-gate">From written rule to the gate</a></li><li><a href="#rules-with-teeth">Rules with teeth: licences and the dependency tree</a></li><li><a href="#one-way">One way to do each thing</a></li><li><a href="#upstream-first">Upstream first</a></li><li><a href="#glossary">Glossary</a></li></ol></nav>
+<main id="main">
+<section class="module" id="not-features" aria-labelledby="h-not-features"><h2 id="h-not-features">1. Why standards, not features</h2>
+<p class="why">Why care: when someone asks whether n3xu5 will "get feature X", or whether a tool will trap your data, the answer comes from this one idea.</p>
+<p>Picture a castle with a moat. The moat does not make the castle better to live in. It makes it expensive to leave. A big online platform has a moat too, and it is made of three things: files in formats nobody else can read, accounts you cannot export, and friends who cannot follow you elsewhere. That cost of leaving is how the platform keeps people.</p>
+<p>n3xu5 is a co-op that competes with such platforms. Its charter says what it competes on:</p>
+<figure class="code"><figcaption>Vault: 00-core/charter.md, lines 21–22</figcaption><pre tabindex="0" data-src="vault:charter.md" data-lines="21-22"><code>n3xu5 is a **FLOSS democratic co-op competing with proprietary platforms**, and the thing it
+competes *on* is standards — not features, not price, not polish.</code></pre></figure>
+<p>Why choose that ground? A rival who tries to beat a platform on features plays on the platform's board, where it has more money and more people. The charter argues for a different move:</p>
+<figure class="code"><figcaption>Vault: 00-core/charter.md, lines 25–29</figcaption><pre tabindex="0" data-src="vault:charter.md" data-lines="25-29"><code>company&#x27;s moat is the cost of leaving. That moat is made of formats nobody else can read,
+credentials that can&#x27;t be exported, and social graphs that don&#x27;t federate. A competitor who
+tries to out-feature them is playing on their board. A competitor who makes **the exit path a
+first-class product surface** is playing on a board they can&#x27;t follow onto, because their
+revenue depends on the moat.</code></pre></figure>
+<div class="diagram"><svg viewBox="0 0 700 190" role="img" aria-labelledby="t-moat d-moat"><title id="t-moat">Two ways to compete</title><desc id="d-moat">Left: a platform's moat of unreadable formats, locked accounts and a social graph that does not federate, so leaving is costly. Right: n3xu5 makes the way out a product, with open formats, exportable credentials and federation, so leaving is cheap. The platform's revenue depends on its moat, so it cannot copy the right-hand side.</desc><defs><marker id="ah-moat" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="20" y="20" width="300" height="150" rx="6"/><text x="170.0" y="92.0" text-anchor="middle">A platform</text><text class="sm" x="170.0" y="109.0" text-anchor="middle">cost of leaving is the product</text><text class="sm" x="170" y="128" text-anchor="middle">unreadable formats</text><text class="sm" x="170" y="146" text-anchor="middle">credentials that cannot leave</text><text class="sm" x="170" y="164" text-anchor="middle">a graph that does not federate</text><rect class="hot" x="380" y="20" width="300" height="150" rx="6"/><text x="530.0" y="92.0" text-anchor="middle">n3xu5</text><text class="sm" x="530.0" y="109.0" text-anchor="middle">the exit is the product</text><text class="sm" x="530" y="128" text-anchor="middle">open formats, export on everything</text><text class="sm" x="530" y="146" text-anchor="middle">every standard has a documented way out</text><text class="sm" x="530" y="164" text-anchor="middle">federated where possible</text><line class="line" x1="320" y1="70" x2="378" y2="70" marker-end="url(#ah-moat)"/><text class="sm" x="349" y="62" text-anchor="middle">cannot follow</text></svg></div>
+<div class="plain"><p class="t">in plain English</p><ul><li><strong>Standard</strong> here means an agreed, written way of doing a thing that other people and programs can rely on: a file format, a sign-in protocol, a licence.</li><li><strong>Lock-in</strong> means the cost of leaving. The charter treats that cost as the enemy.</li><li>A platform that sells on lock-in cannot copy a product whose selling point is a free exit without hurting its own revenue.</li></ul></div>
+<h3>The claim, and its hedge</h3>
+<p>The charter then states the claim and, in the same breath, warns the reader not to take it as already true:</p>
+<figure class="code"><figcaption>Vault: 00-core/charter.md, lines 31–35</figcaption><pre tabindex="0" data-src="vault:charter.md" data-lines="31-35"><code>So the competitive claim is not &quot;n3xu5 is better.&quot; It is: **n3xu5 has the most evolved and
+interweaving set of standards**, and every one of them has a documented way out. **Read that as
+a target, not a scoreboard** — §5 already says this is unfalsified at n=1 and §6 (2026-09-12)
+found no reason to soften that; a reader who stops at §1 shouldn&#x27;t come away thinking it&#x27;s
+already been won.</code></pre></figure>
+<div class="aha"><strong>Aha</strong><em>A target is not a scoreboard.</em> Read a claim in a project's own docs the way you would read a roadmap: what it aims at, and how much evidence it admits to. The charter's own limits section says it directly:</div>
+<blockquote class="q" data-src="vault:charter.md"><p>The thesis is unfalsified at n=1.</p><footer>Vault: 00-core/charter.md</footer></blockquote>
+<h3>Interweaving: why one standard beats four</h3>
+<p>The charter adds a second idea. A standard used by one service is only a habit of that service. Reused across several, it becomes infrastructure:</p>
+<blockquote class="q" data-src="vault:charter.md"><p>A standard that only serves one service is a convention. A standard reused across three is infrastructure.</p><footer>Vault: 00-core/charter.md</footer></blockquote>
+<p>So when two designs cost the same, pick the one a second part of n3xu5 can also use. Sign-in is the worked example: several sites share one identity layer instead of each keeping its own.</p>
+<div class="chat"><p class="t">A made-up chat that follows the charter's argument: who wins a feature race?</p><ul><li class="msg right"><b>Challenger A</b>We will out-feature the platform. More buttons, faster.</li><li class="msg"><b>Platform</b>I have a thousand engineers and your users' data. Good luck.</li><li class="msg right"><b>Challenger B</b>I will not race you. I will make leaving easy: open formats, export everywhere.</li><li class="msg"><b>Platform</b>If I copy that, people leave. My revenue is the moat.</li><li class="msg right"><b>Challenger B</b>Then you cannot follow me. That is the point of the board I chose.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<div class="quiz"><p class="t">Check yourself</p><p>What is the "moat" the charter talks about?</p><ol class="opts-static" type="A"><li>Security software that blocks attackers.</li><li>The cost of leaving a platform: unreadable formats, locked accounts, a social graph that does not federate.</li><li>A fee n3xu5 charges to join.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="The moat is about the cost of leaving, not about attackers.">Security software that blocks attackers.</button><button type="button" data-quiz-opt data-correct="true" data-why="That is the charter&#x27;s definition.">The cost of leaving a platform: unreadable formats, locked accounts, a social graph that does not federate.</button><button type="button" data-quiz-opt data-correct="false" data-why="Not what the charter means.">A fee n3xu5 charges to join.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> The charter lists formats nobody else can read, credentials that cannot be exported, and social graphs that do not federate.</p></div>
+</section>
+<section class="module" id="four-kinds" aria-labelledby="h-four-kinds"><h2 id="h-four-kinds">2. Four kinds of rule</h2>
+<p class="why">Why care: "We have a standard for that" can mean four very different things. Knowing which one tells you whether it will actually hold.</p>
+<p>A building code has an inspector who can fail your house. A sign on the fridge asking everyone to wash up has no inspector. Both are "rules", but only one is enforced. The n3xu5 standards system gives them different names so nobody mistakes the sign for the code. It defines four kinds, each with a one-question test:</p>
+<table class="crates"><thead><tr><th scope="col">Kind</th><th scope="col">What it is</th><th scope="col">The test</th></tr></thead><tbody>
+<tr><td>Standard</td><td>a rule that constrains choices</td><td>Can it be violated, and would the violation be visible by inspection?</td></tr>
+<tr><td>Convention</td><td>a standard with no check</td><td>Is it a rule that nothing enforces?</td></tr>
+<tr><td>Procedure</td><td>an ordered sequence a person performs</td><td>Does the order matter, and does a human do it?</td></tr>
+<tr><td>Pipeline</td><td>an ordered sequence a machine performs</td><td>Does it run correctly without a human, and is it safe to re-run?</td></tr></tbody></table>
+<p>The tests come straight from the standards-system document. Here are the first two, word for word:</p>
+<figure class="code"><figcaption>Vault: 00-core/standards-system.md, lines 22–24</figcaption><pre tabindex="0" data-src="vault:standards-system.md" data-lines="22-24"><code>### Standard — *a rule that constrains choices*
+
+**Test: can it be violated, and would the violation be visible by inspection?**</code></pre></figure>
+<figure class="code"><figcaption>Vault: 00-core/standards-system.md, lines 35–37</figcaption><pre tabindex="0" data-src="vault:standards-system.md" data-lines="35-37"><code>### Convention — *a standard with no check*
+
+**Test: is it a rule that nothing enforces?**</code></pre></figure>
+<h3>Why name the weak one</h3>
+<p>Giving unenforced rules their own name is the honest part:</p>
+<blockquote class="q" data-src="vault:standards-system.md"><p>A convention that calls itself a standard is a standard you&#x27;ll wrongly trust.</p><footer>Vault: 00-core/standards-system.md</footer></blockquote>
+<blockquote class="q" data-src="vault:standards-system.md"><p>The promotion path is: add a check.</p><footer>Vault: 00-core/standards-system.md</footer></blockquote>
+<p>A rule moves from convention to standard the day something can fail it. A manual routine moves to a machine the same way: do it three times by hand, and the third is the signal.</p>
+<figure class="code"><figcaption>Vault: 00-core/standards-system.md, lines 101–102</figcaption><pre tabindex="0" data-src="vault:standards-system.md" data-lines="101-102"><code>convention  ──[add a check]──▶  standard
+procedure   ──[run it 3×]────▶  pipeline</code></pre></figure>
+<blockquote class="q" data-src="vault:standards-system.md"><p>a procedure performed three times gets promoted to a pipeline, or gets a written reason why it can&#x27;t be.</p><footer>Vault: 00-core/standards-system.md</footer></blockquote>
+<div class="diagram"><svg viewBox="0 0 700 170" role="img" aria-labelledby="t-promote d-promote"><title id="t-promote">The two promotion paths</title><desc id="d-promote">Two arrows. A convention becomes a standard when you add a check. A procedure becomes a pipeline when you have run it three times.</desc><defs><marker id="ah-promote" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="20" y="20" width="150" height="56" rx="6"/><text x="95.0" y="45.0" text-anchor="middle">convention</text><text class="sm" x="95.0" y="62.0" text-anchor="middle">no check</text><line class="line" x1="170" y1="48" x2="260" y2="48" marker-end="url(#ah-promote)"/><text class="sm" x="215" y="40" text-anchor="middle">add a check</text><rect class="hot" x="260" y="20" width="150" height="56" rx="6"/><text x="335.0" y="45.0" text-anchor="middle">standard</text><text class="sm" x="335.0" y="62.0" text-anchor="middle">can fail</text><rect class="box" x="20" y="100" width="150" height="56" rx="6"/><text x="95.0" y="125.0" text-anchor="middle">procedure</text><text class="sm" x="95.0" y="142.0" text-anchor="middle">a person does it</text><line class="line" x1="170" y1="128" x2="260" y2="128" marker-end="url(#ah-promote)"/><text class="sm" x="215" y="120" text-anchor="middle">run it 3 times</text><rect class="hot" x="260" y="100" width="150" height="56" rx="6"/><text x="335.0" y="125.0" text-anchor="middle">pipeline</text><text class="sm" x="335.0" y="142.0" text-anchor="middle">a machine does it</text><text x="430" y="52" class="sm">the rule now has teeth</text><text x="430" y="132" class="sm">safe to re-run, no human</text></svg></div>
+<h3>The template makes you admit it</h3>
+<p>A new standard is written from a short template. One field is there to stop wishful thinking:</p>
+<figure class="code"><figcaption>Vault: 00-core/standards-system.md, lines 135–140</figcaption><pre tabindex="0" data-src="vault:standards-system.md" data-lines="135-140"><code>type: standard
+class: C0
+status: draft | active | superseded
+stage: nigredo | albedo | rubedo | exited
+enforced-by: &lt;the check, or &quot;nothing yet — this is a convention&quot;&gt;
+tags: [standard]</code></pre></figure>
+<figure class="code"><figcaption>Vault: 00-core/standards-system.md, lines 151–152</figcaption><pre tabindex="0" data-src="vault:standards-system.md" data-lines="151-152"><code>**How to check.** The command, query, or inspection that detects a violation.
+No check → set `enforced-by: nothing yet` and say so in the body. Don&#x27;t pretend.</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>enforced-by:</code> names the check that fails when the rule is broken.</li><li>If there is none, the field must say so: <code>nothing yet</code>. That honest label is what keeps a shelf of rules from turning into decoration.</li></ul></div>
+<h3>This repo's own conventions</h3>
+<p>The DevOps repo's <code>STANDARDS.md</code> describes itself in the language of the lowest rung:</p>
+<blockquote class="q" data-src="devops:STANDARDS.md"><p>The shared conventions every keeper repo follows.</p><footer>DevOps: STANDARDS.md</footer></blockquote>
+<p>It also records how it got written, in a note about a round of clean-up:</p>
+<blockquote class="q" data-src="devops:STANDARDS.md"><p>after a management round found two live instances of the first rule and confirmed the rest were already true by convention, not by writing them down.</p><footer>DevOps: STANDARDS.md</footer></blockquote>
+<div class="aha"><strong>Aha</strong><em>Ask of any rule: what fails when it is broken?</em> If the answer is "nothing", it is a convention, whatever it is called. That is a fine thing to be, as long as it is called one. Next you will see rules that did get a check.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>A rule says "every repo has a README with the same seven sections". Nothing checks it. By the standards system's own words, what is it?</p><ol class="opts-static" type="A"><li>A standard, because it is written down.</li><li>A convention, until a check is added.</li><li>A pipeline.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Written down is not enough: the test is whether violation can be seen by inspection and a check exists.">A standard, because it is written down.</button><button type="button" data-quiz-opt data-correct="true" data-why="That is exactly the definition: a standard with no check.">A convention, until a check is added.</button><button type="button" data-quiz-opt data-correct="false" data-why="A pipeline is a machine-run sequence.">A pipeline.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> A convention. The promotion path is to add a check.</p></div>
+</section>
+<section class="module" id="the-cycle" aria-labelledby="h-the-cycle"><h2 id="h-the-cycle">3. The cycle and the exit</h2>
+<p class="why">Why care: work that never leaves "almost done" eats a team. The cycle gives each piece a stage, and the exit tells you when to stop touching it.</p>
+<p>Think of learning a piece of music. First you play it all the way through, badly, once. Then a teacher criticises it and you fix things. Then you play it for people who were not in the room. When it is second nature you stop practising it and spend that time on the next piece. The charter turns that into a repeatable cycle for every standard, library, service and procedure. It names the stages from alchemy; they are just labels.</p>
+<h3>Three stages</h3>
+<div class="diagram"><svg viewBox="0 0 700 200" role="img" aria-labelledby="t-cycle d-cycle"><title id="t-cycle">The cycle and its exit</title><desc id="d-cycle">Three boxes in a row: nigredo (make it exist), albedo (critique and refine), rubedo (release to someone who did not build it). An arrow loops from rubedo back to nigredo. A separate arrow from rubedo leads to an exit box: eight of eight conditions hold, so the thing becomes boring infrastructure.</desc><defs><marker id="ah-cycle" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="20" y="20" width="170" height="70" rx="6"/><text x="105.0" y="52.0" text-anchor="middle">Nigredo</text><text class="sm" x="105.0" y="69.0" text-anchor="middle">make it exist, watch it work</text><line class="line" x1="190" y1="55" x2="250" y2="55" marker-end="url(#ah-cycle)"/><rect class="box" x="250" y="20" width="170" height="70" rx="6"/><text x="335.0" y="52.0" text-anchor="middle">Albedo</text><text class="sm" x="335.0" y="69.0" text-anchor="middle">critique in writing</text><line class="line" x1="420" y1="55" x2="480" y2="55" marker-end="url(#ah-cycle)"/><rect class="box" x="480" y="20" width="170" height="70" rx="6"/><text x="565.0" y="52.0" text-anchor="middle">Rubedo</text><text class="sm" x="565.0" y="69.0" text-anchor="middle">hand it to a stranger</text><path class="line" d="M565 90 L565 125 L105 125 L105 92" marker-end="url(#ah-cycle)"/><text class="sm" x="335" y="118" text-anchor="middle">real use finds gaps: round again</text><rect class="hot" x="430" y="148" width="250" height="44" rx="6"/><text x="555.0" y="175.0" text-anchor="middle">EXIT: 8 of 8 conditions hold</text><line class="line" x1="600" y1="90" x2="600" y2="146" marker-end="url(#ah-cycle)"/></svg></div>
+<blockquote class="q" data-src="vault:charter.md"><p>it works, once, observed by a human. Not &quot;should work.&quot; Watched working.</p><footer>Vault: 00-core/charter.md</footer></blockquote>
+<blockquote class="q" data-src="vault:charter.md"><p>a written critique exists and its rulings are resolved or explicitly deferred.</p><footer>Vault: 00-core/charter.md</footer></blockquote>
+<blockquote class="q" data-src="vault:charter.md"><p>someone outside the build used it and their friction was recorded.</p><footer>Vault: 00-core/charter.md</footer></blockquote>
+<p>Those three are the "exit" tests for Nigredo, Albedo and Rubedo in turn. Each needs evidence, not a feeling: a witness, a critique document, a recorded handoff.</p>
+<h3>Then it loops, until it is boring</h3>
+<p>Real use finds new gaps, so the artifact goes round again. That is healthy up to a point and a treadmill past it. The charter's way out is a plain idea:</p>
+<blockquote class="q" data-src="vault:charter.md"><p>it becomes boring infrastructure, drops out of active attention, and frees that attention for the next thing. That is the win condition. Not perfection. **Boringness.**</p><footer>Vault: 00-core/charter.md</footer></blockquote>
+<p>Boring is measurable. The charter lists eight conditions, and all must hold. The first three show the style:</p>
+<figure class="code"><figcaption>Vault: 00-core/charter.md, lines 136–138</figcaption><pre tabindex="0" data-src="vault:charter.md" data-lines="136-138"><code>| 1 | **Right View** | A data-object/function map exists, and it matches what&#x27;s actually deployed. You know what the thing *is* without reading the source. |
+| 2 | **Right Intention** | The problem it solves is written down in one paragraph, and that&#x27;s still the real problem. |
+| 3 | **Right Speech** | Docs aimed at a stranger. The README doesn&#x27;t lie, including by omission. Status claims are dated. |</code></pre></figure>
+<p>Another one is directly about checks. It describes a thing that reports its own failures:</p>
+<figure class="code"><figcaption>Vault: 00-core/charter.md, line 142</figcaption><pre tabindex="0" data-src="vault:charter.md" data-lines="142-142"><code>| 7 | **Right Mindfulness** | It reports its own state. A health check, a generated status file, a test that fails loudly. It tells you when it breaks; you don&#x27;t find out from a user. |</code></pre></figure>
+<div class="flow"><p class="t">The cycle, step by step</p><ol><li>A thing exists and is on fire, or does not exist: Nigredo. Make it run. Ugly is allowed, unverified is not.</li><li>A human watches it work. That sentence, with a date, is the written promotion to Albedo.</li><li>Albedo: critique it in writing, refine, let others touch it. Promotion needs a pointer to the critique.</li><li>Rubedo: release it to someone who did not build it, and record their friction.</li><li>Their friction becomes the next round of Nigredo. Repeat while there are gaps.</li><li>When all eight conditions hold, it exits: maintenance, off the active list, attention freed.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<h3>The limits are written down too</h3>
+<p>The charter does not oversell its own scheme. Its limits section says stage labels can turn into theatre, and the guard it picks is evidence, not judgement. The system document is just as blunt about the risk of paperwork replacing work:</p>
+<blockquote class="q" data-src="vault:standards-system.md"><p>If a week passes where this system produced only meta-docs, it is failing.</p><footer>Vault: 00-core/standards-system.md</footer></blockquote>
+<blockquote class="q" data-src="vault:charter.md"><p>Until that happens, treat the thesis as a hypothesis with good reasoning behind it.</p><footer>Vault: 00-core/charter.md</footer></blockquote>
+<div class="aha"><strong>Aha</strong><em>A process that says where it might be wrong is easier to trust.</em> The charter's critique of itself even records that a check script it had named, for classifying files, was still unwritten. That gap is listed as known, not discovered.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>Which of these is the charter's finish line for a piece of work?</p><ol class="opts-static" type="A"><li>Perfection: no known bugs.</li><li>Boringness: it needs no caretaker, reports its own state, and drops out of attention.</li><li>It has been through every stage twice.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="The charter says outright: not perfection.">Perfection: no known bugs.</button><button type="button" data-quiz-opt data-correct="true" data-why="That is the win condition.">Boringness: it needs no caretaker, reports its own state, and drops out of attention.</button><button type="button" data-quiz-opt data-correct="false" data-why="Stages are not a count; the exit is eight conditions holding.">It has been through every stage twice.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Boringness. All eight conditions must hold; fewer than eight, and the missing ones become the scope of the next Nigredo.</p></div>
+</section>
+<section class="module" id="rule-to-gate" aria-labelledby="h-rule-to-gate"><h2 id="h-rule-to-gate">4. From written rule to the gate</h2>
+<p class="why">Why care: a rule that only lives in a document is a convention. This is how n3xu5-rs makes rules fail a build.</p>
+<p>Before an airplane takes off, the crew runs a checklist, and the plane does not move until every line passes. In n3xu5-rs the checklist is one command, <code>just check</code>, run by a task runner called <span class="term" tabindex="0" title="A small command runner. You write named recipes in a file called justfile and run them as &#x27;just name&#x27;." data-def="A small command runner. You write named recipes in a file called justfile and run them as &#x27;just name&#x27;.">just</span>. The justfile says so in its first line:</p>
+<figure class="code"><figcaption>justfile, line 1</figcaption><pre tabindex="0" data-src="rs:justfile" data-lines="1-1"><code># n3xu5-rs — task runner. `just` lists recipes. `just check` is THE gate: an OpenCode task is</code></pre></figure>
+<p>The recipe itself is one line. It names every check the repo has, and the repo is done only when all of them pass:</p>
+<figure class="code"><figcaption>justfile, lines 11–12</figcaption><pre tabindex="0" data-src="rs:justfile" data-lines="11-12"><code># fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
+check: fmt-check clippy test deny typos wasm web-client routes tree</code></pre></figure>
+<div class="diagram"><svg viewBox="0 0 700 250" role="img" aria-labelledby="t-gate d-gate"><title id="t-gate">What just check runs</title><desc id="d-gate">The box just check at the top fans out to nine checks: fmt-check, clippy, test, deny, typos, wasm, web-client, routes and tree.</desc><defs><marker id="ah-gate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="hot" x="250" y="10" width="200" height="44" rx="6"/><text x="350.0" y="37.0" text-anchor="middle">just check</text><rect class="box" x="20" y="90" width="200" height="38" rx="6"/><text x="120.0" y="114.0" text-anchor="middle">fmt-check</text><line class="line" x1="350" y1="54" x2="120" y2="90"/><rect class="box" x="246" y="90" width="200" height="38" rx="6"/><text x="346.0" y="114.0" text-anchor="middle">deny</text><line class="line" x1="350" y1="54" x2="346" y2="90"/><rect class="box" x="472" y="90" width="200" height="38" rx="6"/><text x="572.0" y="114.0" text-anchor="middle">web-client</text><line class="line" x1="350" y1="54" x2="572" y2="90"/><rect class="box" x="20" y="142" width="200" height="38" rx="6"/><text x="120.0" y="166.0" text-anchor="middle">clippy</text><line class="line" x1="350" y1="54" x2="120" y2="142"/><rect class="box" x="246" y="142" width="200" height="38" rx="6"/><text x="346.0" y="166.0" text-anchor="middle">typos</text><line class="line" x1="350" y1="54" x2="346" y2="142"/><rect class="box" x="472" y="142" width="200" height="38" rx="6"/><text x="572.0" y="166.0" text-anchor="middle">routes</text><line class="line" x1="350" y1="54" x2="572" y2="142"/><rect class="box" x="20" y="194" width="200" height="38" rx="6"/><text x="120.0" y="218.0" text-anchor="middle">test</text><line class="line" x1="350" y1="54" x2="120" y2="194"/><rect class="box" x="246" y="194" width="200" height="38" rx="6"/><text x="346.0" y="218.0" text-anchor="middle">wasm</text><line class="line" x1="350" y1="54" x2="346" y2="194"/><rect class="box" x="472" y="194" width="200" height="38" rx="6"/><text x="572.0" y="218.0" text-anchor="middle">tree</text><line class="line" x1="350" y1="54" x2="572" y2="194"/></svg></div>
+<div class="plain"><p class="t">in plain English</p><ul><li>One name, <code>check</code>, stands for nine smaller checks: formatting, the linter (<code>clippy</code>), tests, licences and advisories (<code>deny</code>), spelling (<code>typos</code>), a WebAssembly build, the website sign-in module, the route list, and the dependency tree.</li><li>If any fails, the whole thing fails. There is no partial pass.</li><li>The SLIM ledger asks that every repo answers to this same name, <code>just check</code>, whatever runs underneath.</li></ul></div>
+<h3>A wrapper that refuses to lie</h3>
+<p>People also run the gate through a small script. Its header explains a mistake that happened, and why the script exists:</p>
+<figure class="code"><figcaption>scripts/gate.sh, lines 2–9</figcaption><pre tabindex="0" data-src="rs:scripts/gate.sh" data-lines="2-9"><code># Run the gate and say plainly whether it passed. Use this, not `just check | tail`: a pipe hides
+# the exit code (2026-11-11: a failing test was committed and pushed that way).
+#
+#   scripts/gate.sh            # just check   (skips page parity when no page can change)
+#   scripts/gate.sh full       # just check-full
+#
+# Prints one last line, `GATE PASS` or `GATE FAIL`, and exits 0 or 1. The whole output is in the
+# log it names. A pass means &quot;safe to commit&quot;, not &quot;reviewed&quot;: read the diff too.</code></pre></figure>
+<figure class="code"><figcaption>scripts/gate.sh, lines 12–27</figcaption><pre tabindex="0" data-src="rs:scripts/gate.sh" data-lines="12-27"><code>recipe=check
+[ &quot;${1:-}&quot; = full ] &amp;&amp; recipe=check-full
+mkdir -p target/gate-logs
+log=&quot;target/gate-logs/$(date +%Y%m%d-%H%M%S)-$recipe.log&quot;
+echo &quot;gate: just $recipe, log: $log&quot;
+just &quot;$recipe&quot; &gt;&quot;$log&quot; 2&gt;&amp;1
+rc=$?
+grep -a -E &quot;Summary \[|parity skipped|^parity:|passed, [0-9]+ failed|ROUTES-RS.md is|advisories (ok|FAILED)|^dependency trees|desktop-only&quot; &quot;$log&quot; | sed &#x27;s/^ */  /&#x27;
+if [ &quot;$rc&quot; = 0 ]; then
+  echo &quot;GATE PASS&quot;
+else
+  echo &quot;── first failures&quot;
+  grep -a -n -E &quot;FAIL \[|^error|panicked at|GUARD FAIL|recipe .* failed&quot; &quot;$log&quot; | head -15
+  echo &quot;GATE FAIL (exit $rc): read $log&quot;
+fi
+exit &quot;$rc&quot;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>It runs <code>just check</code> and saves everything to a log file.</li><li>It prints one last line: <code>GATE PASS</code> or <code>GATE FAIL</code>. Nobody has to interpret a wall of output.</li><li>The comment says why: piping the output through <code>tail</code> hides the exit code, and a failing test was once committed that way.</li></ul></div>
+<div class="chat"><p class="t">Chat: a contributor runs the gate</p><ul><li class="msg right"><b>Contributor</b>I changed a page template. Can I commit?</li><li class="msg"><b>gate.sh</b>Running just check. Logging to target/gate-logs.</li><li class="msg"><b>just check</b>fmt, clippy, tests, deny, typos, wasm, sign-in module, routes, tree: all nine, in order.</li><li class="msg"><b>gate.sh</b>GATE PASS.</li><li class="msg right"><b>Contributor</b>So it is reviewed?</li><li class="msg"><b>gate.sh</b>No. A pass means safe to commit, not reviewed. Read the diff too.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<div class="aha"><strong>Aha</strong><em>Checks are for catching what a person forgets; people still review.</em> The gate script says it in a comment, and the comment is not hedging: green is a floor, not a verdict.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>Why does the gate wrapper print GATE PASS or GATE FAIL instead of only showing the output?</p><ol class="opts-static" type="A"><li>To make the output colourful.</li><li>Because piping the output into another command can hide whether the gate really passed.</li><li>Because just cannot print anything.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="It is about trusting the result, not colour.">To make the output colourful.</button><button type="button" data-quiz-opt data-correct="true" data-why="The comment in the script names that mistake.">Because piping the output into another command can hide whether the gate really passed.</button><button type="button" data-quiz-opt data-correct="false" data-why="just prints fine; the issue is the exit code.">Because just cannot print anything.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Output can look fine while the exit code is a failure. One explicit last line removes the doubt.</p></div>
+</section>
+<section class="module" id="rules-with-teeth" aria-labelledby="h-rules-with-teeth"><h2 id="h-rules-with-teeth">5. Rules with teeth: licences and the dependency tree</h2>
+<p class="why">Why care: these are two real standards turned into code you can read. They show what "add a check" looks like.</p>
+<p>A customs officer does not take your word that the box is empty; they look, and anything unusual needs a declaration. Two of the nine checks work like that.</p>
+<h3>Licences: cargo-deny</h3>
+<p>The layout standard says a repo carries a licence:</p>
+<blockquote class="q" data-src="devops:STANDARDS.md"><p>LICENSE # GPL-3.0 unless a repo says otherwise</p><footer>DevOps: STANDARDS.md</footer></blockquote>
+<p>For the code a repo <em>depends on</em>, the rule is enforced by a tool called <span class="term" tabindex="0" title="A tool that reads every library a Rust program pulls in and checks its licence, known security advisories and where it came from." data-def="A tool that reads every library a Rust program pulls in and checks its licence, known security advisories and where it came from.">cargo-deny</span>, configured in <code>deny.toml</code>. Its first line states the rule in a sentence:</p>
+<figure class="code"><figcaption>deny.toml, line 1</figcaption><pre tabindex="0" data-src="rs:deny.toml" data-lines="1-1"><code># cargo-deny: licences must be GPL-3.0-compatible; known-vulnerable crates fail the gate.</code></pre></figure>
+<figure class="code"><figcaption>deny.toml, lines 31–46</figcaption><pre tabindex="0" data-src="rs:deny.toml" data-lines="31-46"><code>[licenses]
+allow = [
+    &quot;MIT&quot;, &quot;Apache-2.0&quot;, &quot;Apache-2.0 WITH LLVM-exception&quot;, &quot;BSD-2-Clause&quot;, &quot;BSD-3-Clause&quot;,
+    &quot;ISC&quot;, &quot;Zlib&quot;, &quot;0BSD&quot;, &quot;CC0-1.0&quot;, &quot;Unlicense&quot;, &quot;BSL-1.0&quot;, &quot;MPL-2.0&quot;, &quot;Unicode-3.0&quot;,
+    &quot;CDLA-Permissive-2.0&quot;, &quot;GPL-3.0-or-later&quot;, &quot;GPL-3.0-only&quot;, &quot;LGPL-3.0-or-later&quot;,
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = &quot;warn&quot;
+wildcards = &quot;deny&quot;
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = &quot;deny&quot;
+unknown-git = &quot;deny&quot;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>allow</code> is the list of licences accepted. Anything else fails the build.</li><li><code>wildcards = "deny"</code> refuses a dependency that says "any version will do".</li><li><code>unknown-registry</code> and <code>unknown-git</code> refuse libraries fetched from places nobody approved.</li><li><code>multiple-versions = "warn"</code> is only a warning: the same library in two versions is mostly a side effect of other people's libraries, and the SLIM ledger marks it as upstream's to fix.</li></ul></div>
+<h3>An exception must say why</h3>
+<p>The standard template says: "An unwritten exception is a violation." The same idea is in <code>deny.toml</code>, where every ignored security advisory carries a reason:</p>
+<figure class="code"><figcaption>deny.toml, lines 7–12</figcaption><pre tabindex="0" data-src="rs:deny.toml" data-lines="7-12"><code># Each ignore is a reviewed decision (Claude, 2026-10-25, RS-10), revisited on every rPGP release.
+ignore = [
+    # crypto-bigint 0.5.5 timing variability, under rPGP 0.21&#x27;s NIST/secp256k1/X448 curves
+    # (elliptic-curve 0.13). n3xu5-generated keys are ed25519/cv25519 (curve25519-dalek), which
+    # never touch it; the fix needs rPGP on elliptic-curve 0.14, which doesn&#x27;t exist yet.
+    { id = &quot;RUSTSEC-2026-0387&quot;, reason = &quot;rPGP 0.21 transitive; our keys are curve25519; no upstream fix in rPGP yet&quot; },</code></pre></figure>
+<h3>The dependency tree: tree-check.sh</h3>
+<p>The SLIM ledger, which you meet next, decided that the server must not carry desktop-only code, because the server runs with members' data. That decision is a script in the gate:</p>
+<figure class="code"><figcaption>scripts/tree-check.sh, lines 1–15</figcaption><pre tabindex="0" data-src="rs:scripts/tree-check.sh" data-lines="1-15"><code>#!/usr/bin/env bash
+# How big is each binary&#x27;s dependency tree, and is the server&#x27;s still free of desktop-only crates?
+# (docs/design/SLIM.md §1, §3). Part of the gate. The numbers are printed so growth shows in review;
+# the check fails only if a desktop toolkit or keychain crate reaches the server, which runs with
+# members&#x27; data and should carry nothing it doesn&#x27;t use.
+set -euo pipefail
+cd &quot;$(dirname &quot;$0&quot;)/..&quot;
+tree() { cargo tree -p &quot;$1&quot; -e normal --prefix none --locked 2&gt;/dev/null | sed &#x27;s/ (.*//&#x27; | sort -u; }
+server=$(tree n3xu5d)
+echo &quot;dependency trees: n3xu5d $(echo &quot;$server&quot; | wc -l) · n3x $(tree n3x | wc -l) · n3xu5-app $(tree n3xu5-app | wc -l) · locked $(grep -c &#x27;^name = &#x27; Cargo.lock)&quot;
+bad=$(echo &quot;$server&quot; | grep -E &#x27;^(iced|iced_[a-z_]+|wgpu|winit|zbus|keyring|secret-service|smithay-client-toolkit|cosmic-text) &#x27; || true)
+if [ -n &quot;$bad&quot; ]; then
+  echo &quot;FAIL: desktop-only crates in the server&#x27;s tree:&quot;; echo &quot;$bad&quot;; exit 1
+fi
+echo &quot;ok: no desktop-only crate in the server&#x27;s tree&quot;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>tree()</code> asks the build tool for every library one program uses.</li><li>The script prints the counts so growth is visible in review.</li><li><code>bad=</code> looks for a named list of desktop toolkit and keychain libraries in the server's list. If any shows up, it prints them and exits with failure.</li></ul></div>
+<p>The justfile gives it a one-line recipe, so it runs with every <code>just check</code>:</p>
+<figure class="code"><figcaption>justfile, lines 50–52</figcaption><pre tabindex="0" data-src="rs:justfile" data-lines="50-52"><code># Dependency-tree sizes, and no desktop-only crate in the server (docs/design/SLIM.md).
+tree:
+    scripts/tree-check.sh</code></pre></figure>
+<div class="flow"><p class="t">A rule becomes a check, step by step</p><ol><li>A decision is written in prose: the server's tree is the number that matters most, and carries no desktop-only code.</li><li>A script turns the decision into something that can fail: tree-check.sh.</li><li>The justfile names the script as a recipe: tree.</li><li>The recipe is listed in check, so the gate runs it every time.</li><li>Someone adds a desktop library to the server. The gate prints it and fails. The convention has become a standard.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<div class="aha"><strong>Aha</strong><em>The check is the rule.</em> The sentence in the SLIM ledger is intent. The script is the part that can say no. A rule with a check also gets a place in the review conversation: its numbers are printed every run.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>A contributor adds a desktop-only library to the server by accident. What stops it?</p><ol class="opts-static" type="A"><li>Nothing; reviewers must notice.</li><li>tree-check.sh finds it in the server's dependency list and fails the gate.</li><li>cargo-deny, because desktop libraries have a banned licence.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="That would be a convention.">Nothing; reviewers must notice.</button><button type="button" data-quiz-opt data-correct="true" data-why="That is the check the script performs.">tree-check.sh finds it in the server's dependency list and fails the gate.</button><button type="button" data-quiz-opt data-correct="false" data-why="cargo-deny checks licences and advisories, not which program uses a library.">cargo-deny, because desktop libraries have a banned licence.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> tree-check.sh, which is one of the nine recipes inside just check.</p></div>
+</section>
+<section class="module" id="one-way" aria-labelledby="h-one-way"><h2 id="h-one-way">6. One way to do each thing</h2>
+<p class="why">Why care: every extra way to do something is extra code to read, secure and update. Slimming is a standard, with a ledger.</p>
+<p>Imagine a kitchen drawer with seven can openers. Each is fine. Together they mean nobody knows which works, and a few are broken. The same happens in software when the same job is done seven ways. The SLIM ledger is how n3xu5-rs counts the can openers and rules on each one. It sorts every duplicate into one of four verdicts:</p>
+<figure class="code"><figcaption>docs/design/SLIM.md, lines 10–16</figcaption><pre tabindex="0" data-src="rs:docs/design/SLIM.md" data-lines="10-16"><code>Each row ends in one of four verdicts:
+
+- **keep**: more than one is right, and the reason is written here;
+- **merge**: one of ours replaces the others;
+- **cut**: it goes;
+- **upstream**: the duplicate comes from a dependency, so the slim fix is a change there (or
+  waiting for one), not a rewrite of ours.</code></pre></figure>
+<h3>Measure first</h3>
+<p>The ledger starts with numbers, so arguments are about facts:</p>
+<figure class="code"><figcaption>docs/design/SLIM.md, lines 24–31</figcaption><pre tabindex="0" data-src="rs:docs/design/SLIM.md" data-lines="24-31"><code>| | Crates |
+|---|---|
+| In `Cargo.lock` | 664 |
+| The server alone (`n3xu5d`) | 391 |
+| The operator CLI (`n3x`) | 427 |
+| The desktop app (`n3xu5-app`) | 401 |
+| Present in two or more versions | 43 |
+| Direct dependencies we name | about 54 |</code></pre></figure>
+<p>Its reading of those numbers:</p>
+<figure class="code"><figcaption>docs/design/SLIM.md, lines 36–39</figcaption><pre tabindex="0" data-src="rs:docs/design/SLIM.md" data-lines="36-39"><code>**What that says:** at the level of &quot;which crate for which job&quot; the workspace is already close to
+one each: one HTTP client, one server framework, one TLS stack, one database layer, one template
+engine, one OpenPGP library. The weight is in three other places: versions (§3), our own repeated
+helpers (§4), and doing the same cryptography in Rust and in JavaScript (§5).</code></pre></figure>
+<h3>Verdicts in action</h3>
+<p>Two rows show that "one way" is not "never two". Both survive, with a written reason:</p>
+<figure class="code"><figcaption>docs/design/SLIM.md, lines 47–48</figcaption><pre tabindex="0" data-src="rs:docs/design/SLIM.md" data-lines="47-48"><code>| Signatures | `ed25519-dalek` (signed requests from the mail bridge) and `p256` (ID tokens must be ES256 for OIDC clients) | **keep:** different jobs, both fixed by outside formats |
+| Hashing | `sha2` everywhere; `sha1` once (WKD lookups, which the spec defines with SHA-1) | **keep:** the one SHA-1 is a protocol requirement, not a choice |</code></pre></figure>
+<p>And one row shows a cut. Three libraries were declared but used by no crate, which matters because that table is what AI agents are allowed to reach for:</p>
+<figure class="code"><figcaption>docs/design/SLIM.md, line 51</figcaption><pre tabindex="0" data-src="rs:docs/design/SLIM.md" data-lines="51-51"><code>| Declared, used by no crate | `tower-http`, `tower_governor`, `time` | **cut** from `[workspace.dependencies]`. They add no weight today, but the table is the list of what agents may reach for |</code></pre></figure>
+<div class="chat"><p class="t">Chat: someone proposes a second way</p><ul><li class="msg right"><b>Contributor</b>I want to add another random-number crate for this one function.</li><li class="msg"><b>Ledger</b>Which purpose does it serve? The ledger already has a row for randomness.</li><li class="msg right"><b>Contributor</b>It is quicker for me.</li><li class="msg"><b>Ledger</b>&quot;It was quicker&quot; is not a reason. A protocol requiring it is. Another language's standard way is.</li><li class="msg right"><b>Contributor</b>Then I will use the one already there.</li><li class="msg"><b>Ledger</b>Good. If it is a dependency's duplicate, ask upstream instead of rewriting.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<h3>The rule, as the ledger proposes it</h3>
+<figure class="code"><figcaption>docs/design/SLIM.md, lines 133–140</figcaption><pre tabindex="0" data-src="rs:docs/design/SLIM.md" data-lines="133-140"><code>- **A second way needs a written reason** in this ledger before it merges. &quot;The protocol requires
+  it&quot; and &quot;the other language&#x27;s standard way&quot; are reasons; &quot;it was quicker&quot; isn&#x27;t.
+- **Duplicates inside a dependency are upstream&#x27;s to fix**, and ours to ask for. We don&#x27;t fork or
+  rewrite to slim.
+- **The server&#x27;s tree is the number that matters most** (391 today): it&#x27;s what runs with members&#x27;
+  data. Desktop and build-time weight are held to a looser line.
+- **Publishing our own piece is justified when it replaces more than one thing** across the stack
+  (the candidate here is one sealed-file format), not when it adds an alternative.</code></pre></figure>
+<div class="aha"><strong>Aha</strong><em>Slim is a balance, not a cult.</em> The last bullet matters most. Publishing our own piece is only justified when it replaces more than one thing. Otherwise it is just an extra alternative.</div>
+<p>The ledger is honest about its own status: its opening says the inventory is done and the changes are mostly still to do. Its rows record what was merged, what was kept and why, and what waits on someone else. Because the gate prints the same counts the ledger lists, drift between the two shows up in review.</p>
+<div class="quiz"><p class="t">Check yourself</p><p>The ledger finds that a pair of libraries both do SHA hashing, because one lookup protocol is defined with an older hash. What verdict does it give?</p><ol class="opts-static" type="A"><li>Cut the older one immediately.</li><li>Keep, because the older hash is a protocol requirement, not a choice.</li><li>Rewrite the protocol.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="The protocol requires it.">Cut the older one immediately.</button><button type="button" data-quiz-opt data-correct="true" data-why="The ledger&#x27;s row says exactly that.">Keep, because the older hash is a protocol requirement, not a choice.</button><button type="button" data-quiz-opt data-correct="false" data-why="Outside formats are not ours to rewrite.">Rewrite the protocol.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Keep. A second way is allowed when the reason is written down, and &quot;the protocol requires it&quot; is a valid reason.</p></div>
+</section>
+<section class="module" id="upstream-first" aria-labelledby="h-upstream-first"><h2 id="h-upstream-first">7. Upstream first</h2>
+<p class="why">Why care: building everything yourself is slow and often worse. This is the rule for when to bridge, when to contribute, and when to build.</p>
+<p>A bridge builder does not make new towns; they connect the ones already there. n3xu5's second big habit is the same: before writing a new app, look for a free project that already does the job, and build the connection. The design note is called UPSTREAM, because "upstream" means the project you depend on, the source of the thing.</p>
+<figure class="code"><figcaption>docs/design/UPSTREAM.md, lines 10–13</figcaption><pre tabindex="0" data-src="rs:docs/design/UPSTREAM.md" data-lines="10-13"><code>1. **Bridge before build.** Before writing a new app, look for a free project that already does
+   it. If one exists, n3xu5&#x27;s work is the **bridge**: sign-in through our IdP, keeping its
+   data encrypted in our store, a host page, packaging, docs. We write new code only where
+   nothing free fits, or where the bridge would need the upstream to give up a freedom.</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>The bridge is the work n3xu5 adds: sign-in through its own identity service, keeping the data encrypted in its store, a host page, packaging and docs.</li><li>New code is written only when nothing free fits, or when the bridge would cost the upstream project one of its freedoms.</li></ul></div>
+<h3>Slim, and also more than one answer?</h3>
+<p>That can look like it clashes with the previous module. It does not, and the second item is the reason:</p>
+<figure class="code"><figcaption>docs/design/UPSTREAM.md, lines 14–16</figcaption><pre tabindex="0" data-src="rs:docs/design/UPSTREAM.md" data-lines="14-16"><code>2. **More than one answer is fine.** Two projects solving the same problem is not waste to
+   remove; members pick. n3xu5 supports both and makes it **easy to move between them**
+   (standard formats, no n3xu5-only fields).</code></pre></figure>
+<p>The slimming rule is about <em>our own code</em>: do not write the same helper five times. The upstream rule is about <em>the world's choices</em>: two good projects can coexist, and members decide. Both rules share one aim, which is that moving away stays easy.</p>
+<h3>When a dependency has the problem</h3>
+<p>Both documents say the same thing about duplicates and bugs that live inside someone else's code:</p>
+<figure class="code"><figcaption>docs/design/SLIM.md, lines 135–136</figcaption><pre tabindex="0" data-src="rs:docs/design/SLIM.md" data-lines="135-136"><code>- **Duplicates inside a dependency are upstream&#x27;s to fix**, and ours to ask for. We don&#x27;t fork or
+  rewrite to slim.</code></pre></figure>
+<figure class="code"><figcaption>docs/design/UPSTREAM.md, lines 17–18</figcaption><pre tabindex="0" data-src="rs:docs/design/UPSTREAM.md" data-lines="17-18"><code>3. **Make duplicated effort less attractive, not forbidden.** When n3xu5 or a partner is about
+   to rebuild something that exists, the cheapest path should be contributing to the existing</code></pre></figure>
+<figure class="code"><figcaption>docs/design/UPSTREAM.md, line 21</figcaption><pre tabindex="0" data-src="rs:docs/design/UPSTREAM.md" data-lines="21-21"><code>   - sending fixes upstream first, and carrying a local patch only while it&#x27;s under review;</code></pre></figure>
+<p>So a duplicate library in the tree is not deleted by a fork. The first move is to send the fix upstream and wait. The deny check you saw earlier leaves such duplicates as a warning for the same reason.</p>
+<h3>What a bridged app must show</h3>
+<figure class="code"><figcaption>docs/design/UPSTREAM.md, lines 23–25</figcaption><pre tabindex="0" data-src="rs:docs/design/UPSTREAM.md" data-lines="23-25"><code>4. **n3xu5 versions are polish and freedom, not forks.** When n3xu5 ships its own build of a
+   partner&#x27;s app, it&#x27;s the upstream release plus our host bridge, our defaults and our docs.
+   A change that only works in our copy is a bug in our process.</code></pre></figure>
+<figure class="code"><figcaption>docs/design/UPSTREAM.md, lines 26–27</figcaption><pre tabindex="0" data-src="rs:docs/design/UPSTREAM.md" data-lines="26-27"><code>5. **Credit is visible.** Every bridged app names its upstream, its licence and a link to
+   contribute, on the page where members use it.</code></pre></figure>
+<figure class="code"><figcaption>docs/design/UPSTREAM.md, lines 28–29</figcaption><pre tabindex="0" data-src="rs:docs/design/UPSTREAM.md" data-lines="28-29"><code>6. **Never disparage.** We compare honestly (what each does, what each lacks) and we say what
+   we&#x27;ve learned from each. We don&#x27;t run anyone down, including proprietary products.</code></pre></figure>
+<div class="flow"><p class="t">How a new area is decided</p><ol><li>Survey: which free projects exist, their licence, maturity, how they take contributions, and whether they can keep member data encrypted.</li><li>Bridge the best fit, and a second where members' needs differ.</li><li>List what is missing and open it upstream, before writing a local fix.</li><li>Write it down: the survey, the bridge, what went upstream, and its state.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<div class="aha"><strong>Aha</strong><em>The cheapest path should be the kind one.</em> The note's idea is to make duplicated effort less attractive, not forbidden, by making contribution the easiest route. A standard that works through incentives needs fewer inspectors.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>A free app already does what members need, but it has a bug that annoys them. What does the upstream-first rule say to do first?</p><ol class="opts-static" type="A"><li>Fork it and fix it in n3xu5's copy only.</li><li>Send the fix to the upstream project, carrying a local patch only while it is under review.</li><li>Write a replacement.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="A change that only works in our copy is called a bug in our process.">Fork it and fix it in n3xu5's copy only.</button><button type="button" data-quiz-opt data-correct="true" data-why="That is item 3 of the UPSTREAM note.">Send the fix to the upstream project, carrying a local patch only while it is under review.</button><button type="button" data-quiz-opt data-correct="false" data-why="Bridge before build.">Write a replacement.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Send the fix upstream first. A local patch is temporary and lives only while upstream reviews it.</p></div>
+</section>
+<section class="module" id="glossary" aria-labelledby="h-glossary"><h2 id="h-glossary">Glossary</h2><dl class="glossary"><dt>Standard</dt><dd>A written rule that constrains choices and can be seen to be broken.</dd><dt>Convention</dt><dd>A standard with no check: a rule nothing enforces.</dd><dt>Procedure</dt><dd>An ordered sequence a person performs.</dd><dt>Pipeline</dt><dd>An ordered sequence a machine performs, safe to re-run.</dd><dt>Gate</dt><dd>The set of checks a change must pass before it is committed; here, <code>just check</code>.</dd><dt>Lock-in</dt><dd>The cost of leaving a product: formats, accounts and connections that do not move with you.</dd><dt>Upstream</dt><dd>The project you depend on, where a fix should go first.</dd><dt>Bridge</dt><dd>The glue n3xu5 builds between an upstream app and its own sign-in, storage and docs.</dd><dt>Nigredo, albedo, rubedo</dt><dd>The charter's three stages: make it exist, critique it, release it to a stranger.</dd><dt>Exit</dt><dd>What happens when all eight conditions hold: the thing becomes boring and leaves the active list.</dd></dl></section>
+</main>
+<footer class="end"><p>Describes n3xu5 standards as of 2026-11-12 (n3xu5-rs at 014e0ec). Part of Learn on n3xu5.art. Work in progress.</p></footer>
+</body>
+</html>

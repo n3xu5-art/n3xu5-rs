@@ -58,8 +58,8 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 - [ ] **Two new sentences on the privacy page:** what happens to mail you send (it passes through
       the server and Resend; attachments wait in memory up to an hour), and that the sign-in site
       remembers which look and text size you chose in a cookie (text size added with RS-106). Read them at `crates/web/static-pages/privacy.html`.
-- [ ] **Learn goes public** (`/learn`): the course "How n3xu5 works" (`static/learn/how-n3xu5-works/`,
-      describes `3da3204`) and the **OpenCampus charter draft** (`crates/web/static-pages/opencampus-charter.md`,
+- [ ] **Learn goes public** (`/learn`): six courses in `static/learn/` ("How n3xu5 works", "Your keys", "Sign in with n3xu5, and building a
+      site on it", "The standards", "How the work gets done", "The forum and Lemmy") and the **OpenCampus charter draft** (`crates/web/static-pages/opencampus-charter.md`,
       a copy of `WebDev/opencampus/docs/CHARTER.md`). Read both; drop either from this deploy by removing its
       `COURSES.json` entry or the charter link.
 - [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).

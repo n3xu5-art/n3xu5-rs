@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the work gets done</title>
+<meta name="description" content="How n3xu5 is built with AI agents safely: the loop, who does what, the gate, guarded files, deny-by-default permissions, the weekly deploy window, and writing a brief a cheap model finishes.">
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the course</a>
+<div class="progress" aria-hidden="true"></div>
+<header class="top">
+<p class="stamp">Describes how n3xu5 was built as of 2026-11-12 (n3xu5-rs at 014e0ec)</p>
+<h1>How the work gets done</h1>
+<p class="lede">How n3xu5 is built with AI agents without trusting them blindly. A brief goes to the cheapest model that can finish it, a machine check says whether it passed, a stronger reviewer reads the result, and only then is it committed. You meet the loop, the gate, the fences around the free model, the weekly deploy window and how to write a brief a cheap model can finish. No programming background needed; this is for contributors and for people who build by instructing AI tools.</p>
+<p>The excerpts are copied from the project's files, with the path above each one. Files from the n3xu5-rs repository are at commit 014e0ec; the two workflow files are from the DevOps repository as of 2026-11-12. If the project has moved on, the date tells you how old this course is.</p>
+</header>
+<nav class="toc" aria-label="Modules"><h2 class="toc-h">In this course</h2><ol><li><a href="#the-loop">The loop</a></li><li><a href="#who-does-what">Who does what</a></li><li><a href="#claim-vs-evidence">A checkbox is a claim; an artifact is evidence</a></li><li><a href="#the-gate">The gate</a></li><li><a href="#fences">Fences: guarded files and permissions</a></li><li><a href="#the-run-and-the-window">The run, and the weekly window</a></li><li><a href="#writing-a-brief">Writing a brief</a></li><li><a href="#glossary">Glossary</a></li></ol></nav>
+<main id="main">
+<section class="module" id="the-loop" aria-labelledby="h-the-loop"><h2 id="h-the-loop">1. The loop: brief, cheapest model, gate, review, commit</h2>
+<p class="why">Why care: it is the whole method. Every later module is one stage of it.</p>
+<p>Suppose you ask an AI tool for a feature. Here, the answer to "is it done?" is never the tool's say-so. The work goes through a fixed loop: a written <span class="term" tabindex="0" data-def="A written task for an AI agent: where it may change code, what to read first, numbered items, when to stop, and how to tell it is done.">brief</span>, the cheapest model that can finish it, a <span class="term" tabindex="0" data-def="A command that runs every automatic check and says plainly pass or fail.">gate</span>, a review by someone stronger, then a commit. This course walks the loop and the guard rails around it, using the project's own files.</p>
+<p>Why a vibe coder should care: AI tools are confident and often right. This loop is what you add so that "often right" becomes "checked".</p>
+<figure class="code"><figcaption>DevOps repo: WORKFLOW.md, lines 7–9</figcaption><pre tabindex="0"><code>**The idea in one line:** the expensive model&#x27;s time goes into *writing briefs and reviewing
+results*; everything a brief can specify goes to the cheapest hands that can finish it; and a
+machine check, not a model&#x27;s word, says whether it&#x27;s done.</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>The strongest (most expensive) model's time goes into <em>writing briefs and reviewing</em>.</li><li>Anything a brief can spell out goes to the cheapest model that can finish it.</li><li>A machine check, not a model's word, decides whether it is done.</li></ul></div>
+<div class="diagram"><svg viewBox="0 0 720 200" role="img" aria-labelledby="t-loop d-loop"><title id="t-loop">The loop</title><desc id="d-loop">Five steps left to right: brief, cheapest model, gate, review, commit. An arrow from gate back to cheapest model means a failed gate sends the work back. Production deploys sit apart, behind a weekly window and a human go.</desc><defs><marker id="ah-loop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="10" y="40" width="110" height="60" rx="6"/><text x="65.0" y="74.0" text-anchor="middle">1. Brief</text><line class="line" x1="120" y1="70" x2="150" y2="70" marker-end="url(#ah-loop)"/><rect class="hot" x="150" y="40" width="120" height="60" rx="6"/><text x="210.0" y="67.0" text-anchor="middle">2. Cheapest</text><text x="210.0" y="83.0" text-anchor="middle" font-size="11">model that can</text><line class="line" x1="270" y1="70" x2="300" y2="70" marker-end="url(#ah-loop)"/><rect class="box" x="300" y="40" width="110" height="60" rx="6"/><text x="355.0" y="67.0" text-anchor="middle">3. Gate</text><text x="355.0" y="83.0" text-anchor="middle" font-size="11">just check</text><line class="line" x1="410" y1="70" x2="440" y2="70" marker-end="url(#ah-loop)"/><rect class="box" x="440" y="40" width="110" height="60" rx="6"/><text x="495.0" y="67.0" text-anchor="middle">4. Review</text><text x="495.0" y="83.0" text-anchor="middle" font-size="11">read the diff</text><line class="line" x1="550" y1="70" x2="580" y2="70" marker-end="url(#ah-loop)"/><rect class="box" x="580" y="40" width="120" height="60" rx="6"/><text x="640.0" y="67.0" text-anchor="middle">5. Commit</text><text x="640.0" y="83.0" text-anchor="middle" font-size="11">by topic</text><path class="line" d="M355 100 L355 140 L210 140 L210 104" marker-end="url(#ah-loop)"/><text x="283" y="132" text-anchor="middle" font-size="11">fails: back it goes</text><rect class="box" x="10" y="160" width="700" height="32" rx="6"/><text x="360" y="181" text-anchor="middle" font-size="12">Production changes are separate: a weekly window, and a human says go for each step.</text></svg></div>
+<p>The project writes the same loop as a short block. <code>O</code> rows are for OpenCode, the free model; <code>H</code> and <code>S</code> rows go to smaller subagents (module 2):</p>
+<figure class="code"><figcaption>DevOps repo: WORKFLOW.md, lines 14–20</figcaption><pre tabindex="0"><code>bin/devops-brief.sh                     where things stand (one screen)
+└─ take the first row of tasks/QUEUE.md you&#x27;re allowed to take
+   ├─ O row:  scripts/oc-run.sh RS-NN   (background, 15–25 min)  →  read the patch
+   │          scripts/oc-apply.sh RS-NN →  scripts/gate.sh       →  review (§5)
+   ├─ H/S row: spawn the subagent with the row&#x27;s spec (§7)       →  rerun its checks yourself
+   └─ a judgment call you&#x27;re not the right model for → one line under &quot;Parked for review&quot;, move on
+commit by topic, push (AGENTS.md says where), move the row to Done</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>The first line prints where things stand, so every session starts from facts, not memory.</li><li>Then you take the first queue row you are allowed to take, never one above your level.</li><li>A judgment call that is not yours becomes one line under "Parked for review" and you move on.</li><li>Only after the checks does anything get committed.</li></ul></div>
+<div class="aha"><strong>Aha</strong><em>Cheapest hands, strongest eyes.</em> The expensive model does the two jobs a cheaper one cannot do safely: writing the brief, and reading the result. Everything between is delegated.</div>
+<div class="flow"><p class="t">Follow one task through the loop</p><ol><li>A task sits in the queue as a row, with a brief that says exactly what to change.</li><li>The row says who may take it. If you are a weaker model than the row asks for, you leave it.</li><li>The cheapest model that can finish it does the work, in a scratch copy of the code.</li><li>The gate runs every automatic check and prints GATE PASS or GATE FAIL.</li><li>A reviewer reads the actual patch, file by file. A green gate means "worth reading", not "done".</li><li>Commit by topic, move the row to Done, update the line of state you changed.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<div class="quiz"><p class="t">Check yourself</p><p>In this loop, what decides whether a task is done?</p><ol class="opts-static" type="A"><li>The model's own report that it finished.</li><li>The gate passing and a reviewer reading the diff.</li><li>Whether the code looks tidy.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="A report is a claim. Module 3 covers why.">The model's own report that it finished.</button><button type="button" data-quiz-opt data-correct="true" data-why="Both, and the reviewer is one step stronger than the author.">The gate passing and a reviewer reading the diff.</button><button type="button" data-quiz-opt data-correct="false" data-why="Tidy code can still be wrong.">Whether the code looks tidy.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> A machine check plus a human-or-stronger-model review. The one-line idea above: a machine check, not a model's word.</p></div>
+</section>
+
+<section class="module" id="who-does-what" aria-labelledby="h-who-does-what"><h2 id="h-who-does-what">2. Who does what: free, small, medium, strong, human</h2>
+<p class="why">Why care: sending a task to the wrong tier wastes money or ships a risk. Knowing the tiers lets you tell an AI "take only the safe parts".</p>
+<p>Not every job needs the smartest model, and the smartest model is the scarcest. So each task is sent to the cheapest worker that can finish it. The project keeps this as a table:</p>
+<figure class="code"><figcaption>DevOps repo: WORKFLOW.md, lines 35–40</figcaption><pre tabindex="0"><code>| Work | Who | Why |
+|---|---|---|
+| Implementation from a written brief: a feature along an existing pattern, a refactor with &quot;behaviour must not change&quot;, tests, a generated doc | **OpenCode, free model** | 6 of 6 briefs finished in one run this week, 13–22 min each, at no cost |
+| Read-only surveys and inventories; a port from a written spec; a gate for a repo that has none; fact-checking a draft against vendor pages | **Haiku subagent** | 100–160k tokens and 1–5 minutes each; accurate when told &quot;facts only, say what you didn&#x27;t read&quot; |
+| A design or research draft with sources; an audit; a change needing judgment inside one module | **Sonnet subagent** | 90–280k tokens; drafts needed a fact-check and a review, not a rewrite |
+| Writing briefs; reviewing diffs; anything in §3; deciding between two designs | **The strongest model you have** | This is the only place its cost buys something the others can&#x27;t do |</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><strong>OpenCode, free model:</strong> bounded building from a written brief. Along an existing pattern, a refactor, tests.</li><li><strong>Haiku subagent</strong> (a small model): read-only surveys, ports from a spec, fact-checks.</li><li><strong>Sonnet subagent</strong> (a medium model): drafts and audits with sources, and changes needing judgment inside one module.</li><li><strong>The strongest model:</strong> briefs, reviews, and deciding between two designs.</li><li><strong>A human</strong> decides money, law, what members are promised, and every production change..</li></ul></div>
+<p>The queue file marks each row with who may take it, and who reviews it. The reviewer is always one step up from the author. Here is the queue's list of work that must not be started with a weaker model:</p>
+<figure class="code"><figcaption>tasks/QUEUE.md, lines 39–43</figcaption><pre tabindex="0"><code>## Needs the strongest model (don&#x27;t start these with less)
+
+| Task | Why |
+|---|---|
+| `chacha20poly1305` → `aes-gcm` for sealed secrets, with a re-encrypt migration (`SLIM.md` §2) | Cryptography and a data migration |</code></pre></figure>
+<h3>Paths only the strongest model touches</h3><p>Some places are too risky for any cheaper model to write, whatever the task. The workflow lists them:</p>
+<figure class="code"><figcaption>DevOps repo: WORKFLOW.md, lines 52–60</figcaption><pre tabindex="0"><code>Changes under these paths are written or line-by-line reviewed by the strongest model available,
+whoever drafted them. A weaker model that finds a problem here writes it under &quot;Parked for review&quot;.
+
+- `crates/pgp`, `crates/auth`, `crates/client` (cryptography, passwords, keys)
+- `crates/web/src/`: `idp.rs`, `oidc.rs`, `oidc_keys.rs`, `recover.rs`, `passkey.rs`, `email_code.rs`,
+  `split.rs`, `security.rs`, `session.rs`, `cookies.rs`, `rp.rs`, `mail_bridge.rs`
+- `clients/web/oidc-rp.mjs`, `workers/email-gate/`
+- `crates/db/migrations/` (they run on live data), `deploy/`, `deny.toml`, the root `Cargo.toml`
+- anything that changes what the privacy or terms pages promise</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Cryptography, passwords and keys: a subtle bug here is a security hole, not a crash.</li><li>Sign-in and session code: same reason.</li><li>Database migrations: they run once, on live data, and cannot be tried again.</li><li>Deploy files and dependency rules: they change what ships.</li></ul></div>
+<p>When a cheaper model hits a judgment call that is not its to make, it does not guess. It writes one line in a place the queue reserves for exactly this:</p>
+<figure class="code"><figcaption>tasks/QUEUE.md, lines 51–54</figcaption><pre tabindex="0"><code>## Parked for review
+
+*(A weaker model that hits a judgment call writes one line here: date, task, the question, what it
+did meanwhile. The next stronger session answers and removes it.)*</code></pre></figure>
+<div class="chat"><p class="t">Group chat: "is it done?"</p><ul><li class="msg right"><b>Free model</b>Done. I changed nine files and the tests pass.</li><li class="msg"><b>Gate</b>GATE FAIL (exit 1). First failure: a test in the web crate.</li><li class="msg right"><b>Free model</b>That test passed on my side.</li><li class="msg"><b>Gate</b>I run the whole suite, not the part you picked. Read the log.</li><li class="msg"><b>Reviewer</b>Then it is not done. Back to the brief, or I read the patch and fix it.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<div class="aha"><strong>Aha</strong><em>A weaker model that does less is better than one that does more.</em> The workflow's own line: a wrong brief or a missed review costs more than the work it saved. Leaving a row alone is a valid, cheap move.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>A task changes a file under <code>crates/db/migrations/</code>. Who writes or line-by-line reviews it?</p><ol class="opts-static" type="A"><li>Whoever is cheapest, then the gate checks it.</li><li>The strongest available model.</li><li>Nobody; migrations are generated.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Migrations run once on live data: the workflow reserves them.">Whoever is cheapest, then the gate checks it.</button><button type="button" data-quiz-opt data-correct="true" data-why="Listed with cryptography and deploy files.">The strongest available model.</button><button type="button" data-quiz-opt data-correct="false" data-why="They are written by hand, before the brief, by the briefer.">Nobody; migrations are generated.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> The strongest model. A brief may send a free model near such a path, but then it says exactly which lines may change, and the review reads every one.</p></div>
+</section>
+
+<section class="module" id="claim-vs-evidence" aria-labelledby="h-claim-vs-evidence"><h2 id="h-claim-vs-evidence">3. A checkbox is a claim; an artifact is evidence</h2>
+<p class="why">Why care: this is the habit that catches an AI's wrong answers before they ship. It is also the easiest one to skip when you are tired.</p>
+<p>A <span class="term" tabindex="0" data-def="A tick in a task list. It records that someone says a thing is done; it does not prove it.">checkbox</span> in a task list, a model's "done", and a green summary are all <em>claims</em>. An <span class="term" tabindex="0" data-def="Something you can inspect yourself: a diff, a test log, the rendered page.">artifact</span>, such as a diff, a log you reran, or the page itself, is <em>evidence</em>. The project's rule number one says it directly:</p>
+<figure class="code"><figcaption>DevOps repo: AGENTS.md, lines 21–23</figcaption><pre tabindex="0"><code>1. **A checkbox is a claim; an artifact is evidence.** Nothing is done because a report, a model or
+   a green summary says so. Rerun the check yourself (`scripts/gate.sh`), read the diff, look at the
+   page if a page changed. OpenCode&#x27;s and subagents&#x27; reports are claims.</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Nothing counts as done because a report, a model or a summary says so.</li><li>You rerun the check yourself, read the diff, and look at the page if a page changed.</li><li>OpenCode's and subagents' reports are claims too, however polite.</li></ul></div>
+<p>The code repository says the same about its own gate:</p>
+<figure class="code"><figcaption>AGENTS.md, lines 21–23</figcaption><pre tabindex="0"><code>`just check` = fmt · clippy `-D warnings` · nextest · cargo-deny · typos · wasm build. A task is
+done when `just check` **and** that task&#x27;s own *Done when* commands pass. Claude re-runs both,
+plus `just guard`, before anything counts as done. A self-report of &quot;done&quot; isn&#x27;t evidence.</code></pre></figure>
+<p>The workflow then gives the order of a review. The first two steps:</p>
+<figure class="code"><figcaption>DevOps repo: WORKFLOW.md, lines 98–103</figcaption><pre tabindex="0"><code>A green gate means &quot;worth reading&quot;, never &quot;done&quot;. In this order:
+
+1. **The gate, with its exit code:** `scripts/gate.sh` (it prints `GATE PASS` or `GATE FAIL`). Never
+   `just check | tail` or `… &amp;&amp; git commit` after a pipe: the pipe hides a failure (it did, once).
+2. **The patch, file by file** (`target/oc-patches/RS-NN.patch`). For each hunk ask: is this what the
+   brief asked, and nothing else? Anything under §3 → the strongest model reads it.</code></pre></figure>
+<div class="aha"><strong>Aha</strong><em>A green gate is a floor.</em> It says "safe to commit", never "reviewed". Two of three browser checks on one day found a real bug that every test had passed. Tests only know what someone thought to test.</div>
+<h3>Why the rule exists</h3><p>It cost something once. The workflow keeps a table of things that went wrong and the guard each one produced. One row:</p>
+<figure class="code"><figcaption>DevOps repo: WORKFLOW.md, line 149</figcaption><pre tabindex="0"><code>| A failing test was committed and pushed: the test run was piped through `tail` | `scripts/gate.sh` |</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>A person ran the test suite through a pipe (<code>| tail</code>) and committed on the result.</li><li>A pipe reports the exit code of its last command, so the failure was hidden.</li><li>The guard is a script that prints one plain word and exits with the real code (module 4).</li></ul></div>
+<div class="chat"><p class="t">Group chat: a report arrives</p><ul><li class="msg right"><b>Subagent</b>Report: all 13 claims verified, nothing to fix.</li><li class="msg"><b>You</b>Which ones did you not read?</li><li class="msg right"><b>Subagent</b>Five had no source page. I wrote them from memory.</li><li class="msg"><b>You</b>Then those are claims. I will have a second, cheaper agent fact-check them.</li><li class="msg right"><b>Subagent</b>It found five to correct, one of them material.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<div class="quiz"><p class="t">Check yourself</p><p>A model says "I ran the tests, all green". What is the best next move?</p><ol class="opts-static" type="A"><li>Commit; it said green.</li><li>Run the project's gate yourself and read the diff.</li><li>Ask the model to say it again, more firmly.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="That is a claim, not evidence.">Commit; it said green.</button><button type="button" data-quiz-opt data-correct="true" data-why="Evidence you produced, not one handed to you.">Run the project's gate yourself and read the diff.</button><button type="button" data-quiz-opt data-correct="false" data-why="Repeating a claim does not turn it into evidence.">Ask the model to say it again, more firmly.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Run the gate yourself. If a page changed, look at the page. Ask the model what it left undone, too: its last message often lists that.</p></div>
+</section>
+
+<section class="module" id="the-gate" aria-labelledby="h-the-gate"><h2 id="h-the-gate">4. The gate: <code>just check</code> and <code>scripts/gate.sh</code></h2>
+<p class="why">Why care: "it works" is not checkable. "The gate passes" is, by anyone, on any machine with the tools.</p>
+<p>A <span class="term" tabindex="0" data-def="A command that runs every automatic check and says plainly pass or fail.">gate</span> is one command that runs every automatic check. In this project it is <code>just check</code>. <span class="term" tabindex="0" data-def="A small command runner: it reads a file called justfile that lists named recipes.">just</span> reads a file called <code>justfile</code>, where the recipes are written. The top of that file says what the gate is for, and the line that defines it:</p>
+<figure class="code"><figcaption>justfile, lines 1–2</figcaption><pre tabindex="0"><code># n3xu5-rs — task runner. `just` lists recipes. `just check` is THE gate: an OpenCode task is
+# done only when `just check` and its own Done-when commands pass on Claude&#x27;s re-run.</code></pre></figure>
+<figure class="code"><figcaption>justfile, lines 11–12</figcaption><pre tabindex="0"><code># fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
+check: fmt-check clippy test deny typos wasm web-client routes tree</code></pre></figure>
+<div class="diagram"><svg viewBox="0 0 760 150" role="img" aria-labelledby="t-gate d-gate"><title id="t-gate">The steps of the gate</title><desc id="d-gate">Nine checks in a row that all run under just check: format, lint, tests, dependency licences and advisories, spelling, wasm build, the website sign-in module, the route list, and dependency-tree sizes. All must pass.</desc><defs><marker id="ah-gate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="10" y="40" width="76" height="54" rx="6"/><text x="48.0" y="71.0" text-anchor="middle">fmt</text><rect class="box" x="93" y="40" width="76" height="54" rx="6"/><text x="131.0" y="71.0" text-anchor="middle">clippy</text><rect class="box" x="176" y="40" width="76" height="54" rx="6"/><text x="214.0" y="71.0" text-anchor="middle">test</text><rect class="box" x="259" y="40" width="76" height="54" rx="6"/><text x="297.0" y="71.0" text-anchor="middle">deny</text><rect class="box" x="342" y="40" width="76" height="54" rx="6"/><text x="380.0" y="71.0" text-anchor="middle">typos</text><rect class="box" x="425" y="40" width="76" height="54" rx="6"/><text x="463.0" y="71.0" text-anchor="middle">wasm</text><rect class="box" x="508" y="40" width="76" height="54" rx="6"/><text x="546.0" y="71.0" text-anchor="middle">web-client</text><rect class="box" x="591" y="40" width="76" height="54" rx="6"/><text x="629.0" y="71.0" text-anchor="middle">routes</text><rect class="box" x="674" y="40" width="76" height="54" rx="6"/><text x="712.0" y="71.0" text-anchor="middle">tree</text><text x="380" y="125" text-anchor="middle" font-size="12">all nine must pass: GATE PASS</text></svg></div>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>fmt-check</code>: code is formatted the one agreed way.</li><li><code>clippy</code> with <code>-D warnings</code>: a linter, and every warning counts as an error.</li><li><code>test</code>: the test suite (it skips a slow page-comparison part when no page can have changed).</li><li><code>deny</code>: dependency licences and known security advisories. <code>typos</code>: spelling.</li><li><code>wasm</code>: the shared crates still build for the browser. <code>web-client</code>, <code>routes</code>, <code>tree</code>: the sign-in module, the route list and the dependency-tree size still match their rules.</li></ul></div>
+<h3>The wrapper that cannot lie</h3><p>People and models run the gate through a small script, so the result is a plain word and a real exit code. Its header, and its last lines:</p>
+<figure class="code"><figcaption>scripts/gate.sh, lines 2–9</figcaption><pre tabindex="0"><code># Run the gate and say plainly whether it passed. Use this, not `just check | tail`: a pipe hides
+# the exit code (2026-11-11: a failing test was committed and pushed that way).
+#
+#   scripts/gate.sh            # just check   (skips page parity when no page can change)
+#   scripts/gate.sh full       # just check-full
+#
+# Prints one last line, `GATE PASS` or `GATE FAIL`, and exits 0 or 1. The whole output is in the
+# log it names. A pass means &quot;safe to commit&quot;, not &quot;reviewed&quot;: read the diff too.</code></pre></figure>
+<figure class="code"><figcaption>scripts/gate.sh, lines 20–27</figcaption><pre tabindex="0"><code>if [ &quot;$rc&quot; = 0 ]; then
+  echo &quot;GATE PASS&quot;
+else
+  echo &quot;── first failures&quot;
+  grep -a -n -E &quot;FAIL \[|^error|panicked at|GUARD FAIL|recipe .* failed&quot; &quot;$log&quot; | head -15
+  echo &quot;GATE FAIL (exit $rc): read $log&quot;
+fi
+exit &quot;$rc&quot;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>The script saves the full output in a log file and prints only the summary lines.</li><li>On success it prints <code>GATE PASS</code>. On failure it prints the first failures and <code>GATE FAIL</code>.</li><li>It then exits with 0 or 1. An <span class="term" tabindex="0" data-def="A number a program leaves behind when it stops: 0 means success, anything else means failure.">exit code</span> is what a script or a commit step can trust.</li></ul></div>
+<div class="aha"><strong>Aha</strong><em>Never pipe the gate.</em> <code>just check | tail</code> shows you the last lines, but the pipe's exit code is <code>tail</code>'s, which almost always succeeds. A failing run looks fine. That is exactly how a failing test was once committed.</div>
+<div class="flow"><p class="t">What happens when you run <code>scripts/gate.sh</code></p><ol><li>It picks the recipe: <code>check</code>, or <code>check-full</code> if you passed <code>full</code>.</li><li>It makes a log file with the time in its name and runs <code>just check</code> into it.</li><li>It keeps the exit code of that run, before anything else can overwrite it.</li><li>It prints the summary lines it recognises from the log.</li><li>Pass: the word GATE PASS, exit 0. Fail: the first failures, then GATE FAIL, exit 1.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<div class="quiz"><p class="t">Check yourself</p><p>Why is <code>scripts/gate.sh</code> better than typing <code>just check | tail</code>?</p><ol class="opts-static" type="A"><li>It runs faster.</li><li>It reports the real exit code, so a failure cannot hide behind a pipe.</li><li>It skips the slow tests.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Same checks, same speed.">It runs faster.</button><button type="button" data-quiz-opt data-correct="true" data-why="And it names the log to read.">It reports the real exit code, so a failure cannot hide behind a pipe.</button><button type="button" data-quiz-opt data-correct="false" data-why="It only skips the page-comparison part, when nothing that can change a page changed; that is the justfile&#x27;s rule, not the wrapper&#x27;s.">It skips the slow tests.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> It exits with the check's own exit code and prints one clear last line.</p></div>
+</section>
+
+<section class="module" id="fences" aria-labelledby="h-fences"><h2 id="h-fences">5. Fences: guarded files and deny-by-default permissions</h2>
+<p class="why">Why care: a cheap model with unlimited power is a risk. A cheap model in a good box is a bargain.</p>
+<p>You do not rely on a free model being careful. You give it a box it cannot get out of. Two fences: <strong>guarded files</strong> that agents may not edit at all, and a <strong>deny-by-default permission list</strong> for commands.</p>
+<h3>Guarded files</h3>
+<figure class="code"><figcaption>AGENTS.md, lines 32–34</figcaption><pre tabindex="0"><code>- **Guarded files** (root `Cargo.toml`, this file, `opencode.json`, `justfile`, `deny.toml`,
+  `typos.toml`, `rust-toolchain.toml`, `.gitignore`, `tasks/`, `reference/`) aren&#x27;t edited by
+  OpenCode. The edit tool denies them, and `just guard` catches any other route.</code></pre></figure>
+<p>The permission file that OpenCode reads says the same thing mechanically. This is its <code>edit</code> block:</p>
+<figure class="code"><figcaption>opencode.json, lines 16–39</figcaption><pre tabindex="0"><code>    &quot;edit&quot;: {
+      &quot;*&quot;: &quot;allow&quot;,
+      &quot;Cargo.toml&quot;: &quot;deny&quot;,
+      &quot;opencode.json&quot;: &quot;deny&quot;,
+      &quot;AGENTS.md&quot;: &quot;deny&quot;,
+      &quot;justfile&quot;: &quot;deny&quot;,
+      &quot;deny.toml&quot;: &quot;deny&quot;,
+      &quot;typos.toml&quot;: &quot;deny&quot;,
+      &quot;rust-toolchain.toml&quot;: &quot;deny&quot;,
+      &quot;.gitignore&quot;: &quot;deny&quot;,
+      &quot;tasks/*&quot;: &quot;deny&quot;,
+      &quot;scripts/oc-task.sh&quot;: &quot;deny&quot;,
+      &quot;scripts/canary-sign.sh&quot;: &quot;deny&quot;,
+      &quot;deploy/*&quot;: &quot;deny&quot;,
+      &quot;deploy/**&quot;: &quot;deny&quot;,
+      &quot;crates/db/migrations/*&quot;: &quot;deny&quot;,
+      &quot;crates/db/migrations/**&quot;: &quot;deny&quot;,
+      &quot;tasks/**&quot;: &quot;deny&quot;,
+      &quot;reference/*&quot;: &quot;deny&quot;,
+      &quot;reference/**&quot;: &quot;deny&quot;,
+      &quot;.reference/*&quot;: &quot;deny&quot;,
+      &quot;.reference/**&quot;: &quot;deny&quot;,
+      &quot;../*&quot;: &quot;deny&quot;,
+      &quot;../**&quot;: &quot;deny&quot;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>"*": "allow"</code> first: editing is allowed anywhere by default.</li><li>Then each guarded file or folder is set to <code>deny</code>: the project config, the rules file, the dependency list, the task specs, the deploy folder, the migrations.</li><li>The last two lines forbid editing anything outside the repo.</li></ul></div>
+<h3>Commands: deny by default</h3><p>Shell commands are the other door. Here the order is reversed: everything is denied, then a short list of safe things is allowed. The start of the <span class="term" tabindex="0" data-def="A list of what is permitted; anything not on it is refused.">allowlist</span>:</p>
+<figure class="code"><figcaption>opencode.json, lines 41–44</figcaption><pre tabindex="0"><code>    &quot;bash&quot;: {
+      &quot;*&quot;: &quot;deny&quot;,
+      &quot;ls*&quot;: &quot;allow&quot;,
+      &quot;cat *&quot;: &quot;allow&quot;,</code></pre></figure>
+<p>And the lines that name what it must never do, even by a trick:</p>
+<figure class="code"><figcaption>opencode.json, lines 108–128</figcaption><pre tabindex="0"><code>      &quot;find *-exec*&quot;: &quot;deny&quot;,
+      &quot;find *-delete*&quot;: &quot;deny&quot;,
+      &quot;find *-ok*&quot;: &quot;deny&quot;,
+      &quot;git push*&quot;: &quot;deny&quot;,
+      &quot;git -C *&quot;: &quot;deny&quot;,
+      &quot;git commit*&quot;: &quot;deny&quot;,
+      &quot;git add*&quot;: &quot;deny&quot;,
+      &quot;git checkout*&quot;: &quot;deny&quot;,
+      &quot;git reset*&quot;: &quot;deny&quot;,
+      &quot;git clean*&quot;: &quot;deny&quot;,
+      &quot;git restore*&quot;: &quot;deny&quot;,
+      &quot;cargo add*&quot;: &quot;deny&quot;,
+      &quot;cargo install*&quot;: &quot;deny&quot;,
+      &quot;cargo publish*&quot;: &quot;deny&quot;,
+      &quot;cargo update*&quot;: &quot;deny&quot;,
+      &quot;cargo remove*&quot;: &quot;deny&quot;,
+      &quot;just ref-sync*&quot;: &quot;deny&quot;,
+      &quot;just deploy*&quot;: &quot;deny&quot;,
+      &quot;wrangler*&quot;: &quot;deny&quot;,
+      &quot;npx *&quot;: &quot;deny&quot;,
+      &quot;npm *&quot;: &quot;deny&quot;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>git push</code>, <code>git commit</code> and <code>git add</code>: the model cannot publish or record its own work.</li><li><code>cargo add</code>, <code>cargo install</code>, <code>npm</code>, <code>npx</code>: it cannot bring new code into the project.</li><li><code>just deploy*</code> and <code>wrangler*</code>: it cannot deploy.</li><li><code>find ... -exec</code> and <code>-delete</code>: the usual back doors for running or deleting things through an allowed command.</li></ul></div>
+<p>The rules file explains what the model sees when it hits a fence:</p>
+<figure class="code"><figcaption>AGENTS.md, lines 52–55</figcaption><pre tabindex="0"><code>- Bash is an allowlist: anything unlisted is **denied**. The call fails with an error naming
+  the rule, and you carry on with an allowed command or the read/edit tools. No `echo`,
+  `printf`, `sed -i`, `cp` or `mv`; use the edit tool. When a task genuinely needs a command
+  that isn&#x27;t allowed, report it at the end instead of working around it.</code></pre></figure>
+<div class="chat"><p class="t">Group chat: the model tries to push</p><ul><li class="msg right"><b>OpenCode</b>git push origin main</li><li class="msg"><b>Permissions</b>Denied by rule <code>git push*</code>.</li><li class="msg right"><b>OpenCode</b>I will report it at the end instead of working around it.</li><li class="msg"><b>You</b>Good. I will read the patch, run the gate, and commit myself.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<h3>A check after the run</h3><p>Rules in a config can be bypassed by a creative command, so a second check looks at the result. After every run, <code>just guard</code> compares the guarded files with the last commit:</p>
+<figure class="code"><figcaption>justfile, lines 123–134</figcaption><pre tabindex="0"><code># After every OpenCode run: guarded files unchanged vs HEAD, reference byte-identical to its manifest
+guard:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git rev-parse -q --verify HEAD &gt;/dev/null || { echo &quot;GUARD: no commit yet - needs a baseline commit first&quot;; exit 1; }
+    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh scripts/oc-run.sh scripts/oc-apply.sh scripts/gate.sh scripts/tree-check.sh scripts/canary-sign.sh deploy crates/db/migrations)
+    if ! git diff --quiet HEAD -- &quot;${guarded[@]}&quot; || [ -n &quot;$(git ls-files --others --exclude-standard -- &quot;${guarded[@]}&quot;)&quot; ]; then
+        echo &quot;GUARD FAIL: guarded files changed:&quot;; git status --short -- &quot;${guarded[@]}&quot;; exit 1
+    fi
+    manifest=&quot;$PWD/.reference/{{ref_sha}}.sha256&quot;
+    (cd reference &amp;&amp; sha256sum -c --quiet &quot;$manifest&quot;) || { echo &quot;GUARD FAIL: reference export modified&quot;; exit 1; }
+    echo &quot;guard ok&quot;</code></pre></figure>
+<p>The script that brings a result back also refuses a patch that touches those files:</p>
+<figure class="code"><figcaption>scripts/oc-apply.sh, lines 2–5</figcaption><pre tabindex="0"><code># Apply an OpenCode result (from scripts/oc-run.sh) to the main tree, after you&#x27;ve read it.
+#   scripts/oc-apply.sh RS-103
+# It refuses a patch that doesn&#x27;t apply cleanly, and one that touches guarded files. It doesn&#x27;t
+# commit. Next: scripts/gate.sh, read the diff once more, then commit and push.</code></pre></figure>
+<p>In the DevOps rules, the word is <em>deny</em>, never <em>ask</em>: these runs are headless (no one is there to answer), so one prompt would end the run. A fence has to say yes or no by itself.</p>
+<div class="aha"><strong>Aha</strong><em>Two layers beat one.</em> The permission list stops the attempt. The guard check catches whatever got through. Anything that runs project code can do what that code does, so pushes and deploys also need credentials the model never has.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>Why is the bash list written as "deny everything, then allow some" and not "allow everything, then deny some"?</p><ol class="opts-static" type="A"><li>A deny-list can never name every dangerous command; an allowlist fails closed.</li><li>It is shorter to write.</li><li>OpenCode only understands allowlists.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="An unknown command is refused by default.">A deny-list can never name every dangerous command; an allowlist fails closed.</button><button type="button" data-quiz-opt data-correct="false" data-why="The allowlist is long.">It is shorter to write.</button><button type="button" data-quiz-opt data-correct="false" data-why="It supports both; the project chose the safer one.">OpenCode only understands allowlists.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> A new, unexpected command is refused until someone adds it. A deny-list would let it through until someone noticed.</p></div>
+</section>
+
+<section class="module" id="the-run-and-the-window" aria-labelledby="h-the-run-and-the-window"><h2 id="h-the-run-and-the-window">6. The run, and the weekly window</h2>
+<p class="why">Why care: knowing where the free model's work ends and yours begins tells you what to do with its output, and when to stop.</p>
+<p>OpenCode runs in a scratch copy of the code, called a <span class="term" tabindex="0" data-def="A second checked-out copy of the same repository in another folder, so one run cannot disturb your working copy.">worktree</span>, and its result comes back as a patch. Nothing it does touches your files until you apply it. The script's own header explains the shape:</p>
+<figure class="code"><figcaption>scripts/oc-run.sh, lines 2–12</figcaption><pre tabindex="0"><code># Hand one or more briefed tasks to OpenCode in a scratch worktree, and bring back each result as
+# a patch. The main tree is never touched, so other work can go on in it meanwhile.
+#
+#   scripts/oc-run.sh RS-103              # one task
+#   scripts/oc-run.sh RS-103 RS-104       # one after the other, each from a clean tree
+#   OC_CAP=45m scripts/oc-run.sh RS-103   # passed through to scripts/oc-task.sh
+#
+# Before: the brief is in tasks/TASKS.md and COMMITTED (the worktree is cut from HEAD).
+# After, for each task, one line:   RS-103: guard ok · check ok · target/oc-patches/RS-103.patch
+# Then: read the patch, `scripts/oc-apply.sh RS-103`, `scripts/gate.sh`, review, commit.
+# A green line means &quot;worth reviewing&quot;. It never means done (AGENTS.md).</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>The brief must already be <em>committed</em>: the scratch copy is cut from the last commit, so an uncommitted brief does not exist for it.</li><li>One run takes 15 to 25 minutes, so you start it in the background and do something else.</li><li>The output line says <em>worth reviewing</em>, never <em>done</em>.</li></ul></div>
+<div class="flow"><p class="t">One OpenCode task, start to finish</p><ol><li>Commit the brief in <code>tasks/TASKS.md</code>.</li><li><code>scripts/oc-run.sh RS-103</code> in the background: scratch copy, run, <code>just guard</code>, <code>just check</code>, and a patch file.</li><li>Read the patch, file by file: is this what the brief asked, and nothing else?</li><li><code>scripts/oc-apply.sh RS-103</code>: applies it, or refuses if it touches guarded files.</li><li><code>scripts/gate.sh</code> in your own copy: you rerun the evidence.</li><li>Review as in module 3, then commit by topic and push to where the rules say.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<h3>Production waits for a window</h3><p>Committing and pushing are routine. Changing the live site is not. In the queue file, the weekly deploy is a line among the things that wait for a human:</p>
+<figure class="code"><figcaption>tasks/QUEUE.md, line 30</figcaption><pre tabindex="0"><code>| The weekly deploy, Wednesday 01:00 ET | `docs/RUNBOOK-weekly-deploy.md` |</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Deploys happen once a week, in a fixed window, not whenever a change is ready.</li><li>A human says go for each step. The checklist for that is a runbook, <code>docs/RUNBOOK-weekly-deploy.md</code>.</li><li>The code repository's rules add that the models never commit, push or deploy; you saw the matching <code>deny</code> lines in module 5.</li></ul></div>
+<div class="aha"><strong>Aha</strong><em>Slow production on purpose.</em> A change that passed the gate can still be wrong in a way the gate cannot see. A weekly window with a human go gives time to look, and keeps "fast" work in places where a mistake is cheap to undo.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>It is mid-week and a change has passed the gate and your review. What do you do with production?</p><ol class="opts-static" type="A"><li>Deploy now; the gate passed.</li><li>Leave it: commit and push the code, then wait for the weekly window and a human go.</li><li>Ask the free model to deploy it.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="The gate is not the window, and no human has said go.">Deploy now; the gate passed.</button><button type="button" data-quiz-opt data-correct="true" data-why="Code moves as you go; production moves weekly.">Leave it: commit and push the code, then wait for the weekly window and a human go.</button><button type="button" data-quiz-opt data-correct="false" data-why="Its permissions deny deploy commands.">Ask the free model to deploy it.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Commit and push, then wait. Production changes happen in the weekly window, one human go per step.</p></div>
+</section>
+
+<section class="module" id="writing-a-brief" aria-labelledby="h-writing-a-brief"><h2 id="h-writing-a-brief">7. Writing a brief a cheap model finishes</h2>
+<p class="why">Why care: this is where your effort goes. Ten minutes on the brief saves an hour of reviewing a confident wrong answer.</p>
+<p>A free model cannot read your mind and should not try. A good brief turns a task into things it can finish and you can check. The workflow lists the parts of a brief that worked, in order:</p>
+<figure class="code"><figcaption>DevOps repo: WORKFLOW.md, lines 70–82</figcaption><pre tabindex="0"><code>1. **Title line:** `### RS-NN — what a person gets · O · M · brief (who, date)`.
+2. **Where it may change**, in one sentence (&quot;Change `crates/web` only&quot;), and what&#x27;s already written
+   that it must not touch (migrations and anything from §3 are written first, by the briefer).
+3. **What to read first**, by file and function name.
+4. **Numbered items**, each small enough to check by eye. Exact strings for markup, messages, header
+   values and SQL. Names for new functions and where they live. &quot;Find it with `grep …`&quot; where the
+   place isn&#x27;t obvious.
+5. **Where it must stop and report** instead of improvising (&quot;if the two copies differ, leave them
+   and say how&quot;; &quot;if this can&#x27;t be done without editing a sign-in handler, stop&quot;).
+6. **Tests**, named by behaviour, in a named file, &quot;following what&#x27;s there&quot;.
+7. **Don&#x27;t:** the short list of tempting wrong turns (adding crates, touching `tasks/`, changing
+   what a route returns).
+8. **Done when:** a command (`just check`), plus a grep when &quot;there is now exactly one&quot; is the point.</code></pre></figure>
+<p>Here is a real brief that a free model finished in one run: its opening, which says where it may change, what to read, and the first items.</p>
+<figure class="code"><figcaption>tasks/TASKS.md, lines 1339–1352</figcaption><pre tabindex="0"><code>### RS-103 — one copy of each helper · O · M · brief (C, 2026-11-12)
+`docs/design/SLIM.md` §4 (read it). `crates/web/src` has the same small helper written several times.
+Give each one home and delete the copies. **Behaviour must not change at all:** same bytes out, same
+status codes, same headers. Change `crates/web/src` only.
+
+Make `crates/web/src/util.rs` (declare it in `lib.rs`) and move into it, one at a time, running
+`cargo check -p n3xu5-web` after each:
+
+1. **`b64u(bytes: &amp;[u8]) -&gt; String`**: base64url without padding. Copies today: `oidc_keys.rs`,
+   `oidc.rs`, `rp.rs` (find them: `grep -rn &quot;URL_SAFE_NO_PAD&quot; crates/web/src`). Every caller uses
+   `crate::util::b64u`.
+2. **`is_form(headers: &amp;HeaderMap) -&gt; bool`**: copies in `apps/account.rs`, `apps/support.rs`,
+   `apps/admin.rs`, and `apps/board.rs` (`has_form_content_type`). Merge only the ones whose bodies are
+   the same test; if one differs, leave it and say which and how.</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><strong>Where it may change:</strong> "Change <code>crates/web/src</code> only." One sentence draws the box.</li><li><strong>The rule that matters most:</strong> "Behaviour must not change at all." A refactor is only safe if you say that.</li><li><strong>Each item is small and has a find command</strong> (<code>grep -rn ...</code>) so the model does not have to guess where things are.</li><li><strong>It tells the model what to do when two copies differ:</strong> leave them, and say how. That is the stop-and-report part.</li></ul></div>
+<p>The end of the brief says what to leave alone, what tests to write, what to report, and when it counts as done:</p>
+<figure class="code"><figcaption>tasks/TASKS.md, lines 1370–1381</figcaption><pre tabindex="0"><code>**Leave alone, on purpose:** the constant-time comparisons (`ct_eq`, `ct_ok`, `constant_time_eq`),
+`new_token`, `sha256_hex`, `esc`, both Markdown renderers, and the JSON reply builders (they differ
+by module; Claude decides those).
+
+**Tests:** unit tests in `util.rs` for each helper (base64url of empty, one, two and three bytes
+against the known strings; `is_form` for the three content types the copies accepted and one they
+didn&#x27;t; `see_other` status and `Location`). No existing test may change.
+**In your final message:** for each helper, how many copies there were, how many remain, and which
+you left with the reason.
+**Don&#x27;t:** add or remove dependencies, change any response, touch `crates/auth`, `crates/client`,
+`crates/pgp` or `tasks/`.
+**Done when:** `just check` passes, and `grep -rn &quot;URL_SAFE_NO_PAD&quot; crates/web/src | grep -v util.rs | grep -v &quot;decode&quot;` prints nothing.</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><strong>Leave alone:</strong> the tempting wrong turns, named. The model is told not to touch the sensitive helpers.</li><li><strong>Tests:</strong> named by behaviour, with the cases written out.</li><li><strong>In your final message:</strong> a report shape, so you spend little time reading it.</li><li><strong>Done when:</strong> a command, <code>just check</code>, plus a grep that proves "there is now exactly one copy".</li></ul></div>
+<h3>What made briefs fail</h3>
+<figure class="code"><figcaption>DevOps repo: WORKFLOW.md, lines 86–90</figcaption><pre tabindex="0"><code>- **Specifying a value you haven&#x27;t tried.** RS-102&#x27;s brief asked for a five-minute cache; a browser
+  showed it was wrong. If a number matters, say &quot;choose X, and here is the test that proves it&quot;.
+- **&quot;Tidy up&quot; items.** OpenCode tied a game piece&#x27;s colour to the text token because the brief said
+  to replace matching literals. Say which literals, or say &quot;list them, change none&quot;.
+- **Leaving the new dependency question open.** Always say &quot;don&#x27;t add crates; if you need one, stop&quot;.</code></pre></figure>
+<div class="aha"><strong>Aha</strong><em>Say how to know, not only what to do.</em> Every item in a good brief can be checked by eye or by a command. If you cannot say how you will check it, the brief is not finished.</div>
+<div class="chat"><p class="t">Group chat: two versions of the same brief</p><ul><li class="msg"><b>Vague brief</b>Tidy up the helpers in the web crate.</li><li class="msg right"><b>Free model</b>Done! I replaced matching literals everywhere, including a game piece's colour.</li><li class="msg"><b>Reviewer</b>That colour was not a helper. The brief did not say which literals.</li><li class="msg"><b>Better brief</b>Merge only copies with the same body. If one differs, leave it and say how. Change <code>crates/web/src</code> only.</li><li class="msg right"><b>Free model</b>Merged four, left one, and reported why.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<h3>A template to start from</h3><p>This is a skeleton written for this course, not an excerpt: fill in each line before you start a run.</p>
+<pre class="template" tabindex="0"><code>### TASK-1 — what a person gets · who · brief (you, date)
+Change X only. Do not touch Y.
+Read first: file A (function f), file B.
+1. A small item. Exact strings go here.
+2. Another item. Find it with: grep -rn "name" path
+Stop and report if: the two copies differ / you need a new dependency.
+Tests: named by behaviour, in file T.
+Don't: add dependencies, change what a route returns.
+Done when: the gate passes, and this grep prints nothing: ...</code></pre>
+<div class="quiz"><p class="t">Check yourself</p><p>Which is the better <em>Done when</em> line?</p><ol class="opts-static" type="A"><li>The code looks cleaner.</li><li><code>just check</code> passes, and <code>grep -rn "URL_SAFE_NO_PAD" crates/web/src | grep -v util.rs | grep -v "decode"</code> prints nothing.</li><li>The model says it finished.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Not checkable.">The code looks cleaner.</button><button type="button" data-quiz-opt data-correct="true" data-why="A command plus a grep that proves the point of the task."><code>just check</code> passes, and <code>grep -rn "URL_SAFE_NO_PAD" crates/web/src | grep -v util.rs | grep -v "decode"</code> prints nothing.</button><button type="button" data-quiz-opt data-correct="false" data-why="A claim.">The model says it finished.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> The second. The first is a feeling; the third is a claim. The second is something you can rerun.</p></div>
+</section>
+
+<section class="module" id="glossary" aria-labelledby="h-glossary"><h2 id="h-glossary">Glossary</h2><dl class="glossary"><dt>Brief</dt><dd>A written task for an AI agent: where it may change, what to read, small numbered items, when to stop, how to know it is done.</dd><dt>Gate</dt><dd>One command that runs every automatic check and says GATE PASS or GATE FAIL.</dd><dt>Exit code</dt><dd>A number a program leaves when it stops: 0 means success.</dd><dt>Claim / artifact</dt><dd>A claim is someone saying it is done. An artifact is something you can inspect: a diff, a log, a page.</dd><dt>Guarded file</dt><dd>A file agents may not edit. Enforced twice: by permissions and by a check after each run.</dd><dt>Allowlist</dt><dd>A list of what is permitted; anything else is denied.</dd><dt>Worktree</dt><dd>A second checked-out copy of a repository, so an agent's run cannot disturb your copy.</dd><dt>Patch</dt><dd>A file describing exactly what a run changed, to be read before it is applied.</dd><dt>Production</dt><dd>The live system real people use. Changed only in the weekly window, with a human go.</dd><dt>OpenCode</dt><dd>A command-line tool that runs a free AI model on a task, inside the permissions you give it.</dd></dl></section>
+</main>
+<footer class="end"><p>Describes how n3xu5 was built as of 2026-11-12 (n3xu5-rs at 014e0ec). Part of Learn on n3xu5.art. Work in progress.</p></footer>
+</body>
+</html>

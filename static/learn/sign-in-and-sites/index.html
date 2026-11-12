@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in with n3xu5, and building a site on it</title>
+<meta name="description" content="The OpenID Connect code flow with PKCE step by step, the JavaScript module and its Rust twin, and how to build a site on n3xu5-site.">
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the course</a>
+<div class="progress" aria-hidden="true"></div>
+<header class="top">
+<p class="stamp">Describes n3xu5-rs at 014e0ec, 2026-11-12</p>
+<h1>Sign in with n3xu5, and building a site on it</h1>
+<p class="lede">For developers of sites that want n3xu5 sign-in. First the protocol, step by step: what each random value and each token check exists to stop. Then the two ready-made clients (JavaScript and Rust), then how to build a whole site on the <code>n3xu5-site</code> crate: config, sessions, the <code>Member</code> extractor, the failure rules, and when to be a module or your own binary.</p>
+<p>Code is copied from the project's files at that commit, with the file path and line numbers above each piece. Registering clients and deploying are the operator's steps, in the weekly window; nothing here does either. Secrets in examples are placeholders.</p>
+</header>
+<nav class="toc" aria-label="Modules"><h2>In this course</h2><ol><li><a href="#what-it-is">What “Sign in with n3xu5” is</a></li><li><a href="#begin">Starting: state, nonce, verifier</a></li><li><a href="#callback">Coming back: the callback checks</a></li><li><a href="#id-token">The ID token: every check and why</a></li><li><a href="#two-implementations">One behaviour, two languages</a></li><li><a href="#site-crate">Building a site on n3xu5-site</a></li><li><a href="#sessions">Sessions and the Member extractor</a></li><li><a href="#failure-rules">Failure rules</a></li><li><a href="#module-or-binary">A module in n3xu5d, or your own binary?</a></li><li><a href="#glossary">Glossary</a></li></ol></nav>
+<main id="main">
+<section class="module" id="what-it-is" aria-labelledby="h-what-it-is"><h2 id="h-what-it-is">1. What “Sign in with n3xu5” is</h2>
+<p class="why">Why care: if you build a site for n3xu5 members, this is the only way to know who is at the door, and the rules are not negotiable.</p>
+<p>n3xu5 has <strong>one</strong> <span class="term" tabindex="0" title="The one service that checks who a person is and tells other sites. Here: sso.n3xu5.art." data-def="The one service that checks who a person is and tells other sites. Here: sso.n3xu5.art.">identity provider</span>, at <code>sso.n3xu5.art</code>. Every site, app or game that wants n3xu5 accounts asks it, using the standard <span class="term" tabindex="0" title="OIDC: a standard way for a site to ask an identity provider who someone is, built on OAuth 2." data-def="OIDC: a standard way for a site to ask an identity provider who someone is, built on OAuth 2.">OpenID Connect</span> (OIDC) <span class="term" tabindex="0" title="The browser carries only a short one-time code; the site swaps it for the real answer over a direct connection." data-def="The browser carries only a short one-time code; the site swaps it for the real answer over a direct connection.">authorization code flow</span> with <span class="term" tabindex="0" title="Proof Key for Code Exchange (RFC 7636): the site proves the code it redeems is the one it asked for. Said &#x27;pixie&#x27;." data-def="Proof Key for Code Exchange (RFC 7636): the site proves the code it redeems is the one it asked for. Said &#x27;pixie&#x27;.">PKCE</span> S256. <strong>You never build a login form for n3xu5 accounts.</strong> A password is typed at <code>sso.n3xu5.art</code> and nowhere else.</p>
+<p>Build against the provider's <em>discovery document</em> (<code>/.well-known/openid-configuration</code>), not hardcoded URLs. It names the authorize, token and key endpoints.</p>
+<div class="diagram"><svg viewBox="0 0 700 250" role="img" aria-labelledby="t-d1 d-d1"><title id="t-d1">Who talks to whom during a sign-in</title><desc id="d-d1">Three parties: your site on the left, the browser in the middle, sso.n3xu5.art on the right. The browser asks your site for a private page; your site redirects the browser to sso; the member signs in at sso; sso redirects the browser back to your site with a code; your site then talks to sso directly, with no browser in between, to swap the code for an ID token.</desc><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="hot" x="10" y="40" width="150" height="70" rx="6"/><text x="85" y="70" text-anchor="middle">Your site</text><text x="85" y="90" text-anchor="middle" style="font-size:11px">server side</text><rect class="box" x="275" y="40" width="150" height="70" rx="6"/><text x="350" y="80" text-anchor="middle">Browser</text><rect class="box" x="540" y="40" width="150" height="70" rx="6"/><text x="615" y="70" text-anchor="middle">sso.n3xu5.art</text><text x="615" y="90" text-anchor="middle" style="font-size:11px">the one provider</text><line class="line" x1="275" y1="55" x2="160" y2="55" marker-end="url(#ah)"/><text x="217" y="48" text-anchor="middle" style="font-size:11px">1 and 4</text><line class="line" x1="160" y1="95" x2="275" y2="95" marker-end="url(#ah)"/><text x="217" y="110" text-anchor="middle" style="font-size:11px">2 redirect</text><line class="line" x1="425" y1="55" x2="540" y2="55" marker-end="url(#ah)"/><text x="482" y="48" text-anchor="middle" style="font-size:11px">2 follows</text><line class="line" x1="540" y1="95" x2="425" y2="95" marker-end="url(#ah)"/><text x="482" y="110" text-anchor="middle" style="font-size:11px">3 redirect back</text><path class="line" d="M85 110 L85 200 L615 200 L615 110" marker-end="url(#ah)"/><text x="350" y="190" text-anchor="middle">5 back channel: code + verifier in, ID token out</text><text x="350" y="235" text-anchor="middle" style="font-size:12px">The password is typed only at sso. Your site never sees it.</text></svg></div>
+
+<h3>Who does what</h3>
+<table class="crates"><thead><tr><th>Step</th><th>Who</th><th>What happens</th></tr></thead><tbody><tr><td>1</td><td>You</td><td>Register a client with the operator: a <code>client_id</code>, a secret shown once, and the <em>exact</em> redirect URI (no wildcards). Nothing here registers anything.</td></tr><tr><td>2</td><td>Your site</td><td>Make three random values, send the member to the authorize URL.</td></tr><tr><td>3</td><td>sso</td><td>Member signs in (password, plus a second factor if set up) and is sent back with a one-time code.</td></tr><tr><td>4</td><td>Your site</td><td>Check the callback, swap the code for an ID token, verify the token.</td></tr><tr><td>5</td><td>Your site</td><td>Start <em>your own</em> session cookie: host-only, no <code>Domain=</code>, because member-written pages live on sibling subdomains and a wider cookie would be readable by them.</td></tr><tr><td>6</td><td>You</td><td>Never put the sign-in page in an iframe: it forbids framing, and browsers block third-party cookies there anyway.</td></tr></tbody></table>
+
+<div class="aha"><strong>Aha</strong>Your site trusts a <em>signed statement</em>, not a password. The whole course is about how much has to be checked before a signed statement is believed.</div>
+<div class="chat"><p class="t">Group chat: a sign-in, from the three sides</p><ul><li class="msg right"><b>Member</b>I opened <code>/notes</code> on your site. I have no session.</li><li class="msg"><b>Your site</b>Go to sso. I made a <code>state</code>, a <code>nonce</code> and a PKCE <code>verifier</code>, and kept them. Here is the <code>code_challenge</code>, a fingerprint of the verifier.</li><li class="msg"><b>sso</b>Who are you? Password first, then your second factor if you set one.</li><li class="msg right"><b>Member</b>It's me.</li><li class="msg"><b>sso</b>Take this one-time <code>code</code> back. I'm also naming myself in <code>iss</code>.</li><li class="msg"><b>Your site</b><code>state</code> matches what I kept. Now, directly to sso: here is the code and the verifier.</li><li class="msg"><b>sso</b>The verifier hashes to the challenge you sent. Here is a signed ID token.</li><li class="msg"><b>Your site</b>Signature, issuer, audience, expiry, nonce: all good. Here is your own session cookie.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+
+<div class="quiz"><p class="t">Check yourself</p><p>Where may a member type their n3xu5 password?</p><ol class="opts-static" type="A"><li>On your site's login page, if it is served over HTTPS.</li><li>Only at sso.n3xu5.art.</li><li>In a popup your site opens, on your own domain.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="No. Never build your own login form for n3xu5 accounts.">On your site's login page, if it is served over HTTPS.</button><button type="button" data-quiz-opt data-correct="true" data-why="That is the rule: one place, one provider.">Only at sso.n3xu5.art.</button><button type="button" data-quiz-opt data-correct="false" data-why="A popup may show sso, but the password is still typed on sso&#x27;s own origin.">In a popup your site opens, on your own domain.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Only at <code>sso.n3xu5.art</code>. A popup is allowed, but it is sso's page in a window, not your form.</p></div>
+</section>
+<section class="module" id="begin" aria-labelledby="h-begin"><h2 id="h-begin">2. Starting: state, nonce, verifier</h2>
+<p class="why">Why care: three random values do three different jobs, and a site that skips one fails in a way that looks fine in testing.</p>
+<p>Starting a sign-in is one function. Here is the JavaScript module's <code>begin</code>. It looks up the provider's endpoints, makes three random values, derives the PKCE <span class="term" tabindex="0" title="The SHA-256 fingerprint of the verifier, base64url-encoded. Safe to send through the browser: it can&#x27;t be turned back into the verifier." data-def="The SHA-256 fingerprint of the verifier, base64url-encoded. Safe to send through the browser: it can&#x27;t be turned back into the verifier.">challenge</span> and builds the URL.</p>
+<figure class="code"><figcaption>clients/web/oidc-rp.mjs, lines 86–102</figcaption><pre tabindex="0" data-src="clients/web/oidc-rp.mjs" data-lines="86-102"><code>export async function begin({ issuer, clientId, redirectUri, scope = &#x27;openid profile&#x27;, extra = {}, fetchFn = fetch }) {
+  const doc = await discover(issuer, fetchFn);
+  const pending = { state: random(16), nonce: random(16), verifier: random(32) };
+  const challenge = b64url(await crypto.subtle.digest(&#x27;SHA-256&#x27;, enc.encode(pending.verifier)));
+  const q = new URLSearchParams({
+    ...extra,
+    response_type: &#x27;code&#x27;,
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope,
+    state: pending.state,
+    nonce: pending.nonce,
+    code_challenge: challenge,
+    code_challenge_method: &#x27;S256&#x27;,
+  });
+  return { url: `${doc.authorization_endpoint}?${q}`, pending };
+}</code></pre></figure>
+
+<div class="plain"><p class="t">in plain English</p><ul><li><code>random(16)</code> is 16 random bytes, written as URL-safe text: a 128-bit <code>state</code> and <code>nonce</code>. <code>random(32)</code> is the 256-bit <code>verifier</code>.</li><li><code>crypto.subtle.digest('SHA-256', ...)</code> fingerprints the verifier. That is the <code>code_challenge</code>; <code>S256</code> says how it was made.</li><li><code>pending</code> comes back to you. <strong>You</strong> must keep it where only this browser can send it back: a signed HttpOnly cookie, or a server-side row keyed by the state.</li></ul></div>
+
+<h3>Why each value exists</h3>
+<table class="crates"><thead><tr><th>Value</th><th>Goes out in the URL?</th><th>What it stops</th></tr></thead><tbody><tr><td><code>state</code></td><td>Yes, and comes back unchanged</td><td><em>Login CSRF.</em> Someone feeds your visitor a callback for the attacker's own sign-in. Your site only accepts a callback whose state matches the one it stored for <em>this</em> browser.</td></tr><tr><td><code>nonce</code></td><td>Yes, and is signed into the ID token</td><td><em>Token replay.</em> An ID token from some other sign-in won't carry this sign-in's nonce, so it is refused.</td></tr><tr><td><code>verifier</code></td><td><strong>No.</strong> Only its fingerprint (<code>code_challenge</code>) does</td><td><em>Code theft.</em> The code travels through the browser, where it can leak. Redeeming it needs the verifier, which only your site holds.</td></tr></tbody></table>
+
+<div class="aha"><strong>Aha</strong>The browser is a messenger you do not trust. Anything that travels through it (code, state, URL) is assumed readable and forgeable. Only what stays on your server (verifier, secret) is proof.</div>
+<h3>First, the discovery document</h3>
+<p><code>begin</code> starts with <code>discover</code>, and that is a check too: if the document names a different issuer, or an endpoint that is not <code>https</code>, nothing proceeds.</p>
+<figure class="code"><figcaption>clients/web/oidc-rp.mjs, lines 71–78</figcaption><pre tabindex="0" data-src="clients/web/oidc-rp.mjs" data-lines="71-78"><code>export async function discover(issuer, fetchFn = fetch) {
+  const doc = await getJson(`${issuer}/.well-known/openid-configuration`, fetchFn);
+  if (doc.issuer !== issuer) throw new OidcError(&#x27;bad_discovery&#x27;, `issuer is ${doc.issuer}, wanted ${issuer}`);
+  for (const k of [&#x27;authorization_endpoint&#x27;, &#x27;token_endpoint&#x27;, &#x27;jwks_uri&#x27;]) {
+    if (typeof doc[k] !== &#x27;string&#x27; || !doc[k].startsWith(&#x27;https://&#x27;)) throw new OidcError(&#x27;bad_discovery&#x27;, `${k} missing or not https`);
+  }
+  return doc;
+}</code></pre></figure>
+
+<div class="flow"><p class="t">The start, step by step</p><ol><li>Fetch <code>/.well-known/openid-configuration</code> (cached ten minutes).</li><li>Refuse it unless <code>issuer</code> is exactly the issuer you configured and the three endpoints are <code>https</code>.</li><li>Make <code>state</code>, <code>nonce</code> and <code>verifier</code> from the system's random source.</li><li>Hash the verifier to get <code>code_challenge</code>.</li><li>Build the authorize URL: <code>response_type=code</code>, your <code>client_id</code>, the exact <code>redirect_uri</code>, <code>scope</code>, the three values, <code>code_challenge_method=S256</code>.</li><li>Return <code>url</code> and <code>pending</code>. You redirect and keep <code>pending</code> for a few minutes.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+
+<div class="quiz"><p class="t">Check yourself</p><p>Why is the <code>verifier</code> never put in the authorize URL?</p><ol class="opts-static" type="A"><li>URLs are too short to hold it.</li><li>A code stolen in the browser is useless without it, so it must not travel through the browser.</li><li>Because the provider generates it.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Length is not the reason.">URLs are too short to hold it.</button><button type="button" data-quiz-opt data-correct="true" data-why="Exactly: the verifier is what ties redemption to the site that started the sign-in.">A code stolen in the browser is useless without it, so it must not travel through the browser.</button><button type="button" data-quiz-opt data-correct="false" data-why="Your site generates it.">Because the provider generates it.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> The code and the URL pass through the browser, which can leak them. The verifier stays on your server and goes only to the token endpoint, so a stolen code can't be redeemed.</p></div>
+</section>
+<section class="module" id="callback" aria-labelledby="h-callback"><h2 id="h-callback">3. Coming back: the callback checks</h2>
+<p class="why">Why care: the order of the checks is the design. Each refuses something the next one would otherwise trust.</p>
+<p>The member returns to your <code>redirect_uri</code> with <code>?code=&amp;state=&amp;iss=</code>. <code>finish</code> does everything that follows. These are its first checks, <em>before</em> any network call:</p>
+<figure class="code"><figcaption>clients/web/oidc-rp.mjs, lines 150–158</figcaption><pre tabindex="0" data-src="clients/web/oidc-rp.mjs" data-lines="150-158"><code>export async function finish({ issuer, clientId, clientSecret, redirectUri, params, pending, fetchFn = fetch, now = Date.now() / 1000 }) {
+  if (!pending || !pending.state || !pending.nonce || !pending.verifier) throw new OidcError(&#x27;state_mismatch&#x27;, &#x27;nothing pending&#x27;);
+  if (!same(params.get(&#x27;state&#x27;) || &#x27;&#x27;, pending.state)) throw new OidcError(&#x27;state_mismatch&#x27;);
+  if (params.get(&#x27;error&#x27;)) throw new OidcError(&#x27;denied&#x27;, params.get(&#x27;error&#x27;));
+  // RFC 9207: the provider names itself on the way back. If it does, it must be the one we asked.
+  const iss = params.get(&#x27;iss&#x27;);
+  if (iss !== null &amp;&amp; iss !== issuer) throw new OidcError(&#x27;issuer_mismatch&#x27;, iss);
+  const code = params.get(&#x27;code&#x27;);
+  if (!code) throw new OidcError(&#x27;denied&#x27;, &#x27;no code&#x27;);</code></pre></figure>
+
+<div class="plain"><p class="t">in plain English</p><ul><li>No <code>pending</code>, or one missing a value: <code>state_mismatch</code>. Nothing is waiting for this callback.</li><li><code>same()</code> compares <code>state</code> without stopping at the first difference, so timing can't reveal how much matched.</li><li>An <code>error</code> parameter, or no <code>code</code>: <code>denied</code>. The member or the provider said no.</li><li><code>iss</code> (RFC 9207): if the provider names itself on the way back, it must be the one you asked. This blocks a <em>mix-up</em>: a code from a different provider being fed to your callback.</li></ul></div>
+
+<h3>Then the swap</h3>
+<p>Only now does your site talk to the provider, directly, with no browser in between. It sends the code, the exact <code>redirect_uri</code>, and the <code>verifier</code>, plus its client credentials.</p>
+<figure class="code"><figcaption>clients/web/oidc-rp.mjs, lines 159–175</figcaption><pre tabindex="0" data-src="clients/web/oidc-rp.mjs" data-lines="159-175"><code>  const doc = await discover(issuer, fetchFn);
+  const headers = { &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27;, Accept: &#x27;application/json&#x27; };
+  const form = new URLSearchParams({ grant_type: &#x27;authorization_code&#x27;, code, redirect_uri: redirectUri, code_verifier: pending.verifier });
+  if (clientSecret) {
+    headers.Authorization = `Basic ${btoa(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`)}`;
+  } else {
+    form.set(&#x27;client_id&#x27;, clientId); // a public client: no secret, the verifier is the proof
+  }
+  let res;
+  try {
+    res = await fetchFn(doc.token_endpoint, { method: &#x27;POST&#x27;, headers, body: form.toString() });
+  } catch (e) {
+    throw new OidcError(&#x27;idp_unreachable&#x27;, String(e));
+  }
+  const body = await res.json().catch(() =&gt; ({}));
+  if (!res.ok || !body.id_token) throw new OidcError(&#x27;token_exchange_failed&#x27;, body.error || String(res.status));
+  return verifyIdToken(body.id_token, { issuer, clientId, nonce: pending.nonce, jwksUri: doc.jwks_uri, fetchFn, now });</code></pre></figure>
+
+<div class="plain"><p class="t">in plain English</p><ul><li>A site with a secret sends it in an HTTP Basic header. A <em>public</em> client (a native app) has no secret: it sends only its <code>client_id</code>, and the verifier is the proof.</li><li>Any network failure is <code>idp_unreachable</code>; a refusal, or no <code>id_token</code> in the answer, is <code>token_exchange_failed</code>.</li><li>The ID token is then verified (next module). The function returns the claims, or throws.</li></ul></div>
+
+<div class="aha"><strong>Aha</strong>An authorization code is <em>single-use, even when redemption fails</em>, and lives about 60 seconds. If anything throws, don't retry the same callback: start again from <code>begin</code>.</div>
+<div class="flow"><p class="t">The callback, in order</p><ol><li><code>pending</code> must exist and be complete, else <code>state_mismatch</code>.</li><li><code>state</code> must match, else <code>state_mismatch</code>.</li><li>An <code>error</code> parameter means <code>denied</code>.</li><li>If <code>iss</code> is present it must equal your issuer, else <code>issuer_mismatch</code>.</li><li>A <code>code</code> must be present, else <code>denied</code>.</li><li>Redeem it at the token endpoint with the verifier: <code>token_exchange_failed</code> or <code>idp_unreachable</code> on trouble.</li><li>Verify the ID token: <code>bad_token</code> on any failure.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+
+<div class="quiz"><p class="t">Check yourself</p><p>The callback arrives with a <code>state</code> that doesn't match. What does the module do?</p><ol class="opts-static" type="A"><li>Asks the provider whether the code is still valid.</li><li>Throws <code>state_mismatch</code> before any network request.</li><li>Ignores it if the <code>iss</code> is right.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="It never gets that far.">Asks the provider whether the code is still valid.</button><button type="button" data-quiz-opt data-correct="true" data-why="Cheapest checks first, and nothing the attacker controls reaches the provider.">Throws <code>state_mismatch</code> before any network request.</button><button type="button" data-quiz-opt data-correct="false" data-why="iss is a separate check; it never replaces state.">Ignores it if the <code>iss</code> is right.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> It throws <code>state_mismatch</code> immediately. Your site should answer 400 and ask the member to start again.</p></div>
+</section>
+<section class="module" id="id-token" aria-labelledby="h-id-token"><h2 id="h-id-token">4. The ID token: every check and why</h2>
+<p class="why">Why care: the ID token is the only thing you will trust about a person. If one check is missing, someone can sign in as someone else.</p>
+<p>The provider's answer is an <span class="term" tabindex="0" title="A JWT (JSON Web Token): three base64url parts joined by dots. Header, claims, signature." data-def="A JWT (JSON Web Token): three base64url parts joined by dots. Header, claims, signature.">ID token</span>: header, claims and a signature, joined by dots. Verifying it is not parsing it. Anyone can write claims; only the provider can sign them.</p>
+<h3>First: is it signed by the provider?</h3>
+<figure class="code"><figcaption>clients/web/oidc-rp.mjs, lines 114–121</figcaption><pre tabindex="0" data-src="clients/web/oidc-rp.mjs" data-lines="114-121"><code>  // Only what the provider says it signs with. Never `none`, never a symmetric algorithm.
+  if (header.alg !== &#x27;ES256&#x27;) throw new OidcError(&#x27;bad_token&#x27;, `alg ${header.alg}`);
+  const pick = (jwks) =&gt;
+    (jwks.keys || []).find((k) =&gt; k.kty === &#x27;EC&#x27; &amp;&amp; k.crv === &#x27;P-256&#x27; &amp;&amp; (!header.kid || k.kid === header.kid));
+  // A key we haven&#x27;t seen may be a rotation: ask once more, then give up.
+  let jwk = pick(await getJson(jwksUri, fetchFn));
+  if (!jwk) jwk = pick(await getJson(jwksUri, fetchFn, true));
+  if (!jwk) throw new OidcError(&#x27;bad_token&#x27;, &#x27;no matching signing key&#x27;);</code></pre></figure>
+
+<div class="plain"><p class="t">in plain English</p><ul><li>Only <code>ES256</code> is accepted. A token that says <code>alg: none</code> (unsigned) or a symmetric algorithm is refused: otherwise the attacker chooses how their forgery is checked.</li><li>The key comes from the provider's published key set (JWKS), chosen by <code>kid</code>. Not found? Fetch the set <em>once more</em> in case the key was rotated, then give up.</li></ul></div>
+
+<h3>Then: is it for me, now, from this sign-in?</h3>
+<figure class="code"><figcaption>clients/web/oidc-rp.mjs, lines 131–139</figcaption><pre tabindex="0" data-src="clients/web/oidc-rp.mjs" data-lines="131-139"><code>  if (!ok) throw new OidcError(&#x27;bad_token&#x27;, &#x27;signature&#x27;);
+  if (claims.iss !== issuer) throw new OidcError(&#x27;bad_token&#x27;, &#x27;iss&#x27;);
+  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!aud.includes(clientId)) throw new OidcError(&#x27;bad_token&#x27;, &#x27;aud&#x27;);
+  if (aud.length &gt; 1 &amp;&amp; claims.azp !== clientId) throw new OidcError(&#x27;bad_token&#x27;, &#x27;azp&#x27;);
+  if (typeof claims.exp !== &#x27;number&#x27; || claims.exp + SKEW_SECS &lt; now) throw new OidcError(&#x27;bad_token&#x27;, &#x27;expired&#x27;);
+  if (typeof claims.iat === &#x27;number&#x27; &amp;&amp; claims.iat - SKEW_SECS &gt; now) throw new OidcError(&#x27;bad_token&#x27;, &#x27;issued in the future&#x27;);
+  if (!same(String(claims.nonce || &#x27;&#x27;), nonce)) throw new OidcError(&#x27;bad_token&#x27;, &#x27;nonce&#x27;);
+  if (typeof claims.sub !== &#x27;string&#x27; || !claims.sub) throw new OidcError(&#x27;bad_token&#x27;, &#x27;sub&#x27;);</code></pre></figure>
+
+<table class="crates"><thead><tr><th>Check</th><th>Code line</th><th>Refuses</th></tr></thead><tbody><tr><td>signature</td><td><code>'signature'</code></td><td>A forged or altered token.</td></tr><tr><td><code>iss</code></td><td><code>claims.iss !== issuer</code></td><td>A token from a different provider.</td></tr><tr><td><code>aud</code></td><td><code>aud.includes(clientId)</code></td><td>A token issued to <em>another site</em>, replayed at yours.</td></tr><tr><td><code>azp</code></td><td>only if there are several audiences</td><td>A multi-audience token we were not the authorized party for.</td></tr><tr><td><code>exp</code></td><td><code>exp + SKEW_SECS &lt; now</code></td><td>An expired token. ID tokens live 10 minutes; 60 seconds of clock skew is allowed.</td></tr><tr><td><code>iat</code></td><td><code>iat - SKEW_SECS &gt; now</code></td><td>A token claiming to be from the future.</td></tr><tr><td><code>nonce</code></td><td><code>same(claims.nonce, nonce)</code></td><td>A token from a different sign-in than the one you started.</td></tr><tr><td><code>sub</code></td><td>non-empty string</td><td>A token with no subject: nobody to sign in.</td></tr></tbody></table>
+
+<div class="aha"><strong>Aha</strong><code>sub</code> is the member's numeric id as a string. <strong>Key everything on <code>sub</code>, never the handle.</strong> Handles can be renamed; <code>preferred_username</code> is for display.</div>
+<h3>What you get</h3>
+<table class="crates"><thead><tr><th>Scope you ask for</th><th>Claims you get</th></tr></thead><tbody><tr><td><code>openid</code> (required)</td><td><code>sub</code></td></tr><tr><td><code>profile</code></td><td><code>preferred_username</code>, <code>name</code>, <code>n3xu5_role</code> (<code>user</code>, <code>crew</code> or <code>admin</code>)</td></tr><tr><td><code>email</code></td><td><code>email</code>, <code>email_verified</code> (<code>false</code> means a derived address with no mailbox yet)</td></tr><tr><td><code>groups</code></td><td><code>groups</code>: the role, then every grant the member holds</td></tr></tbody></table>
+
+<p>The provider's tokens also carry <code>auth_time</code> and <code>amr</code> (how they signed in: <code>pwd</code>, plus <code>mfa</code> and <code>otp</code> or <code>swk</code> if a second factor was used). Add <code>prompt=login</code> or <code>max_age=&lt;seconds&gt;</code> via <code>extra</code> to force a fresh sign-in before something sensitive, then check <code>auth_time</code>.</p>
+<div class="quiz"><p class="t">Check yourself</p><p>Your site's client id is <code>hello</code>. A valid, correctly signed ID token arrives whose <code>aud</code> is <code>other-site</code>. What happens?</p><ol class="opts-static" type="A"><li>It is accepted: the signature is valid.</li><li>It is refused with <code>bad_token</code> (<code>aud</code>).</li><li>It is accepted if the nonce matches.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="A valid signature only proves the provider issued it, not who it was for.">It is accepted: the signature is valid.</button><button type="button" data-quiz-opt data-correct="true" data-why="The token was issued to another site; accepting it would let a member of one site sign into another with the wrong audience.">It is refused with <code>bad_token</code> (<code>aud</code>).</button><button type="button" data-quiz-opt data-correct="false" data-why="The nonce is a separate check, and a different sign-in&#x27;s token won&#x27;t match it anyway.">It is accepted if the nonce matches.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Refused. A signature says <em>who made it</em>; <code>aud</code> says <em>who it is for</em>. Both must hold.</p></div>
+</section>
+<section class="module" id="two-implementations" aria-labelledby="h-two-implementations"><h2 id="h-two-implementations">5. One behaviour, two languages</h2>
+<p class="why">Why care: you'll meet this flow in JavaScript or in Rust; knowing they are twins means you read one and understand the other.</p>
+<p>The JavaScript module (<code>clients/web/oidc-rp.mjs</code>) is for Cloudflare Workers, Node 20+, Deno or Bun and needs only <code>fetch</code> and WebCrypto. Its Rust twin is the <code>n3xu5-oidc-rp</code> crate: <em>the same checks, the same refusal codes, the same order</em>. Sites <strong>copy the JavaScript file whole and never edit the copy</strong>: fix it in n3xu5-rs and copy it again.</p>
+<table class="crates"><thead><tr><th>JavaScript</th><th>Rust (<code>crates/oidc-rp</code>)</th></tr></thead><tbody><tr><td><code>begin()</code> returns <code>{{ url, pending }}</code></td><td><code>Rp::begin</code> (with the <code>http</code> feature); or <code>Pending::new</code> plus <code>Discovery::authorize_url</code></td></tr><tr><td><code>finish()</code></td><td><code>Rp::finish</code>; or <code>check_callback</code> plus <code>verify_id_token</code></td></tr><tr><td><code>OidcError.code</code></td><td><code>Code</code> and <code>Error</code></td></tr><tr><td><code>same()</code></td><td><code>same()</code>, constant-time via <code>subtle</code></td></tr><tr><td><code>discover()</code></td><td><code>Discovery::from_json</code></td></tr></tbody></table>
+
+<h3>The same three values, in Rust</h3>
+<figure class="code"><figcaption>crates/oidc-rp/src/lib.rs, lines 99–113</figcaption><pre tabindex="0" data-src="crates/oidc-rp/src/lib.rs" data-lines="99-113"><code>impl Pending {
+    /// Fresh random values: 128-bit `state` and `nonce`, a 256-bit PKCE verifier.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -&gt; Self {
+        Self {
+            state: random(16),
+            nonce: random(16),
+            verifier: random(32),
+        }
+    }
+
+    /// The PKCE `S256` challenge for this verifier.
+    pub fn challenge(&amp;self) -&gt; String {
+        B64U.encode(Sha256::digest(self.verifier.as_bytes()))
+    }</code></pre></figure>
+
+<div class="plain"><p class="t">in plain English</p><ul><li>Same sizes: 16, 16 and 32 random bytes. Same S256: SHA-256 of the verifier, base64url.</li><li><code>Debug</code> for <code>Pending</code> prints <code>Pending {{ .. }}</code>, never the values, so a stray log line can't leak them.</li></ul></div>
+
+<h3>The callback checks, in the same order</h3>
+<figure class="code"><figcaption>crates/oidc-rp/src/lib.rs, lines 186–209</figcaption><pre tabindex="0" data-src="crates/oidc-rp/src/lib.rs" data-lines="186-209"><code>pub fn check_callback(
+    params: &amp;[(String, String)],
+    pending: &amp;Pending,
+    issuer: &amp;str,
+) -&gt; Result&lt;String&gt; {
+    let get = |k: &amp;str| params.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    if pending.state.is_empty() || pending.nonce.is_empty() || pending.verifier.is_empty() {
+        return refuse(Code::StateMismatch, &quot;nothing pending&quot;);
+    }
+    if !same(get(&quot;state&quot;).unwrap_or(&quot;&quot;), &amp;pending.state) {
+        return refuse(Code::StateMismatch, &quot;state&quot;);
+    }
+    if let Some(e) = get(&quot;error&quot;).filter(|e| !e.is_empty()) {
+        return refuse(Code::Denied, e);
+    }
+    // RFC 9207: the provider names itself on the way back. If it does, it must be the one we asked.
+    if let Some(iss) = get(&quot;iss&quot;).filter(|iss| *iss != issuer) {
+        return refuse(Code::IssuerMismatch, iss);
+    }
+    match get(&quot;code&quot;).filter(|c| !c.is_empty()) {
+        Some(code) =&gt; Ok(code.to_string()),
+        None =&gt; refuse(Code::Denied, &quot;no code&quot;),
+    }
+}</code></pre></figure>
+
+<p>Compare it line by line with <code>finish</code>'s first nine lines: empty pending, <code>state</code>, <code>error</code>, <code>iss</code>, <code>code</code>. The Rust version takes the code as the return value; the HTTP call is separate, so the part with no IO can be reused where the code is redeemed in-process (that is how n3xu5d's own sites use it).</p>
+<h3>The token checks</h3>
+<figure class="code"><figcaption>crates/oidc-rp/src/lib.rs, lines 318–350</figcaption><pre tabindex="0" data-src="crates/oidc-rp/src/lib.rs" data-lines="318-350"><code>    if claims.get(&quot;iss&quot;).and_then(Value::as_str) != Some(expect.issuer) {
+        return refuse(Code::BadToken, &quot;iss&quot;);
+    }
+    let aud: Vec&lt;&amp;Value&gt; = match claims.get(&quot;aud&quot;) {
+        Some(Value::Array(a)) =&gt; a.iter().collect(),
+        Some(v) =&gt; vec![v],
+        None =&gt; vec![],
+    };
+    if !aud.iter().any(|a| a.as_str() == Some(expect.client_id)) {
+        return refuse(Code::BadToken, &quot;aud&quot;);
+    }
+    if aud.len() &gt; 1 &amp;&amp; claims.get(&quot;azp&quot;).and_then(Value::as_str) != Some(expect.client_id) {
+        return refuse(Code::BadToken, &quot;azp&quot;);
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let (now, skew) = (expect.now as f64, expect.skew_secs as f64);
+    match claims.get(&quot;exp&quot;).and_then(Value::as_f64) {
+        Some(exp) if exp + skew &gt;= now =&gt; {}
+        _ =&gt; return refuse(Code::BadToken, &quot;expired&quot;),
+    }
+    if claims
+        .get(&quot;iat&quot;)
+        .and_then(Value::as_f64)
+        .is_some_and(|iat| iat - skew &gt; now)
+    {
+        return refuse(Code::BadToken, &quot;issued in the future&quot;);
+    }
+    if let Some(nonce) = expect.nonce {
+        let got = claims.get(&quot;nonce&quot;).and_then(Value::as_str).unwrap_or(&quot;&quot;);
+        if !same(got, nonce) {
+            return refuse(Code::BadToken, &quot;nonce&quot;);
+        }
+    }</code></pre></figure>
+
+<p>Same list as the table in the last module. One detail Rust makes explicit: <code>nonce</code> is an <code>Option</code>, <code>None</code> only where someone else already checked it.</p>
+<h3>One vocabulary for failures</h3>
+<figure class="code"><figcaption>crates/oidc-rp/src/lib.rs, lines 30–39</figcaption><pre tabindex="0" data-src="crates/oidc-rp/src/lib.rs" data-lines="30-39"><code>pub enum Code {
+    /// The member or the provider said no.
+    Denied,
+    StateMismatch,
+    IssuerMismatch,
+    TokenExchangeFailed,
+    BadToken,
+    IdpUnreachable,
+    BadDiscovery,
+}</code></pre></figure>
+
+<p>Seven names, the same in both languages. The <code>detail</code> (JS: <code>message</code>) is for logs, <strong>never for the member</strong>: it may name a client or a state.</p>
+<div class="aha"><strong>Aha</strong>When two implementations must agree, the strongest test is the same cases run against both. The Rust crate's tests run the JavaScript module's cases against a stand-in provider with a real key.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>You find a bug in your copy of <code>oidc-rp.mjs</code>. What do you do?</p><ol class="opts-static" type="A"><li>Fix it in your site's copy.</li><li>Fix it in n3xu5-rs, with its test, and copy the file again.</li><li>Switch to a different OIDC library.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Then your copy no longer matches, and nobody else gets the fix.">Fix it in your site's copy.</button><button type="button" data-quiz-opt data-correct="true" data-why="One canonical copy, and its tests must pass.">Fix it in n3xu5-rs, with its test, and copy the file again.</button><button type="button" data-quiz-opt data-correct="false" data-why="Rule of the stack: one way to do each thing.">Switch to a different OIDC library.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Fix it in n3xu5-rs (<code>oidc-rp.test.mjs</code> must pass) and copy the file again. Sites never edit their copy.</p></div>
+</section>
+<section class="module" id="site-crate" aria-labelledby="h-site-crate"><h2 id="h-site-crate">6. Building a site on n3xu5-site</h2>
+<p class="why">Why care: you don't write sign-in again; you write pages. The crate has already made the security decisions.</p>
+<p><code>n3xu5-site</code> is a Rust crate that brings the parts every site needs: a config file, the house response headers, SQLite, and Sign in with n3xu5 with sessions. You write the pages.</p>
+<div class="diagram"><svg viewBox="0 0 700 230" role="img" aria-labelledby="t-d2 d-d2"><title id="t-d2">What a site built on n3xu5-site is made of</title><desc id="d-d2">Caddy passes requests to your binary. Inside it, your routes and the n3xu5-site crate sit side by side: the crate provides Config, the house headers, the auth routes and the Member extractor, and keeps sessions in your own SQLite file. The crate also talks to sso.n3xu5.art for sign-in.</desc><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="10" y="80" width="110" height="60" rx="6"/><text x="65" y="115" text-anchor="middle">Caddy</text><line class="line" x1="120" y1="110" x2="175" y2="110" marker-end="url(#ah2)"/><rect class="box" x="175" y="15" width="350" height="200" rx="8"/><text x="350" y="38" text-anchor="middle">Your binary</text><rect class="hot" x="195" y="55" width="150" height="70" rx="6"/><text x="270" y="80" text-anchor="middle">Your routes</text><text x="270" y="100" text-anchor="middle" style="font-size:11px">pages, forms, rules</text><rect class="hot" x="355" y="55" width="150" height="70" rx="6"/><text x="430" y="78" text-anchor="middle">n3xu5-site</text><text x="430" y="96" text-anchor="middle" style="font-size:11px">/auth/*, Member,</text><text x="430" y="110" text-anchor="middle" style="font-size:11px">headers, Config</text><rect class="box" x="195" y="145" width="310" height="50" rx="6"/><text x="350" y="175" text-anchor="middle">Your own SQLite file (sessions + your data)</text><line class="line" x1="525" y1="90" x2="575" y2="90" marker-end="url(#ah2)"/><rect class="box" x="575" y="60" width="115" height="60" rx="6"/><text x="632" y="86" text-anchor="middle">sso.n3xu5</text><text x="632" y="104" text-anchor="middle">.art</text></svg></div>
+
+<table class="crates"><thead><tr><th>The crate gives you</th><th>Details</th></tr></thead><tbody><tr><td><code>Config</code></td><td>One TOML file. Unknown keys are refused.</td></tr><tr><td>House headers</td><td>Four on every response; <code>page_headers()</code> adds type, referrer policy and the CSP for HTML pages.</td></tr><tr><td>SQLite</td><td>Through <code>n3xu5-db</code>, with foreign keys and WAL, running <em>your</em> migrations.</td></tr><tr><td>Sign-in routes</td><td><code>GET /auth/login?next=/path</code>, <code>GET /auth/callback</code>, <code>POST /auth/logout</code>.</td></tr><tr><td>Extractors</td><td><code>Member</code>, <code>MaybeMember</code>, and <code>member.require_group(&quot;crew&quot;)</code>.</td></tr><tr><td><code>serve</code></td><td>Binds, logs, stops cleanly on SIGINT or SIGTERM, closes the database.</td></tr></tbody></table>
+
+<h3>Config</h3>
+<p>The whole config is one file. The client secret is <strong>never in it</strong>: <code>secret_env</code> names the environment variable that holds it. Here is the sign-in part:</p>
+<figure class="code"><figcaption>crates/site/src/config.rs, lines 34–44</figcaption><pre tabindex="0" data-src="crates/site/src/config.rs" data-lines="34-44"><code>#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignIn {
+    #[serde(default = &quot;default_issuer&quot;)]
+    pub issuer: String,
+    pub client_id: String,
+    /// The environment variable holding the client secret (never the secret itself).
+    pub secret_env: String,
+    #[serde(default = &quot;default_scope&quot;)]
+    pub scope: String,
+}</code></pre></figure>
+
+<div class="plain"><p class="t">in plain English</p><ul><li><code>issuer</code> defaults to <code>https://sso.n3xu5.art</code> and <code>scope</code> to <code>openid profile</code>. Ask for <code>groups</code> if you gate on a grant.</li><li><code>deny_unknown_fields</code> (the line above the struct): a typo in a key, or a <code>secret = &quot;...&quot;</code> line, is an error, not silently ignored.</li><li>The other keys are <code>listen</code> (address and port), <code>origin</code> (<code>https://host</code>, no path; <code>http://localhost</code> is allowed for development), <code>database</code> and <code>session_hours</code> (1 to 720, default 12). The callback is always <code>&lt;origin&gt;/auth/callback</code>: that is what you register.</li></ul></div>
+
+<h3>A whole site, about a hundred lines</h3>
+<p><code>crates/site/examples/hello.rs</code> is the smallest real site: a public page, a members' page that stores a note per member, and a crew-only page. Start a port by copying it. Its <code>main</code>:</p>
+<figure class="code"><figcaption>crates/site/examples/hello.rs, lines 112–124</figcaption><pre tabindex="0" data-src="crates/site/examples/hello.rs" data-lines="112-124"><code>#[tokio::main]
+async fn main() -&gt; anyhow::Result&lt;()&gt; {
+    n3xu5_site::init_tracing();
+    let path = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| &quot;hello.toml&quot;.into());
+    let site = Site::open(n3xu5_site::Config::load(path)?, &amp;MIGRATOR).await?;
+    let app = Router::new()
+        .route(&quot;/&quot;, get(home))
+        .route(&quot;/notes&quot;, get(notes).post(save))
+        .route(&quot;/crew&quot;, get(crew));
+    n3xu5_site::serve(app, site).await
+}</code></pre></figure>
+
+<div class="plain"><p class="t">in plain English</p><ul><li><code>Site::open</code> reads the config, opens the SQLite file and runs the migrations in <code>MIGRATOR</code> plus the crate's own two tables.</li><li>You build an ordinary axum <code>Router</code> of your pages. <code>serve</code> merges in the <code>/auth/*</code> routes, wraps everything in the house headers and hands each handler the <code>Site</code> as an extension.</li></ul></div>
+
+<p>And how the crate puts it together:</p>
+<figure class="code"><figcaption>crates/site/src/lib.rs, lines 93–98</figcaption><pre tabindex="0" data-src="crates/site/src/lib.rs" data-lines="93-98"><code>    /// The site&#x27;s pages plus sign-in, with the house headers and the [`Site`] extension.
+    pub fn router(&amp;self, app: Router) -&gt; Router {
+        app.merge(signin::routes())
+            .layer(axum::middleware::from_fn(headers::security_headers))
+            .layer(Extension(self.clone()))
+    }</code></pre></figure>
+
+<div class="quiz"><p class="t">Check yourself</p><p>You add <code>secret = &quot;abc&quot;</code> to the site's TOML. What happens?</p><ol class="opts-static" type="A"><li>It works, and is used as the client secret.</li><li>The config is refused at start-up.</li><li>It is ignored.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Secrets never live in the config.">It works, and is used as the client secret.</button><button type="button" data-quiz-opt data-correct="true" data-why="Unknown keys are refused; the secret comes only from the environment variable secret_env names.">The config is refused at start-up.</button><button type="button" data-quiz-opt data-correct="false" data-why="Ignoring a typo&#x27;d key is exactly what deny_unknown_fields prevents.">It is ignored.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Refused at start-up. The secret lives in an environment variable (systemd <code>EnvironmentFile=</code>), never in a file you might commit.</p></div>
+</section>
+<section class="module" id="sessions" aria-labelledby="h-sessions"><h2 id="h-sessions">7. Sessions and the Member extractor</h2>
+<p class="why">Why care: this is where your handlers meet sign-in: one argument decides whether a page is public, members-only or gated.</p>
+<p>After the token checks, the crate starts <em>your</em> session: the browser holds a random token, and the database holds only its SHA-256 fingerprint. A copy of the database can't be replayed as sessions. Both cookies are <span class="term" tabindex="0" title="A cookie name prefix browsers enforce: the cookie must be Secure, Path=/ and have no Domain, so no other host can set it." data-def="A cookie name prefix browsers enforce: the cookie must be Secure, Path=/ and have no Domain, so no other host can set it.">__Host-</span> prefixed and <code>SameSite=Lax</code>.</p>
+<figure class="code"><figcaption>crates/site/src/signin.rs, lines 31–40</figcaption><pre tabindex="0" data-src="crates/site/src/signin.rs" data-lines="31-40"><code>pub(crate) const SESSION: &amp;str = &quot;__Host-n3xu5_session&quot;;
+pub(crate) const LOGIN: &amp;str = &quot;__Host-n3xu5_login&quot;;
+/// How long a started sign-in waits for the member to come back.
+const PENDING_SECS: i64 = 300;
+const MAX_NEXT: usize = 2048;
+
+const STATE_MISMATCH: &amp;str = &quot;sso state mismatch — start again&quot;;
+const FAILED: &amp;str = &quot;sign-in failed — start again&quot;;
+const UNCONFIGURED: &amp;str = &quot;sign-in is not configured&quot;;
+const UNREACHABLE: &amp;str = &quot;sign-in provider unreachable — try again later&quot;;</code></pre></figure>
+
+<figure class="code"><figcaption>crates/site/src/signin.rs, lines 89–91</figcaption><pre tabindex="0" data-src="crates/site/src/signin.rs" data-lines="89-91"><code>fn set_cookie(name: &amp;str, value: &amp;str, max_age: i64) -&gt; String {
+    format!(&quot;{name}={value}; Max-Age={max_age}; Path=/; Secure; HttpOnly; SameSite=Lax&quot;)
+}</code></pre></figure>
+
+<div class="plain"><p class="t">in plain English</p><ul><li><code>Secure; HttpOnly</code>: only over HTTPS, and not readable by page scripts. (Browsers treat <code>http://localhost</code> as secure, so development works.)</li><li>No <code>Domain</code>: host-only, as SSO.md requires. <code>SameSite=Lax</code>: sent on the provider's top-level redirect back to you, but not on a cross-site POST.</li></ul></div>
+
+<h3>Where the pending sign-in lives</h3>
+<p>While the member is at sso, the verifier and nonce sit in your database under the hash of the state; the cookie holds only the state. The callback reads the row <em>and deletes it in the same statement</em>:</p>
+<figure class="code"><figcaption>crates/site/src/signin.rs, lines 172–190</figcaption><pre tabindex="0" data-src="crates/site/src/signin.rs" data-lines="172-190"><code>    // Read and burn the pending row in one statement: a sign-in finishes at most once.
+    let row: Option&lt;(String, String, String)&gt; = match sqlx::query_as(
+        &quot;DELETE FROM n3xu5_site_logins WHERE state_hash = ? AND expires_at &gt; ?
+         RETURNING verifier, nonce, next&quot;,
+    )
+    .bind(sha256_hex(&amp;state))
+    .bind(now())
+    .fetch_optional(db)
+    .await
+    {
+        Ok(r) =&gt; r,
+        Err(e) =&gt; {
+            tracing::error!(error = %e, &quot;reading a sign-in failed&quot;);
+            return text(StatusCode::INTERNAL_SERVER_ERROR, FAILED);
+        }
+    };
+    let Some((verifier, nonce, next)) = row else {
+        return text(StatusCode::BAD_REQUEST, STATE_MISMATCH);
+    };</code></pre></figure>
+
+<div class="aha"><strong>Aha</strong><code>DELETE ... RETURNING</code> makes a sign-in finish <em>at most once</em>. Replaying the callback finds no row and gets 400. No locking code needed.</div>
+<h3>The <code>next</code> parameter</h3>
+<p><code>/auth/login?next=/path</code> sends the member back where they were headed. It must stay on your site:</p>
+<figure class="code"><figcaption>crates/site/src/signin.rs, lines 94–101</figcaption><pre tabindex="0" data-src="crates/site/src/signin.rs" data-lines="94-101"><code>pub(crate) fn safe_next(next: &amp;str) -&gt; &amp;str {
+    let ok = next.starts_with(&#x27;/&#x27;)
+        &amp;&amp; !next.starts_with(&quot;//&quot;)
+        &amp;&amp; !next.starts_with(&quot;/\\&quot;)
+        &amp;&amp; next.len() &lt;= MAX_NEXT
+        &amp;&amp; !next.chars().any(char::is_control);
+    if ok { next } else { &quot;/&quot; }
+}</code></pre></figure>
+
+<p>Anything that isn't a plain path (<code>//evil.example</code>, <code>https://...</code>, backslashes, control characters, over 2048 bytes) becomes <code>/</code>. Without this, your login becomes an open redirect.</p>
+<h3>Member, MaybeMember, require_group</h3>
+<figure class="code"><figcaption>crates/site/src/signin.rs, lines 356–381</figcaption><pre tabindex="0" data-src="crates/site/src/signin.rs" data-lines="356-381"><code>impl&lt;S: Send + Sync&gt; FromRequestParts&lt;S&gt; for Member {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &amp;mut Parts, _: &amp;S) -&gt; Result&lt;Self, Self::Rejection&gt; {
+        let site = site_of(parts);
+        if site.0.secret.is_none() {
+            // A gate with sign-in unconfigured serves nothing it guards.
+            return Err(text(StatusCode::SERVICE_UNAVAILABLE, UNCONFIGURED));
+        }
+        if let Some(m) = member_of(&amp;site, &amp;parts.headers).await {
+            return Ok(m);
+        }
+        if parts.method == Method::GET || parts.method == Method::HEAD {
+            let here = parts
+                .extensions
+                .get::&lt;OriginalUri&gt;()
+                .map_or_else(|| parts.uri.clone(), |o| o.0.clone());
+            let next = here.path_and_query().map_or(&quot;/&quot;, |p| p.as_str());
+            let q = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair(&quot;next&quot;, safe_next(next))
+                .finish();
+            return Err(see_other(&amp;format!(&quot;/auth/login?{q}&quot;), &amp;[]));
+        }
+        Err(text(StatusCode::FORBIDDEN, &quot;sign in first&quot;))
+    }
+}</code></pre></figure>
+
+<table class="crates"><thead><tr><th>Put this in a handler's arguments</th><th>A visitor without a session gets</th></tr></thead><tbody><tr><td><code>m: Member</code> on a GET or HEAD</td><td>A 303 redirect to <code>/auth/login?next=...</code>, then back after signing in.</td></tr><tr><td><code>m: Member</code> on a POST (any other method)</td><td><code>403</code>, &quot;sign in first&quot;. No redirect: a form post can't be resumed.</td></tr><tr><td><code>MaybeMember(m)</code></td><td>The page, with <code>m</code> as <code>None</code>.</td></tr><tr><td><code>m.require_group(&quot;crew&quot;)?</code></td><td>A signed-in member without that grant gets <code>403</code>, &quot;not for you&quot;.</td></tr></tbody></table>
+
+<p>The example's handlers show it in use. Note <code>m.sub</code>, not the handle, as the key:</p>
+<figure class="code"><figcaption>crates/site/examples/hello.rs, lines 72–83</figcaption><pre tabindex="0" data-src="crates/site/examples/hello.rs" data-lines="72-83"><code>async fn notes(Extension(site): Extension&lt;Site&gt;, m: Member) -&gt; Response {
+    // Keyed on `sub`: handles can change.
+    let body: Option&lt;String&gt; = sqlx::query_scalar(&quot;SELECT body FROM notes WHERE sub = ?&quot;)
+        .bind(&amp;m.sub)
+        .fetch_optional(site.db())
+        .await
+        .unwrap_or_default();
+    page(&amp;Notes {
+        handle: m.handle,
+        body: body.unwrap_or_default(),
+    })
+}</code></pre></figure>
+
+<figure class="code"><figcaption>crates/site/examples/hello.rs, lines 107–110</figcaption><pre tabindex="0" data-src="crates/site/examples/hello.rs" data-lines="107-110"><code>async fn crew(m: Member) -&gt; Result&lt;&amp;&#x27;static str, n3xu5_site::NotAllowed&gt; {
+    m.require_group(&quot;crew&quot;)?;
+    Ok(&quot;crew only&quot;)
+}</code></pre></figure>
+
+<div class="aha"><strong>Aha</strong><strong>A GET must never change anything.</strong> Every change is a POST behind <code>Member</code>. The <code>SameSite=Lax</code> cookie means another site can't make that POST as the member: that is the whole CSRF defence, and it only holds if you keep to the rule.</div>
+
+<div class="quiz"><p class="t">Check yourself</p><p>Which key should your <code>notes</code> table use to say whose note it is?</p><ol class="opts-static" type="A"><li><code>m.handle</code>: it's readable.</li><li><code>m.sub</code>.</li><li>The session token.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Handles can change, which would orphan the note or hand it to a new owner of the old handle."><code>m.handle</code>: it's readable.</button><button type="button" data-quiz-opt data-correct="true" data-why="The member&#x27;s stable id."><code>m.sub</code>.</button><button type="button" data-quiz-opt data-correct="false" data-why="It expires, and is different every sign-in.">The session token.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> <code>m.sub</code>. Use <code>handle</code> only for display.</p></div>
+</section>
+<section class="module" id="failure-rules" aria-labelledby="h-failure-rules"><h2 id="h-failure-rules">8. Failure rules</h2>
+<p class="why">Why care: most sign-in vulnerabilities live in the sad paths. These rules, from <code>clients/web/PORTING.md</code>, are what the crate does and what you must keep if you write your own.</p>
+<p>Every failure ends in a fixed answer. The reason goes to the log as a stable <em>code</em>, never to the page, and never a token, cookie or secret.</p>
+<figure class="code"><figcaption>crates/site/src/signin.rs, lines 37–40</figcaption><pre tabindex="0" data-src="crates/site/src/signin.rs" data-lines="37-40"><code>const STATE_MISMATCH: &amp;str = &quot;sso state mismatch — start again&quot;;
+const FAILED: &amp;str = &quot;sign-in failed — start again&quot;;
+const UNCONFIGURED: &amp;str = &quot;sign-in is not configured&quot;;
+const UNREACHABLE: &amp;str = &quot;sign-in provider unreachable — try again later&quot;;</code></pre></figure>
+
+<figure class="code"><figcaption>crates/site/src/signin.rs, lines 216–223</figcaption><pre tabindex="0" data-src="crates/site/src/signin.rs" data-lines="216-223"><code>        Err(e) if e.code == Code::StateMismatch =&gt; {
+            return text(StatusCode::BAD_REQUEST, STATE_MISMATCH);
+        }
+        Err(e) =&gt; {
+            tracing::warn!(code = e.code.as_str(), &quot;sign-in refused&quot;);
+            return text(StatusCode::FORBIDDEN, FAILED);
+        }
+    };</code></pre></figure>
+
+<table class="crates"><thead><tr><th>Situation</th><th>Answer</th><th>Why</th></tr></thead><tbody><tr><td>No state cookie, unknown or already-used state, or <code>state_mismatch</code></td><td><strong>400</strong> &quot;sso state mismatch &mdash; start again&quot;</td><td>The callback isn't from a sign-in this browser started. Start over.</td></tr><tr><td>Any other failure (denied, bad token, exchange failed, no handle)</td><td><strong>403</strong> &quot;sign-in failed &mdash; start again&quot;</td><td>Fixed text: error details help an attacker and confuse a member.</td></tr><tr><td>No client secret configured</td><td><strong>503</strong> &quot;sign-in is not configured&quot;</td><td>A <em>gate serves nothing it guards</em>. Public pages (<code>MaybeMember</code>) still work.</td></tr><tr><td>Provider unreachable when starting</td><td><strong>503</strong> &quot;sign-in provider unreachable &mdash; try again later&quot;</td><td>Not the member's fault, and not a reason to let them in.</td></tr><tr><td><code>next</code> not a path on this site</td><td>Falls back to <code>/</code></td><td>No open redirect.</td></tr></tbody></table>
+
+<h3>Gate, or works signed-out?</h3>
+<p>Decide this per site. A <strong>site that works signed out</strong> may fall back to its signed-out view when sign-in fails. A <strong>gate</strong> (something members-only, like a course or a crew area) answers 403 or 503 and never serves what it guards. With the extractors, a gate is just a handler that takes <code>Member</code>; a public page takes <code>MaybeMember</code>.</p>
+<div class="aha"><strong>Aha</strong>A <code>400</code> and a <code>403</code> say different things on purpose. 400: <em>this isn't a sign-in we started</em>. 403: <em>we tried and no</em>. Lumping them hides replays and attacks in your logs.</div>
+
+<div class="flow"><p class="t">Reading a failed sign-in from the logs</p><ol><li>A member reports &quot;it says start again&quot;. Check whether it was a 400 or a 403.</li><li>400: the state cookie was missing, expired (5 minutes) or already used. Often a double click, or a bookmarked callback URL.</li><li>403: the log line has a code: <code>denied</code>, <code>token_exchange_failed</code>, <code>bad_token</code>... Each maps to one check from modules 3 and 4.</li><li>If the log says no <code>preferred_username</code>: the scope is missing <code>profile</code>.</li><li>Fix the cause; never show the code to the member.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+
+<div class="quiz"><p class="t">Check yourself</p><p>The provider is down when a member clicks <q>sign in</q> on your gated course site. What should the page do?</p><ol class="opts-static" type="A"><li>Let them in as a guest: the course is probably fine.</li><li>Answer 503 with fixed text.</li><li>Show the provider's error message so they can report it.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="A gate never serves what it guards.">Let them in as a guest: the course is probably fine.</button><button type="button" data-quiz-opt data-correct="true" data-why="Not their fault, and not a reason to open the gate.">Answer 503 with fixed text.</button><button type="button" data-quiz-opt data-correct="false" data-why="Error text stays in the log.">Show the provider's error message so they can report it.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> 503 with fixed text, and the reason in the log.</p></div>
+</section>
+<section class="module" id="module-or-binary" aria-labelledby="h-module-or-binary"><h2 id="h-module-or-binary">9. A module in n3xu5d, or your own binary?</h2>
+<p class="why">Why care: the choice decides who deploys it, where its data lives and what a bug in it can reach.</p>
+<p>Every site moved to Rust runs one of two ways, on the same crates. <code>docs/design/SITES.md</code> decides, and its tie-breaker is: <strong>when unsure, a module</strong>. One process less to run, back up and watch.</p>
+<table class="crates"><thead><tr><th></th><th>A module inside n3xu5d</th><th>Its own binary (<code>n3xu5-site</code>)</th></tr></thead><tbody><tr><td>When</td><td>n3xu5's own surface, holding nothing that must stay apart from member data: a tenant site, a small app, a form.</td><td>Its own docs require separation (&quot;a bug here must not be able to reach the identity ledger&quot;), someone else runs it, or it has its own release rhythm.</td></tr><tr><td>Code</td><td><code>crates/web/src/apps/&lt;name&gt;.rs</code> with <code>routes()</code>. Sign-in and sessions are n3xu5d's own.</td><td>A separate repo whose <code>Cargo.toml</code> depends on <code>n3xu5-site</code>, pinned to a commit.</td></tr><tr><td>Data</td><td>n3xu5d's database; migrations reviewed by the strongest model.</td><td>Its own SQLite file and migrations.</td></tr><tr><td>Deploy</td><td>With n3xu5d, in its weekly window.</td><td>Its own systemd unit and Caddy route, same weekly window.</td></tr></tbody></table>
+
+<h3>What a ported site's repository holds</h3>
+<ul>
+<li><code>Cargo.toml</code> with <code>n3xu5-site</code> pinned to a <code>rev</code>. Move it on purpose, in its own commit, after reading what changed in <code>crates/site</code> and <code>crates/oidc-rp</code>.</li>
+<li><code>src/main.rs</code> (<code>Config::load</code>, <code>Site::open</code>, the routes, <code>serve</code>), <code>templates/</code> (askama escapes by default), <code>migrations/</code> keyed on <code>sub</code>.</li>
+<li><code>tests/</code> with the old site's behaviour as tests, using <code>Site::for_tests</code> and a stand-in provider; a <code>justfile</code> whose <code>check</code> runs fmt, clippy and tests; <code>site.example.toml</code> with placeholders.</li></ul>
+<h3>Putting it live</h3>
+<ol>
+<li>The client is registered on the server by the operator (<code>n3x oidc client add</code>, with your callback URL). The secret is printed once.</li>
+<li>A static binary is built, then installed with its own user, <code>/etc/&lt;site&gt;/site.toml</code>, the secret in a mode-600 environment file, and a hardened systemd unit.</li>
+<li>Caddy gets a <code>reverse_proxy</code> line to the site's local port, DNS-only.</li>
+<li>The database file joins the nightly backup.</li></ol>
+<p>None of this runs on its own. Production changes happen in the weekly window, with the operator's go for each step.</p>
+<div class="aha"><strong>Aha</strong>The line between module and binary is <em>blast radius</em>, not size. A tiny site that must not see member data is a binary; a big one that belongs with n3xu5d is a module.</div>
+<div class="chat"><p class="t">Group chat: where should it live?</p><ul><li class="msg right"><b>Site author</b>I'm porting a members' notes page. It reads nothing but its own notes.</li><li class="msg"><b>SITES.md</b>Does it need to stay apart from member data, or does someone else run it?</li><li class="msg right"><b>Site author</b>No and no. It's a small app.</li><li class="msg"><b>SITES.md</b>Module. <code>apps/notes.rs</code> with <code>routes()</code>. When unsure: module.</li><li class="msg right"><b>Site author</b>And OpenCampus?</li><li class="msg"><b>SITES.md</b>Its own docs demand separation from the identity ledger. Own binary on <code>n3xu5-site</code>.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+
+<div class="quiz"><p class="t">Check yourself</p><p>A site that another group runs, with its own release rhythm. Module or binary?</p><ol class="opts-static" type="A"><li>A module: fewer processes.</li><li>Its own binary on <code>n3xu5-site</code>.</li><li>It depends on the font.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Fewer processes is the tie-breaker, not the rule: someone else running it points to a binary.">A module: fewer processes.</button><button type="button" data-quiz-opt data-correct="true" data-why="Someone else runs it, and it has its own release rhythm.">Its own binary on <code>n3xu5-site</code>.</button><button type="button" data-quiz-opt data-correct="false" data-why="No.">It depends on the font.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Its own binary. That is the &quot;someone else runs it&quot; row.</p></div>
+</section>
+<section class="module" id="glossary" aria-labelledby="h-glossary"><h2 id="h-glossary">Glossary</h2><dl class="glossary"><dt>OIDC / OpenID Connect</dt><dd>The standard way a site asks an identity provider who someone is.</dd><dt>Identity provider (IdP)</dt><dd>The one service that checks the person. Here: <code>sso.n3xu5.art</code>.</dd><dt>Authorization code flow</dt><dd>The browser carries a one-time code; the site swaps it for tokens over a direct connection.</dd><dt>PKCE</dt><dd>Proof the code is redeemed by the site that asked for it, using a secret verifier whose fingerprint (the challenge) was sent first.</dd><dt>state</dt><dd>A random value that must come back unchanged, tying the callback to the browser that started the sign-in.</dd><dt>nonce</dt><dd>A random value signed into the ID token, tying the token to this sign-in.</dd><dt>verifier / challenge</dt><dd>The verifier is a random secret; the challenge is its SHA-256 fingerprint.</dd><dt>ID token / JWT</dt><dd>A signed statement about the member: header, claims, signature.</dd><dt>JWKS</dt><dd>The provider's published public keys, used to verify tokens.</dd><dt>claim</dt><dd>One field in the ID token: <code>sub</code>, <code>iss</code>, <code>aud</code>, <code>exp</code>, <code>groups</code> and so on.</dd><dt>sub</dt><dd>The member's stable id, as a string. Key on it, never on the handle.</dd><dt>Relying party (RP)</dt><dd>Your site, relying on the provider's word.</dd><dt>Public client</dt><dd>A client that can't keep a secret (an installed app). It sends only its <code>client_id</code> and relies on PKCE.</dd><dt>Session</dt><dd>Your site's own record that a browser is signed in: a random token in a cookie, its hash in the database.</dd><dt>CSRF</dt><dd>Tricking a browser into making a request as the member. Defended here by <code>SameSite=Lax</code> and POST-only changes.</dd><dt>Extractor</dt><dd>In axum, a handler argument that is filled from the request. <code>Member</code> is one.</dd><dt>Gate</dt><dd>A site or page that serves nothing without the right sign-in.</dd></dl></section>
+</main>
+<footer class="end"><p>Describes n3xu5-rs at 014e0ec, 2026-11-12. Part of Learn on n3xu5.art. Work in progress.</p></footer>
+</body>
+</html>

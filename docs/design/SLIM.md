@@ -1,0 +1,143 @@
+# One way to do each thing: the slimming ledger (2026-11-12)
+
+Nova, 2026-11-11: *"examine how many solutions/crates we're using for any given purpose and try to
+minimize that. If we're doing something 7 ways across stack, they all need to be justified or merged
+or weighed against each other and reduced. A huge goal of this is to see just how slim we can make
+things. Balancing between that and contributing upstream and publishing our own suite are going to
+be a large part of the nuances of our standards."*
+
+This file is the ledger: every purpose that has more than one solution, and what happens to it.
+Each row ends in one of four verdicts:
+
+- **keep**: more than one is right, and the reason is written here;
+- **merge**: one of ours replaces the others;
+- **cut**: it goes;
+- **upstream**: the duplicate comes from a dependency, so the slim fix is a change there (or
+  waiting for one), not a rewrite of ours.
+
+Inventory by a read-only Haiku subagent on 11-11/12 (`cargo tree`, `cargo metadata`, grep); the
+three "declared but unused" entries and the counts in §1 were re-checked by Claude. Call-site counts
+are rough greps. Nothing here has been changed yet.
+
+## 1. The size today
+
+| | Crates |
+|---|---|
+| In `Cargo.lock` | 664 |
+| The server alone (`n3xu5d`) | 391 |
+| The operator CLI (`n3x`) | 427 |
+| The desktop app (`n3xu5-app`) | 401 |
+| Present in two or more versions | 43 |
+| Direct dependencies we name | about 54 |
+
+The heaviest things we chose, by how many crates each brings (they overlap): rPGP 148, iced 142,
+sqlx 113, keyring 105, webauthn-rs 101, reqwest 96, object_store 81.
+
+**What that says:** at the level of "which crate for which job" the workspace is already close to
+one each: one HTTP client, one server framework, one TLS stack, one database layer, one template
+engine, one OpenPGP library. The weight is in three other places: versions (§3), our own repeated
+helpers (§4), and doing the same cryptography in Rust and in JavaScript (§5).
+
+## 2. Purposes with more than one crate
+
+| Purpose | What's there | Verdict |
+|---|---|---|
+| Password hashing | `argon2` (current), `pbkdf2` (one call site: checking passwords stored by the old site) | **keep, with an end:** cut `pbkdf2` when no `users` row still holds an old-style hash. Count them at each deploy window |
+| Encryption with a key | `aes-gcm` (keys and files, must match the browser's WebCrypto) and `chacha20poly1305` (authenticator secrets at rest, server only) | **merge:** move the server-only use to `aes-gcm`, with a re-encrypt migration. C designs it (crypto); small |
+| Signatures | `ed25519-dalek` (signed requests from the mail bridge) and `p256` (ID tokens must be ES256 for OIDC clients) | **keep:** different jobs, both fixed by outside formats |
+| Hashing | `sha2` everywhere; `sha1` once (WKD lookups, which the spec defines with SHA-1) | **keep:** the one SHA-1 is a protocol requirement, not a choice |
+| Randomness | `rand` (27 sites) and `getrandom` (12 sites), and two ways to make a token | **merge:** one `new_token()` on `getrandom`, used everywhere; `rand` stays only where a library's API demands its traits |
+| Errors | `anyhow` in the two binaries, `thiserror` in libraries | **keep:** that split is the usual one and each has nine sites |
+| Declared, used by no crate | `tower-http`, `tower_governor`, `time` | **cut** from `[workspace.dependencies]`. They add no weight today, but the table is the list of what agents may reach for |
+| Rate limiting | `governor` directly; `tower_governor` declared | covered by the row above |
+
+## 3. The same crate in several versions (43)
+
+Almost all of it comes from the dependencies, not from us:
+
+| Family | Versions | Who pulls the old one | Verdict |
+|---|---|---|---|
+| RustCrypto base (`digest`, `sha2`, `hmac`, `crypto-common`, `block-buffer`, `const-oid`, `cpufeatures`) | 0.10 line and 0.11 line | rPGP 0.21, sqlx, `ed25519-dalek` 2 (inside rPGP) | **upstream:** goes when rPGP moves to the new line. Track their release; this is also what the `deny.toml` ignores wait for |
+| `getrandom`, `rand`, `rand_core` | three and two | rPGP and sqlx (old), iced, webauthn-rs, totp-rs (new) | **upstream** |
+| `base64` | 0.21, 0.22, 0.23 | webauthn-rs chain; rPGP, sqlx | **upstream** |
+| Desktop toolkit (`calloop`, `smithay-client-toolkit`, `skrifa`, `read-fonts`, `thiserror` 1, `rustc-hash`) | two each | iced 0.14 | **upstream**, and **keep out of the server**: none of it is in `n3xu5d`'s tree. Check that stays true in the gate (§6) |
+| `syn` 2 and 3, `hashbrown`, `rustix`, `nom`, `linux-raw-sys` | two or three | build-time and transitive | **upstream**; no action |
+
+So the lever here isn't deleting crates, it's **choosing when to bump** (after rPGP's next release, in
+one go) and **offering upstream the bumps we need**. That's the "contributing upstream" side of the
+balance: `upstream/` already has the pipeline.
+
+## 4. Our own helpers, written more than once
+
+These are ours to fix, cheap, and they're where "seven ways" is literally true:
+
+| Helper | Copies | One home | Verdict |
+|---|---|---|---|
+| base64url encode | 4 (`oidc_keys.rs`, `oidc.rs`, `rp.rs`, `idp.rs`) plus 3 variants | `crate::enc::b64u` over the `base64` crate | **merge** |
+| JSON and error replies | 6 pairs (`files`, `groups`, `calendar`, `mail_send`, `mail_bridge`, `account`) | `axum::Json` and one `err()` | **merge** |
+| "is this a form post" | 4 (three identical) | one in `apps/mod.rs` | **merge** |
+| Redirects | 4 | `axum::response::Redirect` or one `see_other` | **merge** |
+| Query-string reading | 4 | `axum::extract::Query` | **merge** |
+| Form parsing | 4 (`mail_send` twice, `support`, `mail`) | `url::form_urlencoded`, already used in `crates/member` | **merge** |
+| Percent-decoding | 1 by hand (`portal.rs`) | `percent-encoding`, already in the tree | **merge** |
+| Constant-time compare | 3 (one is only a length check) | `subtle::ConstantTimeEq` behind one function | **merge**; C reads this one, it's security code |
+| Random token | 2 (two RNG paths) | §2's `new_token()` | **merge** |
+| SHA-256 as hex | 1, with hand-written hex | fine as one function; no new crate for hex | **keep** |
+| "now" in seconds | 3 wrappers of one | call `idp::now_secs` directly | **merge** |
+| Timestamp to "minute" text | 2 different implementations | one, in `jsdate` | **merge** |
+| Markdown to HTML | 2 in Rust (`user_pages.rs`, `mail_send.rs`) and 1 in JavaScript (`md.mjs`) | one Rust renderer in `crates/core` (it must build for WebAssembly), used by both pages; the JavaScript one goes with §5 | **merge**: PLAN 5.3 already asks for one shared module |
+| HTML escaping | 1 plus a wrapper | askama's own in templates, `esc` for hand-built HTML until those pages move to templates (REVIEW-2026-11-10 §4.3) | **keep for now** |
+
+## 5. The same thing in Rust and in JavaScript
+
+| Job | Rust | JavaScript | Verdict |
+|---|---|---|---|
+| OpenPGP | `crates/pgp` (rPGP) | `openpgp.min.mjs`, 553 KB | **merge into Rust:** PLAN 4.1, the browser runs `crates/pgp` and `crates/client` as WebAssembly. This is the single biggest cut available: half a megabyte of vendored JavaScript and a second implementation of the crypto members rely on |
+| Key derivation (Argon2id, HKDF, AES-GCM) | `crates/client` | `udk.mjs` 19 KB, `argon2id.min.mjs` 14 KB | **merge**, same step; test vectors hold the two together until then |
+| Password split | `crates/client` | `split.mjs` | **merge**, same step |
+| Markdown | two renderers | `md.mjs` | **merge** (§4) |
+| Date display | `jsdate.rs` (server prints UTC) | `datefmt.mjs` (restyles in the browser, using the browser's own `Intl`) | **keep:** the browser's calendar and time-zone data is the reason it's there; shipping that data ourselves would be the heavier choice |
+| Passkeys | `webauthn-rs` | `passkey.mjs` (3 KB, the browser ceremony) | **keep:** WebAuthn only exists as a browser API |
+| Sign-in for other sites | — | `clients/web/oidc-rp.mjs` | **keep:** it's for sites that aren't Rust; one copy, tested against the server |
+
+## 6. Across the other repos
+
+| Job | Ways today | Verdict |
+|---|---|---|
+| Sign-in | OIDC through `oidc-rp.mjs` (MythOS, Forsyth Zines since 11-11); **the old ticket scheme in OpenCampus**, which stopped existing at the cutover | **merge:** port OpenCampus the same way. Its sign-in is very likely broken now, like the other two were |
+| Web server | axum (n3xu5); Cloudflare Workers (MythOS, Forsyth Zines, OpenCampus, Teardown); Python `http.server` (S-IDE, local); Dart `shelf` (LittleBrother, local) | **keep for now, decide in the standards:** D-28 says all Rust for n3xu5 itself. Whether a tool that calls itself n3xu5-compatible may run on a Worker is a standards question (the governance doc), not a cleanup |
+| SQLite | sqlx; D1; `sqflite`; Python `sqlite3` | **keep:** each is that language's standard way |
+| Encryption at rest | OpenPGP and AES-GCM (n3xu5); `gpg` (sensitive-archive); PBKDF2 + AES-GCM via Python `cryptography` (Forsyth Zines) | **weigh:** three formats for "a file only I can open". Candidate for one n3xu5 format with a small CLI (`n3x seal`), which would also be the first piece of "our own suite" others could use |
+| The gate | `just check` (n3xu5-rs, LittleBrother); npm scripts and `audit.mjs` (MythOS); nothing (several) | **merge on the name:** every repo answers to `just check`, whatever it runs underneath. Cheap, and it's what `AGENTS.md` files point at |
+
+## 7. Order, cheapest first
+
+1. **O, from a brief:** cut the three unused declarations (§2); merge the helpers in §4 except the
+   constant-time one and Markdown. Done when `just check` passes and each helper has one definition
+   (a grep in the brief proves it).
+2. **O:** a gate line that fails if the server's dependency tree gains any desktop-only crate
+   (`iced`, `zbus`, `keyring`), and prints the three counts in §1 so growth shows up in review.
+3. **C:** the constant-time helper; `chacha20poly1305` → `aes-gcm` with its migration; one
+   `new_token()`.
+4. **O, from a brief:** OpenCampus sign-in onto `oidc-rp.mjs`; `just check` in the repos that lack it.
+5. **C, then O:** one Markdown renderer in `crates/core`.
+6. **C:** PLAN 4.1, the browser on Rust through WebAssembly. The large one; it removes
+   `openpgp.min.mjs`, `udk.mjs`, `argon2id.min.mjs`, `split.mjs` and `md.mjs`.
+7. **Watch, don't build:** rPGP's next release, for §3.
+
+## 8. For the standards (Nova's call)
+
+What this inventory suggests the rule should say, to be weighed against upstream-first and
+publishing our own suite:
+
+- **A second way needs a written reason** in this ledger before it merges. "The protocol requires
+  it" and "the other language's standard way" are reasons; "it was quicker" isn't.
+- **Duplicates inside a dependency are upstream's to fix**, and ours to ask for. We don't fork or
+  rewrite to slim.
+- **The server's tree is the number that matters most** (391 today): it's what runs with members'
+  data. Desktop and build-time weight are held to a looser line.
+- **Publishing our own piece is justified when it replaces more than one thing** across the stack
+  (the candidate here is one sealed-file format), not when it adds an alternative.
+
+Open questions: should the standard set a ceiling for the server's tree, or only require that
+growth is explained? And does "n3xu5-compatible" require Rust, or only the interfaces?

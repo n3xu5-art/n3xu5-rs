@@ -58,6 +58,10 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 - [ ] **Two new sentences on the privacy page:** what happens to mail you send (it passes through
       the server and Resend; attachments wait in memory up to an hour), and that the sign-in site
       remembers which look and text size you chose in a cookie (text size added with RS-106). Read them at `crates/web/static-pages/privacy.html`.
+- [ ] **Learn goes public** (`/learn`): the course "How n3xu5 works" (`static/learn/how-n3xu5-works/`,
+      describes `3da3204`) and the **OpenCampus charter draft** (`crates/web/static-pages/opencampus-charter.md`,
+      a copy of `WebDev/opencampus/docs/CHARTER.md`). Read both; drop either from this deploy by removing its
+      `COURSES.json` entry or the charter link.
 - [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
 
 ### Going out with the server (one `redeploy.sh`)
@@ -66,6 +70,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 |---|---|
 | A look: light, dark, high contrast, or follow my device, on every page and the sign-in pages | `7d942c7` `8d482f1` `e3be0dd` |
 | Text size: small, normal, large or larger, on `/settings`, every page and the sign-in pages | `dd55942` |
+| `/learn`: the stack as courses, and OpenCampus's charter; linked from the homepage and the app nav | this commit |
 | Skip link, a main landmark, visible focus, labelled settings | `62568c2` |
 | Attachments show in `n3x me` and the desktop app (the app is a separate build, not this deploy) | `5ab13f4` |
 | New accounts wait 24 hours before sending mail; a site-wide cap of 80 a day | `5d4205b` |

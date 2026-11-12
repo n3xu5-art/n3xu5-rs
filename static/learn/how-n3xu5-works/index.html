@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How n3xu5 works</title>
+<meta name="description" content="Follow one request through the n3xu5 server, from Caddy to a page, and meet the crates on the way.">
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the course</a>
+<div class="progress" aria-hidden="true"></div>
+<header class="top">
+<p class="stamp">Describes n3xu5-rs at 3da3204, 2026-11-12</p>
+<h1>How n3xu5 works</h1>
+<p class="lede">Follow one real request through the server, from the front door to a finished page. On the way you meet the pieces the code is made of, and the few rules that keep it safe. No programming background needed; if you build with AI tools, this is the vocabulary that lets you steer them.</p>
+<p>The code shown is copied from the project's files at that commit, with the file path above each piece. If the project has moved on since, the commit tells you how old this course is.</p>
+</header>
+<nav class="toc" aria-label="Modules"><h2 style="font-size:1.1rem">In this course</h2><ol><li><a href="#the-request-arrives">A request arrives</a></li><li><a href="#which-site">Which site is this? Tenants by Host</a></li><li><a href="#house-headers">The house headers and the CSP</a></li><li><a href="#who-are-you">Who are you? Sessions and cookies</a></li><li><a href="#sign-in-at-sso">Signing in at sso</a></li><li><a href="#the-crates">Meet the crates</a></li><li><a href="#no-js-and-the-gate">Pages without JavaScript, and the gate</a></li><li><a href="#glossary">Glossary</a></li></ol></nav>
+<main id="main">
+<section class="module" id="the-request-arrives" aria-labelledby="h-the-request-arrives"><h2 id="h-the-request-arrives">1. A request arrives</h2>
+<p class="why">Why care: when something is slow, missing or refused, you need to know which stop on the road it died at.</p>
+<p>You type <code>n3xu5.art</code> into a browser and press Enter. Your browser sends a short text message called an
+<span class="term" tabindex="0" title="A text message a browser sends to ask a server for something: which page, and a few details about who is asking." data-def="A text message a browser sends to ask a server for something: which page, and a few details about who is asking.">HTTP request</span>.
+It says roughly <em>"GET the page at <code>/</code>, I'm asking for the host <code>n3xu5.art</code>"</em>. This course follows that message to the end.</p>
+<div class="diagram"><svg viewBox="0 0 700 150" role="img" aria-labelledby="t2372487410348032145 d2372487410348032145"><title id="t2372487410348032145">The road of one request</title><desc id="d2372487410348032145">Left to right: the browser sends a request to Caddy, which passes it to n3xu5d, which answers with a page that travels back the same way.</desc><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="10" y="45" width="120" height="60" rx="6"/><text x="70.0" y="80.0" text-anchor="middle">Browser</text><line class="line" x1="130" y1="75" x2="200" y2="75" marker-end="url(#ah)"/><rect class="box" x="200" y="45" width="130" height="60" rx="6"/><text x="265.0" y="72.0" text-anchor="middle">Caddy</text><text x="265.0" y="89.0" text-anchor="middle" style="font-size:11px">the front door</text><line class="line" x1="330" y1="75" x2="400" y2="75" marker-end="url(#ah)"/><rect class="hot" x="400" y="45" width="130" height="60" rx="6"/><text x="465.0" y="72.0" text-anchor="middle">n3xu5d</text><text x="465.0" y="89.0" text-anchor="middle" style="font-size:11px">the server</text><line class="line" x1="530" y1="75" x2="590" y2="75" marker-end="url(#ah)"/><rect class="box" x="590" y="45" width="100" height="60" rx="6"/><text x="640.0" y="80.0" text-anchor="middle">a page</text><text x="350" y="130" text-anchor="middle" style="font-size:12px">the answer takes the same road back</text></svg></div>
+<h3>Caddy, the front door</h3>
+<p>The machine that hosts n3xu5 runs two programs we care about. <strong>Caddy</strong> is a
+<span class="term" tabindex="0" title="A program that sits in front of your real server, accepts connections from the internet, and passes them on." data-def="A program that sits in front of your real server, accepts connections from the internet, and passes them on.">reverse proxy</span>:
+it holds the padlock (HTTPS certificates) and hands each request to <strong>n3xu5d</strong>, the one program that is n3xu5.
+Caddy's own settings are production configuration and are not part of this course; what we can show is how n3xu5d is set up to expect it.
+In the example deploy config, n3xu5d listens on a private network address that only Caddy can reach, and trusts the
+<code>X-Forwarded-For</code> header Caddy adds, because without that every visitor would look like Caddy. <code>docs/design/DOMAINS.md</code>
+adds that new domains get certificates on demand only if n3xu5d says the domain is one of its own.</p>
+<h3>n3xu5d, the one server</h3>
+<p>n3xu5 is a single program, written in Rust. Its <code>main</code> function reads a config file, opens the database,
+builds the <em>router</em> (the table that says which code handles which address), and starts listening. Here are the last steps of that:</p>
+<figure class="code"><figcaption>bins/n3xu5d/src/main.rs, lines 63–73</figcaption><pre tabindex="0" data-src="bins/n3xu5d/src/main.rs"><code>    let app = n3xu5_web::router(state.clone());
+    let listener = tokio::net::TcpListener::bind(listen)
+        .await
+        .with_context(|| format!(&quot;binding {listen}&quot;))?;
+    tracing::info!(%listen, &quot;n3xu5d listening&quot;);
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::&lt;SocketAddr&gt;(),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>router(state.clone())</code> builds the whole map of routes. <code>state</code> holds config, the database, tenants.</li><li><code>bind(listen)</code> claims the network address from the config. Nothing is served before this.</li><li><code>axum::serve(...)</code> then hands every incoming connection to that router, until told to stop (<code>with_graceful_shutdown</code>).</li></ul></div>
+<div class="aha"><strong>Aha</strong><em>Thin binary, fat library.</em> The server's program file is about a hundred lines: wiring only. The behaviour lives in crates (libraries) so other programs can reuse it. <code>AGENTS.md</code> states the rule: bins are &quot;thin: wiring and config, no business logic&quot;.</div>
+<div class="flow"><p class="t">Follow the request, step by step</p><ol><li>Browser sends <code>GET /</code> with <code>Host: n3xu5.art</code>.</li><li>Caddy accepts the secure connection and forwards the request to n3xu5d, adding the visitor's address in <code>X-Forwarded-For</code>.</li><li>n3xu5d's outer layer (the house headers, module 3) wraps everything that follows.</li><li><code>resolve</code> reads <code>Host</code> and works out which site this is (module 2).</li><li>The matching route handler builds the page, looking up your session if there is one (module 4).</li><li>The page goes back with its headers; Caddy passes it to your browser.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<div class="quiz"><p class="t">Check yourself</p><p>Why does n3xu5d trust <code>X-Forwarded-For</code> only when its config says so?</p><ol class="opts-static" type="A"><li>Because any visitor could send that header themselves and pretend to be someone else.</li><li>Because the header is encrypted.</li><li>Because Rust cannot read headers by default.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="Only a trusted proxy should be believed about who the visitor is.">Because any visitor could send that header themselves and pretend to be someone else.</button><button type="button" data-quiz-opt data-correct="false" data-why="It is plain text.">Because the header is encrypted.</button><button type="button" data-quiz-opt data-correct="false" data-why="Rust reads headers fine; it is a trust decision.">Because Rust cannot read headers by default.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Anyone can type any header. The setting <code>trust_forwarded</code> is on only where Caddy is the sole way in.</p></div>
+</section>
+<section class="module" id="which-site" aria-labelledby="h-which-site"><h2 id="h-which-site">2. Which site is this? Tenants by Host</h2>
+<p class="why">Why care: one server answers for many sites. Knowing how it picks lets you ask for "a new site" or "a new domain" precisely.</p>
+<p>n3xu5d serves several websites from one program. The word for each is a
+<span class="term" tabindex="0" title="One site or identity the server answers for, picked by the Host name in the request." data-def="One site or identity the server answers for, picked by the Host name in the request.">tenant</span>.
+The only thing that tells them apart is the <code>Host</code> line of the request. They are declared in the config. This is the example config used for tests,
+<code>n3xu5d.test.toml</code> (the real one is private and not shown):</p>
+<p>Each <code>[[tenant]]</code> block is one site. Two of them:</p>
+<figure class="code"><figcaption>n3xu5d.test.toml, lines 10–14</figcaption><pre tabindex="0" data-src="n3xu5d.test.toml"><code>domain = &quot;n3xu5.art&quot;
+kind = &quot;coop&quot;
+idp = &quot;sso.n3xu5.art&quot;
+sso_client = &quot;n3xu5-apex&quot;
+user_pages = true</code></pre></figure>
+<figure class="code"><figcaption>n3xu5d.test.toml, lines 21–23</figcaption><pre tabindex="0" data-src="n3xu5d.test.toml"><code>domain = &quot;sso.n3xu5.art&quot;
+kind = &quot;idp&quot;
+email_domain = &quot;n3xu5.art&quot;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>kind = "coop"</code> is the co-op's main site: accounts, mail, calendar and so on.</li><li><code>kind = "idp"</code> is the identity provider at <code>sso.n3xu5.art</code>: the only place that asks for a password (module 5).</li><li><code>idp = ...</code> and <code>sso_client = ...</code> on the co-op say which IdP it signs in through, and as which client.</li><li><code>user_pages = true</code> lets members have <code>&lt;handle&gt;.n3xu5.art</code> sites.</li></ul></div>
+<h3>The lookup</h3>
+<p>The first thing n3xu5d does with a request is a function called <code>resolve</code>. It cleans up the <code>Host</code> value
+(drops a <code>:port</code>, lower-cases), then looks the name up in the tenant list:</p>
+<figure class="code"><figcaption>crates/web/src/lib.rs, lines 101–120</figcaption><pre tabindex="0" data-src="crates/web/src/lib.rs"><code>    let host = req
+        .headers()
+        .get(HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or(&quot;&quot;);
+    let host = host.rsplit_once(&#x27;:&#x27;).map_or(host, |(h, port)| {
+        if port.bytes().all(|b| b.is_ascii_digit()) {
+            h
+        } else {
+            host
+        }
+    });
+    let domain = Domain::parse(host).ok();
+    let tenant = domain.as_ref().and_then(|d| {
+        state.0.tenants.get(d).map(|k| Tenant {
+            domain: d.clone(),
+            kind: *k,
+        })
+    });
+    let Some(tenant) = tenant else {</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Lines up to <code>let domain</code>: take the <code>Host</code> header, strip a numeric port, parse it as a <code>Domain</code>.</li><li><code>state.0.tenants.get(d)</code> is the lookup: known domain gives a <code>Tenant</code> with its kind.</li><li><code>let Some(tenant) = tenant else</code> begins the branch for names we do not know.</li></ul></div>
+<p>Parsing goes through the <code>core</code> crate's <code>Domain</code> type. It refuses anything that is not a plain hostname, so no later code ever sees a weird one:</p>
+<figure class="code"><figcaption>crates/core/src/names.rs, lines 247–253</figcaption><pre tabindex="0" data-src="crates/core/src/names.rs"><code>    pub fn parse(s: &amp;str) -&gt; Result&lt;Domain, CoreError&gt; {
+        let lower = s.to_ascii_lowercase();
+        let ok = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b&#x27;.&#x27; || b == b&#x27;-&#x27;;
+        if (1..=253).contains(&amp;lower.len()) &amp;&amp; all_bytes(&amp;lower, ok) {
+            Ok(Domain(lower))
+        } else {
+            Err(CoreError::Domain)</code></pre></figure>
+<div class="aha"><strong>Aha</strong><em>Parse, don't check.</em> Instead of checking a string everywhere, validate it once into a special type. Anywhere you hold a <code>Domain</code>, it is already safe. Ask your AI tool for this pattern by name: <q>make it a validated newtype</q>.</div>
+<h3>Unknown hosts</h3>
+<p>If the name is not a tenant, either it is <code>&lt;label&gt;.&lt;co-op domain&gt;</code>, which is a member's own site and gets answered by <code>user_pages</code>, or the request is refused with status 421, text <em>"unknown host"</em>. The request never reaches a page handler.</p>
+<figure class="code"><figcaption>crates/web/src/lib.rs, line 135</figcaption><pre tabindex="0" data-src="crates/web/src/lib.rs"><code>        return AppError::new(StatusCode::MISDIRECTED_REQUEST, &quot;unknown host&quot;).into_response();</code></pre></figure>
+<div class="chat"><p class="t">Group chat: who handles a request for a name n3xu5d has never heard of?</p><ul><li class="msg right"><b>Browser</b>GET / for <code>nothing.example</code>, please.</li><li class="msg"><b>Caddy</b>Passing it along. Not my call.</li><li class="msg"><b>resolve</b>Checking the tenant list... not there. Not a member site either.</li><li class="msg"><b>resolve</b>421, &quot;unknown host&quot;. Nothing else runs.</li><li class="msg right"><b>Browser</b>Fine. Error page it is.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<div class="quiz"><p class="t">Check yourself</p><p>You add a new site to the co-op. Where does n3xu5d learn that its domain exists?</p><ol class="opts-static" type="A"><li>In the config file as a new <code>[[tenant]]</code>.</li><li>In a constant inside <code>crates/core</code>.</li><li>Caddy tells it on every request.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="Tenants come from config plus the Host, never hard-coded.">In the config file as a new <code>[[tenant]]</code>.</button><button type="button" data-quiz-opt data-correct="false" data-why="The rule in AGENTS.md is: no hardcoded tenant.">In a constant inside <code>crates/core</code>.</button><button type="button" data-quiz-opt data-correct="false" data-why="Caddy only forwards; n3xu5d decides who it serves.">Caddy tells it on every request.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> <code>AGENTS.md</code>: &quot;No hardcoded tenant. Never assume <code>n3xu5.art</code>; the tenant comes from <code>Host</code> plus config.&quot;</p></div>
+</section>
+<section class="module" id="house-headers" aria-labelledby="h-house-headers"><h2 id="h-house-headers">3. The house headers and the CSP</h2>
+<p class="why">Why care: these few lines are most of what keeps a page from being turned against its visitor. You can ask for them by name.</p>
+<p>Every response n3xu5d sends carries extra lines before the page itself: the
+<span class="term" tabindex="0" title="Labelled lines sent before the body of a response, telling the browser how to treat it." data-def="Labelled lines sent before the body of a response, telling the browser how to treat it.">HTTP headers</span>.
+They are added by one function, wrapped around the whole router so even error replies get them:</p>
+<figure class="code"><figcaption>crates/web/src/lib.rs, lines 85–88</figcaption><pre tabindex="0" data-src="crates/web/src/lib.rs"><code>    app.fallback(fallback)
+        .layer(middleware::from_fn_with_state(state.clone(), resolve))
+        .layer(middleware::from_fn(headers::security_headers))
+        .with_state(state)</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>fallback</code> is what runs when no route matches.</li><li><code>.layer(...resolve)</code> adds the tenant lookup from module 2.</li><li><code>.layer(...security_headers)</code> comes last, which in axum makes it the <em>outermost</em> layer: it sees every response on its way out.</li></ul></div>
+<figure class="code"><figcaption>crates/site/src/headers.rs, lines 21–29</figcaption><pre tabindex="0" data-src="crates/site/src/headers.rs"><code>const ALWAYS: [(HeaderName, &amp;str); 4] = [
+    (X_CONTENT_TYPE_OPTIONS, &quot;nosniff&quot;),
+    (STRICT_TRANSPORT_SECURITY, &quot;max-age=31536000&quot;),
+    (X_FRAME_OPTIONS, &quot;DENY&quot;),
+    (
+        PERMISSIONS_POLICY,
+        &quot;camera=(), microphone=(), geolocation=(), payment=()&quot;,
+    ),
+];</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>nosniff</code>: the browser must believe the declared file type, not guess.</li><li><code>max-age=31536000</code> (HSTS): for a year, use HTTPS only for this host.</li><li><code>X-Frame-Options: DENY</code>: no other site may put this one in a frame.</li><li><code>Permissions-Policy</code>: camera, microphone, location and payment are switched off.</li></ul></div>
+<h3>The page CSP</h3>
+<p>HTML pages also get a
+<span class="term" tabindex="0" title="Content Security Policy: a header that lists exactly where a page may load scripts, styles, images and so on from. The browser refuses the rest." data-def="Content Security Policy: a header that lists exactly where a page may load scripts, styles, images and so on from. The browser refuses the rest.">CSP</span>
+(content security policy). It is one string, and it is the reason this course has no inline scripts and loads no outside fonts:</p>
+<figure class="code"><figcaption>crates/site/src/headers.rs, line 19</figcaption><pre tabindex="0" data-src="crates/site/src/headers.rs"><code>pub const PAGE_CSP: &amp;str = &quot;default-src &#x27;self&#x27;; script-src &#x27;self&#x27;; style-src &#x27;self&#x27; &#x27;unsafe-inline&#x27;; img-src &#x27;self&#x27; data:; connect-src &#x27;self&#x27;; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; frame-ancestors &#x27;none&#x27;; form-action &#x27;self&#x27;&quot;;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>default-src 'self'</code>: unless said otherwise, load things only from this same site.</li><li><code>script-src 'self'</code>: scripts only from files on this site. <strong>No inline <code>&lt;script&gt;</code> blocks, no <code>onclick=</code>.</strong></li><li><code>img-src 'self' data:</code>: images from this site or embedded in the page itself.</li><li><code>object-src 'none'</code>, <code>base-uri 'none'</code>, <code>frame-ancestors 'none'</code>: plugins, base-tag tricks and framing are all off.</li><li><code>form-action 'self'</code>: forms may only submit back to this site.</li></ul></div>
+<div class="aha"><strong>Aha</strong><em>Defence in depth.</em> The code already escapes what members type. The CSP is a second wall: if one slips through, the browser still refuses to run it. This very course is written to fit: its script is <code>main.js</code>, its font is served by n3xu5d itself, and its diagrams are inline SVG.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>A page has a button with an <code>onclick</code> handler written into its HTML. Under this CSP, what happens?</p><ol class="opts-static" type="A"><li>The browser blocks the handler: <code>script-src 'self'</code> does not allow inline code.</li><li>It works, because the page is on the same site.</li><li>n3xu5d rewrites it.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="That is why n3xu5 pages attach listeners from a file instead.">The browser blocks the handler: <code>script-src 'self'</code> does not allow inline code.</button><button type="button" data-quiz-opt data-correct="false" data-why="&#x27;self&#x27; covers files, not code written into the HTML.">It works, because the page is on the same site.</button><button type="button" data-quiz-opt data-correct="false" data-why="The server does not touch it; the browser enforces the policy.">n3xu5d rewrites it.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Inline handlers are inline script. The fix used here: put a <code>data-</code> attribute on the element and call <code>addEventListener</code> from <code>main.js</code>.</p></div>
+</section>
+<section class="module" id="who-are-you" aria-labelledby="h-who-are-you"><h2 id="h-who-are-you">4. Who are you? Sessions and cookies</h2>
+<p class="why">Why care: "it logged me out" and "it shows someone else's data" are session bugs. Knowing what is stored where tells you which.</p>
+<p>HTTP has no memory: each request arrives as a stranger. To remember you, the server gives your browser a long random
+token inside a <span class="term" tabindex="0" title="A small named value the browser stores for a site and sends back with every later request to it." data-def="A small named value the browser stores for a site and sends back with every later request to it.">cookie</span>.
+n3xu5d does not keep the token. It keeps a fingerprint of it, so a stolen database copy cannot be used to log in.</p>
+<figure class="code"><figcaption>crates/web/src/session.rs, lines 63–69</figcaption><pre tabindex="0" data-src="crates/web/src/session.rs"><code>pub fn token(headers: &amp;HeaderMap, cookie_name: &amp;str) -&gt; Option&lt;String&gt; {
+    if let Some(v) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok())
+        &amp;&amp; let Some(t) = v.strip_prefix(&quot;Bearer &quot;)
+    {
+        return Some(t.to_string());
+    }
+    n3xu5_site::cookie(headers, cookie_name)</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>A caller may send <code>Authorization: Bearer &lt;token&gt;</code> (native apps).</li><li>Otherwise the token comes from the session cookie by name.</li></ul></div>
+<figure class="code"><figcaption>crates/web/src/session.rs, lines 108–114</figcaption><pre tabindex="0" data-src="crates/web/src/session.rs"><code>    let token_hash = sha256_hex(&amp;token);
+    let row: Option&lt;Row&gt; = sqlx::query_as(
+        &quot;SELECT s.user_id, s.stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey, u.disabled, u.js_enabled,
+                u.week_start, u.clock_24h, u.date_format, u.time_zone, u.calendar_system, u.numerals,
+                u.theme, u.text_size, u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota, s.auth_time
+           FROM sessions s JOIN users u ON u.id = s.user_id
+          WHERE s.token_hash = ? AND s.expires_at &gt; unixepoch()&quot;,</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>sha256_hex(&amp;token)</code>: hash the token you were sent.</li><li>The query searches the <code>sessions</code> table by <code>token_hash</code> only; the plain token is never stored.</li><li><code>expires_at &gt; unixepoch()</code>: an expired session simply does not match.</li><li>The code after it also refuses disabled users and sessions not at the <code>full</code> stage (a half-finished sign-in).</li></ul></div>
+<h3>Cookie names</h3>
+<figure class="code"><figcaption>crates/web/src/cookies.rs, lines 28–33</figcaption><pre tabindex="0" data-src="crates/web/src/cookies.rs"><code>const PRODUCTION: Names = Names {
+    session: &quot;__Host-n3xu5_session&quot;,
+    idp: &quot;__Host-n3xu5_idp&quot;,
+    rp: &quot;__Host-n3xu5_rp&quot;,
+    look: &quot;__Host-n3xu5_look&quot;,
+};</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>In production every cookie name starts with <code>__Host-</code>. A browser refuses to accept such a cookie unless it is <code>Secure</code>, has no <code>Domain</code> and applies to the whole host only.</li><li>That stops a member's own page (<code>handle.n3xu5.art</code> may run scripts) from planting a cookie on the main site.</li></ul></div>
+<div class="diagram"><svg viewBox="0 0 700 150" role="img" aria-labelledby="t1896677974990928543 d1896677974990928543"><title id="t1896677974990928543">Where the token lives</title><desc id="d1896677974990928543">Your browser holds the random token in a cookie. The server holds only its SHA-256 hash in the sessions table and compares hash to hash.</desc><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="20" y="40" width="200" height="70" rx="6"/><text x="120.0" y="72.0" text-anchor="middle">Browser</text><text x="120.0" y="89.0" text-anchor="middle" style="font-size:11px">cookie: the token</text><line class="line" x1="220" y1="75" x2="330" y2="75" marker-end="url(#ah)"/><text x="275" y="65" text-anchor="middle" style="font-size:11px">sends token</text><rect class="hot" x="330" y="40" width="170" height="70" rx="6"/><text x="415.0" y="72.0" text-anchor="middle">n3xu5d</text><text x="415.0" y="89.0" text-anchor="middle" style="font-size:11px">hash it, look it up</text><line class="line" x1="500" y1="75" x2="540" y2="75" marker-end="url(#ah)"/><rect class="box" x="540" y="40" width="150" height="70" rx="6"/><text x="615.0" y="72.0" text-anchor="middle">sessions table</text><text x="615.0" y="89.0" text-anchor="middle" style="font-size:11px">token_hash only</text></svg></div>
+<div class="aha"><strong>Aha</strong><em>Store the check, not the secret.</em> The same idea as password hashing. If you ever ask an AI to add login tokens, say: <q>store only a hash of the token</q>.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>The database leaks. Can the attacker log in as members using the <code>sessions</code> table?</p><ol class="opts-static" type="A"><li>No: it holds only hashes, and the server needs the original token to match.</li><li>Yes: the table contains the tokens.</li><li>Yes, because cookies are public.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="SHA-256 cannot be run backwards for a random 256-bit-style token.">No: it holds only hashes, and the server needs the original token to match.</button><button type="button" data-quiz-opt data-correct="false" data-why="The code stores &lt;code&gt;token_hash&lt;/code&gt;, not the token.">Yes: the table contains the tokens.</button><button type="button" data-quiz-opt data-correct="false" data-why="Cookies are per browser and per host.">Yes, because cookies are public.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Only the hash is stored, so a copy of the table is not a set of working logins.</p></div>
+</section>
+<section class="module" id="sign-in-at-sso" aria-labelledby="h-sign-in-at-sso"><h2 id="h-sign-in-at-sso">5. Signing in at sso</h2>
+<p class="why">Why care: sign-in is the highest-stakes code. You will be asked to approve changes to it; know the shape so you can tell a sound change from a smelly one.</p>
+<p>n3xu5 has <strong>one</strong> place that asks for your password: <code>sso.n3xu5.art</code>, the
+<span class="term" tabindex="0" title="Identity provider: the one site that checks who you are and vouches for you to other sites." data-def="Identity provider: the one site that checks who you are and vouches for you to other sites.">IdP</span>.
+Every other site, including the co-op itself, sends you there and accepts its word. The standard for that is
+<span class="term" tabindex="0" title="OpenID Connect: the common way one site lets you sign in with another&#x27;s account, using signed tokens." data-def="OpenID Connect: the common way one site lets you sign in with another&#x27;s account, using signed tokens.">OIDC</span>.
+Here is how the co-op's code describes it (<code>/&lt;app&gt;/login</code> means pages such as <code>/mail/login</code>):</p>
+<figure class="code"><figcaption>crates/web/src/rp.rs, lines 3–22</figcaption><pre tabindex="0" data-src="crates/web/src/rp.rs"><code>//! The reference has a password form at each app&#x27;s `…/login` (`authStep`). Here every one of
+//! them redirects into the IdP instead, and **never reads a password**, even from an old form
+//! that still POSTs one (`tasks/00-RESTACK.md` § Identity, consequence 1). The flow:
+//!
+//! 1. `/&lt;app&gt;/login` (with `?fresh=1`: force a fresh sign-in, `prompt=login`) starts a sign-in: a random `state`, PKCE verifier and `nonce` are stored
+//!    server-side (`rp_logins`, 10 minutes), the raw `state` goes into a host-only cookie, and
+//!    the browser is sent to the IdP&#x27;s `/oidc/authorize`.
+//! 2. `/auth/callback` (one per origin) completes it only in the browser that started it (the
+//!    cookie must match `state`, so nobody can sign a victim into the attacker&#x27;s account),
+//!    checks `iss` (RFC 9207), redeems the code with the verifier, and verifies the ID token
+//!    (signature, `iss`, `aud`, `nonce`, `exp`) as any relying party would.
+//! 3. It then starts this origin&#x27;s own session, the reference&#x27;s `n3xu5_session` (host-only,
+//!    `SameSite=Strict`), and forwards to the app.
+//!
+//! The site is a **public** first-party client: it redeems in-process with the PKCE verifier,
+//! so there&#x27;s no client secret to store. The landing step is a page, not a redirect, because a
+//! `Strict` cookie set during a cross-site redirect chain isn&#x27;t sent on the next hop.
+//!
+//! `/&lt;app&gt;/logout` ends this origin&#x27;s session only, as in the reference. Signing out of the IdP
+//! (and so of every site) is the IdP&#x27;s own logout; back-channel logout comes with RS-35.</code></pre></figure>
+<div class="chat"><p class="t">Group chat: signing in to the co-op through sso</p><ul><li class="msg right"><b>You</b>I opened <code>/mail</code>. I'm not signed in.</li><li class="msg"><b>Co-op site</b>Go to sso. I made up a random <code>state</code>, a <code>nonce</code> and a PKCE secret and filed them away.</li><li class="msg"><b>sso</b>Who are you? (password, and a second factor if you have one)</li><li class="msg right"><b>You</b>That's me.</li><li class="msg"><b>sso</b>Take this one-time <code>code</code> back to the co-op.</li><li class="msg"><b>Co-op site</b>State matches the cookie I set. I'll swap the code, with my secret, for a signed token... and check it.</li><li class="msg"><b>Co-op site</b>Valid. Here's your own session cookie. Welcome to <code>/mail</code>.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<div class="diagram"><svg viewBox="0 0 700 130" role="img" aria-labelledby="t212724194432391183 d212724194432391183"><title id="t212724194432391183">Sign-in round trip</title><desc id="d212724194432391183">Your browser goes from the co-op to sso, signs in there, and comes back to the co-op with a code. The co-op trades the code for a signed ID token and starts its own session.</desc><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="box" x="10" y="30" width="120" height="60" rx="6"/><text x="70.0" y="57.0" text-anchor="middle">Co-op</text><text x="70.0" y="74.0" text-anchor="middle" style="font-size:11px">/mail/login</text><line class="line" x1="130" y1="50" x2="300" y2="50" marker-end="url(#ah)"/><rect class="hot" x="300" y="30" width="140" height="60" rx="6"/><text x="370.0" y="57.0" text-anchor="middle">sso</text><text x="370.0" y="74.0" text-anchor="middle" style="font-size:11px">asks password</text><line class="line" x1="440" y1="70" x2="130" y2="70" marker-end="url(#ah)"/><rect class="box" x="540" y="30" width="150" height="60" rx="6"/><text x="615.0" y="57.0" text-anchor="middle">session</text><text x="615.0" y="74.0" text-anchor="middle" style="font-size:11px">co-op cookie</text><line class="line" x1="130" y1="100" x2="540" y2="100" marker-end="url(#ah)"/><text x="215" y="44" text-anchor="middle" style="font-size:11px">1 go sign in</text><text x="285" y="64" text-anchor="middle" style="font-size:11px">2 code</text><text x="330" y="115" text-anchor="middle" style="font-size:11px">3 swap code, verify token, start session</text></svg></div>
+<h3>The random values</h3>
+<figure class="code"><figcaption>crates/oidc-rp/src/lib.rs, lines 100–106</figcaption><pre tabindex="0" data-src="crates/oidc-rp/src/lib.rs"><code>    /// Fresh random values: 128-bit `state` and `nonce`, a 256-bit PKCE verifier.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -&gt; Self {
+        Self {
+            state: random(16),
+            nonce: random(16),
+            verifier: random(32),</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>state</code> ties the return trip to the browser that started it, so nobody can sign you into someone else's account.</li><li><code>nonce</code> ties the token to this particular sign-in, so an old token cannot be replayed.</li><li><code>verifier</code> is the PKCE secret: only the party that started the sign-in can redeem the code.</li></ul></div>
+<h3>Distrust the token</h3>
+<p>What comes back is an ID token, a signed note. The <code>oidc-rp</code> crate checks it before anything is believed. This is the start of the checks:</p>
+<figure class="code"><figcaption>crates/oidc-rp/src/lib.rs, lines 293–313</figcaption><pre tabindex="0" data-src="crates/oidc-rp/src/lib.rs"><code>pub fn verify_id_token(token: &amp;str, keys: &amp;[Key], expect: &amp;Expect&lt;&#x27;_&gt;) -&gt; Result&lt;Claims&gt; {
+    let parts: Vec&lt;&amp;str&gt; = token.split(&#x27;.&#x27;).collect();
+    let [h, c, sig] = parts[..] else {
+        return refuse(Code::BadToken, &quot;not a JWT&quot;);
+    };
+    let header: Value = serde_json::from_slice(&amp;unb64u(h)?)
+        .or_else(|_| refuse(Code::BadToken, &quot;unreadable JWT&quot;))?;
+    let claims: Value = serde_json::from_slice(&amp;unb64u(c)?)
+        .or_else(|_| refuse(Code::BadToken, &quot;unreadable JWT&quot;))?;
+    if header[&quot;alg&quot;] != &quot;ES256&quot; {
+        return refuse(Code::BadToken, format!(&quot;alg {}&quot;, header[&quot;alg&quot;]));
+    }
+    let kid = header[&quot;kid&quot;].as_str().filter(|k| !k.is_empty());
+    let Some(key) = keys
+        .iter()
+        .find(|k| kid.is_none() || k.kid.as_deref() == kid)
+    else {
+        return refuse(Code::BadToken, &quot;no matching signing key&quot;);
+    };
+    if !signature_ok(key, &amp;format!(&quot;{h}.{c}&quot;), sig) {
+        return refuse(Code::BadToken, &quot;signature&quot;);</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Exactly three dot-separated parts, or it is refused.</li><li>Only <code>ES256</code> signatures are accepted: never <code>none</code>, never a shared-secret algorithm.</li><li>It must be signed by a key the IdP published; then it checks issuer, audience, expiry, nonce and subject.</li></ul></div>
+<div class="aha"><strong>Aha</strong><em>Never write your own.</em> One crate, <code>oidc-rp</code>, does these checks for the server and for every other site, and each refusal has a code and a test. If an AI tool offers to &quot;just decode the token&quot; without checking the signature, that is the bug.</div>
+<p>Sites outside n3xu5d use the <code>site</code> crate, which ships the same flow. Its sign-in code ends every return path with a safety rule for where to go next:</p>
+<figure class="code"><figcaption>crates/site/src/signin.rs, lines 94–100</figcaption><pre tabindex="0" data-src="crates/site/src/signin.rs"><code>pub(crate) fn safe_next(next: &amp;str) -&gt; &amp;str {
+    let ok = next.starts_with(&#x27;/&#x27;)
+        &amp;&amp; !next.starts_with(&quot;//&quot;)
+        &amp;&amp; !next.starts_with(&quot;/\\&quot;)
+        &amp;&amp; next.len() &lt;= MAX_NEXT
+        &amp;&amp; !next.chars().any(char::is_control);
+    if ok { next } else { &quot;/&quot; }</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>A <code>next</code> address must be a path on this site: starts with one <code>/</code>, never <code>//host</code>.</li><li>Anything else turns into <code>/</code>, so a crafted link cannot bounce you to a look-alike site after sign-in.</li></ul></div>
+<div class="quiz"><p class="t">Check yourself</p><p>Why does the co-op check the <code>state</code> against a cookie in your browser?</p><ol class="opts-static" type="A"><li>So an attacker cannot finish a sign-in in your browser using their own account.</li><li>To make the page load faster.</li><li>Because the password is inside the state.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="Only the browser that started the flow holds the matching cookie.">So an attacker cannot finish a sign-in in your browser using their own account.</button><button type="button" data-quiz-opt data-correct="false" data-why="It is a security check.">To make the page load faster.</button><button type="button" data-quiz-opt data-correct="false" data-why="The co-op never sees your password at all.">Because the password is inside the state.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> The check binds the return trip to the browser that began it.</p></div>
+</section>
+<section class="module" id="the-crates" aria-labelledby="h-the-crates"><h2 id="h-the-crates">6. Meet the crates</h2>
+<p class="why">Why care: "put this logic in X, not Y" is the most useful sentence you can give an AI tool. This module is the map.</p>
+<p>A Rust program is built from <strong>crates</strong>: libraries with their own folders and their own rules. n3xu5 splits its code so that
+the shareable parts have no network and no database in them, and can run in a browser (as WebAssembly) or on a phone.
+Each crate states its job in its first lines. These are those lines, unedited:</p>
+<h3><code>core</code>: the vocabulary</h3>
+<figure class="code"><figcaption>crates/core/src/lib.rs, lines 1–4</figcaption><pre tabindex="0" data-src="crates/core/src/lib.rs"><code>//! n3xu5-core — domain types: ids, names, roles, limits, and their validation.
+//!
+//! No IO, no async, no dependencies. It must build for wasm32 and stay simple enough for
+//! uniffi, because the server, C2-Panel and the Android app all validate with the same rules.</code></pre></figure>
+<h3><code>api</code>: the route contract</h3>
+<figure class="code"><figcaption>crates/api/src/lib.rs, lines 1–5</figcaption><pre tabindex="0" data-src="crates/api/src/lib.rs"><code>//! n3xu5-api — the route contract (A1) in Rust: every route the reference serves, and typed
+//! request/response bodies for every ported JSON route.
+//!
+//! No IO, no async. This crate must build for `wasm32-unknown-unknown` and stay usable from
+//! uniffi, because `n3xu5d`, C2-Panel and the Android app all share it.</code></pre></figure>
+<h3><code>db</code>: the database</h3>
+<figure class="code"><figcaption>crates/db/src/lib.rs, lines 1–5</figcaption><pre tabindex="0" data-src="crates/db/src/lib.rs"><code>//! n3xu5-db — SQLite via sqlx: pool setup and the migrations (baseline plus one per feature).
+//! Queries live next to their handlers in `n3xu5-web`.
+//!
+//! The baseline in `migrations/0001_baseline.sql` is generated from the pinned reference
+//! schema by `scripts/build-baseline.mjs`; don&#x27;t hand-edit it.</code></pre></figure>
+<h3><code>auth</code>: credentials, one-time codes</h3>
+<figure class="code"><figcaption>crates/auth/src/lib.rs, lines 1–2</figcaption><pre tabindex="0" data-src="crates/auth/src/lib.rs"><code>//! n3xu5-auth — Credentials (PBKDF2 verify, Argon2id, later OPAQUE), authenticator codes, recovery codes, signed internal requests.
+//! Sessions, rate limits, the PGP challenge, SSO and OIDC live in `n3xu5-web`.</code></pre></figure>
+<figure class="code"><figcaption>crates/auth/src/lib.rs, lines 18–20</figcaption><pre tabindex="0" data-src="crates/auth/src/lib.rs"><code>/// The one constant-time comparison (SLIM.md §4): secrets, hashes, state values. Unequal lengths
+/// are unequal (the length itself isn&#x27;t secret anywhere it&#x27;s used).
+pub fn ct_eq(a: &amp;[u8], b: &amp;[u8]) -&gt; bool {</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>ct_eq</code> compares secrets without stopping at the first difference, so timing cannot leak how many characters matched. Comparing secrets is done one way only, here.</li></ul></div>
+<h3><code>web</code>: the HTTP surface</h3>
+<figure class="code"><figcaption>crates/web/src/lib.rs, lines 1–3</figcaption><pre tabindex="0" data-src="crates/web/src/lib.rs"><code>//! n3xu5-web — the HTTP surface of `n3xu5d`: tenant dispatch by `Host`, the reference&#x27;s
+//! response headers, sessions, rate limits, the browser modules, and (test mode only) the
+//! reset endpoint the parity scenarios use. Areas (login, mail, calendar, …) plug in as</code></pre></figure>
+<h3><code>site</code>: a site beside n3xu5</h3>
+<figure class="code"><figcaption>crates/site/src/lib.rs, lines 1–7</figcaption><pre tabindex="0" data-src="crates/site/src/lib.rs"><code>//! One way to run a site beside n3xu5 (`docs/design/RUST-ALL.md` S2, `docs/design/SITES.md`).
+//!
+//! A ported site is an axum `Router` of its own pages plus this crate, which brings:
+//!
+//! - [`Config`]: one TOML file (listen address, public origin, database, sign-in), secrets from
+//!   the environment only;
+//! - [`headers`]: the house response headers and page CSP, the same ones n3xu5d sends;</code></pre></figure>
+<h3><code>oidc-rp</code>: sign-in for sites</h3>
+<figure class="code"><figcaption>crates/oidc-rp/src/lib.rs, lines 1–5</figcaption><pre tabindex="0" data-src="crates/oidc-rp/src/lib.rs"><code>//! &quot;Sign in with n3xu5&quot; for a Rust site: the OpenID Connect authorization code flow with PKCE,
+//! as `docs/SSO.md` describes it. The Rust twin of `clients/web/oidc-rp.mjs` (RUST-ALL.md S1):
+//! the same checks, the same refusal codes, the same order.
+//!
+//! This part does no IO, so `n3xu5d` (which redeems codes in-process) uses it too. A site that</code></pre></figure>
+<h3><code>client</code>: what your own device does with your keys</h3>
+<figure class="code"><figcaption>crates/client/src/lib.rs, lines 1–9</figcaption><pre tabindex="0" data-src="crates/client/src/lib.rs"><code>//! What a member&#x27;s own device does with their keys (`docs/design/CLIENT-AND-TOOLS.md`): the
+//! Rust twin of `static/js/udk.mjs`. No IO and no UI, so the `n3x` client, the desktop app, the
+//! Android app and the browser&#x27;s WebAssembly can all share it. Must build for wasm32.
+//!
+//! The user data key (UDK) is 32 random bytes. The server only holds it wrapped, under keys
+//! stretched from what the member knows. `tests/browser_vectors.rs` holds this code to what the
+//! browser made, so a key set up in either opens in the other.
+//!
+//! Everything a blob needs travels with it: `IV (12 bytes) || AES-256-GCM(key, plaintext)`.</code></pre></figure>
+<h3><code>pgp</code>: OpenPGP</h3>
+<figure class="code"><figcaption>crates/pgp/src/lib.rs, lines 1–2</figcaption><pre tabindex="0" data-src="crates/pgp/src/lib.rs"><code>//! n3xu5-pgp — OpenPGP for n3xu5 via rPGP, behaving like the openpgp.js 5.11.3 calls in the
+//! reference so ciphertext stays interoperable in both directions (spike: `tasks/spike-pgp/`).</code></pre></figure>
+<h3>All together</h3>
+<table class="crates"><caption>Which crate does what, and whether it may do input/output</caption>
+<tr><th scope="col">Crate</th><th scope="col">Job</th><th scope="col">Input/output?</th></tr>
+<tr><td><code>core</code></td><td>names, ids, roles, limits</td><td>no</td></tr>
+<tr><td><code>api</code></td><td>the route list and typed bodies</td><td>no</td></tr>
+<tr><td><code>pgp</code></td><td>OpenPGP for mail and keys</td><td>must build for the browser</td></tr>
+<tr><td><code>client</code></td><td>your keys, on your device</td><td>no</td></tr>
+<tr><td><code>db</code></td><td>SQLite pool and migrations</td><td>yes</td></tr>
+<tr><td><code>auth</code></td><td>password checks, one-time codes</td><td>yes</td></tr>
+<tr><td><code>oidc-rp</code></td><td>sign-in checks for relying sites</td><td>checks: none; network only behind the <code>http</code> switch</td></tr>
+<tr><td><code>site</code></td><td>the kit for another site</td><td>yes</td></tr>
+<tr><td><code>web</code></td><td>routes, tenants, sessions, pages</td><td>yes</td></tr>
+</table>
+<p>The table is a summary; the excerpts above are the source.</p>
+<div class="aha"><strong>Aha</strong><em>Separation of concerns is enforced, not hoped for.</em> <code>core</code> and <code>api</code> are not allowed to depend on async, a database or a web framework, and the gate (module 7) proves they still build for WebAssembly. Tell your AI tool which crate a change belongs in, and what that crate must never import.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>You want a new rule that a project name must be 3 to 40 letters, used by the server <em>and</em> the Android app. Which crate?</p><ol class="opts-static" type="A"><li><code>core</code></li><li><code>web</code></li><li><code>db</code></li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="It validates names and has no IO, so every client can share it."><code>core</code></button><button type="button" data-quiz-opt data-correct="false" data-why="That would tie the rule to the server."><code>web</code></button><button type="button" data-quiz-opt data-correct="false" data-why="The database stores values; it is not the place for the rule."><code>db</code></button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> <code>core</code>: &quot;the server, C2-Panel and the Android app all validate with the same rules.&quot;</p></div>
+</section>
+<section class="module" id="no-js-and-the-gate" aria-labelledby="h-no-js-and-the-gate"><h2 id="h-no-js-and-the-gate">7. Pages without JavaScript, and the gate</h2>
+<p class="why">Why care: it is how n3xu5 stays usable in the strictest browsers, and how any change proves it did not break things.</p>
+<h3>No-JS pages</h3>
+<p>The server builds its pages as plain HTML. JavaScript is an <em>extra</em>, used where the work has to happen on your device, such as encrypting a file with a key that never leaves your browser. Each member has a setting for whether it is on; the session carries it:</p>
+<figure class="code"><figcaption>crates/web/src/session.rs, line 23</figcaption><pre tabindex="0" data-src="crates/web/src/session.rs"><code>    pub js_enabled: bool,</code></pre></figure>
+<p>A page that needs JavaScript checks it and says so, instead of showing a blank space. For example the files page:</p>
+<figure class="code"><figcaption>crates/web/src/apps/files.rs, line 656</figcaption><pre tabindex="0" data-src="crates/web/src/apps/files.rs"><code>        js = if sess.js_enabled { js_panel(sess) } else { NO_JS_NOTE.to_string() },</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>With JavaScript on, the page includes the working panel (<code>js_panel</code>).</li><li>With it off, it includes a note (<code>NO_JS_NOTE</code>) explaining what is unavailable and how to decrypt a downloaded file by hand.</li></ul></div>
+<p>This course follows the same rule: with scripts off you still get all the text, code and diagrams. Only the quizzes' buttons, the step-by-step player and the chat replay need JavaScript, and without it their answers and every message are simply shown.</p>
+<h3>The gate</h3>
+<p>Before any change counts as done it must pass <code>just check</code>, a single command that runs every check. This is its definition:</p>
+<figure class="code"><figcaption>justfile, lines 11–12</figcaption><pre tabindex="0" data-src="justfile"><code># fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
+check: fmt-check clippy test deny typos wasm web-client routes tree</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><strong>fmt</strong>: the code is formatted one way.</li><li><strong>clippy</strong> with warnings as errors: the Rust linter, very strict.</li><li><strong>test</strong>: the whole test suite, including page parity with the reference.</li><li><strong>deny</strong>: licences and known-vulnerable dependencies.</li><li><strong>typos</strong>, <strong>wasm</strong> (the shareable crates still build for the browser), <strong>web-client</strong> (the sign-in module against forged tokens), <strong>routes</strong> (the documented route list matches the code), <strong>tree</strong> (the dependency tree has not ballooned).</li></ul></div>
+<div class="aha"><strong>Aha</strong><em>A green report is a claim; the gate is evidence.</em> <code>AGENTS.md</code> says Claude re-runs it before anything counts as done, and &quot;a self-report of 'done' isn't evidence&quot;. When an AI tool says it is finished, ask it for the output of the gate, not its opinion.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>An AI tool says a change is done and all tests pass. What do you do?</p><ol class="opts-static" type="A"><li>Run the gate yourself (or have it run and show the output).</li><li>Merge it: tests passing is enough.</li><li>Ask it to confirm again.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="The claim is not the evidence.">Run the gate yourself (or have it run and show the output).</button><button type="button" data-quiz-opt data-correct="false" data-why="The gate also lints, checks licences, and builds for the browser.">Merge it: tests passing is enough.</button><button type="button" data-quiz-opt data-correct="false" data-why="Asking twice is still only claims.">Ask it to confirm again.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> Rerun the check. The gate is one command: <code>just check</code>.</p></div>
+<h3>Where to go next</h3>
+<p>You have followed a request from the front door to a page. To go further: read <code>docs/SSO.md</code> for sign-in in full, <code>docs/design/SITES.md</code> for building a site on the kit, and <code>docs/design/KEYS.md</code> for how encryption works without setup. The next courses in this Learn section cover those.</p>
+</section>
+
+<section class="module" id="glossary" aria-labelledby="h-glossary"><h2 id="h-glossary">Glossary</h2><dl class="glossary"><dt>Request / response</dt><dd>The message a browser sends to ask for something, and the message that comes back.</dd><dt>Reverse proxy</dt><dd>A program in front of the real server that takes connections from the internet and passes them on (here: Caddy).</dd><dt>Tenant</dt><dd>One site or identity the server answers for, chosen by the Host name.</dd><dt>Header</dt><dd>A labelled line sent before the body of a request or response.</dd><dt>CSP</dt><dd>Content Security Policy: a header listing exactly where a page may load code and assets from.</dd><dt>Cookie</dt><dd>A small value your browser stores for a site and sends back with every request to it.</dd><dt>Hash</dt><dd>A one-way fingerprint of some data; you can check a match but not recover the original.</dd><dt>IdP / OIDC</dt><dd>The identity provider is the one site that checks who you are; OpenID Connect is the standard way other sites accept its word.</dd><dt>Crate</dt><dd>A Rust library with its own folder, its own rules and its own tests.</dd><dt>WebAssembly (wasm)</dt><dd>A format that lets Rust code run inside a browser.</dd></dl></section>
+</main>
+<footer class="end"><p>Describes n3xu5-rs at 3da3204, 2026-11-12. Part of Learn on n3xu5.art. Work in progress.</p></footer>
+</body>
+</html>

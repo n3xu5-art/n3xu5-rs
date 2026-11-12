@@ -1,0 +1,15 @@
+{
+  "note": "The courses /learn lists and serves (docs/design/LEARN.md). A course's files live in learn/<slug>/; only the files named in `files` are served. Add an entry only after the course passes LEARN.md §3 and Nova says to publish.",
+  "courses": [
+    {
+      "slug": "how-n3xu5-works",
+      "title": "How n3xu5 works",
+      "summary": "Follow one request from Caddy through n3xu5d to a page, and meet the crates, tenants, sessions, sign-in, house headers and the gate on the way.",
+      "built_from": "n3xu5-rs@3da3204",
+      "files": [
+        "main.js",
+        "styles.css"
+      ]
+    }
+  ]
+}

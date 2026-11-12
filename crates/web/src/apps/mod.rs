@@ -37,6 +37,7 @@ pub mod groups;
 pub mod hub;
 pub mod js;
 pub mod jsdate;
+pub mod learn;
 pub mod mail;
 pub mod mail_send;
 pub mod policy;
@@ -67,6 +68,7 @@ pub fn routes() -> Router<AppState> {
         .merge(mail_send::routes())
         .merge(settings::routes())
         .merge(policy::routes())
+        .merge(learn::routes())
         .merge(export::routes())
 }
 
@@ -100,6 +102,7 @@ impl Nav {
             items.push(("forum", forum.clone()));
         }
         items.push(("games", "/games".to_string()));
+        items.push(("learn", "/learn".to_string()));
         items.push(("account", "/account".to_string()));
         Nav {
             items,
@@ -172,6 +175,7 @@ pub fn doc(
         "project" => "project",
         "finances" => "finances",
         "support" => "support",
+        "learn" | "OpenCampus charter" => "learn",
         _ => "",
     };
     // The reference interpolates `escHtml(title)` into <title>; askama's escaping differs.

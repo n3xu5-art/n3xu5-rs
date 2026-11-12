@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 243 (243 distinct method/path pairs)
+- **Registrations:** 249 (249 distinct method/path pairs)
 - **Listed for porting but not found here:** 29
 
 | Method | Path | Handler | Where | Host |
@@ -184,6 +184,12 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/internal/mail` | `receive` | `crates/web/src/mail_bridge.rs:45` | site |
 | POST | `/internal/mail/rcpt` | `rcpt` | `crates/web/src/mail_bridge.rs:46` | site |
 | ANY | `/join` | `join` | `crates/web/src/join.rs:31` | idp |
+| GET | `/learn` | `index` | `crates/web/src/apps/learn.rs:28` | site |
+| GET | `/learn/` | `\|\| async { Redirect::permanent("/learn") }` | `crates/web/src/apps/learn.rs:29` | site |
+| GET | `/learn/opencampus` | `charter` | `crates/web/src/apps/learn.rs:30` | site |
+| GET | `/learn/{slug}` | `course_root` | `crates/web/src/apps/learn.rs:31` | site |
+| GET | `/learn/{slug}/` | `course_index` | `crates/web/src/apps/learn.rs:32` | site |
+| GET | `/learn/{slug}/{file}` | `course_file` | `crates/web/src/apps/learn.rs:33` | site |
 | GET | `/login` | `login_page` | `crates/web/src/idp.rs:74` | idp |
 | POST | `/login` | `login` | `crates/web/src/idp.rs:74` | idp |
 | POST | `/login/salt` | `salt` | `crates/web/src/split.rs:30` | idp |

@@ -51,14 +51,55 @@ pub trait Transport: Send + Sync {
     ) -> InFlight<'a, Answer>;
 }
 
-/// The real transport.
-#[derive(Debug, Clone, Default)]
+/// How long one request to the provider may take, start to finish. A provider that never answers
+/// must not hold a site's sign-in request open.
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The most a provider's answer may be. Discovery, key sets and token answers are a few KiB.
+pub const MAX_BODY: usize = 256 * 1024;
+
+/// The real transport: [`TIMEOUT`], no redirects (the provider's endpoints are named in its
+/// discovery document, and a redirect would send the client secret somewhere else), answers
+/// capped at [`MAX_BODY`].
+#[derive(Debug, Clone)]
 pub struct Reqwest(reqwest::Client);
+
+impl Default for Reqwest {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl Reqwest {
     pub fn new() -> Self {
-        Self(reqwest::Client::new())
+        Self::with_timeout(TIMEOUT)
     }
+
+    /// As [`Reqwest::new`] with another time limit (tests).
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Self(
+            reqwest::Client::builder()
+                .timeout(timeout)
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("the HTTP client builds (TLS backend available)"),
+        )
+    }
+}
+
+/// The body, refused once it passes [`MAX_BODY`] (whatever `Content-Length` says).
+async fn capped(mut res: reqwest::Response) -> std::result::Result<Vec<u8>, String> {
+    if res.content_length().is_some_and(|n| n > MAX_BODY as u64) {
+        return Err("answer too large".into());
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+        if out.len() + chunk.len() > MAX_BODY {
+            return Err("answer too large".into());
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
 
 impl Transport for Reqwest {
@@ -74,7 +115,7 @@ impl Transport for Reqwest {
             if !res.status().is_success() {
                 return Err(format!("{url} answered {}", res.status().as_u16()));
             }
-            let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+            let bytes = capped(res).await?;
             serde_json::from_slice(&bytes).map_err(|_| format!("{url} isn't JSON"))
         })
     }
@@ -97,7 +138,8 @@ impl Transport for Reqwest {
             }
             let res = req.send().await.map_err(|e| e.to_string())?;
             let status = res.status().as_u16();
-            let bytes = res.bytes().await.unwrap_or_default();
+            // Too large or cut off reads as "not JSON": the flow then refuses the code.
+            let bytes = capped(res).await.unwrap_or_default();
             let body = serde_json::from_slice(&bytes)
                 .unwrap_or_else(|_| Value::Object(Default::default()));
             Ok(Answer { status, body })

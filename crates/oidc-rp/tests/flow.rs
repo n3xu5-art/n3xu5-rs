@@ -394,3 +394,83 @@ fn pending_round_trips_through_json_for_a_cookie() {
     let back: Pending = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
     assert_eq!(back, p);
 }
+
+/// The real transport against a raw socket: one listener, one canned answer (or none).
+async fn serve_once(answer: Option<&'static [u8]>) -> String {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = sock.read(&mut buf).await;
+        match answer {
+            Some(a) => {
+                let _ = sock.write_all(a).await;
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+            None => tokio::time::sleep(std::time::Duration::from_secs(30)).await,
+        }
+    });
+    format!("http://{addr}/x")
+}
+
+#[tokio::test]
+async fn a_provider_that_never_answers_times_out() {
+    use n3xu5_oidc_rp::http::{Reqwest, Transport as _};
+    let url = serve_once(None).await;
+    let t = Reqwest::with_timeout(std::time::Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    assert!(t.get_json(&url).await.is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+}
+
+#[tokio::test]
+async fn a_redirect_is_not_followed() {
+    use n3xu5_oidc_rp::http::{Reqwest, Transport as _};
+    let url = serve_once(Some(
+        b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/elsewhere\r\nContent-Length: 0\r\n\r\n",
+    ))
+    .await;
+    let e = Reqwest::with_timeout(std::time::Duration::from_secs(2))
+        .get_json(&url)
+        .await
+        .unwrap_err();
+    assert!(e.contains("302"), "{e}");
+}
+
+#[tokio::test]
+async fn an_oversized_answer_is_refused() {
+    use n3xu5_oidc_rp::http::{Reqwest, Transport as _};
+    let url = serve_once(Some(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 10000000\r\n\r\n{",
+    ))
+    .await;
+    let e = Reqwest::with_timeout(std::time::Duration::from_secs(2))
+        .get_json(&url)
+        .await
+        .unwrap_err();
+    assert!(e.contains("too large"), "{e}");
+}
+
+#[tokio::test]
+async fn an_oversized_chunked_answer_is_refused() {
+    use n3xu5_oidc_rp::http::{Reqwest, Transport as _};
+    // 300 KiB in one chunk, no Content-Length: the cap counts what arrives.
+    static BODY: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+        let n = 300 * 1024;
+        let mut v = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{n:x}\r\n"
+        )
+        .into_bytes();
+        v.extend(std::iter::repeat_n(b' ', n));
+        v.extend_from_slice(b"\r\n0\r\n\r\n");
+        v
+    });
+    let url = serve_once(Some(BODY.as_slice())).await;
+    let e = Reqwest::with_timeout(std::time::Duration::from_secs(5))
+        .get_json(&url)
+        .await
+        .unwrap_err();
+    assert!(e.contains("too large"), "{e}");
+}

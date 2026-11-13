@@ -28,6 +28,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 12 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field | H | C | D-40 | Gitea only; check MythOS's remotes first |
 | 19 | RS-113 Collection Deck at `/games/collection` (games, PLAN 0.6) | S | C | `tasks/TASKS.md` RS-113, `docs/design/COLLECTION-DECK.md` | Started 11-12 in a worktree; the priors' own card text waits on Nova's download (design §7) |
+| 20 | RS-114 nine small fixes from the 11-12 audit (manager demotion, private child events, 2 MiB group uploads, ticket replies, retired handles, crew keys, `.ics`, `_home`, checkers decode) | O | C | `tasks/TASKS.md` RS-114 | **Before RS-109:** bugs before refactors. Audit items not in it: the CP-11 hold (parked), quota race and buffering (RS-111), WKD and one recipient (RS-108), uncapped groups and posts per member (needs a design: below), the native client's loopback listener (below) |
 
 ## Waiting on Nova
 
@@ -48,6 +49,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | `/login/salt` tells old accounts apart (audit top ten, 8) | Sign-in design |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
+| Caps on groups and board posts per member, counted against the disk guard (audit 11-12, 6) | Storage policy, ties into the quota design |
+| The native client's loopback sign-in listener takes the first connection, with no timeout (`crates/member`, audit 11-12, 15) | Sign-in |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
 
 ## Parked for review

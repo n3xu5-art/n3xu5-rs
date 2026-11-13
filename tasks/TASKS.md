@@ -1409,6 +1409,50 @@ rule makes some problem unwinnable; `just check` needs a new crate.
 other than adding classes to the existing games stylesheet if one exists (list any you add).
 **Done when:** `scripts/gate.sh` prints `GATE PASS`, and `grep -c "Clopper" crates/web/src/apps/collection.rs` is at least 1.
 
+### RS-114 — nine small fixes from the 11-12 audit · O · M · brief (C, 2026-11-12)
+From a read-only audit of `crates/web/src/apps` (Sonnet, 11-12), each finding re-read by C. Change
+`crates/web/src`, `crates/board/src/lib.rs` and tests only. One commit per item is fine; one run.
+
+1. **A manager can't demote a manager.** `apps/project.rs`, `member_add`: the upsert's
+   `ON CONFLICT (user_id, scope) DO UPDATE SET level = excluded.level` overwrites a `manage` grant.
+   Add `WHERE grants.level != 'manage'` to the `DO UPDATE`, and when the existing grant is `manage`
+   return `Err("that member manages this project; only an admin changes that")`. Test in
+   `crates/web/tests/project.rs`: a manager adding another manager as `read` leaves them `manage`.
+2. **Private child events don't leak through their parent.** `apps/calendar.rs`, `api_event_get`:
+   the `SELECT * FROM events WHERE parent_id = ?` returns children whatever their visibility.
+   Apply to each child the same visibility test the handler applies to the requested event (read
+   how it decides, above, and reuse it; don't write a second rule). Test in
+   `crates/web/tests/` (the calendar tests file; `grep -ln "api/cal" crates/web/tests`): a crew-only
+   child of a public event isn't in the parent's `children` for a member who isn't crew.
+3. **Group file uploads over 2 MiB.** `apps/groups.rs`, the routes for `api_files_upload` and
+   `api_file_put` take `raw: Bytes`, which axum caps at 2 MiB, so `MAX_UPLOAD` (100 MiB) is never
+   reached. Add `.layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD))` to exactly those two
+   routes, the way `apps/mail.rs` line ~39 does. Test in `crates/web/tests/group_drive.rs`: a
+   3 MiB body is accepted (not 413).
+4. **Ticket replies are bounded like tickets.** `apps/support.rs`, the reply handler: apply the same
+   `Bucket::Msg` check and the same `js_len(..) > GUEST_MESSAGE_MAX` refusal that `submit` applies,
+   with the same messages. Test: an over-long reply is refused and nothing is stored.
+5. **A changed handle is retired.** `apps/account.rs`, `change_handle`: in the same transaction as
+   the rename, `INSERT OR IGNORE INTO deleted_handles (handle) VALUES (?)` with the old handle (as
+   account deletion does, line ~330). Test: after a rename, `/join` with the old handle is refused.
+6. **Crew and admin need a key.** `apps/admin_members.rs`, `member_act`, `"role"`: before setting
+   `crew` or `admin`, refuse when `pgp_pubkey` is empty, with `op_elevate`'s message in
+   `apps/admin.rs` ("user has no pgp key on file — required for crew"). Test it.
+7. **`.ics` lines can't be injected.** `apps/calendar.rs`, `ics_esc`: after the `\r\n` and `\n`
+   replacements, also replace a lone `\r` with `\\n`. Extend the `ics_escaping` test with
+   `"a\rATTENDEE:x"`.
+8. **The homepage and a `_home` page can't collide.** `apps/account.rs`, the page save (slug check,
+   line ~535): refuse the slug `_home` with the existing slug error message plus "(reserved)".
+   `n3xu5_store::keys::page` stores the homepage under `_home`; don't change the store. Test it.
+9. **A crafted checkers link can't overflow.** `crates/board/src/lib.rs`: find where the quiet-move
+   counter is decoded (`grep -n quiet crates/board/src/lib.rs`); refuse a decoded value above the
+   draw limit the rules use (a position that can't arise), and make the increment `saturating_add`.
+   Test: a link with `quiet = u32::MAX` is refused by `decode`.
+
+**Stop and report** if an item needs a migration, touches a file in WORKFLOW §3, or the visibility
+rule in item 2 isn't one function you can call. **Don't:** add crates; change anything the items
+don't name; touch `tasks/`. **Done when:** `just check` passes.
+
 ### RS-110 — one Markdown renderer in `crates/core` (D-42) · O · M · brief (C, 2026-11-12)
 D-42 in `tasks/00-RESTACK.md`, `docs/design/SLIM.md` §4. Today `crates/web/src/apps/mail_send.rs`
 (`render_markdown`, `render_markdown_at`, `inline`, their regexes and `replace_unless_followed`) and

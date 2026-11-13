@@ -1365,6 +1365,50 @@ that a file larger than one chunk (2 MiB of known bytes) downloads byte-identica
 **Don't:** change `get` or `get_range`, uploads, `headers.rs`, or `tasks/`; add crates.
 **Done when:** `just check` passes.
 
+### RS-113 — Collection Deck at `/games/collection`, against the computer · S · M · brief (C, 2026-11-12)
+`docs/design/COLLECTION-DECK.md` is the spec: §2 rules, §3 the page, §5 bounds, §6 the exact credit
+line. Change `crates/board` and `crates/web/src/apps` only (plus `docs/ROUTES-RS.md` via
+`node scripts/routes-rust.mjs`). Read first: `crates/board/src/lib.rs` (style, no dependencies),
+`crates/web/src/apps/games.rs` (the checkers pattern: `list`, `query`, `super::doc`, `esc`).
+
+1. **`crates/board/src/deck.rs`**, `pub mod deck;` in `lib.rs`. No dependencies, no I/O.
+   - `Rng` (SplitMix64) with `new(seed: u64)`, `next_u64`, `below(n)`; shuffle by Fisher–Yates.
+   - Card data as `const` tables: 12 problems, 36 methods (five disciplines, seven or eight each,
+     strengths 1–3, every aspect reachable by every discipline at least once), 9 obstacles (three
+     each). Write the names and one-line descriptions yourself, plain and factual, in the spirit of
+     §1; **copy nothing from the priors**. Aspects: Political, Military, Economic, Technical.
+   - `Game::new(seed)`, `Game::legal(&self) -> Vec<Action>`, `Game::apply(&mut self, Action) ->
+     Result<(), Illegal>`, `Game::computer_move(&self) -> Action` (§2's five steps, deterministic),
+     `Game::outcome()`. The human's turn is followed at once by the computer's inside one
+     `play(human: Action)` step, until the game ends.
+   - `encode(seed, &[Action]) -> String` and `decode(&str) -> Result<(u64, Vec<Action>), Illegal>`:
+     seed as 16 lowercase hex, `.`, then two characters per action from `[0-9a-z]`. `replay(s)`
+     decodes and applies every action, refusing the first illegal one.
+2. **Tests** in `deck.rs`: card counts and that every problem is solvable from the method deck;
+   the same seed deals the same game; encode/decode round-trips; an illegal action (commit with no
+   shared aspect, Denial where nothing is committed, refresh on an empty pile) is refused; 200
+   seeded games of computer-against-computer (use `computer_move` for both sides) all end, with
+   scores that sum to the points of the solved problems; a solve discards both sides' cards there.
+3. **`crates/web/src/apps/collection.rs`** (route registered next to checkers in `games.rs`'s
+   `routes()`, or merged in `apps/mod.rs` the same way games is): `GET /games/collection`. No `g`:
+   seed from `getrandom::getrandom` (already a dependency of `crates/web`; check with
+   `grep getrandom crates/web/Cargo.toml`, and if it isn't, stop and say so), redirect to the
+   `?g=` link. With `g`: refuse over 600 bytes (400), replay, render. Every legal action is an `<a>`
+   to the next link, grouped by card in a `<ul>`, with text like §3's example; problems as a list
+   with target, aspects needed and covered, both efforts; the computer's last action in words in a
+   `<p role="status">`; a "new game" link; §6's credit line in a `<footer>` paragraph. Every card
+   name through `esc`. Illegal or unreadable `g`: 400 page with a link to a new game. Add the game
+   to `/games`'s list, with the credit's first sentence.
+4. **Web tests** in `crates/web/tests/games_collection.rs`, following `crates/web/tests/common`:
+   a new game redirects to a `?g=` link; following the first legal link 20 times keeps returning 200;
+   a made-up move is 400; a 601-byte `g` is 400; `/games` lists it; the credit line is on the page.
+
+**Stop and report** if: the rules in §2 leave a case open (say which, pick nothing); a solve
+rule makes some problem unwinnable; `just check` needs a new crate.
+**Don't:** add crates; seal or sign the link (§3 says why); touch sign-in files, `tasks/`, CSS
+other than adding classes to the existing games stylesheet if one exists (list any you add).
+**Done when:** `scripts/gate.sh` prints `GATE PASS`, and `grep -c "Clopper" crates/web/src/apps/collection.rs` is at least 1.
+
 ### RS-110 — one Markdown renderer in `crates/core` (D-42) · O · M · brief (C, 2026-11-12)
 D-42 in `tasks/00-RESTACK.md`, `docs/design/SLIM.md` §4. Today `crates/web/src/apps/mail_send.rs`
 (`render_markdown`, `render_markdown_at`, `inline`, their regexes and `replace_unless_followed`) and

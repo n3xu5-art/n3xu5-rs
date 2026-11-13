@@ -27,6 +27,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 17 | Core critique ruling 21: the gate flags a change under WORKFLOW §3's paths whose commit has no reviewer line | C | C | same, ruling 21 | Design the trailer first |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 12 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field | H | C | D-40 | Gitea only; check MythOS's remotes first |
+| 19 | RS-113 Collection Deck at `/games/collection` (games, PLAN 0.6) | S | C | `tasks/TASKS.md` RS-113, `docs/design/COLLECTION-DECK.md` | Started 11-12 in a worktree; the priors' own card text waits on Nova's download (design §7) |
 
 ## Waiting on Nova
 
@@ -53,6 +54,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 *(A weaker model that hits a judgment call writes one line here: date, task, the question, what it
 did meanwhile. The next stronger session answers and removes it.)*
+
+- **11-12, CP-11 review (C), for Nova:** a guest's `/report` of kind child-abuse naming `@handle` holds that member's *whole site* and blocks their account deletion, until an admin lifts it. Rate-limited, but anyone can freeze any member's site this way. Options: (a) keep (the policy says hold at once); (b) a bare handle only alerts, and only a page address holds that page; (c) (b) for guests, (a) for signed-in reporters. C leans (c). Nothing changed meanwhile.
 
 ## Done
 

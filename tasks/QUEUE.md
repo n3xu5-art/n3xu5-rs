@@ -17,13 +17,15 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 1 | `just check` in `change-jar` and `sensitive-archive` | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | **Waits on Nova:** both hold another session's uncommitted work (and sensitive-archive the archive itself). Never run anything that needs root, a key, or the network |
 | 2 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
-| 4 | Bring the 13 older standards up to `n3xu5.standard-document` (Scope, Rules as `**XX-NN**` formulas, Security, References, Changes; check functions named after rules) | H per standard (3 of 13 done 11-12: content-policy 0.1.1, accessibility 0.1.1, controlled-vocabulary 1.0.1; the brief works, but C must check each formula against the check's behaviour: H's CV-03 loosened the rule and was corrected) | C reads every formula | Vault `00-core/standards/standard-document.md` (its Template); gaps per standard in Vault `00-core/reports/standard-document-compliance.md` | One standard per run; regenerate the report with `check_standard_doc.py --report`. Version each as a clarify (patch) unless a rule's meaning changes |
 | 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12; step 3 (drop chacha) a week after step 2 |
 | 9 | RS-110 one Markdown renderer in `crates/core` (D-42) | O | C | `tasks/TASKS.md` RS-110 | After RS-109 |
 | 10 | RS-109 one JSON reply helper (D-43) | O | C | `tasks/TASKS.md` RS-109 | After RS-108 (one OpenCode run at a time) |
 | 13 | RS-108 the audit's last small bounds (WKD, one recipient, calendar lengths, IPv6 /64 keys) | O | C | `tasks/TASKS.md` RS-108 | Running 11-12 |
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
+| 16 | Core critique rulings 6 and 8: SD-14 warns below 1.0.0; the compliance report gains an "enforced by" column (check or review) | H | C | `~/DevOps/docs/CRITIQUE-2026-11-12-core.md` §3 | Vault `00-core/checks/check_standard_doc.py` and its test; the test must cover both |
+| 17 | Core critique ruling 21: the gate flags a change under WORKFLOW §3's paths whose commit has no reviewer line | C | C | same, ruling 21 | Design the trailer first |
+| 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 12 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field | H | C | D-40 | Gitea only; check MythOS's remotes first |
 
 ## Waiting on Nova
@@ -56,6 +58,8 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | All 14 standards conform to `n3xu5.standard-document` (10 converted today, each check given one function per rule, identical results on real records); the core critique ruled | H x10, S; reviewed by C | Vault (not in git); DevOps `6ccc8be` |
+| 11-12 | D-44 step 1 (sealed secrets read AES-GCM too) · D-38 tree record in the gate · D-36/D-46 runbook checks | C | `5a31c16` `1af6e84` `409540f` |
 | 11-12 | RS-107 Matrix client discovery (OpenCode stalled on its first shell call; written by C) | C | `af70cf2` |
 | 11-12 | Content policy CP-11 in n3xu5d: hold (451, kept unchanged), alert (event number only), log (no content), `/admin/safety` draft; migration 0030 | C | `0ef857a` |
 | 11-12 | TelevisionTimeMachine fixture tools in Rust, byte-identical output (D-33 wave 1) | H; reviewed by C | TTM `21f8cc2` |

@@ -67,6 +67,13 @@ The list under "This week" is rewritten after each deploy from `git log <live co
       `/admin/safety` for the CyberTipline report you send by hand until n3xu5 is registered. Read
       the new privacy-page paragraph ("One exception we act on…"). Migration `0030_safety` adds two
       tables and rewrites nothing.
+- [ ] **Not in this deploy, by design (Opus I, D-34):** anything built on the four ⏸ provisional
+      decisions (D-40, D-41, D-46, D-47) waits for your yes in `tasks/00-RESTACK.md`. RS-111 and
+      RS-112 (upload limits, streamed downloads) are briefed but not built; if they land before
+      Wednesday, they stay out unless you've confirmed D-47.
+- [ ] **D-44 step 1 goes out; step 2 is next week.** This deploy only *reads* the new sealed format.
+      Rollback stays a plain `redeploy.sh` rollback. Step 2 (11-25) writes it, and from then on a
+      rollback needs step 1's image, which reads both.
 - [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
 
 ### Going out with the server (one `redeploy.sh`)
@@ -87,6 +94,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 | Quote nesting capped; attachment stash bounded | `5d4205b` |
 | Rate limits on `/<app>/login` and `/login/salt`; hourly purge of expired rows; guest-message limit; `test_mode` refused off loopback | `d670fae` |
 | `rustix` 1.1.6 | `373ddd5` |
+| Matrix clients can find the homeserver from `n3xu5.art` (`/.well-known/matrix/client`; 404 until `CHAT_MATRIX_HOMESERVER` is set, as before) | `af70cf2` |
 | Sealed secrets can be read in AES-GCM as well (D-44 step 1; nothing is written in it yet, so a rollback stays safe) | `5a31c16` |
 | Sites' sign-in checks the ID token through `crates/oidc-rp` (adds `iat`, `azp`, a string `sub`); one constant-time compare | `e1432f2` `f075b1b` |
 

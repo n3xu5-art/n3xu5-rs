@@ -108,3 +108,16 @@ async fn the_credit_line_is_on_the_page() {
         assert!(page.contains(part), "{part}: {page}");
     }
 }
+
+#[test]
+fn the_page_says_what_your_own_move_did() {
+    // The engine records the human's move in words, solves included, for the status line.
+    let mut g = n3xu5_board::deck::Game::new(7);
+    let a = g.legal()[0];
+    g.play(a).unwrap();
+    assert!(
+        g.human_note
+            .as_deref()
+            .is_some_and(|n| n.starts_with("You "))
+    );
+}

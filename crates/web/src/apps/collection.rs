@@ -180,14 +180,18 @@ fn hand(game: &Game, seed: u64, moves: &[Action]) -> String {
 
 fn status(game: &Game) -> String {
     let mut text = String::new();
-    if let Some(note) = &game.computer_note {
+    for note in [&game.human_note, &game.computer_note]
+        .into_iter()
+        .flatten()
+    {
         text.push_str(&esc(note));
+        text.push(' ');
     }
     text.push_str(match game.outcome() {
-        Some(Outcome::Human) => " The game is over: you win.",
-        Some(Outcome::Computer) => " The game is over: the computer wins.",
-        Some(Outcome::Draw) => " The game is over: a draw.",
-        None if game.computer_note.is_none() => {
+        Some(Outcome::Human) => "The game is over: you win.",
+        Some(Outcome::Computer) => "The game is over: the computer wins.",
+        Some(Outcome::Draw) => "The game is over: a draw.",
+        None if game.human_note.is_none() => {
             "Your move. Commit a method to a problem that shares an aspect with it, play an obstacle, or swap cards."
         }
         None => "",

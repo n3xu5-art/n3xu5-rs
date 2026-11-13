@@ -22,18 +22,18 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/games", get(list))
         .route("/games/checkers", get(checkers))
+        .route("/games/collection", get(super::collection::page))
 }
 
 async fn list(app: App, State(_): State<AppState>) -> Response {
-    super::doc(
-        "games",
+    let body = format!(
         "<h1>games</h1>
 <p class=\"sub\">Free to play, with no account.</p>
-<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>",
-        StatusCode::OK,
-        app.session.as_ref(),
-        "",
-    )
+<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
+<p class=\"hint\">{}</p>",
+        super::collection::CREDIT_FIRST
+    );
+    super::doc("games", &body, StatusCode::OK, app.session.as_ref(), "")
 }
 
 fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {

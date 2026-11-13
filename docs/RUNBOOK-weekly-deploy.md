@@ -67,6 +67,10 @@ The list under "This week" is rewritten after each deploy from `git log <live co
       `/admin/safety` for the CyberTipline report you send by hand until n3xu5 is registered. Read
       the new privacy-page paragraph ("One exception we act on…"). Migration `0030_safety` adds two
       tables and rewrites nothing.
+      **One choice first (C's review, 11-12):** as built, a guest's report naming `@handle` holds that
+      member's whole site and blocks deleting their account until an admin lifts it, so anyone can
+      freeze anyone's site. Keep it, or hold only a named page address and let a bare handle just
+      alert? (`tasks/QUEUE.md`, "Parked for review".)
 - [x] **D-40, D-41, D-46, D-47 confirmed by Nova (11-12).** RS-111 and RS-112 (upload limits,
       streamed downloads) may go out if they land, pass the gate and are reviewed before Wednesday.
 - [ ] **D-44 step 1 goes out; step 2 is next week.** This deploy only *reads* the new sealed format.

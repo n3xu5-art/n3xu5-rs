@@ -67,10 +67,8 @@ The list under "This week" is rewritten after each deploy from `git log <live co
       `/admin/safety` for the CyberTipline report you send by hand until n3xu5 is registered. Read
       the new privacy-page paragraph ("One exception we act on…"). Migration `0030_safety` adds two
       tables and rewrites nothing.
-- [ ] **Not in this deploy, by design (Opus I, D-34):** anything built on the four ⏸ provisional
-      decisions (D-40, D-41, D-46, D-47) waits for your yes in `tasks/00-RESTACK.md`. RS-111 and
-      RS-112 (upload limits, streamed downloads) are briefed but not built; if they land before
-      Wednesday, they stay out unless you've confirmed D-47.
+- [x] **D-40, D-41, D-46, D-47 confirmed by Nova (11-12).** RS-111 and RS-112 (upload limits,
+      streamed downloads) may go out if they land, pass the gate and are reviewed before Wednesday.
 - [ ] **D-44 step 1 goes out; step 2 is next week.** This deploy only *reads* the new sealed format.
       Rollback stays a plain `redeploy.sh` rollback. Step 2 (11-25) writes it, and from then on a
       rollback needs step 1's image, which reads both.

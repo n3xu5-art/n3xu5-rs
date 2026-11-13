@@ -27,8 +27,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 17 | Core critique ruling 21: the gate flags a change under WORKFLOW §3's paths whose commit has no reviewer line | C | C | same, ruling 21 | Design the trailer first |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 12 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field | H | C | D-40 | Gitea only; check MythOS's remotes first |
-| 19 | RS-113 Collection Deck at `/games/collection` (games, PLAN 0.6) | S | C | `tasks/TASKS.md` RS-113, `docs/design/COLLECTION-DECK.md` | Started 11-12 in a worktree; the priors' own card text waits on Nova's download (design §7) |
-| 20 | RS-114 nine small fixes from the 11-12 audit (manager demotion, private child events, 2 MiB group uploads, ticket replies, retired handles, crew keys, `.ics`, `_home`, checkers decode) | O | C | `tasks/TASKS.md` RS-114 | **Before RS-109:** bugs before refactors. Audit items not in it: the CP-11 hold (parked), quota race and buffering (RS-111), WKD and one recipient (RS-108), uncapped groups and posts per member (needs a design: below), the native client's loopback listener (below) |
+| 19 | RS-114 nine small fixes from the 11-12 audit (manager demotion, private child events, 2 MiB group uploads, ticket replies, retired handles, crew keys, `.ics`, `_home`, checkers decode) | O | C | `tasks/TASKS.md` RS-114 | **Before RS-109:** bugs before refactors. Audit items not in it: the CP-11 hold (parked), quota race and buffering (RS-111), WKD and one recipient (RS-108), uncapped groups and posts per member (needs a design: below), the native client's loopback listener (below) |
 
 ## Waiting on Nova
 
@@ -64,6 +63,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-12 | RS-113 Collection Deck at `/games/collection` (played in a browser by C; your own solves now said aloud) · `oidc-rp` transport: timeout, no redirects, 256 KiB cap · audit of `apps/` (15 findings, 9 briefed as RS-114) · plan to 12-30 (PLAN §7) | S, C; reviewed by C | `dca70c6` `c943e12` `ac583c5` `b4b5175` `62cc944` |
 | 11-12 | All 14 standards conform to `n3xu5.standard-document` (10 converted today, each check given one function per rule, identical results on real records); the core critique ruled | H x10, S; reviewed by C | Vault (not in git); DevOps `6ccc8be` |
 | 11-12 | D-44 step 1 (sealed secrets read AES-GCM too) · D-38 tree record in the gate · D-36/D-46 runbook checks | C | `5a31c16` `1af6e84` `409540f` |
 | 11-12 | RS-107 Matrix client discovery (OpenCode stalled on its first shell call; written by C) | C | `af70cf2` |

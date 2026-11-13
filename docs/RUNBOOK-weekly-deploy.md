@@ -76,6 +76,10 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 - [ ] **D-44 step 1 goes out; step 2 is next week.** This deploy only *reads* the new sealed format.
       Rollback stays a plain `redeploy.sh` rollback. Step 2 (11-25) writes it, and from then on a
       rollback needs step 1's image, which reads both.
+- [ ] **A new public game, Collection Deck** (`/games/collection`, listed on `/games`): our edition of
+      the CIA's training card game, against the computer, no account. Its credit line names the CIA
+      designer, the FOIA requesters and the two 2018 editions (`docs/design/COLLECTION-DECK.md` §6).
+      Drop it by removing its line from `games.rs`'s `routes()`.
 - [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
 
 ### Going out with the server (one `redeploy.sh`)

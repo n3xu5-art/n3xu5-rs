@@ -762,6 +762,8 @@ pub struct Game {
     over: bool,
     /// What the computer did in the last [`Game::play`], in words.
     pub computer_note: Option<String>,
+    /// What the human's last move did, in words ("You solved …" included).
+    pub human_note: Option<String>,
 }
 
 pub fn slot_letter(slot: usize) -> char {
@@ -792,6 +794,7 @@ impl Game {
             idle: 0,
             over: false,
             computer_note: None,
+            human_note: None,
         };
         for slot in 0..SLOTS {
             game.deal(slot);
@@ -1205,7 +1208,7 @@ impl Game {
             return Err(Illegal("not your turn"));
         }
         self.computer_note = None;
-        self.apply(human)?;
+        self.human_note = Some(self.apply(human)?);
         while !self.over && self.turn == COMPUTER {
             let action = self.computer_move();
             let note = self.apply(action)?;

@@ -18,14 +18,10 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12; step 3 (drop chacha) a week after step 2 |
 | 9 | RS-110 one Markdown renderer in `crates/core` (D-42) | O | C | `tasks/TASKS.md` RS-110 | After RS-109 |
-| 10 | RS-109 one JSON reply helper (D-43) | O | C | `tasks/TASKS.md` RS-109 | After RS-114 (bugs first; one OpenCode run at a time) |
+| 10 | RS-109 one JSON reply helper (D-43) | O | C | `tasks/TASKS.md` RS-109 | Running 11-18 (OpenCode, `n3xu5-rs-oc2`) |
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
-| 16 | Core critique rulings 6 and 8: SD-14 warns below 1.0.0; the compliance report gains an "enforced by" column (check or review) | H | C | `~/DevOps/docs/CRITIQUE-2026-11-12-core.md` §3 | Vault `00-core/checks/check_standard_doc.py` and its test; the test must cover both |
-| 17 | Core critique ruling 21: the gate flags a change under WORKFLOW §3's paths whose commit has no reviewer line | C | C | same, ruling 21 | Design the trailer first |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
-| 12 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field | H | C | D-40 | Gitea only; check MythOS's remotes first |
-| 19 | RS-114 nine small fixes from the 11-12 audit (manager demotion, private child events, 2 MiB group uploads, ticket replies, retired handles, crew keys, `.ics`, `_home`, checkers decode) | O | C | `tasks/TASKS.md` RS-114 | **Before RS-109:** bugs before refactors. Audit items not in it: the CP-11 hold (parked), quota race and buffering (RS-111), WKD and one recipient (RS-108), uncapped groups and posts per member (needs a design: below), the native client's loopback listener (below) |
 
 ## Waiting on Nova
 
@@ -47,7 +43,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Caps on groups and board posts per member, counted against the disk guard (audit 11-12, 6) | Storage policy, ties into the quota design |
-| The native client's loopback sign-in listener takes the first connection, with no timeout (`crates/member`, audit 11-12, 15) | Sign-in |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
 
 ## Parked for review
@@ -61,6 +56,11 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-18 | Native sign-in's loopback wait (audit 11-12, 15): only a `/callback` with the right `state` ends it; strays answered and ignored; 5 s per connection, 8 KiB line, 10 min overall; cancel needs the Canceller's secret; an IdP `error` ends it | C | `438b784` |
+| 11-18 | Core critique ruling 21: `scripts/review-check.sh` in the gate; WORKFLOW §3 commits carry `Reviewed-by:` | C | `1c57548` |
+| 11-18 | Core critique rulings 6 and 8: SD-14 warns below 1.0.0 (all ten 0.x standards now show it); `--report` has an "enforced by" column; 32 tests pass | H; rerun and read by C | Vault (not in git) |
+| 11-18 | D-40 MythOS `LICENSE` (GPL-3.0-or-later) and `package.json` licence field; pushed to gitea only | C | MythOS `62554d8` |
+| 11-18 | RS-114 nine small fixes from the 11-12 audit | O; reviewed by C | `2c8696f` |
 | 11-18 | Pin the newer Craft apps (7 bridged; DeckCraft, FigCraft and FilmCraft open from Drive); DeckCraft and GridCraft checked in a browser | S; reviewed and browser-checked by C | `e83c31e` |
 | 11-18 | RS-108 the audit's last small bounds; review trimmed `to` | O; reviewed by C | `b5eedd6` |
 | 11-12 | RS-113 Collection Deck at `/games/collection` (played in a browser by C; your own solves now said aloud) · `oidc-rp` transport: timeout, no redirects, 256 KiB cap · audit of `apps/` (15 findings, 9 briefed as RS-114) · plan to 12-30 (PLAN §7) | S, C; reviewed by C | `dca70c6` `c943e12` `ac583c5` `b4b5175` `62cc944` |

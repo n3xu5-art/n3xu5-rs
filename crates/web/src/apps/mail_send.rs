@@ -136,6 +136,66 @@ fn public_dns_name(d: &str) -> bool {
             .is_some_and(|tld| tld.bytes().any(|b| b.is_ascii_alphabetic()))
 }
 
+/// A WKD response body is read with a cap (audit 2026-11-11 §3.6): a real key is a few KiB,
+/// so anything near a mebibyte isn't one, and the lookup fetches from a domain the member
+/// chose.
+const WKD_MAX: usize = 1 << 20;
+
+/// A body read chunk by chunk: `Some(Ok(bytes))` per chunk, `Some(Err(_))` on failure, `None`
+/// at the end. [`WkdBody`] wraps `reqwest`'s `Response::chunk()`; tests feed anything.
+trait WkdChunks {
+    async fn next_chunk(&mut self) -> Option<Result<Bytes, ()>>;
+}
+
+struct WkdBody<'a>(&'a mut reqwest::Response);
+
+impl WkdChunks for WkdBody<'_> {
+    async fn next_chunk(&mut self) -> Option<Result<Bytes, ()>> {
+        match self.0.chunk().await {
+            Ok(Some(b)) => Some(Ok(b)),
+            Ok(None) => None,
+            Err(_) => Some(Err(())),
+        }
+    }
+}
+
+/// Reads the body capped at `max` bytes. Over the cap, or on any chunk error, it's `None`:
+/// the lookup fails like any other (audit 2026-11-11 §3.6).
+async fn wkd_capped(mut src: impl WkdChunks, max: usize) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    loop {
+        match src.next_chunk().await {
+            Some(Ok(chunk)) => {
+                if buf.len().saturating_add(chunk.len()) > max {
+                    return None;
+                }
+                buf.extend_from_slice(&chunk);
+            }
+            Some(Err(())) => return None,
+            None => return Some(buf),
+        }
+    }
+}
+
+/// The `to` field is exactly one address: no separators or whitespace, one `@` with text on
+/// both sides (audit 2026-11-11 §3.7). Anything else would hand the relay more than one
+/// recipient, or a display-name form, or an empty side.
+fn one_address(v: &str) -> bool {
+    !v.is_empty()
+        && !v.chars().any(char::is_whitespace)
+        && !v.contains([',', ';', '<', '>'])
+        && v.matches('@').count() == 1
+        && !v.starts_with('@')
+        && !v.ends_with('@')
+}
+
+/// The subject becomes a header, so it's bounded (audit 2026-11-11 §3.7).
+const SUBJECT_MAX: usize = 300;
+
+fn subject_too_long(subject: &str) -> bool {
+    subject.chars().count() > SUBJECT_MAX
+}
+
 /// `resolveRecipientKey`: (the keys to encrypt to, is this a crew address).
 async fn recipient_keys(
     state: &AppState,
@@ -173,11 +233,11 @@ async fn recipient_keys(
     );
     let fetched = async {
         let client = crate::net::public_client(std::time::Duration::from_secs(10)).ok()?;
-        let res = client.get(url).send().await.ok()?;
+        let mut res = client.get(url).send().await.ok()?;
         if !res.status().is_success() {
             return None;
         }
-        let bytes = res.bytes().await.ok()?;
+        let bytes = wkd_capped(WkdBody(&mut res), WKD_MAX).await?;
         Cert::from_bytes(&bytes).ok()
     }
     .await;
@@ -676,6 +736,8 @@ fn form_fields(body: &[u8]) -> Fields {
         };
         *slot = Some(v); // formData → object: the last value wins
     }
+    // A pasted or autofilled address often carries a space at either end; it's still one address.
+    f.to = f.to.map(|t| t.trim().to_string());
     f
 }
 
@@ -728,6 +790,16 @@ pub async fn web(
     let mut f = parse_form(headers, body);
     if s(&f.to).is_empty() || s(&f.body).is_empty() {
         return Ok(compose_form(&f, &err_note("to and message required"), sess));
+    }
+    if !one_address(s(&f.to)) {
+        return Ok(compose_form(&f, &err_note("one address, please"), sess));
+    }
+    if subject_too_long(s(&f.subject)) {
+        return Ok(compose_form(
+            &f,
+            &err_note("that subject is too long (300 characters at most)"),
+            sess,
+        ));
     }
     let total: usize = f.files.iter().map(|a| a.bytes.len()).sum();
     if total > MAX_ATTACHMENTS {
@@ -893,6 +965,16 @@ async fn send(
     else {
         return Ok(compose_form(&f, &err_note("missing fields"), sess));
     };
+    if !one_address(s(&f.to)) {
+        return Ok(compose_form(&f, &err_note("one address, please"), sess));
+    }
+    if subject_too_long(s(&f.subject)) {
+        return Ok(compose_form(
+            &f,
+            &err_note("that subject is too long (300 characters at most)"),
+            sess,
+        ));
+    }
     let to = s(&f.to);
     let (keys, is_crew) = recipient_keys(state, db, &to.to_lowercase()).await?;
     if is_crew && keys.is_empty() {
@@ -1075,6 +1157,9 @@ async fn api_preview(
     if !truthy(b.get("to")) {
         return Ok(err(StatusCode::BAD_REQUEST, "to required"));
     }
+    if !one_address(text(b.get("to")).trim()) {
+        return Ok(err(StatusCode::BAD_REQUEST, "one address, please"));
+    }
     let db = state.db().await;
     if let Some(why) = too_new(&state, sess).await {
         return Ok(err(StatusCode::FORBIDDEN, why));
@@ -1085,7 +1170,7 @@ async fn api_preview(
             "no sending address on file (ask admin)",
         ));
     };
-    let to = text(b.get("to"));
+    let to = text(b.get("to")).trim().to_string();
     let (keys, is_crew) = recipient_keys(&state, &db, &to.to_lowercase()).await?;
     let has_key = !keys.is_empty();
     Ok(json(format!(
@@ -1116,6 +1201,9 @@ async fn api_send(
     if !truthy(b.get("to")) || !truthy(b.get("body")) {
         return Ok(err(StatusCode::BAD_REQUEST, "to and body required"));
     }
+    if !one_address(text(b.get("to")).trim()) {
+        return Ok(err(StatusCode::BAD_REQUEST, "one address, please"));
+    }
     let db = state.db().await;
     let Some(id) = sender_identity(&state, &db, sess, app.site.domain()).await? else {
         return Ok(err(
@@ -1123,7 +1211,7 @@ async fn api_send(
             "no sending address on file (ask admin)",
         ));
     };
-    let to = text(b.get("to"));
+    let to = text(b.get("to")).trim().to_string();
     let (keys, is_crew) = recipient_keys(&state, &db, &to.to_lowercase()).await?;
     if is_crew && keys.is_empty() {
         return Ok(err(
@@ -1150,6 +1238,12 @@ async fn api_send(
     } else {
         "(no subject)".into()
     };
+    if subject_too_long(&subject) {
+        return Ok(err(
+            StatusCode::BAD_REQUEST,
+            "that subject is too long (300 characters at most)",
+        ));
+    }
     if let Err(e) = relay(
         &state,
         sess,
@@ -1174,6 +1268,71 @@ async fn api_send(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_address_is_a_single_bare_address() {
+        assert!(one_address("a@x.example"));
+        assert!(one_address("crew@n3xu5.art"));
+        assert!(!one_address(""));
+        assert!(!one_address("a@x.example, b@x.example"));
+        assert!(!one_address("a@x.example; b@x.example"));
+        assert!(!one_address("Name <a@x.example>"));
+        assert!(!one_address("a b@x.example"));
+        assert!(!one_address("no-at-sign"));
+        assert!(!one_address("two@x.example@y.example"));
+        assert!(!one_address("@x.example"));
+        assert!(!one_address("a@"));
+    }
+
+    #[test]
+    fn the_subject_limit_is_counted_in_characters() {
+        assert!(!subject_too_long(&"a".repeat(300)));
+        assert!(subject_too_long(&"a".repeat(301)));
+        // Non-ASCII counts as characters, not bytes.
+        assert!(!subject_too_long(&"é".repeat(300)));
+        assert!(subject_too_long(&"é".repeat(301)));
+        // An astral character is one character (JS String length would say 2; ours is
+        // characters either way, as RS-98's GUEST_MESSAGE_MAX port is).
+        assert!(!subject_too_long(&"🦀".repeat(300)));
+        assert!(subject_too_long(&"🦀".repeat(301)));
+    }
+
+    #[tokio::test]
+    async fn the_wkd_reader_stops_at_the_cap_and_on_errors() {
+        fn chunks(v: Vec<Result<Vec<u8>, ()>>) -> impl WkdChunks {
+            struct T(std::vec::IntoIter<Result<Vec<u8>, ()>>);
+            impl WkdChunks for T {
+                async fn next_chunk(&mut self) -> Option<Result<Bytes, ()>> {
+                    self.0.next().map(|r| r.map(Bytes::from))
+                }
+            }
+            T(v.into_iter())
+        }
+        let kib = |n: usize| vec![0u8; n];
+        // Exactly at the cap is fine; one byte over is not.
+        assert_eq!(
+            wkd_capped(chunks(vec![Ok(kib(64)), Ok(kib(WKD_MAX - 64))]), WKD_MAX)
+                .await
+                .unwrap()
+                .len(),
+            WKD_MAX
+        );
+        assert!(
+            wkd_capped(chunks(vec![Ok(kib(64)), Ok(kib(WKD_MAX - 63))]), WKD_MAX)
+                .await
+                .is_none()
+        );
+        assert!(wkd_capped(chunks(vec![Err(())]), WKD_MAX).await.is_none());
+        assert!(
+            wkd_capped(chunks(vec![Ok(kib(10)), Err(()), Ok(kib(10))]), WKD_MAX)
+                .await
+                .is_none()
+        );
+        assert_eq!(
+            wkd_capped(chunks(vec![]), WKD_MAX).await.unwrap(),
+            Vec::<u8>::new()
+        );
+    }
 
     #[test]
     fn a_body_of_nothing_but_quote_marks_renders_instead_of_overflowing() {

@@ -57,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
                     Ok(n) => tracing::debug!("purged {n} expired rows"),
                     Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
                 }
+                state.limiters().await.shrink();
             }
         });
     }

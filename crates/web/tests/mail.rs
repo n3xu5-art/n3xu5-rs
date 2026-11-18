@@ -179,6 +179,121 @@ async fn sending_encrypts_to_crew_and_styles_plain_markdown() {
     );
 }
 
+#[tokio::test]
+async fn the_to_field_is_one_address_and_the_subject_is_bounded() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+
+    // The form compose preview refuses anything but a single bare address, before anything
+    // else happens to it.
+    let r = alice
+        .post(
+            "/mail/compose",
+            &[
+                ("to", "a@x.example, b@x.example"),
+                ("subject", "s"),
+                ("body", "hi"),
+            ],
+        )
+        .await;
+    assert!(r.body.contains("one address, please"), "{}", r.body);
+
+    // The form send path: same refusal, then the subject bound.
+    let r = alice
+        .post(
+            "/mail/send",
+            &[("to", "a@x.example;b@x.example"), ("body", "hi")],
+        )
+        .await;
+    assert!(r.body.contains("one address, please"), "{}", r.body);
+    let long = "x".repeat(301);
+    let r = alice
+        .post(
+            "/mail/send",
+            &[
+                ("to", "someone@example.org"),
+                ("subject", &long),
+                ("body", "hi"),
+            ],
+        )
+        .await;
+    assert!(
+        r.body
+            .contains("that subject is too long (300 characters at most)"),
+        "{}",
+        r.body
+    );
+    assert_eq!(state.0.mailer.outbox().len(), 0, "nothing was relayed");
+    let ok = "x".repeat(300);
+    let r = alice
+        .post(
+            "/mail/send",
+            &[
+                ("to", "someone@example.org"),
+                ("subject", &ok),
+                ("body", "hi"),
+            ],
+        )
+        .await;
+    assert!(r.body.contains("delivered to"), "{}", r.body);
+
+    // A space either side of a pasted address is still one address, and isn't sent on.
+    let r = alice
+        .post(
+            "/mail/send",
+            &[("to", " someone@example.org "), ("body", "hi")],
+        )
+        .await;
+    assert!(r.body.contains("delivered to"), "{}", r.body);
+    assert_eq!(
+        state
+            .0
+            .mailer
+            .outbox()
+            .last()
+            .map(|m| m.to.clone())
+            .as_deref(),
+        Some("someone@example.org")
+    );
+
+    // The JSON API: the same `to` rule.
+    let r = alice
+        .send(
+            Request::post("/api/mail/send").header("content-type", "application/json"),
+            Body::from(r#"{"to":"a@x.example, b@x.example","body":"hi"}"#),
+        )
+        .await;
+    assert_eq!(r.body, r#"{"error":"one address, please"}"#);
+    let long_json = format!(
+        r#"{{"to":"someone@example.org","subject":"{}","body":"hi"}}"#,
+        "x".repeat(301)
+    );
+    let r = alice
+        .send(
+            Request::post("/api/mail/send").header("content-type", "application/json"),
+            Body::from(long_json),
+        )
+        .await;
+    assert_eq!(
+        r.body,
+        r#"{"error":"that subject is too long (300 characters at most)"}"#
+    );
+    let ok_json = format!(
+        r#"{{"to":"someone@example.org","subject":"{}","body":"hi"}}"#,
+        "x".repeat(300)
+    );
+    let r = alice
+        .send(
+            Request::post("/api/mail/send").header("content-type", "application/json"),
+            Body::from(ok_json),
+        )
+        .await;
+    assert_eq!(
+        r.body,
+        r#"{"ok":true,"encrypted":false,"to":"someone@example.org"}"#
+    );
+}
+
 /// A compose form as a browser posts it with files chosen.
 fn multipart(fields: &[(&str, &str)], files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
     let boundary = "----n3xu5test7MA4YWxkTrZu0gW";

@@ -40,6 +40,8 @@ end to end. D-24 adds **LibreOffice** as the second answer to the same problem:
 | Maturity | alpha, fast-moving | decades, very complete |
 | Formats | DOCX, XLSX, PPTX, PDF | ODF natively, plus the OOXML set |
 
+Built 2026-11-18: `OFFICE.md` §8 has what it does and the members' how-to.
+
 Neither is the "real" one. The files page offers both whenever both fit the file, and it
 never stores anything that only one of them can read.
 

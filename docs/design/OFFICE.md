@@ -257,3 +257,44 @@ CADCraft 0.20.1, DeckCraft 0.18.1, FigCraft 0.18.1 and FilmCraft 0.20.1, each ch
   retry with a real file on the first test after deploy.
 - **Ships** with the next weekly deploy (`redeploy.sh` copies new versions to `/opt/n3xu5d/office`). The
   old version folders stay in `static/office/` until `bin/devops-clean.sh` clears them.
+
+## 8. Open in LibreOffice (D-24, built 2026-11-18)
+
+UPSTREAM.md §2 promised LibreOffice beside the Craft apps; this is it. GridCraft 0.19.1 opens `.ods` as
+values only and can't write it (`upstream/artcraft/0003-gridcraft-ods.md`), so until upstream's ODS
+work lands, Calc files need a desktop path.
+
+- **What it does:** for `.ods`, `.odt`, `.odp`, `.xlsx`, `.docx` and `.pptx`, Drive's ⋯ menu and the
+  `/files` editor panel offer **Open in LibreOffice**. The file is decrypted in the tab and downloaded
+  under its own name, and a small dialog takes the edited copy back: **upload edited version**
+  encrypts it in the tab and saves over the original (`POST /api/files?replace=<id>`, or a shared
+  folder's revision check). A file of another type (say the member saved as `.xlsx`) becomes a new file
+  beside it instead.
+- **One way:** `openLocally` in `office.mjs` reads and saves through the same `io` as the in-browser
+  apps (`editorIo` in Drive, `personalFile` on `/files`). No new encryption code.
+- **Order:** LibreOffice is listed first. For `.ods`, GridCraft's option carries one line: "opens the
+  data; formulas and formatting stay in the original; saving makes an .xlsx copy" (`caveat()`).
+- **Only where an office host exists:** Drive loads `office.mjs` only when the site has one, so a site
+  without an office host has no LibreOffice option either (it still has Download).
+
+**How to, for members:**
+
+1. In Drive, open the ⋯ menu on the file and choose **Open in LibreOffice**. Your browser downloads a
+   decrypted copy.
+2. Open that copy in LibreOffice, edit, and save it. Keep the same format: if LibreOffice asks, choose
+   to keep the current one.
+3. Back in the dialog, choose **upload edited version** and pick the saved file. It's encrypted in your
+   browser and replaces the original.
+4. Choose **done**, then delete the downloaded copy from your computer: it isn't encrypted.
+
+**Checked in a browser 2026-11-18** (local test mode: the co-op on `localhost`, the office on
+`127.0.0.1`, seeded `bob` with keys made in the browser). A small `.ods` made by LibreOffice (a
+formula cell `=B2*2`) was uploaded through Drive's own file input; Open in LibreOffice downloaded
+exactly its bytes; a copy edited by LibreOffice (headless, the input changed from 3 to 5, so the
+formula reads 10) went through upload edited version as `?replace=1`. Drive still listed one file,
+stored as ciphertext (28 bytes larger), which decrypted to the edited bytes. `/files` showed both
+options with the caveat line.
+
+**Not checked:** the OOXML types and `.odt`/`.odp` beyond their listing (same code path), a shared
+folder's revision conflict through this dialog, and a member's real desktop LibreOffice opening the
+download (headless LibreOffice stood in).

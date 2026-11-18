@@ -1,6 +1,6 @@
 # 0004: a visual web design app, offered as a community project  (project: storytold/artcraft, shape: comment on existing app requests, then a candidate app)
 
-**State:** drafted (2026-11-18). Nothing posted.
+**State:** #2220 comment posted (https://github.com/storytold/artcraft/issues/2220#issuecomment-6984019614); #2133 follow-up drafted, not posted.
 **Noticed:** 2026-11-07, Nova wants a visual web design tool in the spirit of Macaw (PLAN-2026-11
 row 0.7). On 11-18 the survey (`docs/design/WEBCRAFT.md`) found ArtCraft's community already asking
 for one.
@@ -85,11 +85,10 @@ rather it be a FigCraft mode (#2183).
 
 > This overlaps a lot with #2220. I've put a concrete plan there for a visual site editor built on
 > FigCraft's model and code export, writing plain HTML/CSS you own, as this request describes:
-> <link to the #2220 comment>. Happy to take the discussion wherever the maintainers prefer.
+> https://github.com/storytold/artcraft/issues/2220#issuecomment-6984019614. Happy to take the discussion wherever the maintainers prefer.
 
 **Before posting:**
 - Read both threads again for anything new since 11-18.
-- Fill in the #2133 link once the #2220 comment is up.
 - Nova posts both from her account (UPSTREAM.md: AI help disclosed, as RFC-0006 welcomes).
 - Checked 11-18: figcraft#1344 (semantic roles in export) was declined, so no FigCraft PR is
   offered.
@@ -111,3 +110,6 @@ house rules and gate (`cargo xtask ci`).
 - 2026-11-18: drafted from the survey (`docs/design/WEBCRAFT.md`). Found figcraft#1344 declined
   (semantic roles in FigCraft's export), so the draft offers no FigCraft PR and asks about
   depending on FigCraft's crates instead. Not posted.
+- 2026-11-18: #2220 comment posted on Nova's go (https://github.com/storytold/artcraft/issues/2220#issuecomment-6984019614). Changes from the draft: paragraphs
+  unwrapped, cross-repo links given in full, "I run a small co-op" softened to "I'm building a
+  small co-operative platform". The #2133 follow-up now links it; not posted.

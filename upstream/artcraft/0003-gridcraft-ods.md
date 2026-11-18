@@ -1,6 +1,6 @@
 # 0003: LibreOffice Calc files in GridCraft  (project: storytold/gridcraft, shape: test report on an open PR, then fixture PRs)
 
-**State:** drafted; fixtures made and PR #1575 tested (2026-11-18, `0003-fixtures/`). Nothing posted.
+**State:** PR #1575 tested; fixtures public at https://gist.github.com/N0V4P4X/eaa2285dd02c17b1423d08d4a7c8d6e4; comment drafted, not posted.
 **Noticed:** 2026-11-18, by Nova: GridCraft handles LibreOffice Calc files poorly. Drive sends every
 `.ods` to GridCraft (`office.mjs`, `EXTENSIONS.gridcraft`).
 
@@ -118,15 +118,15 @@ version 0.7.0), so it needs a rebase whatever happens. alehel's groundwork PRs l
 > 2. **The saved active sheet is ignored** when all sheets are visible: it opens on the first
 >    one (as #4441 reports for main).
 >
-> The files, the expected values and the script are here if they're useful: <link>. Happy to
+> The files, the expected values and the script are here if they're useful: https://gist.github.com/N0V4P4X/eaa2285dd02c17b1423d08d4a7c8d6e4. Happy to
 > rerun them on the split PRs as they land, or to open a PR adding the files as test fixtures
 > with `ATTRIBUTION.md` rows.
 >
 > (An AI agent helped me make the files, write the script and draft this comment.)
 
-Before posting: replace `<link>` with wherever the fixtures are published (a gist, or the
-co-op's public Gitea mirror), and ask in the comment whether alehel's split PRs are now the place
-to test instead.
+The files are published as a public gist: https://gist.github.com/N0V4P4X/eaa2285dd02c17b1423d08d4a7c8d6e4 (CC0, 25 files, 2026-11-18). Before
+posting, consider asking in the comment whether alehel's split PRs are now the place to test
+instead.
 
 ## Our side (n3xu5), meanwhile
 - **"Open in LibreOffice" for `.ods`.** UPSTREAM.md §2 promises the desktop path (decrypt in the
@@ -167,3 +167,4 @@ To do:
 - 2026-11-18: tested. GridCraft 0.19.1 (release .deb, SHA-256 checked) and PR #1575 built from
   `c6beff77`, with `check.py`. The PR fixes nearly everything; found an array-formula `#SPILL!`,
   and #4441 still applies. The draft comment is now a test report.
+- 2026-11-18: fixtures published as a public gist (https://gist.github.com/N0V4P4X/eaa2285dd02c17b1423d08d4a7c8d6e4), on Nova's go.

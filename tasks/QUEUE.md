@@ -61,7 +61,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
-| 11-18 | Pin the newer Craft apps (7 bridged; DeckCraft, FigCraft and FilmCraft open from Drive); DeckCraft and GridCraft checked in a browser | S; reviewed and browser-checked by C | (this commit) |
+| 11-18 | Pin the newer Craft apps (7 bridged; DeckCraft, FigCraft and FilmCraft open from Drive); DeckCraft and GridCraft checked in a browser | S; reviewed and browser-checked by C | `e83c31e` |
 | 11-18 | RS-108 the audit's last small bounds; review trimmed `to` | O; reviewed by C | `b5eedd6` |
 | 11-12 | RS-113 Collection Deck at `/games/collection` (played in a browser by C; your own solves now said aloud) · `oidc-rp` transport: timeout, no redirects, 256 KiB cap · audit of `apps/` (15 findings, 9 briefed as RS-114) · plan to 12-30 (PLAN §7) | S, C; reviewed by C | `dca70c6` `c943e12` `ac583c5` `b4b5175` `62cc944` |
 | 11-12 | All 14 standards conform to `n3xu5.standard-document` (10 converted today, each check given one function per rule, identical results on real records); the core critique ruled | H x10, S; reviewed by C | Vault (not in git); DevOps `6ccc8be` |

@@ -20,6 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
+| 21 | WebCraft WC-07a `edit` (commands, undo), then WC-07b `style` (export's layout knowledge as typed values, golden files unchanged), then WC-07c `preview` (taffy) and export's base rules | H | C for 07b and 07c | `WebDev/webcraft/docs/gaps.md`, design `docs/editor.md` | `gitea` only. 07a is independent of 07b; 07c needs 07b. 07c adds `taffy` (never its `parse` feature) and changes `style.css` (reset, font): read the golden diff. Run `bin/devops-clean.sh` before WC-07d (egui build) |
 
 ## Waiting on Nova
 
@@ -40,7 +41,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
-| WebCraft WC-05, WC-07, WC-08: design tokens, the editor shell, an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | Each needs a design written before any brief (WC-06's is done: `docs/reflow.md`) |
+| WebCraft WC-05 design tokens, WC-07d onwards (the editor window, panels, canvas, code view, drawing: brief each when the one before lands), WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
 
 ## Parked for review
 

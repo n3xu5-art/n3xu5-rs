@@ -57,8 +57,9 @@ async fn following_the_first_legal_link_twenty_times_keeps_returning_200() {
 async fn a_made_up_move_is_refused() {
     let mut c = client().await;
     let start = c.get("/games/collection").await.location.unwrap();
-    // Slot 3 doesn't exist, and a Denial with nothing committed isn't legal.
-    for junk in ["03", "zz", "5", "50"] {
+    // Slot 3 doesn't exist (as a commit or an obstacle), "zz" isn't a move, "5" is half of one.
+    // (Not "50": with a Leak dealt first it's legal, and the seed is random.)
+    for junk in ["03", "53", "zz", "5"] {
         let page = c.get(&format!("{start}{junk}")).await;
         assert_eq!(page.status, StatusCode::BAD_REQUEST, "{junk}");
         assert!(

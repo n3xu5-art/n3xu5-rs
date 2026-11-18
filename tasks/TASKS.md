@@ -1409,6 +1409,44 @@ rule makes some problem unwinnable; `just check` needs a new crate.
 other than adding classes to the existing games stylesheet if one exists (list any you add).
 **Done when:** `scripts/gate.sh` prints `GATE PASS`, and `grep -c "Clopper" crates/web/src/apps/collection.rs` is at least 1.
 
+### RS-115 — caps on groups and posts per member (D-48) · O · M · brief (C, 2026-11-18)
+D-48 in `tasks/00-RESTACK.md` (read it first). Change `crates/web/src/apps/groups.rs`,
+`crates/web/src/apps/board.rs` and tests only. Migration `0031_author_indexes.sql` is already written
+and committed: don't touch `crates/db`.
+
+1. **One counter**, in `crates/web/src/apps/board.rs`, beside `throttled`:
+   `pub(crate) async fn posts_today(db: &SqlitePool, user_id: i64) -> sqlx::Result<i64>`: the
+   number of rows by `author_id = user_id` with `created_at > now - 86400` in `group_posts`, plus
+   `forum_posts`, plus `forum_threads`, as one query with three scalar subqueries. Add
+   `pub(crate) const POSTS_PER_DAY: i64 = 200;` and `const GROUPS_OWNED_MAX: i64 = 50;` in
+   `groups.rs`.
+2. **Forum threads and replies** (`board.rs`: `forum_view` and `thread_root`, the two places that
+   call `throttled` before inserting): right after the `throttled` check, refuse when
+   `posts_today(..) >= POSTS_PER_DAY`, with the same `fail(..)` call shape and
+   `StatusCode::TOO_MANY_REQUESTS`, text `you've posted 200 times today; the limit resets over the next day`.
+   Then, before the insert, `if let Some(full) = crate::disk::refuse(state, text.len() as u64)`:
+   return `full` (find how the handler reaches `state`; if it has none, stop and report).
+3. **Group posts** (`groups.rs`, `api_post_create`): before the insert, the same daily check,
+   answering `AppError::new(StatusCode::TOO_MANY_REQUESTS, "<the same text>").into_response()`;
+   then `crate::disk::refuse(&state, body_ct.len() as u64)` as `api_files_upload` does.
+4. **Groups** (`groups.rs`, `api_create`, before `db.begin()`): count
+   `SELECT COUNT(*) FROM groups WHERE owner_id = ?`; at `>= GROUPS_OWNED_MAX` answer
+   `AppError::new(StatusCode::FORBIDDEN, "you own 50 groups, the most one member can; delete one first")`.
+   Then `crate::disk::refuse(&state, (name_ct.len() + wrapped.len()) as u64)`.
+
+**Tests** (follow what's in each file): in `crates/web/tests/groups.rs`, a member who owns 50
+groups (insert 49 rows directly, create the 50th through the API) is refused the 51st with 403;
+a member with 200 group posts in the last day (insert them directly with `created_at = unixepoch()`)
+is refused the 201st with 429, and one whose 200 are older than a day isn't. In the forum tests
+(`grep -ln "/board/t/" crates/web/tests`), the 201st forum reply in a day is refused and nothing is
+stored. A unit test for `posts_today` counting all three tables isn't needed if the integration
+tests cover each.
+
+**Stop and report** if a handler can't reach `AppState`, or a count needs a migration. **Don't:** add
+crates; change the board's crew posts (`board_post`), sizes, `throttled`, `crates/db` or `tasks/`.
+**Done when:** `just check` passes and `grep -n "posts_today" crates/web/src/apps/*.rs` shows the
+definition plus three call sites.
+
 ### RS-114 — nine small fixes from the 11-12 audit · O · M · brief (C, 2026-11-12)
 From a read-only audit of `crates/web/src/apps` (Sonnet, 11-12), each finding re-read by C. Change
 `crates/web/src`, `crates/board/src/lib.rs` and tests only. One commit per item is fine; one run.

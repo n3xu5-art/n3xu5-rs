@@ -185,6 +185,8 @@ async fn baseline_matches_reference_schema() {
 const POST_BASELINE_INDEXES: &[(&str, &str)] = &[
     ("sessions", "idx_sessions_exp"),
     ("pgp_challenges", "idx_pgp_challenges_exp"),
+    ("forum_posts", "idx_forum_posts_author"), // 0031, D-48
+    ("forum_threads", "idx_forum_threads_author"), // 0031, D-48
 ];
 
 /// Columns migrations 0002+ add to reference tables.

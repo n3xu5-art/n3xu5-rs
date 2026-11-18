@@ -18,6 +18,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12; step 3 (drop chacha) a week after step 2 |
 | 9 | RS-110 one Markdown renderer in `crates/core` (D-42) | O | C | `tasks/TASKS.md` RS-110 | Next OpenCode run |
+| 20 | RS-115 caps on groups and posts per member (D-48, confirmed by Nova 11-18) | O | C | `tasks/TASKS.md` RS-115 | After RS-110; migration 0031 committed with the brief |
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
@@ -40,7 +41,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 |---|---|
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
-| Caps on groups and board posts per member, counted against the disk guard (audit 11-12, 6) | Storage policy, ties into the quota design |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
 
 ## Parked for review

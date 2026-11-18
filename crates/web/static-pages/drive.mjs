@@ -334,7 +334,15 @@ function actions(item, kind) {
       })],
     ];
   }
-  const list = [['Open', () => openItem(item, kind)]];
+  const list = [];
+  // LibreOffice first: it keeps everything in the file (UPSTREAM.md §2).
+  if (kind === 'file' && office && office.opensLocally(item.name)) {
+    list.push(['Open in LibreOffice', acting(() => office.openLocally(item, editorIo(item.folder_id)))]);
+  }
+  const app = kind === 'file' && office && office.appFor(item.name);
+  list.push(list.length && app
+    ? ['Open in ' + office.LABELS[app], () => openItem(item, kind), office.caveat(item.name, app)]
+    : ['Open', () => openItem(item, kind)]);
   if (kind === 'file') list.push(['Download', acting(() => download(item))]);
   if (!source.shared) list.push(['Share', acting(() => shareDialog(item, kind))]);
   list.push(
@@ -366,8 +374,9 @@ function showMenu(anchor, items) {
   closeMenu();
   if (again) return;
   const node = el('div', { className: 'drive-menu' });
-  for (const [label, fn] of items) {
+  for (const [label, fn, hint] of items) {
     const b = el('button', { type: 'button', textContent: label });
+    if (hint) b.append(el('span', { className: 'hint', textContent: hint, style: 'display:block' }));
     b.addEventListener('click', () => { closeMenu(); fn(); });
     node.append(b);
   }

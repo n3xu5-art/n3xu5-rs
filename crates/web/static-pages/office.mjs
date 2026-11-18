@@ -24,7 +24,7 @@ const EXTENSIONS = {
   figcraft: ['figcraft'],
   filmcraft: ['fcproj'],
 };
-const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft', figcraft: 'FigCraft', cadcraft: 'CADCraft', filmcraft: 'FilmCraft' };
+export const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft', figcraft: 'FigCraft', cadcraft: 'CADCraft', filmcraft: 'FilmCraft' };
 
 export function appFor(name) {
   const ext = (name.split('.').pop() || '').toLowerCase();
@@ -32,6 +32,21 @@ export function appFor(name) {
     if (apps[app] && exts.includes(ext)) return app;
   }
   return null;
+}
+
+// LibreOffice, on the member's own computer (D-24, docs/design/UPSTREAM.md §2): the file is
+// decrypted here and downloaded, edited locally, and the edited copy uploaded back, encrypted here.
+// It reads and saves through the same `io` as the in-browser apps, so keys stay with `io`.
+const LIBREOFFICE = ['ods', 'odt', 'odp', 'xlsx', 'docx', 'pptx'];
+const extOf = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : '');
+export const opensLocally = (name) => LIBREOFFICE.includes(extOf(name));
+
+// One line under an app's option when it opens this kind of file only in part. GridCraft 0.19.1
+// imports `.ods` as values and can't write it (upstream/artcraft/0003-gridcraft-ods.md).
+export function caveat(name, app) {
+  return app === 'gridcraft' && extOf(name) === 'ods'
+    ? 'opens the data; formulas and formatting stay in the original; saving makes an .xlsx copy'
+    : '';
 }
 
 function b64urlDecode(s) {
@@ -85,13 +100,25 @@ async function render() {
       continue;
     }
     const app = appFor(name);
-    if (!app) continue;
-    const open = el('button', { type: 'button' }, 'open in ' + LABELS[app]);
-    open.addEventListener('click', () => edit({ id: f.id, name }, app, personalFile(key)));
-    rows.push(el('p', {}, el('strong', {}, name), ' ', open));
+    const local = opensLocally(name);
+    if (!app && !local) continue;
+    const row = el('p', {}, el('strong', {}, name));
+    if (local) {
+      const open = el('button', { type: 'button' }, 'open in LibreOffice');
+      open.addEventListener('click', () => openLocally({ id: f.id, name }, personalFile(key)));
+      row.append(' ', open);
+    }
+    if (app) {
+      const open = el('button', { type: 'button' }, 'open in ' + LABELS[app]);
+      open.addEventListener('click', () => edit({ id: f.id, name }, app, personalFile(key)));
+      row.append(' ', open);
+      const note = caveat(name, app);
+      if (note) row.append(el('br'), el('span', { className: 'hint' }, note));
+    }
+    rows.push(row);
   }
   status.textContent = rows.length
-    ? 'documents open in your browser; the server only stores them encrypted.'
+    ? 'documents open in your browser, or in LibreOffice on your computer; the server only stores them encrypted.'
     : 'no documents to edit yet (upload a .docx above).';
   list.append(...rows);
 }
@@ -162,6 +189,55 @@ export function edit(file, app, io) {
     if (dirty && !confirm('Close without saving your changes?')) return;
     window.removeEventListener('message', onMessage);
     window.removeEventListener('beforeunload', guard);
+    overlay.remove();
+    await io.done();
+  });
+}
+
+// Download the decrypted file, then take the edited copy back. An upload in the same format
+// replaces the original (`io.save` with the file, so `?replace=` or a shared folder's revision); one
+// LibreOffice saved in another format becomes a new file beside it.
+export async function openLocally(file, io) {
+  let current = { ...file };
+  const url = URL.createObjectURL(new Blob([await io.read(current)], { type: 'application/octet-stream' }));
+  el('a', { href: url, download: current.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+  const note = el('p', { className: 'hint', role: 'status' });
+  const pick = el('input', { type: 'file', accept: '.' + extOf(current.name) });
+  const done = el('button', { type: 'button' }, 'done');
+  const box2 = el(
+    'div', { className: 'panel', role: 'dialog', ariaLabel: 'Open in LibreOffice' },
+    el('h2', {}, 'open in LibreOffice'),
+    el('p', {}, 'A decrypted copy of ', el('strong', {}, current.name), ' is downloading. Open it in LibreOffice, edit, and save it as .' + extOf(current.name) + ' (if LibreOffice asks which format, keep the current one).'),
+    el('p', {}, el('label', {}, 'upload edited version: ', pick)),
+    note,
+    el('p', { className: 'hint' }, 'It\'s encrypted in this tab before upload and replaces the original. The downloaded copy on your computer isn\'t encrypted: delete it when you\'re done.'),
+    el('p', {}, done),
+  );
+  const overlay = el('div', {}, box2);
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.6)';
+  box2.style.cssText = 'max-width:36rem;width:100%;background:var(--bg,#111)';
+  document.body.append(overlay);
+  pick.focus();
+
+  pick.addEventListener('change', async () => {
+    const picked = pick.files[0];
+    if (!picked) return;
+    try {
+      const bytes = new Uint8Array(await picked.arrayBuffer());
+      const same = extOf(picked.name) === extOf(current.name);
+      note.textContent = 'encrypting and saving ' + (same ? current.name : picked.name) + '…';
+      const id = await io.save(same ? current.name : picked.name, bytes, same ? current : null);
+      // A conflict in a shared folder kept it as a copy: later uploads go to the copy.
+      if (same && id !== current.id) current = { ...current, id };
+      note.textContent = same ? 'saved over ' + current.name + '.' : 'saved as a new file: ' + picked.name + '.';
+    } catch (err) {
+      note.textContent = 'error: ' + err.message;
+    }
+    pick.value = '';
+  });
+  done.addEventListener('click', async () => {
     overlay.remove();
     await io.done();
   });

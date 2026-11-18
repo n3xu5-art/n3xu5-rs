@@ -173,6 +173,10 @@ async fn the_files_page_offers_the_editor_with_js_on() {
         "text/javascript; charset=utf-8"
     );
     assert!(module.body.contains("from '/udk.mjs'"));
+    assert!(
+        module.body.contains("export async function openLocally"),
+        "Open in LibreOffice (D-24)"
+    );
 }
 
 #[tokio::test]

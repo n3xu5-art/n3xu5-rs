@@ -33,6 +33,13 @@ const THREADS_PER_PAGE: i64 = 30;
 const POSTS_PER_PAGE: i64 = 20;
 const MAX_TITLE: usize = 120;
 const MAX_BODY: usize = 20_000;
+/// D-48: a member writes at most this many posts a rolling day across group posts, forum
+/// threads and forum replies.
+/// Posts a member may write in a rolling day: group posts, forum threads and forum replies
+/// together (D-48). The board's crew posts aren't counted.
+pub(crate) const POSTS_PER_DAY: i64 = 200;
+pub(crate) const POSTS_PER_DAY_MSG: &str =
+    "you've posted 200 times today; the limit resets over the next day";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -696,10 +703,10 @@ async fn forum(
     }
 
     if let Some(id) = path_param(path, "/board/f/") {
-        return forum_view(&db, &sess, &uri, is_post, id, &f, &note).await;
+        return forum_view(&state, &sess, &uri, is_post, id, &f, &note).await;
     }
     if let Some(id) = path_param(path, "/board/t/") {
-        return thread_root(&db, &sess, &uri, is_post, id, &f, &note).await;
+        return thread_root(&state, &sess, &uri, is_post, id, &f, &note).await;
     }
     if let Some(rest) = path.strip_prefix("/board/t/")
         && let Some(id) = rest.strip_suffix("/mod").and_then(parse_id)
@@ -811,7 +818,7 @@ fn path_param(path: &str, prefix: &str) -> Option<i64> {
 }
 
 async fn forum_view(
-    db: &SqlitePool,
+    state: &AppState,
     sess: &Session,
     uri: &Uri,
     is_post: bool,
@@ -819,6 +826,7 @@ async fn forum_view(
     f: &BTreeMap<String, String>,
     note: &str,
 ) -> Result<Response, AppError> {
+    let db = &state.db().await;
     let Some(forum) = forum_row(db, id).await? else {
         return Ok(fail(sess, "no such forum", "/board", StatusCode::NOT_FOUND));
     };
@@ -861,6 +869,17 @@ async fn forum_view(
                 &format!("/board/f/{}", forum.id),
                 StatusCode::TOO_MANY_REQUESTS,
             ));
+        }
+        if posts_today(db, sess.user_id.0).await? >= POSTS_PER_DAY {
+            return Ok(fail(
+                sess,
+                POSTS_PER_DAY_MSG,
+                &format!("/board/f/{}", forum.id),
+                StatusCode::TOO_MANY_REQUESTS,
+            ));
+        }
+        if let Some(full) = crate::disk::refuse(state, text.len() as u64) {
+            return Ok(full);
         }
         let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
         let tid: i64 = sqlx::query_scalar(
@@ -948,7 +967,7 @@ async fn forum_view(
 }
 
 async fn thread_root(
-    db: &SqlitePool,
+    state: &AppState,
     sess: &Session,
     uri: &Uri,
     is_post: bool,
@@ -956,6 +975,7 @@ async fn thread_root(
     f: &BTreeMap<String, String>,
     note: &str,
 ) -> Result<Response, AppError> {
+    let db = &state.db().await;
     let th: Option<ThreadRow> = sqlx::query_as(
         "SELECT id, forum_id, title, author_handle, created_at, last_post_at, last_post_handle, reply_count, pinned, locked FROM forum_threads WHERE id = ? AND deleted_at IS NULL",
     )
@@ -1019,6 +1039,17 @@ async fn thread_root(
                 &format!("/board/t/{}", th.id),
                 StatusCode::TOO_MANY_REQUESTS,
             ));
+        }
+        if posts_today(db, sess.user_id.0).await? >= POSTS_PER_DAY {
+            return Ok(fail(
+                sess,
+                POSTS_PER_DAY_MSG,
+                &format!("/board/t/{}", th.id),
+                StatusCode::TOO_MANY_REQUESTS,
+            ));
+        }
+        if let Some(full) = crate::disk::refuse(state, text.len() as u64) {
+            return Ok(full);
         }
         let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
         let pid: i64 = sqlx::query_scalar(
@@ -1243,6 +1274,20 @@ async fn post_action(
         po.id
     );
     Ok(board_page(sess, &page, StatusCode::OK))
+}
+
+/// This member's posts in the last day, in groups and the forum (D-48). A new thread counts once:
+/// its opening post is a `forum_posts` row.
+pub(crate) async fn posts_today(db: &SqlitePool, user_id: i64) -> sqlx::Result<i64> {
+    let since = i64::try_from(now_secs()).unwrap_or(i64::MAX) - 86_400;
+    sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM group_posts WHERE author_id = ?1 AND created_at > ?2)
+              + (SELECT COUNT(*) FROM forum_posts WHERE author_id = ?1 AND created_at > ?2)",
+    )
+    .bind(user_id)
+    .bind(since)
+    .fetch_one(db)
+    .await
 }
 
 async fn throttled(db: &SqlitePool, user_id: i64) -> sqlx::Result<bool> {

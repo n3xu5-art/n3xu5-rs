@@ -95,6 +95,8 @@ const MAX_CT: usize = 256 * 1024;
 const MAX_WRAPPED: usize = 64 * 1024;
 /// Like [`super::files`]: a file body is `IV || ciphertext`, up to 100 MB.
 const MAX_UPLOAD: usize = 100 * 1024 * 1024;
+/// Groups one member may own (D-48).
+const GROUPS_OWNED_MAX: i64 = 50;
 
 // ── the page ─────────────────────────────────────────────────────────────────
 
@@ -385,6 +387,20 @@ async fn api_create(
             "you have no data key yet (open mail or files once with JavaScript on)",
         )
         .into_response());
+    }
+    let owned: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM groups WHERE owner_id = ?")
+        .bind(uid)
+        .fetch_one(&db)
+        .await?;
+    if owned >= GROUPS_OWNED_MAX {
+        return Ok(AppError::new(
+            StatusCode::FORBIDDEN,
+            "you own 50 groups, the most one member can; delete one first",
+        )
+        .into_response());
+    }
+    if let Some(full) = crate::disk::refuse(&state, (name_ct.len() + wrapped.len()) as u64) {
+        return Ok(full);
     }
     let mut tx = db.begin().await?;
     let gid = sqlx::query("INSERT INTO groups (kind, owner_id, name_ct) VALUES (?, ?, ?)")
@@ -1271,6 +1287,16 @@ async fn api_post_create(
             }
         }
     };
+    if super::board::posts_today(&db, sess.user_id.0).await? >= super::board::POSTS_PER_DAY {
+        return Ok(AppError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            super::board::POSTS_PER_DAY_MSG,
+        )
+        .into_response());
+    }
+    if let Some(full) = crate::disk::refuse(&state, body_ct.len() as u64) {
+        return Ok(full);
+    }
     let id = sqlx::query(
         "INSERT INTO group_posts (group_id, parent_id, key_version, author_id, body_ct)
          VALUES (?, ?, ?, ?, ?)",

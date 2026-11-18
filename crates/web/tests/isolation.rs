@@ -347,3 +347,45 @@ async fn admin_routes_and_tickets_refuse_members() {
         assert!(!r.body.contains("my secret"), "{guess}");
     }
 }
+
+#[tokio::test]
+async fn the_two_hundred_and_first_forum_post_in_a_day_is_refused() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let bob_id = scalar(&state, "SELECT id FROM users WHERE handle = 'bob'").await;
+    let forum: i64 = sqlx::query_scalar(
+        "INSERT INTO forum_forums (category, title) VALUES ('c', 'f') RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let thread: i64 = sqlx::query_scalar("INSERT INTO forum_threads (forum_id, title, author_id, author_handle) VALUES (?, 't', ?, 'bob') RETURNING id")
+        .bind(forum)
+        .bind(bob_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    // A minute old, so the four-second spacing check isn't what refuses the next one.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+         INSERT INTO forum_posts (thread_id, author_id, author_handle, body, created_at)
+         SELECT {thread}, {bob_id}, 'bob', 'x', unixepoch() - 60 FROM n"
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
+    let mut bob = signed_in(&state, "bob").await;
+    let r = bob
+        .post(&format!("/board/t/{thread}"), &[("body", "one too many")])
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert!(r.body.contains("posted 200 times today"), "{}", r.body);
+    assert_eq!(
+        scalar(
+            &state,
+            "SELECT COUNT(*) FROM forum_posts WHERE body = 'one too many'"
+        )
+        .await,
+        0
+    );
+}

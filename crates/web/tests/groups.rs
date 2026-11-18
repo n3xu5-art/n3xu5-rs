@@ -1039,3 +1039,83 @@ async fn a_save_under_a_stale_key_is_refused_after_a_rotation() {
     let r = raw_post(&mut bob, &fresh, &[2; 40]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
 }
+
+#[tokio::test]
+async fn a_member_owns_at_most_fifty_groups() {
+    let (_, state) = Client::new().await;
+    give_keys(&state).await;
+    let alice_id = uid(&state, "alice").await;
+    for _ in 0..49 {
+        sqlx::query("INSERT INTO groups (kind, owner_id, name_ct) VALUES ('shared', ?, 'NM')")
+            .bind(alice_id)
+            .execute(&state.db().await)
+            .await
+            .unwrap();
+    }
+    let mut alice = member(&state, "alice");
+    create_group(&mut alice, "shared").await;
+    let r = json_post(
+        &mut alice,
+        "/api/groups",
+        "{\"kind\":\"shared\",\"name_ct\":\"NM-ABC\",\"wrapped\":\"W-v1\"}",
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert!(r.body.contains("you own 50 groups"), "{}", r.body);
+    let n = kv(
+        &state,
+        &format!("SELECT COUNT(*) FROM groups WHERE owner_id = {alice_id}"),
+    )
+    .await;
+    assert_eq!(n, 50);
+}
+
+#[tokio::test]
+async fn two_hundred_posts_a_day_then_a_wait() {
+    let (_, state) = Client::new().await;
+    give_keys(&state).await;
+    let mut alice = member(&state, "alice");
+    let board = create_group(&mut alice, "board").await;
+    let alice_id = uid(&state, "alice").await;
+    let fill = |at: &'static str| {
+        let state = state.clone();
+        async move {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+                 INSERT INTO group_posts (group_id, key_version, author_id, body_ct, created_at)
+                 SELECT {board}, 1, {alice_id}, 'X', {at} FROM n"
+            )))
+            .execute(&state.db().await)
+            .await
+            .unwrap();
+        }
+    };
+    let post = async |c: &mut Client| {
+        json_post(
+            c,
+            &format!("/api/groups/{board}/posts"),
+            "{\"body_ct\":\"T-ALICE\",\"key_version\":1}",
+        )
+        .await
+    };
+
+    // Two hundred from more than a day ago don't count.
+    fill("unixepoch() - 90000").await;
+    assert_eq!(post(&mut alice).await.status, StatusCode::OK);
+
+    // Two hundred today do: the next is refused and not stored.
+    sqlx::query("DELETE FROM group_posts WHERE body_ct = 'T-ALICE'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    fill("unixepoch()").await;
+    let r = post(&mut alice).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert!(r.body.contains("posted 200 times today"), "{}", r.body);
+    let n = kv(
+        &state,
+        "SELECT COUNT(*) FROM group_posts WHERE body_ct = 'T-ALICE'",
+    )
+    .await;
+    assert_eq!(n, 0);
+}

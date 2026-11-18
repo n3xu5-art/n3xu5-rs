@@ -26,7 +26,7 @@ for t in "$@"; do
   grep -q "^### $t\b" <<<"$briefs" \
     || { echo "$t has no brief in the COMMITTED tasks/TASKS.md: commit the brief first" >&2; exit 2; }
 done
-pgrep -f "opencode run --dir" >/dev/null && { echo "an OpenCode run is already going: one at a time" >&2; exit 2; }
+pgrep -f "^(timeout [^ ]+ )?opencode run --dir" >/dev/null && { echo "an OpenCode run is already going: one at a time" >&2; exit 2; }
 
 fresh() { # leave the worktree clean at main's HEAD; anything there is stashed, never dropped
   if [ ! -d "$wt" ]; then

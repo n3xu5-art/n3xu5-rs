@@ -108,9 +108,10 @@ absolutely. What a web designer needs on top:
 
 ## 6. Next steps (in order)
 
-1. **Clean-room notes on Macaw** from its public videos and docs only: what it did (the "flow"
-   conversion, semantic tagging, breakpoints, global styles), written as behaviour, not as
-   anything copied.
+1. ✅ **Clean-room notes on Macaw** (11-18, `WEBCRAFT-MACAW.md`): from public reviews, interviews
+   and tutorials, fact-checked. Its best-liked feature was per-breakpoint editing with live
+   resize. The main complaints were needless classes in the output, no code editing, no HTML
+   import, and no lists or tables, which is where WebCraft can do better.
 2. **Join the existing requests (Nova posts).** Comment on artcraft#2220 and #2133 with a
    concrete plan: an app built on FigCraft's document model and code export, focused on semantic,
    reflowing, responsive output and multi-page sites, starting in `artcraft-candidates`. Ask

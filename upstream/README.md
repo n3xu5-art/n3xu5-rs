@@ -55,7 +55,8 @@ steps, pointed the other way, are how people contribute to n3xu5** (see `CONTRIB
 | # | Project | What | Shape | State |
 |---|---|---|---|---|
 | [artcraft/0001](artcraft/0001-cross-origin-host-bridge.md) | craft-contrib (WordCraft, GridCraft, PdfCraft, DeckCraft) | the host bridge talks to a parent on another origin | RFC | drafted |
-| [artcraft/0002](artcraft/0002-deckcraft-host-bridge.md) | deckcraft | a host bridge like its siblings' | PR | noticed |
+| [artcraft/0002](artcraft/0002-deckcraft-host-bridge.md) | deckcraft | a host bridge like its siblings' | PR | closed: done upstream (v0.17+) |
+| [artcraft/0003](artcraft/0003-gridcraft-ods.md) | gridcraft | LibreOffice Calc files: test PR #1575 with our own CC0 fixtures, rather than writing competing code | test report, then fixtures PR | drafted |
 | [lemmy/0001](lemmy/0001-no-js-front-end.md) | lemmy-ui-leptos | finish it for use without JavaScript (1.0 API, posting, OIDC, moderation) | issue, then PRs | posted ([#320](https://github.com/LemmyNet/lemmy-ui-leptos/issues/320)); all four steps built locally, 95 no-JS checks pass |
 | [lemmy/MAP](lemmy/MAP.md) | lemmy-ui-leptos, lemmy-client-rs, Lemmy, leptos-fluent, n3xu5 | everything found along the way: the PR stack, small PRs, issues, n3xu5 tasks | map | first batch posted; stack and issues to go |
 | [lemmy/0002](lemmy/0002-small-prs.md) | lemmy-ui-leptos | five small PRs: eruda debug-only, session key from config, recursion limit, Tailwind docs, warnings | PRs | posted ([#321](https://github.com/LemmyNet/lemmy-ui-leptos/pull/321)–[#325](https://github.com/LemmyNet/lemmy-ui-leptos/pull/325)) |

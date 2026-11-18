@@ -20,7 +20,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
-| 19 | WebCraft WC-01 to WC-04, in order: page check, more elements, `.webcraft` save/open, `webcraft export` CLI (PLAN row 0.7) | O | S | `WebDev/webcraft/docs/gaps.md` | Repo `WebDev/webcraft`, gate `just check`, remote `gitea` only. **First:** it has no `opencode.json`, and `scripts/oc-run.sh` is n3xu5-rs-only, so the first run writes one from the pattern (AGENTS.md, OpenCode) or goes to a Haiku subagent instead. WC-03/04 add serde, serde_json, clap (named in the briefs). Output changes need the golden diff read |
 
 ## Waiting on Nova
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-18 | WebCraft WC-01 to WC-04: page check, figure/quote/table elements, `.webcraft` save and open, `webcraft export` (`WebDev/webcraft`, gitea only) | O stalled on WC-01; all four by Haiku, reviewed by C | webcraft `4e3826b`, `ed69d90`, `e399201`, `c6fb11c` |
 | 11-18 | RS-115 caps: 50 groups, 200 posts a day, disk guard on each (D-48) | O stalled; written by C | `f711520` |
 | 11-18 | RS-110 one Markdown renderer (D-42); review closed `/\\host` page links | O; reviewed by C | `fb67aed` |
 | 11-18 | RS-109 one JSON reply helper (D-43); `chat.rs` keeps its own (CORS header) | O; reviewed by C | `413be6b` |

@@ -20,6 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
+| 20 | WebCraft WC-06a to WC-06d, in order: the reflow crate (rows and columns), grids, cuts, property tests | O or H | C | `WebDev/webcraft/docs/gaps.md`, design `docs/reflow.md` | Repo `WebDev/webcraft`, gate `just check`, `gitea` only. OpenCode there has no stall watchdog (WORKFLOW §8): Haiku in its own worktree did WC-01 to 04 in 1–2 min each. WC-06c's diff is read line by line by C; WC-06d adds proptest (dev only) |
 
 ## Waiting on Nova
 
@@ -40,7 +41,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
-| WebCraft WC-05 to WC-08: design tokens, turning free drawing into flow/stack/grid, the editor shell, an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | Each needs a design written before any brief |
+| WebCraft WC-05, WC-07, WC-08: design tokens, the editor shell, an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | Each needs a design written before any brief (WC-06's is done: `docs/reflow.md`) |
 
 ## Parked for review
 

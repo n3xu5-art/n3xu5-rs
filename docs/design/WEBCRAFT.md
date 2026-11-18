@@ -115,17 +115,19 @@ absolutely. What a web designer needs on top:
    concrete plan: an app built on FigCraft's document model and code export, focused on semantic,
    reflowing, responsive output and multi-page sites, starting in `artcraft-candidates`. Ask
    whether they'd rather it be a FigCraft mode (#2183) or a separate candidate app, and whether
-   "WebCraft" or "SiteCraft" fits their naming. To be drafted as `upstream/artcraft/0004`.
-3. **First contribution, useful either way:** semantic elements in FigCraft's HTML export (a tag
-   and alt-text property per node, written out by `html.rs`). It's small, helps FigCraft users now,
-   and is the first brick of WebCraft whichever shape they choose.
+   "WebCraft" or "SiteCraft" fits their naming. Drafted: `upstream/artcraft/0004-webcraft.md`.
+3. **Not a FigCraft PR:** figcraft#1344 (semantic element roles in its export) was declined on
+   10-29 as going beyond the app FigCraft matches. Semantic, web-first output belongs in WebCraft
+   itself, which supports the separate-app choice. The comment asks instead whether a candidate
+   app may depend on FigCraft's crates directly or should wait for them to move into craft-libs.
 4. **Then the candidate app:** a repo in `artcraft-candidates` that depends on FigCraft's crates
    (doc, layout, render, text) and adds the site model, flow conversion, breakpoints and an
    HTML/CSS reader.
 
 **For Nova to decide:** whether the 11-07 decision (a separate app) still holds now that ArtCraft
-has #2183 open on folding apps into modes. This survey doesn't change it; it only means asking
-ArtCraft in step 2 rather than presenting it as settled.
+has #2183 open on folding apps into modes. figcraft#1344 points the same way as her decision
+(web-first output doesn't fit FigCraft), but the comment still asks ArtCraft rather than
+presenting it as settled.
 
 ## Not verified
 Read through the API, not built or run. The survey didn't read FigCraft's `Node` fields in full,

@@ -19,8 +19,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12; step 3 (drop chacha) a week after step 2 |
 | 9 | RS-110 one Markdown renderer in `crates/core` (D-42) | O | C | `tasks/TASKS.md` RS-110 | After RS-109 |
-| 10 | RS-109 one JSON reply helper (D-43) | O | C | `tasks/TASKS.md` RS-109 | After RS-108 (one OpenCode run at a time) |
-| 13 | RS-108 the audit's last small bounds (WKD, one recipient, calendar lengths, IPv6 /64 keys) | O | C | `tasks/TASKS.md` RS-108 | Running 11-12 |
+| 10 | RS-109 one JSON reply helper (D-43) | O | C | `tasks/TASKS.md` RS-109 | After RS-114 (bugs first; one OpenCode run at a time) |
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 16 | Core critique rulings 6 and 8: SD-14 warns below 1.0.0; the compliance report gains an "enforced by" column (check or review) | H | C | `~/DevOps/docs/CRITIQUE-2026-11-12-core.md` §3 | Vault `00-core/checks/check_standard_doc.py` and its test; the test must cover both |
@@ -63,6 +62,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-18 | RS-108 the audit's last small bounds; review trimmed `to` | O; reviewed by C | `b5eedd6` |
 | 11-12 | RS-113 Collection Deck at `/games/collection` (played in a browser by C; your own solves now said aloud) · `oidc-rp` transport: timeout, no redirects, 256 KiB cap · audit of `apps/` (15 findings, 9 briefed as RS-114) · plan to 12-30 (PLAN §7) | S, C; reviewed by C | `dca70c6` `c943e12` `ac583c5` `b4b5175` `62cc944` |
 | 11-12 | All 14 standards conform to `n3xu5.standard-document` (10 converted today, each check given one function per rule, identical results on real records); the core critique ruled | H x10, S; reviewed by C | Vault (not in git); DevOps `6ccc8be` |
 | 11-12 | D-44 step 1 (sealed secrets read AES-GCM too) · D-38 tree record in the gate · D-36/D-46 runbook checks | C | `5a31c16` `1af6e84` `409540f` |

@@ -26,6 +26,11 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "desktop app only; merged into zbus, not a vulnerability" },
     { id = "RUSTSEC-2026-0371", reason = "desktop app only; merged into zbus, not a vulnerability" },
     { id = "RUSTSEC-2026-0372", reason = "desktop app only; merged into zbus, not a vulnerability" },
+    # chrono was declared unmaintained on 2026-11-18, and humantime with it because it wraps chrono.
+    # Both are unmaintained, not vulnerable, and reach us only through object_store 0.14 (n3xu5-store's
+    # S3/B2 client). No release is fixed; they go when object_store drops them (Claude, 2026-11-18).
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, not a vulnerability; object_store 0.14 transitive; no successor release yet" },
+    { id = "RUSTSEC-2026-0542", reason = "unmaintained because it wraps chrono; object_store 0.14 transitive" },
 ]
 
 [licenses]

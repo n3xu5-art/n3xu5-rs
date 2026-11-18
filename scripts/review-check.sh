@@ -4,7 +4,7 @@
 #
 #   scripts/review-check.sh        # list unmarked commits since the cutoff; exit 1 if any
 #
-# A commit marks itself with a trailer, its last paragraph:
+# A commit marks itself with a line of its message (a trailer, by habit before Co-Authored-By):
 #   Reviewed-by: C               the strongest model read every line (someone else wrote it)
 #   Reviewed-by: C (author)      the strongest model wrote it, so nobody else has read it yet
 #                                (ruling 22's recusal: these are listed for Nova's skim)
@@ -26,7 +26,7 @@ mark='^Reviewed-by: (C|C \(author\)|Nova)$'
 bad=0
 while read -r c; do
   git diff-tree --no-commit-id --name-only -r "$c" | grep -qE "$guarded" || continue
-  if git log -1 --format='%(trailers:key=Reviewed-by)' "$c" | grep -qE "$mark"; then continue; fi
+  if git log -1 --format=%B "$c" | grep -qE "$mark"; then continue; fi
   if git notes --ref=review show "$c" 2>/dev/null | grep -qE "$mark"; then continue; fi
   echo "review: unreviewed $(git log -1 --format='%h %s' "$c")"
   bad=1

@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
@@ -94,7 +95,19 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 
 // ── sign-in ───────────────────────────────────────────
 
+/// How long [`SignIn::finish`] waits for the browser before giving up.
+const SIGN_IN_WAIT: Duration = Duration::from_secs(10 * 60);
+/// How long one connection to the loopback port may take to send its request line.
+const CALLBACK_READ: Duration = Duration::from_secs(5);
+/// The longest request line read from it (the callback's is a few hundred bytes).
+const CALLBACK_LINE_MAX: u64 = 8 * 1024;
+
 /// A sign-in under way: the browser goes to [`SignIn::url`], then [`SignIn::finish`] waits for it.
+///
+/// Any program on this computer can connect to the loopback port, and browsers ask it for things
+/// like `/favicon.ico`, so the wait ends only on a `/callback` carrying this sign-in's `state`, on a
+/// cancel carrying [`Canceller`]'s secret, or after [`SIGN_IN_WAIT`]. Anything else is answered and
+/// ignored (audit 2026-11-12, 15).
 pub struct SignIn {
     eps: Endpoints,
     keep: Keep,
@@ -104,6 +117,8 @@ pub struct SignIn {
     verifier: String,
     state: String,
     nonce: String,
+    cancel_secret: String,
+    wait: Duration,
     url: String,
 }
 
@@ -111,6 +126,10 @@ impl SignIn {
     pub fn start(eps: &Endpoints, keep: Keep) -> Result<SignIn> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .map_err(|e| fail(format!("binding a loopback port: {e}")))?;
+        // Polled, so the wait can end on time even when nothing connects.
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| fail(e.to_string()))?;
         let addr = listener.local_addr().map_err(|e| fail(e.to_string()))?;
         let port = addr.port();
         let redirect = format!("http://127.0.0.1:{port}/callback");
@@ -136,6 +155,8 @@ impl SignIn {
             verifier,
             state,
             nonce,
+            cancel_secret: random_token(16),
+            wait: SIGN_IN_WAIT,
             url,
         })
     }
@@ -147,37 +168,79 @@ impl SignIn {
 
     /// A handle that can stop [`SignIn::finish`] from another thread (a Cancel button).
     pub fn canceller(&self) -> Canceller {
-        Canceller { addr: self.addr }
+        Canceller {
+            addr: self.addr,
+            secret: self.cancel_secret.clone(),
+        }
+    }
+
+    /// Wait for the browser's callback with this sign-in's `state`, and return its code.
+    fn wait_for_code(&self) -> Result<String> {
+        let deadline = Instant::now() + self.wait;
+        loop {
+            let mut stream = match self.listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if Instant::now() >= deadline {
+                        return Err(fail("the browser didn't come back in time; sign in again"));
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
+                Err(e) => return Err(fail(format!("waiting for the browser: {e}"))),
+            };
+            // A connection that sends nothing, or too much, is dropped, not waited on.
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(CALLBACK_READ));
+            let mut request = String::new();
+            let Ok(reader) = stream.try_clone() else {
+                continue;
+            };
+            if BufReader::new(reader.take(CALLBACK_LINE_MAX))
+                .read_line(&mut request)
+                .is_err()
+                || !request.ends_with('\n')
+            {
+                continue;
+            }
+            let target = request.split_whitespace().nth(1).unwrap_or("");
+            let (path, query) = target.split_once('?').unwrap_or((target, ""));
+            if path != "/callback" {
+                respond(&mut stream, 404, "Not here.");
+                continue;
+            }
+            let params: BTreeMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
+                .into_owned()
+                .collect();
+            if let Some(secret) = params.get("cancelled") {
+                if *secret == self.cancel_secret {
+                    respond(&mut stream, 200, "Sign-in cancelled.");
+                    return Err(fail("sign-in cancelled"));
+                }
+                respond(&mut stream, 400, "Not this sign-in.");
+                continue;
+            }
+            if params.get("state") != Some(&self.state) {
+                respond(&mut stream, 400, "State didn't match. Try again.");
+                continue;
+            }
+            if let Some(error) = params.get("error") {
+                respond(&mut stream, 400, "The sign-in didn't finish. Try again.");
+                return Err(fail(format!("the IdP ended the sign-in: {error}")));
+            }
+            let Some(code) = params.get("code") else {
+                respond(&mut stream, 400, "No authorization code. Try again.");
+                return Err(fail("the IdP returned no authorization code"));
+            };
+            respond(&mut stream, 200, "Signed in. You can close this window.");
+            return Ok(code.clone());
+        }
     }
 
     /// Wait for the browser to come back, then make the session.
     pub fn finish(self) -> Result<Member> {
-        let (mut stream, _) = self
-            .listener
-            .accept()
-            .map_err(|e| fail(format!("waiting for the browser: {e}")))?;
-        let mut request = String::new();
-        BufReader::new(stream.try_clone().map_err(|e| fail(e.to_string()))?)
-            .read_line(&mut request)
-            .map_err(|e| fail(format!("reading the callback: {e}")))?;
-        let target = request.split_whitespace().nth(1).unwrap_or("");
-        let query = target.split_once('?').map_or("", |(_, q)| q);
-        let params: BTreeMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
-            .into_owned()
-            .collect();
-        if params.get("cancelled").map(String::as_str) == Some("1") {
-            respond(&mut stream, 200, "Sign-in cancelled.");
-            return Err(fail("sign-in cancelled"));
-        }
-        if params.get("state") != Some(&self.state) {
-            respond(&mut stream, 400, "State didn't match. Try again.");
-            return Err(fail("the callback state didn't match"));
-        }
-        let Some(code) = params.get("code") else {
-            respond(&mut stream, 400, "No authorization code. Try again.");
-            return Err(fail("the IdP returned no authorization code"));
-        };
-        respond(&mut stream, 200, "Signed in. You can close this window.");
+        let code = self.wait_for_code()?;
+        let code = &code;
 
         let http = http_client()?;
         let response = http
@@ -218,10 +281,12 @@ impl SignIn {
     }
 }
 
-/// Stops a sign-in from another thread: the loopback listener's address, and a request to it.
+/// Stops a sign-in from another thread: the loopback listener's address, and a request to it
+/// carrying a secret only this process knows, so another program can't cancel it.
 #[derive(Debug, Clone)]
 pub struct Canceller {
     addr: SocketAddr,
+    secret: String,
 }
 
 impl Canceller {
@@ -229,8 +294,10 @@ impl Canceller {
     pub fn cancel(&self) -> Result<()> {
         let mut stream = TcpStream::connect(self.addr)
             .map_err(|e| fail(format!("stopping the sign-in: {e}")))?;
-        let request =
-            "GET /callback?cancelled=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        let request = format!(
+            "GET /callback?cancelled={} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+            self.secret
+        );
         stream
             .write_all(request.as_bytes())
             .map_err(|e| fail(format!("stopping the sign-in: {e}")))?;
@@ -245,7 +312,11 @@ fn respond(stream: &mut TcpStream, status: u16, line: &str) {
     let body = format!("{line}\n");
     let head = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        if status == 200 { "OK" } else { "Bad Request" },
+        match status {
+            200 => "OK",
+            404 => "Not Found",
+            _ => "Bad Request",
+        },
         body.len()
     );
     let _ = stream.write_all(head.as_bytes());
@@ -676,6 +747,74 @@ mod tests {
         let result = waiting.join().expect("the waiting thread");
         let error = result.err().expect("a cancelled sign-in isn't a session");
         assert!(error.to_string().contains("sign-in cancelled"));
+    }
+
+    fn sign_in() -> SignIn {
+        let eps = Endpoints::new("example.test", "idp.test");
+        SignIn::start(&eps, Keep::for_site(&eps.site)).expect("bind a loopback port")
+    }
+
+    /// One request to the loopback port, as a browser or another program would send it.
+    fn hit(addr: SocketAddr, target: &str) -> String {
+        let mut stream = TcpStream::connect(addr).expect("connect");
+        write!(stream, "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").expect("write");
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        answer
+    }
+
+    #[test]
+    fn strays_and_wrong_states_dont_end_the_wait() {
+        let sign_in = sign_in();
+        let (addr, state) = (sign_in.addr, sign_in.state.clone());
+        let waiting = std::thread::spawn(move || sign_in.wait_for_code());
+        assert!(hit(addr, "/favicon.ico").starts_with("HTTP/1.1 404"));
+        assert!(hit(addr, "/callback?state=guess&code=evil").starts_with("HTTP/1.1 400"));
+        // A connection that never says anything is dropped after the read timeout.
+        let silent = TcpStream::connect(addr).expect("connect");
+        let answer = hit(addr, &format!("/callback?state={state}&code=the-code"));
+        drop(silent);
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        let code = waiting.join().expect("the waiting thread").expect("a code");
+        assert_eq!(code, "the-code");
+    }
+
+    #[test]
+    fn only_the_canceller_can_cancel() {
+        let sign_in = sign_in();
+        let (addr, canceller) = (sign_in.addr, sign_in.canceller());
+        let waiting = std::thread::spawn(move || sign_in.wait_for_code());
+        assert!(hit(addr, "/callback?cancelled=1").starts_with("HTTP/1.1 400"));
+        canceller.cancel().expect("reach the loopback listener");
+        let error = waiting
+            .join()
+            .expect("the waiting thread")
+            .expect_err("cancelled");
+        assert!(error.to_string().contains("sign-in cancelled"));
+    }
+
+    #[test]
+    fn the_idps_refusal_ends_the_sign_in() {
+        let sign_in = sign_in();
+        let (addr, state) = (sign_in.addr, sign_in.state.clone());
+        let waiting = std::thread::spawn(move || sign_in.wait_for_code());
+        hit(
+            addr,
+            &format!("/callback?state={state}&error=access_denied"),
+        );
+        let error = waiting
+            .join()
+            .expect("the waiting thread")
+            .expect_err("refused");
+        assert!(error.to_string().contains("access_denied"), "{error}");
+    }
+
+    #[test]
+    fn the_wait_ends_on_time() {
+        let mut sign_in = sign_in();
+        sign_in.wait = Duration::from_millis(300);
+        let error = sign_in.wait_for_code().expect_err("nobody came back");
+        assert!(error.to_string().contains("in time"), "{error}");
     }
 
     #[test]

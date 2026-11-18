@@ -639,10 +639,10 @@ fn the_me_commands_work_against_a_live_instance() {
     assert!(!kept.exists(), "a blob that doesn't open is thrown away");
 }
 
-/// A sign-in can be stopped: the loopback listener takes a `/callback?cancelled=1` request and
-/// `finish` gives up instead of waiting for a browser.
+/// A sign-in ends when the IdP sends the browser back with a refusal; another program's cancel,
+/// without the app's secret, doesn't end it.
 #[test]
-fn a_cancelled_sign_in_returns_an_error() {
+fn a_refused_sign_in_returns_an_error_and_strangers_cant_cancel() {
     let fixture = instance();
     let site = format!("http://127.0.0.2:{}", fixture.port);
     let idp = format!("http://127.0.0.1:{}", fixture.port);
@@ -678,6 +678,15 @@ fn a_cancelled_sign_in_returns_an_error() {
         .and_then(|p| p.parse().ok())
         .expect("the redirect's loopback port");
 
+    let state = url
+        .split("state=")
+        .nth(1)
+        .expect("the authorize URL carries a state")
+        .split('&')
+        .next()
+        .unwrap();
+
+    // Another program's cancel, without the app's secret, is ignored (audit 11-12, 15).
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
         .write_all(
@@ -686,7 +695,18 @@ fn a_cancelled_sign_in_returns_an_error() {
         .unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
-    assert!(answer.contains("Sign-in cancelled"), "answer: {answer}");
+    assert!(answer.contains("Not this sign-in"), "answer: {answer}");
+
+    // The IdP sending the browser back with a refusal ends it.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        stream,
+        "GET /callback?state={state}&error=access_denied HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.contains("didn't finish"), "answer: {answer}");
 
     let status = child.wait().unwrap();
     let mut err = String::new();
@@ -696,8 +716,8 @@ fn a_cancelled_sign_in_returns_an_error() {
         .unwrap()
         .read_to_string(&mut err)
         .unwrap();
-    assert!(!status.success(), "a cancelled sign-in isn't a success");
-    assert!(err.contains("sign-in cancelled"), "stderr: {err}");
+    assert!(!status.success(), "a refused sign-in isn't a success");
+    assert!(err.contains("access_denied"), "stderr: {err}");
     assert!(
         !fixture.home.join(".config/n3xu5").exists(),
         "a cancelled sign-in keeps nothing"

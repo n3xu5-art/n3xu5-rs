@@ -1,6 +1,6 @@
 # 0004: a visual web design app, offered as a community project  (project: storytold/artcraft, shape: comment on existing app requests, then a candidate app)
 
-**State:** #2220 comment posted (https://github.com/storytold/artcraft/issues/2220#issuecomment-6984019614); #2133 follow-up drafted, not posted.
+**State:** posted on #2220 (https://github.com/storytold/artcraft/issues/2220#issuecomment-6984019614) and #2133 (https://github.com/storytold/artcraft/issues/2133#issuecomment-6984036736); waiting for the maintainers' answers.
 **Noticed:** 2026-11-07, Nova wants a visual web design tool in the spirit of Macaw (PLAN-2026-11
 row 0.7). On 11-18 the survey (`docs/design/WEBCRAFT.md`) found ArtCraft's community already asking
 for one.
@@ -113,3 +113,4 @@ house rules and gate (`cargo xtask ci`).
 - 2026-11-18: #2220 comment posted on Nova's go (https://github.com/storytold/artcraft/issues/2220#issuecomment-6984019614). Changes from the draft: paragraphs
   unwrapped, cross-repo links given in full, "I run a small co-op" softened to "I'm building a
   small co-operative platform". The #2133 follow-up now links it; not posted.
+- 2026-11-18: #2133 follow-up posted on Nova's go (https://github.com/storytold/artcraft/issues/2133#issuecomment-6984036736), as drafted.

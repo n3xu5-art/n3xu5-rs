@@ -236,3 +236,24 @@ in `apps/craft.rs`. New Spreadsheet was checked in a browser and works, opening 
   ("a host sends `bytes`, not a `File`"), pin one app (`scripts/fetch-office.sh wordcraft 0.17.0`), open
   and save a real file in a browser with an unlocked key, then do the others. The cross-origin limit
   (§5's RFC) still stands: the bridge answers only a same-origin parent.
+
+**Pinned 2026-11-18 (queue row 2), not deployed.** WordCraft 0.18.1, GridCraft 0.19.1, PdfCraft 0.21.1,
+CADCraft 0.20.1, DeckCraft 0.18.1, FigCraft 0.18.1 and FilmCraft 0.20.1, each checked against its release's
+`SHA256SUMS`. LightCraft stays at 0.18.1 because its `HOSTING.md` still says nothing about a bridge.
+
+- **Contract:** checked against craft-web-host's README. `office.mjs` already matched it (`ready`, `open`
+  with `bytes`, `save`, `dirty`, `failed`), except it never sent `saved`. It now answers
+  `<app>:saved {id}` after a stored save that carried an `id`.
+- **Drive now opens** `.pptx`, `.potx`, `.ppsx` and `.deckcraft` in DeckCraft, `.figcraft` in FigCraft and
+  `.fcproj` in FilmCraft (`EXTENSIONS` in `office.mjs`, the flags in `apps/craft.rs`).
+- **Checked in a browser** (local test mode: the co-op on `localhost`, the office on `127.0.0.1`, a seeded
+  member whose keys were made in the browser):
+  - a `.pptx` uploaded encrypted, opened from Drive in DeckCraft with both slides, edited, saved, and
+    replaced in place (10 → 11 KB, no copy);
+  - a new GridCraft sheet saved to Drive as `Book1.xlsx`, then reopened from Drive with its value intact.
+- **Not checked:** FigCraft and FilmCraft (they need a real GPU), PdfCraft, CADCraft and WordCraft on the
+  new builds. An `.xlsx` made outside the browser and pasted in by hand failed to open ("not a valid zip").
+  The same path opened `Book1.xlsx`, so that's most likely a damaged test copy, but it isn't proven:
+  retry with a real file on the first test after deploy.
+- **Ships** with the next weekly deploy (`redeploy.sh` copies new versions to `/opt/n3xu5d/office`). The
+  old version folders stay in `static/office/` until `bin/devops-clean.sh` clears them.

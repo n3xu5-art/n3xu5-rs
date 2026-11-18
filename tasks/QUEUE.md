@@ -15,7 +15,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | # | Task | Who | Reviewer | Brief | Notes |
 |---|---|---|---|---|---|
 | 1 | `just check` in `change-jar` and `sensitive-archive` | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | **Waits on Nova:** both hold another session's uncommitted work (and sensitive-archive the archive itself). Never run anything that needs root, a key, or the network |
-| 2 | Pin the newer Craft apps that document a host bridge | S | C | `docs/design/OFFICE.md`, the 11-11 note | Needs a browser: open and save a real file. Read craft-web-host's README first |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12; step 3 (drop chacha) a week after step 2 |
 | 9 | RS-110 one Markdown renderer in `crates/core` (D-42) | O | C | `tasks/TASKS.md` RS-110 | After RS-109 |
@@ -62,6 +61,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-18 | Pin the newer Craft apps (7 bridged; DeckCraft, FigCraft and FilmCraft open from Drive); DeckCraft and GridCraft checked in a browser | S; reviewed and browser-checked by C | (this commit) |
 | 11-18 | RS-108 the audit's last small bounds; review trimmed `to` | O; reviewed by C | `b5eedd6` |
 | 11-12 | RS-113 Collection Deck at `/games/collection` (played in a browser by C; your own solves now said aloud) · `oidc-rp` transport: timeout, no redirects, 256 KiB cap · audit of `apps/` (15 findings, 9 briefed as RS-114) · plan to 12-30 (PLAN §7) | S, C; reviewed by C | `dca70c6` `c943e12` `ac583c5` `b4b5175` `62cc944` |
 | 11-12 | All 14 standards conform to `n3xu5.standard-document` (10 converted today, each check given one function per rule, identical results on real records); the core critique ruled | H x10, S; reviewed by C | Vault (not in git); DevOps `6ccc8be` |

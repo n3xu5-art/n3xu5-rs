@@ -1,16 +1,16 @@
 {
   "apps": {
     "cadcraft": {
-      "sha256": "dbce95f605807a04f48620de1f71112b10145de7022dc5dd37f9a8e1d6c1270c",
-      "source": "https://github.com/storytold/cadcraft/releases/tag/v0.17.1",
-      "version": "0.17.1",
-      "zip": "cadcraft-web-0.17.1.zip"
+      "sha256": "300e870c50b66d371055915ba95e3ddbfd4c45431466d5214743b5dcab95a0e1",
+      "source": "https://github.com/storytold/cadcraft/releases/tag/v0.20.1",
+      "version": "0.20.1",
+      "zip": "cadcraft-web-0.20.1.zip"
     },
     "deckcraft": {
-      "sha256": "06716e755e85dd21b06e25b18db652548ba5eb46ece6924d6f1bf8923457d130",
-      "source": "https://github.com/storytold/deckcraft/releases/tag/v0.15.1",
-      "version": "0.15.1",
-      "zip": "deckcraft-web-0.15.1.zip"
+      "sha256": "3196e537fcfab538aaa2e88584bc74e29bb584459b916ab584ac22fbafe32db5",
+      "source": "https://github.com/storytold/deckcraft/releases/tag/v0.18.1",
+      "version": "0.18.1",
+      "zip": "deckcraft-web-0.18.1.zip"
     },
     "designcraft": {
       "sha256": "23f15c8e67fb692b772cf8ede9c192e7d62a594ce1cf20345957dac4db17ff64",
@@ -25,22 +25,22 @@
       "zip": "effectcraft-web-0.21.1.zip"
     },
     "figcraft": {
-      "sha256": "a18e0be3d4411dd6ec4131fb97a86707718ff55f5c49fcefe9e15adb5c045d18",
-      "source": "https://github.com/storytold/figcraft/releases/tag/v0.15.1",
-      "version": "0.15.1",
-      "zip": "figcraft-web-0.15.1.zip"
+      "sha256": "2fbeb93f5022b0a7cc9d8528f1ed7e2b54c94d213ef79e65128aa898c399f02b",
+      "source": "https://github.com/storytold/figcraft/releases/tag/v0.18.1",
+      "version": "0.18.1",
+      "zip": "figcraft-web-0.18.1.zip"
     },
     "filmcraft": {
-      "sha256": "4449a9823adfd5b8996348c74abbb84e856c46480f9d06f85e07b277150a4e4f",
-      "source": "https://github.com/storytold/filmcraft/releases/tag/v0.17.1",
-      "version": "0.17.1",
-      "zip": "filmcraft-web-0.17.1.zip"
+      "sha256": "1cf3072e3f3b6535fcd024d6f6ab2a16cf7776345d868037dc630de0ad0dbbb8",
+      "source": "https://github.com/storytold/filmcraft/releases/tag/v0.20.1",
+      "version": "0.20.1",
+      "zip": "filmcraft-web-0.20.1.zip"
     },
     "gridcraft": {
-      "sha256": "31ec624efd27db5c63343006c8f74dfd4994cf8c5d9ae139169f2afcf68fc246",
-      "source": "https://github.com/storytold/gridcraft/releases/tag/v0.16.0",
-      "version": "0.16.0",
-      "zip": "gridcraft-web-0.16.0.zip"
+      "sha256": "48c5d1b101befebb3c5ba3b7a14914f01c3207934813ed07dc4251b7ae116a78",
+      "source": "https://github.com/storytold/gridcraft/releases/tag/v0.19.1",
+      "version": "0.19.1",
+      "zip": "gridcraft-web-0.19.1.zip"
     },
     "lightcraft": {
       "sha256": "8b09f849dfeedf67cf1fd551361d9e5aafcce6e199157c250344dce01accfb64",
@@ -55,10 +55,10 @@
       "zip": "materialcraft-web-0.1.2.zip"
     },
     "pdfcraft": {
-      "sha256": "91c9d5ad71bf3a4c28df16a7912fe5d4113575f995edbad42928f1f1ad3b42dd",
-      "source": "https://github.com/storytold/pdfcraft/releases/tag/v0.18.1",
-      "version": "0.18.1",
-      "zip": "pdfcraft-web-0.18.1.zip"
+      "sha256": "fe9708d46af191aebb56f70eb32cf8b112b0b9452d17ae6ba3a8c4a8665fe748",
+      "source": "https://github.com/storytold/pdfcraft/releases/tag/v0.21.1",
+      "version": "0.21.1",
+      "zip": "pdfcraft-web-0.21.1.zip"
     },
     "photocraft": {
       "sha256": "c4f712fa57ca76a84c4548681fafb734967e078304d93991840f674aa9041c3d",
@@ -85,10 +85,10 @@
       "zip": "vectorcraft-web-0.21.1.zip"
     },
     "wordcraft": {
-      "sha256": "da24ee317eececc6d41f20cfb46f5c4a7c281a5b34374b291ea4b4c63e4951a9",
-      "source": "https://github.com/storytold/wordcraft/releases/tag/v0.15.1",
-      "version": "0.15.1",
-      "zip": "wordcraft-web-0.15.1.zip"
+      "sha256": "3daa7c2d1f209a7eeb2527fcefa3fe31e875848fb1970d68f54edae55fe0bc9f",
+      "source": "https://github.com/storytold/wordcraft/releases/tag/v0.18.1",
+      "version": "0.18.1",
+      "zip": "wordcraft-web-0.18.1.zip"
     }
   }
 }

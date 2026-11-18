@@ -13,15 +13,18 @@ const author = box.dataset.author || '';
 const apps = Object.fromEntries(
   (box.dataset.apps || '').split(' ').filter(Boolean).map((a) => a.split('/')),
 );
-// Only apps whose pinned build has the host bridge: a build without it ignores the file and shows
-// its own start screen. DeckCraft's and FigCraft's arrive with their next releases.
+// Only apps whose pinned build has the host bridge (the shared craft-web-host contract, version
+// "1"): a build without it ignores the file and shows its own start screen.
 const EXTENSIONS = {
   wordcraft: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'odt', 'rtf', 'txt', 'md'],
   gridcraft: ['xlsx', 'xlsm', 'xls', 'ods', 'csv'],
   pdfcraft: ['pdf'],
   cadcraft: ['dxf'],
+  deckcraft: ['pptx', 'potx', 'ppsx', 'deckcraft'],
+  figcraft: ['figcraft'],
+  filmcraft: ['fcproj'],
 };
-const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft', figcraft: 'FigCraft', cadcraft: 'CADCraft' };
+const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft', figcraft: 'FigCraft', cadcraft: 'CADCraft', filmcraft: 'FilmCraft' };
 
 export function appFor(name) {
   const ext = (name.split('.').pop() || '').toLowerCase();
@@ -142,6 +145,9 @@ export function edit(file, app, io) {
         // A conflict saved it as a copy: later saves go to the copy.
         else if (sameFile && id !== current.id) current = { ...current, id };
         note.textContent = (sameFile ? 'saved ' : 'saved a new file: ') + d.name;
+        // The contract's `saved`: a save that carries an `id` is answered once it is stored, so
+        // the app clears its dirty flag. A save without one counts as done when posted.
+        if (d.id !== undefined) frame.contentWindow.postMessage({ type: app + ':saved', id: d.id }, officeOrigin);
       } else if (d.type === app + ':dirty') {
         dirty = !!d.dirty;
       } else if (d.type === app + ':failed' || d.type === 'office:failed') {

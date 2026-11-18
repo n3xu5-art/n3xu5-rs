@@ -23,7 +23,7 @@ const CATALOG: [(&str, &[Entry]); 4] = [
         &[
             ("wordcraft", "WordCraft", "documents", true),
             ("gridcraft", "GridCraft", "spreadsheets", true),
-            ("deckcraft", "DeckCraft", "presentations", false),
+            ("deckcraft", "DeckCraft", "presentations", true),
             ("pdfcraft", "PdfCraft", "read and edit PDFs", true),
         ],
     ),
@@ -48,7 +48,7 @@ const CATALOG: [(&str, &[Entry]); 4] = [
                 "figcraft",
                 "FigCraft",
                 "interface design and prototypes",
-                false,
+                true,
             ),
             ("cadcraft", "CADCraft", "drafting and CAD", true),
         ],
@@ -56,7 +56,7 @@ const CATALOG: [(&str, &[Entry]); 4] = [
     (
         "audio and video",
         &[
-            ("filmcraft", "FilmCraft", "video editing", false),
+            ("filmcraft", "FilmCraft", "video editing", true),
             (
                 "soundcraft",
                 "SoundCraft",

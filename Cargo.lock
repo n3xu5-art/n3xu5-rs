@@ -3195,6 +3195,7 @@ dependencies = [
 name = "n3xu5-core"
 version = "0.0.0"
 dependencies = [
+ "regex",
  "serde_json",
 ]
 

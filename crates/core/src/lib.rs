@@ -6,6 +6,7 @@
 
 pub mod error;
 pub mod ids;
+pub mod markdown;
 pub mod names;
 pub mod policy;
 pub mod roles;

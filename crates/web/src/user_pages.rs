@@ -13,12 +13,9 @@
 //! `\d` is ASCII, and `.` stops at `\r` as well as `\n`. HTML pages are served as stored and
 //! may run scripts, inside [`member_csp`]'s sandbox (Nova, 2026-10-30: optimise for freedom).
 
-use std::sync::LazyLock;
-
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use n3xu5_store::{Key, Namespace};
-use regex::{Captures, Regex};
 
 use crate::apps::esc;
 use crate::fonts::FONT_CSS;
@@ -97,123 +94,10 @@ fn text_404(msg: &'static str) -> Response {
         .into_response()
 }
 
-/// JavaScript's `\s` (and what `String#trim` strips).
-const JS_WS: &str =
-    "\\t\\n\\x0B\\x0C\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF";
-
-fn js_trim(s: &str) -> &str {
-    let ws = |c: char| {
-        matches!(
-            c,
-            '\t' | '\n'
-                | '\u{0B}'
-                | '\u{0C}'
-                | '\r'
-                | ' '
-                | '\u{A0}'
-                | '\u{1680}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202F}'
-                | '\u{205F}'
-                | '\u{3000}'
-                | '\u{FEFF}'
-        ) || ('\u{2000}'..='\u{200A}').contains(&c)
-    };
-    s.trim_matches(ws)
-}
-
-fn re(p: &str) -> Regex {
-    Regex::new(
-        &p.replace("\\s", &format!("[{JS_WS}]"))
-            .replace("(.*)", "([^\\n\\r\\u2028\\u2029]*)"),
-    )
-    .expect("static regex")
-}
-
-static CODE: LazyLock<Regex> = LazyLock::new(|| re(r"`([^`]+)`"));
-static STRONG: LazyLock<Regex> = LazyLock::new(|| re(r"\*\*([^*]+)\*\*"));
-static EM: LazyLock<Regex> = LazyLock::new(|| re(r"\*([^*]+)\*"));
-static LINK: LazyLock<Regex> = LazyLock::new(|| re(r"\[([^\]]+)\]\(([^)]+)\)"));
-static HEADING: LazyLock<Regex> = LazyLock::new(|| re(r"^(#{1,6})\s+(.*)$"));
-static UL: LazyLock<Regex> = LazyLock::new(|| re(r"^[-*]\s+(.*)$"));
-static OL: LazyLock<Regex> = LazyLock::new(|| re(r"^[0-9]+\.\s+(.*)$"));
-
-fn inline(s: &str) -> String {
-    let t = esc(s);
-    let t = CODE.replace_all(&t, "<code>$1</code>");
-    let t = STRONG.replace_all(&t, "<strong>$1</strong>");
-    let t = EM.replace_all(&t, "<em>$1</em>");
-    LINK.replace_all(&t, |c: &Captures<'_>| {
-        let (text, href) = (&c[1], &c[2]);
-        let safe = href
-            .get(..7)
-            .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
-            || href
-                .get(..8)
-                .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
-            || href.starts_with('/')
-            || href.starts_with('#');
-        // The reference escapes the (already escaped) href again.
-        if safe {
-            format!("<a href=\"{}\">{text}</a>", esc(href))
-        } else {
-            text.to_string()
-        }
-    })
-    .into_owned()
-}
-
-/// `renderMarkdown`.
+/// `renderMarkdown` (D-42: the renderer lives in `n3xu5_core::markdown`). This shim keeps the
+/// reference's site-path link rules for member pages and `/learn`.
 pub fn render_markdown(src: &str) -> String {
-    let src = src.replace("\r\n", "\n");
-    let mut out: Vec<String> = Vec::new();
-    let mut list: Option<&str> = None;
-    let mut para: Vec<&str> = Vec::new();
-    let flush = |para: &mut Vec<&str>, out: &mut Vec<String>| {
-        if !para.is_empty() {
-            out.push(format!("<p>{}</p>", inline(&para.join(" "))));
-            para.clear();
-        }
-    };
-    let close = |list: &mut Option<&str>, out: &mut Vec<String>| {
-        if let Some(tag) = list.take() {
-            out.push(format!("</{tag}>"));
-        }
-    };
-    for line in src.split('\n') {
-        if let Some(h) = HEADING.captures(line) {
-            flush(&mut para, &mut out);
-            close(&mut list, &mut out);
-            let n = h[1].len();
-            out.push(format!("<h{n}>{}</h{n}>", inline(&h[2])));
-            continue;
-        }
-        for (rx, tag) in [(&*UL, "ul"), (&*OL, "ol")] {
-            if let Some(m) = rx.captures(line) {
-                flush(&mut para, &mut out);
-                if list != Some(tag) {
-                    close(&mut list, &mut out);
-                    out.push(format!("<{tag}>"));
-                    list = Some(tag);
-                }
-                out.push(format!("<li>{}</li>", inline(&m[1])));
-                break;
-            }
-        }
-        if UL.is_match(line) || OL.is_match(line) {
-            continue;
-        }
-        if js_trim(line).is_empty() {
-            flush(&mut para, &mut out);
-            close(&mut list, &mut out);
-            continue;
-        }
-        para.push(js_trim(line));
-    }
-    flush(&mut para, &mut out);
-    close(&mut list, &mut out);
-    out.join("\n")
+    n3xu5_core::markdown::render(src, n3xu5_core::markdown::Links::Page)
 }
 
 fn shell(title: &str, body: &str) -> String {
@@ -340,27 +224,10 @@ async fn serve_inner(
 mod tests {
     use super::*;
 
-    /// (input, the reference's `renderMarkdown` under node)
     #[test]
-    fn markdown_matches_the_reference() {
-        let cases: &[(&str, &str)] = &[
-            (
-                "# Hi *there*\n\npara one\nstill one with **bold** and `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end",
-                "<h1>Hi <em>there</em></h1>\n<p>para one still one with <strong>bold</strong> and <code>co&lt;de&gt;</code></p>\n<ul>\n<li>a</li>\n<li><a href=\"https://x.example/?a=1&amp;amp;b=2\">b</a></li>\n</ul>\n<ol>\n<li>one</li>\n<li>bad)</li>\n</ol>\n<h2>end</h2>",
-            ),
-            ("# a\rb", "<p># a\rb</p>"),
-            (
-                "  * x  \n\t3.  y\n\u{a0}\ntext\u{2028}more",
-                "<p>* x 3.  y</p>\n<p>text\u{2028}more</p>",
-            ),
-            ("**a *b* c**", "<p>*<em>a </em>b<em> c</em>*</p>"),
-            (
-                "[x](HTTP://Y) [z](//w) [q](#h)",
-                "<p><a href=\"HTTP://Y\">x</a> <a href=\"//w\">z</a> <a href=\"#h\">q</a></p>",
-            ),
-        ];
-        for (md, want) in cases {
-            assert_eq!(render_markdown(md), *want, "{md:?}");
-        }
+    fn a_member_page_body_goes_through_the_renderer() {
+        let body = render_markdown("# hi\n\n[a](/x)");
+        assert!(body.contains("<h1>hi</h1>"), "{body}");
+        assert!(body.contains("<a href=\"/x\""), "{body}");
     }
 }

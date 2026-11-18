@@ -18,7 +18,10 @@ const CASES: &[&str] = &[
     "- one\n- two\n* three\n1. a\n2. b\n  3. indented\n\n10. ten",
     "---\n***\n___\n- - -\n--",
     "```\nfenced <b>\n# not heading\n```\nafter\n```\nunclosed",
-    "line one\nline two\n### h3\n#### h4\n#nohash",
+    // Headings 4–6 are a deliberate divergence (RS-110, D-42): the reference's `/md.mjs`
+    // stops at 3, while the server renderer now goes to 6. Their output is covered by
+    // `n3xu5-core`'s `headings_run_to_six_for_both_kinds`.
+    "line one\nline two\n### h3\n#nohash",
     "para\n- list breaks it\npara again\n> quote breaks it",
     "\r\nwindows\r\nlines\rold mac\n\n\u{a0}\nnbsp line",
     "unicode ✓ ünïcödé *ß* _日本_ https://例え.テスト/パス",

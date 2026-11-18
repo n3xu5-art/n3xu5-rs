@@ -44,6 +44,7 @@ use crate::mailer::{Attachment, Message};
 use crate::ratelimit::Bucket;
 use crate::session::Session;
 use crate::state::AppState;
+use crate::util::json;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -1133,14 +1134,6 @@ async fn relay(
 
 // ── the JSON API ────────────────────────────────────────────────────────────────────────
 
-fn json(body: String) -> Response {
-    ([(header::CONTENT_TYPE, "application/json")], body).into_response()
-}
-
-fn err(status: StatusCode, m: impl Into<String>) -> Response {
-    AppError::new(status, m).into_response()
-}
-
 async fn api_preview(
     app: App,
     State(state): State<AppState>,
@@ -1151,38 +1144,42 @@ async fn api_preview(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
     if !truthy(b.get("to")) {
-        return Ok(err(StatusCode::BAD_REQUEST, "to required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "to required").into_response());
     }
     if !one_address(text(b.get("to")).trim()) {
-        return Ok(err(StatusCode::BAD_REQUEST, "one address, please"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "one address, please").into_response());
     }
     let db = state.db().await;
     if let Some(why) = too_new(&state, sess).await {
-        return Ok(err(StatusCode::FORBIDDEN, why));
+        return Ok(AppError::new(StatusCode::FORBIDDEN, why).into_response());
     }
     let Some(id) = sender_identity(&state, &db, sess, app.site.domain()).await? else {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::FORBIDDEN,
             "no sending address on file (ask admin)",
-        ));
+        )
+        .into_response());
     };
     let to = text(b.get("to")).trim().to_string();
     let (keys, is_crew) = recipient_keys(&state, &db, &to.to_lowercase()).await?;
     let has_key = !keys.is_empty();
-    Ok(json(format!(
-        "{{\"from\":{},\"fromName\":{},\"replyTo\":{},\"to\":{},\"hasKey\":{has_key},\"isCrew\":{is_crew},\"blocked\":{}}}",
-        json_str(&id.from),
-        json_str(&id.from_name),
-        id.reply_to
-            .as_deref()
-            .map_or_else(|| "null".into(), json_str),
-        super::admin::raw(b.get("to").unwrap_or(&Value::Null)),
-        is_crew && !has_key
-    )))
+    Ok(json(
+        StatusCode::OK,
+        format!(
+            "{{\"from\":{},\"fromName\":{},\"replyTo\":{},\"to\":{},\"hasKey\":{has_key},\"isCrew\":{is_crew},\"blocked\":{}}}",
+            json_str(&id.from),
+            json_str(&id.from_name),
+            id.reply_to
+                .as_deref()
+                .map_or_else(|| "null".into(), json_str),
+            super::admin::raw(b.get("to").unwrap_or(&Value::Null)),
+            is_crew && !has_key
+        ),
+    ))
 }
 
 async fn api_send(
@@ -1195,29 +1192,31 @@ async fn api_send(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
     if !truthy(b.get("to")) || !truthy(b.get("body")) {
-        return Ok(err(StatusCode::BAD_REQUEST, "to and body required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "to and body required").into_response());
     }
     if !one_address(text(b.get("to")).trim()) {
-        return Ok(err(StatusCode::BAD_REQUEST, "one address, please"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "one address, please").into_response());
     }
     let db = state.db().await;
     let Some(id) = sender_identity(&state, &db, sess, app.site.domain()).await? else {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::FORBIDDEN,
             "no sending address on file (ask admin)",
-        ));
+        )
+        .into_response());
     };
     let to = text(b.get("to")).trim().to_string();
     let (keys, is_crew) = recipient_keys(&state, &db, &to.to_lowercase()).await?;
     if is_crew && keys.is_empty() {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::CONFLICT,
             "recipient is crew but has no key — blocked (crew mail must be encrypted)",
-        ));
+        )
+        .into_response());
     }
     let plain = text(b.get("body"));
     let body_text = if keys.is_empty() {
@@ -1226,10 +1225,11 @@ async fn api_send(
         match encrypt(&keys, &plain) {
             Ok(ct) => ct,
             Err(e) => {
-                return Ok(err(
+                return Ok(AppError::new(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     format!("encryption failed: {e}"),
-                ));
+                )
+                .into_response());
             }
         }
     };
@@ -1239,10 +1239,11 @@ async fn api_send(
         "(no subject)".into()
     };
     if subject_too_long(&subject) {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
             "that subject is too long (300 characters at most)",
-        ));
+        )
+        .into_response());
     }
     if let Err(e) = relay(
         &state,
@@ -1256,13 +1257,16 @@ async fn api_send(
     )
     .await
     {
-        return Ok(err(StatusCode::BAD_GATEWAY, e));
+        return Ok(AppError::new(StatusCode::BAD_GATEWAY, e).into_response());
     }
-    Ok(json(format!(
-        "{{\"ok\":true,\"encrypted\":{},\"to\":{}}}",
-        !keys.is_empty(),
-        super::admin::raw(b.get("to").unwrap_or(&Value::Null))
-    )))
+    Ok(json(
+        StatusCode::OK,
+        format!(
+            "{{\"ok\":true,\"encrypted\":{},\"to\":{}}}",
+            !keys.is_empty(),
+            super::admin::raw(b.get("to").unwrap_or(&Value::Null))
+        ),
+    ))
 }
 
 #[cfg(test)]

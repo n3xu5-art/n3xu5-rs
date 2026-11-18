@@ -5,7 +5,7 @@
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bytes::Bytes;
 use n3xu5_store::{Key, Namespace};
@@ -13,9 +13,10 @@ use serde_json::{Map, Value, json as j};
 use sqlx::SqlitePool;
 
 use super::App;
-use super::groups::{err, gate, json, kind_ok, num, session};
+use super::groups::{gate, kind_ok, num, session};
 use crate::error::AppError;
 use crate::state::AppState;
+use crate::util::json;
 
 const MAX_FOLDERS: i64 = 20_000;
 const THIRTY_DAYS: i64 = 2_592_000;
@@ -58,7 +59,7 @@ macro_rules! try_r {
 }
 
 fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "not found")
+    AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
 }
 
 fn name_ok(s: &str) -> bool {
@@ -224,10 +225,10 @@ async fn api_create(
         .and_then(Value::as_str)
         .filter(|s| name_ok(s))
     else {
-        return Ok(err(StatusCode::BAD_REQUEST, NAME_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, NAME_MSG).into_response());
     };
     if num(&b, "key_version") != Some(g.key_version) {
-        return Ok(err(StatusCode::CONFLICT, "stale key_version"));
+        return Ok(AppError::new(StatusCode::CONFLICT, "stale key_version").into_response());
     }
     let parent = match target(&db, gid, &b, "parent_id").await? {
         Ok(p) => p,
@@ -238,7 +239,7 @@ async fn api_create(
         .fetch_one(&db)
         .await?;
     if count >= MAX_FOLDERS {
-        return Ok(err(StatusCode::BAD_REQUEST, "too many folders"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "too many folders").into_response());
     }
     let id = sqlx::query(
         "INSERT INTO drive_folders (group_id, parent_id, key_version, name_ct) VALUES (?, ?, ?, ?)",
@@ -266,18 +267,18 @@ async fn api_rename(
         return Ok(not_found());
     };
     let Some(kind) = kind(&b) else {
-        return Ok(err(StatusCode::BAD_REQUEST, KIND_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(name) = b
         .get("name_ct")
         .and_then(Value::as_str)
         .filter(|s| name_ok(s))
     else {
-        return Ok(err(StatusCode::BAD_REQUEST, NAME_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, NAME_MSG).into_response());
     };
     // A new name is always sealed with the current key; a file's body keeps its version.
     if num(&b, "key_version") != Some(g.key_version) {
-        return Ok(err(StatusCode::CONFLICT, "stale key_version"));
+        return Ok(AppError::new(StatusCode::CONFLICT, "stale key_version").into_response());
     }
     let Some(id) = num(&b, "id") else {
         return Ok(not_found());
@@ -314,7 +315,7 @@ async fn api_move(
         return Ok(not_found());
     }
     let Some(kind) = kind(&b) else {
-        return Ok(err(StatusCode::BAD_REQUEST, KIND_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
         return Ok(not_found());
@@ -342,10 +343,11 @@ async fn api_move(
             .fetch_optional(&db)
             .await?;
             if inside.is_some() {
-                return Ok(err(
+                return Ok(AppError::new(
                     StatusCode::BAD_REQUEST,
                     "a folder can't move inside itself",
-                ));
+                )
+                .into_response());
             }
         }
         "UPDATE drive_folders SET parent_id = ? WHERE id = ? AND group_id = ? AND deleted_at IS NULL"
@@ -376,7 +378,7 @@ async fn api_trash(
         return Ok(not_found());
     }
     let Some(kind) = kind(&b) else {
-        return Ok(err(StatusCode::BAD_REQUEST, KIND_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
         return Ok(not_found());
@@ -438,7 +440,7 @@ async fn api_restore(
         return Ok(not_found());
     }
     let Some(kind) = kind(&b) else {
-        return Ok(err(StatusCode::BAD_REQUEST, KIND_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
         return Ok(not_found());
@@ -514,7 +516,7 @@ async fn api_purge(
         return Ok(not_found());
     };
     let Some(kind) = kind(&b) else {
-        return Ok(err(StatusCode::BAD_REQUEST, KIND_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
         return Ok(not_found());
@@ -531,7 +533,10 @@ async fn api_purge(
             return Ok(not_found());
         };
         if role != "owner" && uploader != Some(uid) {
-            return Ok(err(StatusCode::FORBIDDEN, "only the uploader or the owner"));
+            return Ok(
+                AppError::new(StatusCode::FORBIDDEN, "only the uploader or the owner")
+                    .into_response(),
+            );
         }
         drop_file(&state, &db, gid, id).await?;
         return Ok(json(StatusCode::OK, OK.into()));
@@ -547,7 +552,7 @@ async fn api_purge(
         return Ok(not_found());
     }
     if role != "owner" {
-        return Ok(err(StatusCode::FORBIDDEN, "only the owner"));
+        return Ok(AppError::new(StatusCode::FORBIDDEN, "only the owner").into_response());
     }
     let files: Vec<i64> = sqlx::query_scalar(subtree!(
         "SELECT id FROM group_files

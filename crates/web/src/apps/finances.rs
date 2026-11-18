@@ -25,6 +25,7 @@ use super::js::{number_to_string, to_fixed};
 use super::{App, esc};
 use crate::error::AppError;
 use crate::state::AppState;
+use crate::util::json;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -205,15 +206,6 @@ async fn page(_app: App, State(state): State<AppState>) -> Result<Response, AppE
     Ok(super::doc("finances", &body, StatusCode::OK, None, ""))
 }
 
-fn json_response(body: String) -> Response {
-    (
-        StatusCode::OK,
-        [(axum::http::header::CONTENT_TYPE, "application/json")],
-        body,
-    )
-        .into_response()
-}
-
 #[derive(sqlx::FromRow)]
 struct ApiRow {
     id: i64,
@@ -266,7 +258,7 @@ async fn api_ledger(app: App, State(state): State<AppState>) -> Result<Response,
             )
         })
         .collect();
-    Ok(json_response(format!("[{}]", items.join(","))))
+    Ok(json(StatusCode::OK, format!("[{}]", items.join(","))))
 }
 
 /// JavaScript truthiness of a JSON value.

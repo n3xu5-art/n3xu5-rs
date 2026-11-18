@@ -28,6 +28,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
 use crate::state::AppState;
+use crate::util::json;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -655,11 +656,7 @@ async fn api_attachments(
     .bind(id)
     .fetch_all(&state.db().await)
     .await?;
-    Ok((
-        [(header::CONTENT_TYPE, "application/json")],
-        super::rows::rows_json(&rows),
-    )
-        .into_response())
+    Ok(json(StatusCode::OK, super::rows::rows_json(&rows)))
 }
 
 async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
@@ -674,11 +671,7 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
     .bind(sess.user_id.0)
     .fetch_all(&state.db().await)
     .await?;
-    Ok((
-        [(header::CONTENT_TYPE, "application/json")],
-        super::rows::rows_json(&rows),
-    )
-        .into_response())
+    Ok(json(StatusCode::OK, super::rows::rows_json(&rows)))
 }
 
 async fn api_obj(
@@ -732,9 +725,5 @@ async fn api_read(
     .bind(sess.user_id.0)
     .execute(&state.db().await)
     .await?;
-    Ok((
-        [(header::CONTENT_TYPE, "application/json")],
-        "{\"ok\":true}",
-    )
-        .into_response())
+    Ok(json(StatusCode::OK, "{\"ok\":true}".to_string()))
 }

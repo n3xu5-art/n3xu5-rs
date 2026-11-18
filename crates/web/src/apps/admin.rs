@@ -28,6 +28,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
+use crate::util::json;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -139,10 +140,6 @@ fn is_form(headers: &HeaderMap) -> bool {
         .is_some_and(|ct| ct.contains("application/x-www-form-urlencoded"))
 }
 
-fn json_body(status: StatusCode, body: String) -> Response {
-    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
-}
-
 fn admin_of(app: &App) -> Option<&Session> {
     app.session.as_ref().filter(|s| s.role == Role::Admin)
 }
@@ -177,7 +174,7 @@ where
         }
         let b: Fields = serde_json::from_slice(body).unwrap_or_default();
         return Ok(match f(b).await? {
-            Op::Ok(json) => json_body(StatusCode::OK, json),
+            Op::Ok(json) => crate::util::json(StatusCode::OK, json),
             Op::Err(status, msg) => AppError::new(status, msg).into_response(),
         });
     }
@@ -703,7 +700,7 @@ async fn api_tickets(app: App, State(state): State<AppState>) -> Result<Response
             ])
         })
         .collect();
-    Ok(json_body(StatusCode::OK, format!("[{}]", items.join(","))))
+    Ok(json(StatusCode::OK, format!("[{}]", items.join(","))))
 }
 
 async fn api_ticket_reply(
@@ -743,7 +740,7 @@ async fn api_ticket_reply(
     .bind(id)
     .execute(&db)
     .await?;
-    Ok(json_body(StatusCode::OK, "{\"ok\":true}".into()))
+    Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
 }
 
 async fn api_ticket_status(
@@ -784,7 +781,7 @@ async fn api_ticket_status(
         .bind(id)
         .execute(&db)
         .await?;
-    Ok(json_body(StatusCode::OK, "{\"ok\":true}".into()))
+    Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
 }
 
 // ── the page ─────────────────────────────────────────────────────────────────────────────

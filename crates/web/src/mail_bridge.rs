@@ -23,7 +23,7 @@ use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use base64::Engine as _;
@@ -34,6 +34,7 @@ use crate::Tenant;
 use crate::config::TenantKind;
 use crate::error::AppError;
 use crate::state::AppState;
+use crate::util::json;
 
 pub const PATH: &str = "/internal/mail";
 pub const RCPT_PATH: &str = "/internal/mail/rcpt";
@@ -56,10 +57,6 @@ struct Delivery {
     /// For an attachment: its message's key. The message must already be here.
     #[serde(default)]
     parent: Option<String>,
-}
-
-fn json(status: StatusCode, body: &'static str) -> Response {
-    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
 fn header_str<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -135,7 +132,7 @@ async fn rcpt(State(state): State<AppState>, req: Request) -> Result<Response, A
     else {
         return Ok(json(
             StatusCode::NOT_FOUND,
-            "{\"error\":\"no such address\"}",
+            "{\"error\":\"no such address\"}".to_string(),
         ));
     };
     Ok(Json(serde_json::json!({
@@ -227,7 +224,10 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
         .fetch_optional(&db)
         .await?;
     if existing.is_some() {
-        return Ok(json(StatusCode::OK, "{\"ok\":true,\"duplicate\":true}"));
+        return Ok(json(
+            StatusCode::OK,
+            "{\"ok\":true,\"duplicate\":true}".to_string(),
+        ));
     }
     let parent_id: Option<i64> = match &d.parent {
         None => None,
@@ -266,5 +266,5 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
         .bind(parent_id)
         .execute(&db)
         .await?;
-    Ok(json(StatusCode::OK, "{\"ok\":true}"))
+    Ok(json(StatusCode::OK, "{\"ok\":true}".to_string()))
 }

@@ -37,6 +37,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
 use crate::state::AppState;
+use crate::util::json;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -320,14 +321,6 @@ fn display_form(sess: &Session) -> String {
 </form></details>",
         super::settings::fields_html(&super::settings::DisplayPrefs::from_session(sess)),
     )
-}
-
-fn json(status: StatusCode, body: String) -> Response {
-    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
-}
-
-fn err(status: StatusCode, msg: &str) -> Response {
-    AppError::new(status, msg).into_response()
 }
 
 async fn web(
@@ -926,7 +919,7 @@ async fn event_ics(
         .and_then(|r| r.strip_suffix(".ics"))
         .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
     let Some(id) = id else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let ev: Option<Ev> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {EV_COLS} FROM events WHERE id = ?"
@@ -935,10 +928,10 @@ async fn event_ics(
     .fetch_optional(db)
     .await?;
     let Some(ev) = ev else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     if ev.visibility != "public" && !is_crew(db, sess, &ev.project).await? {
-        return Ok(err(StatusCode::FORBIDDEN, "forbidden"));
+        return Ok(AppError::new(StatusCode::FORBIDDEN, "forbidden").into_response());
     }
     Ok(ics(
         vcalendar(&vevent(&ev, origin), &ev.title),
@@ -959,14 +952,14 @@ async fn feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Response,
         .and_then(|r| r.strip_suffix(".ics"))
         .filter(|s| feed_name_ok(s))
     else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let name: Option<String> = sqlx::query_scalar("SELECT name FROM projects WHERE id = ?")
         .bind(id)
         .fetch_optional(db)
         .await?;
     let Some(name) = name else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let rows: Vec<Ev> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {EV_COLS} FROM events WHERE project = ? AND visibility = 'public' ORDER BY starts_at"
@@ -985,7 +978,7 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
         .and_then(|r| r.strip_suffix(".ics"))
         .filter(|s| feed_name_ok(s))
     else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let user: Option<(i64, String, String)> =
         sqlx::query_as("SELECT id, handle, role FROM users WHERE cal_token = ? AND disabled = 0")
@@ -993,7 +986,7 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
             .fetch_optional(db)
             .await?;
     let Some((id, handle, role)) = user else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let role = if role == "admin" {
         Role::Admin
@@ -1084,7 +1077,7 @@ fn col_str(row: &SqliteRow, c: &str) -> String {
 
 async fn api_events(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let db = state.db().await;
     let uid = sess.user_id.0;
@@ -1158,18 +1151,18 @@ async fn api_event_get(
     OriginalUri(uri): OriginalUri,
 ) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let Some(id) = query_param(&uri, "id").filter(|s| !s.is_empty()) else {
-        return Ok(err(StatusCode::BAD_REQUEST, "id required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());
     };
     let db = state.db().await;
     let Some(ev) = select_event(&db, Some(&Value::String(id.clone()))).await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let ev_id = col_i64(&ev, "id").unwrap_or_default();
     if !event_visible(&db, sess, &ev).await? {
-        return Ok(err(StatusCode::FORBIDDEN, "forbidden"));
+        return Ok(AppError::new(StatusCode::FORBIDDEN, "forbidden").into_response());
     }
     let actions = sqlx::query("SELECT handle, stance, rsvp FROM event_actions WHERE event_id = ?")
         .bind(ev_id)
@@ -1214,26 +1207,27 @@ async fn api_event_create(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
     let f = |k: &str| b.get(k);
     if !truthy(f("project")) || !truthy(f("title")) || !truthy(f("starts_at")) {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
             "project, title, starts_at required",
-        ));
+        )
+        .into_response());
     }
     if let Some(msg) = event_too_long(&text(f("title")), &text(f("location")), &text(f("descr"))) {
-        return Ok(err(StatusCode::BAD_REQUEST, &msg));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, msg.as_str()).into_response());
     }
     let db = state.db().await;
     if !is_crew(&db, Some(sess), &text(f("project"))).await? {
-        return Ok(err(StatusCode::FORBIDDEN, "not project crew"));
+        return Ok(AppError::new(StatusCode::FORBIDDEN, "not project crew").into_response());
     }
     ensure_personal(&db, &text(f("project")), sess).await?;
     let Some(starts) = date_of(f("starts_at")) else {
-        return Ok(err(StatusCode::BAD_REQUEST, "invalid starts_at"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "invalid starts_at").into_response());
     };
     let ends = truthy(f("ends_at"))
         .then(|| date_of(f("ends_at")))
@@ -1279,19 +1273,19 @@ async fn api_event_update(
     bytes: Bytes,
 ) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
     let f = |k: &str| b.get(k);
     if !truthy(f("id")) {
-        return Ok(err(StatusCode::BAD_REQUEST, "id required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());
     }
     let db = state.db().await;
     let Some(ev) = select_event(&db, f("id")).await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     if !is_crew(&db, Some(sess), &col_str(&ev, "project")).await? {
-        return Ok(err(StatusCode::FORBIDDEN, "not project crew"));
+        return Ok(AppError::new(StatusCode::FORBIDDEN, "not project crew").into_response());
     }
     // Each present key (`!== undefined`, so a JSON null counts) becomes a SET.
     if let Some(msg) = event_too_long(
@@ -1300,7 +1294,7 @@ async fn api_event_update(
             .map_or_else(String::new, |v| text(Some(v))),
         &b.get("descr").map_or_else(String::new, |v| text(Some(v))),
     ) {
-        return Ok(err(StatusCode::BAD_REQUEST, &msg));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, msg.as_str()).into_response());
     }
     enum V<'a> {
         Raw(Option<&'a Value>),
@@ -1316,7 +1310,7 @@ async fn api_event_update(
     }
     if b.contains_key("starts_at") {
         let Some(s) = date_of(f("starts_at")) else {
-            return Ok(err(StatusCode::BAD_REQUEST, "invalid starts_at"));
+            return Ok(AppError::new(StatusCode::BAD_REQUEST, "invalid starts_at").into_response());
         };
         sets.push(("starts_at", V::Int(Some(s.div_euclid(1000)))));
     }
@@ -1354,7 +1348,7 @@ async fn api_event_update(
         sets.push(("recurrence", V::Str(one_of(f("recurrence"), &RECURRENCES))));
     }
     if sets.is_empty() {
-        return Ok(err(StatusCode::BAD_REQUEST, "nothing to update"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "nothing to update").into_response());
     }
     let sql = format!(
         "UPDATE events SET {} WHERE id = ?",
@@ -1388,18 +1382,18 @@ async fn api_event_delete(
     bytes: Bytes,
 ) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
     if !truthy(b.get("id")) {
-        return Ok(err(StatusCode::BAD_REQUEST, "id required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());
     }
     let db = state.db().await;
     let Some(ev) = select_event(&db, b.get("id")).await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     if !is_crew(&db, Some(sess), &col_str(&ev, "project")).await? {
-        return Ok(err(StatusCode::FORBIDDEN, "not project crew"));
+        return Ok(AppError::new(StatusCode::FORBIDDEN, "not project crew").into_response());
     }
     rows::bind(sqlx::query("DELETE FROM events WHERE id = ?"), b.get("id"))
         .map_err(AppError::Internal)?
@@ -1418,20 +1412,20 @@ async fn api_action(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
     if !truthy(b.get("event_id")) {
-        return Ok(err(StatusCode::BAD_REQUEST, "event_id required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "event_id required").into_response());
     }
     let db = state.db().await;
     let Some(ev) = select_event(&db, b.get("event_id")).await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     if col_str(&ev, "visibility") != "public"
         && !is_crew(&db, Some(sess), &col_str(&ev, "project")).await?
     {
-        return Ok(err(StatusCode::FORBIDDEN, "forbidden"));
+        return Ok(AppError::new(StatusCode::FORBIDDEN, "forbidden").into_response());
     }
     let q =
         rows::bind(sqlx::query(UPSERT_ACTION), b.get("event_id")).map_err(AppError::Internal)?;
@@ -1456,7 +1450,7 @@ async fn api_action(
 
 async fn api_projects(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let db = state.db().await;
     let mut out = Vec::new();
@@ -1482,18 +1476,22 @@ async fn api_share(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
     if !truthy(b.get("event_id")) || !truthy(b.get("handle")) {
-        return Ok(err(StatusCode::BAD_REQUEST, "event_id and handle required"));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "event_id and handle required").into_response(),
+        );
     }
     let db = state.db().await;
     let Some(ev) = select_event(&db, b.get("event_id")).await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "event not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "event not found").into_response());
     };
     if col_i64(&ev, "created_by") != Some(sess.user_id.0) {
-        return Ok(err(StatusCode::FORBIDDEN, "only the owner can share"));
+        return Ok(
+            AppError::new(StatusCode::FORBIDDEN, "only the owner can share").into_response(),
+        );
     }
     let target = rows::bind(
         sqlx::query("SELECT id FROM users WHERE handle = ?"),
@@ -1503,7 +1501,7 @@ async fn api_share(
     .fetch_optional(&db)
     .await?;
     let Some(target) = target.and_then(|r| col_i64(&r, "id")) else {
-        return Ok(err(StatusCode::NOT_FOUND, "user not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "user not found").into_response());
     };
     let q = rows::bind(
         sqlx::query(
@@ -1539,11 +1537,13 @@ async fn api_unshare(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
     if !truthy(b.get("event_id")) || !truthy(b.get("handle")) {
-        return Ok(err(StatusCode::BAD_REQUEST, "event_id and handle required"));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "event_id and handle required").into_response(),
+        );
     }
     let db = state.db().await;
     let target = rows::bind(
@@ -1554,7 +1554,7 @@ async fn api_unshare(
     .fetch_optional(&db)
     .await?;
     let Some(target) = target.and_then(|r| col_i64(&r, "id")) else {
-        return Ok(err(StatusCode::NOT_FOUND, "user not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "user not found").into_response());
     };
     rows::bind(
         sqlx::query(

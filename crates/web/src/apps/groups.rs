@@ -34,6 +34,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
 use crate::state::AppState;
+use crate::util::json;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -157,14 +158,6 @@ async fn space_page(
 
 // ── the shared little pieces ──────────────────────────────────────────────────────────────
 
-pub(super) fn json(status: StatusCode, body: String) -> Response {
-    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
-}
-
-pub(super) fn err(status: StatusCode, msg: &str) -> Response {
-    AppError::new(status, msg).into_response()
-}
-
 macro_rules! try_r {
     ($e:expr) => {
         match $e {
@@ -255,9 +248,9 @@ async fn owner_ok(db: &SqlitePool, gid: i64, uid: i64) -> Result<bool, AppError>
 /// 404 → non-member, 403 → member-but-not-owner. With [`owner_ok`].
 async fn owner_refusal(db: &SqlitePool, gid: i64, uid: i64) -> Result<Response, AppError> {
     Ok(if role_of(db, gid, uid).await?.is_some() {
-        err(StatusCode::FORBIDDEN, "owner only")
+        AppError::new(StatusCode::FORBIDDEN, "owner only").into_response()
     } else {
-        err(StatusCode::NOT_FOUND, "not found")
+        AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
     })
 }
 
@@ -315,7 +308,7 @@ fn upload_refused(headers: &HeaderMap) -> Option<Response> {
     match essence.as_deref() {
         Some("application/json") => None,
         None | Some("") | Some("application/octet-stream") if origin_ok(headers) => None,
-        _ => Some(err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only")),
+        _ => Some(AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only").into_response()),
     }
 }
 
@@ -366,19 +359,19 @@ async fn api_create(
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let kind = b.get("kind").and_then(Value::as_str).unwrap_or("");
     if kind != "shared" && kind != "board" {
-        return Ok(err(StatusCode::BAD_REQUEST, "kind: shared or board"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "kind: shared or board").into_response());
     }
     let Some(name_ct) = b.get("name_ct").and_then(Value::as_str) else {
-        return Ok(err(StatusCode::BAD_REQUEST, CT_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, CT_MSG).into_response());
     };
     if !ct_ok(name_ct) {
-        return Ok(err(StatusCode::BAD_REQUEST, CT_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, CT_MSG).into_response());
     }
     let Some(wrapped) = b.get("wrapped").and_then(Value::as_str) else {
-        return Ok(err(StatusCode::BAD_REQUEST, WRAPPED_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, WRAPPED_MSG).into_response());
     };
     if !wrapped_ok(wrapped) {
-        return Ok(err(StatusCode::BAD_REQUEST, WRAPPED_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, WRAPPED_MSG).into_response());
     }
     let db = state.db().await;
     let uid = sess.user_id.0;
@@ -387,10 +380,11 @@ async fn api_create(
         .fetch_one(&db)
         .await?;
     if pubkey.as_deref().is_none_or(str::is_empty) {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
             "you have no data key yet (open mail or files once with JavaScript on)",
-        ));
+        )
+        .into_response());
     }
     let mut tx = db.begin().await?;
     let gid = sqlx::query("INSERT INTO groups (kind, owner_id, name_ct) VALUES (?, ?, ?)")
@@ -470,7 +464,7 @@ async fn api_pubkey(
 ) -> Result<Response, AppError> {
     let _ = try_r!(session(&app));
     let Some(handle) = query(&uri, "handle").filter(|h| !h.is_empty()) else {
-        return Ok(err(StatusCode::BAD_REQUEST, "handle required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "handle required").into_response());
     };
     let db = state.db().await;
     let row: Option<(i64, String)> =
@@ -479,7 +473,7 @@ async fn api_pubkey(
             .fetch_optional(&db)
             .await?;
     let Some((uid, pubkey)) = row.filter(|(_, k)| !k.is_empty()) else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let fingerprint = n3xu5_pgp::Cert::from_armored(&pubkey)
         .map(|c| c.fingerprint())
@@ -505,10 +499,10 @@ async fn api_get(
     let sess = try_r!(session(&app));
     let db = state.db().await;
     if role_of(&db, gid, sess.user_id.0).await?.is_none() {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     let Some(g) = group(&db, gid).await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let members: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
         "SELECT gm.user_id, u.handle, gm.role, u.data_pubkey
@@ -564,13 +558,13 @@ async fn api_name(
         }
     }
     let Some(name_ct) = b.get("name_ct").and_then(Value::as_str) else {
-        return Ok(err(StatusCode::BAD_REQUEST, CT_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, CT_MSG).into_response());
     };
     if !ct_ok(name_ct) {
-        return Ok(err(StatusCode::BAD_REQUEST, CT_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, CT_MSG).into_response());
     }
     let Some(name_version) = num(&b, "name_version") else {
-        return Ok(err(StatusCode::BAD_REQUEST, "name_version required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "name_version required").into_response());
     };
     let db = state.db().await;
     if !owner_ok(&db, gid, sess.user_id.0).await? {
@@ -586,10 +580,10 @@ async fn api_name(
     .fetch_one(&db)
     .await?;
     if held == 0 {
-        return Ok(err(
-            StatusCode::BAD_REQUEST,
-            "name_version: no such key version",
-        ));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "name_version: no such key version")
+                .into_response(),
+        );
     }
     sqlx::query("UPDATE groups SET name_ct = ?, name_version = ? WHERE id = ?")
         .bind(name_ct)
@@ -626,17 +620,17 @@ async fn api_add(
         return owner_refusal(&db, gid, sess.user_id.0).await;
     }
     let Some(new_id) = num(&b, "user_id") else {
-        return Ok(err(StatusCode::BAD_REQUEST, "user_id required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "user_id required").into_response());
     };
     let pubkey: Option<String> = sqlx::query_scalar("SELECT data_pubkey FROM users WHERE id = ?")
         .bind(new_id)
         .fetch_optional(&db)
         .await?;
     if pubkey.as_deref().is_none_or(str::is_empty) {
-        return Ok(err(
-            StatusCode::BAD_REQUEST,
-            "that member has no data key yet",
-        ));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "that member has no data key yet")
+                .into_response(),
+        );
     }
     let already: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM key_group_members WHERE group_id = ? AND user_id = ?",
@@ -646,15 +640,15 @@ async fn api_add(
     .fetch_one(&db)
     .await?;
     if already > 0 {
-        return Ok(err(StatusCode::CONFLICT, "already a member"));
+        return Ok(AppError::new(StatusCode::CONFLICT, "already a member").into_response());
     }
     let keys = match b.get("keys").and_then(Value::as_array) {
         Some(k) if !k.is_empty() => k,
         _ => {
-            return Ok(err(
-                StatusCode::BAD_REQUEST,
-                "keys: the wrapped key versions",
-            ));
+            return Ok(
+                AppError::new(StatusCode::BAD_REQUEST, "keys: the wrapped key versions")
+                    .into_response(),
+            );
         }
     };
     let known = known_versions(&db, gid).await?;
@@ -662,39 +656,44 @@ async fn api_add(
     let mut wrapped: Vec<(i64, String)> = Vec::with_capacity(keys.len());
     for k in keys {
         let Some(obj) = k.as_object() else {
-            return Ok(err(
-                StatusCode::BAD_REQUEST,
-                "keys: {version, wrapped} each",
-            ));
+            return Ok(
+                AppError::new(StatusCode::BAD_REQUEST, "keys: {version, wrapped} each")
+                    .into_response(),
+            );
         };
         let Some(version) = num(obj, "version") else {
-            return Ok(err(
-                StatusCode::BAD_REQUEST,
-                "keys: {version, wrapped} each",
-            ));
+            return Ok(
+                AppError::new(StatusCode::BAD_REQUEST, "keys: {version, wrapped} each")
+                    .into_response(),
+            );
         };
         let Some(w) = obj.get("wrapped").and_then(Value::as_str) else {
-            return Ok(err(StatusCode::BAD_REQUEST, WRAPPED_MSG));
+            return Ok(AppError::new(StatusCode::BAD_REQUEST, WRAPPED_MSG).into_response());
         };
         if !wrapped_ok(w) {
-            return Ok(err(StatusCode::BAD_REQUEST, WRAPPED_MSG));
+            return Ok(AppError::new(StatusCode::BAD_REQUEST, WRAPPED_MSG).into_response());
         }
         if !known.contains(&version) {
-            return Ok(err(
+            return Ok(AppError::new(
                 StatusCode::BAD_REQUEST,
                 "keys: a version this group doesn't keep",
-            ));
+            )
+            .into_response());
         }
         if wrapped.iter().any(|(v, _)| *v == version) {
-            return Ok(err(StatusCode::BAD_REQUEST, "keys: a version given twice"));
+            return Ok(
+                AppError::new(StatusCode::BAD_REQUEST, "keys: a version given twice")
+                    .into_response(),
+            );
         }
         wrapped.push((version, w.to_string()));
     }
     if !wrapped.iter().any(|(v, _)| *v == current) {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
             "keys: the current key version is required",
-        ));
+        )
+        .into_response());
     }
     let mut tx = db.begin().await?;
     sqlx::query("INSERT INTO key_group_members (group_id, user_id, role) VALUES (?, ?, 'member')")
@@ -735,16 +734,18 @@ async fn api_remove(
         return owner_refusal(&db, gid, sess.user_id.0).await;
     }
     let Some(target) = num(&b, "user_id") else {
-        return Ok(err(StatusCode::BAD_REQUEST, "user_id required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "user_id required").into_response());
     };
     let Some(g) = group(&db, gid).await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     if role_of(&db, gid, target).await?.is_none() {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     if g.owner_id == target {
-        return Ok(err(StatusCode::BAD_REQUEST, "the owner can't be removed"));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "the owner can't be removed").into_response(),
+        );
     }
     let remaining: Vec<i64> = sqlx::query_scalar(
         "SELECT user_id FROM key_group_members WHERE group_id = ? AND user_id != ? ORDER BY user_id",
@@ -755,41 +756,43 @@ async fn api_remove(
     .await?;
     let keys = match b.get("rekey").and_then(Value::as_array) {
         Some(k) if !k.is_empty() => k,
-        _ => return Ok(err(StatusCode::BAD_REQUEST, "rekey required")),
+        _ => return Ok(AppError::new(StatusCode::BAD_REQUEST, "rekey required").into_response()),
     };
     let mut rekey: Vec<(i64, String)> = Vec::with_capacity(keys.len());
     for k in keys {
         let Some(obj) = k.as_object() else {
-            return Ok(err(
-                StatusCode::BAD_REQUEST,
-                "rekey: {user_id, wrapped} each",
-            ));
+            return Ok(
+                AppError::new(StatusCode::BAD_REQUEST, "rekey: {user_id, wrapped} each")
+                    .into_response(),
+            );
         };
         let Some(uid) = num(obj, "user_id") else {
-            return Ok(err(
-                StatusCode::BAD_REQUEST,
-                "rekey: {user_id, wrapped} each",
-            ));
+            return Ok(
+                AppError::new(StatusCode::BAD_REQUEST, "rekey: {user_id, wrapped} each")
+                    .into_response(),
+            );
         };
         let Some(w) = obj.get("wrapped").and_then(Value::as_str) else {
-            return Ok(err(StatusCode::BAD_REQUEST, WRAPPED_MSG));
+            return Ok(AppError::new(StatusCode::BAD_REQUEST, WRAPPED_MSG).into_response());
         };
         if !wrapped_ok(w) {
-            return Ok(err(StatusCode::BAD_REQUEST, WRAPPED_MSG));
+            return Ok(AppError::new(StatusCode::BAD_REQUEST, WRAPPED_MSG).into_response());
         }
         if !remaining.contains(&uid) || rekey.iter().any(|(v, _)| *v == uid) {
-            return Ok(err(
+            return Ok(AppError::new(
                 StatusCode::BAD_REQUEST,
                 "rekey: cover exactly the remaining members",
-            ));
+            )
+            .into_response());
         }
         rekey.push((uid, w.to_string()));
     }
     if rekey.len() != remaining.len() {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
             "rekey: cover exactly the remaining members",
-        ));
+        )
+        .into_response());
     }
     // One transaction: nothing changes unless the removal and the rotation both land.
     let mut tx = db.begin().await?;
@@ -837,13 +840,14 @@ async fn api_leave(
     let db = state.db().await;
     let role = match role_of(&db, gid, sess.user_id.0).await? {
         Some(r) => r,
-        None => return Ok(err(StatusCode::NOT_FOUND, "not found")),
+        None => return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response()),
     };
     if role == "owner" {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
             "the owner can't leave; delete the group instead",
-        ));
+        )
+        .into_response());
     }
     let mut tx = db.begin().await?;
     sqlx::query("DELETE FROM key_group_members WHERE group_id = ? AND user_id = ?")
@@ -906,7 +910,7 @@ async fn api_files(
     let sess = try_r!(session(&app));
     let db = state.db().await;
     if kind_ok(&db, gid, sess.user_id.0, "shared").await?.is_none() {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     let rows: Vec<FileRow> = sqlx::query_as(
         "SELECT id, name_ct, key_version, size, rev, uploaded_by, updated_by, updated_at
@@ -948,40 +952,44 @@ async fn api_files_upload(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let db = state.db().await;
     let Some((_, g)) = kind_ok(&db, gid, sess.user_id.0, "shared").await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let name = query(&uri, "name").unwrap_or_default();
     if name.is_empty() || name.chars().count() < 16 || name.chars().count() > 4096 {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
             "name (base64url IV||ciphertext) required",
-        ));
+        )
+        .into_response());
     }
     if !b64url_ok(&name) {
-        return Ok(err(StatusCode::BAD_REQUEST, "name is not valid base64url"));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "name is not valid base64url").into_response(),
+        );
     }
     let Some(key_version) = query(&uri, "key_version").and_then(|v| v.trim().parse::<i64>().ok())
     else {
-        return Ok(err(StatusCode::BAD_REQUEST, "key_version required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "key_version required").into_response());
     };
     if key_version != g.key_version {
-        return Ok(err(StatusCode::CONFLICT, "stale key_version"));
+        return Ok(AppError::new(StatusCode::CONFLICT, "stale key_version").into_response());
     }
     // `?folder=<id>`: Drive uploads into the folder on screen (DRIVE.md).
     let folder = match query(&uri, "folder").map(|f| f.parse::<i64>()) {
         None => None,
         Some(Ok(id)) if super::group_drive::folder_of_group(&db, gid, id).await? => Some(id),
-        Some(_) => return Ok(err(StatusCode::NOT_FOUND, "not found")),
+        Some(_) => return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response()),
     };
     let too_big = || {
-        err(
+        AppError::new(
             StatusCode::BAD_REQUEST,
             "body must be IV||ciphertext, 16 bytes..100 MB",
         )
+        .into_response()
     };
     let Ok(body) = axum::body::to_bytes(Body::from(raw), MAX_UPLOAD).await else {
         return Ok(too_big());
@@ -994,7 +1002,7 @@ async fn api_files_upload(
     }
     let used = used_by_owner(&db, g.owner_id).await?;
     if used + body.len() as i64 > quota_of(&db, &state, g.owner_id).await? {
-        return Ok(err(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
+        return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
     // Objects live in the `files` namespace, keyed under the quota they count against.
     let key = n3xu5_store::keys::file(g.owner_id);
@@ -1032,7 +1040,7 @@ async fn api_file_get(
     let sess = try_r!(session(&app));
     let db = state.db().await;
     if kind_ok(&db, gid, sess.user_id.0, "shared").await?.is_none() {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     let r2_key: Option<String> = sqlx::query_scalar(
         "SELECT r2_key FROM group_files WHERE id = ? AND group_id = ? AND deleted_at IS NULL",
@@ -1042,7 +1050,7 @@ async fn api_file_get(
     .fetch_optional(&db)
     .await?;
     let Some(r2_key) = r2_key else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let obj: Option<Bytes> = match Key::parse(&r2_key) {
         Ok(k) => state
@@ -1054,7 +1062,7 @@ async fn api_file_get(
         Err(_) => None,
     };
     let Some(obj) = obj else {
-        return Ok(err(StatusCode::GONE, "object missing"));
+        return Ok(AppError::new(StatusCode::GONE, "object missing").into_response());
     };
     Ok((
         [
@@ -1082,20 +1090,20 @@ async fn api_file_put(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let db = state.db().await;
     let Some((_, g)) = kind_ok(&db, gid, sess.user_id.0, "shared").await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let Some(rev) = query(&uri, "rev").and_then(|v| v.trim().parse::<i64>().ok()) else {
-        return Ok(err(StatusCode::BAD_REQUEST, "rev required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "rev required").into_response());
     };
     // A tab opened before a rotation would seal this under an old key, and labelling that as the
     // current version would leave the document unreadable for everyone.
     let Some(key_version) = query(&uri, "key_version").and_then(|v| v.trim().parse::<i64>().ok())
     else {
-        return Ok(err(StatusCode::BAD_REQUEST, "key_version required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "key_version required").into_response());
     };
     if key_version != g.key_version {
         return Ok(json(
@@ -1113,7 +1121,7 @@ async fn api_file_put(
             .fetch_optional(&db)
             .await?;
     let Some((old_key, current, old_size)) = row else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     if rev != current {
         return Ok(json(
@@ -1122,10 +1130,11 @@ async fn api_file_put(
         ));
     }
     let too_big = || {
-        err(
+        AppError::new(
             StatusCode::BAD_REQUEST,
             "body must be IV||ciphertext, 16 bytes..100 MB",
         )
+        .into_response()
     };
     let Ok(body) = axum::body::to_bytes(Body::from(raw), MAX_UPLOAD).await else {
         return Ok(too_big());
@@ -1138,7 +1147,7 @@ async fn api_file_put(
     }
     let used = used_by_owner(&db, g.owner_id).await?;
     if used - old_size + body.len() as i64 > quota_of(&db, &state, g.owner_id).await? {
-        return Ok(err(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
+        return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
     let new_rev = current + 1;
     let key = n3xu5_store::keys::file(g.owner_id);
@@ -1215,31 +1224,31 @@ async fn api_post_create(
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let db = state.db().await;
     let Some((_, g)) = kind_ok(&db, gid, sess.user_id.0, "board").await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let Some(body_ct) = b.get("body_ct").and_then(Value::as_str) else {
-        return Ok(err(
-            StatusCode::BAD_REQUEST,
-            "body_ct: non-empty, up to 256 KiB",
-        ));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "body_ct: non-empty, up to 256 KiB")
+                .into_response(),
+        );
     };
     if !ct_ok(body_ct) {
-        return Ok(err(
-            StatusCode::BAD_REQUEST,
-            "body_ct: non-empty, up to 256 KiB",
-        ));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "body_ct: non-empty, up to 256 KiB")
+                .into_response(),
+        );
     }
     let Some(key_version) = num(&b, "key_version") else {
-        return Ok(err(StatusCode::BAD_REQUEST, "key_version required"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "key_version required").into_response());
     };
     if key_version != g.key_version {
-        return Ok(err(StatusCode::CONFLICT, "stale key_version"));
+        return Ok(AppError::new(StatusCode::CONFLICT, "stale key_version").into_response());
     }
     let parent = match b.get("parent_id") {
         None | Some(Value::Null) => None,
         Some(_) => {
             let Some(pid) = num(&b, "parent_id") else {
-                return Ok(err(StatusCode::BAD_REQUEST, "no such topic"));
+                return Ok(AppError::new(StatusCode::BAD_REQUEST, "no such topic").into_response());
             };
             let pid_row: Option<Option<i64>> =
                 sqlx::query("SELECT parent_id FROM group_posts WHERE id = ? AND group_id = ?")
@@ -1249,9 +1258,14 @@ async fn api_post_create(
                     .await?
                     .and_then(|r| r.try_get("parent_id").ok());
             match pid_row {
-                None => return Ok(err(StatusCode::BAD_REQUEST, "no such topic")),
+                None => {
+                    return Ok(
+                        AppError::new(StatusCode::BAD_REQUEST, "no such topic").into_response()
+                    );
+                }
                 Some(Some(_p)) => {
-                    return Ok(err(StatusCode::BAD_REQUEST, "replies don't nest"));
+                    return Ok(AppError::new(StatusCode::BAD_REQUEST, "replies don't nest")
+                        .into_response());
                 }
                 Some(None) => Some(pid),
             }
@@ -1283,13 +1297,15 @@ async fn api_posts(
     let sess = try_r!(session(&app));
     let db = state.db().await;
     if kind_ok(&db, gid, sess.user_id.0, "board").await?.is_none() {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     let mut posts: Vec<String> = Vec::new();
     match query(&uri, "topic") {
         Some(t) => {
             let Ok(tid) = t.trim().parse::<i64>() else {
-                return Ok(err(StatusCode::BAD_REQUEST, "topic: a post id"));
+                return Ok(
+                    AppError::new(StatusCode::BAD_REQUEST, "topic: a post id").into_response()
+                );
             };
             let is_topic: Option<i64> = sqlx::query_scalar(
                 "SELECT 1 FROM group_posts WHERE id = ? AND group_id = ? AND parent_id IS NULL",
@@ -1299,7 +1315,7 @@ async fn api_posts(
             .fetch_optional(&db)
             .await?;
             if is_topic.is_none() {
-                return Ok(err(StatusCode::NOT_FOUND, "not found"));
+                return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
             }
             // The topic, then its replies, oldest first (the topic started before them).
             let rows: Vec<ThreadRow> =
@@ -1373,7 +1389,7 @@ async fn api_post_delete(
     let (sess, _b) = try_r!(gate(&app, &headers, &body));
     let db = state.db().await;
     let Some((role, _g)) = kind_ok(&db, gid, sess.user_id.0, "board").await? else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let author: Option<Option<i64>> =
         sqlx::query("SELECT author_id FROM group_posts WHERE id = ? AND group_id = ?")
@@ -1383,10 +1399,12 @@ async fn api_post_delete(
             .await?
             .and_then(|r| r.try_get("author_id").ok());
     let Some(author) = author else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     if role != "owner" && author != Some(sess.user_id.0) {
-        return Ok(err(StatusCode::FORBIDDEN, "only the author or the owner"));
+        return Ok(
+            AppError::new(StatusCode::FORBIDDEN, "only the author or the owner").into_response(),
+        );
     }
     sqlx::query("DELETE FROM group_posts WHERE id = ? AND group_id = ?")
         .bind(pid)

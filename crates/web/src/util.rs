@@ -28,6 +28,11 @@ pub fn is_form(headers: &HeaderMap) -> bool {
         })
 }
 
+/// A JSON reply from a body that's already serialised.
+pub fn json(status: StatusCode, body: String) -> Response {
+    (status, [(CONTENT_TYPE, "application/json")], body).into_response()
+}
+
 /// A `303 See Other` to `location`, or a 500 if it isn't a header value.
 pub fn see_other(location: &str) -> Response {
     match HeaderValue::from_str(location) {

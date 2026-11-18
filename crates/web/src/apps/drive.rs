@@ -13,10 +13,11 @@ use serde_json::{Map, Value, json as j};
 use sqlx::SqlitePool;
 
 use super::App;
-use super::files::{b64url_ok, err, json, purge_row, quota, used};
+use super::files::{b64url_ok, purge_row, quota, used};
 use super::groups::{gate, num};
 use crate::error::AppError;
 use crate::state::AppState;
+use crate::util::json;
 
 /// More folders than anyone needs; it only stops a script filling the table.
 const MAX_FOLDERS: i64 = 20_000;
@@ -110,7 +111,7 @@ struct File {
 
 async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let db = state.db().await;
     let uid = sess.user_id.0;
@@ -168,7 +169,9 @@ async fn target(
         None | Some(Value::Null) => Ok(Ok(None)),
         Some(_) => match num(b, key) {
             Some(id) if live_folder(db, user_id, id).await? => Ok(Ok(Some(id))),
-            _ => Ok(Err(err(StatusCode::NOT_FOUND, "not found"))),
+            _ => Ok(Err(
+                AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
+            )),
         },
     }
 }
@@ -208,7 +211,7 @@ async fn api_create(
         .and_then(Value::as_str)
         .filter(|s| name_ok(s))
     else {
-        return Ok(err(StatusCode::BAD_REQUEST, NAME_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, NAME_MSG).into_response());
     };
     let db = state.db().await;
     let parent = match target(&db, uid, &b, "parent_id").await? {
@@ -220,7 +223,7 @@ async fn api_create(
         .fetch_one(&db)
         .await?;
     if count >= MAX_FOLDERS {
-        return Ok(err(StatusCode::BAD_REQUEST, "too many folders"));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, "too many folders").into_response());
     }
     let id =
         sqlx::query("INSERT INTO drive_folders (user_id, parent_id, name_ct) VALUES (?, ?, ?)")
@@ -241,17 +244,17 @@ async fn api_rename(
 ) -> Result<Response, AppError> {
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let Some(kind) = kind(&b) else {
-        return Ok(err(StatusCode::BAD_REQUEST, KIND_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(name) = b
         .get("name_ct")
         .and_then(Value::as_str)
         .filter(|s| name_ok(s))
     else {
-        return Ok(err(StatusCode::BAD_REQUEST, NAME_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, NAME_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let sql = if kind == "file" {
         "UPDATE user_files SET name_ct = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
@@ -267,7 +270,7 @@ async fn api_rename(
         .await?
         .rows_affected();
     if done == 0 {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     Ok(json(StatusCode::OK, OK.into()))
 }
@@ -281,10 +284,10 @@ async fn api_move(
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let uid = sess.user_id.0;
     let Some(kind) = kind(&b) else {
-        return Ok(err(StatusCode::BAD_REQUEST, KIND_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let db = state.db().await;
     let dest = match target(&db, uid, &b, "folder_id").await? {
@@ -295,7 +298,7 @@ async fn api_move(
         "UPDATE user_files SET folder_id = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
     } else {
         if !live_folder(&db, uid, id).await? {
-            return Ok(err(StatusCode::NOT_FOUND, "not found"));
+            return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
         }
         // Walk up from the destination: reaching the folder itself would make a loop.
         if let Some(d) = dest {
@@ -311,10 +314,11 @@ async fn api_move(
             .fetch_optional(&db)
             .await?;
             if inside.is_some() {
-                return Ok(err(
+                return Ok(AppError::new(
                     StatusCode::BAD_REQUEST,
                     "a folder can't move inside itself",
-                ));
+                )
+                .into_response());
             }
         }
         "UPDATE drive_folders SET parent_id = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
@@ -327,7 +331,7 @@ async fn api_move(
         .await?
         .rows_affected();
     if done == 0 {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     Ok(json(StatusCode::OK, OK.into()))
 }
@@ -358,10 +362,10 @@ async fn api_trash(
     let uid = sess.user_id.0;
     let db = state.db().await;
     let Some(id) = num(&b, "id") else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     if !live_folder(&db, uid, id).await? {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     let now: i64 = sqlx::query_scalar("SELECT unixepoch()")
         .fetch_one(&db)
@@ -400,10 +404,10 @@ async fn api_restore(
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let uid = sess.user_id.0;
     let Some(kind) = kind(&b) else {
-        return Ok(err(StatusCode::BAD_REQUEST, KIND_MSG));
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let db = state.db().await;
     if kind == "file" {
@@ -419,7 +423,7 @@ async fn api_restore(
         .await?
         .rows_affected();
         if done == 0 {
-            return Ok(err(StatusCode::NOT_FOUND, "not found"));
+            return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
         }
         return Ok(json(StatusCode::OK, OK.into()));
     }
@@ -431,7 +435,7 @@ async fn api_restore(
     .fetch_optional(&db)
     .await?;
     let Some(when) = when else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let mut tx = db.begin().await?;
     sqlx::query(subtree!(
@@ -473,7 +477,7 @@ async fn api_purge(
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let uid = sess.user_id.0;
     let Some(id) = num(&b, "id") else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let db = state.db().await;
     let trashed: Option<i64> = sqlx::query_scalar(
@@ -484,7 +488,7 @@ async fn api_purge(
     .fetch_optional(&db)
     .await?;
     if trashed.is_none() {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     }
     let files: Vec<i64> = sqlx::query_scalar(subtree!(
         "SELECT id FROM user_files

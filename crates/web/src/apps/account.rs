@@ -845,19 +845,11 @@ mod api {
     use crate::ratelimit::Bucket;
     use crate::session::{Session, sha256_hex};
     use crate::state::AppState;
-
-    fn json(body: String) -> Response {
-        (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "application/json")],
-            body,
-        )
-            .into_response()
-    }
+    use crate::util::json;
 
     /// `{"error": …}` with 200, as the reference's self-service ops answer.
     fn refusal(msg: &str) -> Response {
-        json(format!("{{\"error\":{}}}", json_str(msg)))
+        json(StatusCode::OK, format!("{{\"error\":{}}}", json_str(msg)))
     }
 
     const NOT_FRESH: &str =
@@ -925,11 +917,14 @@ mod api {
         let db = state.db().await;
         Ok(
             match super::change_handle(&state, &db, &sess, &text(b.get("new_handle"))).await? {
-                Ok((old, new)) => json(format!(
-                    "{{\"ok\":true,\"handle\":{},\"oldHandle\":{}}}",
-                    json_str(&new),
-                    json_str(&old)
-                )),
+                Ok((old, new)) => json(
+                    StatusCode::OK,
+                    format!(
+                        "{{\"ok\":true,\"handle\":{},\"oldHandle\":{}}}",
+                        json_str(&new),
+                        json_str(&old)
+                    ),
+                ),
                 Err(e) => refusal(e),
             },
         )
@@ -953,11 +948,14 @@ mod api {
         };
         Ok(
             match super::start_rotation(&ctx(&state, &db, &app), &sess, &pubkey).await? {
-                Ok((challenge, fpr)) => json(format!(
-                    "{{\"ok\":true,\"challenge\":{},\"fpr\":{}}}",
-                    json_str(&challenge),
-                    json_str(&fpr)
-                )),
+                Ok((challenge, fpr)) => json(
+                    StatusCode::OK,
+                    format!(
+                        "{{\"ok\":true,\"challenge\":{},\"fpr\":{}}}",
+                        json_str(&challenge),
+                        json_str(&fpr)
+                    ),
+                ),
                 Err(e) => refusal(e),
             },
         )
@@ -980,7 +978,10 @@ mod api {
             String::new()
         };
         Ok(match super::commit_rotation(&db, &sess, &nonce).await? {
-            Ok(fpr) => json(format!("{{\"ok\":true,\"fpr\":{}}}", json_str(&fpr))),
+            Ok(fpr) => json(
+                StatusCode::OK,
+                format!("{{\"ok\":true,\"fpr\":{}}}", json_str(&fpr)),
+            ),
             Err(e) => refusal(e),
         })
     }
@@ -997,20 +998,23 @@ mod api {
             v.filter(|s| !s.is_empty())
                 .map_or_else(|| "null".into(), json_str)
         };
-        Ok(json(format!(
-            "{{\"handle\":{},\"role\":{},\"pgp_fpr\":{},\"pgp_pubkey\":{},\"udk_created_at\":{},\"has_data_key\":{},\"grants\":{}}}",
-            json_str(&sess.handle),
-            json_str(sess.role.as_str()),
-            sess.pgp_fpr
-                .as_deref()
-                .map_or_else(|| "null".into(), json_str),
-            opt(sess.pgp_pubkey.as_deref()),
-            sess.udk_created_at
-                .filter(|&t| t != 0)
-                .map_or_else(|| "null".into(), |t| t.to_string()),
-            sess.data_pubkey.as_deref().is_some_and(|k| !k.is_empty()),
-            rows_json(&grants)
-        )))
+        Ok(json(
+            StatusCode::OK,
+            format!(
+                "{{\"handle\":{},\"role\":{},\"pgp_fpr\":{},\"pgp_pubkey\":{},\"udk_created_at\":{},\"has_data_key\":{},\"grants\":{}}}",
+                json_str(&sess.handle),
+                json_str(sess.role.as_str()),
+                sess.pgp_fpr
+                    .as_deref()
+                    .map_or_else(|| "null".into(), json_str),
+                opt(sess.pgp_pubkey.as_deref()),
+                sess.udk_created_at
+                    .filter(|&t| t != 0)
+                    .map_or_else(|| "null".into(), |t| t.to_string()),
+                sess.data_pubkey.as_deref().is_some_and(|k| !k.is_empty()),
+                rows_json(&grants)
+            ),
+        ))
     }
 
     pub async fn pages(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
@@ -1021,7 +1025,7 @@ mod api {
         .bind(sess.user_id.0)
         .fetch_all(&state.db().await)
         .await?;
-        Ok(json(rows_json(&rows)))
+        Ok(json(StatusCode::OK, rows_json(&rows)))
     }
 
     /// `x || ''` as a string.
@@ -1051,7 +1055,10 @@ mod api {
         )
         .await?;
         Ok(match r {
-            Ok(slug) => json(format!("{{\"ok\":true,\"slug\":{}}}", json_str(&slug))),
+            Ok(slug) => json(
+                StatusCode::OK,
+                format!("{{\"ok\":true,\"slug\":{}}}", json_str(&slug)),
+            ),
             Err(e) => refusal(&e),
         })
     }
@@ -1072,7 +1079,7 @@ mod api {
             )
             .await?
             {
-                Ok(()) => json("{\"ok\":true}".into()),
+                Ok(()) => json(StatusCode::OK, "{\"ok\":true}".into()),
                 Err(e) => refusal(e),
             },
         )
@@ -1128,13 +1135,16 @@ mod api {
             _ => String::new(),
         };
         let login = format!("{login}{split}");
-        Ok(json(format!(
-            "{{\"kdf\":{},\"udk_pass_wrapped\":{},\"data_pubkey\":{},\"data_privkey_wrapped\":{}{recovery}{login}}}",
-            parsed(row.udk_pass_kdf),
-            opt_str(row.udk_pass_wrapped.as_deref()),
-            opt_str(row.data_pubkey.as_deref()),
-            opt_str(row.data_privkey_wrapped.as_deref())
-        )))
+        Ok(json(
+            StatusCode::OK,
+            format!(
+                "{{\"kdf\":{},\"udk_pass_wrapped\":{},\"data_pubkey\":{},\"data_privkey_wrapped\":{}{recovery}{login}}}",
+                parsed(row.udk_pass_kdf),
+                opt_str(row.udk_pass_wrapped.as_deref()),
+                opt_str(row.data_pubkey.as_deref()),
+                opt_str(row.data_privkey_wrapped.as_deref())
+            ),
+        ))
     }
 
     /// The reference's `B64_RE`: `^[A-Za-z0-9+/]+={0,2}$`.
@@ -1249,7 +1259,7 @@ mod api {
         .bind(sess.user_id.0)
         .execute(&db)
         .await?;
-        Ok(json("{\"ok\":true}".into()))
+        Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
     }
 
     #[derive(sqlx::FromRow)]
@@ -1319,7 +1329,7 @@ mod api {
             .bind(sess.user_id.0)
             .execute(&db)
             .await?;
-            return Ok(json("{\"ok\":true}".into()));
+            return Ok(json(StatusCode::OK, "{\"ok\":true}".into()));
         }
         let password = match b.get("password") {
             Some(Value::String(p)) if !p.is_empty() => p,
@@ -1348,7 +1358,7 @@ mod api {
         .bind(sess.user_id.0)
         .execute(&db)
         .await?;
-        Ok(json("{\"ok\":true}".into()))
+        Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
     }
 
     fn wrong_password() -> Response {
@@ -1425,7 +1435,10 @@ mod api {
                 .bind(&sess.token_hash)
                 .fetch_one(&db)
                 .await?;
-        let mut r = json(format!("{{\"key\":{}}}", opt_str(key.as_deref())));
+        let mut r = json(
+            StatusCode::OK,
+            format!("{{\"key\":{}}}", opt_str(key.as_deref())),
+        );
         r.headers_mut().insert(
             header::CACHE_CONTROL,
             axum::http::HeaderValue::from_static("no-store"),
@@ -1446,6 +1459,6 @@ mod api {
             .bind(&sess.token_hash)
             .execute(&state.db().await)
             .await?;
-        Ok(json("{\"ok\":true}".into()))
+        Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
     }
 }

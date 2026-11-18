@@ -30,6 +30,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
 use crate::state::AppState;
+use crate::util::json;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -53,14 +54,6 @@ pub(super) fn quota(state: &AppState, sess: &Session) -> i64 {
     sess.files_quota
         .filter(|&q| q > 0)
         .unwrap_or(state.0.config.files.default_quota)
-}
-
-pub(super) fn json(status: StatusCode, body: String) -> Response {
-    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
-}
-
-pub(super) fn err(status: StatusCode, msg: &str) -> Response {
-    AppError::new(status, msg).into_response()
 }
 
 pub(super) async fn used(db: &SqlitePool, user_id: i64) -> Result<i64, AppError> {
@@ -204,7 +197,7 @@ async fn purge_all(state: &AppState, db: &SqlitePool, user_id: i64) -> Result<us
 
 async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let db = state.db().await;
     purge_expired(&state, &db, sess.user_id.0).await?;
@@ -248,7 +241,7 @@ fn upload_refused(headers: &HeaderMap) -> Option<Response> {
     match essence.as_deref() {
         Some("application/json") => None,
         None | Some("") | Some("application/octet-stream") if origin_ok(headers) => None,
-        _ => Some(err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only")),
+        _ => Some(AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only").into_response()),
     }
 }
 
@@ -268,7 +261,7 @@ async fn api_upload(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let query: Vec<(String, String)> = crate::util::query_pairs(req.uri());
     let param = |k: &str| {
@@ -282,19 +275,23 @@ async fn api_upload(
     // Save, RS-70). Not in the reference, which could only add files.
     let replace = param("replace");
     if name.is_empty() || name.chars().count() < 16 || name.chars().count() > 4096 {
-        return Ok(err(
+        return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
             "name (base64url IV||ciphertext) required",
-        ));
+        )
+        .into_response());
     }
     if !b64url_ok(&name) {
-        return Ok(err(StatusCode::BAD_REQUEST, "name is not valid base64url"));
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "name is not valid base64url").into_response(),
+        );
     }
     let too_big = || {
-        err(
+        AppError::new(
             StatusCode::BAD_REQUEST,
             "body must be IV||ciphertext, 16 bytes..100 MB",
         )
+        .into_response()
     };
     let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_UPLOAD).await else {
         return Ok(too_big());
@@ -318,7 +315,7 @@ async fn api_upload(
             .fetch_optional(&db)
             .await?;
             if row.is_none() {
-                return Ok(err(StatusCode::NOT_FOUND, "not found"));
+                return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
             }
             row
         }
@@ -327,11 +324,11 @@ async fn api_upload(
     let folder = match param("folder").map(|f| f.parse::<i64>()) {
         None => None,
         Some(Ok(id)) if super::drive::live_folder(&db, uid, id).await? => Some(id),
-        Some(_) => return Ok(err(StatusCode::NOT_FOUND, "not found")),
+        Some(_) => return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response()),
     };
     let freed = replaced.as_ref().map_or(0, |(_, _, size)| *size);
     if used(&db, uid).await? - freed + body.len() as i64 > quota(&state, sess) {
-        return Ok(err(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
+        return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
     let key = n3xu5_store::keys::file(uid);
     let size = body.len() as i64;
@@ -381,7 +378,7 @@ async fn api_download(
     OriginalUri(uri): OriginalUri,
 ) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let id = crate::util::query_pairs(&uri)
         .into_iter()
@@ -399,7 +396,7 @@ async fn api_download(
     .fetch_optional(&db)
     .await?;
     let Some(row) = row else {
-        return Ok(err(StatusCode::NOT_FOUND, "not found"));
+        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let key: String = sqlx::Row::try_get(&row, "r2_key")?;
     let obj: Option<Bytes> = match Key::parse(&key) {
@@ -412,7 +409,7 @@ async fn api_download(
         Err(_) => None,
     };
     let Some(obj) = obj else {
-        return Ok(err(StatusCode::GONE, "object missing"));
+        return Ok(AppError::new(StatusCode::GONE, "object missing").into_response());
     };
     Ok((
         [
@@ -434,13 +431,13 @@ async fn api_delete(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
     let db = state.db().await;
     Ok(
         match delete_row(&state, &db, sess.user_id.0, b.get("id")).await? {
-            Some(e) => err(StatusCode::NOT_FOUND, e),
+            Some(e) => AppError::new(StatusCode::NOT_FOUND, e).into_response(),
             None => json(StatusCode::OK, "{\"ok\":true}".into()),
         },
     )
@@ -448,7 +445,7 @@ async fn api_delete(
 
 async fn api_trash(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let db = state.db().await;
     let files: Vec<String> = trash_rows(&db, sess.user_id.0)
@@ -481,7 +478,7 @@ async fn api_restore(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
     let db = state.db().await;
@@ -496,7 +493,7 @@ async fn api_restore(
     .execute(&db)
     .await?;
     Ok(if res.rows_affected() == 0 {
-        err(StatusCode::NOT_FOUND, "not found")
+        AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
     } else {
         json(StatusCode::OK, "{\"ok\":true}".into())
     })
@@ -512,7 +509,7 @@ async fn api_purge(
         return Ok(r);
     }
     let Some(sess) = app.session.as_ref() else {
-        return Ok(err(StatusCode::UNAUTHORIZED, "no session"));
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
     let db = state.db().await;

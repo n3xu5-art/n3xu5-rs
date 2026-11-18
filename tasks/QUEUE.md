@@ -39,7 +39,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 | Task | Why |
 |---|---|
-| `/login/salt` tells old accounts apart (audit top ten, 8) | Sign-in design |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Caps on groups and board posts per member, counted against the disk guard (audit 11-12, 6) | Storage policy, ties into the quota design |
@@ -50,6 +49,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 *(A weaker model that hits a judgment call writes one line here: date, task, the question, what it
 did meanwhile. The next stronger session answers and removes it.)*
 
+- **11-18, `/login/salt` and old accounts (C), for Nova:** the rate limit is in (RS-98). What's left: an account not signed in since the split (`auth_v = 0`) answers `v:0`, an unknown handle a fake `v:1`, so the answer says "old, dormant account". Existence itself already shows (member pages; `/join` says "handle taken" when sign-up is open). It can't be hidden without weakening the split: the server can't check a browser-derived value against a v0 hash, so v0 must send the password itself. Options: (a) accept until v0 empties, and say so in PASSWORD-SPLIT.md; (b) answer `v:0` for a keyed share of unknown handles too, so a mistyped handle sends the real password to the server (which forgets it, as for no-JS clients); (c) (a) plus a date after which v0 accounts sign in through a reset link by email or recovery code. C leans (c): no new leak, and v0 ends. Needs the live count of v0 accounts (`SELECT COUNT(*) FROM users WHERE auth_v = 0`, on the box, Nova). Nothing changed meanwhile.
 - **11-12, CP-11 review (C), for Nova:** a guest's `/report` of kind child-abuse naming `@handle` holds that member's *whole site* and blocks their account deletion, until an admin lifts it. Rate-limited, but anyone can freeze any member's site this way. Options: (a) keep (the policy says hold at once); (b) a bare handle only alerts, and only a page address holds that page; (c) (b) for guests, (a) for signed-in reporters. C leans (c). Nothing changed meanwhile.
 
 ## Done

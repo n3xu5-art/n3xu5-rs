@@ -20,7 +20,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
-| 20 | WebCraft WC-06a to WC-06d, in order: the reflow crate (rows and columns), grids, cuts, property tests | O or H | C | `WebDev/webcraft/docs/gaps.md`, design `docs/reflow.md` | Repo `WebDev/webcraft`, gate `just check`, `gitea` only. OpenCode there has no stall watchdog (WORKFLOW §8): Haiku in its own worktree did WC-01 to 04 in 1–2 min each. WC-06c's diff is read line by line by C; WC-06d adds proptest (dev only) |
 
 ## Waiting on Nova
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-18 | WebCraft WC-06 reflow: design (`docs/reflow.md`), then 06a rows and columns, 06b grids, 06c cuts, 06d property tests (`WebDev/webcraft`, gitea only) | C designed; Haiku built each; C reviewed (two rule fixes, one gap fix) | webcraft `57c5299`, `28da106`, `15d78f2`, `43ec0c5` |
 | 11-18 | WebCraft WC-01 to WC-04: page check, figure/quote/table elements, `.webcraft` save and open, `webcraft export` (`WebDev/webcraft`, gitea only) | O stalled on WC-01; all four by Haiku, reviewed by C | webcraft `4e3826b`, `ed69d90`, `e399201`, `c6fb11c` |
 | 11-18 | RS-115 caps: 50 groups, 200 posts a day, disk guard on each (D-48) | O stalled; written by C | `f711520` |
 | 11-18 | RS-110 one Markdown renderer (D-42); review closed `/\\host` page links | O; reviewed by C | `fb67aed` |

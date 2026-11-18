@@ -16,12 +16,14 @@ log="target/gate-logs/$(date +%Y%m%d-%H%M%S)-$recipe.log"
 echo "gate: just $recipe, log: $log"
 just "$recipe" >"$log" 2>&1
 rc=$?
-grep -a -E "Summary \[|parity skipped|^parity:|passed, [0-9]+ failed|ROUTES-RS.md is|advisories (ok|FAILED)|^dependency trees|desktop-only|tree (grew|matches|shrank)|^scenarios" "$log" | sed 's/^ */  /'
+# Who read the WORKFLOW §3 changes (critique ruling 21). Here, not in `just check`: OpenCode runs that.
+scripts/review-check.sh >>"$log" 2>&1 || { [ "$rc" = 0 ] && rc=1; }
+grep -a -E "Summary \[|parity skipped|^parity:|passed, [0-9]+ failed|ROUTES-RS.md is|advisories (ok|FAILED)|^review:|^dependency trees|desktop-only|tree (grew|matches|shrank)|^scenarios" "$log" | sed 's/^ */  /'
 if [ "$rc" = 0 ]; then
   echo "GATE PASS"
 else
   echo "── first failures"
-  grep -a -n -E "FAIL \[|^error|panicked at|GUARD FAIL|recipe .* failed" "$log" | head -15
+  grep -a -n -E "FAIL \[|^error|panicked at|GUARD FAIL|recipe .* failed|review: unreviewed" "$log" | head -15
   echo "GATE FAIL (exit $rc): read $log"
 fi
 exit "$rc"

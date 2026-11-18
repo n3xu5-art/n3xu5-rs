@@ -35,8 +35,16 @@ Two LibreOffice behaviours turned up on the way, both worked around in `make.py`
   far. Check it by hand in the Calc window before reporting it to LibreOffice. `06` uses the
   built-in two-part currency format instead.
 
+## Checking a GridCraft build
+`python3 check.py <path to gridcraft-cli> [--roundtrip] [--out results.md]` opens every file with
+that build and reports, per file, where it differs from the notes: displayed text, live formulas,
+error values, hidden rows, columns and sheets, the active sheet, names, merges and styles, and the
+extras in `10`. `--roundtrip` also saves each file as `.ods` with GridCraft and reopens it in
+LibreOffice, checking the displayed text and that formulas are still formulas. Results from
+2026-11-18: `results-0.19.1.md` (the release) and `results-pr1575.md` (PR #1575 at `c6beff77`).
+
 ## Licence
-Everything in this folder (the spreadsheets, the notes and `make.py`) is original work by the
+Everything in this folder (the spreadsheets, the notes, the results, `make.py` and `check.py`) is original work by the
 n3xu5 project, released under **CC0 1.0** (public domain dedication,
 <https://creativecommons.org/publicdomain/zero/1.0/>). No other product's sample files, templates
 or content are used. The numbers are made up.

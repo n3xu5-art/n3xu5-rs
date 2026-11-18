@@ -1,6 +1,6 @@
 # 0003: LibreOffice Calc files in GridCraft  (project: storytold/gridcraft, shape: test report on an open PR, then fixture PRs)
 
-**State:** drafted; fixtures made (2026-11-18, `0003-fixtures/`). Nothing posted.
+**State:** drafted; fixtures made and PR #1575 tested (2026-11-18, `0003-fixtures/`). Nothing posted.
 **Noticed:** 2026-11-18, by Nova: GridCraft handles LibreOffice Calc files poorly. Drive sends every
 `.ods` to GridCraft (`office.mjs`, `EXTENSIONS.gridcraft`).
 
@@ -69,20 +69,64 @@ Help the work that exists land, by testing it with real Calc files. No code of o
 4. **Not now:** Calc macros (#1977). That's a large design question for them, not a gap we can fill
    by testing.
 
+## Results (2026-11-18)
+
+`0003-fixtures/check.py` runs a `gridcraft-cli` against the ten files and compares what GridCraft
+has with the notes: displayed text, live formulas, error values, hidden rows, columns and sheets,
+the active sheet, names, merges and styles. With `--roundtrip` it also saves each file as `.ods`
+with GridCraft, reopens that in LibreOffice, and checks the displayed text and that formulas are
+still formulas. Full output: `0003-fixtures/results-0.19.1.md` and `results-pr1575.md`.
+
+| | GridCraft 0.19.1 (release, the build n3xu5 serves) | PR #1575 (`c6beff77`, reports 0.7.0) |
+|---|---|---|
+| Formulas (01–04, 07, 09) | all 32 come in as plain values | all live |
+| Number formats (06) | 13 of 15 display differently (`$1,234.50` → `1234.5`, `1 3/4` → `1.75`, …) | all match, durations and midnight included |
+| Names (04) | 0 of 4 | all, including the sheet-scoped one |
+| Styles (05) | dropped (merges kept) | 13 distinct styles, merges kept |
+| Hidden row, column, sheet (07) | all three shown | all three hidden |
+| Active sheet (08) | opens on the first sheet | **opens on the first sheet** (#4441) |
+| Error values (09) | 5 of 5 come in as text (#4301) | all error values |
+| Array formulas (03) | plain values | **C2:C4 shows `#SPILL!`** (see below) |
+| Extras (10) | dropped with one general warning | dropped, with a specific warning for each |
+| Save as `.ods`, reopen in Calc | can't save `.ods` | all 10 files: every cell displays the same and all 32 formulas are still formulas |
+
+**Found: an ODS matrix formula turns into `#SPILL!`.** `03-array.ods` has `{=A2:A4*B2:B4}` over
+C2:C4. The PR reads the range correctly (the JSON has `array: C2:C4`), but after recalculating, C2
+is `#SPILL!`. C3 and C4 still hold the cached results as plain numbers, and they block the spill.
+Calc shows 20, 60, 120, and so does Calc after GridCraft's `.ods` round trip. The single-cell array
+`{=SUM(A2:A4*B2:B4)}` in C7 works.
+
+**Context for the comment:** the PR branch is 2,324 commits behind `main` (it still reports
+version 0.7.0), so it needs a rebase whatever happens. alehel's groundwork PRs look like that work.
+
 ### Draft comment for #1575 (for Nova to edit and post)
 
-> Hi, I host GridCraft's web build for a small co-op, and our members mostly have LibreOffice Calc
-> files, so this PR is the one we're watching. I'd like to help it land by testing it against real
-> Calc files. I've made ten small `.ods` files in LibreOffice 25.2 (my own content, CC0), each
-> covering one area: formulas, named ranges, styles, number formats, hidden sheets, error values,
-> and what should only warn. My plan is to build this branch, open each file, save it back as
-> `.ods`, reopen it in Calc, and post per-file results here. Would that be useful, and is there a
-> branch I should test instead now that the groundwork PRs (#4104, #4135, …) are splitting it up?
-> If you'd like the files as fixtures in the tree, I can open a PR with `ATTRIBUTION.md` rows.
+> Hi, I host GridCraft's web build for a small co-op, and our members mostly use LibreOffice Calc,
+> so this PR is the one we're watching. I tested it against ten small `.ods` files I made in
+> LibreOffice 25.2 (my own content, CC0), each covering one area, with a script that compares
+> what GridCraft imports with what Calc displays, then saves back to `.ods` and reopens in Calc.
 >
-> (An AI agent helped me prepare the files and this test plan.)
+> On `c6beff77` almost everything holds up: live formulas (including cross-sheet references to a
+> sheet named `Bob's Totals`), named ranges and a sheet-scoped name, styles, every number format
+> I tried (durations and midnight too), hidden rows, columns and sheets, and real error values.
+> All ten files save to `.ods` and reopen in Calc with every cell and formula intact.
+>
+> Two things didn't:
+> 1. **A matrix formula over several cells becomes `#SPILL!`.** `{=A2:A4*B2:B4}` over C2:C4
+>    imports with the right array range, but C3:C4 keep their cached values as plain numbers,
+>    which block the spill, so C2 shows `#SPILL!`. A single-cell array formula is fine.
+> 2. **The saved active sheet is ignored** when all sheets are visible: it opens on the first
+>    one (as #4441 reports for main).
+>
+> The files, the expected values and the script are here if they're useful: <link>. Happy to
+> rerun them on the split PRs as they land, or to open a PR adding the files as test fixtures
+> with `ATTRIBUTION.md` rows.
+>
+> (An AI agent helped me make the files, write the script and draft this comment.)
 
-The files and their expected results are in `0003-fixtures/`. Run step 2 below before posting, so the comment can link results instead of a plan.
+Before posting: replace `<link>` with wherever the fixtures are published (a gist, or the
+co-op's public Gitea mirror), and ask in the comment whether alehel's split PRs are now the place
+to test instead.
 
 ## Our side (n3xu5), meanwhile
 - **"Open in LibreOffice" for `.ods`.** UPSTREAM.md §2 promises the desktop path (decrypt in the
@@ -108,7 +152,7 @@ The files and their expected results are in `0003-fixtures/`. Run step 2 below b
 To do:
 1. ✅ 2026-11-18: ten fixtures in `0003-fixtures/`, made by `make.py` in LibreOffice 25.2.3.2,
    each with a notes file of what Calc shows. They're checked to read back in Calc unchanged.
-2. Build PR #1575's branch in `DevOps/OSS/forks/gridcraft/` and run `gridcraft-cli convert` both
+2. ✅ 2026-11-18: built PR #1575's branch in `DevOps/OSS/forks/gridcraft/` and run `gridcraft-cli convert` both
    ways on each fixture. Then run `cargo xtask ci` there if we add anything.
 3. Through n3xu5: open each fixture from Drive in GridCraft 0.19.1 now (the baseline), and again on
    the release that carries the work.
@@ -120,3 +164,6 @@ To do:
 - 2026-11-18: fixtures made (`0003-fixtures/`, CC0). Along the way, a possible LibreOffice
   round-trip bug: a custom currency format saved into `styles.xml` and shown as General on reload.
   Seen only through the API; check it in the Calc window before reporting (fixtures README).
+- 2026-11-18: tested. GridCraft 0.19.1 (release .deb, SHA-256 checked) and PR #1575 built from
+  `c6beff77`, with `check.py`. The PR fixes nearly everything; found an array-formula `#SPILL!`,
+  and #4441 still applies. The draft comment is now a test report.

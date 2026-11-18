@@ -53,11 +53,15 @@ pub fn routes() -> Router<AppState> {
         .route("/api/groups/{id}/delete", post(api_delete_group))
         .route(
             "/api/groups/{id}/files",
-            get(api_files).post(api_files_upload),
+            get(api_files)
+                .post(api_files_upload)
+                .layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
         )
         .route(
             "/api/groups/{id}/files/{file}",
-            get(api_file_get).post(api_file_put),
+            get(api_file_get)
+                .post(api_file_put)
+                .layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
         )
         .route(
             "/api/groups/{id}/posts",

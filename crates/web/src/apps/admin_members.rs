@@ -243,6 +243,20 @@ async fn member_act(
         // from the account on every request, so this applies at once.
         "role" => match get("role") {
             new @ ("user" | "crew" | "admin") => {
+                if new != "user" {
+                    let key: String = sqlx::query_scalar(
+                        "SELECT COALESCE(pgp_pubkey, '') FROM users WHERE id = ?",
+                    )
+                    .bind(id)
+                    .fetch_one(&db)
+                    .await?;
+                    if key.is_empty() {
+                        return Ok(back(
+                            "/admin/members",
+                            "error: user has no pgp key on file — required for crew",
+                        ));
+                    }
+                }
                 sqlx::query("UPDATE users SET role = ? WHERE id = ?")
                     .bind(new)
                     .bind(id)

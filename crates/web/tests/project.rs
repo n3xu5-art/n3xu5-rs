@@ -88,6 +88,29 @@ async fn a_manager_runs_their_project_and_nothing_else() {
         1
     );
 
+    // A manager can't demote another manager: only an admin changes that.
+    sqlx::query(
+        "INSERT INTO grants (user_id, scope, level) SELECT id, 'crew:savannah-underground', 'manage' FROM users WHERE handle = 'dana'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let r = alice
+        .post(
+            &format!("{P}/member"),
+            &[("handle", "dana"), ("level", "read")],
+        )
+        .await;
+    assert!(
+        r.body.contains("that member manages this project"),
+        "{}",
+        r.body
+    );
+    assert_eq!(
+        scalar(&state, "SELECT count(*) FROM grants g JOIN users u ON u.id = g.user_id WHERE u.handle = 'dana' AND scope = 'crew:savannah-underground' AND level = 'manage'").await,
+        1
+    );
+
     // Another project's page and ops are closed to her.
     sqlx::query("INSERT INTO projects (id, name) VALUES ('zines', 'Zines')")
         .execute(&db)

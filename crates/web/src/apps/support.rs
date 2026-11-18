@@ -244,6 +244,7 @@ fn thread_page(ticket: &Ticket, msgs: &[Message], is_admin: bool, note: &str) ->
 async fn thread(
     app: App,
     State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     OriginalUri(uri): OriginalUri,
     method: Method,
     headers: HeaderMap,
@@ -274,6 +275,15 @@ async fn thread(
                 StatusCode::FORBIDDEN,
             ));
         }
+        if !state.limiters().await.allow(Bucket::Msg, &ip) {
+            let msgs = messages(&db, ticket.id).await?;
+            return Ok(thread_page(
+                &ticket,
+                &msgs,
+                is_admin,
+                "<p class=\"err\">slow down.</p>",
+            ));
+        }
         if !is_form(&headers) {
             return Err(AppError::Internal(
                 "ticket reply without a form body".into(),
@@ -288,6 +298,15 @@ async fn thread(
                 &msgs,
                 is_admin,
                 "<p class=\"err\">reply required</p>",
+            ));
+        }
+        if js_len(text) > GUEST_MESSAGE_MAX {
+            let msgs = messages(&db, ticket.id).await?;
+            return Ok(thread_page(
+                &ticket,
+                &msgs,
+                is_admin,
+                "<p class=\"err\">that message is too long (10,000 characters at most)</p>",
             ));
         }
         let author = if is_admin {

@@ -386,16 +386,22 @@ async fn change_handle(
     if taken.is_some() {
         return Ok(Err("handle taken"));
     }
+    let mut tx = db.begin().await?;
     match sqlx::query("UPDATE users SET handle = ? WHERE id = ?")
         .bind(new_handle)
         .bind(sess.user_id.0)
-        .execute(db)
+        .execute(&mut *tx)
         .await
     {
         Ok(_) => {}
         Err(e) if e.to_string().contains("UNIQUE") => return Ok(Err("handle taken")),
         Err(_) => return Ok(Err("rename failed")),
     }
+    sqlx::query("INSERT OR IGNORE INTO deleted_handles (handle) VALUES (?)")
+        .bind(&old)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     let addresses: Vec<String> =
         sqlx::query_scalar("SELECT address FROM crew_emails WHERE user_id = ?")
             .bind(sess.user_id.0)
@@ -538,6 +544,11 @@ async fn save_page(
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
     if !slug.is_empty() && !slug_ok {
         return Ok(Err("slug: lowercase, 1-32 chars, a-z 0-9 _ -".into()));
+    }
+    if slug == "_home" {
+        return Ok(Err(
+            "slug: lowercase, 1-32 chars, a-z 0-9 _ - (reserved)".into()
+        ));
     }
     let format = if format == "md" || format == "html" {
         format

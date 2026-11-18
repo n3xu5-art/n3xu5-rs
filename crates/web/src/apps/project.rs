@@ -123,9 +123,22 @@ async fn member_add(
     let Some(uid) = user_id(db, handle).await? else {
         return Ok(Err("no such user".into()));
     };
+    let scope = format!("crew:{project}");
+    let existing: Option<String> =
+        sqlx::query_scalar("SELECT level FROM grants WHERE user_id = ? AND scope = ?")
+            .bind(uid)
+            .bind(&scope)
+            .fetch_optional(db)
+            .await?;
+    if existing.as_deref() == Some("manage") {
+        return Ok(Err(
+            "that member manages this project; only an admin changes that".into(),
+        ));
+    }
     sqlx::query(
         "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (?, ?, ?, ?)
-         ON CONFLICT (user_id, scope) DO UPDATE SET level = excluded.level",
+         ON CONFLICT (user_id, scope) DO UPDATE SET level = excluded.level
+         WHERE grants.level != 'manage'",
     )
     .bind(uid)
     .bind(format!("crew:{project}"))

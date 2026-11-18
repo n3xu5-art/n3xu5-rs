@@ -843,7 +843,7 @@ fn ics_esc(s: &str) -> String {
         .replace(';', "\\;")
         .replace(',', "\\,")
         .replace("\r\n", "\\n")
-        .replace('\n', "\\n")
+        .replace(['\n', '\r'], "\\n")
 }
 
 fn ics_parts(secs: i64) -> String {
@@ -1133,6 +1133,25 @@ async fn api_events(app: App, State(state): State<AppState>) -> Result<Response,
     Ok(json(StatusCode::OK, format!("[{}]", items.join(","))))
 }
 
+/// Whether `sess` may see `ev`: public, crew of its project, its creator, or shared with them.
+/// The requested event and each child go through this same rule.
+async fn event_visible(db: &SqlitePool, sess: &Session, ev: &SqliteRow) -> Result<bool, AppError> {
+    if col_str(ev, "visibility") == "public"
+        || is_crew(db, Some(sess), &col_str(ev, "project")).await?
+        || col_i64(ev, "created_by") == Some(sess.user_id.0)
+    {
+        return Ok(true);
+    }
+    let id = col_i64(ev, "id").unwrap_or_default();
+    let shared: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM calendar_shares WHERE event_id = ? AND shared_with = ?")
+            .bind(id)
+            .bind(sess.user_id.0)
+            .fetch_optional(db)
+            .await?;
+    Ok(shared.is_some())
+}
+
 async fn api_event_get(
     app: App,
     State(state): State<AppState>,
@@ -1149,29 +1168,23 @@ async fn api_event_get(
         return Ok(err(StatusCode::NOT_FOUND, "not found"));
     };
     let ev_id = col_i64(&ev, "id").unwrap_or_default();
-    if col_str(&ev, "visibility") != "public"
-        && !is_crew(&db, Some(sess), &col_str(&ev, "project")).await?
-        && col_i64(&ev, "created_by") != Some(sess.user_id.0)
-    {
-        let shared: Option<i64> = sqlx::query_scalar(
-            "SELECT 1 FROM calendar_shares WHERE event_id = ? AND shared_with = ?",
-        )
-        .bind(&id)
-        .bind(sess.user_id.0)
-        .fetch_optional(&db)
-        .await?;
-        if shared.is_none() {
-            return Ok(err(StatusCode::FORBIDDEN, "forbidden"));
-        }
+    if !event_visible(&db, sess, &ev).await? {
+        return Ok(err(StatusCode::FORBIDDEN, "forbidden"));
     }
     let actions = sqlx::query("SELECT handle, stance, rsvp FROM event_actions WHERE event_id = ?")
         .bind(ev_id)
         .fetch_all(&db)
         .await?;
-    let children = sqlx::query("SELECT * FROM events WHERE parent_id = ? ORDER BY starts_at")
+    let child_rows = sqlx::query("SELECT * FROM events WHERE parent_id = ? ORDER BY starts_at")
         .bind(ev_id)
         .fetch_all(&db)
         .await?;
+    let mut children: Vec<SqliteRow> = Vec::with_capacity(child_rows.len());
+    for child in child_rows {
+        if event_visible(&db, sess, &child).await? {
+            children.push(child);
+        }
+    }
     let shares = sqlx::query(
         "SELECT cs.*, u.handle FROM calendar_shares cs JOIN users u ON u.id = cs.shared_with WHERE cs.event_id = ?",
     )
@@ -1639,6 +1652,7 @@ mod tests {
     #[test]
     fn ics_escaping() {
         assert_eq!(ics_esc("a;b,c\\d\r\ne\nf"), "a\\;b\\,c\\\\d\\ne\\nf");
+        assert_eq!(ics_esc("a\rATTENDEE:x"), "a\\nATTENDEE:x");
     }
 
     #[test]

@@ -164,6 +164,43 @@ async fn a_support_message_is_capped() {
 }
 
 #[tokio::test]
+async fn a_ticket_reply_is_capped_and_rate_limited() {
+    let (_, state) = Client::new().await;
+    let mut guest = on_coop(&state, None);
+    let r = guest
+        .post("/support", &[("subject", "hi"), ("body", "hello")])
+        .await;
+    assert!(r.body.contains("submitted"), "{}", r.body);
+    let link = cap(&r.body, r#"href="(/support/t/[A-Za-z0-9_-]+)""#);
+    let reply = format!("{link}/reply");
+
+    let too_long = "x".repeat(n3xu5_core::policy::GUEST_MESSAGE_MAX + 1);
+    let r = guest.post(&reply, &[("body", &too_long)]).await;
+    assert!(
+        r.body
+            .contains("that message is too long (10,000 characters at most)"),
+        "{}",
+        r.body
+    );
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ticket_messages")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(n, 1, "only the opening message is stored");
+
+    // Replies spend `RL_MSG` too (3 a minute in the seed).
+    let r = guest.post(&reply, &[("body", "one more")]).await;
+    assert!(r.body.contains("one more"), "{}", r.body);
+    let r = guest.post(&reply, &[("body", "too many")]).await;
+    assert!(r.body.contains("slow down."), "{}", r.body);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ticket_messages")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(n, 2, "the refused reply isn't stored");
+}
+
+#[tokio::test]
 async fn a_report_is_capped() {
     let (_, state) = Client::new().await;
     let mut guest = on_coop(&state, None);

@@ -318,7 +318,7 @@ impl Game {
             ..p
         });
         self.quiet = if m.captured.is_empty() {
-            self.quiet + 1
+            self.quiet.saturating_add(1)
         } else {
             0
         };
@@ -399,6 +399,9 @@ impl Game {
             _ => return None,
         };
         let quiet = quiet.parse().ok()?;
+        if quiet > rules.quiet_limit {
+            return None;
+        }
         Some(Game {
             rules,
             cells,
@@ -568,6 +571,14 @@ mod tests {
         assert!(Game::decode(Rules::checkers(), &start.replace(".", "é")).is_none());
         // A piece on a light square.
         assert!(Game::decode(Rules::checkers(), &start.replacen('.', "a", 1)).is_none());
+    }
+
+    #[test]
+    fn a_quiet_counter_above_the_draw_limit_isnt_a_position() {
+        let mut text = Game::new(Rules::checkers()).encode();
+        text.pop();
+        text.push_str(&u32::MAX.to_string());
+        assert!(Game::decode(Rules::checkers(), &text).is_none());
     }
 
     #[test]

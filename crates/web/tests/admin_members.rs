@@ -136,6 +136,10 @@ async fn an_admin_changes_roles_and_it_applies_at_once() {
     let (_, state) = Client::new().await;
     let mut root = on_coop(&state, "root");
     let id = id_of(&state, "bob").await;
+    sqlx::query("UPDATE users SET pgp_pubkey = 'armored' WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
     let role = async |h: &str| -> String {
         sqlx::query_scalar("SELECT role FROM users WHERE handle = ?")
             .bind(h)
@@ -180,4 +184,43 @@ async fn an_admin_changes_roles_and_it_applies_at_once() {
     let me: Vec<(&str, &str)> = me.iter().map(|(k, v)| (*k, v.as_str())).collect();
     root.post("/admin/members/act", &me).await;
     assert_eq!(role("root").await, "admin");
+}
+
+#[tokio::test]
+async fn promotion_to_crew_or_admin_needs_a_key() {
+    let (_, state) = Client::new().await;
+    let mut root = on_coop(&state, "root");
+    let id = id_of(&state, "bob").await;
+    for wanted in ["crew", "admin"] {
+        let r = root
+            .post(
+                "/admin/members/act",
+                &[("id", &id), ("action", "role"), ("role", wanted)],
+            )
+            .await;
+        assert!(
+            r.location.as_deref().unwrap_or("").contains("pgp%20key"),
+            "{wanted}: {:?}",
+            r.location
+        );
+        let now: String = sqlx::query_scalar("SELECT role FROM users WHERE handle = 'bob'")
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+        assert_eq!(now, "user");
+    }
+    sqlx::query("UPDATE users SET pgp_pubkey = 'armored' WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    root.post(
+        "/admin/members/act",
+        &[("id", &id), ("action", "role"), ("role", "crew")],
+    )
+    .await;
+    let now: String = sqlx::query_scalar("SELECT role FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(now, "crew");
 }

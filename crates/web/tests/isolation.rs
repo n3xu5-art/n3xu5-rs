@@ -236,6 +236,34 @@ async fn crew_only_events_stay_with_the_crew() {
 }
 
 #[tokio::test]
+async fn a_private_child_event_does_not_leak_through_its_public_parent() {
+    let (_, state) = Client::new().await;
+    let alice_id = scalar(&state, "SELECT id FROM users WHERE handle = 'alice'").await;
+    let parent: i64 = sqlx::query_scalar(
+        "INSERT INTO events (project, title, starts_at, visibility, uid, created_by)
+         VALUES ('savannah-underground', 'public parent', unixepoch() + 86400, 'public', 'iso-parent', ?) RETURNING id",
+    )
+    .bind(alice_id)
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO events (project, title, starts_at, visibility, uid, created_by, parent_id)
+         VALUES ('savannah-underground', 'crew child', unixepoch() + 90000, 'crew', 'iso-child', ?, ?)",
+    )
+    .bind(alice_id)
+    .bind(parent)
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+    let mut carol = signed_in(&state, "carol").await;
+    let r = carol.get(&format!("/api/cal/event?id={parent}")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("public parent"), "{}", r.body);
+    assert!(!r.body.contains("crew child"), "{}", r.body);
+}
+
+#[tokio::test]
 async fn forum_posts_are_edited_only_by_their_author() {
     let (_, state) = Client::new().await;
     let db = state.db().await;

@@ -109,7 +109,7 @@ async fn without_a_recent_sign_in_handle_and_key_changes_are_refused() {
 
 #[tokio::test]
 async fn a_fresh_sign_in_allows_a_handle_change_that_moves_matching_addresses() {
-    let (_, state) = Client::new().await;
+    let (mut idp, state) = Client::new().await;
     let mut c = member(&state, "alice", Some(30)).await;
     let page = c.get("/account").await;
     assert!(page.body.contains("name=\"new_handle\""));
@@ -137,6 +137,42 @@ async fn a_fresh_sign_in_allows_a_handle_change_that_moves_matching_addresses() 
     .await
     .unwrap();
     assert_eq!(address, "alicia@n3xu5.art");
+
+    // The old handle is retired: nobody can join with it again.
+    let r = idp
+        .post(
+            "/join",
+            &[
+                ("invite", "unused"),
+                ("handle", "alice"),
+                ("password", "a long enough password"),
+            ],
+        )
+        .await;
+    assert!(r.body.contains("that handle is reserved"), "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_page_cannot_take_the_homepage_slug() {
+    let (_, state) = Client::new().await;
+    let mut c = member(&state, "alice", Some(30)).await;
+    let r = c
+        .post(
+            "/account/page",
+            &[
+                ("slug", "_home"),
+                ("title", "x"),
+                ("format", "md"),
+                ("content", "# x"),
+            ],
+        )
+        .await;
+    assert!(r.body.contains("(reserved)"), "{}", r.body);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_pages WHERE slug = '_home'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
 }
 
 #[tokio::test]

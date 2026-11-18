@@ -382,3 +382,16 @@ async fn old_space_links_land_in_drive_or_boards() {
         StatusCode::OK
     );
 }
+
+#[tokio::test]
+async fn an_upload_over_two_mib_is_accepted() {
+    let (_, state) = Client::new().await;
+    let gid = group(&state, "shared").await;
+    let mut bob = member(&state, "bob");
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!("/api/groups/{gid}/files?name={NAME}&key_version=1"))
+        .header("origin", format!("https://{COOP}"));
+    let res = bob.send(req, Body::from(vec![7u8; 3 * 1024 * 1024])).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+}

@@ -1,6 +1,6 @@
 # 0004: a visual web design app, offered as a community project  (project: storytold/artcraft, shape: comment on existing app requests, then a candidate app)
 
-**State:** posted on #2220 (https://github.com/storytold/artcraft/issues/2220#issuecomment-6984019614) and #2133 (https://github.com/storytold/artcraft/issues/2133#issuecomment-6984036736); waiting for the maintainers' answers.
+**State:** posted on #2220 (https://github.com/storytold/artcraft/issues/2220#issuecomment-6984019614) and #2133 (https://github.com/storytold/artcraft/issues/2133#issuecomment-6984036736); waiting for the maintainers' answers. One community reply so far (#2220, stevel4857, 11-18 17:46, not a maintainer): in favour, and asks for a web version that can be pointed at a live site and used as a temporary CMS while editing from the app.
 **Noticed:** 2026-11-07, Nova wants a visual web design tool in the spirit of Macaw (PLAN-2026-11
 row 0.7). On 11-18 the survey (`docs/design/WEBCRAFT.md`) found ArtCraft's community already asking
 for one.
@@ -114,3 +114,8 @@ house rules and gate (`cargo xtask ci`).
   unwrapped, cross-repo links given in full, "I run a small co-op" softened to "I'm building a
   small co-operative platform". The #2133 follow-up now links it; not posted.
 - 2026-11-18: #2133 follow-up posted on Nova's go (https://github.com/storytold/artcraft/issues/2133#issuecomment-6984036736), as drafted.
+- 2026-11-18 17:46: first reply on #2220, from a community member (stevel4857, no maintainer role).
+  Positive. Idea worth keeping for the plan, not answered: a web version you point at a live site
+  and use as a temporary CMS while editing from the app (they see it as safer than a CMS now that
+  AI tools probe CMS vulnerabilities). It fits "open existing HTML and CSS" plus publishing.
+  Nothing posted in reply; the three questions still wait on the maintainers.

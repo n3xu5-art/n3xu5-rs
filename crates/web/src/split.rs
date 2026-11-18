@@ -3,7 +3,10 @@
 //! With JavaScript, `assets/split.mjs` posts `n3xu5-auth-v1:<hex>` in the password's place, and
 //! that's what `pass_hash` hashes. Without it the password arrives as typed, and the server
 //! derives the same value and forgets the password, so both kinds of client reach one account.
-//! An account made before the split has `auth_v = 0`, and moves at its next sign-in.
+//! An account made before the split has `auth_v = 0`, and moves at its next sign-in, until
+//! `password_v0_until`. After that its password no longer opens it and `/login/salt` answers
+//! for it as for a handle nobody has, so the answer can't single out an old, unused account
+//! (audit 2026-11-11 §7.5; Nova chose this 11-18). Recovery sets a new password the split way.
 
 use axum::extract::State;
 use axum::http::header::CONTENT_TYPE;
@@ -86,8 +89,8 @@ async fn salt(
             .await?;
     let (salt, v) = match row {
         Some((Some(s), 1)) => (s, 1),
-        Some(_) => (String::new(), 0),
-        None => (fake_salt(&state, &ask.handle), 1),
+        Some(_) if !v0_closed(&state) => (String::new(), 0),
+        _ => (fake_salt(&state, &ask.handle), 1),
     };
     Ok(Json(serde_json::json!({ "salt": salt, "v": v })).into_response())
 }
@@ -103,6 +106,11 @@ pub fn is_on(state: &AppState) -> bool {
     state.0.config.password_split
 }
 
+/// Past `password_v0_until`, with the split on: an old account's password no longer opens it.
+pub fn v0_closed(state: &AppState) -> bool {
+    is_on(state) && crate::util::now_secs() >= state.0.config.password_v0_until
+}
+
 fn is_derived(s: &str) -> bool {
     s.strip_prefix(AUTH_PREFIX)
         .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -116,12 +124,18 @@ fn secret(typed: &str, salt: &str) -> Option<String> {
     split_password(typed, salt).ok().map(|s| s.auth)
 }
 
-/// Does what was typed, or derived, match this account? A wrong kind of value simply fails.
-pub fn verify(typed: &str, pass_hash: &str, salt: Option<&str>, v: i64) -> bool {
+/// Does what was typed, or derived, match this account? A wrong kind of value simply fails, and
+/// so does an old account's password once [`v0_closed`] (after the same work, so it takes as long).
+pub fn verify(state: &AppState, typed: &str, pass_hash: &str, salt: Option<&str>, v: i64) -> bool {
     let cred = PasswordCredential;
     match (v, salt) {
         (1, Some(salt)) => secret(typed, salt).is_some_and(|s| cred.verify(&s, pass_hash)),
-        _ => !is_derived(typed) && cred.verify(typed, pass_hash),
+        _ => {
+            // The hash runs first, always, so a derived value costs what it costs for nobody
+            // (`verify_nobody`): otherwise timing would single out an old account.
+            let matches = cred.verify(typed, pass_hash) && !is_derived(typed);
+            matches && !v0_closed(state)
+        }
     }
 }
 

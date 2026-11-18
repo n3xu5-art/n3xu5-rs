@@ -1345,7 +1345,7 @@ mod api {
             )
             .into_response());
         }
-        if !crate::split::verify(password, &pass_hash, auth_salt.as_deref(), auth_v) {
+        if !crate::split::verify(&state, password, &pass_hash, auth_salt.as_deref(), auth_v) {
             return Ok(wrong_password());
         }
         sqlx::query(

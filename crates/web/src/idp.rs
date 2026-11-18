@@ -754,6 +754,7 @@ async fn login(
     let cred = PasswordCredential;
     let ok = match &user {
         Some(u) => crate::split::verify(
+            &state,
             &form.password,
             &u.pass_hash,
             u.auth_salt.as_deref(),
@@ -1471,8 +1472,9 @@ async fn password_change(
             Ok(h) => h,
             Err(e) => return AppError::from(e).into_response(),
         };
-    if !stored.is_some_and(|(h, salt, v)| crate::split::verify(&f.current, &h, salt.as_deref(), v))
-    {
+    if !stored.is_some_and(|(h, salt, v)| {
+        crate::split::verify(&state, &f.current, &h, salt.as_deref(), v)
+    }) {
         return fail(StatusCode::OK, "current password is wrong");
     }
     let Some(next) = crate::split::enroll(&state, &f.next, &f.auth_salt) else {

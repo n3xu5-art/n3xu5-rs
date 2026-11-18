@@ -109,6 +109,39 @@ async fn a_derived_value_cant_stand_in_for_an_old_password() {
 }
 
 #[tokio::test]
+async fn after_the_date_an_old_account_looks_like_nobody_and_its_password_is_refused() {
+    let (mut c, state) = Client::split_v0_closed().await;
+    assert_eq!(account(&state, "carol").await.2, 0);
+
+    // The salt answer has the same shape as a stranger's, and stays the same.
+    let (status, old) = ask_salt(&mut c, "carol").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(old["v"], 1);
+    let salt = old["salt"].as_str().unwrap().to_string();
+    assert_eq!(STANDARD.decode(&salt).unwrap().len(), 16);
+    assert_eq!(ask_salt(&mut c, "carol").await.1, old);
+
+    // Neither the password as typed nor a value derived with that salt opens it.
+    assert!(!signed_in(&c.login("carol", OLD_PASSWORD).await));
+    let derived = split_password(OLD_PASSWORD, &salt).unwrap().auth;
+    assert!(!signed_in(
+        &Client::on(&state).login("carol", &derived).await
+    ));
+    assert_eq!(account(&state, "carol").await.2, 0, "nothing moved");
+
+    // An account already on the split isn't touched by the date.
+    let mut js = Client::on(&state);
+    let (_, made_up) = ask_salt(&mut js, "newbie").await;
+    let fresh = made_up["salt"].as_str().unwrap();
+    let auth = split_password(PASSWORD, fresh).unwrap().auth;
+    join(&mut js, "newbie", &auth, fresh).await;
+    assert_eq!(account(&state, "newbie").await.2, 1);
+    assert!(signed_in(
+        &Client::on(&state).login("newbie", PASSWORD).await
+    ));
+}
+
+#[tokio::test]
 async fn joining_with_and_without_javascript() {
     let (mut c, state) = Client::split().await;
     let salt = STANDARD.encode([2u8; 16]);

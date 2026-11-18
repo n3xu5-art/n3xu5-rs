@@ -180,9 +180,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/games/collection` | `super::collection::page` | `crates/web/src/apps/games.rs:25` | site |
 | GET | `/hub` | `hub` | `crates/web/src/apps/hub.rs:16` | site |
 | GET | `/hub/` | `hub` | `crates/web/src/apps/hub.rs:17` | site |
-| GET | `/idp/argon2id.min.mjs` | `argon2` | `crates/web/src/split.rs:32` | idp |
+| GET | `/idp/argon2id.min.mjs` | `argon2` | `crates/web/src/split.rs:35` | idp |
 | GET | `/idp/passkey.mjs` | `script` | `crates/web/src/passkey.rs:48` | idp |
-| GET | `/idp/split.mjs` | `script` | `crates/web/src/split.rs:31` | idp |
+| GET | `/idp/split.mjs` | `script` | `crates/web/src/split.rs:34` | idp |
 | ANY | `/index.html` | `root` | `crates/web/src/idp.rs:73` | idp |
 | POST | `/internal/mail` | `receive` | `crates/web/src/mail_bridge.rs:46` | site |
 | POST | `/internal/mail/rcpt` | `rcpt` | `crates/web/src/mail_bridge.rs:47` | site |
@@ -195,7 +195,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/learn/{slug}/{file}` | `course_file` | `crates/web/src/apps/learn.rs:33` | site |
 | GET | `/login` | `login_page` | `crates/web/src/idp.rs:74` | idp |
 | POST | `/login` | `login` | `crates/web/src/idp.rs:74` | idp |
-| POST | `/login/salt` | `salt` | `crates/web/src/split.rs:30` | idp |
+| POST | `/login/salt` | `salt` | `crates/web/src/split.rs:33` | idp |
 | POST | `/logout` | `logout` | `crates/web/src/idp.rs:75` | idp |
 | ANY | `/mail` | `web` | `crates/web/src/apps/mail.rs:35` | site |
 | ANY | `/mail/` | `web` | `crates/web/src/apps/mail.rs:36` | site |

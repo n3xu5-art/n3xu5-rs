@@ -51,6 +51,11 @@ pub struct Config {
     /// their next sign-in, and old code can't sign them in.
     #[serde(default)]
     pub password_split: bool,
+    /// With the split on, an account still on its old hash (`auth_v = 0`) signs in with its
+    /// password until this time (Unix seconds), and after it only through recovery, so
+    /// `/login/salt` stops telling old accounts apart (Nova, 2026-11-18). End of 2026-12-31 UTC.
+    #[serde(default = "password_v0_until")]
+    pub password_v0_until: u64,
     #[serde(default, rename = "tenant")]
     pub tenants: Vec<TenantConfig>,
     /// The global security floor (D-22): projects may only tighten it.
@@ -550,4 +555,8 @@ impl Config {
     pub fn from_toml(text: &str) -> Result<Config, toml::de::Error> {
         toml::from_str(text)
     }
+}
+
+fn password_v0_until() -> u64 {
+    1_798_761_600
 }

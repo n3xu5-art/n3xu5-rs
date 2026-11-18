@@ -24,6 +24,10 @@ rules and forms stay as they were, and `password_split` switches everything at o
   plain password, so its browser must send that once. **Ruling (D-46): deferred with a trigger.** The
   endpoint shares the sign-in rate limit (`Bucket::Auth`); the weekly-deploy runbook counts v0
   accounts; when the count is 0 the v0 branch is deleted and the answer is uniform.
+  **And a date (Nova, 2026-11-18; four v0 accounts then):** after `password_v0_until` (config,
+  default the end of 2026-12-31 UTC) a v0 account's password no longer opens it, and `/login/salt`
+  answers for it with the fake salt, as for nobody. Recovery (a code, an emailed code, an admin's
+  link) sets a new password the split way; an account with none of those needs an admin.
 
 The questions at the end were answered by building it as recommended.
 

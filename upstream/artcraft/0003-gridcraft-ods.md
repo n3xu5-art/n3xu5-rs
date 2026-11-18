@@ -1,6 +1,6 @@
 # 0003: LibreOffice Calc files in GridCraft  (project: storytold/gridcraft, shape: test report on an open PR, then fixture PRs)
 
-**State:** drafted (2026-11-18). Nothing posted.
+**State:** drafted; fixtures made (2026-11-18, `0003-fixtures/`). Nothing posted.
 **Noticed:** 2026-11-18, by Nova: GridCraft handles LibreOffice Calc files poorly. Drive sends every
 `.ods` to GridCraft (`office.mjs`, `EXTENSIONS.gridcraft`).
 
@@ -73,7 +73,7 @@ Help the work that exists land, by testing it with real Calc files. No code of o
 
 > Hi, I host GridCraft's web build for a small co-op, and our members mostly have LibreOffice Calc
 > files, so this PR is the one we're watching. I'd like to help it land by testing it against real
-> Calc files. I've made about ten small `.ods` files in LibreOffice 24.x (my own content, CC0), each
+> Calc files. I've made ten small `.ods` files in LibreOffice 25.2 (my own content, CC0), each
 > covering one area: formulas, named ranges, styles, number formats, hidden sheets, error values,
 > and what should only warn. My plan is to build this branch, open each file, save it back as
 > `.ods`, reopen it in Calc, and post per-file results here. Would that be useful, and is there a
@@ -82,7 +82,7 @@ Help the work that exists land, by testing it with real Calc files. No code of o
 >
 > (An AI agent helped me prepare the files and this test plan.)
 
-Before posting, fix the LibreOffice version number to the one that actually made the files.
+The files and their expected results are in `0003-fixtures/`. Run step 2 below before posting, so the comment can link results instead of a plan.
 
 ## Our side (n3xu5), meanwhile
 - **"Open in LibreOffice" for `.ods`.** UPSTREAM.md §2 promises the desktop path (decrypt in the
@@ -106,8 +106,8 @@ Before posting, fix the LibreOffice version number to the one that actually made
 
 ## Proof (their gate; n3xu5 check)
 To do:
-1. Make the fixtures (LibreOffice is on the laptop, `soffice` headless works) and keep them in
-   `upstream/artcraft/0003-fixtures/` with their notes.
+1. ✅ 2026-11-18: ten fixtures in `0003-fixtures/`, made by `make.py` in LibreOffice 25.2.3.2,
+   each with a notes file of what Calc shows. They're checked to read back in Calc unchanged.
 2. Build PR #1575's branch in `DevOps/OSS/forks/gridcraft/` and run `gridcraft-cli convert` both
    ways on each fixture. Then run `cargo xtask ci` there if we add anything.
 3. Through n3xu5: open each fixture from Drive in GridCraft 0.19.1 now (the baseline), and again on
@@ -117,3 +117,6 @@ To do:
 - 2026-11-18: noticed (Nova). Upstream state surveyed: #16, #711, #754, #1977, PR #1575, PR #765,
   alehel's groundwork series and the import-bug PRs. Drafted; shape chosen: a test report and
   fixtures, not an issue or code.
+- 2026-11-18: fixtures made (`0003-fixtures/`, CC0). Along the way, a possible LibreOffice
+  round-trip bug: a custom currency format saved into `styles.xml` and shown as General on reload.
+  Seen only through the API; check it in the Calc window before reporting (fixtures README).

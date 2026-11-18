@@ -1,7 +1,9 @@
 # WebCraft: what ArtCraft already has (PLAN-2026-11 row 0.7)
 
-**State:** survey done 2026-11-18. Read-only, from `storytold` repos through the GitHub API. No code
-written. Nothing posted.
+**State:** survey done 2026-11-18. **Repo started 11-18:** `~/DevOps/WebDev/webcraft` (Gitea
+`n0v4p4x/webcraft`, private; nothing on GitHub). Its MVP design is `docs/design.md` there, its
+briefs `docs/gaps.md`. First slice: own site model plus HTML/CSS export, gate green. The two
+ArtCraft comments are posted; the maintainers haven't answered.
 
 **The idea (Nova, 11-07, decided):** a WYSIWYG web design app in the spirit of Macaw. You draw a
 page visually and get clean, semantic HTML and CSS you own. It should open any kind of web design
@@ -124,6 +126,14 @@ absolutely. What a web designer needs on top:
 4. **Then the candidate app:** a repo in `artcraft-candidates` that depends on FigCraft's crates
    (doc, layout, render, text) and adds the site model, flow conversion, breakpoints and an
    HTML/CSS reader.
+
+5. **11-18, started regardless (Nova's call), and question 3 is mostly answered by the house rules:**
+   FigCraft's `AGENTS.md` says "do not depend on sibling application crates", DiagramCraft's says
+   code may be "copied (not depended on)", core rule 16 doesn't authorise it, and no candidate app
+   depends on another app's crates. So WebCraft has its own small model (which export needs
+   anyway; FigCraft's codegen is crate-private inside its engine), escapes with `craft-html`, and a
+   FigCraft adapter waits for the maintainers: model moved into craft-libs (best; an RFC), a copy,
+   or WebCraft's own format. Element choices can ride in FigCraft's `Node.plugin_data` meanwhile.
 
 **For Nova to decide:** whether the 11-07 decision (a separate app) still holds now that ArtCraft
 has #2183 open on folding apps into modes. figcraft#1344 points the same way as her decision

@@ -20,6 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
+| 19 | WebCraft WC-01 to WC-04, in order: page check, more elements, `.webcraft` save/open, `webcraft export` CLI (PLAN row 0.7) | O | S | `WebDev/webcraft/docs/gaps.md` | Repo `WebDev/webcraft`, gate `just check`, remote `gitea` only. **First:** it has no `opencode.json`, and `scripts/oc-run.sh` is n3xu5-rs-only, so the first run writes one from the pattern (AGENTS.md, OpenCode) or goes to a Haiku subagent instead. WC-03/04 add serde, serde_json, clap (named in the briefs). Output changes need the golden diff read |
 
 ## Waiting on Nova
 
@@ -40,6 +41,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
+| WebCraft WC-05 to WC-08: design tokens, turning free drawing into flow/stack/grid, the editor shell, an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | Each needs a design written before any brief |
 
 ## Parked for review
 

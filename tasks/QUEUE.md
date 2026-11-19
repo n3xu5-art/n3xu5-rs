@@ -33,6 +33,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Governance path | Vault `00-core/governance/governance-options.md` |
 | Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
+| WebCraft WC-08 (opening HTML and CSS): (a) post the craft-libs RFC and build the reader in WebCraft meanwhile, (b) post and wait, or (c) keep it in WebCraft (needs a maintainer exception). Posting needs your go | `WebDev/webcraft/docs/design.md` §10; RFC draft `docs/upstream/craft-html-tree-and-css.md` |
 
 ## Needs the strongest model (don't start these with less)
 
@@ -41,7 +42,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
-| WebCraft WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-08 needs a design first; WC-07's design is `docs/editor.md` |
 
 ## Parked for review
 

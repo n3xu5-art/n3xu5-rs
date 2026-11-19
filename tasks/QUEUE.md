@@ -20,7 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
-| 24 | WebCraft WC-07f: the properties panel (element, layout, size, style; which breakpoint changes apply to; one undo step per drag or typing session) | S | C | `WebDev/webcraft/docs/gaps.md` WC-07f | `gitea` only. The reviewer opens the slice site and looks at Properties with the `h1` and the header selected. WC-07g (canvas) is briefed after it lands |
+| 25 | RS-116 four-in-a-row and reversi, one placing-games module on the board engine | O | C | `tasks/TASKS.md` RS-116 | Spec `docs/design/PLACING-GAMES.md`. Next after it: sudoku, mine-sweeping, solitaire (PLAN 0.6) |
 
 ## Waiting on Nova
 
@@ -54,6 +54,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-18 | WebCraft WC-07f: the properties panel (element, layout, size, style, per-breakpoint layout and width, one undo step per drag; looked at with the h1 and header selected) (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed (removed copied style and link rules: one shared function each) | webcraft `d2ff27c` |
 | 11-18 | WebCraft WC-07e: the layer tree (WAI-ARIA tree view, keyboard moves, Insert menu, Image asks alt first; opened on X11 and looked at) (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed (added AccessKit Click/Expand/Collapse on rows) | webcraft `befd384` |
 | 11-18 | WebCraft WC-07d: the editor window (shell crates, F6 regions, menus, files, undo; looked at on X11) (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed (edit gains can_undo/can_redo, save split so a failed write stays edited) | webcraft `f17d2da` |
 | 11-18 | WebCraft WC-07a `edit`, 07b `style`, 07c `preview` with taffy and export's base rules (`WebDev/webcraft`, gitea only). Preview matched a browser to 0.1 px on every non-text box | Haiku built each; C reviewed (page links on rename/remove, one MAX_DEPTH) | webcraft `e9ebdee`, `330a787`, `b0e42c8` |

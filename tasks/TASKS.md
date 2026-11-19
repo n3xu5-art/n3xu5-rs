@@ -1409,6 +1409,51 @@ rule makes some problem unwinnable; `just check` needs a new crate.
 other than adding classes to the existing games stylesheet if one exists (list any you add).
 **Done when:** `scripts/gate.sh` prints `GATE PASS`, and `grep -c "Clopper" crates/web/src/apps/collection.rs` is at least 1.
 
+### RS-116 — four-in-a-row and reversi at `/games/four` and `/games/reversi` · O · M · brief (C, 2026-11-18)
+`docs/design/PLACING-GAMES.md` is the spec: §2 rules, §3 the computer, §4 the link, §5 the page.
+Change `crates/board` and `crates/web/src/apps` only, plus `crates/web/tests/games_place.rs` and
+`docs/ROUTES-RS.md` via `node scripts/routes-rust.mjs`. Read first: `crates/board/src/lib.rs`
+(`Shape`, `Side`, `best_move`/`search`, the style: no dependencies, no I/O), and
+`crates/web/src/apps/games.rs` (the checkers page: `query`, `link`, `disc`, `super::doc`, `esc`,
+the `two=1` mode).
+
+1. **`crates/board/src/place.rs`**, `pub mod place;` in `lib.rs`. Reuse `Shape` and `Side` from
+   the crate root; don't change checkers' `Game`, `Rules` or `Move`.
+   - `PlaceRules` exactly as §2, with `four()` and `reversi()`.
+   - `enum PlaceMove { At(usize), Pass }`.
+   - `PlaceGame::new(rules)`, `turn()`, `at(cell) -> Option<Side>`, `legal() -> Vec<PlaceMove>`
+     (cell order; under gravity, one landing cell per column that isn't full), `play(&mut self,
+     PlaceMove) -> Result<usize, Illegal>` (returns how many pieces it flipped), `outcome() ->
+     Option<Outcome>` (reuse the crate's `Outcome`), `best_move(depth, budget) -> Option<PlaceMove>`
+     per §3, `encode_moves(&[PlaceMove]) -> String` and `replay(rules, &str) -> Result<(PlaceGame,
+     Vec<PlaceMove>), Illegal>` per §4.
+   - Directions per §2, built from `Shape::offset`, so any number of dimensions works.
+2. **Tests** in `place.rs`: four-in-a-row's vertical, horizontal and both diagonal wins are seen;
+   a full column is not legal; reversi's opening has exactly 4 legal moves and each flips 1; a
+   placement that flips nothing is refused; a forced pass is the only legal move and the game
+   ends when neither side can move; tic-tac-toe `[3, 3]` line 3 computer against computer at full
+   depth is a draw; four-in-a-row on `[4, 4, 4]` sees a line along all three axes at once;
+   encode/replay round-trips; 50 computer-against-computer games of each (depth 2, so tests stay
+   fast, alternating which side opens with a different first move from `legal()`) all end;
+   `best_move` takes an immediate win and blocks an immediate loss in four-in-a-row.
+3. **`crates/web/src/apps/place.rs`**: `GET /games/four` and `GET /games/reversi`, routes added in
+   `games.rs`'s `routes()`, both added to `/games`'s list (`four-in-a-row`: "drop discs, four in a
+   line wins, against the computer or a friend"; `reversi`: "flip the other side's discs, against
+   the computer or a friend"). §5 for the page; `m` over 300 bytes or an illegal move: 400 page with
+   a link to a new game. After the human's move, unless `two=1` or the game is over, the computer
+   moves (§3's constants), and its move is appended to the link. Make `games.rs`'s `disc` and
+   `query` `pub(super)` rather than copying them.
+4. **Web tests** `crates/web/tests/games_place.rs` (follow `crates/web/tests/games_collection.rs`):
+   both pages 200 with no `m`; following the first move link 15 times keeps returning 200 on each
+   game; a made-up move is 400; a 301-byte `m` is 400; `two=1` makes no computer move (the link
+   after one move has exactly two characters); `/games` lists both.
+
+**Stop and report** if §2 leaves a case open (say which, pick nothing), or if `just check` needs a
+new crate. **Don't:** add crates; touch checkers' or Collection Deck's behaviour, sign-in files,
+`tasks/`, or CSS beyond adding classes to `crates/web/templates/app/style.css` next to the `ck-`
+ones (list any you add).
+**Done when:** `scripts/gate.sh` prints `GATE PASS`, and `grep -c "fn best_move" crates/board/src/place.rs` is 1.
+
 ### RS-115 — caps on groups and posts per member (D-48) · O · M · brief (C, 2026-11-18)
 D-48 in `tasks/00-RESTACK.md` (read it first). Change `crates/web/src/apps/groups.rs`,
 `crates/web/src/apps/board.rs` and tests only. Migration `0031_author_indexes.sql` is already written

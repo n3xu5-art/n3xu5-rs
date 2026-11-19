@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-07j: drawn elements in the core crates (`Layout::Free`, `drawn` rectangles, the rule in model and file; Unlayout, SetDrawn, Draw, ApplyProposal in edit; export refuses NotLaidOut; preview places drawn children) | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-07j | `gitea` only. Golden files unchanged. WC-07k (drawing and Lay out in the editor) is briefed after it lands |
 
 ## Waiting on Nova
 
@@ -42,7 +41,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
-| WebCraft WC-05 design tokens, WC-07k (drawing and Lay out in the editor: brief it when WC-07j lands), WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
+| WebCraft WC-05 design tokens, WC-07k (drawing and Lay out in the editor: WC-07j has landed, brief it next), WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
 
 ## Parked for review
 
@@ -55,6 +54,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-19 | WebCraft WC-07j: drawn elements in the core crates (`Layout::Free`, `drawn`, one drawing rule in model and file; Unlayout, SetDrawn, Draw, ApplyProposal in edit; export refuses NotLaidOut; preview places drawn boxes) (`WebDev/webcraft`, gitea only). A drawn site opened, saved and reopened in the editor; the CLI refuses it and a broken drawing | Sonnet; C read every line outside tests | webcraft `877ad09` |
 | 11-19 | WebCraft WC-07i: pages list and Site menu, Problems that open their element, Site settings dialog, area sizes by keyboard and remembered; EditSite in edit, element paths on check problems (`WebDev/webcraft`, gitea only). Looked at in the real editor: add, rename (link followed), refused remove, bad language, new breakpoint, sizes kept across a restart | Sonnet; C read the edit and export changes line by line | webcraft `370a89b` |
 | 11-18 | WebCraft WC-07h: the code view (HTML and CSS, selection highlighted, from export's line map; looked at with the h1 selected) (`WebDev/webcraft`, gitea only) | Sonnet; C read the export change line by line | webcraft `639e99a` |
 | 11-18 | RS-116 four-in-a-row and reversi (`/games/four`, `/games/reversi`), one placing-games module; looked at in a browser, dark and light | O stalled twice; written by C | `19f2a5c` |

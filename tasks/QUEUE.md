@@ -21,7 +21,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 25 | WebCraft WC-07g: the canvas (preview at a width, live width slider, breakpoint marks, selection, a node per element by role) | S | C | `WebDev/webcraft/docs/gaps.md` WC-07g | `gitea` only. The reviewer opens the slice site at `--width 375` and `--width 1024` and looks. WC-07h (code view) is briefed after it lands |
-| 25 | RS-116 four-in-a-row and reversi, one placing-games module on the board engine | O | C | `tasks/TASKS.md` RS-116 | Spec `docs/design/PLACING-GAMES.md`. Next after it: sudoku, mine-sweeping, solitaire (PLAN 0.6) |
+| 26 | RS-116 four-in-a-row and reversi, one placing-games module on the board engine | O | C | `tasks/TASKS.md` RS-116 | Spec `docs/design/PLACING-GAMES.md`. Next after it: sudoku, mine-sweeping, solitaire (PLAN 0.6) |
+| 27 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 
 ## Waiting on Nova
 

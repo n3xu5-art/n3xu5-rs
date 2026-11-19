@@ -1409,6 +1409,35 @@ rule makes some problem unwinnable; `just check` needs a new crate.
 other than adding classes to the existing games stylesheet if one exists (list any you add).
 **Done when:** `scripts/gate.sh` prints `GATE PASS`, and `grep -c "Clopper" crates/web/src/apps/collection.rs` is at least 1.
 
+### RS-117 — the arena: many games at once, results as Elo · O · M · brief (C, 2026-11-18)
+`docs/design/ARENA.md` is the spec (§2 trait and players, §3 running, §4 report, §5 command);
+`docs/design/GAME-RATINGS.md` §3 is the Elo maths. **After RS-116** (it needs `place.rs`). Change
+`crates/board` only: `src/arena.rs`, `src/elo.rs`, `examples/arena.rs`, `pub mod` lines and the
+`Contest` impls. Read first: `crates/board/src/lib.rs`, `place.rs`, `deck.rs` (`Rng`, `apply`,
+`legal`, `outcome`).
+
+1. **`elo.rs`**: `expected(ra, rb) -> f64`, `update(r, k, score, expected) -> i32` (rounded,
+   floor 100), `k_for(games_played) -> f64` (40 under 30 games, then 20), and `Ladder`: ratings by
+   player name, games played, anchors that never move, `record(key, a, b, score_a)` where `key` is a base rating key like
+   `"four/line"` (`GAME-RATINGS.md` §1), and `objective(player, type)` and `general(player)` as
+   §4's capped, games-weighted averages of established base ratings (`None` until two games). Unit tests: two
+   1200s, a win moves them to 1220/1180 (K 40); the floor holds; an anchor never moves; the 30th
+   game switches K; `objective` and `general` match a hand-worked example with the 30-game cap.
+2. **`arena.rs`**: the `Contest` trait and impls for checkers `Game`, `place::PlaceGame`,
+   `deck::Game` (via `apply`; map its result to the crate's `Outcome`). Players `first`, `random`,
+   `engine(depth, budget)` (deck: `computer_move`, ignoring depth). `Arena` as §3, `Report` as §4
+   with `Display` and `to_json()`. Move `Rng` to the crate root as §3 says.
+3. **`examples/arena.rs`**: the command in §5, arguments parsed by hand. Unknown game or player:
+   print usage, exit 2.
+4. **Tests** in `arena.rs`: the same seed gives the same `Report` with 1 thread and with 4; 200
+   tic-tac-toe games `engine` against `engine` at full depth are all draws; `engine(4)` beats
+   `random` in at least 90 of 100 four-in-a-row games; `max_moves` 5 caps every checkers game.
+
+**Stop and report** if §6 applies, or `just check` needs a crate. **Don't:** add crates; change
+any game's rules or the web pages; touch `tasks/`.
+**Done when:** `scripts/gate.sh` prints `GATE PASS`, and
+`cargo run --release -p n3xu5-board --example arena -- ttt 1000` prints a table whose games add up to 1000 per pair.
+
 ### RS-116 — four-in-a-row and reversi at `/games/four` and `/games/reversi` · O · M · brief (C, 2026-11-18)
 `docs/design/PLACING-GAMES.md` is the spec: §2 rules, §3 the computer, §4 the link, §5 the page.
 Change `crates/board` and `crates/web/src/apps` only, plus `crates/web/tests/games_place.rs` and

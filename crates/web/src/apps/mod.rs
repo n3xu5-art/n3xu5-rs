@@ -41,6 +41,7 @@ pub mod jsdate;
 pub mod learn;
 pub mod mail;
 pub mod mail_send;
+pub mod place;
 pub mod policy;
 pub mod project;
 pub mod rows;

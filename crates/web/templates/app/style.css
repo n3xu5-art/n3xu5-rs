@@ -52,6 +52,7 @@ table.ck{border-collapse:collapse;width:min(100%,32rem);table-layout:fixed;margi
 .ck-ghost svg{animation:ck-gone .15s ease-in .2s forwards}.ck-ghost.ck-s2 svg{animation-delay:.9s}@keyframes ck-gone{to{opacity:0}}@media (prefers-reduced-motion:reduce){.ck-go svg{animation:none}.ck-ghost{display:none}}
 .ck tr:hover td.ck-l{background:var(--bg2)}.ck tr:hover td.ck-d{background:var(--border)}.ck tr:hover td.ck-to{background:var(--accent2)}
 .ck-picked{outline:3px solid var(--accent);outline-offset:-3px}.ck-to{background:var(--accent2)}.ck a:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.pl .pl-drop{padding:.3rem 0;text-align:center;font-weight:600}.pl .pl-drop a{color:var(--accent);height:auto}.pl .pl-hint{display:flex;align-items:center;justify-content:center;color:var(--accent);font-size:1.6em}
 .drive-title{margin-bottom:.8rem}
 .drive{display:grid;grid-template-columns:11rem 1fr;gap:1.4rem;align-items:start}
 .drive-side nav{display:flex;flex-direction:column;gap:.2rem;margin:.9rem 0}

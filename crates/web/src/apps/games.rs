@@ -23,20 +23,22 @@ pub fn routes() -> Router<AppState> {
         .route("/games", get(list))
         .route("/games/checkers", get(checkers))
         .route("/games/collection", get(super::collection::page))
+        .route("/games/four", get(super::place::four))
+        .route("/games/reversi", get(super::place::reversi))
 }
 
 async fn list(app: App, State(_): State<AppState>) -> Response {
     let body = format!(
         "<h1>games</h1>
 <p class=\"sub\">Free to play, with no account.</p>
-<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
+<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
 <p class=\"hint\">{}</p>",
         super::collection::CREDIT_FIRST
     );
     super::doc("games", &body, StatusCode::OK, app.session.as_ref(), "")
 }
 
-fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
+pub(super) fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
     crate::util::query_pairs(uri)
         .into_iter()
         .find(|(k, _)| k == key)
@@ -48,7 +50,7 @@ fn link(game: &Game, two: bool, extra: &str) -> String {
     format!("/games/checkers?s={}{mode}{extra}", game.encode())
 }
 
-fn disc(profile: Profile, side: Side) -> String {
+pub(super) fn disc(profile: Profile, side: Side) -> String {
     let class = if side == Side::First { "ck-a" } else { "ck-b" };
     let rings: String = profile
         .rings()

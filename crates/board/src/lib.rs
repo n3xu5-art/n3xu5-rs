@@ -10,6 +10,7 @@
 //! No dependencies and no I/O, so it builds for the server, the browser and native clients.
 
 pub mod deck;
+pub mod place;
 
 /// The size of a board, in as many dimensions as it has.
 #[derive(Debug, Clone, PartialEq, Eq)]

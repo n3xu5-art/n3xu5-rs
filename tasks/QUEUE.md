@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-08b: stylesheets and the cascade in `crates/htmlread` (selectors, `@media` min-width and dark, `:root` custom properties and `var()`), shaped for craft-html | S | C | `WebDev/webcraft/docs/gaps.md` WC-08b | `gitea` only; nothing posted |
 
 ## Waiting on Nova
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-19 | WebCraft WC-08b: stylesheets and the cascade in `webcraft-htmlread` (selectors, media, `var()`), shaped for craft-html (`WebDev/webcraft`, gitea only; RFC updated, not posted). Review: invalid custom properties fall back as CSS does | Sonnet; C reviewed as a craft-libs maintainer | webcraft `3ab357d` |
 | 11-19 | WebCraft WC-08a: `webcraft-htmlread`, a model-free element tree from HTML, shaped to move into craft-html (`WebDev/webcraft`, gitea only; RFC not posted) | Sonnet; C reviewed as a craft-libs maintainer would | webcraft `ffeeaec` |
 | 11-19 | WebCraft WC-05b: colours in the editor (one paint picker, Colours table, new-site tokens, Light/Dark canvas) (`WebDev/webcraft`, gitea only). Real editor: Brand with a dark value on the header, Dark canvas, export checked in light and dark browsers. WC-05 complete | Sonnet; C reviewed | webcraft `9b43bbb` |
 | 11-19 | WebCraft WC-05a: typed colours (craft-color), colour tokens with dark values, theme on every page, contrast check (`WebDev/webcraft`, gitea only). Golden diff only `:root`/`body`; exported page white in a dark-mode browser. Review: `light dark` only when a used token has a dark value | Sonnet; C read every line outside tests | webcraft `888168e` |

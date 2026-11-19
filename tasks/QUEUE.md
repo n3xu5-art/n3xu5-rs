@@ -21,6 +21,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
+| 29 | WebCraft WC-07k: drawing and Lay out in the editor (make a drawing, draw/move/resize boxes by pointer, keys and fields, the Lay out dialog with the proposal previewed; SetDrawn undo groups in edit) | S | C (the edit change) | `WebDev/webcraft/docs/gaps.md` WC-07k | `gitea` only. Golden files unchanged. The reviewer draws three boxes, lays them out and undoes in the real editor. After it, WC-07 is complete |
 
 ## Waiting on Nova
 
@@ -41,7 +42,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
-| WebCraft WC-05 design tokens, WC-07k (drawing and Lay out in the editor: WC-07j has landed, brief it next), WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
+| WebCraft WC-05 design tokens, WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
 
 ## Parked for review
 

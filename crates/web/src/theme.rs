@@ -290,7 +290,10 @@ mod tests {
                     let seen = contrast(fill, square)
                         .unwrap()
                         .max(contrast(edge, square).unwrap());
-                    assert!(seen >= 3.0, "{name}: piece {side} on {square} is {seen:.2}:1");
+                    assert!(
+                        seen >= 3.0,
+                        "{name}: piece {side} on {square} is {seen:.2}:1"
+                    );
                 }
             }
         }

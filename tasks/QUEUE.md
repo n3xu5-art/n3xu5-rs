@@ -20,7 +20,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
-| 23 | WebCraft WC-07e: the layer tree (WAI-ARIA tree view, insert/delete/duplicate/move by keyboard, Image asks its alt first) | S | C | `WebDev/webcraft/docs/gaps.md` WC-07e | `gitea` only. The reviewer runs the editor and walks the tree by keyboard. WC-07f (properties) is briefed after it lands |
 
 ## Waiting on Nova
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-18 | WebCraft WC-07e: the layer tree (WAI-ARIA tree view, keyboard moves, Insert menu, Image asks alt first; opened on X11 and looked at) (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed (added AccessKit Click/Expand/Collapse on rows) | webcraft `befd384` |
 | 11-18 | WebCraft WC-07d: the editor window (shell crates, F6 regions, menus, files, undo; looked at on X11) (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed (edit gains can_undo/can_redo, save split so a failed write stays edited) | webcraft `f17d2da` |
 | 11-18 | WebCraft WC-07a `edit`, 07b `style`, 07c `preview` with taffy and export's base rules (`WebDev/webcraft`, gitea only). Preview matched a browser to 0.1 px on every non-text box | Haiku built each; C reviewed (page links on rename/remove, one MAX_DEPTH) | webcraft `e9ebdee`, `330a787`, `b0e42c8` |
 | 11-18 | WebCraft WC-06 reflow: design (`docs/reflow.md`), then 06a rows and columns, 06b grids, 06c cuts, 06d property tests (`WebDev/webcraft`, gitea only) | C designed; Haiku built each; C reviewed (two rule fixes, one gap fix) | webcraft `57c5299`, `28da106`, `15d78f2`, `43ec0c5` |

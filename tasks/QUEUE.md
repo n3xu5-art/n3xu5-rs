@@ -20,6 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
+| 26 | WebCraft WC-07h: the code view (HTML and CSS with the selection's lines highlighted, from a line map export records as it writes) | S | C (export's map line by line) | `WebDev/webcraft/docs/gaps.md` WC-07h | `gitea` only. Golden files must not change. The reviewer opens the slice site with `--select 1/0` and looks. WC-07i (pages, problems, site settings) is briefed after it lands |
 | 26 | RS-116 four-in-a-row and reversi, one placing-games module on the board engine | O | C | `tasks/TASKS.md` RS-116 | Spec `docs/design/PLACING-GAMES.md`. Next after it: sudoku, mine-sweeping, solitaire (PLAN 0.6) |
 | 27 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 
@@ -42,7 +43,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
-| WebCraft WC-05 design tokens, WC-07h onwards (code view, pages and problems, drawing: brief each when the one before lands), WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
+| WebCraft WC-05 design tokens, WC-07i onwards (pages and problems, drawing: brief each when the one before lands), WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
 
 ## Parked for review
 

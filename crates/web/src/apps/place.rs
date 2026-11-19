@@ -303,7 +303,7 @@ fn reversi_board(game: &PlaceGame, moves: &[PlaceMove], legal: &[PlaceMove], two
             let name = square(game, cell);
             let body = if legal.contains(&PlaceMove::At(cell)) {
                 format!(
-                    "<a href=\"{}\" aria-label=\"place at {name}\"><span class=\"pl-hint\" aria-hidden=\"true\">·</span></a>",
+                    "<a href=\"{}\" aria-label=\"place at {name}\"><span class=\"pl-hint\" aria-hidden=\"true\"></span></a>",
                     super::esc(&move_link(Kind::Reversi, moves, PlaceMove::At(cell), two))
                 )
             } else {

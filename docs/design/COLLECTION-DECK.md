@@ -124,6 +124,10 @@ Nova downloads, once, by hand:
    offered
 3. the original FOIA release from MuckRock (linked from the Game Crafter page)
 
-into `~/Documents/Games/collection-deck/`. Then a Haiku task reads each card's licence mark and
+into `~/Documents/Games/collection-deck/`. **11-18: items 1 and 3 are there** (Copia's
+`CIA-Rules.pdf`, `CIA-Cards.pdf`, `CIA-Blanks.pdf`; MuckRock's `11-9-17_MR35175_RES_IDF-2017-01128.pdf`,
+a 104-page scan, OCR'd to `foia-ocr.txt`). Item 2 had no free copy; it isn't needed, because
+Copia's rules say their deck already carries some AH Games card text under CC BY, so that text
+arrives through item 1 with its mark. Then a Haiku task reads each card's licence mark and
 text into a table, and a brief swaps our invented cards for theirs where the licence allows,
 keeping per-card credit. The rules in §2 stay ours unless Nova prefers theirs once she's read them.

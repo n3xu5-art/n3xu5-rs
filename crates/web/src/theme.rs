@@ -3,7 +3,8 @@
 //! hide a prompt. The presets are checked for contrast in this file's tests: change a colour and
 //! a failing test says which pair fell below the line.
 
-/// The ten tokens, in the order `templates/app/style.css` declares them.
+/// The tokens, in the order `templates/app/style.css` declares them: ten for text and surfaces,
+/// four for game pieces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
     pub bg: &'static str,
@@ -17,6 +18,12 @@ pub struct Palette {
     pub glow: &'static str,
     pub ok: &'static str,
     pub bad: &'static str,
+    /// Game pieces (`/games`): the first side's fill and edge, then the second's. Kept apart
+    /// from the text tokens so a theme can't make a piece vanish into its board (tested below).
+    pub piece_a: &'static str,
+    pub piece_a_edge: &'static str,
+    pub piece_b: &'static str,
+    pub piece_b_edge: &'static str,
     /// What to tell the browser for its own controls and scrollbars.
     pub scheme: &'static str,
 }
@@ -34,6 +41,10 @@ pub const DARK: Palette = Palette {
     glow: "rgba(192,132,252,.12)",
     ok: "#6ee7a0",
     bad: "#f87171",
+    piece_a: "#c2410c",
+    piece_a_edge: "#fed7aa",
+    piece_b: "#e2d9f3",
+    piece_b_edge: "#4c3a70",
     scheme: "dark",
 };
 
@@ -49,6 +60,10 @@ pub const LIGHT: Palette = Palette {
     glow: "rgba(109,40,217,.10)",
     ok: "#166534",
     bad: "#b91c1c",
+    piece_a: "#c2410c",
+    piece_a_edge: "#431407",
+    piece_b: "#ffffff",
+    piece_b_edge: "#1d1530",
     scheme: "light",
 };
 
@@ -64,6 +79,10 @@ pub const CONTRAST: Palette = Palette {
     glow: "rgba(255,255,255,.18)",
     ok: "#86efac",
     bad: "#fca5a5",
+    piece_a: "#c2410c",
+    piece_a_edge: "#000000",
+    piece_b: "#ffffff",
+    piece_b_edge: "#000000",
     scheme: "dark",
 };
 
@@ -179,8 +198,22 @@ impl TextSize {
 
 fn root(p: &Palette) -> String {
     format!(
-        ":root{{--bg:{};--bg2:{};--border:{};--fg:{};--dim:{};--accent:{};--accent2:{};--glow:{};--ok:{};--bad:{};color-scheme:{}}}",
-        p.bg, p.bg2, p.border, p.fg, p.dim, p.accent, p.accent2, p.glow, p.ok, p.bad, p.scheme
+        ":root{{--bg:{};--bg2:{};--border:{};--fg:{};--dim:{};--accent:{};--accent2:{};--glow:{};--ok:{};--bad:{};--piece-a:{};--piece-a-edge:{};--piece-b:{};--piece-b-edge:{};color-scheme:{}}}",
+        p.bg,
+        p.bg2,
+        p.border,
+        p.fg,
+        p.dim,
+        p.accent,
+        p.accent2,
+        p.glow,
+        p.ok,
+        p.bad,
+        p.piece_a,
+        p.piece_a_edge,
+        p.piece_b,
+        p.piece_b_edge,
+        p.scheme
     )
 }
 
@@ -237,6 +270,28 @@ mod tests {
         for (name, p) in [("dark", DARK), ("light", LIGHT), ("contrast", CONTRAST)] {
             for (token, ratio) in text_pairs(&p) {
                 assert!(ratio >= 4.5, "{name}: {token} is {ratio:.2}:1, under 4.5:1");
+            }
+        }
+    }
+
+    /// Checkers' squares are `bg2` (light) and `border` (dark). The two sides must differ from
+    /// each other, and each piece must stand out on both squares by its fill or its edge (3:1,
+    /// WCAG's line for things that aren't text).
+    #[test]
+    fn game_pieces_can_be_seen_in_every_preset() {
+        for (name, p) in [("dark", DARK), ("light", LIGHT), ("contrast", CONTRAST)] {
+            let apart = contrast(p.piece_a, p.piece_b).unwrap();
+            assert!(apart >= 3.0, "{name}: the two sides are {apart:.2}:1");
+            for (side, fill, edge) in [
+                ("a", p.piece_a, p.piece_a_edge),
+                ("b", p.piece_b, p.piece_b_edge),
+            ] {
+                for square in [p.bg2, p.border] {
+                    let seen = contrast(fill, square)
+                        .unwrap()
+                        .max(contrast(edge, square).unwrap());
+                    assert!(seen >= 3.0, "{name}: piece {side} on {square} is {seen:.2}:1");
+                }
             }
         }
     }

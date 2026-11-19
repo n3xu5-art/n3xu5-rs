@@ -92,3 +92,14 @@ ship to everyone.
 3. The contrast check, export and import.
 4. Project themes.
 5. The 5DW preset, once you've pointed me at the versions you mean.
+
+## 5. Theme-agnostic by rule (Nova, 2026-11-18)
+
+*"Keep the NERVE sorta cyberpunk default feel, but everything should be theme agnostic."* The
+default stays the dark neon violet the site has always had. **Nothing a page or game draws names a
+colour of its own:** it uses a token from `crates/web/src/theme.rs`, and a theme sets every token.
+A new kind of thing that needs its own colour (game pieces were the first, 11-18: `--piece-a`,
+`--piece-a-edge`, `--piece-b`, `--piece-b-edge`) gets new tokens in every preset, with a
+contrast test in `theme.rs`. Shadows (`rgba(0,0,0,…)`) are allowed as they are. Two places still
+name colours and are known: `static-pages/home.html` (eight, its own look) and
+`apps/mail_send.rs` (email HTML can't rely on CSS variables).

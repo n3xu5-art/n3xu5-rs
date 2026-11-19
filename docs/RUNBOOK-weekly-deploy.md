@@ -49,7 +49,42 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 
 ---
 
-## This week (Wednesday 2026-11-18; live is `31d80fc`)
+## 11-25: games only (Nova, 11-18)
+
+*"Deploy of games can go out this week… but I want to hold serious updates another week or two."*
+So 11-25 ships **branch `release/games`**, not `main`: the live commit `31d80fc` plus the games.
+Everything listed under "This week" below stays held on `main` until Nova releases it.
+
+- **What's on it:** Collection Deck (`/games/collection`, listed on `/games`), cherry-picked from
+  `dca70c6` `c943e12` `b183b1c`. The one change made in picking: `collection.rs` reads its `g`
+  parameter with `url::form_urlencoded` directly, because `crate::util` (RS-103) isn't on the
+  branch. Four-in-a-row and reversi (RS-116) join only if they're reviewed and gated before then.
+- **No migrations, no config, no sign-in code.** Rollback is a plain `redeploy.sh` rollback.
+- **Gate (11-18):** 409 of 411 tests pass. The two failures need the JS reference's
+  `node_modules` (`WebDev/n3xu5`, cleaned off this disk): `mail_bridge`'s email-gate test and
+  `parity`. Neither touches games. `main`'s current gate no longer needs them.
+- **Elo:** `docs/design/GAME-RATINGS.md` is the first standard. It's a document only; ratings
+  need a migration and wait for the serious updates.
+
+The deploy, from the release worktree (Nova runs it, after her go):
+
+```bash
+cd ~/DevOps/Native/n3xu5-rs-release && git status --short && git log --oneline -5
+```
+
+```bash
+cd ~/DevOps/Native/n3xu5-rs-release && deploy/redeploy.sh
+```
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://n3xu5.art/games/collection
+```
+
+The last should print `303` (a new game redirects to its link). Afterwards: record the release
+commit in `docs/TEST-DEPLOY.md` and `~/DevOps/STATE.md`. The next `main` deploy goes out on top of
+it, since `main` has the same game commits.
+
+## Held: the serious updates (was "this week", 11-18; live is `31d80fc`)
 
 ### Nova confirms first
 

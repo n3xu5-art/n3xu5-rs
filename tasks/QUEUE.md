@@ -21,7 +21,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-05a: typed colours (craft-color), colour tokens with dark values, a theme every page declares, contrast check, in model/edit/export | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-05a | `gitea` only. Golden diff only `:root` and `body`. WC-05b (the editor) follows it |
+| 29 | WebCraft WC-05b: colours in the editor (token-or-custom picker, Colours table in Site settings, Light/Dark canvas, new-site tokens) | S | C | `WebDev/webcraft/docs/gaps.md` WC-05b | `gitea` only |
 
 ## Waiting on Nova
 
@@ -55,6 +55,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-19 | WebCraft WC-05a: typed colours (craft-color), colour tokens with dark values, theme on every page, contrast check (`WebDev/webcraft`, gitea only). Golden diff only `:root`/`body`; exported page white in a dark-mode browser. Review: `light dark` only when a used token has a dark value | Sonnet; C read every line outside tests | webcraft `888168e` |
 | 11-19 | WebCraft export: one class for identical rules whatever the names (was name and rules; three drawn boxes wrote three classes). Nova chose it (`WebDev/webcraft`, gitea only). Golden files unchanged | C | — | webcraft `b535018` |
 | 11-19 | WebCraft WC-07l: sizes after Lay out (empty boxes keep drawn size) and one meaning for "Fill up to" (`RowMax` = `flex: 0 1 Npx` along a row; full width up to the cap for images and unstretched columns) (`WebDev/webcraft`, gitea only). Real editor: three boxes laid out at 100 × 48, image 375 wide. Review replaced `flex: 1 1 0`, which left boxes 0 wide | Sonnet; C read every line outside tests | webcraft `66ff70b` |
 | 11-19 | WebCraft WC-07k: drawing and Lay out in the editor (make a drawing, draw/move/resize boxes by pointer, keys and fields, Lay out dialog with the proposal previewed; SetDrawn undo groups) (`WebDev/webcraft`, gitea only). Real editor: About made a drawing, three boxes drawn, one moved by keys, laid out, accepted, undone. Review fixed click-to-focus on the canvas, faint edges on drawn boxes, an unnamed element in the export sentence. WC-07 is complete | Sonnet; C read the edit change line by line | webcraft `17baed7` |

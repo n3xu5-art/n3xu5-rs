@@ -21,6 +21,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
+| 29 | WebCraft WC-07l: sizes after Lay out (empty boxes keep their drawn size) and one meaning for "Fill up to" (fills in rows, for images, in non-stretching columns) in style, export, preview, edit | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-07l | `gitea` only. Golden files unchanged. Found in WC-07k review; the reviewer repeats the draw-three-boxes check |
 
 ## Waiting on Nova
 

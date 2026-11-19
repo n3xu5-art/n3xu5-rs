@@ -21,6 +21,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
+| 29 | WebCraft WC-08a: the element tree (`crates/htmlread`, shaped to move into craft-html) | S | C | `WebDev/webcraft/docs/gaps.md` WC-08a | `gitea` only. Nova chose build here, post later (11-19); the RFC draft is not posted until her go |
 
 ## Waiting on Nova
 
@@ -33,7 +34,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Governance path | Vault `00-core/governance/governance-options.md` |
 | Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
-| WebCraft WC-08 (opening HTML and CSS): (a) post the craft-libs RFC and build the reader in WebCraft meanwhile, (b) post and wait, or (c) keep it in WebCraft (needs a maintainer exception). Posting needs your go | `WebDev/webcraft/docs/design.md` §10; RFC draft `docs/upstream/craft-html-tree-and-css.md` |
 
 ## Needs the strongest model (don't start these with less)
 

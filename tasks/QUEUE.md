@@ -20,7 +20,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
-| 27 | WebCraft WC-07i: pages, problems, site settings, area sizes by keyboard and remembered (plus EditSite in edit, element paths on problems in export) | S | C (edit and export changes) | `WebDev/webcraft/docs/gaps.md` WC-07i | `gitea` only. Golden files unchanged. The reviewer adds and renames a page and opens Site settings in the real editor. WC-07j (drawing and reflow) is briefed after it lands |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 
 ## Waiting on Nova
@@ -42,7 +41,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
-| WebCraft WC-05 design tokens, WC-07j (drawing and reflow in the editor: brief it when WC-07i lands), WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
+| WebCraft WC-05 design tokens, WC-07j (drawing and reflow in the editor: WC-07i has landed, brief it next), WC-08 an HTML/CSS reader for craft-libs (`WebDev/webcraft/docs/gaps.md`) | WC-05 and WC-08 need a design first; WC-07's design is `docs/editor.md` |
 
 ## Parked for review
 
@@ -55,6 +54,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-19 | WebCraft WC-07i: pages list and Site menu, Problems that open their element, Site settings dialog, area sizes by keyboard and remembered; EditSite in edit, element paths on check problems (`WebDev/webcraft`, gitea only). Looked at in the real editor: add, rename (link followed), refused remove, bad language, new breakpoint, sizes kept across a restart | Sonnet; C read the edit and export changes line by line | webcraft `370a89b` |
 | 11-18 | WebCraft WC-07h: the code view (HTML and CSS, selection highlighted, from export's line map; looked at with the h1 selected) (`WebDev/webcraft`, gitea only) | Sonnet; C read the export change line by line | webcraft `639e99a` |
 | 11-18 | RS-116 four-in-a-row and reversi (`/games/four`, `/games/reversi`), one placing-games module; looked at in a browser, dark and light | O stalled twice; written by C | `19f2a5c` |
 | 11-18 | Games designs: rating standard (three Elo levels), arena (RS-117 briefed), map and deck-building games, achievements; games-only release branch for 11-25 | C | `7376899` `7d67654` `119bf53` |

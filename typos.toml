@@ -8,6 +8,8 @@ extend-ignore-re = [
   "-----BEGIN PGP [A-Z ]+-----[\\s\\S]*?-----END PGP [A-Z ]+-----",
   # image and commit ids (docs/TEST-DEPLOY.md): 12-64 hex digits
   "\\b[0-9a-f]{12,64}\\b",
+  # short commit ids in backticks (tasks/QUEUE.md cites them as `17baed7`)
+  "`[0-9a-f]{7,11}`",
 ]
 
 [default.extend-words]

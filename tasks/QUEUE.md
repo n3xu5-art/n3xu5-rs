@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-11b: `webcraft-cli mcp` to the open editor on craft-control (document tools only; files and headless wait for craft-libs `confine`, WC-11c) | S | C (control channel, token) | `WebDev/webcraft/docs/gaps.md` WC-11b | `gitea` only |
 
 ## Waiting on Nova
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-20 | WebCraft WC-11b: `webcraft-cli mcp` to the open editor on craft-control (document tools; files and headless wait for craft-libs `confine`, WC-11c) (`WebDev/webcraft`, gitea only). Review: agents opt-in, app's own consent works without the suite flag. Driven by hand over MCP | Sonnet; C reviewed the control channel and token | webcraft `2541fd5` |
 | 11-19 | WebCraft WC-11a: commands as JSON, published schemas, `webcraft-cli` check/apply/import/schema, suite binary names (`WebDev/webcraft`, gitea only). Review: one folder reader in webcraft-import for editor and CLI | Sonnet; C reviewed | webcraft `2cf578b` |
 | 11-19 | WebCraft WC-10b: the editor offers only what fits (trial commands; Insert inside an empty container; moves and Tag box with reasons) (`WebDev/webcraft`, gitea only). Review: main must be hierarchically correct, one per page | Sonnet; C reviewed | webcraft `a2b8d73` |
 | 11-19 | WebCraft WC-08d: File → Open Site Folder… (`WebDev/webcraft`, gitea only). Real editor via the KDE picker: exported site opens with everything kept; hand-written page lists what wasn't. WC-08 complete; RFC still unposted | Sonnet; C reviewed | webcraft `e921fdd` |

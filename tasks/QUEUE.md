@@ -21,6 +21,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
+| 29 | WebCraft WC-10a: content rules (what each element may hold, from HTML's content models) in model, file, edit, export and the importer | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-10a | `gitea` only. Golden files unchanged. Then WC-10b (editor offers only what fits), then WC-08d |
 
 ## Waiting on Nova
 

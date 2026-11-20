@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-12b: template targets from the site IR (Eleventy, Hugo, Jekyll, Astro, askama), one element writer with per-syntax escaping, `export --target`, Export dialog format | S | C | `WebDev/webcraft/docs/gaps.md` WC-12b | `gitea` only. Building with the real tools needs them installed (Nova's go) |
 
 ## Waiting on Nova
 
@@ -34,6 +33,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Governance path | Vault `00-core/governance/governance-options.md` |
 | Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
+| WebCraft WC-12b real builds: may the reviewer install Eleventy and Astro (npm), Hugo and Jekyll to build the template targets once? | `WebDev/webcraft` `crates/export/tests/targets.rs` (ignored tests, `WEBCRAFT_BUILD_TARGETS=1`) |
 
 ## Needs the strongest model (don't start these with less)
 
@@ -54,6 +54,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-20 | WebCraft WC-12b: template targets (Eleventy, Hugo, Jekyll, Astro, askama), `export --target`, Export dialog format (`WebDev/webcraft`, gitea only). Golden folders read; real builds wait for tools (Nova's go to install). Review: labels name the format, per naming.md | Sonnet; C reviewed | webcraft `3c1be26` |
 | 11-20 | WebCraft WC-12a: the site IR (HTML is one renderer of it) and shared parts (`WebDev/webcraft`, gitea only). Golden files untouched; property test vs the old writer | Sonnet; C read every line outside tests | webcraft `881e231` |
 | 11-20 | WebCraft WC-11b: `webcraft-cli mcp` to the open editor on craft-control (document tools; files and headless wait for craft-libs `confine`, WC-11c) (`WebDev/webcraft`, gitea only). Review: agents opt-in, app's own consent works without the suite flag. Driven by hand over MCP | Sonnet; C reviewed the control channel and token | webcraft `2541fd5` |
 | 11-19 | WebCraft WC-11a: commands as JSON, published schemas, `webcraft-cli` check/apply/import/schema, suite binary names (`WebDev/webcraft`, gitea only). Review: one folder reader in webcraft-import for editor and CLI | Sonnet; C reviewed | webcraft `2cf578b` |

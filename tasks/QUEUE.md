@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-11a: commands as data, published JSON Schemas, CLI parity (check, apply, import, schema), binaries renamed to the suite's (`webcraft`, `webcraft-cli`) | S | C (edit/reflow serde and the schema) | `WebDev/webcraft/docs/gaps.md` WC-11a | `gitea` only. Nova's direction 11-19: maximal interop (frameworks, backend, agents), ArtCraft's direction (design.md §11) |
 
 ## Waiting on Nova
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-19 | WebCraft WC-11a: commands as JSON, published schemas, `webcraft-cli` check/apply/import/schema, suite binary names (`WebDev/webcraft`, gitea only). Review: one folder reader in webcraft-import for editor and CLI | Sonnet; C reviewed | webcraft `2cf578b` |
 | 11-19 | WebCraft WC-10b: the editor offers only what fits (trial commands; Insert inside an empty container; moves and Tag box with reasons) (`WebDev/webcraft`, gitea only). Review: main must be hierarchically correct, one per page | Sonnet; C reviewed | webcraft `a2b8d73` |
 | 11-19 | WebCraft WC-08d: File → Open Site Folder… (`WebDev/webcraft`, gitea only). Real editor via the KDE picker: exported site opens with everything kept; hand-written page lists what wasn't. WC-08 complete; RFC still unposted | Sonnet; C reviewed | webcraft `e921fdd` |
 | 11-19 | WebCraft WC-10a: content rules (what each element may hold) in model, file, edit, export, importer (`WebDev/webcraft`, gitea only). Review: strays in lists/rows wrapped, not moved out; left-out text kept as a paragraph. Editor refuses a box moved into a paragraph | Sonnet; C read every line outside tests | webcraft `3f58b15` |

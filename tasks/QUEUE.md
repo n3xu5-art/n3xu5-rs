@@ -21,6 +21,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
+| 29 | WebCraft WC-11a: commands as data, published JSON Schemas, CLI parity (check, apply, import, schema), binaries renamed to the suite's (`webcraft`, `webcraft-cli`) | S | C (edit/reflow serde and the schema) | `WebDev/webcraft/docs/gaps.md` WC-11a | `gitea` only. Nova's direction 11-19: maximal interop (frameworks, backend, agents), ArtCraft's direction (design.md §11) |
 
 ## Waiting on Nova
 

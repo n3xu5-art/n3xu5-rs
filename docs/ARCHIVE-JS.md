@@ -5,7 +5,7 @@ repos. Nothing here has been done yet. **N** = Nova, **C** = Claude, **O** = Ope
 
 ## What the old repo is today
 
-- `~/DevOps/WebDev/n3xu5`, remotes `origin` = GitHub `N0V4P4X/homepage` (**private**, not archived) and
+- `~/DevOps/WebDev/n3xu5`, remotes `origin` = GitHub `n3xu5-art/homepage` (renamed from `N0V4P4X` 11-19) (**private**, not archived) and
   `gitea` = `n0v4p4x/homepage`. Both remotes are at `2a85790` (10-13). The local `main` is **3 commits
   ahead and unpushed**, with **11 files uncommitted**.
 - The uncommitted work is: the `email-gate` patch (64 lines, **deployed and live**), docs from other

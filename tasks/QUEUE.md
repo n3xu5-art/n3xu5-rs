@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-10a: content rules (what each element may hold, from HTML's content models) in model, file, edit, export and the importer | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-10a | `gitea` only. Golden files unchanged. Then WC-10b (editor offers only what fits), then WC-08d |
 
 ## Waiting on Nova
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-19 | WebCraft WC-10a: content rules (what each element may hold) in model, file, edit, export, importer (`WebDev/webcraft`, gitea only). Review: strays in lists/rows wrapped, not moved out; left-out text kept as a paragraph. Editor refuses a box moved into a paragraph | Sonnet; C read every line outside tests | webcraft `3f58b15` |
 | 11-19 | WebCraft WC-08c: the importer, `export::read_decls`, `style::unresolve`, export-then-import property test (`WebDev/webcraft`, gitea only). Found: `p` holding blocks writes invalid HTML; font-size rounding; empty titles (in gaps.md) | Sonnet; C read every line outside tests | webcraft `83bc703` |
 | 11-19 | WebCraft WC-08b: stylesheets and the cascade in `webcraft-htmlread` (selectors, media, `var()`), shaped for craft-html (`WebDev/webcraft`, gitea only; RFC updated, not posted). Review: invalid custom properties fall back as CSS does | Sonnet; C reviewed as a craft-libs maintainer | webcraft `3ab357d` |
 | 11-19 | WebCraft WC-08a: `webcraft-htmlread`, a model-free element tree from HTML, shaped to move into craft-html (`WebDev/webcraft`, gitea only; RFC not posted) | Sonnet; C reviewed as a craft-libs maintainer would | webcraft `ffeeaec` |

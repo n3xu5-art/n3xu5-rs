@@ -1,5 +1,5 @@
 //! Operator actions on the database, for `n3x` (bootstrap before anyone can sign in): add a
-//! member, register an OIDC client; and the mail bridge's key pair. Production mode has no seed, so the first admin and the
+//! member, register or change an OIDC client; and the mail bridge's key pair. Production mode has no seed, so the first admin and the
 //! first-party sites' clients come from here (`docs/TEST-DEPLOY.md`).
 //!
 //! The same rules as the running server: handles as the reference's `doChangeHandle`, passwords
@@ -28,6 +28,14 @@ pub enum AdminError {
     BadRedirect(String),
     #[error("at least one --redirect is required")]
     NoRedirect,
+    #[error("no such client")]
+    UnknownClient,
+    #[error("a public client always uses PKCE; it can't be made pkce_optional")]
+    PublicPkceOptional,
+    #[error("a public client has no secret to rotate")]
+    PublicSecret,
+    #[error("nothing to change: give --pkce-optional or --rotate-secret")]
+    NoChange,
     #[error("database: {0}")]
     Db(#[from] sqlx::Error),
 }
@@ -79,6 +87,8 @@ pub struct NewClient<'a> {
     /// Our own site: no consent page.
     pub first_party: bool,
     pub require_scope: &'a str,
+    /// May skip PKCE (a confidential client that sends none, e.g. Gitea). Never for a public one.
+    pub pkce_optional: bool,
 }
 
 /// Register an OIDC client. A confidential client's secret is returned **once** (only its
@@ -96,6 +106,9 @@ pub async fn add_oidc_client(
     }
     if c.redirects.is_empty() {
         return Err(AdminError::NoRedirect);
+    }
+    if c.public && c.pkce_optional {
+        return Err(AdminError::PublicPkceOptional);
     }
     for r in c.redirects {
         let ok = url::Url::parse(r).is_ok_and(|u| {
@@ -118,17 +131,72 @@ pub async fn add_oidc_client(
     sqlx::query(
         "INSERT INTO sso_clients (rp_id, secret_hash, redirects, require_scope, label,
                                   oidc, pkce_optional, first_party, public)
-         VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
     )
     .bind(c.id)
     .bind(secret.as_deref().map(sha256_hex).unwrap_or_default())
     .bind(serde_json::to_string(c.redirects).expect("strings"))
     .bind(c.require_scope)
     .bind(c.label)
+    .bind(c.pkce_optional)
     .bind(c.first_party)
     .bind(c.public)
     .execute(db)
     .await?;
+    Ok(secret)
+}
+
+/// What `n3x oidc client set` changes on a registered client.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ClientChange {
+    /// Set or clear `pkce_optional`.
+    pub pkce_optional: Option<bool>,
+    /// Replace the secret with a new one (the old one stops working at once).
+    pub rotate_secret: bool,
+}
+
+/// Change a registered OIDC client. With `rotate_secret`, the new secret is returned **once**
+/// (only its SHA-256 is stored), as `add_oidc_client` does. A public client can't be made
+/// `pkce_optional` and has no secret; an unknown id changes nothing.
+pub async fn set_oidc_client(
+    db: &SqlitePool,
+    id: &str,
+    change: &ClientChange,
+) -> Result<Option<String>, AdminError> {
+    if change.pkce_optional.is_none() && !change.rotate_secret {
+        return Err(AdminError::NoChange);
+    }
+    let mut tx = db.begin().await?;
+    let public: Option<bool> =
+        sqlx::query_scalar("SELECT public FROM sso_clients WHERE rp_id = ? AND oidc = 1")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(public) = public else {
+        return Err(AdminError::UnknownClient);
+    };
+    if public && change.pkce_optional == Some(true) {
+        return Err(AdminError::PublicPkceOptional);
+    }
+    if public && change.rotate_secret {
+        return Err(AdminError::PublicSecret);
+    }
+    if let Some(optional) = change.pkce_optional {
+        sqlx::query("UPDATE sso_clients SET pkce_optional = ? WHERE rp_id = ? AND oidc = 1")
+            .bind(optional)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    let secret = change.rotate_secret.then(crate::idp::new_token);
+    if let Some(s) = &secret {
+        sqlx::query("UPDATE sso_clients SET secret_hash = ? WHERE rp_id = ? AND oidc = 1")
+            .bind(sha256_hex(s))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     Ok(secret)
 }
 
@@ -220,6 +288,7 @@ mod tests {
             public: true,
             first_party: true,
             require_scope: "",
+            pkce_optional: false,
         };
         assert_eq!(
             add_oidc_client(&db, &public).await.unwrap(),
@@ -278,5 +347,145 @@ mod tests {
             add_oidc_client(&db, &not_public).await.is_err(),
             "but not for a confidential one"
         );
+    }
+
+    async fn with_clients() -> (SqlitePool, String) {
+        let db = n3xu5_db::open_memory().await.unwrap();
+        let site = vec!["https://git.example/callback".to_string()];
+        let conf = NewClient {
+            id: "gitea",
+            redirects: &site,
+            label: "Gitea",
+            public: false,
+            first_party: false,
+            require_scope: "",
+            pkce_optional: false,
+        };
+        let secret = add_oidc_client(&db, &conf).await.unwrap().unwrap();
+        let game = NewClient {
+            id: "game",
+            public: true,
+            ..conf
+        };
+        add_oidc_client(&db, &game).await.unwrap();
+        (db, secret)
+    }
+
+    async fn row(db: &SqlitePool, id: &str) -> (String, bool) {
+        sqlx::query_as("SELECT secret_hash, pkce_optional FROM sso_clients WHERE rp_id = ?")
+            .bind(id)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn set_changes_pkce_and_rotates_the_secret() {
+        let (db, old) = with_clients().await;
+        let on = ClientChange {
+            pkce_optional: Some(true),
+            rotate_secret: false,
+        };
+        assert_eq!(set_oidc_client(&db, "gitea", &on).await.unwrap(), None);
+        assert_eq!(row(&db, "gitea").await, (sha256_hex(&old), true));
+        let rotate = ClientChange {
+            pkce_optional: None,
+            rotate_secret: true,
+        };
+        let new = set_oidc_client(&db, "gitea", &rotate)
+            .await
+            .unwrap()
+            .expect("the new secret, once");
+        assert_ne!(new, old);
+        assert_eq!(
+            row(&db, "gitea").await,
+            (sha256_hex(&new), true),
+            "only the hash is kept, and pkce_optional is untouched"
+        );
+        let off = ClientChange {
+            pkce_optional: Some(false),
+            rotate_secret: false,
+        };
+        set_oidc_client(&db, "gitea", &off).await.unwrap();
+        assert_eq!(row(&db, "gitea").await, (sha256_hex(&new), false));
+        set_oidc_client(&db, "game", &off)
+            .await
+            .expect("clearing it on a public client is harmless");
+    }
+
+    #[tokio::test]
+    async fn set_refuses_an_unknown_client() {
+        let (db, _) = with_clients().await;
+        let rotate = ClientChange {
+            pkce_optional: None,
+            rotate_secret: true,
+        };
+        assert!(matches!(
+            set_oidc_client(&db, "nobody", &rotate).await,
+            Err(AdminError::UnknownClient)
+        ));
+    }
+
+    #[tokio::test]
+    async fn set_refuses_pkce_optional_on_a_public_client() {
+        let (db, _) = with_clients().await;
+        let on = ClientChange {
+            pkce_optional: Some(true),
+            rotate_secret: false,
+        };
+        assert!(matches!(
+            set_oidc_client(&db, "game", &on).await,
+            Err(AdminError::PublicPkceOptional)
+        ));
+        assert!(!row(&db, "game").await.1, "nothing changed");
+    }
+
+    #[tokio::test]
+    async fn set_refuses_a_secret_for_a_public_client() {
+        let (db, _) = with_clients().await;
+        let rotate = ClientChange {
+            pkce_optional: Some(false),
+            rotate_secret: true,
+        };
+        assert!(matches!(
+            set_oidc_client(&db, "game", &rotate).await,
+            Err(AdminError::PublicSecret)
+        ));
+        assert_eq!(row(&db, "game").await.0, "", "still no secret");
+    }
+
+    #[tokio::test]
+    async fn set_refuses_an_empty_change() {
+        let (db, _) = with_clients().await;
+        assert!(matches!(
+            set_oidc_client(&db, "gitea", &ClientChange::default()).await,
+            Err(AdminError::NoChange)
+        ));
+    }
+
+    #[tokio::test]
+    async fn add_takes_pkce_optional_but_not_for_a_public_client() {
+        let db = n3xu5_db::open_memory().await.unwrap();
+        let site = vec!["https://git.example/callback".to_string()];
+        let conf = NewClient {
+            id: "gitea",
+            redirects: &site,
+            label: "",
+            public: false,
+            first_party: false,
+            require_scope: "",
+            pkce_optional: true,
+        };
+        add_oidc_client(&db, &conf).await.unwrap();
+        assert!(row(&db, "gitea").await.1);
+        let public = NewClient {
+            id: "game",
+            public: true,
+            ..conf
+        };
+        assert!(matches!(
+            add_oidc_client(&db, &public).await,
+            Err(AdminError::PublicPkceOptional)
+        ));
     }
 }

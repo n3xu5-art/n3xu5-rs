@@ -162,6 +162,15 @@ password split sign in only through recovery; D-46). Leave them out to take the 
    n3x oidc client add --db <database> --id forsythzines --label "Forsyth Zines research" --redirect https://forsythzines.art/research/callback --require-scope zines:research
    ```
 
+   A client carried over from the old site (Matrix's, as Gitea's was on 2026-11-20) may need a
+   fresh secret, or `pkce_optional` if it sends no PKCE. Change it with `n3x`, never with SQL
+   (after this deploy, the image's `n3x` has `client set`); a rotated secret prints once and the
+   old one stops working at once:
+
+   ```bash
+   n3x oidc client set --db <database> --id <id> --pkce-optional true --rotate-secret
+   ```
+
    Then the rest of each list: `~/DevOps/WebDev/mythos-os/worker/README.md` ("Moving to OIDC") and
    `~/DevOps/WebDev/ForsythZines/gate/README.md`. Forsyth Zines deploys when its `main` is pushed
    to GitHub, so that push is its deploy.

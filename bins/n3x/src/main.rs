@@ -1,6 +1,6 @@
 //! n3x — Operator CLI: migrate, import/export, smoke, stalwart sync, oidc client register, deploy.
 //!
-//! So far: `smoke` (RS-02), the bootstrap commands `user add`, `oidc client add` and
+//! So far: `smoke` (RS-02), the bootstrap commands `user add`, `oidc client add`, `oidc client set` and
 //! `oidc keygen` (`docs/TEST-DEPLOY.md`), and `db snapshot` for backups (`deploy/n3xu5d-backup.sh`). The rest land with their tasks (`tasks/TASKS.md`).
 
 mod admin;
@@ -141,7 +141,7 @@ enum UserCmd {
 
 #[derive(Subcommand)]
 enum OidcCmd {
-    /// Register a client (a site or app that signs in with n3xu5).
+    /// Register or change a client (a site or app that signs in with n3xu5).
     Client {
         #[command(subcommand)]
         cmd: ClientCmd,
@@ -176,6 +176,22 @@ enum ClientCmd {
         /// Only members holding this grant may sign in (e.g. crew:git).
         #[arg(long, default_value = "")]
         require_scope: String,
+        /// May skip PKCE (a confidential client that sends none, e.g. Gitea). Not with --public.
+        #[arg(long)]
+        pkce_optional: bool,
+    },
+    /// Change an existing client. A rotated secret is printed once; the old one stops working.
+    Set {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        id: String,
+        /// true or false. A public client always uses PKCE, so only false is allowed for one.
+        #[arg(long, value_name = "true|false")]
+        pkce_optional: Option<bool>,
+        /// Replace the secret with a new one (not for a public client, which has none).
+        #[arg(long)]
+        rotate_secret: bool,
     },
 }
 
@@ -222,18 +238,34 @@ fn main() -> ExitCode {
                             public,
                             first_party,
                             require_scope,
+                            pkce_optional,
                         },
                 },
         } => admin::client_add(
             &db,
-            &id,
-            &redirects,
-            &label,
-            public,
-            first_party,
-            &require_scope,
+            &n3xu5_web::admin::NewClient {
+                id: &id,
+                redirects: &redirects,
+                label: &label,
+                public,
+                first_party,
+                require_scope: &require_scope,
+                pkce_optional,
+            },
         )
         .map(|()| true),
+        Cmd::Oidc {
+            cmd:
+                OidcCmd::Client {
+                    cmd:
+                        ClientCmd::Set {
+                            db,
+                            id,
+                            pkce_optional,
+                            rotate_secret,
+                        },
+                },
+        } => admin::client_set(&db, &id, pkce_optional, rotate_secret).map(|()| true),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,

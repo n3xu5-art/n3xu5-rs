@@ -1,4 +1,4 @@
-//! `n3x user add`, `n3x oidc client add`, `n3x oidc keygen`, `n3x mail-bridge keygen`: bootstrapping a production
+//! `n3x user add`, `n3x oidc client add|set`, `n3x oidc keygen`, `n3x mail-bridge keygen`: bootstrapping a production
 //! database (the logic is `n3xu5_web::admin`; this only reads arguments and the terminal).
 
 use std::io::{BufRead, IsTerminal, Write};
@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use n3xu5_core::Role;
-use n3xu5_web::admin::{NewClient, add_oidc_client, add_user};
+use n3xu5_web::admin::{ClientChange, NewClient, add_oidc_client, add_user, set_oidc_client};
 use n3xu5_web::oidc_keys::OidcKeys;
 
 /// Read a line with the terminal's echo off (when it is a terminal), so a password never shows.
@@ -70,33 +70,46 @@ pub fn db_snapshot(db: &Path, out: &Path) -> Result<()> {
     })
 }
 
-pub fn client_add(
-    db: &Path,
-    id: &str,
-    redirects: &[String],
-    label: &str,
-    public: bool,
-    first_party: bool,
-    require_scope: &str,
-) -> Result<()> {
+pub fn client_add(db: &Path, c: &NewClient<'_>) -> Result<()> {
+    let id = c.id;
     runtime()?.block_on(async {
         let pool = n3xu5_db::open_file(db)
             .await
             .context("opening the database")?;
-        let c = NewClient {
-            id,
-            redirects,
-            label,
-            public,
-            first_party,
-            require_scope,
-        };
-        match add_oidc_client(&pool, &c).await? {
+        match add_oidc_client(&pool, c).await? {
             None => eprintln!("added public client {id}"),
             Some(secret) => {
                 eprintln!("added client {id}. Its secret, shown this once (only a hash is kept):");
                 println!("{secret}");
             }
+        }
+        Ok(())
+    })
+}
+
+pub fn client_set(
+    db: &Path,
+    id: &str,
+    pkce_optional: Option<bool>,
+    rotate_secret: bool,
+) -> Result<()> {
+    runtime()?.block_on(async {
+        let pool = n3xu5_db::open_file(db)
+            .await
+            .context("opening the database")?;
+        let change = ClientChange {
+            pkce_optional,
+            rotate_secret,
+        };
+        let secret = set_oidc_client(&pool, id, &change).await?;
+        if let Some(optional) = pkce_optional {
+            eprintln!("client {id}: pkce_optional = {optional}");
+        }
+        if let Some(secret) = secret {
+            eprintln!(
+                "client {id}: new secret, shown this once (only a hash is kept; the old one no longer works):"
+            );
+            println!("{secret}");
         }
         Ok(())
     })

@@ -867,6 +867,47 @@ async fn pkce_optional_clients_may_skip_it_but_never_half_do_it() {
 }
 
 #[tokio::test]
+async fn a_rotated_secret_authenticates_and_the_old_one_no_longer_does() {
+    use n3xu5_web::admin::{ClientChange, set_oidc_client};
+    let (mut c, state) = Client::new().await;
+    c.login("carol", "correct-horse-battery").await;
+    async fn redeem(c: &mut Client, secret: &str) -> (StatusCode, Value) {
+        let p = pkce();
+        let url = authorize_url("mail", MAIL_CB, "openid", Some(&p.challenge));
+        let code = c.code_for(&url).await["code"].clone();
+        let fields = [
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", MAIL_CB),
+            ("code_verifier", p.verifier.as_str()),
+        ];
+        c.token("mail", Some(secret), true, &fields).await
+    }
+    let (s, _) = redeem(&mut c, MAIL_SECRET).await;
+    assert_eq!(s, StatusCode::OK, "the seeded secret works before rotation");
+
+    let rotate = ClientChange {
+        pkce_optional: None,
+        rotate_secret: true,
+    };
+    let new = set_oidc_client(&state.db().await, "mail", &rotate)
+        .await
+        .unwrap()
+        .expect("a new secret");
+
+    let (s, e) = redeem(&mut c, MAIL_SECRET).await;
+    assert_eq!(
+        (s, e["error"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("invalid_client")),
+        "the old secret is refused at once"
+    );
+    let (s, tok) = redeem(&mut c, &new).await;
+    assert_eq!(s, StatusCode::OK, "{tok}");
+    let claims = verify_id_token(&mut c, tok["id_token"].as_str().unwrap()).await;
+    assert_eq!(claims["aud"], "mail");
+}
+
+#[tokio::test]
 async fn discovery_names_the_configured_issuer() {
     let (mut c, _) = Client::new().await;
     let d = c.get("/.well-known/openid-configuration").await;

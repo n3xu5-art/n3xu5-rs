@@ -67,8 +67,14 @@ without it you get the checks alone (`Pending`, `Discovery::authorize_url`, `che
    redirect URI(s) (no wildcards, no prefix matching), a label shown on the consent screen, and
    optionally a required scope (e.g. `crew:git`, to admit only members holding that grant).
    - Nova runs, on the server: `n3x oidc client add --db <database> --id <id> --label "<label>"
-     --redirect <uri> [--require-scope <grant>] [--public] [--first-party]`. It prints the
-     secret once.
+     --redirect <uri> [--require-scope <grant>] [--public] [--first-party] [--pkce-optional]`.
+     It prints the secret once. `--pkce-optional` is for a confidential client that sends no
+     PKCE (Gitea does not); a `--public` client can't have it.
+   - To change a registered client: `n3x oidc client set --db <database> --id <id>
+     [--pkce-optional true|false] [--rotate-secret]`. `--rotate-secret` prints a new secret once
+     and the old one stops working at once, so have the client's config open to paste it in. A
+     public client refuses both `--pkce-optional true` and `--rotate-secret`. Never edit
+     `sso_clients` by hand (Gitea's fix on 2026-11-20 had to, before this existed).
 2. **Send the user to authorize:** `GET {authorization_endpoint}?response_type=code`
    `&client_id=…&redirect_uri=…&scope=openid profile email&state=…&nonce=…`
    `&code_challenge=…&code_challenge_method=S256`. PKCE **S256 is required**; `plain` is

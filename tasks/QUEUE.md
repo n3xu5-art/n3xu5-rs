@@ -22,6 +22,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 | 29 | WebCraft WC-12d: Tailwind 4 utility classes out (any target, `--styles tailwind`) and in (importer), one table both ways; checked by computed styles in headless Chromium | S | C (table, importer) | `WebDev/webcraft/docs/gaps.md` WC-12d | `gitea` only. Uses npm and system Chromium |
+| 30 | WebCraft WC-14a: export into an existing project, owning only what WebCraft writes (a manifest of hashes; edited files kept, new version beside) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14a | `gitea` only. Nova 11-20: serve people coming from and staying with other frameworks (design §12); n3xu5 beside the mainstream (sign-in: n3xu5, Google, GitHub, any OIDC) |
 
 ## Waiting on Nova
 

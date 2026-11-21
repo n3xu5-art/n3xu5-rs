@@ -33,7 +33,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Governance path | Vault `00-core/governance/governance-options.md` |
 | Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
-| WebCraft WC-12b real builds: may the reviewer install Eleventy and Astro (npm), Hugo and Jekyll to build the template targets once? | `WebDev/webcraft` `crates/export/tests/targets.rs` (ignored tests, `WEBCRAFT_BUILD_TARGETS=1`) |
 
 ## Needs the strongest model (don't start these with less)
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-20 | WebCraft WC-12b built with the real tools (Eleventy, Hugo, Jekyll via podman, Astro, askama; installed in `~/.cache/webcraft-tools` with Nova's go). Fixed: both braces inert, Hugo generator meta off, test isolation (`WebDev/webcraft`, gitea only) | C | — | webcraft `c76298d` |
 | 11-20 | WebCraft WC-12b: template targets (Eleventy, Hugo, Jekyll, Astro, askama), `export --target`, Export dialog format (`WebDev/webcraft`, gitea only). Golden folders read; real builds wait for tools (Nova's go to install). Review: labels name the format, per naming.md | Sonnet; C reviewed | webcraft `3c1be26` |
 | 11-20 | WebCraft WC-12a: the site IR (HTML is one renderer of it) and shared parts (`WebDev/webcraft`, gitea only). Golden files untouched; property test vs the old writer | Sonnet; C read every line outside tests | webcraft `881e231` |
 | 11-20 | WebCraft WC-11b: `webcraft-cli mcp` to the open editor on craft-control (document tools; files and headless wait for craft-libs `confine`, WC-11c) (`WebDev/webcraft`, gitea only). Review: agents opt-in, app's own consent works without the suite flag. Driven by hand over MCP | Sonnet; C reviewed the control channel and token | webcraft `2541fd5` |

@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-12c: component targets (React, Solid, Vue, Svelte, Web Components) from the site IR, checked by each framework's own server renderer | S | C | `WebDev/webcraft/docs/gaps.md` WC-12c | `gitea` only. Uses npm (installs per test project) |
 
 ## Waiting on Nova
 
@@ -54,6 +53,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-20 | WebCraft WC-12c: component targets (React, Solid, Vue, Svelte, Web Components), each page rendered by its framework's own server renderer and matching the plain export (`WebDev/webcraft`, gitea only). Mutation-checked | Sonnet; C reviewed | webcraft `7e59681` |
 | 11-20 | WebCraft WC-12b built with the real tools (Eleventy, Hugo, Jekyll via podman, Astro, askama; installed in `~/.cache/webcraft-tools` with Nova's go). Fixed: both braces inert, Hugo generator meta off, test isolation (`WebDev/webcraft`, gitea only) | C | — | webcraft `c76298d` |
 | 11-20 | WebCraft WC-12b: template targets (Eleventy, Hugo, Jekyll, Astro, askama), `export --target`, Export dialog format (`WebDev/webcraft`, gitea only). Golden folders read; real builds wait for tools (Nova's go to install). Review: labels name the format, per naming.md | Sonnet; C reviewed | webcraft `3c1be26` |
 | 11-20 | WebCraft WC-12a: the site IR (HTML is one renderer of it) and shared parts (`WebDev/webcraft`, gitea only). Golden files untouched; property test vs the old writer | Sonnet; C read every line outside tests | webcraft `881e231` |

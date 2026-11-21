@@ -40,6 +40,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 | Task | Why |
 |---|---|
+| Sign-in at `sso.n3xu5.art` through upstream providers (D-49: most verifiable methods beside n3xu5's own: any OIDC provider, GitHub OAuth; account linking, what upstream learns, recovery). Design first, then briefs; turning it on is a Wednesday production change with Nova's go | `tasks/00-RESTACK.md` D-49, `docs/SSO.md` |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |

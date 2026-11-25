@@ -145,5 +145,11 @@ publishing our own suite:
 
 **Decided 2026-11-12, D-38:** no fixed ceiling, growth must be explained (the gate checks); "compatible" means interfaces for others' tools, Rust for ours.
 
+**Decided 2026-11-25, D-50:** two more reasons count for a second way: **it helps an upstream we
+like**, or **it adds support for another standard**. Inside our own code one way per job stays the
+default; at the edges (formats, protocols, sign-ins, the tools an upstream works with) we lead with
+one marketable default and support as many other standards as we can. A row kept for either reason
+says so in its verdict ("keep: upstream, ArtCraft" or "keep: standard, WebDAV").
+
 Open questions (answered by D-38): should the standard set a ceiling for the server's tree, or only require that
 growth is explained? And does "n3xu5-compatible" require Rust, or only the interfaces?

@@ -167,11 +167,15 @@ What this means for WebCraft and anything else we send upstream:
    don't have; it's something to ask for once WebCraft is a candidate app, not before.
 4. **Their Discord bot** drafts issues (`/autocraft report`) and searches them (`/autocraft search`).
    It counts mentions of tracked items without storing message text or names.
-5. **We don't run our own copy.** It works with GitHub only, our repos live on Gitea first, and
-   it's a Node service beside a Rust stack, so it would be a second way of doing things (SLIM.md).
-   Ideas worth borrowing for our own tooling: one module that makes every outside write, an
-   audit table for those writes, untrusted code built only in a separate sandbox, and write
-   approval per repo.
+5. **Running our own copy is allowed** (D-50: a second way is fine when it helps an upstream we
+   like), but not free. It works with GitHub only, so it could only track the repos we already
+   mirror to GitHub (`bin/gitea-mirrors.py`), and it's a Node service, so it would live beside
+   the Rust stack rather than in it. Using it ourselves would give ArtCraft a second, outside
+   operator to learn from, and Gitea support would be a natural upstream contribution (a second
+   forge is exactly the "support every standard" half of D-50). Running it on `n3xu5-box` is a
+   production change (AGENTS.md rule 3). Whether to pilot it is Nova's call, parked in the queue.
+   Ideas worth borrowing either way: one module that makes every outside write, an audit table for
+   those writes, untrusted code built only in a separate sandbox, and write approval per repo.
 
 Source: the AutoCraft README and CONTRIBUTING, read 11-25. The pipeline docs
 (`docs/pipeline.md`, `docs/operations.md`) were not read.

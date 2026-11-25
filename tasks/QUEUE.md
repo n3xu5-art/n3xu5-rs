@@ -50,6 +50,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 did meanwhile. The next stronger session answers and removes it.)*
 
 - **11-12, CP-11 review (C), for Nova:** a guest's `/report` of kind child-abuse naming `@handle` holds that member's *whole site* and blocks their account deletion, until an admin lifts it. Rate-limited, but anyone can freeze any member's site this way. Options: (a) keep (the policy says hold at once); (b) a bare handle only alerts, and only a page address holds that page; (c) (b) for guests, (a) for signed-in reporters. C leans (c). Nothing changed meanwhile.
+- **11-25, AutoCraft (C), for Nova:** pilot ArtCraft's AutoCraft over our GitHub-mirrored repos, and offer it Gitea support upstream? Allowed by D-50; costs a Node service and Claude usage, and running it on `n3xu5-box` is a production change. Trade-offs in `docs/design/WEBCRAFT.md` §7. Nothing set up meanwhile.
 
 ## Done
 

@@ -21,6 +21,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
+| 31 | WebCraft WC-14b2: islands and page code in the editor (canvas box, Insert → Code island…, Properties source field, page code, Problems words); the export report of kept code and unmapped Tailwind shown in the editor and CLI | S | C | `WebDev/webcraft/docs/gaps.md` WC-14b2 | `gitea` only. Golden files unchanged; kittest by keyboard |
 | 30 | AutoCraft pilot phase 1: clone to `OSS/staging/autocraft` at `ac77770be4ac`, Node 24 through nvm, install, dev sign-in on loopback, track `storytold/artcraft` and `storytold/figcraft`, set the pilot's daily limits, no write approvals | S | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` phase 1 | **Waits on Nova's go and on the code read below.** Read-only; no timer (rule 12) |
 
 ## Waiting on Nova

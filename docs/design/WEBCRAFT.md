@@ -140,6 +140,42 @@ has #2183 open on folding apps into modes. figcraft#1344 points the same way as 
 (web-first output doesn't fit FigCraft), but the comment still asks ArtCraft rather than
 presenting it as settled.
 
+## 7. AutoCraft: what our issues and PRs go through upstream (added 11-25)
+
+ArtCraft maintains its repos with **AutoCraft** (`storytold/autocraft`, public, MIT OR Apache-2.0,
+TypeScript on Node, started 11-05). It mirrors every issue and PR of the tracked repos and runs
+Claude models over them: classification, priority and duplicate search (Haiku, with Sonnet or Opus
+settling disagreements), an Opus review of every wanted PR, small fix-ups, verification through CI,
+batched merges, and a second, adversarial Opus review of each PR's head before it merges. People
+still decide anything outside its rules, and every write to GitHub needs an operator's approval
+for that repo. ArtCraft announced it on their Discord around 11-25.
+
+What this means for WebCraft and anything else we send upstream:
+
+1. **Every PR gets an Opus review that reads the repo.** Small, single-topic PRs with tests and a
+   clear description fare best; the house rules in each repo's `AGENTS.md` are what it checks
+   against. A "take with fixes" verdict can be applied to our branch for us, so the branch should
+   allow maintainer pushes.
+2. **Issues are classified and may be closed as duplicates.** The #2220 and #2133 comment
+   (`upstream/artcraft/0004-webcraft.md`) answers existing items, which suits it; a new issue
+   should link those first so it isn't merged into them unread.
+3. **Contributors' agents have a door.** A maintainer (or operator) can connect their own Claude
+   Code to AutoCraft's Inbox through its MCP server (`/mcp`, with a token from the dashboard's
+   Connect menu) and work open decisions and fix-ups, sending answers back as feedback. Answering
+   decisions over MCP is switched off for now. A "Task Runner" lets maintainers run queued model
+   calls on their own subscription. Both need a maintainer role on ArtCraft's dashboard, which we
+   don't have; it's something to ask for once WebCraft is a candidate app, not before.
+4. **Their Discord bot** drafts issues (`/autocraft report`) and searches them (`/autocraft search`).
+   It counts mentions of tracked items without storing message text or names.
+5. **We don't run our own copy.** It works with GitHub only, our repos live on Gitea first, and
+   it's a Node service beside a Rust stack, so it would be a second way of doing things (SLIM.md).
+   Ideas worth borrowing for our own tooling: one module that makes every outside write, an
+   audit table for those writes, untrusted code built only in a separate sandbox, and write
+   approval per repo.
+
+Source: the AutoCraft README and CONTRIBUTING, read 11-25. The pipeline docs
+(`docs/pipeline.md`, `docs/operations.md`) were not read.
+
 ## Not verified
 Read through the API, not built or run. The survey didn't read FigCraft's `Node` fields in full,
 the rest of the code export beyond `html.rs`, DesignCraft's component support, or the GPU,

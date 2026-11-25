@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
-| 29 | WebCraft WC-14b1: code islands and page code in the core crates (verbatim framework code kept through open, edit and export; placeholder and report in other targets) | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-14b1 | `gitea` only. Earlier golden files and real checks unchanged |
 | 30 | AutoCraft pilot phase 1: clone to `OSS/staging/autocraft` at `ac77770be4ac`, Node 24 through nvm, install, dev sign-in on loopback, track `storytold/artcraft` and `storytold/figcraft`, set the pilot's daily limits, no write approvals | S | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` phase 1 | **Waits on Nova's go and on the code read below.** Read-only; no timer (rule 12) |
 
 ## Waiting on Nova
@@ -58,6 +57,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-25 | WebCraft WC-14b1: code islands (9 syntaxes) and page code through model, edit, export, check; verbatim in own target, comment and report elsewhere; page code wraps the whole body (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `dabaf29` |
 | 11-20 | WebCraft WC-14a: export into an existing project (manifest of hashes; edited and project files kept, new version beside; no links, no deletes) (`WebDev/webcraft`, gitea only). Review: identical project files not claimed | Sonnet; C reviewed | webcraft `73190e1` |
 | 11-20 | WebCraft WC-12d: Tailwind 4 utility classes out (any target) and in (importer), one table both ways; computed styles equal in headless Chromium at every width, light and dark (`WebDev/webcraft`, gitea only). Review: label names the format | Sonnet; C reviewed the table and importer | webcraft `3b1e54a` |
 | 11-20 | WebCraft WC-12c: component targets (React, Solid, Vue, Svelte, Web Components), each page rendered by its framework's own server renderer and matching the plain export (`WebDev/webcraft`, gitea only). Mutation-checked | Sonnet; C reviewed | webcraft `7e59681` |

@@ -22,6 +22,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 | 29 | WebCraft WC-14b1: code islands and page code in the core crates (verbatim framework code kept through open, edit and export; placeholder and report in other targets) | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-14b1 | `gitea` only. Earlier golden files and real checks unchanged |
+| 30 | AutoCraft pilot phase 1: clone to `OSS/staging/autocraft` at `ac77770be4ac`, Node 24 through nvm, install, dev sign-in on loopback, track `storytold/artcraft` and `storytold/figcraft`, set the pilot's daily limits, no write approvals | S | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` phase 1 | **Waits on Nova's go and on the code read below.** Read-only; no timer (rule 12) |
 
 ## Waiting on Nova
 
@@ -34,12 +35,14 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Governance path | Vault `00-core/governance/governance-options.md` |
 | Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
+| AutoCraft pilot: your go for phase 1 and its usage cap, then logging in its own Claude config directory | `~/DevOps/docs/AUTOCRAFT-PILOT.md` |
 
 ## Needs the strongest model (don't start these with less)
 
 | Task | Why |
 |---|---|
 | Sign-in at `sso.n3xu5.art` through upstream providers (D-49: most verifiable methods beside n3xu5's own: any OIDC provider, GitHub OAuth; account linking, what upstream learns, recovery). Design first, then briefs; turning it on is a Wednesday production change with Nova's go | `tasks/00-RESTACK.md` D-49, `docs/SSO.md` |
+| AutoCraft: read `src/github/write.ts` and its guard test, `src/sandbox/`, and how `src/agents` picks the Claude config directory, before the pilot's first run | Third-party code that will hold Nova's GitHub and Claude logins (`~/DevOps/docs/AUTOCRAFT-PILOT.md`) |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
@@ -50,7 +53,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 did meanwhile. The next stronger session answers and removes it.)*
 
 - **11-12, CP-11 review (C), for Nova:** a guest's `/report` of kind child-abuse naming `@handle` holds that member's *whole site* and blocks their account deletion, until an admin lifts it. Rate-limited, but anyone can freeze any member's site this way. Options: (a) keep (the policy says hold at once); (b) a bare handle only alerts, and only a page address holds that page; (c) (b) for guests, (a) for signed-in reporters. C leans (c). Nothing changed meanwhile.
-- **11-25, AutoCraft (C), for Nova:** pilot ArtCraft's AutoCraft over our GitHub-mirrored repos, and offer it Gitea support upstream? Allowed by D-50; costs a Node service and Claude usage, and running it on `n3xu5-box` is a production change. Trade-offs in `docs/design/WEBCRAFT.md` §7. Nothing set up meanwhile.
 
 ## Done
 

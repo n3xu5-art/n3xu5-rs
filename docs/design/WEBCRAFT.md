@@ -173,7 +173,8 @@ What this means for WebCraft and anything else we send upstream:
    the Rust stack rather than in it. Using it ourselves would give ArtCraft a second, outside
    operator to learn from, and Gitea support would be a natural upstream contribution (a second
    forge is exactly the "support every standard" half of D-50). Running it on `n3xu5-box` is a
-   production change (AGENTS.md rule 3). Whether to pilot it is Nova's call, parked in the queue.
+   production change (AGENTS.md rule 3). Nova chose to pilot it (11-25): read-only over two ArtCraft repos first,
+   `~/DevOps/docs/AUTOCRAFT-PILOT.md`.
    Ideas worth borrowing either way: one module that makes every outside write, an audit table for
    those writes, untrusted code built only in a separate sandbox, and write approval per repo.
 

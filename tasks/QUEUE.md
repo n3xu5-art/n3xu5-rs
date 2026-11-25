@@ -21,6 +21,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
+| 31 | WebCraft WC-14c1: TSX as a code syntax (Tsx, SolidTsx; React and Solid write TypeScript projects when the site holds TSX code) | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-14c1 | `gitea` only. Earlier golden files unchanged; real Vite + tsc checks |
+| 32 | WebCraft WC-14c2: opening JSX and TSX projects with `oxc` (elements through the HTML importer, islands and page code for the rest) | S | C (every line outside tests) | `WebDev/webcraft/docs/gaps.md` WC-14c2 | After row 31. Round trip of every golden set is the bar; new crates: oxc (MIT) |
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Waits on Nova's read-only GitHub token** (Nova's Steps). Installed 11-25, pipeline off |
 
 ## Waiting on Nova

@@ -28,6 +28,22 @@ Three open requests, none started:
 Also relevant: **#2183** proposes folding apps into fewer apps with modes; **figcraft#260** asks
 for a free Framer/Webflow-like path from FigCraft.
 
+**Found by the AutoCraft pilot (11-26, `~/DevOps/docs/AUTOCRAFT-PILOT.md`):**
+
+- **Four requests, one answer.** Besides #2133 and #2220, **artcraft#2637 "DreamCraft"** (10-28)
+  asks for the same Dreamweaver version in one line, and **figcraft#260** is the closest match to
+  #2133 in either repo. None of them has been joined as a duplicate yet. Our comment should name
+  all four, so one WebCraft plan answers them together.
+- **How AutoCraft sees them today:** #2133 and #2220 are both labelled "plugin candidate" at
+  priority P4; #2133 also carries "needs decision". ArtCraft's roadmap index (**#2174**) lists
+  #2133 with Singlelink and Upptime as parts to borrow.
+- **A second use of the name:** **artcraft#2439, "WebCraft Analytics"** (10-17, no body) asks
+  for an SEO, heatmap and session-recording app. With artcraft-services#170 above, that makes two
+  earlier uses of "WebCraft". Settle the name with ArtCraft before announcing; session recording
+  also falls short of our privacy bar, so we wouldn't want to be mistaken for it.
+- **Requests a site builder could also serve:** PortfolioCraft (#2173), ShopCraft (#2153),
+  PostCraft (#2146), and figcraft#2539 (a view-only web build that opens a file from a URL).
+
 What it means for us: WebCraft isn't a new idea we'd pitch cold. It's an answer to open requests,
 so the upstream-first move (UPSTREAM.md, D-24) is to **join #2220 and #2133** with a concrete
 plan, rather than start a repo and announce it later.

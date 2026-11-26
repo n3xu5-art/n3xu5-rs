@@ -16,14 +16,18 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 |---|---|---|---|---|---|
 | 1 | `just check` in `change-jar` and `sensitive-archive` | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | **Waits on Nova:** both hold another session's uncommitted work (and sensitive-archive the archive itself). Never run anything that needs root, a key, or the network |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
-| 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12; step 3 (drop chacha) a week after step 2 |
+| 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12 (`5a31c16`) but **not live** (checked 11-26: not in live `31d80fc` nor `release/games`); waits for the deploy that ships `main`. Step 3 (drop chacha) a week after step 2 |
 | 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Waits on Nova's read-only GitHub token** (Nova's Steps). Installed 11-25, pipeline off |
-| 31 | WebCraft WC-14d1: open Vue and Svelte projects (own span-keeping template reader into the JSX tree; Vite, Nuxt, SvelteKit, `src/App.*`); fix Vue `v-pre` over islands (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14d1 | Every line outside tests reviewed |
 | 32 | WebCraft WC-14d2: open Astro projects (front matter, expressions with JSX, layouts with a title prop) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14d2 | After 31 |
+| 33 | Weekly Craft bump, first for 12-02: `scripts/office-drift.sh --behind`, then `scripts/fetch-office.sh` each, then the browser check, and add the step to `docs/RUNBOOK-weekly-deploy.md` | H (fetches), S (checks, runbook) | C | `docs/design/CONNECTORS.md` §1 | 11-26: 11 apps, 38 releases behind. Fetches change `static/office/` only |
+| 34 | `office.mjs`: accept only a known `craft-web-host` contract major; otherwise open download-only and say why | S | C | CONNECTORS.md §1.3 | Small; browser-check with a faked `version` |
+| 35 | Stage 0 "Open in desktop app": generalise Open in LibreOffice's label and file types; a per-device "I have the desktop apps" preference | S | C | CONNECTORS.md §2 | One way: `openLocally`, no new crypto |
+| 36 | Upstream drafts into `upstream/artcraft/`: web-gateway write-up (RFC-0024 boundary 4), `release.json`, `<app>://open` links, `craft-web-host` for LightCraft and PhotoCraft | S | C | CONNECTORS.md §3, §1.5, §2, §4 | Drafts only; Nova posts each |
+| 37 | MailCraft survey (D-51): what n3xu5's mail client does that MailCraft doesn't, and what it would take to host MailCraft's web build | S | C | `tasks/00-RESTACK.md` D-51 | Read-only; feeds the JMAP design below |
 
 ## Waiting on Nova
 
@@ -46,6 +50,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
+| Encrypted n3xu5 Drive adapter for `craft-cloud`, with a generic OIDC sign-in (CONNECTORS.md §2 Stage 2, §3.2) | Crypto and sign-in; design note first |
+| JMAP on n3xu5d so MailCraft reads n3xu5 mail; OpenPGP encrypt/decrypt offered to MailCraft #30 (D-51) | Sign-in and encrypted mail; design first |
 
 ## Parked for review
 
@@ -58,6 +64,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-26 | WebCraft WC-14d1: Vue and Svelte projects open (own template reader into the JSX tree; Vite, Nuxt, SvelteKit, `src/App.*`); Vue `v-pre` only on elements holding no island. Review: a followed component's unreadable `<style>` (scss, `:deep`) was lost, now it stays an island. Real checks pass; not opened in the desktop editor (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `6e9c09e` |
 | 11-25 | AutoCraft: code read (writes, sandbox, config) and install, pipeline off | C, S | DevOps `4974d1e`, `73799b5` |
 | 11-25 | WebCraft WC-14c1: TSX as a code syntax; React and Solid write TypeScript projects (tsc-checked) when the site holds TSX code (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `0340016` |
 | 11-25 | WebCraft WC-14c2: opening React, Preact and Solid projects (JSX and TSX) with `oxc` through the HTML importer; islands and page code for the rest; review fix: parse on a stack sized to the file, since oxc recurses unbounded (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `9932d1d` |

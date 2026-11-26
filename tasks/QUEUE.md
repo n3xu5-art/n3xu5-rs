@@ -64,7 +64,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
-| 11-26 | WebCraft WC-14d1: Vue and Svelte projects open (own template reader into the JSX tree; Vite, Nuxt, SvelteKit, `src/App.*`); Vue `v-pre` only on elements holding no island. Review: a followed component's unreadable `<style>` (scss, `:deep`) was lost, now it stays an island. Real checks pass; not opened in the desktop editor (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `6e9c09e` |
+| 11-26 | WebCraft WC-14d1: Vue and Svelte projects open (own template reader into the JSX tree; Vite, Nuxt, SvelteKit, `src/App.*`); Vue `v-pre` only on elements holding no island. Review: a followed component's unreadable `<style>` (scss, `:deep`) was lost, now it stays an island. Real checks pass; opened in the desktop editor 11-26; dedent no longer quadratic on one long line (`2f3a9f0`) (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `6e9c09e` |
 | 11-25 | AutoCraft: code read (writes, sandbox, config) and install, pipeline off | C, S | DevOps `4974d1e`, `73799b5` |
 | 11-25 | WebCraft WC-14c1: TSX as a code syntax; React and Solid write TypeScript projects (tsc-checked) when the site holds TSX code (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `0340016` |
 | 11-25 | WebCraft WC-14c2: opening React, Preact and Solid projects (JSX and TSX) with `oxc` through the HTML importer; islands and page code for the rest; review fix: parse on a stack sized to the file, since oxc recurses unbounded (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `9932d1d` |

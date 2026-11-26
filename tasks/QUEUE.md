@@ -22,6 +22,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Waits on Nova's read-only GitHub token** (Nova's Steps). Installed 11-25, pipeline off |
+| 31 | WebCraft WC-14d1: open Vue and Svelte projects (own span-keeping template reader into the JSX tree; Vite, Nuxt, SvelteKit, `src/App.*`); fix Vue `v-pre` over islands (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14d1 | Every line outside tests reviewed |
+| 32 | WebCraft WC-14d2: open Astro projects (front matter, expressions with JSX, layouts with a title prop) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14d2 | After 31 |
 
 ## Waiting on Nova
 

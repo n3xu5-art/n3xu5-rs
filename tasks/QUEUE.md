@@ -25,7 +25,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 34 | `office.mjs`: accept only a known `craft-web-host` contract major; otherwise open download-only and say why | S | C | CONNECTORS.md §1.3 | Small; browser-check with a faked `version` |
 | 35 | Stage 0 "Open in desktop app": generalise Open in LibreOffice's label and file types; a per-device "I have the desktop apps" preference | S | C | CONNECTORS.md §2 | One way: `openLocally`, no new crypto |
 | 36 | Upstream drafts into `upstream/artcraft/`: web-gateway write-up (RFC-0024 boundary 4), `release.json`, `<app>://open` links, `craft-web-host` for LightCraft and PhotoCraft | S | C | CONNECTORS.md §3, §1.5, §2, §4 | Drafts only; Nova posts each |
-| 37 | WebCraft WC-14e1: open Eleventy and Jekyll sites (Nunjucks, Liquid: one reader, dialects; layouts, includes, front matter); fix Eleventy pages with code building empty (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14e1 | Every line outside tests reviewed. **Claim this row (commit and push) before starting; re-read it first**: WC-14d1 and 14d2 were each built twice |
+| 37 | WebCraft WC-14e1: open Eleventy and Jekyll sites (Nunjucks, Liquid: one reader, dialects; layouts, includes, front matter); fix Eleventy pages with code building empty (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14e1 | **Taken 11-27 by the WebCraft session** (branch `oc/WC-14e1`); don't start it elsewhere |
 | 38 | WebCraft WC-14e2: open Hugo sites and askama templates (Go templates, Jinja); Hugo `locale` (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14e2 | After 37; claim first |
 
 ## Waiting on Nova

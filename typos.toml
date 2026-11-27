@@ -24,3 +24,5 @@ fpr = "fpr"
 cose = "cose"
 # z-base-32 (the WKD hash): the spec's test vector for "Joe.Doe" starts with it
 iy = "iy"
+# Nova's word in D-52's quote (tasks/00-RESTACK.md), kept as she wrote it
+signins = "signins"

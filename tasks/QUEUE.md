@@ -27,7 +27,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 34 | `office.mjs`: accept only a known `craft-web-host` contract major; otherwise open download-only and say why | S | C | CONNECTORS.md §1.3 | Small; browser-check with a faked `version` |
 | 35 | Stage 0 "Open in desktop app": generalise Open in LibreOffice's label and file types; a per-device "I have the desktop apps" preference | S | C | CONNECTORS.md §2 | One way: `openLocally`, no new crypto |
 | 36 | Upstream drafts into `upstream/artcraft/`: web-gateway write-up (RFC-0024 boundary 4), `release.json`, `<app>://open` links, `craft-web-host` for LightCraft and PhotoCraft | S | C | CONNECTORS.md §3, §1.5, §2, §4 | Drafts only; Nova posts each |
-| 38 | Host MailCraft's web build at `/apps` (D-51 step 1): an owner per app in `fetch-office.sh` and `office-drift.sh` (`UCSLabs`), verify `SHA256SUMS.txt.sig` too, credit line | S | C | `docs/design/MAILCRAFT.md` §4, §5.1 | Local files only for now; `connect-src` stays `'self'` until JMAP exists |
 
 ## Waiting on Nova
 
@@ -64,6 +63,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-26 | Row 38: MailCraft 0.15.0 pinned (signature checked) and on `/apps` (D-51 step 1) | C | this commit |
 | 11-26 | MailCraft survey (D-51): `docs/design/MAILCRAFT.md` | C | this commit |
 | 11-26 | WebCraft WC-14d1: Vue and Svelte projects open (own template reader into the JSX tree; Vite, Nuxt, SvelteKit, `src/App.*`); Vue `v-pre` only on elements holding no island. Review: a followed component's unreadable `<style>` (scss, `:deep`) was lost, now it stays an island. Real checks pass; opened in the desktop editor 11-26; dedent no longer quadratic on one long line (`2f3a9f0`) (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `6e9c09e` |
 | 11-25 | AutoCraft: code read (writes, sandbox, config) and install, pipeline off | C, S | DevOps `4974d1e`, `73799b5` |

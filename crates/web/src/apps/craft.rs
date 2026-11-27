@@ -17,7 +17,7 @@ pub fn routes() -> Router<AppState> {
 
 /// (key, name, what it does, opens from `/files`).
 type Entry = (&'static str, &'static str, &'static str, bool);
-const CATALOG: [(&str, &[Entry]); 4] = [
+const CATALOG: [(&str, &[Entry]); 5] = [
     (
         "documents",
         &[
@@ -26,6 +26,17 @@ const CATALOG: [(&str, &[Entry]); 4] = [
             ("deckcraft", "DeckCraft", "presentations", true),
             ("pdfcraft", "PdfCraft", "read and edit PDFs", true),
         ],
+    ),
+    (
+        "mail and calendar",
+        // D-51. Opens local .eml, .mbox, .ics, .vcf and .pst files for now; n3xu5 mail needs
+        // JMAP and a key holder first (docs/design/MAILCRAFT.md).
+        &[(
+            "mailcraft",
+            "MailCraft",
+            "mail, calendar, contacts and tasks",
+            false,
+        )],
     ),
     (
         "design",

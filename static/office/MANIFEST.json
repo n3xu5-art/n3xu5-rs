@@ -48,6 +48,12 @@
       "version": "0.18.1",
       "zip": "lightcraft-web-0.18.1.zip"
     },
+    "mailcraft": {
+      "sha256": "9c9cf9940700af68183d69ea148b5c2e56279d53d2bdb82608271dcb73f80f84",
+      "source": "https://github.com/UCSLabs/mailcraft/releases/tag/v0.15.0",
+      "version": "0.15.0",
+      "zip": "mailcraft-web-0.15.0.zip"
+    },
     "materialcraft": {
       "sha256": "06d7eff5979f8bcb5d7cf0dc0b0b806000f6f2397ca945fb3b48f25f0a05cf87",
       "source": "https://github.com/storytold/materialcraft/releases/tag/v0.1.2",

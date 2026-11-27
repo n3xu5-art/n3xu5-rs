@@ -126,9 +126,11 @@ closes a gap we have today.
 
 ## 5. Order, and what retires when
 
-1. **Now, and free:** host MailCraft's web build at `/apps` as one more Craft app (it opens local
-   `.eml`, `.mbox` and `.pst` files), with its upstream credit (UPSTREAM.md §1.5). Needs §4's two
-   small changes. (S, reviewed by C.)
+1. ✅ **Done 11-26 (queue row 38), not deployed:** MailCraft 0.15.0 is pinned (checksum and its
+   ed25519 release signature both verified by `fetch-office.sh`) and listed on `/apps` under "mail
+   and calendar", with its own credit on `/apps` and `/credits`. Checked in a browser from a local
+   office host: it draws its whole interface under the office CSP with no violations (WebGL2, no
+   GPU in that browser). Local files only; `connect-src` is unchanged until JMAP exists.
 2. **JMAP read-only** on n3xu5d, serving old mail as inline PGP, with the OIDC token through
    `mailcraftJmap.secret`. MailCraft lists the mail but can't open it yet. (Design C, build O/S.)
 3. **The page key holder** upstream (§3.3). Once it lands, members can read n3xu5 mail in

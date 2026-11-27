@@ -298,3 +298,12 @@ options with the caveat line.
 **Not checked:** the OOXML types and `.odt`/`.odp` beyond their listing (same code path), a shared
 folder's revision conflict through this dialog, and a member's real desktop LibreOffice opening the
 download (headless LibreOffice stood in).
+
+## 9. MailCraft, and apps from outside `storytold` (D-51, 2026-11-26)
+
+MailCraft (`UCSLabs/mailcraft`) is hosted the same way. `fetch-office.sh` now takes each app's
+GitHub owner from `owner()` (default `storytold`) and records it in the manifest's `source`, which
+`office-drift.sh` reads. Where an app signs its releases, `release_keys()` pins its ed25519 keys and
+the fetch refuses a `SHA256SUMS.txt` without a valid `.sig` (checked with openssl; MailCraft's keys
+are its `RELEASE_KEYS` at v0.15.0). Pinned: MailCraft 0.15.0. Its design and the road to reading
+n3xu5 mail in it: `MAILCRAFT.md`.

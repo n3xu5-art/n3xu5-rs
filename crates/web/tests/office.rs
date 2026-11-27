@@ -257,3 +257,35 @@ async fn an_office_host_needs_a_coop_parent() {
         assert!(AppState::build(config(&bad)).await.is_err(), "{bad}");
     }
 }
+
+/// D-51: MailCraft is pinned like a Craft app and listed on `/apps` under its own heading, with
+/// its own makers named, and not as an app that opens from Drive (it has no bridge yet).
+#[tokio::test]
+async fn apps_lists_mailcraft_under_mail_with_its_own_credit() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("office-assets-mail");
+    let app = dir.join("mailcraft/0.15.0");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(
+        dir.join("MANIFEST.json"),
+        r#"{"apps":{"mailcraft":{"version":"0.15.0","sha256":"x","source":"https://github.com/UCSLabs/mailcraft/releases/tag/v0.15.0","zip":"x"}}}"#,
+    )
+    .unwrap();
+    std::fs::write(app.join("index.html"), "<!DOCTYPE html><html></html>").unwrap();
+    let office = format!(
+        "[[tenant]]\ndomain = \"{OFFICE}\"\nkind = \"office\"\n[tenant.office]\nparent = \"{COOP}\"\nassets = \"{}\"",
+        dir.display()
+    );
+    let state = AppState::build(config(&office)).await.unwrap();
+    let page = on(&state, COOP, Some("bob")).get("/apps").await;
+    assert_eq!(page.status, StatusCode::OK);
+    let body = page.body;
+    assert!(body.contains("mail and calendar"), "{body}");
+    assert!(
+        body.contains(&format!("href=\"https://{OFFICE}/mailcraft/0.15.0/\"")),
+        "{body}"
+    );
+    assert!(body.contains("github.com/UCSLabs/mailcraft"), "{body}");
+    let card = &body[body.find("id=\"mailcraft\"").unwrap()..];
+    let card = &card[..card.find("</a>").unwrap()];
+    assert!(!card.contains("opens from drive"), "{card}");
+}

@@ -17,10 +17,14 @@ pre = "--pre" in sys.argv
 behind_only = "--behind" in sys.argv
 apps = json.load(open("static/office/MANIFEST.json"))["apps"]
 total = 0
+def repo_of(app, pin):
+    # The manifest's source is https://github.com/<owner>/<app>/releases/tag/v<version>.
+    parts = pin.get("source", "").split("/")
+    return f"{parts[3]}/{parts[4]}" if len(parts) > 4 and parts[2] == "github.com" else f"storytold/{app}"
 print(f"{'app':14} {'pinned':10} {'newest':12} {'released':10} behind")
 for app, pin in sorted(apps.items()):
     r = subprocess.run(
-        ["gh", "release", "list", "-R", f"storytold/{app}", "-L", "60",
+        ["gh", "release", "list", "-R", repo_of(app, pin), "-L", "60",
          "--json", "tagName,publishedAt,isPrerelease"],
         capture_output=True, text=True)
     if r.returncode:

@@ -15,7 +15,7 @@
 //! session.
 
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, HttpBody as _};
 use axum::extract::{OriginalUri, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -48,6 +48,65 @@ pub fn routes() -> Router<AppState> {
 
 /// 100 MB per upload.
 const MAX_UPLOAD: usize = 100 * 1024 * 1024;
+
+/// At most this many live files per member (or per group, counted in `super::groups`).
+pub(super) const MAX_FILES: i64 = 10_000;
+
+/// One upload in flight per quota owner, and at most four bodies buffering (RS-111, D-47).
+/// The slot is released on drop, so a failed request can't leave an owner stuck.
+pub(super) struct UploadSlot {
+    state: AppState,
+    owner: i64,
+}
+
+impl UploadSlot {
+    /// `None` when this owner already has an upload running.
+    pub(super) fn take(state: &AppState, owner: i64) -> Option<Self> {
+        // A poisoned lock still holds a true set: a panic elsewhere mustn't refuse every upload.
+        let mut slots = state
+            .0
+            .upload_slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !slots.insert(owner) {
+            return None;
+        }
+        Some(Self {
+            state: state.clone(),
+            owner,
+        })
+    }
+}
+
+impl Drop for UploadSlot {
+    fn drop(&mut self) {
+        self.state
+            .0
+            .upload_slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.owner);
+    }
+}
+
+/// The body length a request declares: its `Content-Length`, else the body's own exact size
+/// (the in-process tests and the parity runner send no header). `None` is an unknown size,
+/// which is refused like a too-big body. Reading the header first also lets an over-quota
+/// upload be refused before any body is read.
+pub(super) fn declared_len(req: &Request) -> Option<usize> {
+    if let Some(n) = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<usize>().ok())
+    {
+        return Some(n);
+    }
+    req.body()
+        .size_hint()
+        .exact()
+        .and_then(|n| usize::try_from(n).ok())
+}
 
 /// The member's own quota, else `[files] default_quota`.
 pub(super) fn quota(state: &AppState, sess: &Session) -> i64 {
@@ -293,14 +352,12 @@ async fn api_upload(
         )
         .into_response()
     };
-    let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_UPLOAD).await else {
+    // Refuse on the declared length, before reading the body (RS-111, D-47).
+    let Some(declared) = declared_len(&req) else {
         return Ok(too_big());
     };
-    if body.len() < 16 {
+    if declared > MAX_UPLOAD {
         return Ok(too_big());
-    }
-    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
-        return Ok(full);
     }
     let db = state.db().await;
     let uid = sess.user_id.0;
@@ -327,6 +384,51 @@ async fn api_upload(
         Some(_) => return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response()),
     };
     let freed = replaced.as_ref().map_or(0, |(_, _, size)| *size);
+    if used(&db, uid).await? - freed + declared as i64 > quota(&state, sess) {
+        return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
+    }
+    if let Some(full) = crate::disk::refuse(&state, declared as u64) {
+        return Ok(full);
+    }
+    // A member's live-file cap; a replacement isn't a new file (RS-111, D-47).
+    if replaced.is_none() {
+        let live: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_files WHERE user_id = ? AND deleted_at IS NULL",
+        )
+        .bind(uid)
+        .fetch_one(&db)
+        .await?;
+        if live >= MAX_FILES {
+            return Ok(
+                AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "file limit reached (10,000)")
+                    .into_response(),
+            );
+        }
+    }
+    // One upload at a time per member, and at most four bodies buffering (RS-111, D-47).
+    let Some(_slot) = UploadSlot::take(&state, uid) else {
+        return Ok(AppError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "one upload at a time, please",
+        )
+        .into_response());
+    };
+    let _permit = state
+        .0
+        .upload_bodies
+        .acquire()
+        .await
+        .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
+    let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_UPLOAD).await else {
+        return Ok(too_big());
+    };
+    if body.len() < 16 {
+        return Ok(too_big());
+    }
+    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
+        return Ok(full);
+    }
+    // Keep the checks after reading too: the real length is what's stored (RS-111).
     if used(&db, uid).await? - freed + body.len() as i64 > quota(&state, sess) {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }

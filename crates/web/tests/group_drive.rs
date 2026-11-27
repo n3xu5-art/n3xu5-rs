@@ -395,3 +395,63 @@ async fn an_upload_over_two_mib_is_accepted() {
     let res = bob.send(req, Body::from(vec![7u8; 3 * 1024 * 1024])).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
 }
+
+#[tokio::test]
+async fn a_declared_length_over_the_quota_is_refused_before_the_body() {
+    let (_, state) = Client::new().await;
+    let gid = group(&state, "shared").await;
+    let mut bob = member(&state, "bob");
+    sqlx::query("UPDATE users SET files_quota = 100 WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    // The header claims far more than the quota; only a short body is sent.
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!("/api/groups/{gid}/files?name={NAME}&key_version=1"))
+        .header("origin", format!("https://{COOP}"))
+        .header("content-length", "1000");
+    let res = bob.send(req, Body::from(vec![7u8; 20])).await;
+    assert_eq!(res.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", res.body);
+    assert!(res.body.contains("quota exceeded"), "{}", res.body);
+    let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM group_files WHERE group_id = ?")
+        .bind(gid)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0, "nothing was stored");
+}
+
+#[tokio::test]
+async fn the_ten_thousand_file_limit_per_group() {
+    let (_, state) = Client::new().await;
+    let gid = group(&state, "shared").await;
+    let mut bob = member(&state, "bob");
+    let uid: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+         INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size, uploaded_by, updated_by)
+         SELECT ?, 1, 'u/' || ? || '/' || i || '.bin', 'n', 0, ?, ? FROM n",
+    )
+    .bind(gid)
+    .bind(uid)
+    .bind(uid)
+    .bind(uid)
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!("/api/groups/{gid}/files?name={NAME}&key_version=1"))
+        .header("origin", format!("https://{COOP}"));
+    let res = bob.send(req, Body::from(vec![7u8; 32])).await;
+    assert_eq!(res.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", res.body);
+    assert!(
+        res.body.contains("file limit reached (10,000)"),
+        "{}",
+        res.body
+    );
+}

@@ -322,6 +322,22 @@ fn b64url_ok(s: &str) -> bool {
         && s.len() % 4 != 1
 }
 
+/// The declared body length: `Content-Length`, else the body's own exact size. `None` is an
+/// unknown size, refused like a too-big body. The body is taken unread (`Body`, not `Bytes`), so
+/// the size, quota, slot and buffer checks all come before any of it is read (RS-111, D-47).
+fn declared_len(headers: &HeaderMap, raw: &Body) -> Option<usize> {
+    use axum::body::HttpBody as _;
+    headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .or_else(|| {
+            raw.size_hint()
+                .exact()
+                .and_then(|n| usize::try_from(n).ok())
+        })
+}
+
 /// A member's own files plus the files of the groups they own: the [`super::files`] accounting
 /// plus this table (GROUPS.md §2: group files count against the group owner).
 async fn used_by_owner(db: &SqlitePool, owner_id: i64) -> Result<i64, AppError> {
@@ -962,7 +978,7 @@ async fn api_files_upload(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Path(gid): Path<i64>,
-    raw: Bytes,
+    raw: Body,
 ) -> Result<Response, AppError> {
     if let Some(r) = upload_refused(&headers) {
         return Ok(r);
@@ -1007,7 +1023,46 @@ async fn api_files_upload(
         )
         .into_response()
     };
-    let Ok(body) = axum::body::to_bytes(Body::from(raw), MAX_UPLOAD).await else {
+    // Refuse on the declared length and the quota before buffering the inner body
+    // (RS-111, D-47).
+    let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= MAX_UPLOAD) else {
+        return Ok(too_big());
+    };
+    let used = used_by_owner(&db, g.owner_id).await?;
+    if used + declared as i64 > quota_of(&db, &state, g.owner_id).await? {
+        return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
+    }
+    if let Some(full) = crate::disk::refuse(&state, declared as u64) {
+        return Ok(full);
+    }
+    // A group's live-file cap (RS-111, D-47).
+    let live: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM group_files WHERE group_id = ? AND deleted_at IS NULL",
+    )
+    .bind(gid)
+    .fetch_one(&db)
+    .await?;
+    if live >= super::files::MAX_FILES {
+        return Ok(
+            AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "file limit reached (10,000)")
+                .into_response(),
+        );
+    }
+    // One upload at a time per group owner, and at most four bodies buffering (RS-111, D-47).
+    let Some(_slot) = super::files::UploadSlot::take(&state, g.owner_id) else {
+        return Ok(AppError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "one upload at a time, please",
+        )
+        .into_response());
+    };
+    let _permit = state
+        .0
+        .upload_bodies
+        .acquire()
+        .await
+        .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
+    let Ok(body) = axum::body::to_bytes(raw, MAX_UPLOAD).await else {
         return Ok(too_big());
     };
     if body.len() < 16 {
@@ -1016,6 +1071,7 @@ async fn api_files_upload(
     if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
         return Ok(full);
     }
+    // Keep the checks after reading too: the real length is what's stored (RS-111).
     let used = used_by_owner(&db, g.owner_id).await?;
     if used + body.len() as i64 > quota_of(&db, &state, g.owner_id).await? {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
@@ -1100,7 +1156,7 @@ async fn api_file_put(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Path((gid, fid)): Path<(i64, i64)>,
-    raw: Bytes,
+    raw: Body,
 ) -> Result<Response, AppError> {
     if let Some(r) = upload_refused(&headers) {
         return Ok(r);
@@ -1152,7 +1208,33 @@ async fn api_file_put(
         )
         .into_response()
     };
-    let Ok(body) = axum::body::to_bytes(Body::from(raw), MAX_UPLOAD).await else {
+    // Refuse on the declared length and the quota before buffering the inner body
+    // (RS-111, D-47).
+    let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= MAX_UPLOAD) else {
+        return Ok(too_big());
+    };
+    let used = used_by_owner(&db, g.owner_id).await?;
+    if used - old_size + declared as i64 > quota_of(&db, &state, g.owner_id).await? {
+        return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
+    }
+    if let Some(full) = crate::disk::refuse(&state, declared as u64) {
+        return Ok(full);
+    }
+    // One upload at a time per group owner, and at most four bodies buffering (RS-111, D-47).
+    let Some(_slot) = super::files::UploadSlot::take(&state, g.owner_id) else {
+        return Ok(AppError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "one upload at a time, please",
+        )
+        .into_response());
+    };
+    let _permit = state
+        .0
+        .upload_bodies
+        .acquire()
+        .await
+        .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
+    let Ok(body) = axum::body::to_bytes(raw, MAX_UPLOAD).await else {
         return Ok(too_big());
     };
     if body.len() < 16 {
@@ -1161,6 +1243,7 @@ async fn api_file_put(
     if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
         return Ok(full);
     }
+    // Keep the checks after reading too: the real length is what's stored (RS-111).
     let used = used_by_owner(&db, g.owner_id).await?;
     if used - old_size + body.len() as i64 > quota_of(&db, &state, g.owner_id).await? {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());

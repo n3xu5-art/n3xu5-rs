@@ -359,3 +359,79 @@ async fn the_no_js_trash_forms_restore_and_empty() {
     assert!(!store_has(&state, 2).await, "emptied: row and object gone");
     assert!(store_has(&state, 1).await, "the restored file stays");
 }
+
+#[tokio::test]
+async fn a_declared_length_over_the_quota_is_refused_before_the_body() {
+    let (_, state) = Client::new().await;
+    sqlx::query("UPDATE users SET files_quota = 100 WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let mut bob = member(&state, "bob");
+    // The header claims far more than the quota; only a short body is sent.
+    let req = Request::post(format!("/api/files?name={NAME}"))
+        .header("content-length", "1000")
+        .header("origin", "https://n3xu5.art");
+    let r = bob.send(req, Body::from(vec![7u8; 20])).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
+    assert!(r.body.contains("quota exceeded"), "{}", r.body);
+    let stored: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM user_files WHERE user_id = (SELECT id FROM users WHERE handle = 'bob')",
+    )
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    assert_eq!(stored, 0, "nothing was stored");
+}
+
+#[tokio::test]
+async fn one_upload_at_a_time_per_member() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let uid: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    // Hold the member's slot the way `UploadSlot` does.
+    assert!(state.0.upload_slots.lock().unwrap().insert(uid));
+    let r = upload(&mut bob, None, None, &[7; 64]).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert!(
+        r.body.contains("one upload at a time, please"),
+        "{}",
+        r.body
+    );
+    state.0.upload_slots.lock().unwrap().remove(&uid);
+    assert_eq!(
+        upload(&mut bob, None, None, &[7; 64]).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn the_ten_thousand_file_limit() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let uid: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+         INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at)
+         SELECT ?, 'u/' || ? || '/' || i || '.bin', 'n', 0, 0 FROM n",
+    )
+    .bind(uid)
+    .bind(uid)
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+    let r = upload(&mut bob, None, None, &[7; 64]).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
+    assert!(r.body.contains("file limit reached (10,000)"), "{}", r.body);
+    // A replacement at the limit isn't a new file.
+    let req = Request::post(format!("/api/files?name={NAME}&replace=1"))
+        .header("origin", "https://n3xu5.art");
+    let r = bob.send(req, Body::from(vec![7u8; 64])).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}

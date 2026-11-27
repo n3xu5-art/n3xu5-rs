@@ -60,6 +60,10 @@ pub struct Inner {
     pub live: RwLock<Live>,
     /// Test mode: alerts recorded instead of sent (`crate::alerts`).
     pub alerts_sent: std::sync::Mutex<Vec<String>>,
+    /// Members or group owners with an upload in flight (RS-111, D-47).
+    pub upload_slots: std::sync::Mutex<std::collections::HashSet<i64>>,
+    /// At most four upload bodies buffering at once (RS-111, D-47).
+    pub upload_bodies: tokio::sync::Semaphore,
 }
 
 #[derive(Clone)]
@@ -309,6 +313,8 @@ impl AppState {
             mail_bridge,
             live: RwLock::new(live),
             alerts_sent: std::sync::Mutex::new(Vec::new()),
+            upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
+            upload_bodies: tokio::sync::Semaphore::new(4),
         }));
         // D-44 step 2: every sealed secret in the current format before the first request.
         if n3xu5_auth::sealed::WRITE_V2 {

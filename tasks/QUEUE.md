@@ -17,8 +17,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 1 | `just check` in `change-jar` and `sensitive-archive` | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | **Waits on Nova:** both hold another session's uncommitted work (and sensitive-archive the archive itself). Never run anything that needs root, a key, or the network |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12 (`5a31c16`) but **not live** (checked 11-26: not in live `31d80fc` nor `release/games`); waits for the deploy that ships `main`. Step 3 (drop chacha) a week after step 2 |
-| 14 | RS-111 uploads refused before they're read, one per owner, a file cap (D-47) | O | C | `tasks/TASKS.md` RS-111 | After RS-110 |
-| 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | After RS-111 |
+| 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | RS-111 done 11-27 (`f93bd0e`) |
 | 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Waits on Nova's read-only GitHub token** (Nova's Steps). Installed 11-25, pipeline off |
@@ -63,6 +62,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-27 | RS-111 uploads refused before they're read (declared size, quota, disk), one at a time per owner, four bodies in memory, 10,000 files per member and per group (D-47). Review: group uploads were buffered by the `Bytes` extractor before every check; now `Body` unread. OpenCode's 11-18 run had stalled; rerun 11-26 | O; reviewed and fixed by C | `f93bd0e` |
 | 11-26 | Row 38: MailCraft 0.15.0 pinned (signature checked) and on `/apps` (D-51 step 1) | C | this commit |
 | 11-26 | MailCraft survey (D-51): `docs/design/MAILCRAFT.md` | C | this commit |
 | 11-26 | WebCraft WC-14d1: Vue and Svelte projects open (own template reader into the JSX tree; Vite, Nuxt, SvelteKit, `src/App.*`); Vue `v-pre` only on elements holding no island. Review: a followed component's unreadable `<style>` (scss, `:deep`) was lost, now it stays an island. Real checks pass; opened in the desktop editor 11-26; dedent no longer quadratic on one long line (`2f3a9f0`) (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `6e9c09e` |

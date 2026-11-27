@@ -50,7 +50,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
 | Encrypted n3xu5 Drive adapter for `craft-cloud`, with a generic OIDC sign-in (CONNECTORS.md §2 Stage 2, §3.2) | Crypto and sign-in; design note first |
-| JMAP on n3xu5d for MailCraft (read-only first, old mail as inline PGP, OIDC token through `mailcraftJmap.secret`); a page key holder proposed to MailCraft #30; email-gate keeping the whole message (D-51, `MAILCRAFT.md` §3) | Sign-in and encrypted mail; design first |
+| JMAP on n3xu5d for MailCraft (read-only first, old mail as inline PGP, OIDC token through `mailcraftJmap.secret`); a page key holder proposed to MailCraft #30; email-gate keeping the whole message (D-51, `MAILCRAFT.md` §3) | Sign-in and encrypted mail. **JMAP design note written 11-27: `docs/design/JMAP.md`** (build order and who writes what in its §7; `token.rs` is this tier's). Key holder and email-gate still need theirs |
 
 ## Parked for review
 

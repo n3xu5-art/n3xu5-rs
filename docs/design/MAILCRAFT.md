@@ -133,6 +133,7 @@ closes a gap we have today.
    GPU in that browser). Local files only; `connect-src` is unchanged until JMAP exists.
 2. **JMAP read-only** on n3xu5d, serving old mail as inline PGP, with the OIDC token through
    `mailcraftJmap.secret`. MailCraft lists the mail but can't open it yet. (Design C, build O/S.)
+   Design note: `JMAP.md` (11-27).
 3. **The page key holder** upstream (§3.3). Once it lands, members can read n3xu5 mail in
    MailCraft. **Our `/mail` reader retires here**, not before (D-51's default).
 4. **email-gate keeps the whole message** (§3.2), then JMAP writes and submission (§3.4). The

@@ -336,7 +336,11 @@ changed at 04:51:02. First backup from the new box uploaded and verified at 04:5
 the cutover, and its backup and watch timers disabled. Point the three records back and
 `docker start n3xu5d` there; anything changed on the new box since then stays behind.
 
-**Still on the old box until 11-27:** Gitea, Matrix (tuwunel) and Element, ngircd, the Five Dollar
+**2026-11-27: the old box is gone.** Nova disabled `n3xu5-vps` (78.17.70.128) and won't renew it, so the
+rollback copies described in this file no longer exist and every mention of that address here is history.
+Nothing live was left on it: everything below had moved to `n3xu5-box` by the evening of 11-05.
+
+**Still on the old box until 11-27 (as of 11-05 morning):** Gitea, Matrix (tuwunel) and Element, ngircd, the Five Dollar
 Wrench lobby and static site, Headscale, the RustDesk relay. Headscale and RustDesk move last,
 with Nova present.
 

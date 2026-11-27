@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The outside watch: runs on a machine that ISN'T n3xu5-box (today the old VPS, later the Pi),
+# The outside watch: runs on a machine that ISN'T n3xu5-box (the Pi, once there is one: the old VPS
+# meant for it was retired 2026-11-27),
 # installed as /usr/local/sbin/n3xu5-outside-watch.sh, every 5 minutes by outside-watch.timer.
 # n3xu5d-watch.sh runs on the box, so it can't report the box itself being down; this can.
 #

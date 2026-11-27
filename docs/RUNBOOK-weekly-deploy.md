@@ -178,8 +178,10 @@ password split sign in only through recovery; D-46). Leave them out to take the 
    carry over from the old site.
 3. **`email-gate`** needs no deploy for its own sake (same bytes, new home). One deploy from
    `workers/email-gate/` would prove Cloudflare runs exactly those bytes: its README has the line.
-4. **The outside uptime check** (`deploy/outside-watch.*`) on a machine that isn't `n3xu5-box`. The old
-   VPS it was meant for was retired 2026-11-27, so this waits for another host (the Pi). There: copy the script to
+4. **The outside uptime check** (`deploy/outside-watch.*`) on a machine that isn't `n3xu5-box`. Since
+   2026-11-27 it runs on the laptop as a systemd user timer, `n3xu5-outside-watch.timer` (`STATE.md`
+   says where its files are). After a change to the script, `install -m 755 deploy/outside-watch.sh
+   ~/.local/bin/n3xu5-outside-watch.sh`. On a root-run host such as the Pi later: copy the script to
    `/usr/local/sbin/n3xu5-outside-watch.sh`, the two unit files to `/etc/systemd/system/`, put
    `NTFY_URL=…` in `/etc/n3xu5-outside-watch.env`, then `systemctl enable --now outside-watch.timer`.
 

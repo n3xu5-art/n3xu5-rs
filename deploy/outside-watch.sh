@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The outside watch: runs on a machine that ISN'T n3xu5-box (the Pi, once there is one: the old VPS
 # meant for it was retired 2026-11-27),
-# installed as /usr/local/sbin/n3xu5-outside-watch.sh, every 5 minutes by outside-watch.timer.
+# installed as /usr/local/sbin/n3xu5-outside-watch.sh, every 5 minutes by outside-watch.timer, or as a
+# systemd user unit with OUTSIDE_WATCH_STATE and OUTSIDE_WATCH_ENV set (the laptop, STATE.md).
 # n3xu5d-watch.sh runs on the box, so it can't report the box itself being down; this can.
 #
 # It only asks public URLs for an answer, so it holds no credentials but the ntfy topic
@@ -10,13 +11,13 @@
 # when it answers again. If every site fails at once it says so in one alert: that's the box, or
 # this machine's own network.
 set -uo pipefail
-STATE=/var/lib/n3xu5-outside-watch
+STATE=${OUTSIDE_WATCH_STATE:-/var/lib/n3xu5-outside-watch}
 SITES=${SITES:-"n3xu5.art sso.n3xu5.art git.n3xu5.art"}
 mkdir -p "$STATE"
-for f in /etc/n3xu5-outside-watch.env /etc/gitea-backup/ntfy.env; do
+for f in ${OUTSIDE_WATCH_ENV:-} /etc/n3xu5-outside-watch.env /etc/gitea-backup/ntfy.env; do
   [ -r "$f" ] && { set -a; . "$f"; set +a; break; }
 done
-: "${NTFY_URL:?no ntfy topic: put NTFY_URL=… in /etc/n3xu5-outside-watch.env}"
+: "${NTFY_URL:?no ntfy topic: put NTFY_URL=… in ${OUTSIDE_WATCH_ENV:-/etc/n3xu5-outside-watch.env}}"
 
 notify() { # <title> <priority> <message>
   curl -fsS -o /dev/null -m 20 -H "Title: $1" -H "Priority: $2" -d "$3" "$NTFY_URL" || true

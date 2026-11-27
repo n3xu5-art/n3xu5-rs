@@ -18,7 +18,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12 (`5a31c16`) but **not live** (checked 11-26: not in live `31d80fc` nor `release/games`); waits for the deploy that ships `main`. Step 3 (drop chacha) a week after step 2 |
 | 15 | RS-112 downloads stream (D-47) | O | C | `tasks/TASKS.md` RS-112 | RS-111 done 11-27 (`f93bd0e`). **Taken 11-27 by the "n3xu5 continued" session** (OpenCode running); don't start it elsewhere |
-| 18 | Charter §6 ruling 3: the Eightfold audit on the standards apparatus itself | S | C | Vault `charter.md` §3, §6 | A written score, 8 factors, for the nine documents. **Taken 11-27 by the "n3xu5 continued" session** (Sonnet running) |
 | 28 | RS-117 the arena: any game, any players, many at once; results as Elo at all three levels; the 10k-games experiment | O | C | `tasks/TASKS.md` RS-117 | After RS-116. Spec `docs/design/ARENA.md`; whoever runs it fills §7 |
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Waits on Nova's read-only GitHub token** (Nova's Steps). Installed 11-25, pipeline off |
 | 33 | Weekly Craft bump, first for 12-02: `scripts/office-drift.sh --behind`, then `scripts/fetch-office.sh` each, then the browser check, and add the step to `docs/RUNBOOK-weekly-deploy.md` | H (fetches), S (checks, runbook) | C | `docs/design/CONNECTORS.md` §1 | 11-26: 11 apps, 38 releases behind. Fetches change `static/office/` only |
@@ -40,6 +39,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
 | AutoCraft pilot: a read-only GitHub token in its own gh folder (go and Claude login done 11-25) | `~/DevOps/docs/AUTOCRAFT-PILOT.md` |
+| Which `information-classes` ladder wins: `00-core/information-classes.md` (public/walled/shared/private/sensitive/secret) or `40-reference/information-classes.md` (reference/business/personal/…). Same C0–C5 labels, different meanings; both are in use, so `[[information-classes]]` is ambiguous | Vault `00-core/reports/eightfold-audit-apparatus-2026-11-27.md`, finding 2 |
 
 ## Needs the strongest model (don't start these with less)
 
@@ -63,6 +63,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-27 | Charter §6 ruling 3, the Eightfold audit of the nine standards documents: only declutter-system exits (8/8); the apparatus as a whole holds 1/8 (overlapping definitions, mutual governance, `class-check.sh` cited in 9 docs and never built). Two contradictions fixed on the spot (standards-system's stage, the meta-layer's "unbuilt"); the rest are each doc's next Nigredo | Sonnet; C checked the four main findings | Vault `00-core/reports/eightfold-audit-apparatus-2026-11-27.md` |
 | 11-27 | RS-111 uploads refused before they're read (declared size, quota, disk), one at a time per owner, four bodies in memory, 10,000 files per member and per group (D-47). Review: group uploads were buffered by the `Bytes` extractor before every check; now `Body` unread. OpenCode's 11-18 run had stalled; rerun 11-26 | O; reviewed and fixed by C | `f93bd0e` |
 | 11-26 | Row 38: MailCraft 0.15.0 pinned (signature checked) and on `/apps` (D-51 step 1) | C | this commit |
 | 11-26 | MailCraft survey (D-51): `docs/design/MAILCRAFT.md` | C | this commit |

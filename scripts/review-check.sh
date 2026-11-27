@@ -20,7 +20,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 cutoff="2026-11-18 11:10"
-guarded='^(crates/(pgp|auth|client|oidc-rp)/|crates/web/src/(idp|oidc|oidc_keys|recover|passkey|email_code|split|security|session|cookies|rp|mail_bridge)\.rs$|clients/web/oidc-rp\.mjs$|workers/email-gate/|crates/db/migrations/|deploy/|deny\.toml$|Cargo\.toml$|crates/web/static-pages/(privacy|terms)\.html$)'
+guarded='^(crates/(pgp|auth|client|oidc-rp)/|crates/web/src/(idp|oidc|oidc_keys|recover|passkey|email_code|split|security|session|cookies|rp|mail_bridge|jmap/token)\.rs$|clients/web/oidc-rp\.mjs$|workers/email-gate/|crates/db/migrations/|deploy/|deny\.toml$|Cargo\.toml$|crates/web/static-pages/(privacy|terms)\.html$)'
 mark='^Reviewed-by: (C|C \(author\)|Nova)$'
 
 bad=0

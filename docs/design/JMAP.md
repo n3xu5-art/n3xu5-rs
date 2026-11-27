@@ -363,7 +363,7 @@ Writing our own copy of the types would be the second way, so don't.
 
 | Module | What | Who writes it |
 |---|---|---|
-| `crates/web/src/jmap/token.rs` | mint and verify (§3) | strongest model |
+| `crates/web/src/jmap/token.rs` | mint and verify (§3) | strongest model; **built 11-27**, with `tests/jmap_token.rs`, and the IdP's userinfo now answers only `openid` tokens |
 | `crates/web/src/jmap/session.rs` | session resource, `/.well-known/jmap`, CORS | Sonnet, strongest model reviews |
 | `crates/web/src/jmap/api.rs` | the request dispatcher, back-references, limits | Sonnet, strongest model reviews |
 | `crates/web/src/jmap/mail.rs` | Mailbox, Email and Thread from the rows | Sonnet, strongest model reviews |

@@ -1008,6 +1008,11 @@ async fn userinfo(
         return unauth();
     };
     let scopes: Vec<&str> = scope.split(' ').collect();
+    // Only an OpenID token reads userinfo (OIDC Core §5.3): a `jmap` token (`jmap::token`)
+    // shares this table and must read nothing here.
+    if !scopes.contains(&"openid") {
+        return unauth();
+    }
     match claims(&state, &t, &db, user_id, &scopes).await {
         Ok(Some(c)) => no_store(axum::Json(c).into_response()),
         Ok(None) => unauth(),

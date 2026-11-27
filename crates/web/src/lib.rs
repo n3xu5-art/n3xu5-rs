@@ -16,6 +16,7 @@ pub mod fonts;
 pub use n3xu5_site::headers;
 pub mod idp;
 pub mod idp_theme;
+pub mod jmap;
 pub mod join;
 pub mod mail_bridge;
 pub mod mailer;
@@ -78,6 +79,7 @@ pub fn router(state: AppState) -> Router {
         .merge(split::routes())
         .merge(email_code::routes())
         .merge(join::routes())
+        .merge(jmap::routes())
         .merge(mail_bridge::routes())
         .merge(apps::routes());
     if state.0.config.test_mode {

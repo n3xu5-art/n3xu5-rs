@@ -203,7 +203,9 @@ maps that onto RFC 8620 (core) and RFC 8621 (mail). Only top-level messages coun
   - `uploadUrl`: `/jmap/upload/{accountId}`, which answers `403` until step 4. The field is
     required either way.
   - `eventSourceUrl`: present, but push comes later; for now it answers `404`.
-- **`state`:** the same string as the Email state (below).
+- **`state`:** a digest of the rest of the session object, so it changes only when the session
+  does (RFC 8620 §2). *(Corrected 11-27: the first draft reused the Email state, which would
+  make clients fetch the session again at every new message.)*
 
 ### Identifiers
 
@@ -364,7 +366,7 @@ Writing our own copy of the types would be the second way, so don't.
 | Module | What | Who writes it |
 |---|---|---|
 | `crates/web/src/jmap/token.rs` | mint and verify (§3) | strongest model; **built 11-27**, with `tests/jmap_token.rs`, and the IdP's userinfo now answers only `openid` tokens |
-| `crates/web/src/jmap/session.rs` | session resource, `/.well-known/jmap`, CORS | Sonnet, strongest model reviews |
+| `crates/web/src/jmap/session.rs` | session resource, `/.well-known/jmap`, CORS | Sonnet, strongest model reviews; **built 11-27** by the strongest model, with `tests/jmap_session.rs` |
 | `crates/web/src/jmap/api.rs` | the request dispatcher, back-references, limits | Sonnet, strongest model reviews |
 | `crates/web/src/jmap/mail.rs` | Mailbox, Email and Thread from the rows | Sonnet, strongest model reviews |
 | `crates/web/src/jmap/message.rs` | the pure builder and its size function | Sonnet, strongest model reviews |

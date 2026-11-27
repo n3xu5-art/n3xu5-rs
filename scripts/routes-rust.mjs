@@ -22,7 +22,7 @@ const ROUTES_JSON = path.join(ROOT, 'docs', 'routes.json');
 
 const STAR = '\u0000';
 const PARAM = '\u0001';
-const METHODS = ['get', 'post', 'put', 'delete', 'patch', 'any'];
+const METHODS = ['get', 'post', 'put', 'delete', 'patch', 'options', 'any'];
 
 const rel = file => path.relative(ROOT, file).split(path.sep).join('/');
 
@@ -255,7 +255,7 @@ function resolvePath(raw, src, strings, arrays, file, line) {
 function parseMethods(expr, file, line) {
   const mask = maskSource(expr);
   const found = [];
-  const re = /(?:^|[^A-Za-z0-9_])((?:[A-Za-z_][A-Za-z0-9_]*::)*)(get|post|put|delete|patch|any)\s*\(/g;
+  const re = /(?:^|[^A-Za-z0-9_])((?:[A-Za-z_][A-Za-z0-9_]*::)*)(get|post|put|delete|patch|options|any)\s*\(/g;
   let m;
   while ((m = re.exec(mask))) {
     const method = m[2].toUpperCase();
@@ -330,7 +330,7 @@ function parseSource(file, src) {
 function hostFor(file) {
   const relative = rel(file);
   const base = path.basename(file);
-  if (relative.startsWith('crates/web/src/apps/')) return 'site';
+  if (relative.startsWith('crates/web/src/apps/') || relative.startsWith('crates/web/src/jmap/')) return 'site';
   if (base === 'rp.rs' || base === 'mail_bridge.rs') return 'site';
   if (
     ['idp.rs', 'oidc.rs', 'recover.rs', 'passkey.rs', 'email_code.rs', 'split.rs', 'security.rs', 'join.rs'].includes(

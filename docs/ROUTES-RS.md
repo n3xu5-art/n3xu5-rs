@@ -9,15 +9,17 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 254 (254 distinct method/path pairs)
+- **Registrations:** 260 (260 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
 |---|---|---|---|---|
 | ANY | `/` | `root` | `crates/web/src/idp.rs:72` | idp |
+| GET | `/.well-known/jmap` | `session` | `crates/web/src/jmap/session.rs:56` | site |
+| OPTIONS | `/.well-known/jmap` | `preflight` | `crates/web/src/jmap/session.rs:56` | site |
 | GET | `/.well-known/matrix/client` | `matrix_discovery` | `crates/web/src/apps/chat.rs:26` | site |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:57` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:84` | any |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:86` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |
@@ -104,6 +106,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/groups/{id}/restore` | `api_restore` | `crates/web/src/apps/group_drive.rs:34` | site |
 | POST | `/api/groups/{id}/trash` | `api_trash` | `crates/web/src/apps/group_drive.rs:33` | site |
 | GET | `/api/groups/{id}/tree` | `api_tree` | `crates/web/src/apps/group_drive.rs:29` | site |
+| POST | `/api/jmap/token` | `mint` | `crates/web/src/jmap/token.rs:48` | site |
 | GET | `/api/mail/attachments` | `api_attachments` | `crates/web/src/apps/mail.rs:47` | site |
 | GET | `/api/mail/list` | `api_list` | `crates/web/src/apps/mail.rs:44` | site |
 | GET | `/api/mail/obj` | `api_obj` | `crates/web/src/apps/mail.rs:45` | site |
@@ -188,6 +191,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/index.html` | `root` | `crates/web/src/idp.rs:73` | idp |
 | POST | `/internal/mail` | `receive` | `crates/web/src/mail_bridge.rs:46` | site |
 | POST | `/internal/mail/rcpt` | `rcpt` | `crates/web/src/mail_bridge.rs:47` | site |
+| GET | `/jmap/session` | `session` | `crates/web/src/jmap/session.rs:55` | site |
+| OPTIONS | `/jmap/session` | `preflight` | `crates/web/src/jmap/session.rs:55` | site |
+| OPTIONS | `/jmap/{*rest}` | `preflight` | `crates/web/src/jmap/session.rs:57` | site |
 | ANY | `/join` | `join` | `crates/web/src/join.rs:31` | idp |
 | GET | `/learn` | `index` | `crates/web/src/apps/learn.rs:28` | site |
 | GET | `/learn/` | `\|\| async { Redirect::permanent("/learn") }` | `crates/web/src/apps/learn.rs:29` | site |

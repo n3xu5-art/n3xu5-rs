@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 260 (260 distinct method/path pairs)
+- **Registrations:** 264 (264 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -191,6 +191,10 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/index.html` | `root` | `crates/web/src/idp.rs:73` | idp |
 | POST | `/internal/mail` | `receive` | `crates/web/src/mail_bridge.rs:46` | site |
 | POST | `/internal/mail/rcpt` | `rcpt` | `crates/web/src/mail_bridge.rs:47` | site |
+| OPTIONS | `/jmap/api` | `session::preflight` | `crates/web/src/jmap/api.rs:36` | site |
+| POST | `/jmap/api` | `api` | `crates/web/src/jmap/api.rs:36` | site |
+| GET | `/jmap/download/{account}/{blob}/{name}` | `download` | `crates/web/src/jmap/api.rs:37` | site |
+| OPTIONS | `/jmap/download/{account}/{blob}/{name}` | `session::preflight` | `crates/web/src/jmap/api.rs:37` | site |
 | GET | `/jmap/session` | `session` | `crates/web/src/jmap/session.rs:55` | site |
 | OPTIONS | `/jmap/session` | `preflight` | `crates/web/src/jmap/session.rs:55` | site |
 | OPTIONS | `/jmap/{*rest}` | `preflight` | `crates/web/src/jmap/session.rs:57` | site |

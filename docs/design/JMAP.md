@@ -1,6 +1,6 @@
 # JMAP on n3xu5d, for MailCraft (D-51, step 2): design note
 
-**Status: proposed 2026-11-27, not built.** This is step 2 of `MAILCRAFT.md` §5: MailCraft's
+**Status: proposed 2026-11-27; token, session, mail methods and downloads built 11-27, not deployed. Still to do: the per-account rate limit (§5), the office host script, relay and CSP (§4, §6), and the conformance test against `mailcraft-jmap` (§7).** This is step 2 of `MAILCRAFT.md` §5: MailCraft's
 browser build lists a member's n3xu5 mail. It can't open that mail yet, because opening needs the
 page key holder (step 3). The note covers three things:
 
@@ -367,9 +367,9 @@ Writing our own copy of the types would be the second way, so don't.
 |---|---|---|
 | `crates/web/src/jmap/token.rs` | mint and verify (§3) | strongest model; **built 11-27**, with `tests/jmap_token.rs`, and the IdP's userinfo now answers only `openid` tokens |
 | `crates/web/src/jmap/session.rs` | session resource, `/.well-known/jmap`, CORS | Sonnet, strongest model reviews; **built 11-27** by the strongest model, with `tests/jmap_session.rs` |
-| `crates/web/src/jmap/api.rs` | the request dispatcher, back-references, limits | Sonnet, strongest model reviews |
-| `crates/web/src/jmap/mail.rs` | Mailbox, Email and Thread from the rows | Sonnet, strongest model reviews |
-| `crates/web/src/jmap/message.rs` | the pure builder and its size function | Sonnet, strongest model reviews |
+| `crates/web/src/jmap/api.rs` | the request dispatcher, back-references, limits | Sonnet, strongest model reviews; **built 11-27** by the strongest model, with `tests/jmap_mail.rs` |
+| `crates/web/src/jmap/mail.rs` | Mailbox, Email and Thread from the rows | Sonnet, strongest model reviews; **built 11-27** by the strongest model, with `tests/jmap_mail.rs` |
+| `crates/web/src/jmap/message.rs` | the pure builder and its size function | Sonnet, strongest model reviews; **built 11-27** by the strongest model, with `tests/jmap_mail.rs` |
 | office host insert, `/host/mailcraft.js`, relay fragment, CSP, co-op opener | §4 and §6 | Sonnet, strongest model reviews (it carries the token) |
 
 Add `crates/web/src/jmap/token.rs` to the path lists in `WORKFLOW.md` §3 and

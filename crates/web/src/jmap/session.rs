@@ -65,7 +65,7 @@ pub fn account_id(user: UserId) -> String {
 }
 
 /// Is this request for the co-op tenant? `/jmap/` exists nowhere else.
-fn coop(req: &Request) -> Option<Tenant> {
+pub(crate) fn coop(req: &Request) -> Option<Tenant> {
     req.extensions()
         .get::<Tenant>()
         .filter(|t| t.kind == TenantKind::Coop)
@@ -74,7 +74,7 @@ fn coop(req: &Request) -> Option<Tenant> {
 
 /// The co-op's office origin, if it has an office host, and the co-op's own origin as browsers
 /// see it (the office config's `parent_origin`, else `https://<domain>`).
-fn origins(state: &AppState, coop: &Tenant) -> (Option<String>, String) {
+pub(crate) fn origins(state: &AppState, coop: &Tenant) -> (Option<String>, String) {
     let office = state
         .0
         .office_of
@@ -106,7 +106,7 @@ pub(crate) fn cors(state: &AppState, coop: &Tenant, req_headers: &HeaderMap, out
     }
 }
 
-async fn preflight(State(state): State<AppState>, req: Request) -> Response {
+pub(crate) async fn preflight(State(state): State<AppState>, req: Request) -> Response {
     let Some(t) = coop(&req) else {
         return AppError::not_found().into_response();
     };
@@ -135,33 +135,44 @@ async fn preflight(State(state): State<AppState>, req: Request) -> Response {
     r
 }
 
+/// The domain members' addresses and Message-IDs are on: the IdP's `email_domain` when the
+/// mail bridge is on, else the co-op's own.
+pub(crate) fn mail_domain(state: &AppState, coop: &Tenant) -> String {
+    crate::mail_bridge::email_domain(state)
+        .unwrap_or(coop.domain.as_str())
+        .to_string()
+}
+
+/// The session object for `user` on `coop`, or `None` if the member is gone.
+pub(crate) async fn object_for(
+    state: &AppState,
+    coop: &Tenant,
+    user: UserId,
+) -> Result<Option<Value>, AppError> {
+    let handle: Option<String> = sqlx::query_scalar("SELECT handle FROM users WHERE id = ?")
+        .bind(user.0)
+        .fetch_optional(&state.db().await)
+        .await?;
+    let (_, own) = origins(state, coop);
+    Ok(handle.map(|h| object(user, &format!("{h}@{}", mail_domain(state, coop)), &own)))
+}
+
 async fn session(State(state): State<AppState>, req: Request) -> Result<Response, AppError> {
     let Some(t) = coop(&req) else {
         return Err(AppError::not_found());
     };
-    let db = state.db().await;
-    let mut r = match token::verify(&db, req.headers()).await? {
+    let user = token::verify(&state.db().await, req.headers()).await?;
+    let body = match user {
+        Some(u) => object_for(&state, &t, u).await?,
+        None => None,
+    };
+    let mut r = match body {
         None => token::unauthorized(),
-        Some(user) => {
-            let handle: Option<String> =
-                sqlx::query_scalar("SELECT handle FROM users WHERE id = ?")
-                    .bind(user.0)
-                    .fetch_optional(&db)
-                    .await?;
-            match handle {
-                None => token::unauthorized(),
-                Some(handle) => {
-                    let (_, own) = origins(&state, &t);
-                    let domain = crate::mail_bridge::email_domain(&state)
-                        .unwrap_or(t.domain.as_str())
-                        .to_string();
-                    let body = object(user, &format!("{handle}@{domain}"), &own);
-                    let mut r = crate::util::json(StatusCode::OK, body.to_string());
-                    r.headers_mut()
-                        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-                    r
-                }
-            }
+        Some(body) => {
+            let mut r = crate::util::json(StatusCode::OK, body.to_string());
+            r.headers_mut()
+                .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            r
         }
     };
     cors(&state, &t, req.headers(), r.headers_mut());

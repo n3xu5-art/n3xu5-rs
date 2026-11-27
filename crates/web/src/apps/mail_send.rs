@@ -555,11 +555,7 @@ pub async fn web(
             subject: Some(get("subject")),
             ..Fields::default()
         };
-        let note = match too_new(state, sess).await {
-            Some(why) => err_note(&esc(&why)),
-            None => String::new(),
-        };
-        return Ok(compose_form(&f, &note, sess));
+        return Ok(compose_form(&f, "", sess));
     }
     if !origin_ok(headers) {
         return Ok(super::doc(
@@ -599,9 +595,6 @@ pub async fn web(
         Some(t) => stash_get(sess.user_id.0, t).unwrap_or_default(),
         None => Vec::new(),
     };
-    if let Some(why) = too_new(state, sess).await {
-        return Ok(compose_form(&f, &err_note(&esc(&why)), sess));
-    }
     let Some(identity) = sender_identity(state, &db, sess, site).await? else {
         return Ok(compose_form(
             &f,
@@ -835,37 +828,6 @@ async fn send(
     ))
 }
 
-/// A member's first hours: `Some(message)` while the account is younger than `SEND_MIN_AGE`
-/// (crew and admins are exempt; 0 turns the wait off). Says when sending opens, nothing more.
-async fn too_new(state: &AppState, sess: &Session) -> Option<String> {
-    let min_age = state.0.rate_limits.send_min_age;
-    if min_age == 0 || sess.role != n3xu5_core::Role::User {
-        return None;
-    }
-    let created: i64 = sqlx::query_scalar("SELECT created_at FROM users WHERE id = ?")
-        .bind(sess.user_id.0)
-        .fetch_optional(&state.db().await)
-        .await
-        .ok()
-        .flatten()?;
-    let wait = created
-        .saturating_add(i64::try_from(min_age).unwrap_or(i64::MAX))
-        .saturating_sub(crate::idp::now_secs() as i64);
-    if wait <= 0 {
-        return None;
-    }
-    let when = if wait >= 3600 {
-        let h = (wait + 3599) / 3600;
-        format!("{h} hour{}", if h == 1 { "" } else { "s" })
-    } else {
-        let m = (wait + 59) / 60;
-        format!("{m} minute{}", if m == 1 { "" } else { "s" })
-    };
-    Some(format!(
-        "new accounts can't send mail at first: you'll be able to in about {when}. You can still read and receive mail"
-    ))
-}
-
 /// `sendMail` through the configured relay.
 #[allow(clippy::too_many_arguments)] // each is one part of the message
 async fn relay(
@@ -878,15 +840,9 @@ async fn relay(
     html: Option<String>,
     attachments: Vec<Attachment>,
 ) -> Result<(), String> {
-    if let Some(why) = too_new(state, sess).await {
-        return Err(why);
-    }
+    // Members' mail isn't capped (D-52). The site cap stays: it keeps the relay's daily quota
+    // from running out, which would stop sign-in codes too.
     let limiters = state.limiters().await;
-    if sess.role == n3xu5_core::Role::User
-        && !limiters.allow(Bucket::Send, &sess.user_id.0.to_string())
-    {
-        return Err("you've reached today's sending limit: try again tomorrow".to_string());
-    }
     // Everyone's send counts against the site cap; only admins get through once it's full.
     if !limiters.allow(Bucket::SendSite, "site") && sess.role != n3xu5_core::Role::Admin {
         return Err(
@@ -936,9 +892,6 @@ async fn api_preview(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "one address, please").into_response());
     }
     let db = state.db().await;
-    if let Some(why) = too_new(&state, sess).await {
-        return Ok(AppError::new(StatusCode::FORBIDDEN, why).into_response());
-    }
     let Some(id) = sender_identity(&state, &db, sess, app.site.domain()).await? else {
         return Ok(AppError::new(
             StatusCode::FORBIDDEN,

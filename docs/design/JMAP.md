@@ -1,6 +1,6 @@
 # JMAP on n3xu5d, for MailCraft (D-51, step 2): design note
 
-**Status: proposed 2026-11-27; token, session, mail methods and downloads built 11-27, not deployed. Still to do: the per-account rate limit (§5), the office host script, relay and CSP (§4, §6), and the conformance test against `mailcraft-jmap` (§7).** This is step 2 of `MAILCRAFT.md` §5: MailCraft's
+**Status: proposed 2026-11-27; token, session, mail methods and downloads built 11-27, not deployed. Still to do: the office host script, relay and CSP (§4, §6), and the conformance test against `mailcraft-jmap` (§7).** This is step 2 of `MAILCRAFT.md` §5: MailCraft's
 browser build lists a member's n3xu5 mail. It can't open that mail yet, because opening needs the
 page key holder (step 3). The note covers three things:
 
@@ -331,8 +331,9 @@ Content-Transfer-Encoding: 7bit
 
 - **Request-level errors** are RFC 7807 problem JSON, as RFC 8620 §3.6.1 lists them. Method-level
   errors go in the method response.
-- **Each account gets its own bucket** in `ratelimit.rs`. Going over answers `429` with
-  `Retry-After`; the header is exposed by CORS, so MailCraft can read it.
+- **No per-account rate limit** (D-52, 11-27: limits protect security, not usage). A member
+  whom others report gets slowed by the abuse-report slow-down (queue row 39), which answers
+  `429` with `Retry-After`; CORS already exposes that header, so MailCraft can read it.
 
 ## 6. The office CSP
 

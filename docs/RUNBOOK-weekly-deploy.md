@@ -144,7 +144,8 @@ it, since `main` has the same game commits.
 `dd55942`). All three only add; none rewrites a row.
 
 **Config keys available after the deploy** (all optional, defaults in brackets): under
-`[rate_limits]`: `SEND_MIN_AGE` (86400), `RL_SEND_SITE` (80 a day); at the top level,
+`[rate_limits]`: `RL_SEND_SITE` (80 a day); `SEND_MIN_AGE` and `RL_SEND` are retired by D-52
+(still accepted and ignored: delete them from the server's config at the next deploy); at the top level,
 `password_v0_until` (1798761600, the end of 2026-12-31 UTC: after it, accounts not yet on the
 password split sign in only through recovery; D-46). Leave them out to take the defaults.
 

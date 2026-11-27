@@ -18,7 +18,6 @@ pub struct Limiters {
     auth: DefaultKeyedRateLimiter<String>,
     msg: DefaultKeyedRateLimiter<String>,
     token: DefaultKeyedRateLimiter<String>,
-    send: DefaultKeyedRateLimiter<String>,
     send_site: DefaultKeyedRateLimiter<String>,
 }
 
@@ -28,8 +27,6 @@ pub enum Bucket {
     Msg,
     /// Keyed by an authenticated confidential client's `client_id`, not an IP.
     Token,
-    /// Keyed by a member's user id: mail sent through the relay.
-    Send,
     /// Keyed on one constant: all outbound member mail on the site. In memory, so a restart
     /// resets the count.
     SendSite,
@@ -50,7 +47,6 @@ impl Limiters {
             auth: limiter(limits.auth),
             msg: limiter(limits.msg),
             token: limiter(limits.token),
-            send: limiter(limits.send),
             send_site: limiter(limits.send_site),
         }
     }
@@ -61,7 +57,6 @@ impl Limiters {
             Bucket::Auth => &self.auth,
             Bucket::Msg => &self.msg,
             Bucket::Token => &self.token,
-            Bucket::Send => &self.send,
             Bucket::SendSite => &self.send_site,
         };
         l.check_key(&bucket_key(client)).is_ok()
@@ -71,13 +66,7 @@ impl Limiters {
     /// (audit 2026-11-11 §7.8). Called hourly from the server's cleanup loop; never in test
     /// mode, where a reset rebuilds the limiters anyway.
     pub fn shrink(&self) {
-        for l in [
-            &self.auth,
-            &self.msg,
-            &self.token,
-            &self.send,
-            &self.send_site,
-        ] {
+        for l in [&self.auth, &self.msg, &self.token, &self.send_site] {
             l.retain_recent();
             l.shrink_to_fit();
         }

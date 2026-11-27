@@ -476,10 +476,11 @@ pub struct RateLimits {
     /// IP's five a minute. Absent from older configs, hence the default.
     #[serde(rename = "RL_TOKEN", default = "default_token_limit")]
     pub token: Limit,
-    /// Outbound mail per member (crew and admins aren't limited). Not in the reference, where
-    /// only crew could send; here every member can, and open sign-up makes that a spam route.
-    #[serde(rename = "RL_SEND", default = "default_send_limit")]
-    pub send: Limit,
+    /// Retired by D-52 (members' mail isn't capped; abuse reports slow a sender instead). Read
+    /// and ignored so a config that still sets it starts; drop it from the server's config,
+    /// then from here.
+    #[serde(rename = "RL_SEND", default)]
+    pub retired_send: Option<Limit>,
     /// Site-wide cap on outbound member mail, below the relay's own daily limit (Resend's free
     /// tier is 100 a day) so one abuser can't stop everyone's mail. Counts every member send,
     /// crew and admins included, since they use the same relay quota; blocks members and crew
@@ -489,11 +490,9 @@ pub struct RateLimits {
     /// configs, hence the default.
     #[serde(rename = "RL_SEND_SITE", default = "default_send_site_limit")]
     pub send_site: Limit,
-    /// Seconds after sign-up before a member may send mail (crew and admins are exempt); 0
-    /// turns the wait off. Makes a batch of fresh accounts useless for spam. Absent from older
-    /// configs, hence the default.
-    #[serde(rename = "SEND_MIN_AGE", default = "default_send_min_age")]
-    pub send_min_age: u64,
+    /// Retired by D-52, like `RL_SEND`: new accounts send at once.
+    #[serde(rename = "SEND_MIN_AGE", default)]
+    pub retired_send_min_age: Option<u64>,
 }
 
 /// 80 a day, leaving the relay's 100 a day some headroom for system mail.
@@ -504,23 +503,11 @@ fn default_send_site_limit() -> Limit {
     }
 }
 
-/// A new account can't send for its first 24 hours.
-fn default_send_min_age() -> u64 {
-    86_400
-}
-
 /// 120 redemptions a minute per client: room for a busy site, still a cap on a leaked secret.
 fn default_token_limit() -> Limit {
     Limit {
         limit: 120,
         period: 60,
-    }
-}
-
-fn default_send_limit() -> Limit {
-    Limit {
-        limit: 30,
-        period: 86_400,
     }
 }
 
@@ -537,9 +524,9 @@ impl Default for RateLimits {
                 period: 60,
             },
             token: default_token_limit(),
-            send: default_send_limit(),
+            retired_send: None,
             send_site: default_send_site_limit(),
-            send_min_age: default_send_min_age(),
+            retired_send_min_age: None,
         }
     }
 }

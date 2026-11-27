@@ -507,7 +507,7 @@ async fn the_patched_reference_email_gate_delivers_end_to_end() {
 }
 
 #[tokio::test]
-async fn every_member_can_send_up_to_the_daily_limit() {
+async fn a_member_s_mail_is_not_capped() {
     let (state, _, _) = bridged().await;
     let db = state.db().await;
     sqlx::query(
@@ -519,19 +519,17 @@ async fn every_member_can_send_up_to_the_daily_limit() {
     let mut bob = Client::on(&state);
     bob.host = COOP.into();
     bob.jar.insert("n3xu5_session".into(), "bob".into());
-    for n in 0..=30 {
+    // D-52: the old per-member cap was 30 a day; the 31st and later go too.
+    for _ in 0..=35 {
         let r = bob
             .send(
                 Request::post("/api/mail/send").header("content-type", "application/json"),
                 Body::from(r#"{"to":"someone@example.org","subject":"s","body":"hello"}"#),
             )
             .await;
-        if n < 30 {
-            assert!(r.body.contains("\"ok\":true"), "{}", r.body);
-        } else {
-            assert!(r.body.contains("sending limit"), "{}", r.body);
-        }
+        assert!(r.body.contains("\"ok\":true"), "{}", r.body);
     }
+    assert_eq!(state.0.mailer.outbox().len(), 36);
     let m = state.0.mailer.outbox().last().unwrap().clone();
     assert!(m.from.unwrap().starts_with("bob@"), "their own address");
 }
@@ -558,39 +556,28 @@ async fn drop_crew_address(state: &AppState, handle: &str) {
 }
 
 #[tokio::test]
-async fn a_new_account_cannot_send_until_it_is_old_enough() {
-    let (state, _, _) = bridged_with(&[("SEND_MIN_AGE", 86_400.into())]).await;
+async fn a_new_account_sends_at_once_and_the_retired_limits_are_ignored() {
+    // D-52: a config that still sets the old wait and per-member cap starts, and neither applies.
+    let (state, _, _) = bridged_with(&[
+        ("SEND_MIN_AGE", 86_400.into()),
+        ("RL_SEND", serde_json::json!({"limit": 1, "period": 86400})),
+    ])
+    .await;
     drop_crew_address(&state, "bob").await;
-    let r = send_as(&state, "bob").await;
-    assert!(r.body.contains("new accounts can't send"), "{}", r.body);
-    assert!(r.body.contains("about 24 hours"), "{}", r.body);
-    assert!(state.0.mailer.outbox().is_empty());
-    // The compose page tells them before they write the mail.
+    sqlx::query("UPDATE users SET created_at = unixepoch() WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let r = send_as(&state, "bob").await;
+        assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    }
+    assert_eq!(state.0.mailer.outbox().len(), 2);
     let mut c = Client::on(&state);
     c.host = COOP.into();
     c.jar.insert("n3xu5_session".into(), "bob".into());
     let page = c.get("/mail/compose").await;
-    assert!(page.body.contains("new accounts can"), "{}", page.body);
-
-    // Old enough: sends.
-    sqlx::query("UPDATE users SET created_at = unixepoch() - 90000 WHERE handle = 'bob'")
-        .execute(&state.db().await)
-        .await
-        .unwrap();
-    let r = send_as(&state, "bob").await;
-    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
-    assert_eq!(state.0.mailer.outbox().len(), 1);
-    let page = c.get("/mail/compose").await;
-    assert!(!page.body.contains("new accounts can"), "{}", page.body);
-}
-
-#[tokio::test]
-async fn crew_and_admins_skip_the_new_account_wait() {
-    let (state, _, _) = bridged_with(&[("SEND_MIN_AGE", 86_400.into())]).await;
-    for who in ["alice", "root"] {
-        let r = send_as(&state, who).await;
-        assert!(!r.body.contains("new accounts"), "{who}: {}", r.body);
-    }
+    assert!(!page.body.contains("new accounts"), "{}", page.body);
 }
 
 #[tokio::test]
@@ -625,14 +612,11 @@ async fn the_site_cap_stops_members_but_not_admins() {
 }
 
 #[tokio::test]
-async fn system_mail_ignores_both_limits() {
-    let (state, _, _) = bridged_with(&[
-        ("SEND_MIN_AGE", 86_400.into()),
-        (
-            "RL_SEND_SITE",
-            serde_json::json!({"limit": 1, "period": 86400}),
-        ),
-    ])
+async fn system_mail_ignores_the_site_cap() {
+    let (state, _, _) = bridged_with(&[(
+        "RL_SEND_SITE",
+        serde_json::json!({"limit": 1, "period": 86400}),
+    )])
     .await;
     // Fill the cap, then send system mail straight through the mailer, as sign-in codes do.
     assert!(send_as(&state, "root").await.body.contains("\"ok\":true"));

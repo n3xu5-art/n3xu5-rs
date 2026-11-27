@@ -26,6 +26,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 36 | Upstream drafts into `upstream/artcraft/`: web-gateway write-up (RFC-0024 boundary 4), `release.json`, `<app>://open` links, `craft-web-host` for LightCraft and PhotoCraft | S | C | CONNECTORS.md §3, §1.5, §2, §4 | Drafts only; Nova posts each |
 | 37 | WebCraft WC-14e1: open Eleventy and Jekyll sites (Nunjucks, Liquid: one reader, dialects; layouts, includes, front matter); fix Eleventy pages with code building empty (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14e1 | **Taken 11-27 by the WebCraft session** (branch `oc/WC-14e1`); don't start it elsewhere |
 | 38 | WebCraft WC-14e2: open Hugo sites and askama templates (Go templates, Jinja); Hugo `locale` (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14e2 | After 37; claim first |
+| 39 | Abuse reports slow a member down (D-52): reports about a member from several different signed-in members slow that member's outbound mail and JMAP use (not stop them) until an admin upholds or clears them on `/admin`; `429` with `Retry-After` | C | S | D-52 in `00-RESTACK.md`; `/report` is `apps/policy.rs` | **Design first (C, a short note):** a report's "where" is free text today, so it needs a way to name a member; how many reports in what window, and how slow. *Agent defaults, not Nova's:* 3 reporters within 30 days; one send or JMAP request a minute. Reporters must be signed in, so one person can't trigger it alone |
 
 ## Waiting on Nova
 

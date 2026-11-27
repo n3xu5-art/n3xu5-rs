@@ -400,10 +400,11 @@ resets them.
 
 | Key | Default | What it does |
 |---|---|---|
-| `RL_SEND` | 30 per 86400 s | Per member. Crew and admins aren't limited. |
-| `SEND_MIN_AGE` | 86400 (seconds) | A plain member can't send until their account is this old; the page says roughly how long to wait. Crew and admins skip it. `0` turns it off. |
+| `RL_SEND` | (retired) | D-52: members' mail isn't capped. Still accepted and ignored so an older config starts; remove it. |
+| `SEND_MIN_AGE` | (retired) | D-52: new accounts send at once. Accepted and ignored, like `RL_SEND`; remove it. |
 | `RL_SEND_SITE` | 80 per 86400 s | Site-wide, kept under Resend's 100 a day. Every member send counts, crew and admins included. Once it's full, members and crew are refused; **admins are never blocked**. Sign-in codes and recovery mail don't go through this path, so they aren't counted or blocked. |
 
-Example: `RL_SEND_SITE = { limit = 80, period = 86400 }` and `SEND_MIN_AGE = 86400`. The limiter
-refills steadily (one send every `period/limit` seconds) rather than resetting at midnight. The
-test seed (`scenarios/seed.json`) sets `SEND_MIN_AGE` to 0 so fixture accounts can send.
+Example: `RL_SEND_SITE = { limit = 80, period = 86400 }`. The limiter refills steadily (one send
+every `period/limit` seconds) rather than resetting at midnight. The site cap stays under D-52 as a
+security limiter: it keeps the relay's daily quota from running out, which would stop sign-in codes
+too. Abuse reports, not caps, slow a member who sends badly (queue row 39).

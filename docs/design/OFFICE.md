@@ -307,3 +307,20 @@ GitHub owner from `owner()` (default `storytold`) and records it in the manifest
 the fetch refuses a `SHA256SUMS.txt` without a valid `.sig` (checked with openssl; MailCraft's keys
 are its `RELEASE_KEYS` at v0.15.0). Pinned: MailCraft 0.15.0. Its design and the road to reading
 n3xu5 mail in it: `MAILCRAFT.md`.
+
+**Bumped 2026-11-27 for the 12-02 deploy (queue row 33, the first weekly bump).** `office-drift.sh`
+found 11 apps behind by 38 releases. Each was fetched and verified: DeckCraft 0.19.1, DesignCraft 0.21.1,
+EffectCraft 0.25.1, LightCraft 0.21.1, MaterialCraft 0.4.1, PdfCraft 0.22.0, PhotoCraft 0.23.1, SoundCraft
+0.20.1, TextureCraft 0.6.1, VectorCraft 0.24.1 and WordCraft 0.19.1.
+- **The bridge editors** (WordCraft, DeckCraft, PdfCraft): the `<app>:ready` rows and the contract version
+  in `HOSTING.md` are unchanged ("1").
+- **Browser check** (local test mode: the co-op on `localhost`, the office on `127.0.0.1`), under the
+  office CSP:
+  - WordCraft, DeckCraft, PdfCraft and VectorCraft drew their start screens with no console errors.
+  - PhotoCraft, DesignCraft, SoundCraft, EffectCraft, MaterialCraft and TextureCraft loaded their wasm
+    with no CSP errors. The only 404s were optional files.
+  - LightCraft loaded but was too heavy to screenshot in the pane (no real GPU).
+- **Not checked this time:** opening and saving a Drive file through the new WordCraft, DeckCraft and
+  PdfCraft. The contract is unchanged, but retry one save with a real file on the first test after the
+  deploy.
+- **LightCraft 0.21.1** has a bridge of its own (CONNECTORS.md §4). It is pinned, not yet wired to Drive.

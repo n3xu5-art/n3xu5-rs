@@ -15,6 +15,19 @@ The list under "This week" is rewritten after each deploy from `git log <live co
    of `docs/TEST-DEPLOY.md`'s deploy record, and in `~/DevOps/STATE.md`). Read the list to Nova
    in plain words, migrations first: each new file in `crates/db/migrations/` runs on live data.
 4. Ask Nova the open confirmations for this week (below). Don't deploy past an unanswered one.
+5. **The weekly Craft bump** (CONNECTORS.md §1; queue row 33, first done 11-27 for 12-02), earlier in
+   the week so the browser check isn't rushed:
+   1. `scripts/office-drift.sh --behind` lists every pinned app with a newer release.
+   2. `scripts/fetch-office.sh <app> <version>` for each. It refuses unless the zip matches the
+      release's `SHA256SUMS.txt`, and it changes only `static/office/` (`MANIFEST.json` is the record).
+   3. For each app with a Drive bridge (`EXTENSIONS` in `crates/web/static-pages/office.mjs`), compare
+      the `<app>:ready` row and the contract `version` in old and new `HOSTING.md`. A new contract
+      major isn't a bump: `office.mjs` opens it unlinked (row 34), so stop and tell C.
+   4. Browser check (WORKFLOW.md §6, plus an office tenant on `127.0.0.1` with `parent = "localhost"`,
+      `parent_origin` and `origin` set): open each new version from `/apps`, look for drawing and no
+      console errors. An optional file's 404 (PhotoCraft's `fonts/manifest.txt`, EffectCraft's
+      `effectcraft-config.json`) is expected. Apps needing a real GPU may not draw in the pane; say so.
+   5. Commit `MANIFEST.json` with what was checked. `redeploy.sh` ships only the new version folders.
 
 ## The deploy (Nova runs these; about 20 minutes)
 
@@ -201,5 +214,5 @@ password split sign in only through recovery; D-46). Leave them out to take the 
 
 ### Not this week
 
-The desktop app has no release process yet; the Craft app updates need a browser test first
-(`docs/design/OFFICE.md`).
+The desktop app has no release process yet. *(The Craft app updates had their browser test on 11-27
+and go out with the next deploy: "Before" step 5.)*

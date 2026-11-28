@@ -2536,7 +2536,8 @@ leaves the live version unchanged; a newer request supersedes an older one; note
 **After RS-121.** Route hosts in the same place `user_pages::serve` is chosen: two labels under a
 `user_pages` tenant is a live site (`<name>.<handle>`), `<secret>.drafts.<tenant>` a draft. Serve
 with `sites::lookup`, streaming from the store with Range as RS-112, and §6's headers (a test
-checks each). The draft host's `/_n3xu5/host.json`, `uploads` and `notes` as §5.2 and §8, with the
+checks each). The draft host's `/_n3xu5/uploads` (answers `{"key": …}`) and `/_n3xu5/notes` (answers
+`{"ok": true}`) as §5.2 and §8, ignoring `X-Review-Key`, with the
 `Origin` check, `RL_MSG` per IP, the per-draft caps, and the doorbell mail. `/tls/ask` answers
 only on a loopback `Host` and only for a live, unheld site. Held sites `451` on both hosts.
 **Done when:** gate passes, and a test serves a three-file version on both hosts, posts a note with

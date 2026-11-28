@@ -141,10 +141,14 @@ files). A new draft that changes one picture uploads one picture.
 | Method and path | Does |
 |---|---|
 | `GET /…` | the draft's files, served as §6 says |
-| `GET /_n3xu5/host.json` | `{"notes": "/_n3xu5/notes", "uploads": "/_n3xu5/uploads", "approve": "https://n3xu5.art/sites/{id}/drafts/{v}"}`: what WebCraft's feedback layer reads to find where to send (§14.4, "whatever endpoint the host gives") |
-| `PUT /_n3xu5/uploads?name=…` | a file from a reviewer (a photo for a slot). Answers `{"upload": u}` |
-| `POST /_n3xu5/notes` | a snapshot (§8). Answers `{"ok": true, "note": n}` and emails the site's people that notes came, with no content in the mail |
+| `PUT /_n3xu5/uploads?name=<file>&note=<text>` | a file from a reviewer (a photo for a slot), raw body. `note` is at most 300 characters. Answers `{"key": "<opaque id>"}` |
+| `POST /_n3xu5/notes` | a snapshot (§8). Answers `{"ok": true}` and emails the site's people that notes came, with no content in the mail |
 
+- **The two addresses are WebCraft's contract** (WC-16b, webcraft `9cbff98`). The provider writes
+  them, and the approve link `https://n3xu5.art/sites/{id}/drafts/{v}`, into the draft when it
+  builds it, so there is no discovery file.
+- Both requests may carry `X-Review-Key: <gate word>`. n3xu5d ignores it (§2: the gate is
+  theater).
 - The draft host takes **no cookies and no sign-in**. The layer's **Approve** link goes to the
   co-op origin, where an owner is signed in (§5.3).
 - Uploads and notes are `POST`/`PUT` with JSON or a raw body, from the draft's own origin. The
@@ -244,7 +248,7 @@ A file of any other type is refused in the draft request, with its path named.
 - **n3xu5d checks only what it must,** with no JSON Schema crate (AGENTS.md: no new crates):
   - the body is a JSON object of at most 256 KiB;
   - its `schema` field is a version it knows;
-  - every upload it names belongs to that draft and isn't named by another note.
+  - every upload `key` it names belongs to that draft and isn't named by another note.
 
   It then stores the body as received, beside the server's own fields (when, which version).
   WebCraft validates the full schema when it reads. A copy of the schema and one example go into
@@ -335,7 +339,7 @@ opens, which matches this design.
 2. **RS-119:** the migration, the store namespace, quota accounting, the blob sweep. C.
 3. **RS-120:** the site scopes in authorize, consent and token, and the `SiteToken` extractor. C.
 4. **RS-121:** the §5.1 API. S, reviewed by C. After 118 to 120.
-5. **RS-122:** the draft and live hosts, `host.json`, notes intake, `/tls/ask`. S, reviewed by C.
+5. **RS-122:** the draft and live hosts, notes and uploads intake, `/tls/ask`. S, reviewed by C.
 6. **RS-123:** the §5.3 pages and the approval handler (§9), the mails. C.
 7. **RS-124:** production, in a Wednesday window with Nova's go:
    - reserve `drafts`;

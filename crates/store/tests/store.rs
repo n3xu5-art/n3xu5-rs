@@ -149,6 +149,42 @@ async fn put_get_head_delete_list_round_trip() {
 }
 
 #[tokio::test]
+async fn get_stream_returns_the_bytes_and_none_for_missing() {
+    use futures_util::StreamExt;
+
+    let (_parent, memory, local) = backends();
+    for store in [&memory, &local] {
+        let key = Key::parse("7/stream.bin").unwrap();
+        let data = Bytes::from_static(b"streamed payload");
+        store
+            .put(Namespace::Files, &key, data.clone())
+            .await
+            .unwrap();
+
+        let (size, mut stream) = store
+            .get_stream(Namespace::Files, &key)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(size, data.len() as u64);
+        let mut got = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            got.extend_from_slice(&chunk.unwrap());
+        }
+        assert_eq!(got, &data[..]);
+
+        let missing = Key::parse("7/nope.bin").unwrap();
+        assert!(
+            store
+                .get_stream(Namespace::Files, &missing)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}
+
+#[tokio::test]
 async fn namespaces_are_isolated() {
     let (_parent, memory, local) = backends();
     for store in [&memory, &local] {

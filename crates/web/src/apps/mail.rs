@@ -12,9 +12,9 @@
 use std::collections::BTreeSet;
 
 use axum::Router;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{OriginalUri, State};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use base64::Engine as _;
@@ -229,7 +229,7 @@ async fn download(
             Some(sess),
         ));
     };
-    let Some(obj) = object(state, &key).await? else {
+    let Some((size, stream)) = object(state, &key).await? else {
         return Ok(page(
             "webmail",
             "<h1>mail</h1><p class=\"err\">object missing</p><p><a href=\"/mail\">← inbox</a></p>",
@@ -243,21 +243,30 @@ async fn download(
         .execute(&db)
         .await?;
     let disposition = format!("attachment; filename=n3xu5-mail-{}.gpg", esc(&id));
-    let mut r = ([(header::CONTENT_TYPE, "application/octet-stream")], obj).into_response();
+    let mut r = Response::new(Body::from_stream(stream));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
     if let Ok(v) = disposition.parse() {
-        r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+        h.insert(header::CONTENT_DISPOSITION, v);
     }
     Ok(r)
 }
 
-async fn object(state: &AppState, key: &str) -> Result<Option<Bytes>, AppError> {
+async fn object(
+    state: &AppState,
+    key: &str,
+) -> Result<Option<(u64, n3xu5_store::ChunkStream)>, AppError> {
     let Ok(k) = Key::parse(key) else {
         return Ok(None);
     };
     state
         .store()
         .await
-        .get(Namespace::Mail, &k)
+        .get_stream(Namespace::Mail, &k)
         .await
         .map_err(|e| AppError::Internal(format!("store: {e}")))
 }
@@ -695,10 +704,17 @@ async fn api_obj(
     let Some(key) = key else {
         return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
-    let Some(obj) = object(&state, &key).await? else {
+    let Some((size, stream)) = object(&state, &key).await? else {
         return Ok(AppError::new(StatusCode::GONE, "object missing").into_response());
     };
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], obj).into_response())
+    let mut r = Response::new(Body::from_stream(stream));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
+    Ok(r)
 }
 
 async fn api_read(

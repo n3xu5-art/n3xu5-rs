@@ -17,7 +17,7 @@
 use axum::Router;
 use axum::body::{Body, HttpBody as _};
 use axum::extract::{OriginalUri, Request, State};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use bytes::Bytes;
@@ -501,26 +501,30 @@ async fn api_download(
         return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let key: String = sqlx::Row::try_get(&row, "r2_key")?;
-    let obj: Option<Bytes> = match Key::parse(&key) {
+    let obj = match Key::parse(&key) {
         Ok(k) => state
             .store()
             .await
-            .get(Namespace::Files, &k)
+            .get_stream(Namespace::Files, &k)
             .await
             .map_err(|e| AppError::Internal(format!("store: {e}")))?,
         Err(_) => None,
     };
-    let Some(obj) = obj else {
+    let Some((size, stream)) = obj else {
         return Ok(AppError::new(StatusCode::GONE, "object missing").into_response());
     };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (header::CONTENT_DISPOSITION, "attachment"),
-        ],
-        Body::from(obj),
-    )
-        .into_response())
+    let mut r = Response::new(Body::from_stream(stream));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment"),
+    );
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
+    Ok(r)
 }
 
 async fn api_delete(

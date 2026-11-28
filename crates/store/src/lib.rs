@@ -7,10 +7,15 @@ use std::path::Path as FsPath;
 use std::sync::Arc;
 
 use bytes::Bytes;
+use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 use object_store::local::LocalFileSystem;
 use object_store::memory::InMemory;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt};
+
+/// A stream of an object's bytes, as `get_stream` returns it.
+pub type ChunkStream = BoxStream<'static, Result<Bytes, StoreError>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Namespace {
@@ -135,6 +140,27 @@ impl Store {
         let location = Store::location(ns, key)?;
         match self.inner.get(&location).await {
             Ok(result) => Ok(Some(result.bytes().await?)),
+            Err(object_store::Error::NotFound { .. }) => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// The object's size and a stream of its bytes, for sending it back without holding it all
+    /// in memory. A missing object is `Ok(None)`, exactly as `get` treats one.
+    pub async fn get_stream(
+        &self,
+        ns: Namespace,
+        key: &Key,
+    ) -> Result<Option<(u64, ChunkStream)>, StoreError> {
+        let location = Store::location(ns, key)?;
+        match self.inner.get(&location).await {
+            Ok(result) => {
+                let size = result.meta.size;
+                let stream = result
+                    .into_stream()
+                    .map(|chunk| chunk.map_err(StoreError::from));
+                Ok(Some((size, Box::pin(stream))))
+            }
             Err(object_store::Error::NotFound { .. }) => Ok(None),
             Err(err) => Err(err.into()),
         }

@@ -20,6 +20,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use axum::body::Body;
 use axum::extract::{FromRequestParts, Request};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -227,13 +228,17 @@ async fn media(
         h.insert(header::CONTENT_DISPOSITION, v);
     }
     let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) else {
-        let full = store
-            .get(Namespace::Media, &k)
+        let (size, stream) = match store
+            .get_stream(Namespace::Media, &k)
             .await
             .map_err(|e| AppError::Internal(format!("store: {e}")))?
-            .unwrap_or_default();
+        {
+            Some(found) => found,
+            // Deleted since the `head` above: a length with no body would be a broken response.
+            None => return Ok(not_found()),
+        };
         h.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
-        return Ok((StatusCode::OK, h, full).into_response());
+        return Ok((StatusCode::OK, h, Body::from_stream(stream)).into_response());
     };
     let Some((start, end)) = parse_range(range, size) else {
         return Ok(text(StatusCode::RANGE_NOT_SATISFIABLE, "Invalid Range"));

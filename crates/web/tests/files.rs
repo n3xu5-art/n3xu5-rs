@@ -435,3 +435,36 @@ async fn the_ten_thousand_file_limit() {
     let r = bob.send(req, Body::from(vec![7u8; 64])).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
 }
+
+#[tokio::test]
+async fn a_large_file_downloads_byte_identical_with_its_length() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let bytes: Vec<u8> = b"abcdefghijklmnopqrstuvwxyz"
+        .iter()
+        .cycle()
+        .take(2 * 1024 * 1024)
+        .copied()
+        .collect();
+    let r = upload(
+        &mut bob,
+        Some("application/octet-stream"),
+        Some("https://n3xu5.art"),
+        &bytes,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id: i64 = sqlx::query_scalar(
+        "SELECT MAX(id) FROM user_files WHERE user_id = (SELECT id FROM users WHERE handle = 'bob')",
+    )
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    let r = bob.get(&format!("/api/files/dl?id={id}")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.headers.get("content-length").unwrap().to_str().unwrap(),
+        (2 * 1024 * 1024).to_string()
+    );
+    assert_eq!(r.body.as_bytes(), &bytes[..]);
+}

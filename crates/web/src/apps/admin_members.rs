@@ -114,6 +114,11 @@ async fn members(
     .fetch_all(&state.db().await)
     .await?;
     let enabled = rows.iter().filter(|m| m.disabled == 0).count();
+    let db = state.db().await;
+    let mut reports: Vec<(i64, i64, Vec<String>)> = Vec::new();
+    for (uid, n) in crate::abuse::all_reporters(&db).await? {
+        reports.push((uid, n, crate::abuse::tickets(&db, uid).await?));
+    }
     let list: String = rows
         .iter()
         .map(|m| {
@@ -138,8 +143,33 @@ async fn members(
                     id = m.id
                 )
             };
+            let reported = reports
+                .iter()
+                .find(|(uid, ..)| *uid == m.id)
+                .map(|(_, n, tickets)| {
+                    let links: String = tickets
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| format!(" <a href=\"/support/t/{}\">#{}</a>", esc(t), i + 1))
+                        .collect();
+                    let act = |action: &str, label: &str| {
+                        format!(
+                            "<form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{}\"><input type=\"hidden\" name=\"action\" value=\"{action}\"><input type=\"submit\" value=\"{label}\"></form>",
+                            m.id
+                        )
+                    };
+                    format!(
+                        "<br><span class=\"{cls}\">{state} by reports from {n} member{s}</span>:{links} {clear} {uphold}",
+                        cls = if *n >= crate::abuse::REPORTERS { "err" } else { "hint" },
+                        state = if *n >= crate::abuse::REPORTERS { "slowed" } else { "reported" },
+                        s = if *n == 1 { "" } else { "s" },
+                        clear = act("reports-clear", "clear reports"),
+                        uphold = act("reports-uphold", "uphold reports"),
+                    )
+                })
+                .unwrap_or_default();
             format!(
-                "<tr{cls}><td><strong>{handle}</strong>{addr}</td><td>{role}{off}</td><td>{joined}</td><td>{last}</td><td>{key}</td><td>{second}</td><td>{grants}</td><td>{toggle} <form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"hidden\" name=\"action\" value=\"signout\"><input type=\"submit\" value=\"sign out everywhere\"></form> <form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"hidden\" name=\"action\" value=\"resetlink\"><input type=\"submit\" value=\"recovery link\"></form></td></tr>",
+                "<tr{cls}><td><strong>{handle}</strong>{addr}{reported}</td><td>{role}{off}</td><td>{joined}</td><td>{last}</td><td>{key}</td><td>{second}</td><td>{grants}</td><td>{toggle} <form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"hidden\" name=\"action\" value=\"signout\"><input type=\"submit\" value=\"sign out everywhere\"></form> <form method=\"post\" action=\"/admin/members/act\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"{id}\"><input type=\"hidden\" name=\"action\" value=\"resetlink\"><input type=\"submit\" value=\"recovery link\"></form></td></tr>",
                 cls = if m.disabled != 0 { " class=\"dim\"" } else { "" },
                 handle = esc(&m.handle),
                 addr = m.address.as_deref().map(|a| format!("<br><span class=\"hint\">{}</span>", esc(a))).unwrap_or_default(),
@@ -174,11 +204,12 @@ async fn members(
         "<h1>members</h1>
 {flash}{nav}
 <p class=\"summary\">{n} members · {enabled} enabled</p>
-<p class=\"hint\">What's shown is metadata: who, which role, when, and which <em>kinds</em> of second factor are set up. Nothing a member wrote, and no secret. <strong>Disable</strong> stops every sign-in and session at once; <strong>sign out everywhere</strong> ends every session but leaves the account usable; <strong>recovery link</strong> makes a one-time password-reset link, only for members who allow that.</p>
+<p class=\"hint\">What's shown is metadata: who, which role, when, and which <em>kinds</em> of second factor are set up. Nothing a member wrote, and no secret. <strong>Disable</strong> stops every sign-in and session at once; <strong>sign out everywhere</strong> ends every session but leaves the account usable; <strong>recovery link</strong> makes a one-time password-reset link, only for members who allow that. A member reported by {reporters} or more members (signed in, accounts a week old) is <strong>slowed</strong> to one message a minute: <strong>clear reports</strong> lifts that, <strong>uphold reports</strong> keeps it until cleared.</p>
 <table class=\"stack\"><tr><th>member</th><th>role</th><th>joined</th><th>last sign-in</th><th>pgp key</th><th>second factor</th><th>grants</th><th></th></tr>{list}</table>",
         flash = flash(&uri),
         nav = nav(),
         n = rows.len(),
+        reporters = crate::abuse::REPORTERS,
     );
     Ok(super::doc("admin", &body, StatusCode::OK, Some(me), ""))
 }
@@ -299,6 +330,21 @@ async fn member_act(
                     &format!("error: {handle} hasn't allowed admin recovery links (their choice, or a project's)"),
                 ),
             });
+        }
+        // D-52: an admin decides on the reports that slow a member (crate::abuse).
+        "reports-clear" => {
+            let n = crate::abuse::decide(&db, id, me.user_id.0, false).await?;
+            format!(
+                "{handle}: {n} report{} cleared; not slowed by them",
+                if n == 1 { "" } else { "s" }
+            )
+        }
+        "reports-uphold" => {
+            let n = crate::abuse::decide(&db, id, me.user_id.0, true).await?;
+            format!(
+                "{handle}: {n} report{} upheld; slowed until cleared",
+                if n == 1 { "" } else { "s" }
+            )
         }
         "enable" => {
             sqlx::query("UPDATE users SET disabled = 0 WHERE id = ?")

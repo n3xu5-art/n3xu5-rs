@@ -804,6 +804,9 @@ async fn send(
     } else {
         s(&f.subject)
     };
+    if !crate::abuse::may_send(state, sess.user_id.0).await? {
+        return Ok(compose_form(&f, &err_note(crate::abuse::SLOWED), sess));
+    }
     if let Err(e) = relay(state, sess, &identity, to, subject, text, html, attachments).await {
         return Ok(compose_form(&f, &err_note(&esc(&e)), sess));
     }
@@ -979,6 +982,15 @@ async fn api_send(
             "that subject is too long (300 characters at most)",
         )
         .into_response());
+    }
+    if !crate::abuse::may_send(&state, sess.user_id.0).await? {
+        let mut r =
+            AppError::new(StatusCode::TOO_MANY_REQUESTS, crate::abuse::SLOWED).into_response();
+        r.headers_mut().insert(
+            axum::http::header::RETRY_AFTER,
+            axum::http::HeaderValue::from(crate::abuse::SEND_EVERY),
+        );
+        return Ok(r);
     }
     if let Err(e) = relay(
         &state,

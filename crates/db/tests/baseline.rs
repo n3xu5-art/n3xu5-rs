@@ -243,6 +243,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "deleted_handles",   // 0017, account deletion
     "safety_events",     // 0030, content policy CP-11
     "content_holds",     // 0030
+    "report_targets",    // 0032, D-52 abuse reports
 ];
 
 #[tokio::test]

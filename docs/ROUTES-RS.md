@@ -19,7 +19,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | OPTIONS | `/.well-known/jmap` | `preflight` | `crates/web/src/jmap/session.rs:56` | site |
 | GET | `/.well-known/matrix/client` | `matrix_discovery` | `crates/web/src/apps/chat.rs:26` | site |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:57` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:86` | any |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:87` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |
@@ -38,7 +38,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/admin/logout` | `logout` | `crates/web/src/rp.rs:59` | site |
 | GET | `/admin/members` | `members` | `crates/web/src/apps/admin_members.rs:34` | site |
 | POST | `/admin/members/act` | `member_act` | `crates/web/src/apps/admin_members.rs:35` | site |
-| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:200` | site |
+| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:249` | site |
 | GET | `/admin/upgrades` | `upgrades` | `crates/web/src/apps/admin_members.rs:36` | site |
 | POST | `/admin/upgrades` | `upgrade_grant` | `crates/web/src/apps/admin_members.rs:36` | site |
 | POST | `/api/account/handle` | `api::handle` | `crates/web/src/apps/account.rs:45` | site |

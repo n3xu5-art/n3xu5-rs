@@ -328,6 +328,10 @@ async fn report(
         .bind(&message)
         .execute(&db)
         .await?;
+    if let Some(s) = app.session.as_ref() {
+        // D-52: signed-in members' reports add up; enough of them slow the member named.
+        crate::abuse::record(&state, &db, ticket_id, s.user_id.0, field("where")).await?;
+    }
     if *kind == "child-abuse" {
         // CP-11: hold, log and alert by machine; nobody views it. Its own alert names no one.
         crate::apps::safety::on_csam_report(&state, &db, ticket_id, field("where")).await?;

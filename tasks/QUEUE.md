@@ -22,7 +22,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 33 | Weekly Craft bump, first for 12-02: `scripts/office-drift.sh --behind`, then `scripts/fetch-office.sh` each, then the browser check, and add the step to `docs/RUNBOOK-weekly-deploy.md` | H (fetches), S (checks, runbook) | C | `docs/design/CONNECTORS.md` §1 | 11-26: 11 apps, 38 releases behind. Fetches change `static/office/` only |
 | 35 | Stage 0 "Open in desktop app": generalise Open in LibreOffice's label and file types; a per-device "I have the desktop apps" preference | S | C | CONNECTORS.md §2 | One way: `openLocally`, no new crypto |
 | 38 | WebCraft WC-14e2: open Hugo sites and askama templates (Go templates, Jinja); Hugo `locale` (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14e2 | **Taken 11-27 by the WebCraft session** (branch `oc/WC-14e2`); don't start it elsewhere |
-| 39 | Abuse reports slow a member down (D-52): reports about a member from several different signed-in members slow that member's outbound mail and JMAP use (not stop them) until an admin upholds or clears them on `/admin`; `429` with `Retry-After` | C | S | D-52 in `00-RESTACK.md`; `/report` is `apps/policy.rs` | **Designed 11-27:** `docs/design/ABUSE-SLOWDOWN.md`. Members are named by extending `safety::resolve` to read `handle@<mail domain>`. A report counts when the reporter is signed in, isn't the member, and has an account at least 7 days old. 3 such reporters within 30 days slow the member to one send a minute; JMAP reads stay free. An admin can clear or uphold the reports. *Defaults are the agent's, not Nova's (§9).* Build next |
 
 ## Waiting on Nova
 
@@ -61,6 +60,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-27 | Row 39 (D-52): abuse reports slow a member's sends to one a minute after 3 signed-in reporters with week-old accounts, within 30 days; admin clears or upholds on `/admin/members`; operator alert names no one. Reports now also name members by mail address. Defaults are the agent's (`docs/design/ABUSE-SLOWDOWN.md` §9) | C | (this commit) |
 | 11-27 | Row 34: `office.mjs` opens with Drive only for a known `craft-web-host` contract major ("1"); any other stays open unlinked, says why, offers a decrypted download. Browser-checked with a two-origin harness and fake builds | C (small; done directly) | `92066a8` |
 | 11-27 | Row 36: upstream drafts 0005–0008. They found CONNECTORS.md wrong: LightCraft 0.21.1 has its own bridge (lightcraft#2270); PhotoCraft's is in progress upstream. Docs corrected. Next for us: try pinning LightCraft 0.21.1 | Sonnet; C checked | `eced282` |
 | 11-27 | RS-112 downloads stream from the store (files, mail objects, portal media without Range), Content-Length from the size (D-47). Review: a media object vanishing mid-request now answers 404, not a length with no body. Gate 617/617 | O (run cut off); finished and reviewed by C | `bf743b2` |

@@ -1,6 +1,8 @@
 # Abuse reports slow a member down
 
-Status: design, 2026-11-27. Not built. This is queue row 39, which comes from D-52 (`tasks/00-RESTACK.md`).
+Status: built 2026-11-27 (`crates/web/src/abuse.rs`, migration 0032, `tests/abuse_slowdown.rs`), not deployed. This is queue row 39, which comes from D-52 (`tasks/00-RESTACK.md`).
+
+*As built:* mail addresses are read by `safety::addresses` and owned through `mail_bridge::resolve` (so crew addresses count too), rather than inside `safety::resolve`, which now skips addresses. The slowed bucket is `Bucket::Slowed` in the existing limiters. The "can still read over JMAP" test checks the webmail inbox instead; the send check sits only in the two send paths, so reads can't hit it.
 
 D-52 removed the per-member mail cap and the new-account wait. The decision was Nova's: limits protect security, not usage. What replaces those caps is people, not counters. When several different members report the same member, that member is slowed down (not stopped) until an admin looks. Nova chose that behaviour on 11-27: "Slow down, admin decides".
 

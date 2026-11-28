@@ -19,6 +19,7 @@ pub struct Limiters {
     msg: DefaultKeyedRateLimiter<String>,
     token: DefaultKeyedRateLimiter<String>,
     send_site: DefaultKeyedRateLimiter<String>,
+    slowed: DefaultKeyedRateLimiter<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,9 @@ pub enum Bucket {
     /// Keyed on one constant: all outbound member mail on the site. In memory, so a restart
     /// resets the count.
     SendSite,
+    /// Keyed by member id: a member slowed by abuse reports sends one message a minute (D-52,
+    /// `crate::abuse`). Not configurable; consulted only for slowed members.
+    Slowed,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -48,6 +52,10 @@ impl Limiters {
             msg: limiter(limits.msg),
             token: limiter(limits.token),
             send_site: limiter(limits.send_site),
+            slowed: limiter(Limit {
+                limit: 1,
+                period: crate::abuse::SEND_EVERY,
+            }),
         }
     }
 
@@ -58,6 +66,7 @@ impl Limiters {
             Bucket::Msg => &self.msg,
             Bucket::Token => &self.token,
             Bucket::SendSite => &self.send_site,
+            Bucket::Slowed => &self.slowed,
         };
         l.check_key(&bucket_key(client)).is_ok()
     }
@@ -66,7 +75,13 @@ impl Limiters {
     /// (audit 2026-11-11 §7.8). Called hourly from the server's cleanup loop; never in test
     /// mode, where a reset rebuilds the limiters anyway.
     pub fn shrink(&self) {
-        for l in [&self.auth, &self.msg, &self.token, &self.send_site] {
+        for l in [
+            &self.auth,
+            &self.msg,
+            &self.token,
+            &self.send_site,
+            &self.slowed,
+        ] {
             l.retain_recent();
             l.shrink_to_fit();
         }

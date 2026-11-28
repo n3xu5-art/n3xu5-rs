@@ -65,6 +65,11 @@ pub fn resolve(member_domains: &[String], where_: &str) -> Vec<Target> {
             continue;
         }
         let bare = tok.strip_prefix('@').unwrap_or(tok);
+        if bare.contains('@') && !bare.contains('/') {
+            // A mail address, read by [`addresses`]. As a URL, `bob@x.n3xu5.art` would name a
+            // member called `x`.
+            continue;
+        }
         let target = if !bare.contains('.') && !bare.contains('/') {
             // A bare word is a handle only as `@name`, or when it is the whole "where":
             // in a sentence, "see" or "and" must not hold a member called that.
@@ -113,6 +118,68 @@ pub fn resolve(member_domains: &[String], where_: &str) -> Vec<Target> {
     out
 }
 
+/// The mail addresses in a report's free-text "where": `bob@example.org`, `<bob@…>`,
+/// `mailto:bob@…`. Who owns them is [`crate::mail_bridge::resolve`]'s question.
+pub fn addresses(where_: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in where_.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
+        let tok = raw.trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\'' | '.'));
+        let tok = tok
+            .strip_prefix("mailto:")
+            .or_else(|| tok.strip_prefix("MAILTO:"))
+            .unwrap_or(tok);
+        let tok = tok.split('?').next().unwrap_or("");
+        let Some((local, domain)) = tok.rsplit_once('@') else {
+            continue;
+        };
+        if local.is_empty() || local.contains('@') || !domain.contains('.') || tok.contains('/') {
+            continue;
+        }
+        let a = tok.to_lowercase();
+        if !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    out
+}
+
+/// The members a report's "where" names, with the page slug each points at (`"*"` for a
+/// member as a whole, which is what a mail address names). Unknown names are left out.
+pub async fn named_members(
+    state: &AppState,
+    db: &SqlitePool,
+    where_: &str,
+) -> Result<Vec<(i64, String)>, AppError> {
+    let domains: Vec<String> = state
+        .0
+        .user_pages
+        .iter()
+        .map(|d| d.as_str().to_string())
+        .collect();
+    let mut found: Vec<(i64, String)> = Vec::new();
+    for t in resolve(&domains, where_) {
+        let uid: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM users WHERE handle = ? COLLATE NOCASE")
+                .bind(&t.handle)
+                .fetch_optional(db)
+                .await?;
+        if let Some(uid) = uid
+            && !found.contains(&(uid, t.slug.clone()))
+        {
+            found.push((uid, t.slug));
+        }
+    }
+    for a in addresses(where_) {
+        if let Some((uid, ..)) = crate::mail_bridge::resolve(state, db, &a).await? {
+            let t = (uid, "*".to_string());
+            if !found.contains(&t) {
+                found.push(t);
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Whether a member's page is held (a hold on the page itself or on the whole site).
 pub async fn held(db: &SqlitePool, user_id: i64, slug: &str) -> Result<bool, AppError> {
     let n: Option<i64> = sqlx::query_scalar(
@@ -144,25 +211,7 @@ pub async fn on_csam_report(
     ticket_id: i64,
     where_: &str,
 ) -> Result<i64, AppError> {
-    let domains: Vec<String> = state
-        .0
-        .user_pages
-        .iter()
-        .map(|d| d.as_str().to_string())
-        .collect();
-    let mut found: Vec<(i64, String)> = Vec::new();
-    for t in resolve(&domains, where_) {
-        let uid: Option<i64> =
-            sqlx::query_scalar("SELECT id FROM users WHERE handle = ? COLLATE NOCASE")
-                .bind(&t.handle)
-                .fetch_optional(db)
-                .await?;
-        if let Some(uid) = uid
-            && !found.contains(&(uid, t.slug.clone()))
-        {
-            found.push((uid, t.slug));
-        }
-    }
+    let found = named_members(state, db, where_).await?;
     let items = found
         .iter()
         .map(|(u, s)| format!("page:{u}:{s}"))
@@ -392,5 +441,19 @@ mod tests {
             vec![],
             "words in a sentence aren't handles"
         );
+        assert!(
+            resolve(&d, "bob@mail.n3xu5.art").is_empty(),
+            "an address isn't a page on `mail`"
+        );
+    }
+
+    #[test]
+    fn addresses_reads_mail_addresses_in_any_wrapping() {
+        assert_eq!(
+            addresses("from <Bob@N3xu5.art>, mailto:carol@n3xu5.art?subject=x and @dave"),
+            vec!["bob@n3xu5.art", "carol@n3xu5.art"]
+        );
+        assert_eq!(addresses("spam from bob@n3xu5.art."), vec!["bob@n3xu5.art"]);
+        assert!(addresses("@bob https://x.example/a@b bob@localhost").is_empty());
     }
 }

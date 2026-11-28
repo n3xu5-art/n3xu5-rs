@@ -85,4 +85,20 @@ what's in the way. Don't change a game's behaviour to make it fit.
 
 ## 7. Results
 
-*(Filled in by whoever runs §5 first: machine, thread count, games/sec, moves/sec, ratings.)*
+**First run, 2026-11-27** (C, RS-117 at `f95a4cd`): the laptop (AMD Ryzen 7 7445HS, 12 threads),
+release build, `checkers 10000 --players random,engine2 --threads 12`, default seed.
+
+- 20,000 games in 5.3 s: **3,741 games/s, 220,684 moves/s**.
+- `random` first against `engine2`: 31 wins, 115 draws, 9,854 losses, mean 57.3 moves.
+- `engine2` first against `random`: 9,068 wins, 902 draws, 30 losses, mean 60.7 moves.
+- No game hit `max_moves`.
+- Ratings after 20,000 games each, base = type = general, since there's one game: `engine2` **1419**,
+  `random` **981**.
+
+A 438-point gap predicts about 93% for `engine2`; it scored about 95%. With K fixed at 20 after 30
+games, the ratings keep wandering around their level rather than settling, which is what Elo does.
+So the arena is fast enough that a full rate-levels run (GAME-RATINGS §5) takes seconds, not hours.
+The 10k idea is cheap.
+
+Also `ttt 1000` on default players: `engine2` against `random` 978-22-0 moving first and 886-114-0
+moving second; 7,040 games/s on 1 thread.

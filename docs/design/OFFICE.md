@@ -239,7 +239,7 @@ in `apps/craft.rs`. New Spreadsheet was checked in a browser and works, opening 
 
 **Pinned 2026-11-18 (queue row 2), not deployed.** WordCraft 0.18.1, GridCraft 0.19.1, PdfCraft 0.21.1,
 CADCraft 0.20.1, DeckCraft 0.18.1, FigCraft 0.18.1 and FilmCraft 0.20.1, each checked against its release's
-`SHA256SUMS`. LightCraft stays at 0.18.1 because its `HOSTING.md` still says nothing about a bridge.
+`SHA256SUMS`. LightCraft stays at 0.18.1 because its `HOSTING.md` still says nothing about a bridge. *(Stale, 11-27: 0.21.1 has a bridge of its own, documented in its `docs/web.md`; see CONNECTORS.md §4.)*
 
 - **Contract:** checked against craft-web-host's README. `office.mjs` already matched it (`ready`, `open`
   with `bytes`, `save`, `dirty`, `failed`), except it never sent `saved`. It now answers

@@ -44,7 +44,7 @@ hand-bumping is what made us fall behind, so the method changes:
 4. **Keep the previous version for an undo window.** OFFICE.md already floats this. With weekly
    bumps it becomes worth it: the last good folder stays one release, so a bad bump is reverted by
    a manifest edit, not a fetch.
-5. **Upstream can make this cheaper for everyone.** Each release already has a `SHA256SUMS`. A
+5. **Upstream can make this cheaper for everyone.** Each release already has a `SHA256SUMS.txt` (and `.asc`). A
    small, stable `release.json` beside it (version, contract version, bridge yes/no, file types)
    would let any host, not just us, pin and check automatically, and would replace reading
    `HOSTING.md` by eye. That's a proposal for `craft-contrib` (`upstream/artcraft/`), Nova posts.
@@ -152,12 +152,16 @@ manager a way in, at little cost. Worth a short design note before anything is b
 ## 4. Photos: Google Photos, self-hosted libraries, and LightCraft
 
 **What LightCraft and PhotoCraft can do from n3xu5 today:** run in the browser and open local
-files only. Neither release has the Drive bridge (newest releases checked 11-26: LightCraft
-0.21.1, PhotoCraft 0.23.1; their `HOSTING.md` never mentions `?host=parent`). LightCraft has a
+files only. Neither is wired to Drive here yet (newest releases checked 11-26: LightCraft
+0.21.1, PhotoCraft 0.23.1). **Corrected 11-27:** LightCraft 0.21.1 *does* have a bridge of its own
+(`apps/lightcraft-web/src/host.rs`, lightcraft#2270, closed), documented in that tag's `docs/web.md`
+rather than `HOSTING.md`, which is why the 11-26 check missed it; PhotoCraft's is in progress
+upstream (photocraft#9593, PR #13515 with an `?embed=<origin>` gate). LightCraft has a
 catalog (`crates/catalog`, `faces`, `geocode`, `scenes`), so it's a photo-library app at heart,
 and an earlier PR wiring it to CollabCraft (lightcraft#2060) was closed on 11-04 to come back
-against `craft-cloud`. The small upstream PR that adds `craft-web-host` to both stays the first
-step (PLAN-2026-11 row 0.8, step 2).
+against `craft-cloud`. So the upstream ask is to move LightCraft's own bridge onto `craft-web-host`, and
+for PhotoCraft to review the work already open rather than duplicate it (`upstream/artcraft/0008`). For
+us: try pinning LightCraft 0.21.1 against its own bridge (PLAN-2026-11 row 0.8, step 2).
 
 **Google Photos is the hard case, by Google's choice.** Since 31 March 2025 the Library API only
 reaches media the calling app uploaded itself; the read-all scopes were removed. To let a person
@@ -306,8 +310,8 @@ n3xu5 runs or can run now, and where the permanent fix belongs.
 
 - Upstream's state was read through the GitHub API on 11-26 (RFC texts, `craft-cloud`'s
   `lib.rs`, PR states, release lists, `HOSTING.md` at each newest tag). Nothing was built or run.
-  Whether LightCraft's or PhotoCraft's `main` already depends on `craft-web-host` unreleased
-  wasn't checked.
+  Checked 11-27 (row 36): neither LightCraft's nor PhotoCraft's `main` depends on `craft-web-host` in
+  the files read.
 - Google Photos: Google's developer blog and updates page. Immich OIDC and API keys: Immich's docs.
   Arti: Tor Project release posts. PhotoPrism's OIDC, Ente's self-hosting and the I2P notes are
   from memory and need a check before anything is built on them.

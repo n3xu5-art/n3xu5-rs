@@ -21,6 +21,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 40 | RS-118: the site rules in `crates/core` (paths, types, manifest, lookup, note checks) for member sites (D-53) | O | C | `tasks/TASKS.md` RS-118 | First of D-53's builds; no IO |
 | 41 | RS-119 to RS-123: member sites for WebCraft (migration, site token, API, hosts, approval gate) | C (121, 122: S) | C | `tasks/TASKS.md` RS-119–RS-123 | Sign-in, a migration and the go-live gate: strongest model (WORKFLOW §3). 121 and 122 after 118–120. Unblocks WebCraft WC-16g |
 | 42 | RS-124: member sites in production (reserve `drafts`, Caddy certificates, DNS, register `webcraft`) | N | C | `tasks/TASKS.md` RS-124 | **Waits on rows 40–41 and Nova's answer on `docs/design/MEMBER-SITES.md` §13 Q1 (the addresses).** Wednesday window, her go per step |
+| 43 | WebCraft WC-16c: notes coming back as proposals (Open notes, a Notes panel, accept and dismiss as undoable commands, photos saved into the site's folder and placed, MCP `review_notes`/`accept_note`/`dismiss_note`) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-16c | Every line outside tests reviewed; reviewer accepts notes in the real editor and through MCP. Claim this row (commit and push) before starting |
 
 ## Waiting on Nova
 

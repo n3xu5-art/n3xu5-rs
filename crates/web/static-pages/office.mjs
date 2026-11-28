@@ -24,6 +24,12 @@ const EXTENSIONS = {
   figcraft: ['figcraft'],
   filmcraft: ['fcproj'],
 };
+// The craft-web-host contract majors this page speaks (CONNECTORS.md §1.3). An app announces its
+// contract in `<app>:ready` as `version`; a build that announces any other (or none) opens without
+// Drive, so a release that changes the contract can never silently break saving.
+const CONTRACTS = ['1'];
+export const knownContract = (version) => CONTRACTS.includes(String(version ?? '').split('.')[0]);
+
 export const LABELS = { wordcraft: 'WordCraft', gridcraft: 'GridCraft', deckcraft: 'DeckCraft', pdfcraft: 'PdfCraft', figcraft: 'FigCraft', cadcraft: 'CADCraft', filmcraft: 'FilmCraft' };
 
 export function appFor(name) {
@@ -139,6 +145,9 @@ const personalFile = (key) => ({
 export function edit(file, app, io) {
   let current = { ...file };
   let dirty = false;
+  // False once the app announces a contract this page doesn't know: then nothing is sent to it
+  // and nothing it sends is stored.
+  let linked = true;
   const note = el('span', { className: 'hint', role: 'status' }, 'opening ' + current.name + '…');
   const close = el('button', { type: 'button' }, 'close');
   const frame = el('iframe', {
@@ -157,6 +166,32 @@ export function edit(file, app, io) {
     if (e.origin !== officeOrigin || e.source !== frame.contentWindow) return;
     const d = e.data || {};
     try {
+      if (!linked) {
+        // Said once, beside the explanation and its download button, which stay.
+        if (d.type === app + ':save' && !note.querySelector('.unsaved')) {
+          note.append(el('span', { className: 'unsaved' }, ' Your save wasn\'t stored.'));
+        }
+        return;
+      }
+      if (d.type === app + ':ready' && !knownContract(d.version)) {
+        linked = false;
+        const v = d.version === undefined ? 'no version' : 'version ' + String(d.version);
+        note.textContent = `${LABELS[app]}${d.appVersion ? ' ' + d.appVersion : ''} speaks a newer way of talking to n3xu5 (${v}) that this page doesn't know yet, so it can't open or save your files here. `;
+        if (!current.blank) {
+          const copy = el('button', { type: 'button' }, 'download a decrypted copy');
+          copy.addEventListener('click', async () => {
+            try {
+              const url = URL.createObjectURL(new Blob([await io.read(current)], { type: 'application/octet-stream' }));
+              el('a', { href: url, download: current.name }).click();
+              setTimeout(() => URL.revokeObjectURL(url), 60000);
+            } catch (err) {
+              note.textContent = 'error: ' + err.message;
+            }
+          });
+          note.append(copy);
+        }
+        return;
+      }
       if (d.type === app + ':ready') {
         // A new document: the app starts blank, and its first Save creates the file.
         if (current.blank) { note.textContent = 'new document: Save puts it in your drive'; return; }

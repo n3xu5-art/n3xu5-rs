@@ -177,6 +177,10 @@ async fn the_files_page_offers_the_editor_with_js_on() {
         module.body.contains("export async function openLocally"),
         "Open in LibreOffice (D-24)"
     );
+    assert!(
+        module.body.contains("const CONTRACTS = ['1'];"),
+        "only a known craft-web-host contract opens with Drive (CONNECTORS.md §1.3)"
+    );
 }
 
 #[tokio::test]

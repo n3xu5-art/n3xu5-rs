@@ -20,6 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Waits on Nova's read-only GitHub token** (Nova's Steps). Installed 11-25, pipeline off |
 | 35 | Stage 0 "Open in desktop app": generalise Open in LibreOffice's label and file types; a per-device "I have the desktop apps" preference | S | C | CONNECTORS.md §2 | One way: `openLocally`, no new crypto. **Taken 11-28 by the "n3xu5 continued" session** |
 | 36 | WebCraft WC-14e3: pages with both a layout and code in the template targets (own content at the marker inside the target's layout; Astro, Jekyll, Eleventy, Hugo, askama; import follows the layout body to match) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-14e3 | **Taken 11-28 by the WebCraft session** (branch `oc/WC-14e3`); don't start it elsewhere |
+| 37 | WebCraft WC-16a: review marks (fill, ask, note, slot) and edit roles with a handover mode in the core crates: the base of design §14, review, handoff and the clients' own Claude (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-16a | **After WC-15a lands** (both change the model; WC-15a is uncommitted in the main checkout 11-28). Claim this row (commit and push) before starting |
 
 ## Waiting on Nova
 

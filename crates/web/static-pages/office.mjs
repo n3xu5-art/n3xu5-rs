@@ -40,12 +40,35 @@ export function appFor(name) {
   return null;
 }
 
-// LibreOffice, on the member's own computer (D-24, docs/design/UPSTREAM.md §2): the file is
-// decrypted here and downloaded, edited locally, and the edited copy uploaded back, encrypted here.
-// It reads and saves through the same `io` as the in-browser apps, so keys stay with `io`.
+// Open in desktop app (D-24 and CONNECTORS.md §2, Stage 0): the file is decrypted here and
+// downloaded, the member's operating system opens it in whichever app owns the type (a Craft
+// desktop app, LibreOffice, Krita), and the edited copy is uploaded back, encrypted here. It reads
+// and saves through the same `io` as the in-browser apps, so keys stay with `io`.
 const LIBREOFFICE = ['ods', 'odt', 'odp', 'xlsx', 'docx', 'pptx'];
+const KRITA = ['kra', 'ora'];
+const DESKTOP = new Set([...LIBREOFFICE, ...KRITA, ...Object.values(EXTENSIONS).flat()]);
 const extOf = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : '');
-export const opensLocally = (name) => LIBREOFFICE.includes(extOf(name));
+export const opensLocally = (name) => DESKTOP.has(extOf(name));
+
+// "I have the desktop apps" is a fact about this computer, not the account, so it lives in this
+// browser's storage (which may be off or empty: then it's simply off).
+const PREFER_DESKTOP = 'n3xu5.desktop-apps';
+export function prefersDesktop() {
+  try { return localStorage.getItem(PREFER_DESKTOP) === '1'; } catch { return false; }
+}
+export function setPrefersDesktop(on) {
+  try { if (on) localStorage.setItem(PREFER_DESKTOP, '1'); else localStorage.removeItem(PREFER_DESKTOP); } catch { /* not kept */ }
+}
+// Which open comes first for a file: the desktop app when the member says they have them, or when
+// no in-browser app opens the type; otherwise the in-browser app.
+export const desktopFirst = (name) => opensLocally(name) && (prefersDesktop() || !appFor(name));
+
+// The preference as a checkbox, for any page that offers these opens.
+export function desktopToggle(onChange) {
+  const box = el('input', { type: 'checkbox', checked: prefersDesktop() });
+  box.addEventListener('change', () => { setPrefersDesktop(box.checked); if (onChange) onChange(); });
+  return el('label', { className: 'hint' }, box, ' I have the desktop apps on this computer (list them first)');
+}
 
 // One line under an app's option when it opens this kind of file only in part. GridCraft 0.19.1
 // imports `.ods` as values and can't write it (upstream/artcraft/0003-gridcraft-ods.md).
@@ -109,24 +132,27 @@ async function render() {
     const local = opensLocally(name);
     if (!app && !local) continue;
     const row = el('p', {}, el('strong', {}, name));
+    const opens = [];
     if (local) {
-      const open = el('button', { type: 'button' }, 'open in LibreOffice');
+      const open = el('button', { type: 'button' }, 'open in desktop app');
       open.addEventListener('click', () => openLocally({ id: f.id, name }, personalFile(key)));
-      row.append(' ', open);
+      opens.push(open);
     }
     if (app) {
       const open = el('button', { type: 'button' }, 'open in ' + LABELS[app]);
       open.addEventListener('click', () => edit({ id: f.id, name }, app, personalFile(key)));
-      row.append(' ', open);
-      const note = caveat(name, app);
-      if (note) row.append(el('br'), el('span', { className: 'hint' }, note));
+      if (desktopFirst(name)) opens.push(open); else opens.unshift(open);
     }
+    for (const open of opens) row.append(' ', open);
+    const note = app ? caveat(name, app) : '';
+    if (note) row.append(el('br'), el('span', { className: 'hint' }, note));
     rows.push(row);
   }
   status.textContent = rows.length
-    ? 'documents open in your browser, or in LibreOffice on your computer; the server only stores them encrypted.'
+    ? 'documents open in your browser, or in a desktop app on your computer; the server only stores them encrypted.'
     : 'no documents to edit yet (upload a .docx above).';
   list.append(...rows);
+  if (rows.length) list.append(el('p', {}, desktopToggle(render)));
 }
 
 // Read and save for a member's own file, under their user data key.
@@ -242,12 +268,13 @@ export async function openLocally(file, io) {
   const pick = el('input', { type: 'file', accept: '.' + extOf(current.name) });
   const done = el('button', { type: 'button' }, 'done');
   const box2 = el(
-    'div', { className: 'panel', role: 'dialog', ariaLabel: 'Open in LibreOffice' },
-    el('h2', {}, 'open in LibreOffice'),
-    el('p', {}, 'A decrypted copy of ', el('strong', {}, current.name), ' is downloading. Open it in LibreOffice, edit, and save it as .' + extOf(current.name) + ' (if LibreOffice asks which format, keep the current one).'),
+    'div', { className: 'panel', role: 'dialog', ariaLabel: 'Open in desktop app' },
+    el('h2', {}, 'open in desktop app'),
+    el('p', {}, 'A decrypted copy of ', el('strong', {}, current.name), ' is downloading. Open it from your downloads: your computer picks the app for .' + extOf(current.name) + ' files (a Craft app, LibreOffice or Krita). Edit, and save it as .' + extOf(current.name) + ' (if the app asks which format, keep the current one).'),
     el('p', {}, el('label', {}, 'upload edited version: ', pick)),
     note,
     el('p', { className: 'hint' }, 'It\'s encrypted in this tab before upload and replaces the original. The downloaded copy on your computer isn\'t encrypted: delete it when you\'re done.'),
+    el('p', {}, desktopToggle()),
     el('p', {}, done),
   );
   const overlay = el('div', {}, box2);

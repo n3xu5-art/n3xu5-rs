@@ -175,7 +175,11 @@ async fn the_files_page_offers_the_editor_with_js_on() {
     assert!(module.body.contains("from '/udk.mjs'"));
     assert!(
         module.body.contains("export async function openLocally"),
-        "Open in LibreOffice (D-24)"
+        "Open in desktop app (D-24, CONNECTORS.md §2)"
+    );
+    assert!(
+        module.body.contains("export const desktopFirst"),
+        "the per-device desktop-apps preference orders the opens (CONNECTORS.md §2)"
     );
     assert!(
         module.body.contains("const CONTRACTS = ['1'];"),

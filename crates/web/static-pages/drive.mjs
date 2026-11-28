@@ -335,14 +335,18 @@ function actions(item, kind) {
     ];
   }
   const list = [];
-  // LibreOffice first: it keeps everything in the file (UPSTREAM.md §2).
-  if (kind === 'file' && office && office.opensLocally(item.name)) {
-    list.push(['Open in LibreOffice', acting(() => office.openLocally(item, editorIo(item.folder_id)))]);
-  }
+  // Open in desktop app (CONNECTORS.md §2, Stage 0): first when the member has the desktop apps on
+  // this computer, or when no in-browser app opens the type; otherwise after the in-browser app.
+  const desktop = kind === 'file' && office && office.opensLocally(item.name)
+    ? ['Open in desktop app', acting(() => office.openLocally(item, editorIo(item.folder_id)))]
+    : null;
   const app = kind === 'file' && office && office.appFor(item.name);
-  list.push(list.length && app
+  const inBrowser = desktop && app
     ? ['Open in ' + office.LABELS[app], () => openItem(item, kind), office.caveat(item.name, app)]
-    : ['Open', () => openItem(item, kind)]);
+    : ['Open', () => openItem(item, kind)];
+  if (desktop && office.desktopFirst(item.name)) list.push(desktop, inBrowser);
+  else if (desktop) list.push(inBrowser, desktop);
+  else list.push(inBrowser);
   if (kind === 'file') list.push(['Download', acting(() => download(item))]);
   if (!source.shared) list.push(['Share', acting(() => shareDialog(item, kind))]);
   list.push(

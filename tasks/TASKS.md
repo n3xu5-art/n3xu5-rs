@@ -2468,6 +2468,105 @@ RS-42; Resend/Brevo stay until then.
 
 ---
 
+## Member sites for WebCraft (D-53, `docs/design/MEMBER-SITES.md`, 2026-11-28)
+
+The spec is `docs/design/MEMBER-SITES.md`; section numbers below are its. Order: 118, 119 and 120
+in any order, then 121 and 122, then 123, then 124. Nothing here deploys before 124, in a
+Wednesday window with Nova's go.
+
+### RS-118 — the site rules in `crates/core` · O · S · brief (C, 2026-11-28)
+Change `crates/core` only: a new `src/sites.rs` and its `pub mod` line. No IO, no async; it must
+build for wasm32 (`just wasm`).
+
+1. `SiteName::parse(&str)`: §2's rules (lowercase `a-z 0-9 -`, 1–32), refusing `media` and names
+   starting or ending with `-`.
+2. `SitePath::parse(&str)`: §6's path rules, refusing a path that isn't already NFC
+   (`unicode-normalization`, already in `[workspace.dependencies]`; add it to `crates/core`'s own
+   `Cargo.toml` with `workspace = true` and check it builds for wasm32). Refuse `_n3xu5/` and
+   everything under it.
+3. `content_type(&SitePath) -> Option<&'static str>`: §6's list, lowercase extension, one table.
+4. `Manifest { files: Vec<ManifestFile { path, sha256: [u8; 32], size: u64 }> }` with
+   `check(limits) -> Result<Totals, ManifestError>`: duplicate paths, more than `max_files`, a file
+   over `max_file`, an unknown type (naming the path). `ManifestError` displays one plain sentence.
+5. `lookup(&Manifest, request_path) -> Lookup` as §6's lookup (`File(i)`, `Redirect(String)`,
+   `NotFound404(Option<i>)`).
+6. `check_note(bytes, known_schemas) -> Result<Vec<String>, NoteError>`: §8's three checks, the
+   upload ids it names returned for the caller to verify. Use `serde_json` (already in the
+   workspace).
+
+Unit tests for each refusal and each lookup case in §6, including `/a` → `a.html` and the `308`.
+**Don't:** add crates; touch any other crate; touch `tasks/`.
+**Done when:** `scripts/gate.sh` prints `GATE PASS`.
+
+### RS-119 — the sites migration, store namespace and quota · C · C · brief (C, 2026-11-28)
+Migration `0033_sites.sql` with §7's eight tables, foreign keys `ON DELETE CASCADE` from `sites`,
+and indexes for the lookups §5 makes (live host by handle and name, draft by `secret_hash`, notes
+by site and id). A `sites` namespace in `crates/store` (`keys::site_blob(site, sha256)`). Quota:
+the host's used bytes add `site_blobs` and `site_uploads` sums, through the same function the
+drive's quota check uses, so one quota stays one number. The blob sweep goes in `purge.rs`.
+`safety::held` takes a site. Tests: cascade on site delete, quota counts a blob once across two
+versions, the sweep keeps blobs a live or past version names.
+**Done when:** gate passes and a migration test opens a copy of the 0032 schema and runs 0033.
+
+### RS-120 — site scopes and the `SiteToken` extractor · C · C · brief (C, 2026-11-28)
+§4. In the authorize step: parse `site:<id>` and `site:pick`, refuse `invalid_scope` for a person
+not on the site, refuse more than one site scope. `site:pick` shows a page listing the person's
+sites (and New site when §10 allows), and the token gets the chosen `site:<id>`; the token
+response's `scope` says so. In `crates/web`: a `SiteToken` extractor doing §4's checks in that
+order, with that `401` and those `403`s, reading the role live. A session cookie on a token route
+is refused; the extractor never looks at cookies. Tests in `crates/web/tests/oidc.rs` and a new
+`tests/sites.rs`: wrong site, expired token, removed person, disabled member, held site `451`,
+a `jmap` token refused, a session cookie refused, `site:pick` returning the chosen id.
+**Done when:** gate passes.
+
+### RS-121 — the publishing API (§5.1) · S · C · brief (C, 2026-11-28)
+**After RS-118 to RS-120.** `crates/web/src/apps/sites.rs` (new) with §5.1's routes behind
+`SiteToken`, replies through `util::json` and errors through `ApiError` (D-43). Blob `PUT`
+follows RS-111's pattern exactly (refuse on `Content-Length` before reading, one in flight per
+quota owner, `disk::refuse`), hashing as it writes and deleting on a mismatch. `finish` makes the
+secret with the same random source as sessions and stores only its SHA-256. `golive` only
+inserts a request and mails owners; **no code in this file writes `sites.live_version`** (a test
+greps for it). Tests: a two-version upload sends only the changed blob; a wrong hash keeps
+nothing; quota full refuses before reading; `finish` refused with a blob missing; `golive`
+leaves the live version unchanged; a newer request supersedes an older one; notes paging.
+**Stop and report** if a route needs a crate or a change to `SiteToken`.
+**Done when:** gate passes, and `cargo nextest run -p n3xu5-web sites` passes.
+
+### RS-122 — the draft and live hosts, notes intake, `/tls/ask` · S · C · brief (C, 2026-11-28)
+**After RS-121.** Route hosts in the same place `user_pages::serve` is chosen: two labels under a
+`user_pages` tenant is a live site (`<name>.<handle>`), `<secret>.drafts.<tenant>` a draft. Serve
+with `sites::lookup`, streaming from the store with Range as RS-112, and §6's headers (a test
+checks each). The draft host's `/_n3xu5/host.json`, `uploads` and `notes` as §5.2 and §8, with the
+`Origin` check, `RL_MSG` per IP, the per-draft caps, and the doorbell mail. `/tls/ask` answers
+only on a loopback `Host` and only for a live, unheld site. Held sites `451` on both hosts.
+**Done when:** gate passes, and a test serves a three-file version on both hosts, posts a note with
+an upload, and reads both back through §5.1.
+
+### RS-123 — the person's pages and the approval gate (§5.3, §9) · C · C · brief (C, 2026-11-28)
+**After RS-121.** `/sites`, `/sites/{id}`, invitations, people, delete, and the approval page with
+its change summary. The approval `POST` is the **only** writer of `sites.live_version`: session
+cookie, `origin_ok`, owner now, `auth_time` under 600 s (otherwise the `max_age=600` round trip),
+`amr` holding `mfa` when the site asks for it; records §7's fields and mails every owner. Restore
+is the same handler. Pages work without JavaScript (house rule). Tests: an editor refused, a
+stale sign-in bounced, a bearer token refused, a declined request leaves the site as it was,
+restore puts the old version back in one update.
+**Done when:** gate passes, and the pages are checked in a browser against a local n3xu5d with a
+seeded session (`~/DevOps/WORKFLOW.md` §6).
+
+### RS-124 — sites in production · C prepares, N runs · S · brief (C, 2026-11-28)
+**After RS-118 to RS-123, and Nova's answer on MEMBER-SITES §13 question 1.** Runbook lines in
+`docs/RUNBOOK-weekly-deploy.md`, each with its own check and undo:
+1. check no live member holds the handle `drafts`, then ship the build that reserves it;
+2. Caddy: the `*.drafts.n3xu5.art` wildcard (DNS-01, the token Caddy already has), and on-demand
+   TLS for `*.*.n3xu5.art` asking `/tls/ask`; tried on the test deploy first, with Caddy put back
+   by itself if it doesn't answer, as `deploy/member-sites.sh go` does;
+3. DNS: `*.drafts` and `*.*` A records, DNS-only (never proxied);
+4. `n3x oidc client add --id webcraft --label "WebCraft" --redirect http://127.0.0.1/callback
+   --public --first-party`;
+5. the SLIM.md line for on-demand TLS (standard: custom domains).
+**Done when:** a test site's draft and live address answer on the box, and Nova has said go for
+each step.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 41 | RS-121 to RS-123: member sites for WebCraft (API, hosts, approval gate) | C (121, 122: S) | C | `tasks/TASKS.md` RS-121–RS-123 | RS-119 and RS-120 done 11-30. **RS-121 taken 11-30 by the WebCraft session** (Sonnet agent, branch `rs-121`). Sign-in, a migration and the go-live gate: strongest model (WORKFLOW §3). 121 and 122 are unblocked. Unblocks WebCraft WC-16g |
 | 42 | RS-124: member sites in production (reserve `drafts`, Caddy certificates, DNS, register `webcraft`) | N | C | `tasks/TASKS.md` RS-124 | **Waits on rows 40–41 and Nova's answer on `docs/design/MEMBER-SITES.md` §13 Q1 (the addresses).** Wednesday window, her go per step |
 | 43 | WebCraft WC-16g: n3xu5 member sites as a WebCraft host (native sign-in, two-layer drafts, go-live asked and approved in the browser) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-16g | **Waits on rows 40–41** (RS-118 to RS-123 merged); not on RS-124. Runs against a local n3xu5d |
-| 44 | WebCraft WC-17a: rated building blocks, the catalogue and the rating run (`AS` + accessibility 0–5 + security 0–4 like an IP code, each level a machine check; elements rated, the light/dark switch before and after moving its script to a file) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-17a; design §15 | Independent of rows 40–43. **The notation is provisional** (no earlier IP-style decision found): Nova confirms or corrects it (§15.7). 17b (widgets, ratings in the editor) and 17c (third-party features) follow |
 
 ## Waiting on Nova
 
@@ -61,6 +60,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 12-01 | WebCraft WC-17a: rated building blocks. `webcraft-rate`: a catalogue of 27 elements, each with a script as data and a record written only by `cargo xtask rate` (headless Chromium, a loopback server with n3xu5's `PAGE_CSP` and `script-src 'none'`); CI re-checks level 1 and the fixture hash without a browser. 26 elements `AS54`; the light/dark switch `AS52-JD` → `AS53-JD` once its script moved to `mode.js` (the inline one broke `PAGE_CSP`). Review: 'needs script' is observed, not assumed (the button was `AS23-J`); S2's 'names where it goes' decided by machine. Notation still provisional for Nova (design §15.7). 17b, 17c next (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `31b7da7` |
 | 11-30 | RS-120: site scopes (`site:<id>`, `site:pick` with its picker) and the `SiteToken` check | C (author) | `eae9a0b` |
 | 11-30 | RS-119: member sites' migration (0033), store namespace, one quota, the blob sweep | C (author) | `f3ca239` |
 | 11-30 | RS-118: the site rules in `crates/core` for member sites (D-53) | OpenCode, reviewed and corrected by C (notes check now WebCraft's real format) | `2f232d0` |

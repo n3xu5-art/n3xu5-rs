@@ -2488,7 +2488,8 @@ build for wasm32 (`just wasm`).
 4. `Manifest { files: Vec<ManifestFile { path, sha256: [u8; 32], size: u64 }> }` with
    `check(limits) -> Result<Totals, ManifestError>`: duplicate paths, more than `max_files`, a file
    over `max_file`, an unknown type (naming the path). `ManifestError` displays one plain sentence.
-5. `lookup(&Manifest, request_path) -> Lookup` as §6's lookup (`File(i)`, `Redirect(String)`,
+5. `lookup(&Manifest, Option<&Manifest>, request_path) -> Lookup` as §6's lookup, the second
+   manifest being a draft's review layer (§6, amended 11-30), looked in first (`File(i)`, `Redirect(String)`,
    `NotFound404(Option<i>)`).
 6. `check_note(bytes, known_schemas) -> Result<Vec<String>, NoteError>`: §8's three checks, the
    upload ids it names returned for the caller to verify. Use `serde_json` (already in the
@@ -2499,7 +2500,8 @@ Unit tests for each refusal and each lookup case in §6, including `/a` → `a.h
 **Done when:** `scripts/gate.sh` prints `GATE PASS`.
 
 ### RS-119 — the sites migration, store namespace and quota · C · C · brief (C, 2026-11-28)
-Migration `0033_sites.sql` with §7's eight tables, foreign keys `ON DELETE CASCADE` from `sites`,
+Migration `0033_sites.sql` with §7's eight tables (`site_files` with its `layer` column, §6
+amended 11-30), foreign keys `ON DELETE CASCADE` from `sites`,
 and indexes for the lookups §5 makes (live host by handle and name, draft by `secret_hash`, notes
 by site and id). A `sites` namespace in `crates/store` (`keys::site_blob(site, sha256)`). Quota:
 the host's used bytes add `site_blobs` and `site_uploads` sums, through the same function the
@@ -2526,7 +2528,9 @@ follows RS-111's pattern exactly (refuse on `Content-Length` before reading, one
 quota owner, `disk::refuse`), hashing as it writes and deleting on a mismatch. `finish` makes the
 secret with the same random source as sessions and stores only its SHA-256. `golive` only
 inserts a request and mails owners; **no code in this file writes `sites.live_version`** (a test
-greps for it). Tests: a two-version upload sends only the changed blob; a wrong hash keeps
+greps for it). `drafts` takes the optional `review` list and uploads are fetched by key (§5.1, amended 11-30).
+Tests: a two-version upload sends only the changed blob; a review layer's shared blobs are asked
+for once; a wrong hash keeps
 nothing; quota full refuses before reading; `finish` refused with a blob missing; `golive`
 leaves the live version unchanged; a newer request supersedes an older one; notes paging.
 **Stop and report** if a route needs a crate or a change to `SiteToken`.
@@ -2535,7 +2539,7 @@ leaves the live version unchanged; a newer request supersedes an older one; note
 ### RS-122 — the draft and live hosts, notes intake, `/tls/ask` · S · C · brief (C, 2026-11-28)
 **After RS-121.** Route hosts in the same place `user_pages::serve` is chosen: two labels under a
 `user_pages` tenant is a live site (`<name>.<handle>`), `<secret>.drafts.<tenant>` a draft. Serve
-with `sites::lookup`, streaming from the store with Range as RS-112, and §6's headers (a test
+with `sites::lookup` (a draft with its review layer, a live site without), streaming from the store with Range as RS-112, and §6's headers (a test
 checks each). The draft host's `/_n3xu5/uploads` (answers `{"key": …}`) and `/_n3xu5/notes` (answers
 `{"ok": true}`) as §5.2 and §8, ignoring `X-Review-Key`, with the
 `Origin` check, `RL_MSG` per IP, the per-draft caps, and the doorbell mail. `/tls/ask` answers

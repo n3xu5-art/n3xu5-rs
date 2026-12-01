@@ -120,7 +120,7 @@ All JSON replies and errors follow D-43 (`ApiError`, `{"error": …}`). Times ar
 | Method and path | Role | Does |
 |---|---|---|
 | `GET /api/sites/{id}` | editor | name, live address, the caller's role, the limits of §7, the quota left, and `"can": ["draft","promote","versions","restore","notes"]` for the `Host` provider |
-| `POST /api/sites/{id}/drafts` | editor | body: `{"label": "…", "files": [{"path", "sha256", "size"}]}`. Checks every path and type (§6) and the totals against quota, and makes an open draft. Answers `{"version": v, "missing": ["<sha256>", …]}`: the blobs the site doesn't hold yet |
+| `POST /api/sites/{id}/drafts` | editor | body: `{"label": "…", "files": [{"path", "sha256", "size"}], "review": [{"path", "sha256", "size"}]}`. `files` is what goes live; `review` (optional) is the review build's files, served only on the draft host (§6, "the review layer"). Checks every path and type (§6) and the totals against quota, and makes an open draft. Answers `{"version": v, "missing": ["<sha256>", …]}`: the blobs the site doesn't hold yet |
 | `PUT /api/sites/{id}/blobs/{sha256}` | editor | the raw bytes of one missing blob, with `Content-Length`. Refused before reading on a size the draft didn't declare, a full quota or disk (D-47). The hash is checked as it's written, and a mismatch keeps nothing |
 | `POST /api/sites/{id}/drafts/{v}/finish` | editor | refused while a blob is missing. Makes the draft reachable and answers `{"url": "https://<secret>.drafts.n3xu5.art/", "expires": t}`. **The secret is shown this once**; the database keeps its SHA-256 |
 | `POST /api/sites/{id}/drafts/{v}/link` | editor | a new secret for the draft. The old link dies |
@@ -130,7 +130,7 @@ All JSON replies and errors follow D-43 (`ApiError`, `{"error": …}`). Times ar
 | `POST /api/sites/{id}/golive` | editor | body: `{"version": v}`, a finished draft (promote) or a past version (restore). **Goes live: nothing.** Makes a request, emails every owner, and answers `{"request": r, "approve": "https://n3xu5.art/sites/{id}/approve/{r}"}`. A newer request for the same site supersedes an older pending one |
 | `GET /api/sites/{id}/golive/{r}` | editor | `pending`, `approved`, `declined`, `superseded` or `expired` (after 14 days). WebCraft opens the approve link in the browser and checks this every few seconds while that window is open; nothing waits on it |
 | `GET /api/sites/{id}/notes?since=n` | editor | snapshots, oldest first, 50 a page: each with the version it came on, when, and the JSON as received |
-| `GET /api/sites/{id}/notes/{n}/uploads/{u}` | editor | streams one file a reviewer sent, as `application/octet-stream` with `Content-Disposition: attachment` |
+| `GET /api/sites/{id}/uploads/{key}` | editor | streams one file a reviewer sent, by the `key` the draft host gave it (§5.2), as `application/octet-stream` with `Content-Disposition: attachment` |
 | `POST /api/sites/{id}/notes/{n}/done` | editor | marks a snapshot handled (WebCraft's Notes list hides handled ones by default) |
 
 The upload is the shape Netlify's deploy API made common (a manifest, then only the missing
@@ -183,6 +183,12 @@ files). A new draft that changes one picture uploads one picture.
 
 A file of any other type is refused in the draft request, with its path named.
 
+**The review layer** (amended 11-30 for WC-16g): a draft carries two sets of files. `files` is
+what goes live; `review` is WebCraft's review build (`data-review-*` pages and `review/`), which
+differs only where the review layer is. The draft host looks a path up in `review` first, then in
+`files`. The live host, `golive`, the approval page's change summary and `versions/{v}/files`
+use `files` only, so going live never carries the review layer. Shared blobs are stored once.
+
 **Lookup:**
 
 - `/a/` serves `a/index.html`;
@@ -209,7 +215,7 @@ A file of any other type is refused in the draft request, with its path named.
 | `sites` | `id`, `host_user`, `name`, `live_version`, `created_at`. Unique (`host_user`, `name`) |
 | `site_people` | (`site_id`, `user_id`), `role`, `accepted_at` (null while invited) |
 | `site_versions` | `id`, `site_id`, `label`, `state` (`open`, `draft`, `closed`), `secret_hash` (null unless reachable), `expires_at`, `made_by`, `made_at`, `files`, `bytes` |
-| `site_files` | (`version_id`, `path`), `sha256`, `size` |
+| `site_files` | (`version_id`, `layer`, `path`), `sha256`, `size`. `layer` is `live` or `review` (§6) |
 | `site_blobs` | (`site_id`, `sha256`), `size`. What the quota counts |
 | `site_golive` | `id`, `site_id`, `version_id`, `asked_by`, `asked_at`, `state`, `decided_by`, `decided_at`, `auth_time` (of the sign-in that approved) |
 | `site_notes` | `id`, `site_id`, `version_id`, `received_at`, `body` (the JSON), `done_at` |

@@ -21,7 +21,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 40 | RS-118: the site rules in `crates/core` (paths, types, manifest, lookup, note checks) for member sites (D-53) | O | C | `tasks/TASKS.md` RS-118 | First of D-53's builds; no IO |
 | 41 | RS-119 to RS-123: member sites for WebCraft (migration, site token, API, hosts, approval gate) | C (121, 122: S) | C | `tasks/TASKS.md` RS-119–RS-123 | Sign-in, a migration and the go-live gate: strongest model (WORKFLOW §3). 121 and 122 after 118–120. Unblocks WebCraft WC-16g |
 | 42 | RS-124: member sites in production (reserve `drafts`, Caddy certificates, DNS, register `webcraft`) | N | C | `tasks/TASKS.md` RS-124 | **Waits on rows 40–41 and Nova's answer on `docs/design/MEMBER-SITES.md` §13 Q1 (the addresses).** Wednesday window, her go per step |
-| 43 | WebCraft WC-16f2: GitHub Pages and Forgejo/Gitea Pages as commit-per-batch `Store`s under `FilesHost` (no force-push, owned files only), and Netlify deploys as a `Host` (draft deploy, publish, restore) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-16f2 | **Taken 11-30 by the WebCraft session** (branch `oc/WC-16f2`); don't start it elsewhere. Real checks still need Nova's go and tokens |
 
 ## Waiting on Nova
 
@@ -61,6 +60,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-30 | WebCraft WC-16f2: GitHub Pages and Forgejo/Gitea Pages as commit-per-batch stores, Netlify deploys as a host; real checks wait for Nova's go and tokens | Sonnet, reviewed by the strongest model | webcraft `709eace` |
 | 11-28 | Row 35, Stage 0 Open in desktop app: every Craft, LibreOffice and Krita type; a per-device "I have the desktop apps" preference orders Drive's menu and /files. Browser-checked in a harness; Drive's order with a real member not checked | C (small; done directly) | `de1fabb` |
 | 11-27 | Row 33, the first weekly Craft bump: 11 apps to their newest releases for 12-02, each checksum-verified; bridge contract unchanged; browser-checked locally under the office CSP (OFFICE.md). The bump is now runbook "Before" step 5. Not checked: a Drive save on the new WordCraft/DeckCraft/PdfCraft | C (fetches and checks) | `55dc9bc` |
 | 11-27 | RS-117 the arena: Contest for checkers, placing games and Collection Deck; first/random/engine players; threads; Elo ladder and report; `examples/arena.rs`. Review: the spec's `engine` player was missing, added via `Contest::engine_move`. 10k experiment in ARENA.md §7: 3,741 checkers games/s on 12 threads | O; reviewed and fixed by C | `f95a4cd` |

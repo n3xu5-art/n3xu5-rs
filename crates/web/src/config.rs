@@ -89,7 +89,7 @@ pub struct Config {
 }
 
 /// The machine bounds on member sites (MEMBER-SITES.md §7; D-47, D-52).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SitesConfig {
     /// Bytes in any one file (default 25 MiB).
@@ -105,6 +105,10 @@ pub struct SitesConfig {
     /// Days a draft's link works after `finish` or `link` (default 90).
     #[serde(default = "default_draft_link_days")]
     pub draft_link_days: i64,
+    /// `Host` values, besides loopback, that `/tls/ask` answers: where Caddy reaches n3xu5d on
+    /// the box's private container network (default `n3xu5d:8080`). Never a public name.
+    #[serde(default = "default_tls_ask_hosts")]
+    pub tls_ask_hosts: Vec<String>,
 }
 
 impl Default for SitesConfig {
@@ -114,6 +118,7 @@ impl Default for SitesConfig {
             max_files: default_site_files(),
             open_drafts: default_open_drafts(),
             draft_link_days: default_draft_link_days(),
+            tls_ask_hosts: default_tls_ask_hosts(),
         }
     }
 }
@@ -132,6 +137,10 @@ fn default_open_drafts() -> i64 {
 
 fn default_draft_link_days() -> i64 {
     90
+}
+
+fn default_tls_ask_hosts() -> Vec<String> {
+    vec!["n3xu5d:8080".into()]
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

@@ -1023,7 +1023,14 @@ async fn tls_ask_answers_only_the_box_and_only_for_live_unheld_sites() {
         StatusCode::NOT_FOUND
     );
     go_live(&db, shop, v).await;
-    for host in ["127.0.0.1:2019", "127.0.0.1", "localhost", "[::1]:2019"] {
+    // Caddy in its own container asks by n3xu5d's name on the private network.
+    for host in [
+        "127.0.0.1:2019",
+        "127.0.0.1",
+        "localhost",
+        "[::1]:2019",
+        "n3xu5d:8080",
+    ] {
         assert_eq!(
             ask(host, live.clone()).await.status,
             StatusCode::OK,
@@ -1041,6 +1048,7 @@ async fn tls_ask_answers_only_the_box_and_only_for_live_unheld_sites() {
         "shop.carol.n3xu5.art",
         "127.0.0.1.evil.example",
         "example.org",
+        "n3xu5d",
     ] {
         let r = ask(host, live.clone()).await;
         assert!(

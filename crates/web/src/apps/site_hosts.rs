@@ -777,16 +777,27 @@ fn loopback_host(host: &str) -> bool {
     matches!(name, "127.0.0.1" | "::1" | "localhost")
 }
 
-/// Caddy's on-demand TLS question (`GET /tls/ask?domain=<name>`, §2). Caddy asks from the box,
-/// so only a loopback `Host` is answered, and anything else is a plain 404. Yes (200) is for a
+/// Caddy's on-demand TLS question (`GET /tls/ask?domain=<name>`, §2). Caddy asks from the box:
+/// over loopback, or over the private container network by the name in `[sites] tls_ask_hosts`
+/// (`n3xu5d:8080`, a `Host` no public request carries, since Caddy has no site of that name and
+/// gets no certificate for one). Any other `Host` is a plain 404. Yes (200) is for a
 /// live site's host with a live version that isn't held; draft hosts are under the wildcard
 /// certificate and never asked about, so they are a 404 like everything else.
 pub async fn tls_ask(state: &AppState, headers: &HeaderMap, uri: &Uri) -> Response {
-    let loopback = headers
+    let from_the_box = headers
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
-        .is_some_and(loopback_host);
-    if !loopback {
+        .is_some_and(|h| {
+            loopback_host(h)
+                || state
+                    .0
+                    .config
+                    .sites
+                    .tls_ask_hosts
+                    .iter()
+                    .any(|a| a.eq_ignore_ascii_case(h.trim()))
+        });
+    if !from_the_box {
         return not_found();
     }
     let domain = crate::util::query_pairs(uri)

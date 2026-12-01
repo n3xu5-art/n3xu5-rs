@@ -212,21 +212,27 @@ use `files` only, so going live never carries the review layer. Shared blobs are
 
 | Table | Holds |
 |---|---|
-| `sites` | `id`, `host_user`, `name`, `live_version`, `created_at`. Unique (`host_user`, `name`) |
+| `sites` | `id`, `host_user`, `name`, `live_version` (a version of this same site, by a composite key; it can't be deleted while live), `golive_mfa` (§9.5), `created_at`. Unique (`host_user`, `name`) |
 | `site_people` | (`site_id`, `user_id`), `role`, `accepted_at` (null while invited) |
-| `site_versions` | `id`, `site_id`, `label`, `state` (`open`, `draft`, `closed`), `secret_hash` (null unless reachable), `expires_at`, `made_by`, `made_at`, `files`, `bytes` |
+| `site_versions` | `id`, `site_id`, `label`, `state` (`open`, `draft`, `closed`), `secret_hash` (null unless reachable), `expires_at`, `made_by`, `made_at`, `files`, `bytes`, `live_from` and `live_until` (its latest time live, for §5.1's list) |
 | `site_files` | (`version_id`, `layer`, `path`), `sha256`, `size`. `layer` is `live` or `review` (§6) |
-| `site_blobs` | (`site_id`, `sha256`), `size`. What the quota counts |
-| `site_golive` | `id`, `site_id`, `version_id`, `asked_by`, `asked_at`, `state`, `decided_by`, `decided_at`, `auth_time` (of the sign-in that approved) |
+| `site_blobs` | (`site_id`, `sha256`), `size`, `store_key`, `created_at`. What the quota counts |
+| `site_golive` | `id`, `site_id`, `version_id`, `asked_by`, `asked_at`, `state`, `decided_by`, `decided_at`, `auth_time` and `amr` (of the sign-in that approved). At most one `pending` per site (a unique index) |
 | `site_notes` | `id`, `site_id`, `version_id`, `received_at`, `body` (the JSON), `done_at` |
-| `site_uploads` | `id`, `site_id`, `version_id`, `note_id` (null until a snapshot names it), `name`, `size`, `store_key` |
+| `site_uploads` | `id`, `site_id`, `version_id`, `note_id` (null until a snapshot names it), `key` (the reader's, unique), `name`, `size`, `store_key` |
+| `site_gone` | `store_key`, `gone_at`: objects whose rows are gone, filled by triggers on `site_blobs` and `site_uploads` (cascades included), emptied by the sweep |
 
 - **The live version and every past one** are rows in `site_versions`, so restoring is pointing
   `sites.live_version` at an older row. That's a single atomic update, and the site never serves
   half of two versions.
-- **Blobs** go in the store under a new `sites` namespace, keyed `sites/<site_id>/<sha256>`, on
-  local disk through `object_store` (restack §5). They're de-duplicated within a site, not across
-  sites, so deleting a site deletes its keys and nothing else.
+- **Blobs** go in the store under a new `sites` namespace, keyed `<site_id>/<sha256>-<random>`
+  (`keys::site_blob`), on local disk through `object_store` (restack §5). The random part is new
+  for every `site_blobs` row, so a blob swept and then uploaded again never shares an object with
+  the one being deleted. Readers' uploads are `<site_id>/u/<random>.bin` (`keys::site_upload`).
+  Blobs are de-duplicated within a site, not across sites.
+- **Deleting is rows only:** a handler deletes rows (a site, a version), and the triggers queue
+  the objects in `site_gone`. The hourly sweep (`purge::sweep_sites`) deletes those objects, so no
+  handler deletes from the store itself.
 - **Backups:** the store's nightly backup covers it, as it does user files.
 - **Quota:**
   - a site's unique blobs and reviewer uploads count against **its host's** one member quota
@@ -234,7 +240,10 @@ use `files` only, so going live never carries the review layer. Shared blobs are
   - versions cost only the files that changed;
   - nothing is pruned by itself: owners delete versions or the site, and the quota says how much
     is used (D-52: limits protect the machine, not usage);
-  - a deleted version's blobs go when no version names them (a sweep in the existing purge job).
+  - a deleted version's blobs go when no version of the site names them, after an hour's grace
+    (`purge::sweep_sites`, hourly beside the expired-row purge);
+  - one function, `files::used`, counts a member's files, their groups' files and their sites'
+    blobs and uploads, and every quota check reads it (RS-119).
 - **Limits** (machine bounds, D-47 and D-52, all in config):
 
   | What | Default |

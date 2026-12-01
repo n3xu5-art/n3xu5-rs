@@ -244,6 +244,16 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "safety_events",     // 0030, content policy CP-11
     "content_holds",     // 0030
     "report_targets",    // 0032, D-52 abuse reports
+    // 0033: member sites (RS-119, D-53).
+    "sites",
+    "site_people",
+    "site_versions",
+    "site_files",
+    "site_blobs",
+    "site_golive",
+    "site_notes",
+    "site_uploads",
+    "site_gone",
 ];
 
 #[tokio::test]

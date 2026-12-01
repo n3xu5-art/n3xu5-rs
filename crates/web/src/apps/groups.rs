@@ -338,21 +338,6 @@ fn declared_len(headers: &HeaderMap, raw: &Body) -> Option<usize> {
         })
 }
 
-/// A member's own files plus the files of the groups they own: the [`super::files`] accounting
-/// plus this table (GROUPS.md §2: group files count against the group owner).
-async fn used_by_owner(db: &SqlitePool, owner_id: i64) -> Result<i64, AppError> {
-    let used: i64 = sqlx::query_scalar(
-        "SELECT COALESCE((SELECT SUM(size) FROM user_files WHERE user_id = ?1), 0)
-                + COALESCE((SELECT SUM(gf.size) FROM group_files gf
-                            JOIN groups g ON g.id = gf.group_id
-                            WHERE g.owner_id = ?1), 0)",
-    )
-    .bind(owner_id)
-    .fetch_one(db)
-    .await?;
-    Ok(used)
-}
-
 /// The owner's per-member quota, else `[files] default_quota`.
 async fn quota_of(db: &SqlitePool, state: &AppState, owner_id: i64) -> Result<i64, AppError> {
     let q: Option<i64> = sqlx::query_scalar("SELECT files_quota FROM users WHERE id = ?")
@@ -1028,7 +1013,7 @@ async fn api_files_upload(
     let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= MAX_UPLOAD) else {
         return Ok(too_big());
     };
-    let used = used_by_owner(&db, g.owner_id).await?;
+    let used = super::files::used(&db, g.owner_id).await?;
     if used + declared as i64 > quota_of(&db, &state, g.owner_id).await? {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
@@ -1072,7 +1057,7 @@ async fn api_files_upload(
         return Ok(full);
     }
     // Keep the checks after reading too: the real length is what's stored (RS-111).
-    let used = used_by_owner(&db, g.owner_id).await?;
+    let used = super::files::used(&db, g.owner_id).await?;
     if used + body.len() as i64 > quota_of(&db, &state, g.owner_id).await? {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
@@ -1213,7 +1198,7 @@ async fn api_file_put(
     let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= MAX_UPLOAD) else {
         return Ok(too_big());
     };
-    let used = used_by_owner(&db, g.owner_id).await?;
+    let used = super::files::used(&db, g.owner_id).await?;
     if used - old_size + declared as i64 > quota_of(&db, &state, g.owner_id).await? {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
@@ -1244,7 +1229,7 @@ async fn api_file_put(
         return Ok(full);
     }
     // Keep the checks after reading too: the real length is what's stored (RS-111).
-    let used = used_by_owner(&db, g.owner_id).await?;
+    let used = super::files::used(&db, g.owner_id).await?;
     if used - old_size + body.len() as i64 > quota_of(&db, &state, g.owner_id).await? {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }

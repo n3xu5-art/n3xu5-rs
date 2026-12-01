@@ -115,11 +115,24 @@ pub(super) fn quota(state: &AppState, sess: &Session) -> i64 {
         .unwrap_or(state.0.config.files.default_quota)
 }
 
-pub(super) async fn used(db: &SqlitePool, user_id: i64) -> Result<i64, AppError> {
+/// Everything a member's one quota counts (D-47): their own files (the trash included), the
+/// files of the groups they own (GROUPS.md §2), and the blobs and readers' uploads of the sites
+/// they host (MEMBER-SITES.md §7). Every quota check and every "used" figure reads this, so the
+/// quota stays one number.
+pub(super) async fn used(db: &SqlitePool, owner_id: i64) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar(
-        "SELECT COALESCE(SUM(size), 0) AS used FROM user_files WHERE user_id = ?",
+        "SELECT COALESCE((SELECT SUM(size) FROM user_files WHERE user_id = ?1), 0)
+              + COALESCE((SELECT SUM(gf.size) FROM group_files gf
+                          JOIN groups g ON g.id = gf.group_id
+                          WHERE g.owner_id = ?1), 0)
+              + COALESCE((SELECT SUM(b.size) FROM site_blobs b
+                          JOIN sites s ON s.id = b.site_id
+                          WHERE s.host_user = ?1), 0)
+              + COALESCE((SELECT SUM(u.size) FROM site_uploads u
+                          JOIN sites s ON s.id = u.site_id
+                          WHERE s.host_user = ?1), 0)",
     )
-    .bind(user_id)
+    .bind(owner_id)
     .fetch_one(db)
     .await?)
 }

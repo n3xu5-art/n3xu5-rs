@@ -23,6 +23,8 @@ pub enum Namespace {
     Pages,
     Files,
     Media,
+    /// Member sites' blobs and readers' uploads (MEMBER-SITES.md §7).
+    Sites,
 }
 
 impl Namespace {
@@ -32,15 +34,17 @@ impl Namespace {
             Namespace::Pages => "pages",
             Namespace::Files => "files",
             Namespace::Media => "media",
+            Namespace::Sites => "sites",
         }
     }
 
-    fn all() -> [Namespace; 4] {
+    fn all() -> [Namespace; 5] {
         [
             Namespace::Mail,
             Namespace::Pages,
             Namespace::Files,
             Namespace::Media,
+            Namespace::Sites,
         ]
     }
 }
@@ -100,10 +104,32 @@ pub mod keys {
     }
 
     pub fn file(user_id: i64) -> Key {
+        Key(format!("u/{user_id}/{}.bin", token()))
+    }
+
+    /// Where one of a site's blobs is stored: `<site_id>/<sha256>-<random>`. The random part is
+    /// new for every `site_blobs` row, so a blob swept and then uploaded again never shares an
+    /// object with the one being deleted (0033_sites.sql). `sha256` is 64 lowercase hex digits.
+    pub fn site_blob(site_id: i64, sha256: &str) -> Result<Key, StoreError> {
+        let hex = sha256.len() == 64
+            && sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !hex {
+            return Err(StoreError::InvalidKey(sha256.to_string()));
+        }
+        Ok(Key(format!("{site_id}/{sha256}-{}", token())))
+    }
+
+    /// Where a file a draft's reader sent is stored: `<site_id>/u/<random>.bin`.
+    pub fn site_upload(site_id: i64) -> Key {
+        Key(format!("{site_id}/u/{}.bin", token()))
+    }
+
+    fn token() -> String {
         let mut buf = [0u8; 32];
         getrandom::getrandom(&mut buf).expect("OS RNG unavailable");
-        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf);
-        Key(format!("u/{user_id}/{token}.bin"))
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf)
     }
 }
 
@@ -262,6 +288,7 @@ pub mod import {
             "n3xu5-pages" | "pages" => Some(Namespace::Pages),
             "n3xu5-files" | "files" => Some(Namespace::Files),
             "media" => Some(Namespace::Media),
+            "sites" => Some(Namespace::Sites),
             _ => None,
         }
     }

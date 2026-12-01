@@ -116,6 +116,28 @@ fn builders_match_the_legacy_shapes() {
     assert_ne!(first, keys::file(7));
 }
 
+#[test]
+fn site_keys_are_per_site_and_never_reused() {
+    let sha = "0123456789abcdef".repeat(4);
+    let first = keys::site_blob(7, &sha).unwrap();
+    let again = keys::site_blob(7, &sha).unwrap();
+    assert!(first.as_str().starts_with(&format!("7/{sha}-")));
+    assert_ne!(first, again, "a blob stored again gets a new object");
+    assert_eq!(Key::parse(first.as_str()).unwrap(), first);
+    for bad in [
+        "",
+        "abc",
+        &"0123456789ABCDEF".repeat(4),
+        &"g".repeat(64),
+        &format!("{sha}0"),
+    ] {
+        assert!(keys::site_blob(7, bad).is_err(), "{bad:?} isn't a sha256");
+    }
+    let upload = keys::site_upload(7);
+    assert!(upload.as_str().starts_with("7/u/") && upload.as_str().ends_with(".bin"));
+    assert_ne!(upload, keys::site_upload(7));
+}
+
 #[tokio::test]
 async fn put_get_head_delete_list_round_trip() {
     let (_parent, memory, local) = backends();
@@ -125,6 +147,7 @@ async fn put_get_head_delete_list_round_trip() {
             Namespace::Pages,
             Namespace::Files,
             Namespace::Media,
+            Namespace::Sites,
         ] {
             let key = Key::parse("7/round-trip.bin").unwrap();
             let data = Bytes::from_static(b"payload");

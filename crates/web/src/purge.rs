@@ -6,6 +6,7 @@
 //! Deliberately not here: `invites` and `sso_tickets` are records with their own lifecycle, and
 //! `key_rotations` is read without an expiry filter.
 
+use n3xu5_store::{Key, Namespace, Store, StoreError};
 use sqlx::SqlitePool;
 
 /// Delete every expired row and return how many went. One transaction, so a failure changes
@@ -32,4 +33,60 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
     }
     tx.commit().await?;
     Ok(gone)
+}
+
+/// How long an unnamed site blob is kept before the sweep takes it: a draft names its blobs
+/// before they're uploaded (MEMBER-SITES.md §5.1), so this is only a margin.
+const SITE_BLOB_GRACE_SECS: i64 = 3600;
+
+/// Most stored objects one sweep deletes; the rest wait for the next hour.
+const SITE_SWEEP_BATCH: i64 = 1000;
+
+/// Why a site sweep stopped. What it did before that stays done.
+#[derive(Debug, thiserror::Error)]
+pub enum SweepError {
+    #[error("database: {0}")]
+    Db(#[from] sqlx::Error),
+    #[error("store: {0}")]
+    Store(#[from] StoreError),
+}
+
+/// Member sites' storage (RS-119, MEMBER-SITES.md §7): drop the blobs no version of their site
+/// names any more, then delete from the store every object whose row is gone (`site_gone`,
+/// filled by 0033's triggers, cascades included). Returns how many objects went.
+///
+/// A blob's store key is new for every row (`keys::site_blob`), so an object deleted here is
+/// never one a later upload of the same bytes wrote. An object is deleted before its
+/// `site_gone` row, so a failure leaves the row for the next sweep, never an orphan.
+pub async fn sweep_sites(db: &SqlitePool, store: &Store) -> Result<u64, SweepError> {
+    sqlx::query(
+        "DELETE FROM site_blobs
+          WHERE created_at < unixepoch() - ?
+            AND NOT EXISTS (SELECT 1 FROM site_files f
+                              JOIN site_versions v ON v.id = f.version_id
+                             WHERE v.site_id = site_blobs.site_id
+                               AND f.sha256 = site_blobs.sha256)",
+    )
+    .bind(SITE_BLOB_GRACE_SECS)
+    .execute(db)
+    .await?;
+
+    let gone: Vec<String> =
+        sqlx::query_scalar("SELECT store_key FROM site_gone ORDER BY gone_at LIMIT ?")
+            .bind(SITE_SWEEP_BATCH)
+            .fetch_all(db)
+            .await?;
+    let mut deleted = 0;
+    for store_key in gone {
+        // A key that can't be parsed was never written, so there is nothing to delete.
+        if let Ok(key) = Key::parse(&store_key) {
+            store.delete(Namespace::Sites, &key).await?;
+            deleted += 1;
+        }
+        sqlx::query("DELETE FROM site_gone WHERE store_key = ?")
+            .bind(&store_key)
+            .execute(db)
+            .await?;
+    }
+    Ok(deleted)
 }

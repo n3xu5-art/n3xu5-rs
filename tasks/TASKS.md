@@ -2522,7 +2522,10 @@ a `jmap` token refused, a session cookie refused, `site:pick` returning the chos
 **Done when:** gate passes.
 
 ### RS-121 — the publishing API (§5.1) · S · C · brief (C, 2026-11-28)
-**After RS-118 to RS-120.** `crates/web/src/apps/sites.rs` (new) with §5.1's routes behind
+**After RS-118 to RS-120.** Storage as RS-119 built it (MEMBER-SITES §7): a blob's object key
+comes from `keys::site_blob` and goes in `site_blobs.store_key`; deleting is rows only (the
+triggers and `purge::sweep_sites` remove objects); quota is `files::used`.
+`crates/web/src/apps/sites.rs` (new) with §5.1's routes behind
 `SiteToken`, replies through `util::json` and errors through `ApiError` (D-43). Blob `PUT`
 follows RS-111's pattern exactly (refuse on `Content-Length` before reading, one in flight per
 quota owner, `disk::refuse`), hashing as it writes and deleting on a mismatch. `finish` makes the

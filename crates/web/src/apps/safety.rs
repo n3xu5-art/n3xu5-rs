@@ -192,6 +192,26 @@ pub async fn held(db: &SqlitePool, user_id: i64, slug: &str) -> Result<bool, App
     Ok(n.is_some())
 }
 
+/// The `content_holds.slug` that holds one member site: `site:<id>`. A page slug never has a
+/// `:`, so the two can't be confused.
+pub fn site_hold_slug(site_id: i64) -> String {
+    format!("site:{site_id}")
+}
+
+/// Whether a member site is held (CP-11, MEMBER-SITES.md §10): a hold on the site itself, or on
+/// everything of its host's (`*`). A held site serves `451` and nothing on it changes.
+pub async fn site_held(db: &SqlitePool, site_id: i64) -> Result<bool, AppError> {
+    let n: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM content_holds h JOIN sites s ON s.host_user = h.user_id
+          WHERE s.id = ?1 AND (h.slug = ?2 OR h.slug = '*') AND h.lifted_at IS NULL LIMIT 1",
+    )
+    .bind(site_id)
+    .bind(site_hold_slug(site_id))
+    .fetch_optional(db)
+    .await?;
+    Ok(n.is_some())
+}
+
 /// Whether anything of this member's is held (blocks deleting the account).
 pub async fn any_held(db: &SqlitePool, user_id: i64) -> Result<bool, AppError> {
     let n: Option<i64> = sqlx::query_scalar(

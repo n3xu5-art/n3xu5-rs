@@ -57,6 +57,10 @@ async fn main() -> anyhow::Result<()> {
                     Ok(n) => tracing::debug!("purged {n} expired rows"),
                     Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
                 }
+                match n3xu5_web::purge::sweep_sites(&db, &state.store().await).await {
+                    Ok(n) => tracing::debug!("swept {n} site objects"),
+                    Err(e) => tracing::warn!(error = %e, "sweeping site objects failed"),
+                }
                 state.limiters().await.shrink();
             }
         });

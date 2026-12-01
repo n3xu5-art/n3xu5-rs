@@ -36,6 +36,7 @@ pub mod sealed_rows;
 pub mod security;
 pub mod seed;
 pub mod session;
+pub mod site_token;
 pub mod split;
 pub mod state;
 pub mod theme;

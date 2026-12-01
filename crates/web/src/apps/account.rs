@@ -511,6 +511,24 @@ async fn commit_rotation(
     Ok(Ok(fpr))
 }
 
+/// Whether a member may publish (pages by request, 11-06): an account made without an invite
+/// can't while `[pages] open_signup_publish` is off. Member pages and member sites (MEMBER-SITES
+/// §10) both ask this.
+pub(crate) async fn may_publish(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+) -> Result<bool, AppError> {
+    if state.0.config.pages.open_signup_publish {
+        return Ok(true);
+    }
+    let open: i64 = sqlx::query_scalar("SELECT joined_open FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(db)
+        .await?;
+    Ok(open == 0)
+}
+
 /// `savePage`.
 async fn save_page(
     ctx: &Ctx<'_>,
@@ -520,16 +538,10 @@ async fn save_page(
     format: &str,
     content: &str,
 ) -> Result<Result<String, String>, AppError> {
-    if !ctx.state.0.config.pages.open_signup_publish {
-        let open: i64 = sqlx::query_scalar("SELECT joined_open FROM users WHERE id = ?")
-            .bind(user_id)
-            .fetch_one(ctx.db)
-            .await?;
-        if open != 0 {
-            return Ok(Err(
-                "public pages aren't open yet to accounts made without an invite: they open once automated abuse-image checks are in place (see /terms)".into(),
-            ));
-        }
+    if !may_publish(ctx.state, ctx.db, user_id).await? {
+        return Ok(Err(
+            "public pages aren't open yet to accounts made without an invite: they open once automated abuse-image checks are in place (see /terms)".into(),
+        ));
     }
     let slug = slug.trim().to_lowercase();
     if crate::apps::safety::held(ctx.db, user_id, &slug).await? {

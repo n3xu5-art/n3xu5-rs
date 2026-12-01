@@ -61,7 +61,7 @@ pub fn unauthorized() -> Response {
 }
 
 /// The bearer token in `headers`, if there's exactly one well-formed `Authorization: Bearer`.
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
     let mut all = headers.get_all(AUTHORIZATION).iter();
     let (Some(v), None) = (all.next(), all.next()) else {
         return None;

@@ -1,0 +1,35 @@
+{% extends "idp/base.html" %}
+{% block title %}choose a site{% endblock %}
+{% block body %}
+<h1>Which site should <em>{{ label }}</em> work on?</h1>
+<p class="sub">You're signed in to n3xu5 as <b>{{ handle }}</b>. {{ label }} will be able to work on the one site you choose, and nothing else of yours.</p>
+{% if !problem.is_empty() %}<p class="err" role="alert">{{ problem }}</p>{% endif %}
+{% if sites.is_empty() %}
+<p>You aren't on any site yet.</p>
+{% else %}
+<ul>
+{% for site in sites %}
+  <li>
+    <form method="post" action="/oidc/authorize">
+      {% include "idp/site_pick_fields.html" %}
+      <input type="hidden" name="site" value="{{ site.id }}">
+      <button type="submit">{{ site.name }}</button>
+      <span class="fine">hosted by {{ site.host_handle }}, you're {% if site.role == "owner" %}an owner{% else %}an editor{% endif %}</span>
+    </form>
+  </li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if may_publish %}
+<h2>New site</h2>
+<form method="post" action="/oidc/authorize">
+  {% include "idp/site_pick_fields.html" %}
+  <label for="new_site">Name</label>
+  <input id="new_site" name="new_site" required maxlength="32" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" autocapitalize="none" spellcheck="false" aria-describedby="new_site_hint">
+  <p class="fine" id="new_site_hint">Lowercase letters, digits and hyphens. It becomes part of the site's address.</p>
+  <button type="submit">Make it and continue</button>
+</form>
+{% endif %}
+<p class="fine">It will send you back to <code>{{ p.redirect_uri }}</code>. If that isn't the app you came from, don't continue.</p>
+<p><a href="/">Cancel</a></p>
+{% endblock %}

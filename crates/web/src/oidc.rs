@@ -43,6 +43,7 @@ use crate::idp::{
 };
 use crate::ratelimit::Bucket;
 use crate::session::sha256_hex;
+use crate::site_token::{self, Requested};
 use crate::state::AppState;
 use crate::util::b64u;
 use crate::{ClientIp, Tenant};
@@ -188,6 +189,12 @@ struct AuthParams {
     /// OIDC `max_age` (seconds): sign in again if the last sign-in is older.
     #[serde(default)]
     max_age: String,
+    /// On the site picker's POST (`step=pick`): the site chosen, by id.
+    #[serde(default)]
+    site: String,
+    /// On the site picker's POST (`step=pick`): the name of a new site to make.
+    #[serde(default)]
+    new_site: String,
 }
 
 impl AuthParams {
@@ -282,6 +289,8 @@ fn bad(iss: &str, status: StatusCode, msg: &str) -> Response {
 struct Checked {
     params: AuthParams,
     client: ClientRow,
+    /// The one site scope asked for, if any (MEMBER-SITES §4).
+    site: Option<Requested>,
 }
 
 /// Everything the reference checks before it looks at the session, in the same order.
@@ -344,9 +353,31 @@ async fn check(db: &SqlitePool, iss: &str, mut p: AuthParams) -> Result<Checked,
         return refuse(pkce_required());
     }
     let mut scopes: Vec<&str> = Vec::new();
+    let mut site: Option<Requested> = None;
     for s in p.scope.split_ascii_whitespace() {
-        if SCOPES.contains(&s) && !scopes.contains(&s) {
-            scopes.push(s);
+        match site_token::parse_scope(s) {
+            Ok(None) => {
+                if SCOPES.contains(&s) && !scopes.contains(&s) {
+                    scopes.push(s);
+                }
+            }
+            Ok(Some(_)) if site.is_some() => {
+                return refuse(redirect_err(
+                    &p,
+                    iss,
+                    "invalid_scope",
+                    "at most one site scope",
+                ));
+            }
+            Ok(Some(r)) => site = Some(r),
+            Err(site_token::BadSiteScope) => {
+                return refuse(redirect_err(
+                    &p,
+                    iss,
+                    "invalid_scope",
+                    "a site scope is site:pick or site:<id>",
+                ));
+            }
         }
     }
     if !scopes.contains(&"openid") {
@@ -357,11 +388,29 @@ async fn check(db: &SqlitePool, iss: &str, mut p: AuthParams) -> Result<Checked,
             "scope must include openid",
         ));
     }
-    p.scope = scopes.join(" ");
+    if site.is_some() && p.client_id != site_token::CLIENT_ID {
+        return refuse(redirect_err(
+            &p,
+            iss,
+            "invalid_scope",
+            "this client can't ask for a site",
+        ));
+    }
+    let mut scope = scopes.join(" ");
+    match site {
+        Some(Requested::Pick) => scope = format!("{scope} {}", site_token::PICK),
+        Some(Requested::Site(id)) => scope = format!("{scope} {}", site_token::scope(id)),
+        None => {}
+    }
+    p.scope = scope;
     if p.nonce.len() > 256 || p.state.len() > 1024 {
         return refuse(bad(iss, StatusCode::BAD_REQUEST, "state or nonce too long"));
     }
-    Ok(Checked { params: p, client })
+    Ok(Checked {
+        params: p,
+        client,
+        site,
+    })
 }
 
 /// The reference's `scopeOK`: no requirement, admin, crew for `crew:*`, or an explicit grant.
@@ -396,7 +445,7 @@ async fn authorize_get(
     headers: HeaderMap,
     Query(p): Query<AuthParams>,
 ) -> Response {
-    authorize(t, state, headers, p, false).await
+    authorize(t, state, headers, p, false, false).await
 }
 
 async fn authorize_post(
@@ -409,7 +458,7 @@ async fn authorize_post(
         return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
     }
     let consented = p.step == "consent";
-    authorize(t, state, headers, p, consented).await
+    authorize(t, state, headers, p, consented, true).await
 }
 
 async fn authorize(
@@ -418,6 +467,7 @@ async fn authorize(
     headers: HeaderMap,
     p: AuthParams,
     consented: bool,
+    posted: bool,
 ) -> Response {
     let iss = issuer(&t);
     let host = t.domain.as_str();
@@ -429,7 +479,11 @@ async fn authorize(
         );
     }
     let db = state.db().await;
-    let Checked { params: p, client } = match check(&db, &iss, p).await {
+    let Checked {
+        params: mut p,
+        client,
+        site,
+    } = match check(&db, &iss, p).await {
         Ok(c) => c,
         Err(r) => return *r,
     };
@@ -527,6 +581,39 @@ async fn authorize(
         Ok(Some(step_up)) => return step_up,
         Err(e) => return e.into_response(),
     }
+    // MEMBER-SITES §4: a site scope names a site the person is on now, or they pick one here.
+    let mut picked = false;
+    match site {
+        Some(Requested::Site(id)) => match site_token::role_on(&db, id, s.user_id).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                return redirect_err(&p, &iss, "invalid_scope", "you aren't on that site");
+            }
+            Err(e) => return AppError::from(e).into_response(),
+        },
+        Some(Requested::Pick) => {
+            match pick_site(&state, &db, host, &s, &client, &p, posted).await {
+                Ok(Ok(id)) => {
+                    p.scope = p
+                        .scope
+                        .split(' ')
+                        .map(|w| {
+                            if w == site_token::PICK {
+                                site_token::scope(id)
+                            } else {
+                                w.to_string()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    picked = true;
+                }
+                Ok(Err(page)) => return page,
+                Err(e) => return e.into_response(),
+            }
+        }
+        None => {}
+    }
     if !client.first_party && !consented {
         let scopes: Vec<&str> = p.scope.split(' ').collect();
         return page(
@@ -542,7 +629,126 @@ async fn authorize(
             .render(),
         );
     }
-    issue_code(&db, &iss, &p, &s, consented).await
+    issue_code(&db, &iss, &p, &s, consented || picked).await
+}
+
+#[derive(Template)]
+#[template(path = "idp/site_pick.html")]
+struct SitePickPage<'a> {
+    host: &'a str,
+    handle: &'a str,
+    label: &'a str,
+    p: &'a AuthParams,
+    sites: Vec<PickRow>,
+    may_publish: bool,
+    problem: &'a str,
+}
+
+#[derive(sqlx::FromRow)]
+struct PickRow {
+    id: i64,
+    name: String,
+    host_handle: String,
+    role: String,
+}
+
+/// `site:pick` (MEMBER-SITES §4): the person chooses one of their sites, or makes a new one if
+/// they may publish (§10). `Ok(Ok(id))` once chosen; `Ok(Err(page))` shows the picker (again,
+/// with what was wrong). Only a POST from the picker's own form chooses or makes anything.
+async fn pick_site(
+    state: &AppState,
+    db: &SqlitePool,
+    host: &str,
+    s: &IdpSession,
+    client: &ClientRow,
+    p: &AuthParams,
+    posted: bool,
+) -> Result<Result<i64, Response>, AppError> {
+    let may_publish = crate::apps::account::may_publish(state, db, s.user_id).await?;
+    let mut problem = "";
+    if posted && p.step == "pick" {
+        if !p.site.is_empty() {
+            let id = site_token::parse_scope(&format!("site:{}", p.site.trim()));
+            if let Ok(Some(Requested::Site(id))) = id
+                && site_token::role_on(db, id, s.user_id).await?.is_some()
+            {
+                return Ok(Ok(id));
+            }
+            problem = "You aren't on that site.";
+        } else if !may_publish {
+            problem = "New sites aren't open yet to accounts made without an invite.";
+        } else {
+            match n3xu5_core::sites::SiteName::parse(p.new_site.trim()) {
+                Err(_) => {
+                    problem = "A site's name is 1 to 32 lowercase letters, digits or hyphens, \
+                               not starting or ending with a hyphen, and not \"media\".";
+                }
+                Ok(name) => {
+                    if let Some(id) = new_site(db, s.user_id, name.as_str()).await? {
+                        return Ok(Ok(id));
+                    }
+                    problem = "You already have a site with that name.";
+                }
+            }
+        }
+    }
+    let sites: Vec<PickRow> = sqlx::query_as(
+        "SELECT s.id, s.name, u.handle AS host_handle, sp.role
+           FROM site_people sp
+           JOIN sites s ON s.id = sp.site_id
+           JOIN users u ON u.id = s.host_user
+          WHERE sp.user_id = ? AND sp.accepted_at IS NOT NULL
+          ORDER BY u.handle, s.name",
+    )
+    .bind(s.user_id)
+    .fetch_all(db)
+    .await?;
+    let status = if problem.is_empty() {
+        StatusCode::OK
+    } else {
+        StatusCode::BAD_REQUEST
+    };
+    Ok(Err(no_store(page(
+        status,
+        SitePickPage {
+            host,
+            handle: &s.handle,
+            label: label(client, p),
+            p,
+            sites,
+            may_publish,
+            problem,
+        }
+        .render(),
+    ))))
+}
+
+/// A new site hosted by `user_id`, who is its owner from the start. `None` when they already
+/// host one of that name.
+async fn new_site(db: &SqlitePool, user_id: i64, name: &str) -> Result<Option<i64>, AppError> {
+    let mut tx = db.begin().await?;
+    let id: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO sites (host_user, name) VALUES (?, ?)
+         ON CONFLICT (host_user, name) DO NOTHING RETURNING id",
+    )
+    .bind(user_id)
+    .bind(name)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    sqlx::query(
+        "INSERT INTO site_people (site_id, user_id, role, invited_by, accepted_at)
+         VALUES (?, ?, 'owner', ?, unixepoch())",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(id))
 }
 
 fn label<'a>(client: &'a ClientRow, p: &'a AuthParams) -> &'a str {

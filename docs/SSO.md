@@ -126,6 +126,8 @@ configurable.
 | `profile` | `preferred_username`, `name` (the handle), `n3xu5_role` (`user` · `crew` · `admin`) |
 | `email` | `email`, `email_verified` (`false` = a derived address with no mailbox behind it yet) |
 | `groups` | `groups`: the role, then every grant the member holds |
+| `site:<id>` | No claims. The access token reaches that one member site's API, with the member's role on it (`MEMBER-SITES.md` §4). Only the `webcraft` client may ask, at most one site scope per request, and only for a site the member is on |
+| `site:pick` | As `site:<id>`, with the site chosen (or a new one made) on a page at the authorize step. The token response's `scope` names the `site:<id>` chosen |
 
 ID tokens from the Rust provider also carry `auth_time` and **`amr`** (RFC 8176). It is `pwd`,
 plus `mfa` when a second factor was used, plus `otp` (authenticator app) or `swk` (PGP key).

@@ -44,7 +44,8 @@ clients are Nova's parents' sites, now drafts on a Cloudflare Worker in `WebDev/
 
 ## 2. Names and addresses
 
-**⏸ Provisional until Nova confirms (member-facing names, D-34).**
+**Decided 2026-12-01 (Nova: "Keep those addresses"):** `<name>.<handle>.n3xu5.art` for sites and
+`<secret>.drafts.n3xu5.art` for drafts.
 
 - **A site** has a name, the same rules as a slug (lowercase `a-z 0-9 -`, 1 to 32 characters),
   unique per member. It belongs to one member, its **host**: the site's storage counts against
@@ -374,8 +375,8 @@ Then WebCraft's WC-16g writes the provider against a local n3xu5d (`n3xu5d.test-
 
 ## 13. Questions for Nova (defaults hold until she says otherwise)
 
-1. **The addresses** (§2): `<name>.<handle>.n3xu5.art` for sites, and `<secret>.drafts.n3xu5.art`
-   for drafts. Member-facing names, so provisional.
+1. ~~**The addresses** (§2)~~ **Answered 2026-12-01:** keep them, `<name>.<handle>.n3xu5.art` and
+   `<secret>.drafts.n3xu5.art`.
 2. **Whether the client's own domain** (Doug's) should come before or after the first parents'
    site moves over. The default is after, through `DOMAINS.md`.
 

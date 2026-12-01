@@ -3,9 +3,12 @@
 //! content.
 //!
 //! On a `/report` of kind `child-abuse`:
-//! 1. **hold**: every member page the report's "where" points at stops being served at once
-//!    (HTTP 451) and is kept unchanged: the member can't edit or delete it, or delete their
-//!    account, while the hold stands (18 U.S.C. § 2258A(h) preservation);
+//! 1. **hold**: every member page, member site or draft whose **address** the report's "where"
+//!    gives stops being served at once (HTTP 451) and is kept unchanged: the member can't edit or
+//!    delete it, or delete their account, while the hold stands (18 U.S.C. § 2258A(h)
+//!    preservation). A member named only by handle or mail address is **not** held, only listed
+//!    for the operator, who holds them from `/admin/safety` if the report is real (Nova, 12-01:
+//!    otherwise anyone could freeze anyone);
 //! 2. **log**: a `safety_events` row with the category, the ticket, the item ids and the time,
 //!    never content and never the reporter's words;
 //! 3. **alert**: the operator is notified with the event number only (the alert channel may be a
@@ -40,6 +43,9 @@ use crate::state::AppState;
 pub struct Target {
     pub handle: String,
     pub slug: String,
+    /// Named by a page address, which a CSAM report holds at once; `false` for a bare handle,
+    /// which only alerts.
+    pub by_address: bool,
 }
 
 fn handle_like(s: &str) -> bool {
@@ -76,6 +82,7 @@ pub fn resolve(member_domains: &[String], where_: &str) -> Vec<Target> {
             (handle_like(bare) && (tok.starts_with('@') || tokens.len() == 1)).then(|| Target {
                 handle: bare.to_lowercase(),
                 slug: "*".into(),
+                by_address: false,
             })
         } else {
             let with_scheme = if tok.contains("://") {
@@ -106,6 +113,7 @@ pub fn resolve(member_domains: &[String], where_: &str) -> Vec<Target> {
                 Some(Target {
                     handle: label.to_string(),
                     slug,
+                    by_address: true,
                 })
             })
         };
@@ -144,40 +152,123 @@ pub fn addresses(where_: &str) -> Vec<String> {
 }
 
 /// The members a report's "where" names, with the page slug each points at (`"*"` for a
-/// member as a whole, which is what a mail address names). Unknown names are left out.
+/// member as a whole, which is what a handle or a mail address names). Unknown names are left
+/// out.
 pub async fn named_members(
     state: &AppState,
     db: &SqlitePool,
     where_: &str,
 ) -> Result<Vec<(i64, String)>, AppError> {
+    Ok(named(state, db, where_)
+        .await?
+        .into_iter()
+        .map(|(u, s, _)| (u, s))
+        .collect())
+}
+
+/// [`named_members`], each with whether it was named by an address (a member page, a member site
+/// or a draft: held at once by a CSAM report) or only by handle or mail address (listed, not
+/// held). A site or draft address gives the slug [`site_hold_slug`] on the site's host.
+pub async fn named(
+    state: &AppState,
+    db: &SqlitePool,
+    where_: &str,
+) -> Result<Vec<(i64, String, bool)>, AppError> {
     let domains: Vec<String> = state
         .0
         .user_pages
         .iter()
         .map(|d| d.as_str().to_string())
         .collect();
-    let mut found: Vec<(i64, String)> = Vec::new();
+    let mut found: Vec<(i64, String, bool)> = Vec::new();
+    let mut add = |item: (i64, String, bool)| {
+        // An address wins over the same member named by handle.
+        if let Some(e) = found
+            .iter_mut()
+            .find(|(u, s, _)| *u == item.0 && *s == item.1)
+        {
+            e.2 |= item.2;
+        } else {
+            found.push(item);
+        }
+    };
     for t in resolve(&domains, where_) {
         let uid: Option<i64> =
             sqlx::query_scalar("SELECT id FROM users WHERE handle = ? COLLATE NOCASE")
                 .bind(&t.handle)
                 .fetch_optional(db)
                 .await?;
-        if let Some(uid) = uid
-            && !found.contains(&(uid, t.slug.clone()))
-        {
-            found.push((uid, t.slug));
+        if let Some(uid) = uid {
+            add((uid, t.slug, t.by_address));
         }
+    }
+    for (host, site) in site_addresses(state, db, where_).await? {
+        add((host, site_hold_slug(site), true));
     }
     for a in addresses(where_) {
         if let Some((uid, ..)) = crate::mail_bridge::resolve(state, db, &a).await? {
-            let t = (uid, "*".to_string());
-            if !found.contains(&t) {
-                found.push(t);
-            }
+            add((uid, "*".to_string(), false));
         }
     }
     Ok(found)
+}
+
+/// Member sites and drafts whose addresses the "where" gives (`shop.bob.n3xu5.art`,
+/// `https://<secret>.drafts.n3xu5.art/x`): `(the site's host, the site)`. A draft is found by its
+/// secret whatever its state, so a closed or expired draft's site is still held.
+async fn site_addresses(
+    state: &AppState,
+    db: &SqlitePool,
+    where_: &str,
+) -> Result<Vec<(i64, i64)>, AppError> {
+    let mut out = Vec::new();
+    for raw in where_.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
+        let tok = raw.trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\''));
+        if tok.is_empty() || tok.contains('@') {
+            continue;
+        }
+        let with_scheme = if tok.contains("://") {
+            tok.to_string()
+        } else {
+            format!("https://{tok}")
+        };
+        let Some(host) = url::Url::parse(&with_scheme)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_lowercase))
+        else {
+            continue;
+        };
+        let Ok(domain) = n3xu5_core::Domain::parse(&host) else {
+            continue;
+        };
+        let site: Option<(i64, i64)> =
+            match crate::apps::site_hosts::site_host(state, &domain) {
+                Some(crate::apps::site_hosts::SiteHost::Live { name, handle }) => {
+                    sqlx::query_as(
+                        "SELECT s.host_user, s.id FROM sites s JOIN users u ON u.id = s.host_user
+                      WHERE u.handle = ? COLLATE NOCASE AND s.name = ?",
+                    )
+                    .bind(handle)
+                    .bind(name)
+                    .fetch_optional(db)
+                    .await?
+                }
+                Some(crate::apps::site_hosts::SiteHost::Draft { secret, .. }) => sqlx::query_as(
+                    "SELECT s.host_user, s.id FROM site_versions v JOIN sites s ON s.id = v.site_id
+                      WHERE v.secret_hash = ?",
+                )
+                .bind(crate::session::sha256_hex(&secret))
+                .fetch_optional(db)
+                .await?,
+                None => None,
+            };
+        if let Some(found) = site
+            && !out.contains(&found)
+        {
+            out.push(found);
+        }
+    }
+    Ok(out)
 }
 
 /// Whether a member's page is held (a hold on the page itself or on the whole site).
@@ -231,10 +322,14 @@ pub async fn on_csam_report(
     ticket_id: i64,
     where_: &str,
 ) -> Result<i64, AppError> {
-    let found = named_members(state, db, where_).await?;
-    let items = found
+    let found = named(state, db, where_).await?;
+    let held: Vec<&(i64, String, bool)> = found.iter().filter(|(_, _, a)| *a).collect();
+    let named_only: Vec<&(i64, String, bool)> = found.iter().filter(|(_, _, a)| !*a).collect();
+    // `page:<user>:<slug>` is held; `named:<user>` was named by handle or address and isn't.
+    let items = held
         .iter()
-        .map(|(u, s)| format!("page:{u}:{s}"))
+        .map(|(u, s, _)| format!("page:{u}:{s}"))
+        .chain(named_only.iter().map(|(u, _, _)| format!("named:{u}")))
         .collect::<Vec<_>>()
         .join(" ");
     let mut tx = db.begin().await?;
@@ -245,7 +340,7 @@ pub async fn on_csam_report(
     .bind(&items)
     .fetch_one(&mut *tx)
     .await?;
-    for (uid, slug) in &found {
+    for (uid, slug, _) in &held {
         sqlx::query("INSERT INTO content_holds (user_id, slug, event_id) VALUES (?, ?, ?)")
             .bind(uid)
             .bind(slug)
@@ -254,12 +349,20 @@ pub async fn on_csam_report(
             .await?;
     }
     tx.commit().await?;
+    let named_note = if named_only.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " {} member(s) named only by handle or address: not held; hold them from /admin/safety if the report is real.",
+            named_only.len()
+        )
+    };
     crate::alerts::notify(
         state,
         "n3xu5: safety event",
         format!(
-            "Safety event #{event_id}: a report of suspected child sexual abuse material. {} item(s) held automatically; nothing was viewed. What n3xu5 holds for the CyberTipline report, without content: /admin/safety",
-            found.len()
+            "Safety event #{event_id}: a report of suspected child sexual abuse material. {} item(s) held automatically; nothing was viewed.{named_note} What n3xu5 holds for the CyberTipline report, without content: /admin/safety",
+            held.len()
         ),
     );
     Ok(event_id)
@@ -307,6 +410,40 @@ async fn page(
             .iter()
             .find(|(k, _)| k == "lift")
             .and_then(|(_, v)| v.parse().ok());
+        // `hold=<event>:<member>`: hold everything of a member a report named only by handle or
+        // address (CP-11, Nova 12-01: those alert rather than hold by themselves).
+        let place: Option<(i64, i64)> = f
+            .iter()
+            .find(|(k, _)| k == "hold")
+            .and_then(|(_, v)| v.split_once(':'))
+            .and_then(|(e, u)| Some((e.parse().ok()?, u.parse().ok()?)));
+        if let Some((event, uid)) = place {
+            let items: Option<String> = sqlx::query_scalar(
+                "SELECT items FROM safety_events WHERE id = ? AND category = 'csam-report'",
+            )
+            .bind(event)
+            .fetch_optional(&db)
+            .await?;
+            let named = items.is_some_and(|i| i.split(' ').any(|w| w == format!("named:{uid}")));
+            if named {
+                sqlx::query(
+                    "INSERT INTO content_holds (user_id, slug, event_id)
+                     SELECT ?1, '*', ?2 WHERE NOT EXISTS (SELECT 1 FROM content_holds
+                       WHERE user_id = ?1 AND slug = '*' AND event_id = ?2 AND lifted_at IS NULL)",
+                )
+                .bind(uid)
+                .bind(event)
+                .execute(&db)
+                .await?;
+                tracing::info!(
+                    event,
+                    user_id = uid,
+                    by = sess.user_id.0,
+                    "safety hold placed by an admin"
+                );
+                note = "<p class=\"ok\">held: everything of that member's.</p>".into();
+            }
+        }
         if let Some(hold) = hold {
             let mut tx = db.begin().await?;
             let row: Option<(i64, String)> = sqlx::query_as(
@@ -362,6 +499,31 @@ async fn page(
         .fetch_all(&db)
         .await?;
         html.push_str("<ul>\n");
+        // Members the report named only by handle or address: listed, not held until an admin
+        // says so.
+        for uid in items
+            .split(' ')
+            .filter_map(|w| w.strip_prefix("named:"))
+            .filter_map(|u| u.parse::<i64>().ok())
+        {
+            let handle: Option<String> =
+                sqlx::query_scalar("SELECT handle FROM users WHERE id = ?")
+                    .bind(uid)
+                    .fetch_optional(&db)
+                    .await?;
+            let held_whole = holds
+                .iter()
+                .any(|(_, u, s, lifted)| *u == uid && s == "*" && lifted.is_none());
+            html.push_str(&format!(
+                "<li><strong>{}</strong> (member #{uid}) was named by handle or address only, so nothing was held automatically.{}</li>\n",
+                esc(handle.as_deref().unwrap_or("account deleted")),
+                if held_whole || handle.is_none() {
+                    String::new()
+                } else {
+                    format!(" <form method=\"post\" action=\"/admin/safety\"><button name=\"hold\" value=\"{id}:{uid}\">hold everything of theirs</button></form>")
+                }
+            ));
+        }
         for (hold_id, uid, slug, lifted) in holds {
             let who: Option<Who> = sqlx::query_as(
                 "SELECT handle, home_domain, created_at, last_sign_in FROM users WHERE id = ?",
@@ -405,7 +567,13 @@ async fn page(
                 esc(home.as_deref().unwrap_or(&domain)),
                 fmt_time(created),
                 fmt_time(last),
-                if slug == "*" { "the whole site".to_string() } else { format!("<code>{}</code>", esc(&addr(&slug))) },
+                if slug == "*" {
+                    "everything of theirs".to_string()
+                } else if let Some(site) = slug.strip_prefix("site:") {
+                    format!("their site #{}", esc(site))
+                } else {
+                    format!("<code>{}</code>", esc(&addr(&slug)))
+                },
                 lifted.map_or_else(String::new, |t| format!(" · lifted {}", fmt_time(Some(t)))),
                 page_lines,
                 if lifted.is_none() {
@@ -434,6 +602,16 @@ mod tests {
         Target {
             handle: h.into(),
             slug: s.into(),
+            by_address: true,
+        }
+    }
+
+    /// A member named by handle alone.
+    fn th(h: &str) -> Target {
+        Target {
+            handle: h.into(),
+            slug: "*".into(),
+            by_address: false,
         }
     }
 
@@ -444,7 +622,7 @@ mod tests {
         assert_eq!(resolve(&d, "bob.n3xu5.art/p/Zine/"), vec![t("bob", "zine")]);
         assert_eq!(
             resolve(&d, "see @Carol, and bob.n3xu5.art/other"),
-            vec![t("carol", "*"), t("bob", "*")]
+            vec![th("carol"), t("bob", "*")]
         );
         assert_eq!(
             resolve(&d, "https://evil.example/x evil.example a.b.n3xu5.art"),
@@ -455,7 +633,7 @@ mod tests {
             vec![t("bob", "a")]
         );
         assert!(resolve(&d, "x").is_empty(), "one letter isn't a handle");
-        assert_eq!(resolve(&d, "bob"), vec![t("bob", "*")], "a lone handle");
+        assert_eq!(resolve(&d, "bob"), vec![th("bob")], "a lone handle");
         assert_eq!(
             resolve(&d, "the user bob posted it"),
             vec![],

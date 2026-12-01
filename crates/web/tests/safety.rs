@@ -137,7 +137,15 @@ async fn the_alert_and_the_log_name_no_one_and_carry_no_content() {
 async fn the_admin_page_shows_the_draft_without_content_and_can_lift_the_hold() {
     let state = instance().await;
     published(&state).await;
+    // A bare handle (Nova, 12-01): listed for the admin, not held, so nobody can freeze anyone.
     report(&state, "child-abuse", "@bob").await;
+    assert_eq!(visit(&state, "/").await.status, StatusCode::OK);
+    let sent = state.0.alerts_sent.lock().unwrap().clone();
+    assert!(
+        sent[0].contains("0 item(s) held") && sent[0].contains("1 member(s) named only"),
+        "{sent:?}"
+    );
+    assert!(!sent[0].contains("bob"), "{sent:?}");
 
     // Not for members.
     assert_eq!(
@@ -153,16 +161,57 @@ async fn the_admin_page_shows_the_draft_without_content_and_can_lift_the_hold() 
         "{}",
         page.body
     );
-    assert!(page.body.contains("the whole site"));
+    assert!(
+        page.body.contains("named by handle or address only"),
+        "{}",
+        page.body
+    );
     assert!(!page.body.contains(SECRET_CONTENT) && !page.body.contains(REPORTER_WORDS));
     assert!(
         !page.body.contains("href=\"https://bob."),
         "never a link to the reported page"
     );
+    // The admin holds them.
+    let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let placed = root
+        .send(
+            Request::post("/admin/safety")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .header("origin", format!("https://{COOP}")),
+            Body::from(format!("hold=1:{bob}")),
+        )
+        .await;
+    assert!(
+        placed.body.contains("everything of theirs"),
+        "{}",
+        placed.body
+    );
     assert_eq!(
         visit(&state, "/").await.status,
         StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS
     );
+    // Only someone an event named: another member can't be held through this form.
+    let root_id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'root'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    root.send(
+        Request::post("/admin/safety")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header("origin", format!("https://{COOP}")),
+        Body::from(format!("hold=1:{root_id}")),
+    )
+    .await;
+    let holds_on_root: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM content_holds WHERE user_id = ?")
+            .bind(root_id)
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+    assert_eq!(holds_on_root, 0);
 
     let hold: i64 = sqlx::query_scalar("SELECT id FROM content_holds")
         .fetch_one(&state.db().await)
@@ -209,4 +258,55 @@ async fn other_kinds_and_unresolvable_places_hold_nothing() {
         sent.iter().any(|s| s.contains("0 item(s) held")),
         "{sent:?}"
     );
+}
+
+#[tokio::test]
+async fn a_report_giving_a_site_or_draft_address_holds_that_site() {
+    let state = instance().await;
+    let db = state.db().await;
+    let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let site = |name: &'static str| {
+        let db = db.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "INSERT INTO sites (host_user, name) VALUES (?, ?) RETURNING id",
+            )
+            .bind(bob)
+            .bind(name)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        }
+    };
+    let shop = site("shop").await;
+    let blog = site("blog").await;
+    let other = site("other").await;
+    let secret = "abcdefghijklmnopqrstuvwxyz";
+    sqlx::query(
+        "INSERT INTO site_versions (site_id, state, secret_hash, expires_at) VALUES (?, 'closed', ?, 0)",
+    )
+    .bind(blog)
+    .bind(n3xu5_web::session::sha256_hex(secret))
+    .execute(&db)
+    .await
+    .unwrap();
+    let held = |id: i64| {
+        let db = db.clone();
+        async move { n3xu5_web::apps::safety::site_held(&db, id).await.unwrap() }
+    };
+
+    report(
+        &state,
+        "child-abuse",
+        &format!("https://shop.bob.{COOP}/menu.html and {secret}.drafts.{COOP}"),
+    )
+    .await;
+    assert!(held(shop).await, "the live site's address");
+    assert!(held(blog).await, "a draft's address, even a closed one");
+    assert!(!held(other).await, "nothing else of bob's");
+    let sent = state.0.alerts_sent.lock().unwrap().clone();
+    assert!(sent[0].contains("2 item(s) held"), "{sent:?}");
 }

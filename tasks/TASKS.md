@@ -2491,7 +2491,7 @@ build for wasm32 (`just wasm`).
 5. `lookup(&Manifest, Option<&Manifest>, request_path) -> Lookup` as §6's lookup, the second
    manifest being a draft's review layer (§6, amended 11-30), looked in first (`File(i)`, `Redirect(String)`,
    `NotFound404(Option<i>)`).
-6. `check_note(bytes, known_schemas) -> Result<Vec<String>, NoteError>`: §8's three checks, the
+6. `check_note(bytes, known_versions) -> Result<Vec<String>, NoteError>`: §8's three checks, the
    upload ids it names returned for the caller to verify. Use `serde_json` (already in the
    workspace).
 

@@ -11,6 +11,5 @@ workspace = true
 
 [dependencies]
 regex = { workspace = true }
-
-[dev-dependencies]
 serde_json = { workspace = true }
+unicode-normalization = { workspace = true }

@@ -11,6 +11,7 @@ pub mod names;
 pub mod policy;
 pub mod roles;
 pub mod security;
+pub mod sites;
 
 pub use error::CoreError;
 pub use ids::*;

@@ -248,13 +248,14 @@ use `files` only, so going live never carries the review layer. Shared blobs are
 
 ## 8. Review notes
 
-- **The format is WebCraft's:** `docs/schema/review-notes.schema.json` in WebCraft, version 1.
-  Today's shape is p0rkch0p's `handleSend`: name, general comments, fills, answers, comments, and
-  the uploads it sent first.
+- **The format is WebCraft's:** `docs/schema/review-notes.schema.json` in WebCraft, version 1
+  (published with WC-16b): `format`, `version`, the page, who sent it, general words, fills,
+  answers, notes, and the uploads it sent first.
 - **n3xu5d checks only what it must,** with no JSON Schema crate (AGENTS.md: no new crates):
   - the body is a JSON object of at most 256 KiB;
-  - its `schema` field is a version it knows;
-  - every upload `key` it names belongs to that draft and isn't named by another note.
+  - its `format` is `webcraft-review-notes` and its `version` one it knows (1 today);
+  - every upload `key` in its `uploads` list belongs to that draft and isn't named by another
+    note.
 
   It then stores the body as received, beside the server's own fields (when, which version).
   WebCraft validates the full schema when it reads. A copy of the schema and one example go into
@@ -368,4 +369,3 @@ Then WebCraft's WC-16g writes the provider against a local n3xu5d (`n3xu5d.test-
 
 - On-demand TLS against this Caddy (2.11.8 with the Cloudflare DNS module) on the box. RS-124
   tries it on the test deploy first.
-- WebCraft's schema, which isn't published yet. §8's checks are written against p0rkch0p's shape.

@@ -47,6 +47,7 @@ pub mod project;
 pub mod rows;
 pub mod safety;
 pub mod settings;
+pub mod site_hosts;
 pub mod sites;
 pub mod support;
 

@@ -95,6 +95,7 @@ const RESERVED_HANDLES: &[&str] = &[
     "cdn",
     "chat",
     "dev",
+    "drafts",
     "element",
     "files",
     "ftp",

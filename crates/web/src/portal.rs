@@ -178,7 +178,7 @@ fn safe_rel(path: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-fn percent_decode(s: &str) -> Option<String> {
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -259,7 +259,7 @@ async fn media(
 /// many bytes; a missing or too-large end is the last byte. `None` is `416 Invalid Range`
 /// (the reference also passes some impossible ranges to R2, which then errors; those are
 /// refused here).
-fn parse_range(h: &str, size: u64) -> Option<(u64, u64)> {
+pub(crate) fn parse_range(h: &str, size: u64) -> Option<(u64, u64)> {
     let spec = h.strip_prefix("bytes=")?;
     let (a, b) = spec.split_once('-')?;
     let digits = |s: &str| s.bytes().all(|c| c.is_ascii_digit());

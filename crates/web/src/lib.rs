@@ -99,6 +99,11 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
     if state.0.config.test_mode && req.uri().path() == "/__test/reset" {
         return next.run(req).await;
     }
+    // Caddy's on-demand TLS question: answered before any tenant is looked up, because it comes
+    // from the box itself (a loopback `Host`), and 404s for anyone else.
+    if req.uri().path() == "/tls/ask" {
+        return apps::site_hosts::tls_ask(&state, req.headers(), req.uri()).await;
+    }
     // Fonts answer on every host, member sites and project sites included.
     if let Some(font) = fonts::serve(&req) {
         return font;
@@ -136,6 +141,18 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
         });
         if let Some(label) = member_site {
             return user_pages::serve(&state, &label, req.uri().path()).await;
+        }
+        // `<name>.<handle>.<coop domain>` and `<secret>.drafts.<coop domain>`: a member's
+        // site and a draft of one (MEMBER-SITES.md §2), answered whole by `apps::site_hosts`.
+        if let Some(d) = domain.as_ref()
+            && let Some(site) = apps::site_hosts::site_host(&state, d)
+        {
+            let ip = client_ip(
+                &state,
+                req.headers(),
+                req.extensions().get::<ConnectInfo<SocketAddr>>(),
+            );
+            return apps::site_hosts::serve(&state, site, d, &ip, req).await;
         }
         return AppError::new(StatusCode::MISDIRECTED_REQUEST, "unknown host").into_response();
     };

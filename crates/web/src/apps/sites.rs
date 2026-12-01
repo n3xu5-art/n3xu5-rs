@@ -112,7 +112,7 @@ fn is_sha256(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn hex_to_bytes(s: &str) -> Option<[u8; 32]> {
+pub(super) fn hex_to_bytes(s: &str) -> Option<[u8; 32]> {
     if !is_sha256(s) {
         return None;
     }
@@ -125,7 +125,7 @@ fn hex_to_bytes(s: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn to_hex(bytes: &[u8]) -> String {
+pub(super) fn to_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::with_capacity(64), |mut s, b| {
         let _ = write!(s, "{b:02x}");

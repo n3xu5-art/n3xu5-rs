@@ -29,7 +29,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | Archiving the JS site, D-37: your go for the D1/R2 export, then deleting the dormant Workers and p0rkch0p-intake's (D-45) in the 11-25 window; archiving the GitHub repo in its settings | `docs/ARCHIVE-JS.md` |
 | Restore a backup downloaded from B2 | `docs/RUNBOOK-b2-restore.md` |
 | The weekly deploy, Wednesday 01:00 ET | `docs/RUNBOOK-weekly-deploy.md` |
-| Where Jellyfin runs, how big the library gets, whether friends watch, the VPS's bandwidth (facts only you know; the design questions are D-41) | `docs/design/MEDIA.md` §4 |
+| Media library to B2 (12-01): plug in the Lexar; one `sudo` block (`/srv/media`, `user_allow_other`); crypt password into `Passwords.kdbx`; add the library in Jellyfin. Still open: the VPS's bandwidth, for members' Jellyfins later | `docs/design/MEDIA.md` top; Nova's Steps page |
 | Governance path | Vault `00-core/governance/governance-options.md` |
 | Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |

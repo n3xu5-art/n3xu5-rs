@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 264 (264 distinct method/path pairs)
+- **Registrations:** 277 (277 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -113,6 +113,19 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:51` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:46` | site |
 | POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:52` | site |
+| GET | `/api/sites/{id}` | `info` | `crates/web/src/apps/sites.rs:48` | site |
+| PUT | `/api/sites/{id}/blobs/{sha256}` | `put_blob` | `crates/web/src/apps/sites.rs:53` | site |
+| POST | `/api/sites/{id}/drafts` | `new_draft` | `crates/web/src/apps/sites.rs:49` | site |
+| POST | `/api/sites/{id}/drafts/{v}/close` | `close` | `crates/web/src/apps/sites.rs:56` | site |
+| POST | `/api/sites/{id}/drafts/{v}/finish` | `finish` | `crates/web/src/apps/sites.rs:54` | site |
+| POST | `/api/sites/{id}/drafts/{v}/link` | `relink` | `crates/web/src/apps/sites.rs:55` | site |
+| POST | `/api/sites/{id}/golive` | `golive` | `crates/web/src/apps/sites.rs:59` | site |
+| GET | `/api/sites/{id}/golive/{r}` | `golive_state` | `crates/web/src/apps/sites.rs:63` | site |
+| GET | `/api/sites/{id}/notes` | `notes` | `crates/web/src/apps/sites.rs:64` | site |
+| POST | `/api/sites/{id}/notes/{n}/done` | `note_done` | `crates/web/src/apps/sites.rs:66` | site |
+| GET | `/api/sites/{id}/uploads/{key}` | `upload` | `crates/web/src/apps/sites.rs:65` | site |
+| GET | `/api/sites/{id}/versions` | `versions` | `crates/web/src/apps/sites.rs:57` | site |
+| GET | `/api/sites/{id}/versions/{v}/files` | `version_files` | `crates/web/src/apps/sites.rs:58` | site |
 | GET | `/apps` | `apps` | `crates/web/src/apps/craft.rs:15` | site |
 | GET | `/auth/callback` | `callback` | `crates/web/src/rp.rs:54` | site |
 | POST | `/auth/elevate` | `op_elevate` | `crates/web/src/apps/admin.rs:41` | site |

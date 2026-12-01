@@ -83,6 +83,55 @@ pub struct Config {
     /// What the co-op is raising money for, shown on `/finances` (none: the reference's page).
     #[serde(default)]
     pub finances: FinancesConfig,
+    /// Member sites published from WebCraft (MEMBER-SITES.md §7).
+    #[serde(default)]
+    pub sites: SitesConfig,
+}
+
+/// The machine bounds on member sites (MEMBER-SITES.md §7; D-47, D-52).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SitesConfig {
+    /// Bytes in any one file (default 25 MiB).
+    #[serde(default = "default_site_file")]
+    pub max_file_bytes: u64,
+    /// Files in one version (default 10,000).
+    #[serde(default = "default_site_files")]
+    pub max_files: usize,
+    /// Unfinished drafts one site may have open at once (default 5). Each is dropped a day
+    /// after it was made if it still isn't finished.
+    #[serde(default = "default_open_drafts")]
+    pub open_drafts: i64,
+    /// Days a draft's link works after `finish` or `link` (default 90).
+    #[serde(default = "default_draft_link_days")]
+    pub draft_link_days: i64,
+}
+
+impl Default for SitesConfig {
+    fn default() -> SitesConfig {
+        SitesConfig {
+            max_file_bytes: default_site_file(),
+            max_files: default_site_files(),
+            open_drafts: default_open_drafts(),
+            draft_link_days: default_draft_link_days(),
+        }
+    }
+}
+
+fn default_site_file() -> u64 {
+    25 * 1024 * 1024
+}
+
+fn default_site_files() -> usize {
+    10_000
+}
+
+fn default_open_drafts() -> i64 {
+    5
+}
+
+fn default_draft_link_days() -> i64 {
+    90
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

@@ -608,7 +608,7 @@ async fn reset(
 }
 
 /// The outside address of a confirmed email sign-in factor.
-async fn outside_address(
+pub(crate) async fn outside_address(
     state: &AppState,
     db: &SqlitePool,
     user_id: i64,

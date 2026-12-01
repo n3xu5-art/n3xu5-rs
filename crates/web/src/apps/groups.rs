@@ -339,7 +339,11 @@ fn declared_len(headers: &HeaderMap, raw: &Body) -> Option<usize> {
 }
 
 /// The owner's per-member quota, else `[files] default_quota`.
-async fn quota_of(db: &SqlitePool, state: &AppState, owner_id: i64) -> Result<i64, AppError> {
+pub(super) async fn quota_of(
+    db: &SqlitePool,
+    state: &AppState,
+    owner_id: i64,
+) -> Result<i64, AppError> {
     let q: Option<i64> = sqlx::query_scalar("SELECT files_quota FROM users WHERE id = ?")
         .bind(owner_id)
         .fetch_one(db)

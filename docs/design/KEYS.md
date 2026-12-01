@@ -12,7 +12,7 @@ file; "stay unlocked on this device" is offered, off by default.
 Most of Proton's model is already there:
 
 - **The user data key (UDK)**, 32 random bytes made in the browser, encrypts file contents and
-  names (AES-GCM).
+  names (AES-GCM, NIST SP 800-38D).
 - **A data keypair** (curve25519), generated in the browser. Mail is encrypted to its public key
   (`users.data_pubkey`); its private key is stored **encrypted under the UDK**
   (`data_privkey_wrapped`).

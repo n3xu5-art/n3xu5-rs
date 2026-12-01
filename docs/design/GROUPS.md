@@ -11,9 +11,9 @@ operator can read through), so these live in n3xu5d, next to the members' keys.
   and an encrypted name. The server can see that a group exists, who's in it and when things
   happen. It can't see the name or anything inside.
 - The **group key** is 32 random bytes made in the owner's browser. It never reaches the server
-  unwrapped. For each member, the browser encrypts it to their `data_pubkey` (OpenPGP, the same
+  unwrapped. For each member, the browser encrypts it to their `data_pubkey` (OpenPGP, RFC 9580, the same
   key mail uses), and the server stores that armored message in `group_keys`.
-- **Everything inside** is AES-GCM under the group key: file bodies and names, topics, posts.
+- **Everything inside** is AES-GCM (NIST SP 800-38D) under the group key: file bodies and names, topics, posts.
   Each item records the key `version` that encrypted it.
 - **Removing a member rotates the key:** the owner's browser makes a new key and wraps it for the
   remaining members. New content uses it. Old versions stay, so remaining members keep reading

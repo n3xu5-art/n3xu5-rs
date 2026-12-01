@@ -260,7 +260,7 @@ A short audit against D-50. ✅ supported, ◐ partly, ✗ not yet.
 | Office formats | OOXML, ODF, PDF | ✅ through the Craft apps and LibreOffice; ODS write is upstream's gap (`0003-gridcraft-ods.md`) |
 | Contacts, calendars | CardDAV, CalDAV | ✗ (upstream has `craft-dav`, `craft-ical`, `craft-vcard`) |
 | Mail | JMAP, IMAP | ◐ (the mail bridge). **D-51:** MailCraft becomes the client; its browser build speaks JMAP, so n3xu5 serving JMAP is what lets it read our mail |
-| Encryption | OpenPGP | ✅ (rPGP) |
+| Encryption | OpenPGP (RFC 9580) | ✅ (rPGP) |
 | Chat | Matrix | ✅ bridged |
 | Forum | ActivityPub (Lemmy) | ◐ spike |
 | Photos | Immich API, Google Picker, Takeout | ✗ (§4) |

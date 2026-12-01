@@ -93,11 +93,11 @@ These are ours to fix, cheap, and they're where "seven ways" is literally true:
 | Job | Rust | JavaScript | Verdict |
 |---|---|---|---|
 | OpenPGP | `crates/pgp` (rPGP) | `openpgp.min.mjs`, 553 KB | **merge into Rust:** PLAN 4.1, the browser runs `crates/pgp` and `crates/client` as WebAssembly. This is the single biggest cut available: half a megabyte of vendored JavaScript and a second implementation of the crypto members rely on |
-| Key derivation (Argon2id, HKDF, AES-GCM) | `crates/client` | `udk.mjs` 19 KB, `argon2id.min.mjs` 14 KB | **merge**, same step; test vectors hold the two together until then |
+| Key derivation (Argon2id, HKDF, AES-GCM per NIST SP 800-38D) | `crates/client` | `udk.mjs` 19 KB, `argon2id.min.mjs` 14 KB | **merge**, same step; test vectors hold the two together until then |
 | Password split | `crates/client` | `split.mjs` | **merge**, same step |
 | Markdown | two renderers | `md.mjs` | **merge** (§4) |
 | Date display | `jsdate.rs` (server prints UTC) | `datefmt.mjs` (restyles in the browser, using the browser's own `Intl`) | **keep:** the browser's calendar and time-zone data is the reason it's there; shipping that data ourselves would be the heavier choice |
-| Passkeys | `webauthn-rs` | `passkey.mjs` (3 KB, the browser ceremony) | **keep:** WebAuthn only exists as a browser API |
+| Passkeys | `webauthn-rs` | `passkey.mjs` (3 KB, the browser ceremony) | **keep:** WebAuthn (W3C Level 3, 2026) only exists as a browser API |
 | Sign-in for other sites | `crates/oidc-rp` (11-12), which n3xu5d's own `rp.rs` also uses | `clients/web/oidc-rp.mjs` | **keep both** until the last JavaScript site is ported (D-33): same checks, same codes, the same test cases |
 
 ## 6. Across the other repos

@@ -329,7 +329,7 @@ Content-Transfer-Encoding: 7bit
 
 ### Errors and rate
 
-- **Request-level errors** are RFC 7807 problem JSON, as RFC 8620 §3.6.1 lists them. Method-level
+- **Request-level errors** are RFC 7807 problem JSON (RFC 9457 has since replaced 7807 with the same format), as RFC 8620 §3.6.1 lists them. Method-level
   errors go in the method response.
 - **No per-account rate limit** (D-52, 11-27: limits protect security, not usage). A member
   whom others report gets slowed by the abuse-report slow-down (queue row 39), which answers

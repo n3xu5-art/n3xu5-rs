@@ -64,7 +64,7 @@ member must do.
 - **Member does:** nothing for the server. For the native client, run one verify command, or let
   the app check its own update.
 - **Releases:** sign tarballs and the image digest with the same key class as the canary
-  (OpenPGP, already in `crates/pgp`). Publish `SHA256SUMS` plus a signature next to the canary.
+  (OpenPGP, RFC 9580, already in `crates/pgp`). Publish `SHA256SUMS` plus a signature next to the canary.
 
 ### 2.2 Transparency logs and independent rebuilders
 

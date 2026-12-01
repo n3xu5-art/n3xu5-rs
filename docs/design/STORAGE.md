@@ -9,7 +9,7 @@ The store (`crates/store`, on `object_store`) can talk to any S3-compatible serv
 feature flag. But sending objects there as they are would show the company:
 - **who owns what:** object names carry the member's number (`u/<user>/<random>.bin` for files,
   `<user>/<uuid>` for mail, `<user>/<slug>` for pages);
-- **who mail is for:** encrypted mail is OpenPGP, whose header names the recipient's key id;
+- **who mail is for:** encrypted mail is OpenPGP (RFC 9580), whose header names the recipient's key id;
 - **sizes and timing:** exact lengths, and when each object was written and read.
 The contents of files and mail are already encrypted in the member's browser; these leaks are
 the metadata around them.

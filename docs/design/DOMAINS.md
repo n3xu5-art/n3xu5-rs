@@ -51,7 +51,7 @@ domain elsewhere at any time.
 1. In the project's settings, an admin enters the domain. n3xu5d shows:
    - a **TXT record** to prove ownership (`_n3xu5-verify.<domain>` = a random token);
    - the **A/AAAA or CNAME** to point at us;
-   - optionally **MX, SPF, DKIM and DMARC** for mail on that domain (with Stalwart, RS-42).
+   - optionally **MX, SPF, DKIM and DMARC** (DMARC is RFC 9989, which replaced RFC 7489 in May 2026) for mail on that domain (with Stalwart, RS-42).
 2. n3xu5d checks the TXT record and marks the domain verified.
 3. **Certificates on demand:** Caddy's `on_demand_tls` calls an `ask` URL on n3xu5d
    (`GET /internal/tls-ask?domain=…`, reachable only from Caddy) that says yes **only for

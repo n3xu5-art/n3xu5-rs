@@ -10,7 +10,7 @@ ships a release every three or four days, each with `mailcraft-web-<v>.zip`, `SH
 a signature. Desktop accounts are IMAP/SMTP, Microsoft 365 (EWS/Graph) and Google; the browser
 build speaks **JMAP** (RFC 8620/8621, and RFC 9610 for contacts). It reads `.eml`, `.mbox`, `.ics`,
 `.vcf` and `.pst`, and has rules, a calendar and tasks. An MCP server and a CLI drive every
-command. It uses **rPGP**, the same OpenPGP library as `n3xu5-pgp`.
+command. It uses **rPGP**, the same OpenPGP (RFC 9580) library as `n3xu5-pgp`.
 
 ## 1. What n3xu5's mail is today
 

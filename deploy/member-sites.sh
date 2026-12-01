@@ -7,6 +7,13 @@
 #                                  unless /opt/caddy/cloudflare.env holds the token. Puts Caddy back
 #                                  by itself if the new one doesn't answer.
 #   deploy/member-sites.sh dns     Nova: point *.n3xu5.art at the box. Do this after go.
+#   deploy/member-sites.sh sites   member sites (MEMBER-SITES §2, RS-124): a DNS-01 wildcard for
+#                                  *.drafts.n3xu5.art, and on-demand certificates for
+#                                  <name>.<handle>.n3xu5.art that n3xu5d's /tls/ask says are live.
+#                                  A graceful reload; puts the old Caddyfile back by itself if
+#                                  n3xu5.art, sso or headscale stop answering. Needs the deploy
+#                                  that has /tls/ask (66b1ac8 or later) live first. DNS needs no
+#                                  change: *.n3xu5.art already answers for the deeper names.
 #
 # The token belongs to Caddy alone: Cloudflare, DNS edit, this zone only.
 set -Eeuo pipefail
@@ -17,7 +24,7 @@ IP=9.247.136.78
 APEX=n3xu5.art
 TOKEN=$HOME/.config/n3xu5/cloudflare-dns.token
 API=https://api.cloudflare.com/client/v4
-cmd=${1:?usage: $0 build|go|dns}
+cmd=${1:?usage: $0 build|go|dns|sites}
 
 cf() { # method path [json]
   local h; h=$(mktemp); chmod 600 "$h"
@@ -117,5 +124,79 @@ dns)
   cf PUT "/zones/$z/dns_records/$id" "{\"type\":\"A\",\"name\":\"*.$APEX\",\"content\":\"$IP\",\"ttl\":1,\"proxied\":false}" \
     | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["success"], d; print("DNS:", d["result"]["name"], d["result"]["content"])'
   ;;
-*) echo "usage: $0 build|go|dns" >&2; exit 2 ;;
+sites)
+  ssh "$VPS" bash -s <<'REMOTE'
+set -Eeuo pipefail
+FILE=/opt/caddy/Caddyfile
+ENVF=/opt/caddy/cloudflare.env
+fail() { echo "FAIL: $*" >&2; exit 1; }
+[ -s "$ENVF" ] || fail "no token at $ENVF (run 'go' first)"
+docker exec n3xu5d wget -q -O /dev/null -S 'http://127.0.0.1:8080/tls/ask?domain=x.y.n3xu5.art' 2>&1 | grep -q ' 404' \
+  || fail "n3xu5d has no /tls/ask yet: deploy 66b1ac8 or later first"
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+cp -p "$FILE" "$FILE.before-sites-$stamp"
+python3 -I - "$FILE" <<'PY'
+import sys
+path = sys.argv[1]
+s = open(path).read()
+ask = "\ton_demand_tls {\n\t\task http://n3xu5d:8080/tls/ask\n\t}\n"
+if "on_demand_tls" not in s:
+    lines = s.split("\n")
+    first = next((i for i, l in enumerate(lines) if l.strip() and not l.strip().startswith("#")), None)
+    if first is not None and lines[first].strip() == "{":
+        lines.insert(first + 1, ask.rstrip("\n"))
+        s = "\n".join(lines)
+    else:
+        s = "{\n" + ask + "}\n\n" + s
+if "*.drafts.n3xu5.art {" not in s:
+    s += """
+# Member sites' drafts (MEMBER-SITES.md §2): one DNS-01 wildcard, so no draft's name reaches a
+# certificate log.
+*.drafts.n3xu5.art {
+\ttls {
+\t\tdns cloudflare {env.CLOUDFLARE_API_TOKEN}
+\t}
+\tencode zstd gzip
+\treverse_proxy n3xu5d:8080
+}
+
+# Member sites live at <name>.<handle>.n3xu5.art: a certificate each, only for a name n3xu5d's
+# /tls/ask says is a live, unheld site. Named sites above win over this catch-all.
+https:// {
+\ttls {
+\t\ton_demand
+\t}
+\tencode zstd gzip
+\treverse_proxy n3xu5d:8080
+}
+"""
+open(path, "w").write(s)
+PY
+put_back() {
+  cp -p "$FILE.before-sites-$stamp" "$FILE"
+  docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || true
+}
+docker run --rm --env-file "$ENVF" -v "$FILE:/etc/caddy/Caddyfile:ro" localhost/caddy:cloudflare \
+  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
+  || { put_back; fail "the new Caddyfile doesn't validate; the old one is back"; }
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
+  || { put_back; fail "Caddy refused the reload; it kept the old config, and the old file is back"; }
+answers() { curl -s -o /dev/null -m 5 -w '%{http_code}' --resolve "$1:443:127.0.0.1" "https://$1/" | grep -q '^[234]'; }
+ok=""
+for _ in $(seq 1 20); do
+  answers n3xu5.art && answers sso.n3xu5.art && answers headscale.n3xu5.art && { ok=1; break; }
+  sleep 1
+done
+[ -n "$ok" ] || { put_back; fail "a main site stopped answering; the old Caddyfile is back"; }
+echo "Caddy reloaded with member sites"
+probe=aaaaaaaaaaaaaaaaaaaaaaaaaa.drafts.n3xu5.art
+for _ in $(seq 1 90); do
+  code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' --resolve "$probe:443:127.0.0.1" "https://$probe/" || true)
+  [ "$code" = 404 ] && { echo "drafts wildcard certificate in place (an unknown draft is n3xu5d's 404)"; exit 0; }
+  sleep 2
+done
+echo "WARN: the drafts certificate isn't there yet; Caddy keeps trying. Check: docker logs caddy 2>&1 | grep drafts | tail" >&2
+REMOTE
+  ;;
+*) echo "usage: $0 build|go|dns|sites" >&2; exit 2 ;;
 esac

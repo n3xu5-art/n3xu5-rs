@@ -97,7 +97,13 @@ The last should print `303` (a new game redirects to its link). Afterwards: reco
 commit in `docs/TEST-DEPLOY.md` and `~/DevOps/STATE.md`. The next `main` deploy goes out on top of
 it, since `main` has the same game commits.
 
-## Held: the serious updates (was "this week", 11-18; live is `31d80fc`)
+## 12-02: the held updates and member sites (prepared 12-01; live is `31d80fc` plus the games)
+
+Nova held the serious updates on 11-18 for "another week or two"; that is up at this window. One
+`redeploy.sh` of `main` ships all of it, member sites (RS-118 to RS-123) included, so **everything
+under "Nova confirms first" needs an answer before step 1.** About 300 commits since `31d80fc`;
+`git log --oneline 31d80fc..HEAD` has the full list. If any answer is "not yet", the deploy waits:
+there is no partial `main` deploy, only another branch like `release/games`.
 
 ### Nova confirms first
 
@@ -129,6 +135,15 @@ it, since `main` has the same game commits.
       designer, the FOIA requesters and the two 2018 editions (`docs/design/COLLECTION-DECK.md` §6).
       Drop it by removing its line from `games.rs`'s `routes()`.
 - [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
+- [ ] **Member sites (D-53, `docs/design/MEMBER-SITES.md`):** a member who may publish pages may
+      also make sites (`/sites`), several files and versions each, at `<name>.<handle>.n3xu5.art`
+      (addresses decided 12-01), with private drafts at `<secret>.drafts.n3xu5.art` that take
+      reviewers' notes and photos. Only an owner, freshly signed in, makes a version live, on
+      `n3xu5.art/sites/…`. Pages by request (11-06) still decides who may publish. `/sites` says
+      plainly that drafts and notes aren't end-to-end encrypted. Migrations `0033_sites` (nine new
+      tables, two triggers) and `0034_session_amr` (one column on `sessions`).
+- [ ] **The arena (RS-117):** any game, any players, many at once, with results as Elo
+      (`docs/design/ARENA.md`, `GAME-RATINGS.md`).
 
 ### Going out with the server (one `redeploy.sh`)
 
@@ -140,6 +155,9 @@ it, since `main` has the same game commits.
 | Homepage and member pages: muted text, nav and footer in a lighter bronze that passes 4.5:1 (was 3.70:1) | `982cba6` |
 | Skip link, a main landmark, visible focus, labelled settings | `62568c2` |
 | Attachments show in `n3x me` and the desktop app (the app is a separate build, not this deploy) | `5ab13f4` |
+| `/sites`: your sites, invitations, versions, notes and people, and the page where an owner makes a version live | `11a4a68` |
+| Sites and their drafts are served (after the Caddy step below); "Sign in with n3xu5" can pick or make a site for WebCraft | `66b1ac8` `eae9a0b` |
+| The arena, and game results as Elo | `f95a4cd` |
 | New accounts wait 24 hours before sending mail; a site-wide cap of 80 a day | `5d4205b` |
 
 | What they won't | Commit |
@@ -151,8 +169,14 @@ it, since `main` has the same game commits.
 | Matrix clients can find the homeserver from `n3xu5.art` (`/.well-known/matrix/client`; 404 until `CHAT_MATRIX_HOMESERVER` is set, as before) | `af70cf2` |
 | Sealed secrets can be read in AES-GCM as well (D-44 step 1; nothing is written in it yet, so a rollback stays safe) | `5a31c16` |
 | Sites' sign-in checks the ID token through `crates/oidc-rp` (adds `iat`, `azp`, a string `sub`); one constant-time compare | `e1432f2` `f075b1b` |
+| Uploads refused before they're read, one per member at a time; downloads streamed (D-47) | `f93bd0e` `bf743b2` |
+| Members' mail isn't capped; the site-wide cap stays as a security limiter (D-52) | `a740b5e` |
+| The 11-12 audit's small fixes and bounds; caps on groups and posts (D-48); one Markdown renderer and one JSON reply helper | `2c8696f` `b5eedd6` `f711520` `fb67aed` `413be6b` |
+| Member sites' publishing API for WebCraft, behind a one-site token | `399e50f` `f3ca239` `2f232d0` |
+| A session keeps how its sign-in was proven (`amr`), so an approval records it | `11a4a68` |
 
-**Migrations that will run on live data:** `0031_author_indexes` (three indexes, D-48; only if committed by then), `0030_safety` (two new tables), `0027_expiry_indexes` (six indexes), `0028_theme`
+**Migrations that will run on live data:** `0034_session_amr` (one column on `sessions`, null for
+existing rows), `0033_sites` (nine new tables and two triggers, all empty), `0032_report_targets`, `0031_author_indexes` (three indexes, D-48), `0030_safety` (two new tables), `0027_expiry_indexes` (six indexes), `0028_theme`
 (one column, default `''`), `0029_text_size` (one column, default `''`; RS-106 landed in
 `dd55942`). All three only add; none rewrites a row.
 
@@ -160,9 +184,50 @@ it, since `main` has the same game commits.
 `[rate_limits]`: `RL_SEND_SITE` (80 a day); `SEND_MIN_AGE` and `RL_SEND` are retired by D-52
 (still accepted and ignored: delete them from the server's config at the next deploy); at the top level,
 `password_v0_until` (1798761600, the end of 2026-12-31 UTC: after it, accounts not yet on the
-password split sign in only through recovery; D-46). Leave them out to take the defaults.
+password split sign in only through recovery; D-46); under `[sites]`: `max_file_bytes` (25 MiB),
+`max_files` (10,000), `open_drafts` (5), `draft_link_days` (90), `tls_ask_hosts`
+(`["n3xu5d:8080"]`). Leave them out to take the defaults.
 
 ### Separate steps, same night, each its own go
+
+**Member sites (RS-124).** Before step 1 of the deploy, then after it. Each needs its own go.
+
+- **Before the deploy, read-only:** nobody holds the handle `drafts`, which this build reserves.
+  It must print `0`.
+
+  ```bash
+  ssh n3xu5-box 'python3 -I -c "import sqlite3; print(sqlite3.connect(\"file:/opt/n3xu5d/data/n3xu5.db?mode=ro\", uri=True).execute(\"SELECT count(*) FROM users WHERE handle = \x27drafts\x27 COLLATE NOCASE\").fetchone()[0])"'
+  ```
+
+- **After the deploy, Caddy:** the drafts wildcard and on-demand certificates for live sites. It
+  reloads gracefully, checks n3xu5.art, sso and headscale still answer, and puts the old
+  Caddyfile back by itself if they don't. **Undo:** the old file is kept beside it as
+  `/opt/caddy/Caddyfile.before-sites-<time>`; copy it back and
+  `docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
+
+  ```bash
+  cd ~/DevOps/Native/n3xu5-rs && deploy/member-sites.sh sites
+  ```
+
+  It should end with "drafts wildcard certificate in place". **DNS needs nothing:** the
+  `*.n3xu5.art` record already answers for `<secret>.drafts.n3xu5.art` and
+  `<name>.<handle>.n3xu5.art` (checked 12-01).
+
+- **Check from outside:** an unknown draft is n3xu5d's own 404 over a valid certificate.
+
+  ```bash
+  curl -s -o /dev/null -w "draft host %{http_code}\n" https://aaaaaaaaaaaaaaaaaaaaaaaaaa.drafts.n3xu5.art/
+  ```
+
+  It must print `draft host 404`. A live site's own certificate is first fetched when its first
+  version goes live, so the live check waits for the first real site.
+
+- **Register WebCraft** as a public, first-party sign-in client. No secret is printed.
+  **Undo:** `n3x oidc client remove` isn't built; until it is, an unused client does nothing.
+
+  ```bash
+  ssh n3xu5-box 'docker exec n3xu5d n3x oidc client add --db /data/n3xu5.db --id webcraft --label "WebCraft" --redirect http://127.0.0.1/callback --public --first-party'
+  ```
 
 1. **Register the two sign-in clients** (they can't sign anyone in until this is done; each prints a
    secret once, so have the Worker's secret prompt ready). On the box, with the live database path

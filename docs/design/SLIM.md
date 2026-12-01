@@ -50,6 +50,7 @@ helpers (§4), and doing the same cryptography in Rust and in JavaScript (§5).
 | Errors | `anyhow` in the two binaries, `thiserror` in libraries | **keep:** that split is the usual one and each has nine sites |
 | Declared, used by no crate | `tower-http`, `tower_governor`, `time` | **cut** from `[workspace.dependencies]`. They add no weight today, but the table is the list of what agents may reach for |
 | Rate limiting | `governor` directly; `tower_governor` declared | covered by the row above |
+| TLS certificates (Caddy) | DNS-01 wildcards (`*.n3xu5.art`, `*.drafts.n3xu5.art`, with Caddy's own Cloudflare token) and on-demand certificates for member sites' live names, asked of n3xu5d's `/tls/ask` (RS-124) | **keep, a second way for a standard's sake (D-50):** a wildcard covers one label, and a member's own domain later can't use our DNS token, so live sites need a certificate each, by the ACME HTTP or TLS-ALPN challenge. Drafts stay on the wildcard so no draft's name reaches a certificate log |
 
 ## 3. The same crate in several versions (43)
 

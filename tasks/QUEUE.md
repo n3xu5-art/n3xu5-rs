@@ -18,7 +18,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
 | 7 | D-44 step 2: set `sealed::WRITE_V2`, which starts the startup re-seal. **Only after step 1 is live (11-18)** | C | C | `tasks/00-RESTACK.md` D-44 | Step 1 committed 11-12 (`5a31c16`) but **not live** (checked 11-26: not in live `31d80fc` nor `release/games`); waits for the deploy that ships `main`. Step 3 (drop chacha) a week after step 2 |
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Waits on Nova's read-only GitHub token** (Nova's Steps). Installed 11-25, pipeline off |
-| 41 | RS-119 to RS-123: member sites for WebCraft (migration, site token, API, hosts, approval gate) | C (121, 122: S) | C | `tasks/TASKS.md` RS-119–RS-123 | **RS-119 taken 11-30 by the WebCraft session.** Sign-in, a migration and the go-live gate: strongest model (WORKFLOW §3). 121 and 122 after 118–120. Unblocks WebCraft WC-16g |
+| 41 | RS-120 to RS-123: member sites for WebCraft (site token, API, hosts, approval gate) | C (121, 122: S) | C | `tasks/TASKS.md` RS-120–RS-123 | RS-119 done 11-30. Sign-in, a migration and the go-live gate: strongest model (WORKFLOW §3). 121 and 122 after 118–120. Unblocks WebCraft WC-16g |
 | 42 | RS-124: member sites in production (reserve `drafts`, Caddy certificates, DNS, register `webcraft`) | N | C | `tasks/TASKS.md` RS-124 | **Waits on rows 40–41 and Nova's answer on `docs/design/MEMBER-SITES.md` §13 Q1 (the addresses).** Wednesday window, her go per step |
 | 43 | WebCraft WC-16g: n3xu5 member sites as a WebCraft host (native sign-in, two-layer drafts, go-live asked and approved in the browser) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-16g | **Waits on rows 40–41** (RS-118 to RS-123 merged); not on RS-124. Runs against a local n3xu5d |
 
@@ -60,6 +60,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 11-30 | RS-119: member sites' migration (0033), store namespace, one quota, the blob sweep | C (author) | `f3ca239` |
 | 11-30 | RS-118: the site rules in `crates/core` for member sites (D-53) | OpenCode, reviewed and corrected by C (notes check now WebCraft's real format) | `2f232d0` |
 | 11-30 | WebCraft WC-16f2: GitHub Pages and Forgejo/Gitea Pages as commit-per-batch stores, Netlify deploys as a host; real checks wait for Nova's go and tokens | Sonnet, reviewed by the strongest model | webcraft `709eace` |
 | 11-28 | Row 35, Stage 0 Open in desktop app: every Craft, LibreOffice and Krita type; a per-device "I have the desktop apps" preference orders Drive's menu and /files. Browser-checked in a harness; Drive's order with a real member not checked | C (small; done directly) | `de1fabb` |

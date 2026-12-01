@@ -664,7 +664,7 @@ async fn api_purge(
 // ── the page ──────────────────────────────────────────────────────────────────────────────
 
 /// `fmt`: MB to one decimal from 1 MiB up, else whole KB (never under 1).
-fn fmt_size(n: i64) -> String {
+pub(super) fn fmt_size(n: i64) -> String {
     if n >= 1_048_576 {
         format!("{} MB", super::js::to_fixed(n as f64 / 1_048_576.0, 1))
     } else {

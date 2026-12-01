@@ -684,7 +684,9 @@ async fn pick_site(
                                not starting or ending with a hyphen, and not \"media\".";
                 }
                 Ok(name) => {
-                    if let Some(id) = new_site(db, s.user_id, name.as_str()).await? {
+                    if let Some(id) =
+                        crate::apps::site_pages::create_site(db, s.user_id, name.as_str()).await?
+                    {
                         return Ok(Ok(id));
                     }
                     problem = "You already have a site with that name.";
@@ -721,34 +723,6 @@ async fn pick_site(
         }
         .render(),
     ))))
-}
-
-/// A new site hosted by `user_id`, who is its owner from the start. `None` when they already
-/// host one of that name.
-async fn new_site(db: &SqlitePool, user_id: i64, name: &str) -> Result<Option<i64>, AppError> {
-    let mut tx = db.begin().await?;
-    let id: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO sites (host_user, name) VALUES (?, ?)
-         ON CONFLICT (host_user, name) DO NOTHING RETURNING id",
-    )
-    .bind(user_id)
-    .bind(name)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(id) = id else {
-        return Ok(None);
-    };
-    sqlx::query(
-        "INSERT INTO site_people (site_id, user_id, role, invited_by, accepted_at)
-         VALUES (?, ?, 'owner', ?, unixepoch())",
-    )
-    .bind(id)
-    .bind(user_id)
-    .bind(user_id)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Some(id))
 }
 
 fn label<'a>(client: &'a ClientRow, p: &'a AuthParams) -> &'a str {

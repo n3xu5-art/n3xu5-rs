@@ -44,8 +44,9 @@ use crate::{ClientIp, Tenant, oidc};
 /// signed-out member to sign in and back to the hub, and `portal` for private portals
 /// (`crate::portal`). `/auth/login` (JSON) isn't here: it's
 /// retired with the rest of in-app password handling.
-pub const APPS: [&str; 10] = [
+pub const APPS: [&str; 11] = [
     "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso", "portal",
+    "sites",
 ];
 const PENDING_TTL: i64 = 600;
 
@@ -146,6 +147,14 @@ async fn login(
         .filter(|b| APPS.iter().any(|a| b.strip_prefix('/') == Some(a)))
         .unwrap_or("/")
         .to_string();
+    // `?return=<path>`: come back to that page of this app (an approval page, say) rather than
+    // the app's front page. Only a plain path under the app's own base is taken.
+    let app_base = crate::util::query_pairs(&uri)
+        .into_iter()
+        .find(|(k, _)| k == "return")
+        .map(|(_, v)| v)
+        .filter(|v| app_base != "/" && return_ok(&app_base, v))
+        .unwrap_or(app_base);
     let pending = n3xu5_oidc_rp::Pending::new();
     let db = state.db().await;
     let stored: Result<(), AppError> = async {
@@ -199,6 +208,30 @@ async fn login(
         ),
     );
     res
+}
+
+/// A `return` path for [`login`]: under `base/`, only `[A-Za-z0-9/_-]`, no `//`, at most 200
+/// bytes. Nothing that could leave this origin or carry a query.
+fn return_ok(base: &str, path: &str) -> bool {
+    path.len() <= 200
+        && path
+            .strip_prefix(base)
+            .is_some_and(|rest| rest.starts_with('/'))
+        && !path.contains("//")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-'))
+}
+
+/// The ID token's `amr` (RFC 8176) as space-separated values, for `sessions.amr`.
+fn amr_of(claims: Option<&serde_json::Map<String, serde_json::Value>>) -> Option<String> {
+    let list = claims?.get("amr")?.as_array()?;
+    let words: Vec<&str> = list
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
 #[derive(Deserialize)]
@@ -357,8 +390,8 @@ async fn callback(
         * 3600;
     let session = new_token();
     if let Err(e) = sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time)
-         VALUES (?, ?, 'full', unixepoch() + ?, ?)",
+        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time, amr)
+         VALUES (?, ?, 'full', unixepoch() + ?, ?, ?)",
     )
     .bind(sha256_hex(&session))
     .bind(user_id)
@@ -369,6 +402,7 @@ async fn callback(
             .and_then(|c| c.get("auth_time"))
             .and_then(serde_json::Value::as_i64),
     )
+    .bind(amr_of(claims.as_ref()))
     .execute(&db)
     .await
     {
@@ -446,8 +480,8 @@ async fn native(
         * 3600;
     let session = new_token();
     if let Err(e) = sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time)
-         VALUES (?, ?, 'full', unixepoch() + ?, ?)",
+        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time, amr)
+         VALUES (?, ?, 'full', unixepoch() + ?, ?, ?)",
     )
     .bind(sha256_hex(&session))
     .bind(user_id)
@@ -458,6 +492,7 @@ async fn native(
             .and_then(|c| c.get("auth_time"))
             .and_then(serde_json::Value::as_i64),
     )
+    .bind(amr_of(claims.as_ref()))
     .execute(&state.db().await)
     .await
     {

@@ -48,6 +48,7 @@ pub mod rows;
 pub mod safety;
 pub mod settings;
 pub mod site_hosts;
+pub mod site_pages;
 pub mod sites;
 pub mod support;
 
@@ -76,6 +77,7 @@ pub fn routes() -> Router<AppState> {
         .merge(learn::routes())
         .merge(safety::routes())
         .merge(sites::routes())
+        .merge(site_pages::routes())
         .merge(export::routes())
 }
 

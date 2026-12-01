@@ -1,6 +1,11 @@
 # Member sites: publishing from WebCraft (design, D-53, 2026-11-28)
 
-**Status:** design, not built. Nothing here deploys before a Wednesday window with Nova's go
+**Status:** built (RS-118 to RS-123, 2026-11-30 to 12-01), not deployed: RS-124 waits on the
+Wednesday window and Nova's go, and on §13 question 1. How the build differs from the text
+below: the fresh sign-in is OIDC `prompt=login` through `/sites/login?fresh=1&return=…` (stricter
+than `max_age=600`); a session keeps its sign-in's `amr` (migration 0034) so an approval records
+it; the approval page doesn't link to the draft itself, since only the draft's hash is kept (the
+person opens the link WebCraft gave them). Was: design, not built. Nothing here deploys before a Wednesday window with Nova's go
 (AGENTS.md rule 3). Sign-in, migrations and the approval gate are strongest-model work
 (WORKFLOW §3). Briefs RS-118 to RS-124 in `tasks/TASKS.md`.
 

@@ -101,11 +101,15 @@ The last should print `303` (a new game redirects to its link). Afterwards: reco
 commit in `docs/TEST-DEPLOY.md` and `~/DevOps/STATE.md`. The next `main` deploy goes out on top of
 it, since `main` has the same game commits.
 
-## 12-09: the held updates and member sites (prepared 12-01 for 12-02; carried over 12-02)
+## Tonight, 12-02 evening: the held updates and member sites (prepared 12-01)
+
+*Nova, 12-02 afternoon: "We're gonna deploy tonight, 12-02." Her go for the night, off the
+01:00 slot; each production step still waits for her to run it. She answered every confirmation
+below in the session the same afternoon.*
 
 *The 12-02 window didn't run: checked 12-02 at noon, `/games/collection`, `/learn` and `/sites` all
 answer 404 and live is still `31d80fc` (11-09). Neither the 11-25 games branch nor this list went
-out. Everything here moves to **Wednesday 2026-12-09, 01:00 ET**, with what landed since added.*
+out. It was carried to 12-09, then brought back to tonight.*
 
 Nova held the serious updates on 11-18 for "another week or two"; that is up at this window. One
 `redeploy.sh` of `main` ships all of it, member sites (RS-118 to RS-123) and the games included, so
@@ -116,16 +120,17 @@ there is no partial `main` deploy, only another branch like `release/games`.
 
 ### Nova confirms first
 
-- [ ] **The SQLite advisory ignore** in `deny.toml` (RUSTSEC-2026-0459): needs an attacker-written
-      database and `-wal`, and we only open our own; sqlx 0.9.0 pins the old version.
-- [ ] **Two new sentences on the privacy page:** what happens to mail you send (it passes through
+- [x] **The SQLite advisory** (RUSTSEC-2026-0459): Nova didn't OK ignoring it, so it's fixed
+      instead (12-02): sqlx 0.9.1 (released 11-18) lifts the cap, `libsqlite3-sys` 0.37 → 0.40, and
+      the ignore is gone from `deny.toml`. The canary runs the new SQLite on a copy of live data.
+- [x] **Two new sentences on the privacy page:** what happens to mail you send (it passes through
       the server and Resend; attachments wait in memory up to an hour), and that the sign-in site
       remembers which look and text size you chose in a cookie (text size added with RS-106). Read them at `crates/web/static-pages/privacy.html`.
-- [ ] **Learn goes public** (`/learn`): six courses in `static/learn/` ("How n3xu5 works", "Your keys", "Sign in with n3xu5, and building a
+- [x] **Learn goes public** (`/learn`): six courses in `static/learn/` ("How n3xu5 works", "Your keys", "Sign in with n3xu5, and building a
       site on it", "The standards", "How the work gets done", "The forum and Lemmy") and the **OpenCampus charter draft** (`crates/web/static-pages/opencampus-charter.md`,
       a copy of `WebDev/opencampus/docs/CHARTER.md`). Read both; drop either from this deploy by removing its
       `COURSES.json` entry or the charter link.
-- [ ] **Suspected-CSAM reports (content policy CP-11)**: a report of that kind holds the page at
+- [x] **Suspected-CSAM reports (content policy CP-11)**: a report of that kind holds the page at
       once (451), alerts you with an event number only, and lists what n3xu5 holds at
       `/admin/safety` for the CyberTipline report you send by hand until n3xu5 is registered. Read
       the new privacy-page paragraph ("One exception we act on…"). Migrations `0030_safety` (two
@@ -133,25 +138,25 @@ there is no partial `main` deploy, only another branch like `release/games`.
       **The choice is made (Nova, 12-01, option b; `7c14a22`):** a report holds at once only what it
       gives an address for (a member page, a member site or a draft). A member named only by handle
       or mail address is listed on `/admin/safety` with a hold button, and nothing is held, so
-      nobody can freeze anyone. Only the yes for the whole of CP-11 is still open.
+      nobody can freeze anyone. Nova said yes to all of CP-11 (12-02).
 - [x] **D-40, D-41, D-46, D-47 confirmed by Nova (11-12).** RS-111 and RS-112 (upload limits,
       streamed downloads) may go out if they land, pass the gate and are reviewed before Wednesday.
-- [ ] **D-44 step 1 goes out; step 2 is next week.** This deploy only *reads* the new sealed format.
+- [x] **D-44 step 1 goes out; step 2 is next week.** This deploy only *reads* the new sealed format.
       Rollback stays a plain `redeploy.sh` rollback. Step 2 (12-16 at the earliest) writes it, and from then on a
       rollback needs step 1's image, which reads both.
-- [ ] **A new public game, Collection Deck** (`/games/collection`, listed on `/games`): our edition of
+- [x] **A new public game, Collection Deck** (`/games/collection`, listed on `/games`): our edition of
       the CIA's training card game, against the computer, no account. Its credit line names the CIA
       designer, the FOIA requesters and the two 2018 editions (`docs/design/COLLECTION-DECK.md` §6).
       Drop it by removing its line from `games.rs`'s `routes()`.
-- [ ] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
-- [ ] **Member sites (D-53, `docs/design/MEMBER-SITES.md`):** a member who may publish pages may
+- [x] **The sign-in button changed:** dark text on violet, where it was white (white failed contrast).
+- [x] **Member sites (D-53, `docs/design/MEMBER-SITES.md`):** a member who may publish pages may
       also make sites (`/sites`), several files and versions each, at `<name>.<handle>.n3xu5.art`
       (addresses decided 12-01), with private drafts at `<secret>.drafts.n3xu5.art` that take
       reviewers' notes and photos. Only an owner, freshly signed in, makes a version live, on
       `n3xu5.art/sites/…`. Pages by request (11-06) still decides who may publish. `/sites` says
       plainly that drafts and notes aren't end-to-end encrypted. Migrations `0033_sites` (nine new
       tables, two triggers) and `0034_session_amr` (one column on `sessions`).
-- [ ] **Sign in through another provider, the ground only (RS-125, D-49, added 12-02):** migration
+- [x] **Sign in through another provider, the ground only (RS-125, D-49, added 12-02):** migration
       `0035_upstream` adds two empty tables and a `first_factor` column (default `'pwd'`) on
       `idp_sessions` and `oidc_codes`. There are no routes yet and no `[[upstream]]` entry in the
       server's config, so nothing a member can see changes, and every ID token still says `pwd`.
@@ -159,7 +164,7 @@ there is no partial `main` deploy, only another branch like `release/games`.
       (`Reviewed-by: C (author)`), so it's on your skim list. Design: `docs/design/UPSTREAM-SIGNIN.md`.
       If RS-126 to RS-128 land and pass review before 12-09, they join this list with their own line;
       otherwise they wait.
-- [ ] **The arena (RS-117):** any game, any players, many at once, with results as Elo
+- [x] **The arena (RS-117):** any game, any players, many at once, with results as Elo
       (`docs/design/ARENA.md`, `GAME-RATINGS.md`).
 
 ### Going out with the server (one `redeploy.sh`)
@@ -193,6 +198,7 @@ there is no partial `main` deploy, only another branch like `release/games`.
 | A session keeps how its sign-in was proven (`amr`), so an approval records it | `11a4a68` |
 | A report of suspected abuse material holds only what its address names; a bare handle is listed, not held | `7c14a22` |
 | The ground for signing in through another provider (tables and config only, off) | `90853f7` |
+| SQLite with RUSTSEC-2026-0459 fixed (sqlx 0.9.1, `libsqlite3-sys` 0.40) | (tonight's commit) |
 
 **Migrations that will run on live data:** `0035_upstream` (two new tables, one column each on
 `idp_sessions` and `oidc_codes`, defaults only), `0034_session_amr` (one column on `sessions`, null for
@@ -210,8 +216,8 @@ password split sign in only through recovery; D-46); under `[sites]`: `max_file_
 until RS-129, its own window). Leave them out to take the defaults.
 
 **The Craft bump for this window** ("Before" step 5): on 12-02, `scripts/office-drift.sh --behind`
-listed 12 pinned apps one release behind (pdfcraft three). Done during the week (queue row 49), so
-the browser check isn't rushed; if it isn't committed by Tuesday, the current pins go out unchanged.
+listed 12 pinned apps one release behind (pdfcraft three). Tonight the current pins go out
+unchanged; the bump (queue row 49) goes out with the next deploy, after its browser check.
 
 ### Separate steps, same night, each its own go
 

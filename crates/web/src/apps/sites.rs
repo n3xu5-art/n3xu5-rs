@@ -800,7 +800,7 @@ async fn golive(
 
     let approve = format!(
         "{}/sites/{}/approve/{request}",
-        state.origin(&domain),
+        state.origin(domain),
         token.site_id
     );
     mail_owners(&state, &db, token, &site.name, input.version, &approve).await;

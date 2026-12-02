@@ -42,7 +42,7 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "s
 askama = { version = "0.16.1", default-features = false, features = ["derive", "std", "urlencode"] }
 governor = "0.10.4"
 # data
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 object_store = "0.14.2"
 # crypto (rPGP 0.21 is on rand 0.8 — don't bump rand independently)
 # default-features off: drops bzip2 (decompression only; gpg defaults to ZLIB/ZIP, openpgp.js

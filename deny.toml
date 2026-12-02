@@ -21,12 +21,6 @@ ignore = [
     # Unmaintained, not vulnerable, and only in the desktop app, never the server (Claude, 2026-11-07).
     # ttf-parser reads fonts through iced's cosmic-text and has no successor yet. zbus folded its
     # helper crates into itself, so these three go when keyring's zbus dependency moves.
-    # Bundled SQLite before 3.54 can return uninitialised memory when it opens a database beside a
-    # `-wal` file of another page size, so it needs someone else to have written the files we
-    # open. n3xu5d opens only its own database, and a restore opens only our own backups, which
-    # carry no `-wal`. sqlx 0.9.0 (the latest) caps libsqlite3-sys below the fixed 0.39, so this
-    # goes when sqlx lifts the cap (Claude, 2026-11-11; Nova to confirm).
-    { id = "RUSTSEC-2026-0459", reason = "needs an attacker-written database and -wal; we open only our own; sqlx 0.9.0 pins the old version" },
     { id = "RUSTSEC-2026-0192", reason = "desktop app only, through iced; reads fonts, no network input" },
     { id = "RUSTSEC-2026-0370", reason = "desktop app only; merged into zbus, not a vulnerability" },
     { id = "RUSTSEC-2026-0371", reason = "desktop app only; merged into zbus, not a vulnerability" },

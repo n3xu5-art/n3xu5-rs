@@ -118,7 +118,8 @@ slowdown, as `/login` does.
   - One link per provider per account (`UNIQUE (user_id, provider)`).
 - `upstream_logins (state_hash PRIMARY KEY, provider, verifier, nonce, return_to, link_user_id,
   expires_at)`: the 10-minute rows of §3, and of linking (§6) when `link_user_id` is set.
-- `idp_sessions.first_factor TEXT NOT NULL DEFAULT 'pwd'`.
+- `idp_sessions.first_factor TEXT NOT NULL DEFAULT 'pwd'` (`pwd` or `fed`), carried into
+  `oidc_codes.first_factor` with the code, as `factors_used` is.
 
 **`amr` in n3xu5's ID tokens:** `oidc.rs`'s `amr()` starts from the session's first factor:
 `["pwd", …]` as today, or `["fed", …]` (RFC 8176 §2 allows values outside its list; `fed` is

@@ -60,6 +60,8 @@ pub struct Inner {
     pub live: RwLock<Live>,
     /// Test mode: alerts recorded instead of sent (`crate::alerts`).
     pub alerts_sent: std::sync::Mutex<Vec<String>>,
+    /// Upstream sign-in providers (`config.upstreams`, checked at start; UPSTREAM-SIGNIN §2).
+    pub upstreams: Vec<crate::upstream::Upstream>,
     /// Members or group owners with an upload in flight (RS-111, D-47).
     pub upload_slots: std::sync::Mutex<std::collections::HashSet<i64>>,
     /// At most four upload bodies buffering at once (RS-111, D-47).
@@ -174,6 +176,8 @@ impl AppState {
         if tenants.is_empty() {
             return Err(StartError::Config("no [[tenant]] configured".into()));
         }
+        let upstreams = crate::upstream::load(&config.upstreams, config.test_mode)
+            .map_err(StartError::Config)?;
         let mut user_pages = std::collections::BTreeSet::new();
         for t in config.tenants.iter().filter(|t| t.user_pages) {
             if t.kind != TenantKind::Coop {
@@ -314,6 +318,7 @@ impl AppState {
             mail_bridge,
             live: RwLock::new(live),
             alerts_sent: std::sync::Mutex::new(Vec::new()),
+            upstreams,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(4),
         }));

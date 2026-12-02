@@ -40,6 +40,7 @@ pub mod site_token;
 pub mod split;
 pub mod state;
 pub mod theme;
+pub mod upstream;
 pub mod user_pages;
 pub mod util;
 

@@ -197,6 +197,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "webauthn_id"),          // 0008, RS-22d
     ("sessions", "auth_time"),         // 0010, RS-24
     ("sessions", "amr"),               // 0034, RS-123
+    ("oidc_codes", "first_factor"),    // 0035, RS-125
     ("users", "last_sign_in"),         // 0011, admin member directory
     ("user_files", "deleted_at"),      // 0013, files trash
     ("users", "week_start"),           // 0014, display settings
@@ -255,6 +256,9 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "site_notes",
     "site_uploads",
     "site_gone",
+    // 0035: upstream sign-in (RS-125).
+    "upstream_links",
+    "upstream_logins",
 ];
 
 #[tokio::test]

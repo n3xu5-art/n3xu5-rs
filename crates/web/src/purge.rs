@@ -19,6 +19,7 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
         "DELETE FROM idp_sessions WHERE expires_at < unixepoch()",
         "DELETE FROM pgp_challenges WHERE expires_at < unixepoch()",
         "DELETE FROM rp_logins WHERE expires_at < unixepoch()",
+        "DELETE FROM upstream_logins WHERE expires_at < unixepoch()",
         "DELETE FROM email_codes WHERE expires_at < unixepoch()",
         "DELETE FROM recovery_tokens WHERE expires_at < unixepoch()",
         // An hour's grace, as `oidc::token` keeps: a used code replayed inside it still finds

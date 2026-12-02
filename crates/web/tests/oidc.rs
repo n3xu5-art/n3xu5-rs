@@ -1048,3 +1048,50 @@ async fn token_limits_count_per_confidential_client_not_per_ip() {
     let (status, _) = c.token("game", None, false, &game).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
 }
+
+/// UPSTREAM-SIGNIN §4: a session first proven by an upstream provider says `fed`, not `pwd`,
+/// in the ID token, and the provider's own factors never count as `mfa`.
+#[tokio::test]
+async fn a_session_signed_in_upstream_says_fed_in_amr() {
+    let (mut c, state) = Client::new().await;
+    let p = pkce();
+    let url = authorize_url("mail", MAIL_CB, "openid", Some(&p.challenge));
+    let login = c.get(&url).await.location.unwrap();
+    let page = c.get(&login).await;
+    let return_to = cap(&page.body, r#"name="return_to" value="([^"]+)""#);
+    c.post(
+        "/login",
+        &[
+            ("handle", "carol"),
+            ("password", "correct-horse-battery"),
+            ("return_to", &return_to),
+        ],
+    )
+    .await;
+    // RS-126 makes these sessions; until then, mark carol's as one.
+    sqlx::query(
+        "UPDATE idp_sessions SET first_factor = 'fed'
+          WHERE user_id = (SELECT id FROM users WHERE handle = 'carol')",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+    let to = c.get(&return_to).await.location.unwrap();
+    let code = query(&to)["code"].clone();
+    let (status, tok) = c
+        .token(
+            "mail",
+            Some(MAIL_SECRET),
+            true,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", MAIL_CB),
+                ("code_verifier", &p.verifier),
+            ],
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{tok}");
+    let claims = verify_id_token(&mut c, tok["id_token"].as_str().unwrap()).await;
+    assert_eq!(claims["amr"], serde_json::json!(["fed"]));
+}

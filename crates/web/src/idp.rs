@@ -383,6 +383,8 @@ pub(crate) struct IdpSession {
     pub role: String,
     pub stage: String,
     pub factors_used: String,
+    /// `pwd` or `fed` (an upstream provider): how the sign-in was first proven (UPSTREAM-SIGNIN §4).
+    pub first_factor: String,
     pub failed_attempts: i64,
     pub auth_time: i64,
     pub created_at: i64,
@@ -419,7 +421,7 @@ pub(crate) async fn current(
         return Ok(None);
     };
     Ok(sqlx::query_as(
-        "SELECT s.token_hash, s.user_id, u.handle, u.role, s.stage, s.factors_used, s.failed_attempts,
+        "SELECT s.token_hash, s.user_id, u.handle, u.role, s.stage, s.factors_used, s.first_factor, s.failed_attempts,
                 s.auth_time, s.created_at, s.return_to, s.required_methods, s.step_up_for
            FROM idp_sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch() AND u.disabled = 0",

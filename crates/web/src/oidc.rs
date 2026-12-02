@@ -745,8 +745,8 @@ async fn issue_code(
     let code = crate::idp::new_token();
     if let Err(e) = sqlx::query(
         "INSERT INTO oidc_codes (code_hash, client_id, user_id, redirect_uri, scope, nonce,
-                                 code_challenge, auth_time, expires_at, factors_used)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?, ?)",
+                                 code_challenge, auth_time, expires_at, factors_used, first_factor)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?, ?, ?)",
     )
     .bind(sha256_hex(&code))
     .bind(&p.client_id)
@@ -758,6 +758,7 @@ async fn issue_code(
     .bind(s.auth_time)
     .bind(CODE_TTL)
     .bind(&s.factors_used)
+    .bind(&s.first_factor)
     .execute(db)
     .await
     {
@@ -812,6 +813,7 @@ struct CodeRow {
     code_challenge: String,
     auth_time: i64,
     factors_used: String,
+    first_factor: String,
 }
 
 /// `client_secret_basic`: `Basic base64(urlencode(id) ":" urlencode(secret))` (RFC 6749 §2.3.1).
@@ -986,7 +988,7 @@ pub(crate) async fn redeem(
         "UPDATE oidc_codes SET used = 1
           WHERE code_hash = ? AND used = 0 AND expires_at > unixepoch()
           RETURNING client_id, user_id, redirect_uri, scope, nonce, code_challenge, auth_time,
-                    factors_used",
+                    factors_used, first_factor",
     )
     .bind(sha256_hex(code))
     .fetch_optional(&db)
@@ -1025,7 +1027,10 @@ pub(crate) async fn redeem(
     obj.insert("iat".into(), now.into());
     obj.insert("exp".into(), (now + ID_TTL).into());
     obj.insert("auth_time".into(), row.auth_time.into());
-    obj.insert("amr".into(), amr(&row.factors_used).into());
+    obj.insert(
+        "amr".into(),
+        amr(&row.first_factor, &row.factors_used).into(),
+    );
     if !row.nonce.is_empty() {
         obj.insert("nonce".into(), row.nonce.clone().into());
     }
@@ -1052,9 +1057,12 @@ pub(crate) async fn redeem(
 
 use sha2::Digest as _;
 
-/// RFC 8176 authentication method references for `factors_used`.
-fn amr(factors_used: &str) -> Vec<String> {
-    let mut out = vec!["pwd".to_string()];
+/// RFC 8176 authentication method references: the first factor (`pwd`, or `fed` for an upstream
+/// provider, UPSTREAM-SIGNIN §4), then `mfa` and each n3xu5 factor in `factors_used`. A
+/// provider's own second factor is never counted.
+fn amr(first_factor: &str, factors_used: &str) -> Vec<String> {
+    let first = if first_factor == "fed" { "fed" } else { "pwd" };
+    let mut out = vec![first.to_string()];
     let factors: Vec<&str> = factors_used.split(',').filter(|f| !f.is_empty()).collect();
     if !factors.is_empty() {
         out.push("mfa".into());
@@ -1243,9 +1251,17 @@ mod tests {
 
     #[test]
     fn amr_lists_password_then_factors() {
-        assert_eq!(amr(""), ["pwd"]);
-        assert_eq!(amr("totp"), ["pwd", "mfa", "otp"]);
-        assert_eq!(amr("pgp_challenge"), ["pwd", "mfa", "swk"]);
-        assert_eq!(amr("recovery_code"), ["pwd", "mfa"]);
+        assert_eq!(amr("pwd", ""), ["pwd"]);
+        assert_eq!(amr("pwd", "totp"), ["pwd", "mfa", "otp"]);
+        assert_eq!(amr("pwd", "pgp_challenge"), ["pwd", "mfa", "swk"]);
+        assert_eq!(amr("pwd", "recovery_code"), ["pwd", "mfa"]);
+    }
+
+    #[test]
+    fn amr_starts_from_an_upstream_first_factor() {
+        assert_eq!(amr("fed", ""), ["fed"]);
+        assert_eq!(amr("fed", "passkey"), ["fed", "mfa", "hwk"]);
+        // Anything unexpected reads as a password, never as more than it is.
+        assert_eq!(amr("", ""), ["pwd"]);
     }
 }

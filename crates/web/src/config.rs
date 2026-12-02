@@ -58,6 +58,9 @@ pub struct Config {
     pub password_v0_until: u64,
     #[serde(default, rename = "tenant")]
     pub tenants: Vec<TenantConfig>,
+    /// Upstream sign-in providers (`docs/design/UPSTREAM-SIGNIN.md` §2). None unless listed.
+    #[serde(default, rename = "upstream")]
+    pub upstreams: Vec<UpstreamConfig>,
     /// The global security floor (D-22): projects may only tighten it.
     #[serde(default)]
     pub security: SecurityConfig,
@@ -587,6 +590,36 @@ impl Default for RateLimits {
             retired_send_min_age: None,
         }
     }
+}
+
+/// What kind of provider an `[[upstream]]` entry is (UPSTREAM-SIGNIN §2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpstreamKind {
+    /// Any OpenID Connect provider with a discovery document.
+    Oidc,
+    /// GitHub's OAuth 2 sign-in, which isn't OpenID Connect.
+    Github,
+}
+
+/// One `[[upstream]]` entry. `crate::upstream::load` checks it at start.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpstreamConfig {
+    /// A short slug, used in `/upstream/{id}/…` addresses.
+    pub id: String,
+    /// What the button says ("GitHub").
+    pub label: String,
+    pub kind: UpstreamKind,
+    /// The OIDC issuer (`kind = "oidc"` only).
+    #[serde(default)]
+    pub issuer: Option<String>,
+    pub client_id: String,
+    /// A file holding the client secret, outside `data_dir`, readable by the service only.
+    pub client_secret_file: PathBuf,
+    /// Space-separated. Default `openid` for `oidc`, none for `github`.
+    #[serde(default)]
+    pub scopes: Option<String>,
 }
 
 fn default_data_dir() -> PathBuf {

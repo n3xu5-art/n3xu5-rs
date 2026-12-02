@@ -408,3 +408,28 @@ Example: `RL_SEND_SITE = { limit = 80, period = 86400 }`. The limiter refills st
 every `period/limit` seconds) rather than resetting at midnight. The site cap stays under D-52 as a
 security limiter: it keeps the relay's daily quota from running out, which would stop sign-in codes
 too. Abuse reports, not caps, slow a member who sends badly (queue row 39).
+
+## 2026-12-02: `main` at `a624eb8` (the held updates, member sites, the games)
+
+- **Commit:** `a624eb8`, from the main checkout. The Steps page had pinned `f6087c7` in a separate
+  folder; `a624eb8` adds `c388cf3` (test-mode tenant origins; outside test mode the setting stops
+  the server) and a clippy fix. Full gate passed on `dce7885`; the later commits change only docs
+  and `scripts/gate.sh`. **Image:** `sha256:e66d02146225`. Replaces `31d80fc` (11-09).
+- **Migrations applied:** `0027` to `0035`, all additive.
+- **Checked from outside:** site and sso 200; `/learn` 200, `/sites` and `/games/collection` 303;
+  the issuer and every discovery endpoint still `https://sso.n3xu5.art`. Nova signed in and opened
+  mail, files and settings.
+- **Member sites:** `deploy/member-sites.sh sites` failed twice on its own precondition check (no
+  `wget` in n3xu5d's image, then busybox `wget`'s exit code under `pipefail`); fixed in `a3694d7`
+  and `d3db6d0`, then it ran. An unknown draft is a 404 on a valid `*.drafts.n3xu5.art` certificate.
+  WebCraft registered as a public, first-party client.
+- **Matrix:** `issuer_url` moved to `https://sso.n3xu5.art`. Its client had never been carried over
+  from the old site ("Unknown Client"), so `matrix` was registered with its callback and the secret
+  written into `tuwunel.toml` without being shown (backups `.bak-1202`, `.bak-1202b`). It sends PKCE.
+  Matrix's redirect reaches the sign-in page from outside.
+- **Counts:** `drafts` handle held by 0 accounts. 4 accounts on the old password hash (D-46), all
+  disposable test accounts (Nova): nothing to do before 12-31. The old sign-in check (D-36) was
+  looked for in `/etc/caddy`, which doesn't exist on the box; the check against
+  `/opt/caddy/Caddyfile` is still to run.
+- **Not done tonight:** the MythOS and Forsyth Zines clients and the `zines:research` grants; no
+  config keys added (all take defaults).

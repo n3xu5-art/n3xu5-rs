@@ -135,8 +135,13 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # tls_ask_hosts. n3xu5d's image (debian slim) has no wget; Caddy's (Alpine) has busybox's. An
 # unknown name is a 404, so a 404 means Caddy can reach the endpoint. Nothing here identifies the
 # build: check /sites answers (not 404) from outside first, which shipped with 66b1ac8's round.
-docker exec caddy wget -q -O /dev/null -S 'http://n3xu5d:8080/tls/ask?domain=x.y.n3xu5.art' 2>&1 | grep -q ' 404' \
-  || fail "caddy can't reach n3xu5d's /tls/ask (is the 66b1ac8-or-later build live, and is caddy on n3xu5d's network?)"
+# wget exits 1 on a 404, which pipefail would turn into a failed pipe; take its output, not its code.
+ask=$(docker exec caddy wget -q -O /dev/null -S 'http://n3xu5d:8080/tls/ask?domain=x.y.n3xu5.art' 2>&1 || true)
+case $ask in
+  *' 404'*) ;;
+  *) printf '%s\n' "$ask" | tail -3 >&2
+     fail "caddy can't reach n3xu5d's /tls/ask (is the 66b1ac8-or-later build live, and is caddy on n3xu5d's network?)" ;;
+esac
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 cp -p "$FILE" "$FILE.before-sites-$stamp"
 python3 -I - "$FILE" <<'PY'

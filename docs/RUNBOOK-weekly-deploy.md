@@ -198,7 +198,7 @@ there is no partial `main` deploy, only another branch like `release/games`.
 | A session keeps how its sign-in was proven (`amr`), so an approval records it | `11a4a68` |
 | A report of suspected abuse material holds only what its address names; a bare handle is listed, not held | `7c14a22` |
 | The ground for signing in through another provider (tables and config only, off) | `90853f7` |
-| SQLite with RUSTSEC-2026-0459 fixed (sqlx 0.9.1, `libsqlite3-sys` 0.40) | (tonight's commit) |
+| SQLite with RUSTSEC-2026-0459 fixed (sqlx 0.9.1, `libsqlite3-sys` 0.40) | `97fda2a` |
 
 **Migrations that will run on live data:** `0035_upstream` (two new tables, one column each on
 `idp_sessions` and `oidc_codes`, defaults only), `0034_session_amr` (one column on `sessions`, null for

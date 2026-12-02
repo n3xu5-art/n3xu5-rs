@@ -101,3 +101,12 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 lto = true
 codegen-units = 1
 strip = true
+
+# Debug builds keep line tables for our own crates (panics and backtraces still name file and line) and no debug info
+# for dependencies. Full debug info is most of a target dir's size, and session worktrees each build their own, so
+# the laptop's disk filled twice on 2026-12-01 and 12-02.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

@@ -31,6 +31,8 @@ pub struct Inner {
     /// Office hosts by domain (`kind = "office"`), and the office domain of each co-op that has one.
     pub offices: BTreeMap<Domain, crate::office::OfficeSite>,
     pub office_of: BTreeMap<Domain, Domain>,
+    /// Test mode only: tenants' local origins (`[[tenant]] origin`), by domain.
+    pub origins: BTreeMap<Domain, String>,
     /// Private portals by host (`[tenant.portal]`).
     pub portals: BTreeMap<Domain, crate::config::PortalConfig>,
     pub modules: Modules,
@@ -137,7 +139,72 @@ const RESERVED_HANDLES: &[&str] = &[
     "www",
 ];
 
+/// Checks a tenant's test-mode `origin`: only in test mode, `http` or `https`, its host the
+/// tenant's own domain, nothing after the port. Gives it back without a trailing slash.
+fn local_origin(origin: &str, domain: &str, test_mode: bool) -> Result<String, String> {
+    if !test_mode {
+        return Err("is for test mode only".into());
+    }
+    let u = url::Url::parse(origin).map_err(|_| "isn't an address".to_string())?;
+    let host_ok = u.host_str().is_some_and(|h| h.eq_ignore_ascii_case(domain));
+    if !matches!(u.scheme(), "http" | "https")
+        || !host_ok
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || !matches!(u.path(), "" | "/")
+        || u.query().is_some()
+        || u.fragment().is_some()
+    {
+        return Err("must be http(s)://<this domain>[:port] and nothing more".into());
+    }
+    Ok(u.origin().ascii_serialization())
+}
+
 impl AppState {
+    /// Where one of this instance's own hosts is reached: its test-mode `origin`, or
+    /// `https://<domain>`.
+    pub fn origin(&self, domain: &str) -> String {
+        self.0
+            .origins
+            .iter()
+            .find(|(d, _)| d.as_str().eq_ignore_ascii_case(domain))
+            .map_or_else(|| format!("https://{domain}"), |(_, o)| o.clone())
+    }
+
+    /// A host under one of its tenants (a member's site, a draft): reached with that tenant's
+    /// scheme and port. `https://<host>` unless the tenant has a test-mode `origin`.
+    pub fn origin_under(&self, tenant: &str, host: &str) -> String {
+        let base = self.origin(tenant);
+        let Ok(u) = url::Url::parse(&base) else {
+            return format!("https://{host}");
+        };
+        match u.port() {
+            Some(p) => format!("{}://{host}:{p}", u.scheme()),
+            None => format!("{}://{host}", u.scheme()),
+        }
+    }
+
+    /// The origin of any host this instance answers for: a tenant, or a host under one (a
+    /// member's site, a draft), with the nearest tenant's test-mode scheme and port.
+    pub fn own_origin(&self, host: &str) -> String {
+        let nearest = self
+            .0
+            .origins
+            .keys()
+            .filter(|d| {
+                let d = d.as_str();
+                host.eq_ignore_ascii_case(d)
+                    || host
+                        .to_ascii_lowercase()
+                        .ends_with(&format!(".{}", d.to_ascii_lowercase()))
+            })
+            .max_by_key(|d| d.as_str().len());
+        match nearest {
+            Some(d) => self.origin_under(d.as_str(), host),
+            None => format!("https://{host}"),
+        }
+    }
+
     pub async fn build(config: Config) -> Result<AppState, StartError> {
         let mut tenants = BTreeMap::new();
         for t in &config.tenants {
@@ -178,6 +245,14 @@ impl AppState {
         }
         let upstreams = crate::upstream::load(&config.upstreams, config.test_mode)
             .map_err(StartError::Config)?;
+        let mut origins = BTreeMap::new();
+        for t in &config.tenants {
+            let Some(o) = &t.origin else { continue };
+            let o = local_origin(o, &t.domain, config.test_mode)
+                .map_err(|e| StartError::Config(format!("tenant {:?}: origin {e}", t.domain)))?;
+            let d = Domain::parse(&t.domain).map_err(|e| StartError::Config(e.to_string()))?;
+            origins.insert(d, o);
+        }
         let mut user_pages = std::collections::BTreeSet::new();
         for t in config.tenants.iter().filter(|t| t.user_pages) {
             if t.kind != TenantKind::Coop {
@@ -209,14 +284,18 @@ impl AppState {
                     t.domain, o.parent
                 )));
             }
-            let parent_origin = o
-                .parent_origin
-                .clone()
-                .unwrap_or_else(|| format!("https://{}", parent.as_str()));
-            let origin = o
-                .origin
-                .clone()
-                .unwrap_or_else(|| format!("https://{}", t.domain));
+            let parent_origin = o.parent_origin.clone().unwrap_or_else(|| {
+                origins
+                    .get(&parent)
+                    .cloned()
+                    .unwrap_or_else(|| format!("https://{}", parent.as_str()))
+            });
+            let origin = o.origin.clone().unwrap_or_else(|| {
+                t.origin
+                    .as_deref()
+                    .and_then(|x| local_origin(x, &t.domain, config.test_mode).ok())
+                    .unwrap_or_else(|| format!("https://{}", t.domain))
+            });
             let site = crate::office::OfficeSite::load(&o.assets, parent_origin, origin)
                 .map_err(|e| StartError::Config(format!("tenant {:?}: {e}", t.domain)))?;
             let d = Domain::parse(&t.domain).map_err(|e| StartError::Config(e.to_string()))?;
@@ -319,6 +398,7 @@ impl AppState {
             live: RwLock::new(live),
             alerts_sent: std::sync::Mutex::new(Vec::new()),
             upstreams,
+            origins,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(4),
         }));
@@ -448,4 +528,33 @@ fn load_oidc_keys(config: &Config) -> Result<Option<OidcKeys>, StartError> {
     OidcKeys::from_jwk(&private, previous.as_deref())
         .map(Some)
         .map_err(|e| StartError::Config(format!("{}: {e}", path.display())))
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::local_origin;
+
+    #[test]
+    fn a_local_origin_is_test_mode_only_and_names_its_own_domain() {
+        let d = "sso.n3xu5.localhost";
+        assert_eq!(
+            local_origin("http://sso.n3xu5.localhost:8080/", d, true).unwrap(),
+            "http://sso.n3xu5.localhost:8080"
+        );
+        assert_eq!(
+            local_origin("https://SSO.n3xu5.localhost", d, true).unwrap(),
+            "https://sso.n3xu5.localhost"
+        );
+        assert!(local_origin("http://sso.n3xu5.localhost:8080", d, false).is_err());
+        for bad in [
+            "http://other.localhost:8080",
+            "ftp://sso.n3xu5.localhost",
+            "http://sso.n3xu5.localhost:8080/x",
+            "http://sso.n3xu5.localhost:8080/?a",
+            "http://u@sso.n3xu5.localhost:8080",
+            "sso.n3xu5.localhost",
+        ] {
+            assert!(local_origin(bad, d, true).is_err(), "{bad}");
+        }
+    }
 }

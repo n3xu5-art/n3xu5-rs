@@ -310,7 +310,7 @@ async fn member_act(
         }
         "resetlink" => {
             let idp = app.site.idp_domain().to_string();
-            return Ok(match crate::recover::issue_admin_link(&db, &idp, id, me.user_id.0).await? {
+            return Ok(match crate::recover::issue_admin_link(&db, &state.origin(&idp), id, me.user_id.0).await? {
                 Some(link) => super::doc(
                     "admin",
                     &format!(

@@ -63,7 +63,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 pub(crate) fn issuer(t: &Tenant) -> String {
-    format!("https://{}", t.domain.as_str())
+    t.origin.clone()
 }
 
 fn no_store(mut res: Response) -> Response {

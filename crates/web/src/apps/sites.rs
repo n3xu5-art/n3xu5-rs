@@ -246,7 +246,7 @@ async fn info(
             "id": token.site_id,
             "name": site.name,
             "host": site.host_handle,
-            "address": format!("https://{}.{}.{domain}/", site.name, site.host_handle),
+            "address": format!("{}/", state.own_origin(&format!("{}.{}.{domain}", site.name, site.host_handle))),
             "role": match token.role { Role::Owner => "owner", Role::Editor => "editor" },
             "limits": {
                 "max_file_bytes": c.max_file_bytes,
@@ -539,8 +539,11 @@ async fn put_blob(
 
 // ── drafts/{v}: finish, link, close ──────────────────────────────────────────────────────
 
-fn draft_url(secret: &str, domain: &str) -> String {
-    format!("https://{secret}.drafts.{domain}/")
+fn draft_url(state: &AppState, secret: &str, domain: &str) -> String {
+    format!(
+        "{}/",
+        state.own_origin(&format!("{secret}.drafts.{domain}"))
+    )
 }
 
 async fn finish(
@@ -589,7 +592,7 @@ async fn finish(
     }
     Ok(no_store(reply(
         StatusCode::OK,
-        &json!({ "url": draft_url(&secret, domain), "expires": expires }),
+        &json!({ "url": draft_url(&state, &secret, domain), "expires": expires }),
     )))
 }
 
@@ -622,7 +625,7 @@ async fn relink(
     .await?;
     Ok(no_store(reply(
         StatusCode::OK,
-        &json!({ "url": draft_url(&secret, domain), "expires": expires }),
+        &json!({ "url": draft_url(&state, &secret, domain), "expires": expires }),
     )))
 }
 
@@ -795,7 +798,11 @@ async fn golive(
     .await?;
     tx.commit().await?;
 
-    let approve = format!("https://{domain}/sites/{}/approve/{request}", token.site_id);
+    let approve = format!(
+        "{}/sites/{}/approve/{request}",
+        state.origin(&domain),
+        token.site_id
+    );
     mail_owners(&state, &db, token, &site.name, input.version, &approve).await;
     Ok(reply(
         StatusCode::OK,

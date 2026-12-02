@@ -545,9 +545,9 @@ async fn page(
             .await?;
             let addr = |s: &str| {
                 if s.is_empty() {
-                    format!("https://{handle}.{domain}/")
+                    format!("{}/", state.own_origin(&format!("{handle}.{domain}")))
                 } else {
-                    format!("https://{handle}.{domain}/p/{s}")
+                    format!("{}/p/{s}", state.own_origin(&format!("{handle}.{domain}")))
                 }
             };
             let page_lines: String = pages

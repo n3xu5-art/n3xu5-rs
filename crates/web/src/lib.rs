@@ -64,6 +64,8 @@ use crate::state::AppState;
 pub struct Tenant {
     pub domain: Domain,
     pub kind: TenantKind,
+    /// Where it's reached: `https://<domain>`, or its test-mode `origin`.
+    pub origin: String,
 }
 
 /// The client IP the rate limits key on: left-most `X-Forwarded-For` when the config trusts
@@ -126,6 +128,7 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
         state.0.tenants.get(d).map(|k| Tenant {
             domain: d.clone(),
             kind: *k,
+            origin: state.origin(d.as_str()),
         })
     });
     let Some(tenant) = tenant else {

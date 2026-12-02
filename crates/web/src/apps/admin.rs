@@ -265,7 +265,7 @@ async fn op_invite(
         .execute(&db)
         .await?;
         // The password is chosen at the IdP, so that's where the link goes.
-        let link = format!("https://{idp}/join?code={code}");
+        let link = format!("{}/join?code={code}", state.origin(&idp));
         Ok(Op::Ok(obj(&[
             ("ok", J::Bool(true)),
             ("code", J::Str(&code)),

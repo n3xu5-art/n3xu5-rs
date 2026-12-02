@@ -489,7 +489,7 @@ fn encode_path(path: &str) -> String {
 /// can't post into someone's draft), then the per-IP `RL_MSG` bucket. `X-Review-Key` is never
 /// read, and no cookie is.
 async fn gate(state: &AppState, headers: &HeaderMap, host: &str, ip: &str) -> Result<(), AppError> {
-    let own = format!("https://{host}");
+    let own = state.own_origin(host);
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
     if origin != Some(own.as_str()) {
         return Err(refuse(StatusCode::FORBIDDEN, "wrong origin"));

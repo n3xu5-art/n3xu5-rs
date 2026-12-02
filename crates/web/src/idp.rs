@@ -609,7 +609,7 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
                 .tenants
                 .iter()
                 .find(|c| c.kind == TenantKind::Coop && c.idp.as_deref() == Some(t.domain.as_str()))
-                .map(|c| format!("https://{}/sso/login", c.domain)),
+                .map(|c| format!("{}/sso/login", state.origin(&c.domain))),
             stage,
             has_factor: !factors.is_empty(),
             factors: factors

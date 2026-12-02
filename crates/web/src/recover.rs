@@ -888,10 +888,10 @@ async fn email_finish(
 
 // ── admin-issued links ──────────────────────────────────────────────────────────────────
 
-/// A one-time link for `user_id`, if they allow admin recovery: `https://<idp>/recover/link?t=…`.
+/// A one-time link for `user_id`, if they allow admin recovery: `<idp origin>/recover/link?t=…`.
 pub async fn issue_admin_link(
     db: &SqlitePool,
-    idp_domain: &str,
+    idp_origin: &str,
     user_id: i64,
     admin_id: i64,
 ) -> Result<Option<String>, AppError> {
@@ -909,7 +909,7 @@ pub async fn issue_admin_link(
         Some(admin_id),
     )
     .await?;
-    Ok(Some(format!("https://{idp_domain}/recover/link?t={token}")))
+    Ok(Some(format!("{idp_origin}/recover/link?t={token}")))
 }
 
 #[derive(Deserialize)]

@@ -430,6 +430,12 @@ pub struct TenantConfig {
     /// The `Host` this tenant answers on, e.g. `n3xu5.art`.
     pub domain: String,
     pub kind: TenantKind,
+    /// **Test mode only:** the origin browsers and clients reach this tenant at locally, e.g.
+    /// `http://sso.n3xu5.localhost:8080`, used wherever the server writes its own address (the
+    /// issuer, links, redirects). Its host must be `domain`. Default `https://<domain>`; refused
+    /// outside test mode.
+    #[serde(default)]
+    pub origin: Option<String>,
     /// `idp` only: the domain of members' derived addresses (`{handle}@…`) for the OIDC
     /// `email` claim when they have no mailbox. Unset: no derived address is claimed.
     #[serde(default)]

@@ -94,6 +94,7 @@ impl FromRequestParts<AppState> for RpSite {
         Ok(RpSite {
             tenant: t,
             idp: Tenant {
+                origin: state.origin(idp.as_str()),
                 domain: idp,
                 kind: TenantKind::Idp,
             },
@@ -114,7 +115,7 @@ impl RpSite {
     }
 
     fn redirect_uri(&self) -> String {
-        format!("https://{}/auth/callback", self.tenant.domain.as_str())
+        format!("{}/auth/callback", self.tenant.origin)
     }
 }
 

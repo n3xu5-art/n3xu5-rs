@@ -161,8 +161,11 @@ async fn mine(
     Ok(site_info(db, id).await?.map(|s| (s, role)))
 }
 
-fn address(s: &SiteInfo, coop: &str) -> String {
-    format!("https://{}.{}.{coop}/", s.name, s.host_handle)
+fn address(state: &AppState, s: &SiteInfo, coop: &str) -> String {
+    format!(
+        "{}/",
+        state.own_origin(&format!("{}.{}.{coop}", s.name, s.host_handle))
+    )
 }
 
 /// A new site hosted by `user_id`, who is its owner from the start. `None` when they already
@@ -384,7 +387,7 @@ async fn site_page(
     body.push_str(&format!(
         "<p>Live address: <a href=\"{a}\">{a}</a>. You're {}.</p>",
         if owner { "an owner" } else { "an editor" },
-        a = esc(&address(&s, coop)),
+        a = esc(&address(state, &s, coop)),
     ));
 
     // Requests waiting for an owner.

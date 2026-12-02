@@ -333,7 +333,7 @@ async fn web(
 ) -> Result<Response, AppError> {
     let path = uri.path();
     let db = state.db().await;
-    let origin = format!("https://{}", app.site.domain());
+    let origin = state.origin(app.site.domain());
     if path.ends_with(".ics") {
         if path.starts_with("/cal/event/") {
             return event_ics(&db, app.session.as_ref(), path, &origin).await;

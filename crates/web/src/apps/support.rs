@@ -124,7 +124,7 @@ async fn submit(
         .bind(field("body"))
         .execute(&db)
         .await?;
-    let origin = format!("https://{}", app.site.domain());
+    let origin = state.origin(app.site.domain());
     Ok(doc(
         "support — submitted",
         &format!(

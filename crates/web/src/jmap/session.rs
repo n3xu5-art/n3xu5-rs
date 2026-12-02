@@ -80,10 +80,7 @@ pub(crate) fn origins(state: &AppState, coop: &Tenant) -> (Option<String>, Strin
         .office_of
         .get(&coop.domain)
         .and_then(|d| state.0.offices.get(d));
-    let own = office.map_or_else(
-        || format!("https://{}", coop.domain.as_str()),
-        |o| o.parent_origin.clone(),
-    );
+    let own = office.map_or_else(|| coop.origin.clone(), |o| o.parent_origin.clone());
     (office.map(|o| o.origin.clone()), own)
 }
 

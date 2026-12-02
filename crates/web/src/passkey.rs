@@ -91,8 +91,8 @@ impl Ceremonies {
 /// The relying party is the IdP tenant itself: rp id = its domain, origin = `https://` it.
 fn webauthn(t: &Tenant) -> Result<Webauthn, AppError> {
     let domain = t.domain.as_str();
-    let origin = Url::parse(&format!("https://{domain}"))
-        .map_err(|e| AppError::Internal(format!("rp origin: {e}")))?;
+    let origin =
+        Url::parse(&t.origin).map_err(|e| AppError::Internal(format!("rp origin: {e}")))?;
     WebauthnBuilder::new(domain, &origin)
         .and_then(|b| b.rp_name("n3xu5").build())
         .map_err(|e| AppError::Internal(format!("webauthn: {e}")))

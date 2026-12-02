@@ -110,7 +110,10 @@ async fn account(
         match path {
             // The password lives at the IdP now; an old form posting here is sent there.
             "/account/password" => {
-                return Ok(super::redirect(&format!("https://{idp}/password")));
+                return Ok(super::redirect(&format!(
+                    "{}/password",
+                    ctx.state.origin(&idp)
+                )));
             }
             "/account/key" => {
                 let msg = if fresh(&sess) {

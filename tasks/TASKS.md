@@ -2575,6 +2575,71 @@ seeded session (`~/DevOps/WORKFLOW.md` §6).
 **Done when:** a test site's draft and live address answer on the box, and Nova has said go for
 each step.
 
+## Upstream sign-in (D-49, `docs/design/UPSTREAM-SIGNIN.md`, 2026-12-02)
+
+The spec is `docs/design/UPSTREAM-SIGNIN.md`; section numbers below are its. Order: 125, then 126,
+then 127 and 128 in either order, then 129. Every file here is under WORKFLOW §3 (sign-in), so the
+strongest model writes or reads every line. Nothing deploys before 129, in a Wednesday window with
+Nova's go.
+
+### RS-125 — the migration, `[[upstream]]` config, `first_factor` and `amr` · C · C · brief (C, 2026-12-02)
+§4 and §2. One migration (the next free number) with `upstream_links` (with `UNIQUE (user_id,
+provider)` and `subject_key UNIQUE`), `upstream_logins`, and `idp_sessions.first_factor TEXT NOT
+NULL DEFAULT 'pwd'`. `config.rs`: `upstream: Vec<Upstream>` with §2's fields and start-up checks
+(slug, `https` issuer except loopback and `.test` in test mode, readable secret file, unique ids).
+`upstream::subject_key(label_key, issuer, subject)` as §4. `oidc.rs`'s `amr()` takes the session's
+first factor (`pwd` or `fed`) and keeps the factor values after it.
+Tests: config refusals, one per check; `subject_key` stable and issuer-sensitive; `amr` for
+`fed` with and without a factor; `'!'` never verifies with the split on and off; the migration
+runs on a copy of the previous schema.
+**Don't:** add routes yet. **Done when:** gate passes.
+
+### RS-126 — `upstream.rs`: start, callback, signing in · C · C · brief (C, 2026-12-02)
+**After RS-125.** §3 exactly, in a new `crates/web/src/upstream.rs` mounted on the IdP tenant.
+`oidc` through `n3xu5-oidc-rp`'s `Rp` (discover, begin, finish) with the provider's client
+secret; `github` through `reqwest` (token exchange, then `GET /user`, `id` only). A linked
+subject reaches the same post-password step as `/login`: factor it into one function both call,
+rather than copying it. The session gets `first_factor = 'fed'`, and `last_used_at` is set. The
+unlinked page as §3.5, with no handle shown. `Bucket::Auth` on both routes. Add `upstream.rs` to
+WORKFLOW §3.
+Tests in a new `tests/upstream.rs`, with a second `AppState` as the `oidc` upstream and a stand-in
+GitHub (`std::net`): a linked account signs in; a factor sends it to `/verify`; crew without a
+factor lands in enrol-only; wrong or missing `state` cookie, reused `state`, expired row, wrong
+`nonce`, wrong `iss`, wrong `aud` all refused; a disabled account refused; the unlinked page
+names no one; no token, code or subject in any log line or error page (capture the log); the ID
+token n3xu5 then issues carries `amr: ["fed"]`.
+**Done when:** gate passes.
+
+### RS-127 — making an account through a provider · S · C (line by line) · brief (C, 2026-12-02)
+**After RS-126.** §5. From the unlinked page, "Make a new n3xu5 account" holds the subject in
+its `upstream_logins` row (15 minutes) and shows the join form without password fields, reusing
+`join.rs`'s handle checks and open sign-up's cap (`open_register`'s rules, not a copy of them).
+The account gets `pass_hash = '!'`, `auth_v = 1`, no salt, `joined_open = 1`, and its link.
+Nothing from the provider is filled in. The welcome page gains "Your other devices" (save a
+recovery phrase, or add a n3xu5 password, or later), using `udk.mjs`'s existing actions.
+Tests: the account is made and signed in; open sign-up off hides the choice and refuses the
+POST; the per-hour cap applies; an expired hold is refused; `/login/salt` answers for the new
+handle exactly as for nobody; a second join with the same subject is refused.
+**Don't:** touch `udk.mjs`'s crypto. **Done when:** gate passes and C has read every line.
+
+### RS-128 — linking, unlinking, buttons, privacy, orphans · S · C (line by line) · brief (C, 2026-12-02)
+**After RS-126.** §6 on the IdP's security page: link (a sign-in under 10 minutes old, otherwise
+sign in again first), the list with §6's warning text, unlink with §6's refusal. The sign-in
+page's "Or sign in with …" links, one per configured provider, working with JavaScript off. The
+privacy page's paragraph from §8. Setting a first password for a `'!'` account (§9: a sign-in
+under 10 minutes old). `n3x upstream orphans`: accounts whose only way in is a given provider.
+Tests: link and unlink; linking a subject already linked elsewhere names no handle; unlinking
+the last way in refused; a stale session asked to sign in again; the buttons render with no
+script; orphans listed.
+**Done when:** gate passes and C has read every line.
+
+### RS-129 — upstream sign-in in production · C prepares, N runs · S · brief (C, 2026-12-02)
+**After RS-125 to RS-128.** §11: a runbook section in `docs/RUNBOOK-weekly-deploy.md`, a
+Nova's Steps row per provider (GitHub, GitLab, Google) with the exact registration values, the
+`SECRETS-MAP.md` line, and the SLIM.md line (standard: GitHub OAuth).
+**Done when:** each provider signs a throwaway account up, in and out on the box, with Nova's go
+for each step.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

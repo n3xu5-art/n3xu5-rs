@@ -20,6 +20,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Waits on Nova's read-only GitHub token** (Nova's Steps). Installed 11-25, pipeline off |
 | 42 | RS-124: member sites in production (reserve `drafts`, Caddy certificates, DNS, register `webcraft`) | N | C | `tasks/TASKS.md` RS-124 | **RS-118–123 done 12-01; addresses decided 12-01 (MEMBER-SITES §2).** **Prepared 12-01 for 12-02:** runbook section "12-02" and `deploy/member-sites.sh sites`. Wednesday window, her go per step |
 | 43 | WebCraft WC-16g: n3xu5 member sites as a WebCraft host (native sign-in, two-layer drafts, go-live asked and approved in the browser) (`WebDev/webcraft`, gitea only) | S | C | `WebDev/webcraft/docs/gaps.md` WC-16g | **Taken 12-02** (a Sonnet session, its own worktree; C reviews). RS-118 to RS-123 merged 12-01; not waiting on RS-124. Runs against a local n3xu5d |
+| 47 | RS-125: upstream sign-in's migration, `[[upstream]]` config, `first_factor` and `amr` | C | C | `tasks/TASKS.md` RS-125; `docs/design/UPSTREAM-SIGNIN.md` | **Designed 12-02** (D-49). Then RS-126 (C), RS-127 and RS-128 (S, C reads every line), RS-129 (production, Nova's go) |
 
 ## Waiting on Nova
 
@@ -41,7 +42,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 | Task | Why |
 |---|---|
-| Sign-in at `sso.n3xu5.art` through upstream providers (D-49: most verifiable methods beside n3xu5's own: any OIDC provider, GitHub OAuth; account linking, what upstream learns, recovery). Design first, then briefs; turning it on is a Wednesday production change with Nova's go | `tasks/00-RESTACK.md` D-49, `docs/SSO.md` |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |

@@ -428,8 +428,7 @@ too. Abuse reports, not caps, slow a member who sends badly (queue row 39).
   written into `tuwunel.toml` without being shown (backups `.bak-1202`, `.bak-1202b`). It sends PKCE.
   Matrix's redirect reaches the sign-in page from outside.
 - **Counts:** `drafts` handle held by 0 accounts. 4 accounts on the old password hash (D-46), all
-  disposable test accounts (Nova): nothing to do before 12-31. The old sign-in check (D-36) was
-  looked for in `/etc/caddy`, which doesn't exist on the box; the check against
-  `/opt/caddy/Caddyfile` is still to run.
+  disposable test accounts (Nova): nothing to do before 12-31. No old sign-in check (D-36) in
+  `/opt/caddy/Caddyfile`: no `forward_auth`, `auth_request` or `auth/authorize`.
 - **Not done tonight:** the MythOS and Forsyth Zines clients and the `zines:research` grants; no
   config keys added (all take defaults).

@@ -26,3 +26,5 @@ cose = "cose"
 iy = "iy"
 # Nova's word in D-52's quote (tasks/00-RESTACK.md), kept as she wrote it
 signins = "signins"
+# Mullvad's traffic-analysis defence, by name (docs/design/MEDIA.md)
+DAITA = "DAITA"

@@ -6,6 +6,29 @@ vendors' own pages: **read "Fact-check" at the end first**, since it corrects th
 the transaction pricing, the sign-in plugin and the relay wording. Where the body and that section
 disagree, that section wins. Local facts cite file paths.
 
+**Built, 2026-12-01 (problem A, for Nova only):** Jellyfin runs on the laptop (`n3xu5-STREAM`,
+12.4, port 8096), the laptop being a n3xu5 node (AGENTS.md rule 12), so Q1 is "the laptop" and Q3 is
+"only her, for now". The library goes to `b2crypt:media/` (the laptop archive's crypt key and
+bucket, `n0v4-n3xu5-vault/video/`; names and folder names encrypted) by `~/DevOps/bin/media-b2.sh
+upload`, pulled from the Lexar on `n3xu5-stick` over SFTP with a read-only key
+(`restrict,command="internal-sftp -R"`), so the crypt key never leaves the laptop. The Lexar's
+layout changed since the 10-09 index: an AV1 re-encode (SVT-AV1, CRF 33, Nov 9–10) moved each
+finished film to `Resources/Media-AV1` and removed its original, and stopped partway through one; TV wasn't converted.
+The library is the union of `Media-AV1/Video/Movies`, `Media/Video/{Movies,TV}` and
+`Videos/{Movies,TV}` (about 880 GB), Movies first. **12-02: the upload runs on the stick, not the laptop.** The laptop's
+screen is broken and the stick is Nova's daily machine; pulling over SFTP stalled (stick to laptop
+to B2, both legs slow: 0.14 Mbit/s). On the stick, `media-b2.sh run` reads the Lexar locally and
+runs rclone under `mullvad-exclude` (B2 knows the account holder from billing; multihop and DAITA
+cut it to about 9 Mbit/s). The stick's disk isn't encrypted, so its rclone config is
+(`rclone config` password, typed once per run, held only in memory). Started by Nova in tmux, capped at 12 Mbit/s by day and 28 overnight on her 35 Mbit/s line
+(about five days). Jellyfin reads it through
+`~/.config/systemd/user/media-b2-mount.service`: read-only at `/srv/media`, group `jellyfin`
+only, 6 GB cache (the laptop's disk is tight). *Agent's choices:* one crypt key, not a second
+one, since both live on the same laptop and a second only doubles what must be backed up; no
+bucket-scoped read-only B2 key yet (that is a console step, later). The Lexar's copy is freed only
+after `media-b2.sh check` reports 0 differences **and** the crypt password is in
+`Passwords.kdbx`. Problem B (members reaching their own Jellyfin) is unchanged below.
+
 **Nova's goal:** media encrypted and name-obfuscated in B2, served by a Jellyfin she controls;
 and members reaching their own home Jellyfin through `<handle>.n3xu5.art` with the least video
 crossing our box.

@@ -62,7 +62,11 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 
 ---
 
-## 11-25: games only (Nova, 11-18)
+## 11-25: games only (Nova, 11-18) — didn't run
+
+*Checked 12-02: `/games/collection` answers 404, so live is still `31d80fc`. Nothing below was
+deployed; `main` carries the same games, so the next `main` deploy ships them and this branch is
+retired.*
 
 *"Deploy of games can go out this week… but I want to hold serious updates another week or two."*
 So 11-25 ships **branch `release/games`**, not `main`: the live commit `31d80fc` plus the games.
@@ -97,11 +101,16 @@ The last should print `303` (a new game redirects to its link). Afterwards: reco
 commit in `docs/TEST-DEPLOY.md` and `~/DevOps/STATE.md`. The next `main` deploy goes out on top of
 it, since `main` has the same game commits.
 
-## 12-02: the held updates and member sites (prepared 12-01; live is `31d80fc` plus the games)
+## 12-09: the held updates and member sites (prepared 12-01 for 12-02; carried over 12-02)
+
+*The 12-02 window didn't run: checked 12-02 at noon, `/games/collection`, `/learn` and `/sites` all
+answer 404 and live is still `31d80fc` (11-09). Neither the 11-25 games branch nor this list went
+out. Everything here moves to **Wednesday 2026-12-09, 01:00 ET**, with what landed since added.*
 
 Nova held the serious updates on 11-18 for "another week or two"; that is up at this window. One
-`redeploy.sh` of `main` ships all of it, member sites (RS-118 to RS-123) included, so **everything
-under "Nova confirms first" needs an answer before step 1.** About 300 commits since `31d80fc`;
+`redeploy.sh` of `main` ships all of it, member sites (RS-118 to RS-123) and the games included, so
+**everything under "Nova confirms first" needs an answer before step 1.** 313 commits since `31d80fc`
+on 12-02;
 `git log --oneline 31d80fc..HEAD` has the full list. If any answer is "not yet", the deploy waits:
 there is no partial `main` deploy, only another branch like `release/games`.
 
@@ -119,16 +128,16 @@ there is no partial `main` deploy, only another branch like `release/games`.
 - [ ] **Suspected-CSAM reports (content policy CP-11)**: a report of that kind holds the page at
       once (451), alerts you with an event number only, and lists what n3xu5 holds at
       `/admin/safety` for the CyberTipline report you send by hand until n3xu5 is registered. Read
-      the new privacy-page paragraph ("One exception we act on…"). Migration `0030_safety` adds two
-      tables and rewrites nothing.
-      **One choice first (C's review, 11-12):** as built, a guest's report naming `@handle` holds that
-      member's whole site and blocks deleting their account until an admin lifts it, so anyone can
-      freeze anyone's site. Keep it, or hold only a named page address and let a bare handle just
-      alert? (`tasks/QUEUE.md`, "Parked for review".)
+      the new privacy-page paragraph ("One exception we act on…"). Migrations `0030_safety` (two
+      tables) and `0032_report_targets` add and rewrite nothing.
+      **The choice is made (Nova, 12-01, option b; `7c14a22`):** a report holds at once only what it
+      gives an address for (a member page, a member site or a draft). A member named only by handle
+      or mail address is listed on `/admin/safety` with a hold button, and nothing is held, so
+      nobody can freeze anyone. Only the yes for the whole of CP-11 is still open.
 - [x] **D-40, D-41, D-46, D-47 confirmed by Nova (11-12).** RS-111 and RS-112 (upload limits,
       streamed downloads) may go out if they land, pass the gate and are reviewed before Wednesday.
 - [ ] **D-44 step 1 goes out; step 2 is next week.** This deploy only *reads* the new sealed format.
-      Rollback stays a plain `redeploy.sh` rollback. Step 2 (11-25) writes it, and from then on a
+      Rollback stays a plain `redeploy.sh` rollback. Step 2 (12-16 at the earliest) writes it, and from then on a
       rollback needs step 1's image, which reads both.
 - [ ] **A new public game, Collection Deck** (`/games/collection`, listed on `/games`): our edition of
       the CIA's training card game, against the computer, no account. Its credit line names the CIA
@@ -142,6 +151,14 @@ there is no partial `main` deploy, only another branch like `release/games`.
       `n3xu5.art/sites/…`. Pages by request (11-06) still decides who may publish. `/sites` says
       plainly that drafts and notes aren't end-to-end encrypted. Migrations `0033_sites` (nine new
       tables, two triggers) and `0034_session_amr` (one column on `sessions`).
+- [ ] **Sign in through another provider, the ground only (RS-125, D-49, added 12-02):** migration
+      `0035_upstream` adds two empty tables and a `first_factor` column (default `'pwd'`) on
+      `idp_sessions` and `oidc_codes`. There are no routes yet and no `[[upstream]]` entry in the
+      server's config, so nothing a member can see changes, and every ID token still says `pwd`.
+      It touches `idp.rs` and `oidc.rs` (sign-in code), written and read by C only
+      (`Reviewed-by: C (author)`), so it's on your skim list. Design: `docs/design/UPSTREAM-SIGNIN.md`.
+      If RS-126 to RS-128 land and pass review before 12-09, they join this list with their own line;
+      otherwise they wait.
 - [ ] **The arena (RS-117):** any game, any players, many at once, with results as Elo
       (`docs/design/ARENA.md`, `GAME-RATINGS.md`).
 
@@ -174,11 +191,14 @@ there is no partial `main` deploy, only another branch like `release/games`.
 | The 11-12 audit's small fixes and bounds; caps on groups and posts (D-48); one Markdown renderer and one JSON reply helper | `2c8696f` `b5eedd6` `f711520` `fb67aed` `413be6b` |
 | Member sites' publishing API for WebCraft, behind a one-site token | `399e50f` `f3ca239` `2f232d0` |
 | A session keeps how its sign-in was proven (`amr`), so an approval records it | `11a4a68` |
+| A report of suspected abuse material holds only what its address names; a bare handle is listed, not held | `7c14a22` |
+| The ground for signing in through another provider (tables and config only, off) | `90853f7` |
 
-**Migrations that will run on live data:** `0034_session_amr` (one column on `sessions`, null for
+**Migrations that will run on live data:** `0035_upstream` (two new tables, one column each on
+`idp_sessions` and `oidc_codes`, defaults only), `0034_session_amr` (one column on `sessions`, null for
 existing rows), `0033_sites` (nine new tables and two triggers, all empty), `0032_report_targets`, `0031_author_indexes` (three indexes, D-48), `0030_safety` (two new tables), `0027_expiry_indexes` (six indexes), `0028_theme`
 (one column, default `''`), `0029_text_size` (one column, default `''`; RS-106 landed in
-`dd55942`). All three only add; none rewrites a row.
+`dd55942`). Every one only adds; none rewrites a row.
 
 **Config keys available after the deploy** (all optional, defaults in brackets): under
 `[rate_limits]`: `RL_SEND_SITE` (80 a day); `SEND_MIN_AGE` and `RL_SEND` are retired by D-52
@@ -186,9 +206,20 @@ existing rows), `0033_sites` (nine new tables and two triggers, all empty), `003
 `password_v0_until` (1798761600, the end of 2026-12-31 UTC: after it, accounts not yet on the
 password split sign in only through recovery; D-46); under `[sites]`: `max_file_bytes` (25 MiB),
 `max_files` (10,000), `open_drafts` (5), `draft_link_days` (90), `tls_ask_hosts`
-(`["n3xu5d:8080"]`). Leave them out to take the defaults.
+(`["n3xu5d:8080"]`); `[[upstream]]` entries (none: sign-in through another provider stays off
+until RS-129, its own window). Leave them out to take the defaults.
+
+**The Craft bump for this window** ("Before" step 5): on 12-02, `scripts/office-drift.sh --behind`
+listed 12 pinned apps one release behind (pdfcraft three). Done during the week (queue row 49), so
+the browser check isn't rushed; if it isn't committed by Tuesday, the current pins go out unchanged.
 
 ### Separate steps, same night, each its own go
+
+**Matrix's sign-in address** (Nova's Steps, "Point Matrix at the new sign-in address"): change
+`issuer_url` in `/opt/tuwunel/tuwunel.toml` to `https://sso.n3xu5.art` and restart, with the backup
+and undo lines on that row. Run it **after** the server deploy: if Matrix then fails on PKCE or the
+secret, the fix is `n3x oidc client set` (step 1 below), which only the new image has.
+
 
 **Member sites (RS-124).** Before step 1 of the deploy, then after it. Each needs its own go.
 

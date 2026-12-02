@@ -54,12 +54,12 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 *(A weaker model that hits a judgment call writes one line here: date, task, the question, what it
 did meanwhile. The next stronger session answers and removes it.)*
 
-- **11-12, CP-11 review (C), for Nova:** a guest's `/report` of kind child-abuse naming `@handle` holds that member's *whole site* and blocks their account deletion, until an admin lifts it. Rate-limited, but anyone can freeze any member's site this way. Options: (a) keep (the policy says hold at once); (b) a bare handle only alerts, and only a page address holds that page; (c) (b) for guests, (a) for signed-in reporters. C leans (c). Nothing changed meanwhile.
 
 ## Done
 
 | Date | Task | Who | Commit |
 |---|---|---|---|
+| 12-02 | CP-11 review (parked 11-12), settled by Nova 12-01 as option (b): a CSAM report holds at once only what it gives an address for (a member page, a member site or a draft, even a closed one); a member named only by handle or mail address is listed on `/admin/safety` with a hold button and not held, so nobody can freeze anyone | C (author) | `7c14a22` |
 | 12-01 | WebCraft WC-17b: widgets and ratings in the editor. `details`/`summary` with their content rules; navigation bar, card and questions widgets; `webcraft-catalogue` (entries and records embedded, the structural signature, page and site ratings, the words); `Element.entry`; Insert → Widget… with a details view, ratings in Properties and Problems; `list_widgets`, `insert_widget`, `site_rating`, `webcraft-cli rating`. Review: the live-region check learned the disclosure and article patterns, so every widget and the new elements rate AS54. The `AS` notation is now decided (rule 16). Not yet driven in a real window, kittests only (`WebDev/webcraft`, gitea only) | Sonnet; C reviewed | webcraft `caba56d` |
 | 12-01 | RS-123: the person's site pages and the approval gate; member sites RS-118 to RS-123 complete, not deployed (RS-124) | C (author) | `11a4a68` |
 | 12-01 | RS-122: member sites' live and draft hosts, notes intake, `/tls/ask` | Sonnet agent, reviewed and fixed by C | `66b1ac8` |

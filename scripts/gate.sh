@@ -14,7 +14,10 @@ recipe=check
 mkdir -p target/gate-logs
 log="target/gate-logs/$(date +%Y%m%d-%H%M%S)-$recipe.log"
 echo "gate: just $recipe, log: $log"
-just "$recipe" >"$log" 2>&1
+# One full build at a time on the laptop (~/DevOps/bin/build-turn.sh): several at once filled the disk 12-01 and 12-02.
+turn=()
+[ -x "$HOME/DevOps/bin/build-turn.sh" ] && turn=("$HOME/DevOps/bin/build-turn.sh")
+"${turn[@]}" just "$recipe" >"$log" 2>&1
 rc=$?
 # Who read the WORKFLOW §3 changes (critique ruling 21). Here, not in `just check`: OpenCode runs that.
 scripts/review-check.sh >>"$log" 2>&1 || { [ "$rc" = 0 ] && rc=1; }

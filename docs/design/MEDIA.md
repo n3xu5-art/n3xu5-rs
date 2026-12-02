@@ -18,8 +18,8 @@ The library is the union of `Media-AV1/Video/Movies`, `Media/Video/{Movies,TV}` 
 `Videos/{Movies,TV}` (about 880 GB), Movies first. **12-02: the upload runs on the stick, not the laptop.** The laptop's
 screen is broken and the stick is Nova's daily machine; pulling over SFTP stalled (stick to laptop
 to B2, both legs slow: 0.14 Mbit/s). On the stick, `media-b2.sh run` reads the Lexar locally and
-runs rclone under `mullvad-exclude` (B2 knows the account holder from billing; multihop and DAITA
-cut it to about 9 Mbit/s). The stick's disk isn't encrypted, so its rclone config is
+uploads through Mullvad. (Running rclone under `mullvad-exclude` was tried first: the stick's
+Mullvad blocked it and every B2 connection timed out, so it is opt-in, `MEDIA_MULLVAD_EXCLUDE=1`.) The stick's disk isn't encrypted, so its rclone config is
 (`rclone config` password, typed once per run, held only in memory). Started by Nova in tmux, capped at 12 Mbit/s by day and 28 overnight on her 35 Mbit/s line
 (about five days). Jellyfin reads it through
 `~/.config/systemd/user/media-b2-mount.service`: read-only at `/srv/media`, group `jellyfin`

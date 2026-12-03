@@ -39,6 +39,8 @@ often not members, and a report that waits for a person to read it leaves the ma
 
 ## 2. One member can use up everyone's outgoing mail for a day (audit #7)
 
+**Decided 12-02 (Nova), D-54:** (a) now; (b) once the fair share is in force on 3 days in any 7.
+
 **What's true now (D-52, 11-27).** No per-member cap ("not arbitrarily limit users"). The site-wide
 cap stays as a security limiter: 80 sends a day (`RL_SEND_SITE`), under the relay's 100 a day, so
 sign-in and recovery codes (which don't count against it) always have room. Since nothing divides

@@ -2679,6 +2679,27 @@ From the audit (#3, #8). Finished and closed versions keep their rows and blobs 
 delete. Needs a call on what members keep (the last N live versions, a delete button) written in
 `docs/design/MEMBER-SITES.md` before a brief.
 
+### RS-138 — a fair share of mail only when it's short (D-54) · S · C · brief (C, 2026-12-02)
+**After RS-134 lands** (same files: `mail_send.rs`, `site_hosts.rs`). D-54 says what; this says where.
+1. **The day's count.** Count site-wide member sends per UTC day (in memory beside the limiters is
+   enough: a restart forgets, which only makes the share kick in later). "Short" means the count
+   has passed half of `RL_SEND_SITE`'s limit.
+2. **The share (`mail_send.rs:850`).** While short, a member (not an admin) who has sent 10 since
+   the day became short is refused with "n3xu5's outgoing mail is running low today, so each
+   member's share is limited: try again tomorrow". Keyed on the member id, reset each UTC day.
+   Outside that window nothing changes; the site-wide `SendSite` check stays as it is.
+3. **The doorbell (`site_hosts.rs:740`).** Its own bucket, `Bucket::Doorbell`, keyed per site id,
+   20 a day (a new `[rate_limits]` entry `RL_DOORBELL` with that default, documented beside
+   `RL_SEND_SITE` in `docs/TEST-DEPLOY.md`), and no longer counted against `SendSite`.
+4. **The trigger for a bigger plan.** Record each UTC day on which the share came into force (the
+   `audit` table or a small new row in an existing table; no migration if avoidable: say which).
+   When that is 3 days in the last 7, send one operator alert through `alerts.rs` ("Outgoing mail
+   has run short on 3 of the last 7 days: time to look at the relay plan"), at most once a week.
+**Tests:** the share applies only past half; an admin is never refused; the doorbell's budget is
+per site and doesn't touch members'; the alert fires on the third day and not again that week.
+**Done when:** `scripts/gate.sh` passes; `docs/TEST-DEPLOY.md`'s `[rate_limits]` table names the
+new entry.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

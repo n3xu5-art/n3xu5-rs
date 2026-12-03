@@ -38,7 +38,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/admin/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | GET | `/admin/members` | `members` | `crates/web/src/apps/admin_members.rs:34` | site |
 | POST | `/admin/members/act` | `member_act` | `crates/web/src/apps/admin_members.rs:35` | site |
-| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:372` | site |
+| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:425` | site |
 | GET | `/admin/upgrades` | `upgrades` | `crates/web/src/apps/admin_members.rs:36` | site |
 | POST | `/admin/upgrades` | `upgrade_grant` | `crates/web/src/apps/admin_members.rs:36` | site |
 | POST | `/api/account/handle` | `api::handle` | `crates/web/src/apps/account.rs:45` | site |

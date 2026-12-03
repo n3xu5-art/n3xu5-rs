@@ -310,3 +310,93 @@ async fn a_report_giving_a_site_or_draft_address_holds_that_site() {
     let sent = state.0.alerts_sent.lock().unwrap().clone();
     assert!(sent[0].contains("2 item(s) held"), "{sent:?}");
 }
+
+async fn holds(state: &AppState) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM content_holds WHERE lifted_at IS NULL")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+async fn bob_id(state: &AppState) -> i64 {
+    sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_address_that_serves_no_page_holds_nothing_and_lists_the_member() {
+    // D-55: `bob.<domain>/x` used to hold everything of bob's.
+    let state = instance().await;
+    published(&state).await;
+    let bob = bob_id(&state).await;
+    for place in [
+        format!("https://bob.{COOP}/x"),
+        format!("https://bob.{COOP}/p/no-such-page"),
+    ] {
+        report(&state, "child-abuse", &place).await;
+        assert_eq!(visit(&state, "/").await.status, StatusCode::OK, "{place}");
+    }
+    assert_eq!(holds(&state).await, 0);
+    let items: Vec<String> =
+        sqlx::query_scalar("SELECT items FROM safety_events WHERE category = 'csam-report'")
+            .fetch_all(&state.db().await)
+            .await
+            .unwrap();
+    assert!(
+        items.iter().all(|i| i == &format!("named:{bob}")),
+        "{items:?}"
+    );
+}
+
+#[tokio::test]
+async fn more_than_five_things_in_one_report_holds_none_and_lists_them() {
+    let state = instance().await;
+    let db = state.db().await;
+    let bob = bob_id(&state).await;
+    let mut places = Vec::new();
+    for n in 0..6 {
+        let name = format!("s{n}");
+        sqlx::query("INSERT INTO sites (host_user, name) VALUES (?, ?)")
+            .bind(bob)
+            .bind(&name)
+            .execute(&db)
+            .await
+            .unwrap();
+        places.push(format!("https://{name}.bob.{COOP}/"));
+    }
+    report(&state, "child-abuse", &places.join(" ")).await;
+    assert_eq!(holds(&state).await, 0, "six names: none held");
+    let items: String = sqlx::query_scalar(
+        "SELECT items FROM safety_events WHERE category = 'csam-report' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(items, format!("named:{bob}"));
+    let sent = state.0.alerts_sent.lock().unwrap().clone();
+    assert!(sent[0].contains("more than 5 things"), "{sent:?}");
+
+    // Five is still held at once.
+    report(&state, "child-abuse", &places[..5].join(" ")).await;
+    assert_eq!(holds(&state).await, 5);
+}
+
+#[tokio::test]
+async fn a_second_report_of_something_held_adds_to_the_record_not_a_second_hold() {
+    let state = instance().await;
+    published(&state).await;
+    let bob = bob_id(&state).await;
+    for _ in 0..2 {
+        report(&state, "child-abuse", &format!("https://bob.{COOP}/")).await;
+    }
+    assert_eq!(holds(&state).await, 1);
+    let items: Vec<String> = sqlx::query_scalar(
+        "SELECT items FROM safety_events WHERE category = 'csam-report' ORDER BY id",
+    )
+    .fetch_all(&state.db().await)
+    .await
+    .unwrap();
+    assert_eq!(items, vec![format!("page:{bob}:"), format!("page:{bob}:")]);
+}

@@ -6,9 +6,13 @@
 //! 1. **hold**: every member page, member site or draft whose **address** the report's "where"
 //!    gives stops being served at once (HTTP 451) and is kept unchanged: the member can't edit or
 //!    delete it, or delete their account, while the hold stands (18 U.S.C. § 2258A(h)
-//!    preservation). A member named only by handle or mail address is **not** held, only listed
-//!    for the operator, who holds them from `/admin/safety` if the report is real (Nova, 12-01:
-//!    otherwise anyone could freeze anyone);
+//!    preservation). An address holds exactly what it serves and never more (D-55): a page's
+//!    address that page, a site's address that site, a draft's that draft. A member named only
+//!    by handle or mail address, or by an address that serves nothing, is **not** held, only
+//!    listed for the operator, who holds them from `/admin/safety` if the report is real (Nova,
+//!    12-01 and 12-02: otherwise anyone could freeze anyone). A report naming more than
+//!    [`MAX_AUTO_HOLDS`] things holds none of them and lists them all, and a second report of
+//!    something already held adds to the record, not a second hold;
 //! 2. **log**: a `safety_events` row with the category, the ticket, the item ids and the time,
 //!    never content and never the reporter's words;
 //! 3. **alert**: the operator is notified with the event number only (the alert channel may be a
@@ -37,8 +41,12 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::state::AppState;
 
+/// More distinct things than this in one report and none is held automatically: all are listed
+/// for the operator (D-55). A real report rarely names more; a long list is the abuse case.
+pub const MAX_AUTO_HOLDS: usize = 5;
+
 /// A member page a report points at: the member's handle and the page slug (`""` the homepage,
-/// `"*"` the whole site).
+/// `"*"` the member as a whole, which only a listed target names).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub handle: String,
@@ -98,22 +106,33 @@ pub fn resolve(member_domains: &[String], where_: &str) -> Vec<Target> {
                 if !handle_like(label) {
                     return None;
                 }
+                // D-55: an address holds exactly the page it serves. `/` is the member's top page,
+                // `/p/<slug>/…` that page (anything under it belongs to it); any other path serves
+                // no page, so it only lists the member, as a bare handle does.
                 let path = u.path().trim_end_matches('/');
-                let slug = if path.is_empty() {
-                    String::new()
-                } else if let Some(s) = path.strip_prefix("/p/").filter(|s| {
-                    (1..=32).contains(&s.len())
-                        && s.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                }) {
-                    s.to_lowercase()
+                let page = if path.is_empty() {
+                    Some(String::new())
                 } else {
-                    "*".into()
+                    path.strip_prefix("/p/")
+                        .and_then(|rest| rest.split('/').next())
+                        .filter(|s| {
+                            (1..=32).contains(&s.len())
+                                && s.bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                        })
+                        .map(str::to_lowercase)
                 };
-                Some(Target {
-                    handle: label.to_string(),
-                    slug,
-                    by_address: true,
+                Some(match page {
+                    Some(slug) => Target {
+                        handle: label.to_string(),
+                        slug,
+                        by_address: true,
+                    },
+                    None => Target {
+                        handle: label.to_string(),
+                        slug: "*".into(),
+                        by_address: false,
+                    },
                 })
             })
         };
@@ -199,7 +218,21 @@ pub async fn named(
                 .fetch_optional(db)
                 .await?;
         if let Some(uid) = uid {
-            add((uid, t.slug, t.by_address));
+            // An address that serves no page holds nothing: it lists the member (D-55).
+            let serves = t.by_address
+                && sqlx::query_scalar::<_, i64>(
+                    "SELECT 1 FROM user_pages WHERE user_id = ? AND slug = ?",
+                )
+                .bind(uid)
+                .bind(&t.slug)
+                .fetch_optional(db)
+                .await?
+                .is_some();
+            if serves {
+                add((uid, t.slug, true));
+            } else {
+                add((uid, "*".to_string(), false));
+            }
         }
     }
     for (host, site) in site_addresses(state, db, where_).await? {
@@ -323,13 +356,22 @@ pub async fn on_csam_report(
     where_: &str,
 ) -> Result<i64, AppError> {
     let found = named(state, db, where_).await?;
-    let held: Vec<&(i64, String, bool)> = found.iter().filter(|(_, _, a)| *a).collect();
-    let named_only: Vec<&(i64, String, bool)> = found.iter().filter(|(_, _, a)| !*a).collect();
-    // `page:<user>:<slug>` is held; `named:<user>` was named by handle or address and isn't.
+    let by_address: Vec<&(i64, String, bool)> = found.iter().filter(|(_, _, a)| *a).collect();
+    // D-55: past the cap nothing is held automatically; every member named is listed instead.
+    let over_cap = by_address.len() > MAX_AUTO_HOLDS;
+    let held: Vec<&(i64, String, bool)> = if over_cap { Vec::new() } else { by_address };
+    let mut named_only: Vec<i64> = Vec::new();
+    for (u, _, a) in &found {
+        if (over_cap || !*a) && !named_only.contains(u) {
+            named_only.push(*u);
+        }
+    }
+    // `page:<user>:<slug>` is held; `named:<user>` was named by handle or address, or by more
+    // addresses than one report may hold, and isn't.
     let items = held
         .iter()
         .map(|(u, s, _)| format!("page:{u}:{s}"))
-        .chain(named_only.iter().map(|(u, _, _)| format!("named:{u}")))
+        .chain(named_only.iter().map(|u| format!("named:{u}")))
         .collect::<Vec<_>>()
         .join(" ");
     let mut tx = db.begin().await?;
@@ -341,15 +383,26 @@ pub async fn on_csam_report(
     .fetch_one(&mut *tx)
     .await?;
     for (uid, slug, _) in &held {
-        sqlx::query("INSERT INTO content_holds (user_id, slug, event_id) VALUES (?, ?, ?)")
-            .bind(uid)
-            .bind(slug)
-            .bind(event_id)
-            .execute(&mut *tx)
-            .await?;
+        // Already held (itself, or everything of the member's): this event is on the record in
+        // `items`; no second hold row (D-55).
+        sqlx::query(
+            "INSERT INTO content_holds (user_id, slug, event_id)
+             SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM content_holds
+               WHERE user_id = ?1 AND (slug = ?2 OR slug = '*') AND lifted_at IS NULL)",
+        )
+        .bind(uid)
+        .bind(slug)
+        .bind(event_id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
-    let named_note = if named_only.is_empty() {
+    let named_note = if over_cap {
+        format!(
+            " The report named more than {MAX_AUTO_HOLDS} things, so none was held automatically: {} member(s) listed on /admin/safety.",
+            named_only.len()
+        )
+    } else if named_only.is_empty() {
         String::new()
     } else {
         format!(
@@ -622,8 +675,15 @@ mod tests {
         assert_eq!(resolve(&d, "bob.n3xu5.art/p/Zine/"), vec![t("bob", "zine")]);
         assert_eq!(
             resolve(&d, "see @Carol, and bob.n3xu5.art/other"),
-            vec![th("carol"), t("bob", "*")]
+            vec![th("carol"), th("bob")],
+            "a path that serves no page lists the member, never holds everything (D-55)"
         );
+        assert_eq!(
+            resolve(&d, "https://bob.n3xu5.art/p/zine/images/a.png"),
+            vec![t("bob", "zine")],
+            "anything under a page belongs to that page"
+        );
+        assert_eq!(resolve(&d, "bob.n3xu5.art/x"), vec![th("bob")]);
         assert_eq!(
             resolve(&d, "https://evil.example/x evil.example a.b.n3xu5.art"),
             vec![]

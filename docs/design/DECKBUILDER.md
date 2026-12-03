@@ -21,13 +21,13 @@ a short list of steps from a fixed set (§3), so new cards are a table entry.
 | **Volunteer** | 0 | labour | +1 labour (the starting deck has 7) |
 | **Neighbour** | 0 | goodwill | +1 goodwill at the end (the starting deck has 3) |
 | Organiser | 3 | action | +2 cards |
-| Tool library | 3 | labour | +2 labour |
+| Tool library | 4 | labour | +2 labour |
 | Potluck | 2 | action | +1 action, +1 labour |
 | Mentor | 4 | action | +1 card, +1 action, trash a card from your hand (optional) |
 | Workshop | 4 | action | hire a card costing up to 4 for free |
 | Mutual aid | 5 | action | +2 cards; every other seat draws 1 |
 | Assembly | 5 | action | +1 card, +2 actions, +1 labour |
-| Commons fund | 6 | labour | +3 labour |
+| Commons fund | 5 | labour | +3 labour |
 | Garden | 4 | goodwill | +2 goodwill at the end |
 | Cooperative | 6 | goodwill | +4 goodwill at the end |
 | Charter | 8 | goodwill | +7 goodwill at the end |
@@ -151,3 +151,38 @@ Hires per game per seat, averaged over both orders (Garden, Cooperative, Charter
      no change proposed; it is the end condition and reads as intended.
   The next study needs a computer that ranks cards by value rather than a fixed list (the sampling player of
   §6), since fixed rules can only report which cards they ignore.
+
+### Round 3, after the two cost changes (2026-12-03)
+
+Applied from round 2: **Tool library 3 to 4** and **Commons fund 6 to 5** (§2 table and the card table). The
+other two proposals (Workshop, Mutual aid, Mentor) stay proposals. Same arena, same 200 seeds, both orders
+(400 games each); W/L/D are for the first-named computer. §6 against itself, by seat: first seat 208, second
+184, 8 drawn (was 182, 194, 24); §6 against `random`, 400 to 0.
+
+| Match | W | L | D | Goodwill per seat | Turns per seat |
+|---|---|---|---|---|---|
+| §6 vs §6 | 191 | 191 | 18 | 35.0 | 38.3 |
+| Builder(4) vs §6 | 98 | 285 | 17 | 36.0 | 39.9 |
+| Builder(6) vs §6 | 66 | 328 | 6 | 36.6 | 41.6 |
+| Builder(8) vs §6 | 65 | 325 | 10 | 38.6 | 44.4 |
+| Builder(4) vs Builder(4) | 183 | 183 | 34 | 36.9 | 40.1 |
+| Builder(6) vs Builder(6) | 183 | 183 | 34 | 32.7 | 32.1 |
+| Builder(8) vs Builder(8) | 178 | 178 | 44 | 32.3 | 27.8 |
+
+Hires per game per seat, averaged over both orders:
+
+| Computer | Garden | Coop. | Charter | Organiser | Tool lib. | Assembly | Potluck | Commons fund | Workshop, Mentor, Mutual aid |
+|---|---|---|---|---|---|---|---|---|---|
+| §6 | 4.0 | 4.0 | 1.15 | 0.85 | 5.0 | 0.15 | 0 | 0 | 0 |
+| Builder(4) | 4.0 | 4.0 | 1.4 | 3.2 | 5.0 | 0.5 | 0.3 | 0 | 0 |
+| Builder(6) | 2.1 | 4.0 | 1.4 | 4.3 | 5.0 | 1.0 | 0.6 | 0 | 0 |
+| Builder(8) | 0.9 | 4.0 | 1.7 | 4.7 | 5.0 | 1.6 | 1.2 | 0 | 0 |
+
+- **What moved:** Builder lost less to §6 (Builder(4) 98 wins, up from 82; Builder(6) 66, up from 42; Builder(8)
+  65, up from 43), but §6 is still clearly stronger, so the page keeps §6. Goodwill and game length barely
+  changed. The Tool library is still bought out every game by every computer (5.0 a seat, its pile of 10);
+  Garden and Cooperative still sell out (4.0 a seat).
+- **Still never hired, by either computer:** Commons fund (0 in 2,800 games again), Mentor, Workshop and
+  Mutual aid. The fund at 5 still sits behind Assembly (also 5) in Builder's list and behind goodwill cards
+  in §6, so a fixed rule cannot show whether it is now worth hiring; only a value-ranking player can.
+- **Next:** the sampling player of §6, then re-judge the fund, Workshop, Mutual aid and Mentor with it.

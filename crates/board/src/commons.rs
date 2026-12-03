@@ -177,7 +177,7 @@ static ORGANISER: Def = def(
 static TOOL_LIBRARY: Def = def(
     Card::ToolLibrary,
     "Tool library",
-    3,
+    4,
     Kind::Labour,
     &[Step::Labour(2)],
     "+2 labour",
@@ -225,7 +225,7 @@ static ASSEMBLY: Def = def(
 static COMMONS_FUND: Def = def(
     Card::CommonsFund,
     "Commons fund",
-    6,
+    5,
     Kind::Labour,
     &[Step::Labour(3)],
     "+3 labour",
@@ -1269,13 +1269,13 @@ mod tests {
             ("Volunteer", 0),
             ("Neighbour", 0),
             ("Organiser", 3),
-            ("Tool library", 3),
+            ("Tool library", 4),
             ("Potluck", 2),
             ("Mentor", 4),
             ("Workshop", 4),
             ("Mutual aid", 5),
             ("Assembly", 5),
-            ("Commons fund", 6),
+            ("Commons fund", 5),
             ("Garden", 4),
             ("Cooperative", 6),
             ("Charter", 8),
@@ -1721,7 +1721,8 @@ mod tests {
         assert_eq!(hire(2, &none), Some(Action::EndPhase));
         let engine = |g: &mut Commons| g.players[0].discard.push(Card::Organiser);
         assert_eq!(hire(5, &engine), Some(Action::Hire(Card::ToolLibrary)));
-        assert_eq!(hire(3, &engine), Some(Action::Hire(Card::ToolLibrary)));
+        assert_eq!(hire(4, &engine), Some(Action::Hire(Card::ToolLibrary)));
+        assert_eq!(hire(3, &engine), Some(Action::EndPhase));
         assert_eq!(hire(2, &engine), Some(Action::EndPhase));
         // Labour is played before anything is bought; actions that give actions go first.
         let mut g = game(2);

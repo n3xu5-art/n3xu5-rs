@@ -711,3 +711,48 @@ async fn the_alert_comes_on_the_third_short_day_and_not_again_that_week() {
     }
     assert_eq!(alerts().len(), 1, "{:?}", alerts());
 }
+
+/// RS-140: the short-day record is never written in test mode.
+#[tokio::test]
+async fn test_mode_never_writes_the_short_day_record() {
+    let dir = std::env::temp_dir().join(format!(
+        "n3xu5-short-testmode-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        data_dir = "{dir}"
+        test_mode = true
+        seed = "{ROOT}/scenarios/seed.json"
+        [[tenant]]
+        domain = "{HOST}"
+        kind = "idp"
+        email_domain = "n3xu5.art"
+        [[tenant]]
+        domain = "{COOP}"
+        kind = "coop"
+        idp = "{HOST}"
+        sso_client = "n3xu5-apex"
+        "#,
+        dir = dir.display()
+    ))
+    .unwrap();
+    let state = AppState::build(config).await.unwrap();
+    // Enough sends to tip the day past half of the default `RL_SEND_SITE` (80).
+    let day = n3xu5_web::ratelimit::utc_day();
+    for _ in 0..50 {
+        n3xu5_web::apps::mail_send::note_send(&state, 2, false, day).await;
+    }
+    assert!(
+        !dir.join("mail-short-days.json").exists(),
+        "test mode must not write the record"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

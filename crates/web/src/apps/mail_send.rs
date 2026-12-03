@@ -880,7 +880,19 @@ async fn relay(
 /// Count one member send toward the day's share, and tell the operator when mail has run
 /// short on 3 of the last 7 days (D-54). `day` is the UTC day number.
 pub async fn note_send(state: &AppState, user: i64, admin: bool, day: i64) {
-    if state.limiters().await.share_record(user, admin, day) {
+    let limiters = state.limiters().await;
+    let before = limiters.short_record();
+    let due = limiters.share_record(user, admin, day);
+    let after = limiters.short_record();
+    // RS-140: remember short days across a restart, but never in test mode. Only a change
+    // writes, so a send on a day the share was already counted touches no disk.
+    if !state.0.config.test_mode && before != after {
+        let path = state.0.config.data_dir.join("mail-short-days.json");
+        if let Err(e) = crate::ratelimit::save_short(&path, &after.0, after.1) {
+            tracing::warn!(error = %e, "could not write the mail short-day record");
+        }
+    }
+    if due {
         crate::alerts::notify(
             state,
             "n3xu5: outgoing mail is running short",

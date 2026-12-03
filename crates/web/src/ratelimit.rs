@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::net::Ipv6Addr;
 use std::num::NonZeroU32;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -65,6 +66,46 @@ impl Share {
             self.since_short.clear();
         }
     }
+}
+
+/// The short-day record as it rests on disk (RS-140): day numbers only, never a member.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ShortFile {
+    short_days: Vec<i64>,
+    #[serde(default)]
+    last_alert: Option<i64>,
+}
+
+/// Read `<path>` (`<data_dir>/mail-short-days.json`). A missing file is an empty record; a
+/// corrupt or unreadable one is too, with one log line that never names its contents.
+pub fn load_short(path: &Path) -> (Vec<i64>, Option<i64>) {
+    match std::fs::read_to_string(path) {
+        Ok(text) => match serde_json::from_str::<ShortFile>(&text) {
+            Ok(f) => (f.short_days, f.last_alert),
+            Err(_) => {
+                tracing::warn!("the mail short-day record is unreadable; starting empty");
+                (Vec::new(), None)
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read the mail short-day record; starting empty");
+            (Vec::new(), None)
+        }
+    }
+}
+
+/// Write `<path>` atomically: the temp file is renamed into place, so a crash mid-write leaves
+/// the old record intact (RS-140).
+pub fn save_short(path: &Path, days: &[i64], last_alert: Option<i64>) -> std::io::Result<()> {
+    let text = serde_json::to_string(&ShortFile {
+        short_days: days.to_vec(),
+        last_alert,
+    })
+    .map_err(std::io::Error::other)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text.as_bytes())?;
+    std::fs::rename(&tmp, path)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +192,24 @@ impl Limiters {
             s.last_alert = Some(day);
         }
         due
+    }
+
+    /// The days the share came into force and the last alert day, for RS-140's file.
+    pub fn short_record(&self) -> (Vec<i64>, Option<i64>) {
+        let s = self.share();
+        (s.short_days.clone(), s.last_alert)
+    }
+
+    /// Restore a record read from disk. Days outside `SHORT_WINDOW` of the newest are dropped,
+    /// as `share_record` would drop them on the next short day.
+    pub fn restore_short(&self, days: Vec<i64>, last_alert: Option<i64>) {
+        let mut s = self.share();
+        let newest = days.iter().copied().max();
+        s.short_days = days
+            .into_iter()
+            .filter(|d| newest.is_some_and(|n| *d > n - SHORT_WINDOW))
+            .collect();
+        s.last_alert = last_alert;
     }
 
     /// `allow()`: true if this client (an IP, or for `Token` a `client_id`) may proceed.
@@ -248,5 +307,50 @@ mod tests {
         assert!(!l.allow(Bucket::SiteRead, "2001:db8:1:2::a"), "same /64");
         assert!(l.allow(Bucket::SiteRead, "192.0.2.1"), "own key");
         assert_eq!(RateLimits::default().site_read.limit, 600);
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("n3xu5-short-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_record_written_and_read_back_keeps_the_days_and_alert() {
+        let dir = temp_dir("roundtrip");
+        let path = dir.join("mail-short-days.json");
+        save_short(&path, &[100, 101, 102], Some(101)).unwrap();
+        let (days, last) = load_short(&path);
+        assert_eq!(days, [100, 101, 102]);
+        assert_eq!(last, Some(101));
+        let l = Limiters::new(RateLimits::default());
+        l.restore_short(days, last);
+        assert_eq!(l.short_record(), (vec![100, 101, 102], Some(101)));
+        assert!(
+            !path.with_extension("json.tmp").exists(),
+            "the temp file is renamed into place"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_or_corrupt_file_starts_empty() {
+        let dir = temp_dir("missing");
+        let path = dir.join("mail-short-days.json");
+        assert_eq!(load_short(&path), (Vec::new(), None));
+        std::fs::write(&path, b"not json").unwrap();
+        assert_eq!(load_short(&path), (Vec::new(), None));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_drops_days_outside_the_window() {
+        let l = Limiters::new(RateLimits::default());
+        l.restore_short(vec![1, 50, 100], Some(50));
+        assert_eq!(l.short_record(), (vec![100], Some(50)));
+        // A record that already fits the window is kept whole.
+        l.restore_short(vec![98, 99, 100], Some(99));
+        assert_eq!(l.short_record(), (vec![98, 99, 100], Some(99)));
     }
 }

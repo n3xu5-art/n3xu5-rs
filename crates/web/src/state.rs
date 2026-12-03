@@ -381,6 +381,13 @@ impl AppState {
         };
 
         let live = fresh_live(&config, seed.as_ref(), rate_limits).await?;
+        // RS-140: restore the days the mail share came into force, so the 3-of-7 relay-plan
+        // alert survives a restart. Test mode starts empty and writes nothing.
+        if !config.test_mode {
+            let path = config.data_dir.join("mail-short-days.json");
+            let (days, last_alert) = crate::ratelimit::load_short(&path);
+            live.limiters.restore_short(days, last_alert);
+        }
         let state = AppState(Arc::new(Inner {
             config,
             tenants,

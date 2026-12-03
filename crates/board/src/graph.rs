@@ -391,7 +391,7 @@ region outside garden-1
         for bad in [
             format!("node {}", "a".repeat(33)),
             "node a.b".to_string(),
-            "node caf\u{e9}".to_string(),
+            "node \u{e9}t\u{e9}".to_string(),
             "node a;b".to_string(),
         ] {
             assert_eq!(Graph::parse(&bad), Err(GraphError::BadName(1)), "{bad}");

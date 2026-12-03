@@ -26,6 +26,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 54 | WebCraft, from the artcraft#2220 comments of 11-24 to 11-30 (`WebDev/webcraft/docs/gaps.md` WC-18 to WC-21): WC-18a the web build first (the mobile asks and live-site editing stand on it), then WC-21 (first run: no agent, or which), WC-19 (a Files area on `FilesHost`), WC-20 (editing in the preview: C designs first) | C briefs, S builds | C | gaps.md, WC-18 to WC-21 | **Sprint 12-09. WC-18a1 and WC-18a2 merged 12-03** (n3xu5-art/webcraft#5, #6: WebCraft runs in the browser). WC-19, WC-20, WC-21 and the web build's follow-ups are GitHub issues #2-#4, #7-#9 open to outside contributors (CONTRIBUTING.md): check an issue for a claim before taking one. WebCraft changes now go through pull requests (house rule 8). Sorted 12-02 (webcraft `bfaea45`). A reply on #2220 is drafted; posting it waits on Nova |
 | 65 | RS-142: tic-tac-toe and gomoku pages (the placing family) | O | C | `tasks/TASKS.md` RS-142 | After RS-141 lands |
 | 66 | RS-143: Conquest against the computer (MAP-GAMES step 2), rules in `docs/design/CONQUEST.md` | S | C | `tasks/TASKS.md` RS-143 | After RS-141 lands |
+| 67 | RS-144: Commons, the deck-builder, against the computer (MAP-GAMES step 4), rules in `docs/design/DECKBUILDER.md` | S | C | `tasks/TASKS.md` RS-144 | After RS-143 lands |
 
 ## Waiting on Nova
 

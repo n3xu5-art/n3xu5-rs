@@ -2797,6 +2797,21 @@ replaying a link gives the same state; an illegal action in a link is refused; a
 ends within the round limit for both maps; the page answers 200 and lists every territory.
 **Done when:** `scripts/gate.sh` passes. Non-test code doesn't panic on any link (hostile input).
 
+### RS-144 — Commons, the deck-builder, against the computer (MAP-GAMES step 4) · S · C · brief (C, 2026-12-03)
+**The rules are `docs/design/DECKBUILDER.md`: implement them as written.** Stands on RS-141's core and follows
+Conquest's shape (`crates/board/src/conquest.rs`, `crates/web/src/apps/conquest.rs`): read both first.
+**Files:** `crates/board/src/commons.rs` (cards as a table of §2, effects as §3's steps run by one interpreter,
+the turn of §4, the end and placing of §5, `Play` with a per-seat `View` that hides other seats' hands and draw
+piles, the computer of §6, the link of §7), `crates/web/src/apps/commons.rs` (the page of §8),
+`crates/web/src/apps/{games.rs,mod.rs}` (route and hub link), tests, `docs/ROUTES-RS.md` (regenerate).
+**Tests:** the starting deck and first hand from a seed; each effect step on its own; an action spends an action
+and a hire spends labour; shuffling only when the draw pile is empty; the end on three empty piles and on the
+Charter pile; goodwill counted from every card a seat owns; the `View` of seat 0 shows no card of seat 1's hand;
+link replay and an illegal action refused; a full computer-vs-computer game ends with 2, 3 and 4 seats; the page
+answers 200 and names every card in the hand in words.
+**Done when:** `scripts/gate.sh` passes; non-test code doesn't panic on any link. Report the arena's result for
+the §6 computer against itself and against `random` over 200 seeds (it's the first balance data).
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

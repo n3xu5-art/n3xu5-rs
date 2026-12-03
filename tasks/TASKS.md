@@ -2780,6 +2780,23 @@ handlers), `crates/web/src/apps/games.rs` (two routes, two links on the hub), th
 pages answer 200 with the board; a move link replays. **Done when:** `scripts/gate.sh` passes. Accessibility: the
 board is the same markup as four-in-a-row's (cells are links with names), so nothing new.
 
+### RS-143 — Conquest against the computer (MAP-GAMES step 2) · S · C · brief (C, 2026-12-03)
+**The rules are `docs/design/CONQUEST.md`: implement them as written.** After RS-141 (the game core it stands on).
+**Files:** `crates/board/src/conquest.rs` (the game, implementing `Play`), `crates/board/maps/ring.txt` and
+`isles.txt` (made to §2's counts, in `Graph::parse`'s format, embedded with `include_str!`), `crates/board/src/seat.rs`
+(`Placing::ranked`, §5), `crates/board/src/arena.rs` only if the arena needs a seat count beyond two to run it
+(say so; two-seat Conquest in the arena is enough for now), `crates/web/src/apps/conquest.rs` (the page, §9),
+`crates/web/src/apps/games.rs` (route and hub link), tests, `docs/ROUTES-RS.md` (regenerate).
+- Setup, reinforce, attack, move and the end exactly as §3-§5; dice only from the game's `Rng`; actions as §7;
+  the link encodes seed, map and actions and replay refuses illegal actions.
+- The greedy computer of §6, deterministic from the seed.
+**Tests:** setup is a pure function of the seed; reinforcement counts (with and without a region bonus); one
+attack's dice comparison table (3 vs 2, 1 vs 1, ties to the defender); taking a territory moves `dice` troops;
+a move needs a connected path of your own; conquest and the round limit each produce the right `Placing`;
+replaying a link gives the same state; an illegal action in a link is refused; a full computer-vs-computer game
+ends within the round limit for both maps; the page answers 200 and lists every territory.
+**Done when:** `scripts/gate.sh` passes. Non-test code doesn't panic on any link (hostile input).
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

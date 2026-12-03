@@ -528,6 +528,21 @@ pub struct MailEntry {
     pub size: i64,
 }
 
+/// One event in the member's calendar, as the client needs it. `starts_at` and `ends_at` are
+/// epoch seconds (UTC), from the same `SELECT *` rows `/api/cal/events` returns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventEntry {
+    pub id: i64,
+    pub title: String,
+    pub starts_at: i64,
+    /// `None` for an event with no end.
+    pub ends_at: Option<i64>,
+    pub project: String,
+    pub visibility: String,
+    /// The member's own answer, when the calendar includes it.
+    pub my_rsvp: Option<String>,
+}
+
 /// One attachment on a message, with its name decrypted from `enc_meta`.
 #[derive(Debug, Clone)]
 pub struct Attachment {
@@ -681,6 +696,43 @@ impl Unlocked {
         n3xu5_pgp::decrypt_text(&blob, &key, "").map_err(|_| fail("that message doesn't decrypt"))
     }
 
+    /// The member's events from now on, soonest first (the calendar includes the last day too).
+    pub fn events(&self) -> Result<Vec<EventEntry>> {
+        let list = self.member.get_json("/api/cal/events")?;
+        Ok(list
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .map(|e| EventEntry {
+                id: e["id"].as_i64().unwrap_or_default(),
+                title: e["title"].as_str().unwrap_or_default().to_string(),
+                starts_at: e["starts_at"].as_i64().unwrap_or_default(),
+                ends_at: e["ends_at"].as_i64(),
+                project: e["project"].as_str().unwrap_or_default().to_string(),
+                visibility: e["visibility"].as_str().unwrap_or_default().to_string(),
+                my_rsvp: e["my_rsvp"].as_str().map(str::to_string),
+            })
+            .collect())
+    }
+
+    /// Answer an event: `going`, `maybe` or `no`. The server keeps it against this member.
+    pub fn rsvp(&self, event_id: i64, stance: &str) -> Result<()> {
+        let reply = self.member.post_json(
+            "/api/cal/action",
+            serde_json::json!({
+                "action": "rsvp",
+                "event_id": event_id,
+                "rsvp": stance,
+            }),
+        )?;
+        if reply["ok"].as_bool() == Some(true) {
+            Ok(())
+        } else {
+            Err(fail("the calendar refused that answer"))
+        }
+    }
+
     /// A message's attachments, each with its name decrypted from `enc_meta`. One whose metadata
     /// can't be read is still listed, as `attachment`.
     pub fn attachments(&self, message_id: i64) -> Result<Vec<Attachment>> {
@@ -825,5 +877,98 @@ mod tests {
         assert_eq!(safe_file_name(""), "attachment");
         assert_eq!(safe_file_name("bad\nname\x1b[2J"), "badname[2J");
         assert_eq!(safe_file_name(&"a".repeat(300)), "a".repeat(120));
+    }
+
+    /// One request, answered with `answer` and recorded as `<request line><body>`.
+    fn fake_site(
+        answer: &'static str,
+    ) -> (Endpoints, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = seen.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+        let addr = listener.local_addr().expect("the listener's address");
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("one connection");
+            let mut reader = BufReader::new(stream.try_clone().expect("clone the stream"));
+            let mut line = String::new();
+            reader.read_line(&mut line).expect("the request line");
+            let mut length = 0usize;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).expect("a header") == 0 || header == "\r\n" {
+                    break;
+                }
+                if let Some(v) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).expect("the body");
+            record
+                .lock()
+                .unwrap()
+                .push(format!("{line}{}", String::from_utf8_lossy(&body)));
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                answer.len(),
+                answer
+            );
+            stream.write_all(response.as_bytes()).expect("respond");
+        });
+        let site = format!("http://{addr}");
+        (Endpoints::new(&site, &site), seen)
+    }
+
+    fn unlocked(eps: Endpoints) -> Unlocked {
+        Unlocked {
+            member: Member {
+                eps,
+                keep: Keep::for_site("test"),
+                http: http_client().expect("an HTTP client"),
+                token: "test-token".to_string(),
+            },
+            info: KeyInfo::default(),
+            udk: [0u8; 32],
+        }
+    }
+
+    #[test]
+    fn events_read_the_calendar_list() {
+        let (eps, seen) = fake_site(
+            r#"[{"id":7,"title":"standup","starts_at":1700000000,"ends_at":1700000600,"project":"coop","visibility":"crew","my_rsvp":"maybe"}]"#,
+        );
+        let events = unlocked(eps).events().expect("the events");
+        assert_eq!(
+            events,
+            vec![EventEntry {
+                id: 7,
+                title: "standup".to_string(),
+                starts_at: 1_700_000_000,
+                ends_at: Some(1_700_000_600),
+                project: "coop".to_string(),
+                visibility: "crew".to_string(),
+                my_rsvp: Some("maybe".to_string()),
+            }]
+        );
+        let request = seen.lock().unwrap().join("");
+        assert!(request.starts_with("GET /api/cal/events "), "{request}");
+    }
+
+    #[test]
+    fn rsvp_posts_the_answer() {
+        let (eps, seen) = fake_site(r#"{"ok":true,"actions":[]}"#);
+        unlocked(eps).rsvp(7, "going").expect("the answer");
+        let request = seen.lock().unwrap().join("");
+        assert!(request.starts_with("POST /api/cal/action "), "{request}");
+        assert!(request.contains("\"event_id\":7"), "{request}");
+        assert!(request.contains("\"rsvp\":\"going\""), "{request}");
+    }
+
+    #[test]
+    fn rsvp_reports_a_refusal() {
+        let (eps, _seen) = fake_site(r#"{"ok":false}"#);
+        let error = unlocked(eps).rsvp(7, "no").expect_err("a refusal");
+        assert!(error.to_string().contains("refused that answer"), "{error}");
     }
 }

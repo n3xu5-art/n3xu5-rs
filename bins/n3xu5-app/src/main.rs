@@ -14,8 +14,8 @@ use iced::widget::{Space, button, column, row, scrollable, text, text_editor, te
 use iced::{Alignment, Element, Length, Task, Theme};
 
 use n3xu5_member::{
-    Attachment, Canceller, Endpoints, FileEntry, Keep, MailEntry, Member, SignIn, Unlocked,
-    safe_file_name, write_new_file,
+    Attachment, Canceller, Endpoints, EventEntry, FileEntry, Keep, MailEntry, Member, SignIn,
+    Unlocked, safe_file_name, write_new_file,
 };
 
 /// The upload limit the server enforces.
@@ -61,12 +61,23 @@ enum Start {
 enum Tab {
     Files,
     Mail,
+    Calendar,
 }
 
 #[derive(Clone)]
 struct HomeData {
     files: Arc<Vec<FileEntry>>,
     mail: Arc<Vec<MailEntry>>,
+}
+
+/// One calendar row, with its times already written in this computer's zone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EventRow {
+    id: i64,
+    title: String,
+    when: String,
+    project: String,
+    rsvp: Option<String>,
 }
 
 /// A message's decrypted body and the attachments that came with it.
@@ -90,6 +101,9 @@ enum Message {
     HomeLoaded(Routed<HomeData>),
     Refresh,
     SelectTab(Tab),
+    CalendarLoaded(Routed<Vec<EventRow>>),
+    Rsvp(i64, String),
+    Rsvped(Routed<(i64, String)>),
     SelectFile(i64),
     SavePathChanged(String),
     Save,
@@ -137,6 +151,8 @@ struct App {
     sign_in_url: String,
     files: Arc<Vec<FileEntry>>,
     mail: Arc<Vec<MailEntry>>,
+    events: Arc<Vec<EventRow>>,
+    calendar_loaded: bool,
     selected_file: Option<i64>,
     save_path: String,
     upload_path: String,
@@ -167,6 +183,8 @@ impl App {
             sign_in_url: String::new(),
             files: Arc::new(Vec::new()),
             mail: Arc::new(Vec::new()),
+            events: Arc::new(Vec::new()),
+            calendar_loaded: false,
             selected_file: None,
             save_path: String::new(),
             upload_path: String::new(),
@@ -363,10 +381,75 @@ impl App {
                 self.busy = true;
                 self.error = None;
                 self.notice = None;
-                home_task(self.session.clone())
+                match self.tab {
+                    Tab::Calendar => calendar_task(self.session.clone()),
+                    Tab::Files | Tab::Mail => home_task(self.session.clone()),
+                }
             }
             Message::SelectTab(tab) => {
                 self.tab = tab;
+                if tab == Tab::Calendar && !self.calendar_loaded && !self.busy {
+                    self.busy = true;
+                    self.error = None;
+                    self.notice = None;
+                    return calendar_task(self.session.clone());
+                }
+                Task::none()
+            }
+            Message::CalendarLoaded(result) => {
+                self.busy = false;
+                match result {
+                    Ok(events) => {
+                        let previous = &self.events;
+                        self.events = Arc::new(
+                            events
+                                .into_iter()
+                                .map(|mut event| {
+                                    if event.rsvp.is_none()
+                                        && let Some(old) =
+                                            previous.iter().find(|old| old.id == event.id)
+                                    {
+                                        event.rsvp = old.rsvp.clone();
+                                    }
+                                    event
+                                })
+                                .collect(),
+                        );
+                        self.calendar_loaded = true;
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(error),
+                }
+                Task::none()
+            }
+            Message::Rsvp(id, stance) => {
+                if self.busy {
+                    return Task::none();
+                }
+                self.busy = true;
+                self.error = None;
+                self.notice = None;
+                let slot = self.session.clone();
+                Task::perform(
+                    on_thread(move || rsvp_now(&slot, id, &stance)),
+                    Message::Rsvped,
+                )
+            }
+            Message::Rsvped(result) => {
+                self.busy = false;
+                match result {
+                    Ok((id, stance)) => {
+                        if let Some(event) = Arc::make_mut(&mut self.events)
+                            .iter_mut()
+                            .find(|e| e.id == id)
+                        {
+                            event.rsvp = Some(stance);
+                        }
+                        self.notice = Some("saved".to_string());
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(error),
+                }
                 Task::none()
             }
             Message::SelectFile(id) => {
@@ -607,6 +690,8 @@ impl App {
     fn forget_lists(&mut self) {
         self.files = Arc::new(Vec::new());
         self.mail = Arc::new(Vec::new());
+        self.events = Arc::new(Vec::new());
+        self.calendar_loaded = false;
         self.selected_file = None;
         self.selected_mail = None;
         self.mail_body = None;
@@ -703,6 +788,7 @@ impl App {
         let tabs = row![
             self.tab_button("Files", Tab::Files),
             self.tab_button("Mail", Tab::Mail),
+            self.tab_button("Calendar", Tab::Calendar),
             button("Refresh").on_press(Message::Refresh),
         ]
         .spacing(8);
@@ -710,6 +796,7 @@ impl App {
         let content = match self.tab {
             Tab::Files => self.view_files(),
             Tab::Mail => self.view_mail(),
+            Tab::Calendar => self.view_calendar(),
         };
 
         column![header, tabs, content]
@@ -866,6 +953,48 @@ impl App {
 
         layout.into()
     }
+
+    fn view_calendar(&self) -> Element<'_, Message> {
+        let mut list = column![].spacing(6);
+        if self.events.is_empty() {
+            list = list.push(text(if self.calendar_loaded {
+                "No events coming up."
+            } else {
+                "Loading events…"
+            }));
+        } else {
+            for event in self.events.iter() {
+                let answered = match event.rsvp.as_deref() {
+                    Some("going") => "your answer: going",
+                    Some("maybe") => "your answer: maybe",
+                    Some("no") => "your answer: no",
+                    _ => "no answer yet",
+                };
+                let mut actions = row![].spacing(4).align_y(Alignment::Center);
+                for stance in ["going", "maybe", "no"] {
+                    actions = actions.push(
+                        button(text(stance)).on_press(Message::Rsvp(event.id, stance.to_string())),
+                    );
+                }
+                list = list.push(
+                    row![
+                        text(event.when.as_str()).width(Length::Fixed(170.0)),
+                        text(event.title.as_str()).width(Length::Fill),
+                        text(event.project.as_str()).width(Length::Fixed(120.0)),
+                        text(answered).width(Length::Fixed(140.0)),
+                        actions,
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                );
+            }
+        }
+
+        column![text("Calendar"), scrollable(list).height(Length::Fill)]
+            .spacing(12)
+            .height(Length::Fill)
+            .into()
+    }
 }
 
 // ── blocking work, always on its own thread ───────────────
@@ -962,6 +1091,61 @@ fn home_task(slot: Slot) -> Task<Message> {
         }),
         Message::HomeLoaded,
     )
+}
+
+fn calendar_task(slot: Slot) -> Task<Message> {
+    Task::perform(
+        on_thread(move || calendar_now(&slot)),
+        Message::CalendarLoaded,
+    )
+}
+
+fn calendar_now(slot: &Slot) -> Routed<Vec<EventRow>> {
+    let guard = slot_lock(slot);
+    let Some(Session::Open(open)) = guard.as_ref() else {
+        return Err("the keys aren't open".to_string());
+    };
+    let events = open.events().map_err(|e| e.to_string())?;
+    Ok(events.into_iter().map(event_row).collect())
+}
+
+fn rsvp_now(slot: &Slot, id: i64, stance: &str) -> Routed<(i64, String)> {
+    let guard = slot_lock(slot);
+    let Some(Session::Open(open)) = guard.as_ref() else {
+        return Err("the keys aren't open".to_string());
+    };
+    open.rsvp(id, stance).map_err(|e| e.to_string())?;
+    Ok((id, stance.to_string()))
+}
+
+/// Write an event as one row, with its times in this computer's zone.
+fn event_row(event: EventEntry) -> EventRow {
+    let when = match event.ends_at {
+        Some(end) if end > event.starts_at => {
+            format!("{} – {}", local_when(event.starts_at), local_when(end))
+        }
+        _ => local_when(event.starts_at),
+    };
+    EventRow {
+        id: event.id,
+        title: event.title,
+        when,
+        project: event.project,
+        rsvp: event.my_rsvp,
+    }
+}
+
+/// Epoch seconds in the computer's own zone. Falls back to the raw seconds if `date` can't help.
+fn local_when(secs: i64) -> String {
+    match std::process::Command::new("date")
+        .arg("-d")
+        .arg(format!("@{secs}"))
+        .arg("+%Y-%m-%d %H:%M")
+        .output()
+    {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+        _ => format!("{secs}"),
+    }
 }
 
 fn save_now(slot: &Slot, id: i64, path: &str) -> Routed<String> {
@@ -1515,5 +1699,90 @@ mod tests {
         let _ = app.update(Message::Sent(Err("daily limit reached".to_string())));
         assert_eq!(app.error.as_deref(), Some("daily limit reached"));
         assert!(!app.busy);
+    }
+
+    fn calendar_rows() -> Vec<EventRow> {
+        vec![EventRow {
+            id: 7,
+            title: "standup".to_string(),
+            when: "2026-12-03 09:00".to_string(),
+            project: "coop".to_string(),
+            rsvp: None,
+        }]
+    }
+
+    #[test]
+    fn opening_the_calendar_loads_it_the_first_time() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::SelectTab(Tab::Calendar));
+        assert_eq!(app.tab, Tab::Calendar);
+        assert!(app.busy);
+
+        let _ = app.update(Message::CalendarLoaded(Ok(calendar_rows())));
+        assert!(app.calendar_loaded);
+        assert_eq!(app.events.len(), 1);
+        assert!(!app.busy);
+
+        // A second visit uses what it already has.
+        let _ = app.update(Message::SelectTab(Tab::Mail));
+        let _ = app.update(Message::SelectTab(Tab::Calendar));
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn a_reload_keeps_the_answer_it_already_had() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let mut loaded = calendar_rows();
+        loaded[0].rsvp = Some("going".to_string());
+        app.events = Arc::new(loaded);
+        app.calendar_loaded = true;
+
+        let _ = app.update(Message::CalendarLoaded(Ok(calendar_rows())));
+        assert_eq!(app.events[0].rsvp.as_deref(), Some("going"));
+    }
+
+    #[test]
+    fn a_failed_calendar_load_shows_the_error() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::CalendarLoaded(Err("can't reach it".to_string())));
+        assert_eq!(app.error.as_deref(), Some("can't reach it"));
+        assert!(!app.calendar_loaded);
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn an_rsvp_is_recorded_on_the_event() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        app.events = Arc::new(calendar_rows());
+        let _ = app.update(Message::Rsvp(7, "going".to_string()));
+        assert!(app.busy);
+        let _ = app.update(Message::Rsvped(Ok((7, "going".to_string()))));
+        assert_eq!(app.notice.as_deref(), Some("saved"));
+        assert_eq!(app.events[0].rsvp.as_deref(), Some("going"));
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn a_failed_rsvp_shows_the_error() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::Rsvped(Err("the event is gone".to_string())));
+        assert_eq!(app.error.as_deref(), Some("the event is gone"));
+        assert!(!app.busy);
+    }
+
+    #[test]
+    fn locking_forgets_the_calendar_too() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        app.events = Arc::new(calendar_rows());
+        app.calendar_loaded = true;
+        let _ = app.update(Message::Locked(Ok(())));
+        assert!(app.events.is_empty());
+        assert!(!app.calendar_loaded);
     }
 }

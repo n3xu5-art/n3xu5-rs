@@ -2700,6 +2700,16 @@ per site and doesn't touch members'; the alert fires on the third day and not ag
 **Done when:** `scripts/gate.sh` passes; `docs/TEST-DEPLOY.md`'s `[rate_limits]` table names the
 new entry.
 
+### RS-139 — a CP-11 hold covers exactly what its address serves (D-55) · C · C (author) · brief (C, 2026-12-02)
+`crates/web/src/apps/safety.rs` (`resolve`, `on_csam_report`, `held`/`site_held`), its tests, and the
+privacy page's CP-11 paragraph if its wording no longer matches. (1) `resolve` never yields `*` from
+an address: `/p/<slug>` is that page, a member site's host (any path) is that site, a draft's host
+that draft, the member's own host at `/` their top page if one is served there; anything else is a
+"listed" target, like a bare handle. (2) More than 5 distinct targets in one report: hold none, list
+all. (3) A target already held gets the event appended to its record, no second hold row. Tests for
+each, including `bob.n3xu5.art/x` holding nothing. The strongest model writes it (safety and what the
+privacy page promises); ships on a Wednesday with Nova's go.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

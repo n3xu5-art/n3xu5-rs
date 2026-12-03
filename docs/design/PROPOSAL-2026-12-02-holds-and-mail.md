@@ -7,6 +7,8 @@ says "decided".
 
 ## 1. A guest's report can freeze a member's whole site (audit #2)
 
+**Decided 12-02 (Nova: "Holds as recommended"), D-55.** Brief RS-139.
+
 **What's true now (`7c14a22`, 12-01).** A child-abuse report holds at once whatever its "where"
 gives an address for, before anyone looks. That was the point of option (b): a bare handle only
 alerts, "otherwise anyone could freeze anyone". Three things let an address do more than it names:

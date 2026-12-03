@@ -99,3 +99,55 @@ tuned, and the numbers here change by that, not by taste.
   fund, because at 6 or more labour a goodwill card is always affordable first. Next: a buying rule that
   builds before it scores (or a sampling player) and an arena comparison, then tune the costs by the data.
   Reproduce: `cargo test --release -p n3xu5-board commons_arena_numbers -- --ignored --nocapture`.
+
+### Balance, round 2 (queue row 67, 2026-12-03)
+
+A second computer, `Builder(N)` (`commons::Computer`), hires only engine and labour cards for its first N
+turns, by the fixed priority Assembly, Organiser, Commons fund, Tool library, Workshop, Mutual aid, Potluck,
+Mentor (the best it can afford; no card was dropped as useless), then follows §6. It uses the same
+interpreter and actions as data. Reproduce:
+`cargo test --release -p n3xu5-board commons_builder -- --ignored --nocapture`. Two seats, 200 seeds, both
+seat orders (400 games each). W/L/D are for the first-named computer.
+
+| Match | W | L | D | Mean goodwill per seat | Mean turns per seat |
+|---|---|---|---|---|---|
+| §6 vs §6 | 183 | 183 | 34 | 35.1 | 37.5 |
+| Builder(4) vs §6 | 82 | 304 | 14 | 35.8 | 38.0 |
+| Builder(6) vs §6 | 42 | 355 | 3 | 36.8 | 39.8 |
+| Builder(8) vs §6 | 43 | 355 | 2 | 38.7 | 42.9 |
+| Builder(4) vs Builder(4) | 191 | 191 | 18 | 37.8 | 38.4 |
+| Builder(6) vs Builder(6) | 175 | 175 | 50 | 34.0 | 30.6 |
+| Builder(8) vs Builder(8) | 176 | 176 | 48 | 32.6 | 25.5 |
+
+Hires per game per seat, averaged over both orders (Garden, Cooperative, Charter, then the engine cards):
+
+| Computer | Garden | Coop. | Charter | Organiser | Tool lib. | Assembly | Potluck | Commons fund | Workshop, Mentor, Mutual aid |
+|---|---|---|---|---|---|---|---|---|---|
+| §6 | 4.0 | 4.0 | 1.2 | 0.85 | 5.0 | 0.15 | 0 | 0 | 0 |
+| Builder(4) | 3.9 | 4.0 | 1.6 | 3.2 | 5.0 | 0.5 | 0.3 | 0 | 0 |
+| Builder(6) | 2.0 | 4.0 | 1.6 | 4.3 | 5.0 | 1.0 | 0.5 | 0 | 0 |
+| Builder(8) | 0.8 | 4.0 | 1.7 | 4.7 | 5.0 | 1.7 | 0.7 | 0 | 0 |
+
+- **Strongest N:** 4, and it still loses to §6 (82 wins to 304). Longer building is worse: 6 and 8 win about
+  10%. Building does not pay back inside a game of about 38 turns a seat; the game ends on the market
+  running out, not on deck quality. Builder against itself is level, as it must be.
+- **Never bought, by either computer:** Commons fund, Mentor, Workshop, Mutual aid. Even Builder, which
+  ranks the fund third, never reaches 6 labour while it is still building, and its Tool library (cost 3)
+  and Organiser (cost 3) are always affordable first. Workshop and Mutual aid rank below the Tool library,
+  so they are only reachable once its pile is gone. These three are untested by this rule, not shown
+  to be bad.
+- **Always bought:** the Tool library (5.0 a seat, so its pile of 10 is gone every game), then Garden and
+  Cooperative (4.0 each, their piles of 8 gone every game). Those three piles are the end of the game.
+- **Proposed cost changes (not applied; they are a design change, Nova's or the strongest model's call):**
+  1. **Tool library 3 to 4.** Evidence: bought out in every game by every computer; +2 labour at 3 is the
+     only labour card anyone buys. This makes it compete with Organiser and Potluck.
+  2. **Commons fund 6 to 5.** Evidence: hired 0 times in 2,800 games; at 6 it competes with Cooperative
+     (+4 goodwill) and loses, and +3 labour for 6 is a weak return next to the Tool library.
+  3. **Workshop 4 to 3 and Mutual aid 5 to 4.** Evidence: 0 hires in every match, but only because the
+     rule ranks them behind cards always affordable first, so this is a weak case: re-run with a rule that
+     ranks them higher before applying. Mentor (4) is the same, with the added doubt that a hand-trash
+     card helps a rule that never trashes.
+  4. **Garden pile and Cooperative pile at 8 stay, but the Charter (8) is bought only 1.2 to 1.7 times:**
+     no change proposed; it is the end condition and reads as intended.
+  The next study needs a computer that ranks cards by value rather than a fixed list (the sampling player of
+  §6), since fixed rules can only report which cards they ignore.

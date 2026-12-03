@@ -408,6 +408,29 @@ impl Player {
     }
 }
 
+/// Which buying rule plays a seat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Computer {
+    /// The rule of §6.
+    Rule,
+    /// Hire only engine and labour cards ([`BUILD_ORDER`]) for the seat's first `n` turns, then
+    /// follow §6 (DECKBUILDER.md §10, round 2).
+    Builder(u32),
+}
+
+/// The builder's fixed priority: draw and actions first, then labour, then the rest. All eight
+/// are used; none is dropped as useless.
+pub const BUILD_ORDER: [Card; 8] = [
+    Card::Assembly,
+    Card::Organiser,
+    Card::CommonsFund,
+    Card::ToolLibrary,
+    Card::Workshop,
+    Card::MutualAid,
+    Card::Potluck,
+    Card::Mentor,
+];
+
 /// A game in progress or finished.
 #[derive(Debug, Clone)]
 pub struct Commons {
@@ -759,6 +782,11 @@ impl Commons {
     }
 
     fn computer(&self) -> Option<Action> {
+        self.computer_for(Computer::Rule)
+    }
+
+    /// The action `who` would take now: the same interpreter, a different buying rule.
+    pub fn computer_for(&self, who: Computer) -> Option<Action> {
         if self.placing.is_some() {
             return None;
         }
@@ -766,6 +794,9 @@ impl Commons {
         if let Some(pending) = self.pending {
             return match pending.rest.first() {
                 Some(Step::Gain(max)) => {
+                    if let Some(c) = self.builder_gain(who, u32::from(*max)) {
+                        return Some(Action::Gain(c));
+                    }
                     let dearest = |goodwill: bool| {
                         ALL.iter()
                             .copied()
@@ -801,9 +832,32 @@ impl Commons {
                 if let Some(i) = me.hand.iter().position(|c| c.kind() == Kind::Labour) {
                     return Some(Action::Play(i));
                 }
-                Some(self.computer_hire(Seat(self.turn)))
+                Some(match who {
+                    Computer::Builder(n) if self.turns(Seat(self.turn)) < n => self.builder_hire(),
+                    _ => self.computer_hire(Seat(self.turn)),
+                })
             }
         }
+    }
+
+    /// While building: the first of [`BUILD_ORDER`] that is in the market and costs at most
+    /// `max`, if `who` is still building.
+    fn builder_gain(&self, who: Computer, max: u32) -> Option<Card> {
+        match who {
+            Computer::Builder(n) if self.turns(Seat(self.turn)) < n => BUILD_ORDER
+                .into_iter()
+                .find(|&c| self.left(c) > 0 && c.cost() <= max),
+            _ => None,
+        }
+    }
+
+    /// The building rule: hire the first of [`BUILD_ORDER`] that can be afforded, else nothing.
+    fn builder_hire(&self) -> Action {
+        let labour = self.labour;
+        BUILD_ORDER
+            .into_iter()
+            .find(|&c| self.hires > 0 && self.left(c) > 0 && c.cost() <= labour)
+            .map_or(Action::EndPhase, Action::Hire)
     }
 
     /// The buying rule of §6, with the labour the seat has now.
@@ -1738,6 +1792,100 @@ mod tests {
                 "computer vs {rival}: 400 games (200 seeds, both seat orders): first seat won {first}, second won {second}, drawn {draws}, capped {capped}; computer won {computer_wins}, {rival} won {rival_wins}; {:.1} actions a game",
                 moves as f64 / 400.0
             );
+        }
+    }
+
+    #[test]
+    fn the_builder_builds_for_its_first_turns_then_scores() {
+        let mut g = game(2);
+        g.phase = Phase::Hire;
+        g.labour = 6;
+        give(&mut g, &[]);
+        let b = Computer::Builder(2);
+        assert_eq!(g.computer_for(b), Some(Action::Hire(Card::Assembly)));
+        g.labour = 1;
+        assert_eq!(g.computer_for(b), Some(Action::EndPhase));
+        g.labour = 6;
+        g.players[0].turns = 2;
+        assert_eq!(g.computer_for(b), Some(Action::Hire(Card::Cooperative)));
+        assert_eq!(g.computer_for(Computer::Rule), g.computer());
+    }
+
+    /// Builder against §6 and itself: `cargo test --release -p n3xu5-board commons_builder -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints the balance numbers"]
+    fn commons_builder_arena_numbers() {
+        fn play(seed: u64, who: [Computer; 2], hires: &mut [[u32; 13]; 2]) -> (u32, u32, u32) {
+            let mut g = Commons::new(seed, 2).expect("a game");
+            for _ in 0..200_000 {
+                let Some(seat) = g.to_act() else { break };
+                let c = who[usize::from(seat.0)];
+                let Some(a) = g.computer_for(c) else { break };
+                if let Action::Hire(card) = a {
+                    hires[usize::from(seat.0)][usize::from(card.id())] += 1;
+                }
+                g.apply(&a).expect("legal");
+            }
+            (g.goodwill(Seat(0)), g.goodwill(Seat(1)), g.turns(Seat(0)))
+        }
+        let mut matches: Vec<(String, Computer, Computer)> = Vec::new();
+        for n in [4, 6, 8] {
+            matches.push((
+                format!("builder{n} vs rule"),
+                Computer::Builder(n),
+                Computer::Rule,
+            ));
+            matches.push((
+                format!("builder{n} vs builder{n}"),
+                Computer::Builder(n),
+                Computer::Builder(n),
+            ));
+        }
+        matches.push(("rule vs rule".into(), Computer::Rule, Computer::Rule));
+        for (name, a, b) in matches {
+            let (mut w, mut l, mut d, mut gw, mut turns, mut games) = (0, 0, 0, 0u64, 0u64, 0u64);
+            let mut ha = [[0u32; 13]; 2];
+            for seed in 1..=200u64 {
+                for flip in [false, true] {
+                    let who = if flip { [b, a] } else { [a, b] };
+                    let mut h = [[0u32; 13]; 2];
+                    let (g0, g1, t) = play(seed, who, &mut h);
+                    let (mine, theirs) = if flip { (g1, g0) } else { (g0, g1) };
+                    match mine.cmp(&theirs) {
+                        std::cmp::Ordering::Greater => w += 1,
+                        std::cmp::Ordering::Less => l += 1,
+                        std::cmp::Ordering::Equal => d += 1,
+                    }
+                    gw += u64::from(mine) + u64::from(theirs);
+                    turns += u64::from(t);
+                    games += 1;
+                    for (i, row) in h.iter().enumerate() {
+                        let side = if (i == 0) != flip { 0 } else { 1 };
+                        for (k, v) in row.iter().enumerate() {
+                            ha[side][k] += v;
+                        }
+                    }
+                }
+            }
+            println!(
+                "{name}: first-named W{w} L{l} D{d}; mean goodwill/seat {:.1}; mean turns/seat {:.1}",
+                gw as f64 / (2 * games) as f64,
+                turns as f64 / games as f64
+            );
+            for (side, label) in ["first-named", "second-named"].iter().enumerate() {
+                let row: Vec<String> = ALL
+                    .iter()
+                    .filter(|c| c.hireable())
+                    .map(|c| {
+                        format!(
+                            "{}={:.2}",
+                            c.name(),
+                            f64::from(ha[side][usize::from(c.id())]) / games as f64
+                        )
+                    })
+                    .collect();
+                println!("  {label} hires/game: {}", row.join(" "));
+            }
         }
     }
 }

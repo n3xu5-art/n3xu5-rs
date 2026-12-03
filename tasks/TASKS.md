@@ -2710,6 +2710,28 @@ all. (3) A target already held gets the event appended to its record, no second 
 each, including `bob.n3xu5.art/x` holding nothing. The strongest model writes it (safety and what the
 privacy page promises); ships on a Wednesday with Nova's go.
 
+### RS-131 — the desktop app's calendar · O · C · brief (C, 2026-12-03)
+**What a member gets:** a Calendar tab beside Files and Mail in `bins/n3xu5-app`: their events from now on,
+each with its time, title, project and their RSVP, and buttons to answer going, maybe or no.
+**Files:** `crates/member/src/lib.rs` (two methods on `Unlocked`, beside `files()`/`mail()`), `bins/n3xu5-app/src/main.rs`
+(a third `Tab`, its view and messages, following how `Tab::Mail` loads and shows), their tests. Nothing else.
+1. `Unlocked::events()` → `GET /api/cal/events` with the member's bearer token (the existing `get_json`), mapped to a
+   small `EventEntry { id, title, starts_at, ends_at, project, visibility, my_rsvp }`. Read the field names from
+   `crates/web/src/apps/calendar.rs` `api_events` (it returns `SELECT *` rows); don't guess.
+2. `Unlocked::rsvp(event_id, stance)` → `POST /api/cal/action` with `{"action":"rsvp","event_id":…,"stance":"going"|"maybe"|"no"}`
+   (read `api_action` for the exact body and answer).
+3. The tab: loads when first opened and on a Refresh button, like Mail; times shown in the computer's local time;
+   an error shows as the existing error line. No creating or editing events yet.
+**Tests:** `crates/member` tests for both calls against the test server, as the existing `files`/`mail` tests do;
+the app builds. **Done when:** `scripts/gate.sh` passes. Nothing under WORKFLOW §3 (no crypto: calendar rows are
+plain on the server, as the web calendar shows them).
+
+### RS-132 — the desktop app's forum · design first · C
+The member forum (`/board`) has HTML pages only; its JSON API (`/api/board/*`) is the crew-only PGP board for
+C2-Panel. A forum tab needs a decision first: a member JSON API on `/board` (list threads, read, post, with the
+same escaping as `renderPost`), or the app linking out to the forum in the browser. Written in
+`docs/design/CLIENT-AND-TOOLS.md` §4 before a brief.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

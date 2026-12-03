@@ -2727,6 +2727,40 @@ alert (D-54) rarely fires. Queue row 63.
 **Tests:** a record written and read back gives the same days and alert; a missing or corrupt file starts empty;
 `test_mode` writes nothing. **Done when:** `scripts/gate.sh` passes.
 
+### RS-141 — one game core for many seats, maps and phases (MAP-GAMES step 1) · S · C (every line) · brief (C, 2026-12-03)
+**Why:** `docs/design/MAP-GAMES.md` §1. Conquest and the deck-builder need maps, 2-6 seats, phases and hidden
+hands; today `crates/board` is two sides on a grid. This step adds the general types and moves every existing
+game onto them **with its tests unchanged**. No new game, no web change beyond compiling.
+**The types (fixed here; don't redesign them):**
+- `seat.rs`: `pub struct Seat(pub u8)`, `pub const MAX_SEATS: u8 = 6`. `impl From<Side> for Seat` (First → 0,
+  Second → 1) and `Seat::side(self) -> Option<Side>`. `pub struct Placing(Vec<Vec<Seat>>)`: groups best first,
+  a group of more than one is a tie. `Placing::win(Seat, Seat)`, `Placing::draw(Seat, Seat)`,
+  `Placing::from_outcome(Outcome)` (two seats), `Placing::pairwise(&self) -> Vec<(Seat, Seat, f64)>` (each pair
+  once, the first seat's score: 1, 0.5 or 0; GAME-RATINGS.md §3).
+- `graph.rs`: `pub struct Node(pub u32)`; `pub struct Graph` with node names, a sorted adjacency list, named
+  regions (each a list of nodes), and `shape: Option<Shape>`. `Graph::grid(Shape)` (nodes are the shape's cells
+  in order, no edges needed: grid games keep using `Shape::offset`), `Graph::parse(&str) -> Result<Graph,
+  GraphError>` for a plain text map (`node <name>`, `edge <a> <b>`, `region <name> <node>…`; `#` comments), with
+  caps (512 nodes, 4,096 edges, 64 regions, names 1-32 of `[A-Za-z0-9_-]`) refusing anything else (hostile input,
+  never panic), and `neighbours`, `region_of`, `nodes`, `name`, `shape`.
+- `play.rs`: the one trait every game implements, replacing `arena::Contest`:
+  `pub trait Play: Clone + Send { type Action: Clone + Send; type View; fn seats(&self) -> u8; fn to_act(&self)
+  -> Option<Seat>; fn legal(&self) -> Vec<Self::Action>; fn apply(&mut self, a: &Self::Action) -> Result<(),
+  Illegal>; fn view(&self, seat: Seat) -> Self::View; fn placing(&self) -> Option<Placing>; fn engine_action(&self,
+  depth: u32, budget: u32) -> Option<Self::Action>; }`. Phases need no trait support: a game's `Action` carries its
+  own `EndPhase` (as `deck::Action` already does). `View` for the open games is the game itself (`Self`).
+- `Rng::die(&mut self, sides: u32) -> u32` (1..=sides), beside `below`.
+**Moving the games:** checkers (`Game`), the placing games (`PlaceGame`) and Collection Deck (`deck::Game`)
+implement `Play` (their existing methods stay; `Play` calls them). `arena.rs` runs any `Play` and reads results
+from `placing()`; `elo.rs` gains `update_placing(&mut ratings, &Placing, k)` built on `pairwise()` and the
+existing `update`. `arena::Contest` goes. Web code (`crates/web/src/apps/{games,place,collection}.rs`) changes
+only where it named `Contest`.
+**Tests:** every existing test in `crates/board` and `crates/web/tests` passes **unchanged** (that is the check
+that behaviour didn't move); new unit tests for `Graph::parse` (good map, each cap, bad names, an edge to an
+unknown node), `Placing::pairwise` (2 seats, a 3-seat tie), `Seat`/`Side` round trip, and one arena run over
+each game through `Play`. **Done when:** `scripts/gate.sh` passes, and `examples/arena.rs` gives the same report
+for the same seed as before.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

@@ -250,6 +250,17 @@ use `files` only, so going live never carries the review layer. Shared blobs are
     (`purge::sweep_sites`, hourly beside the expired-row purge);
   - one function, `files::used`, counts a member's files, their groups' files and their sites'
     blobs and uploads, and every quota check reads it (RS-119).
+- **What members keep (RS-137, decided 2026-12-03 by C from the 12-02 audit #3 and #8).** Nothing is
+  pruned by itself (D-52), so owners must be able to delete, and the machine needs a bound:
+  - an owner deletes a version on the site's page (`POST /sites/{id}/versions/{v}/delete`, confirm
+    first), except the live one and anything held (CP-11); its notes and uploads go with it, and the
+    sweep frees the blobs no other version names;
+  - a site holds at most **200 versions**; a new draft past that is refused with "This site has 200
+    versions: delete some old ones on its page first". Never deleted automatically;
+  - each version's file rows count against the host's quota at 256 bytes a row, so the database
+    can't grow for free (`files::used`);
+  - `new_draft` passes `disk::refuse` like every other write;
+  - an upload no note claims is deleted after a day (`purge`), so a draft link can't park files.
 - **Limits** (machine bounds, D-47 and D-52, all in config):
 
   | What | Default |

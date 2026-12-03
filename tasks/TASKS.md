@@ -2674,41 +2674,17 @@ From the audit (#6, `site_hosts.rs:295`). Cache a version's manifest (path to sh
 memory by version id, bounded (LRU of 256), dropped when a version's state changes; and a generous
 per-IP bucket on live-site GETs. Tests: a second GET runs no query, a version change is seen at once.
 
-### RS-137 — finished versions don't grow for ever · design · C
-From the audit (#3, #8). Finished and closed versions keep their rows and blobs with no cap and no
-delete. Needs a call on what members keep (the last N live versions, a delete button) written in
-`docs/design/MEMBER-SITES.md` before a brief.
-
-### RS-138 — a fair share of mail only when it's short (D-54) · S · C · brief (C, 2026-12-02)
-**After RS-134 lands** (same files: `mail_send.rs`, `site_hosts.rs`). D-54 says what; this says where.
-1. **The day's count.** Count site-wide member sends per UTC day (in memory beside the limiters is
-   enough: a restart forgets, which only makes the share kick in later). "Short" means the count
-   has passed half of `RL_SEND_SITE`'s limit.
-2. **The share (`mail_send.rs:850`).** While short, a member (not an admin) who has sent 10 since
-   the day became short is refused with "n3xu5's outgoing mail is running low today, so each
-   member's share is limited: try again tomorrow". Keyed on the member id, reset each UTC day.
-   Outside that window nothing changes; the site-wide `SendSite` check stays as it is.
-3. **The doorbell (`site_hosts.rs:740`).** Its own bucket, `Bucket::Doorbell`, keyed per site id,
-   20 a day (a new `[rate_limits]` entry `RL_DOORBELL` with that default, documented beside
-   `RL_SEND_SITE` in `docs/TEST-DEPLOY.md`), and no longer counted against `SendSite`.
-4. **The trigger for a bigger plan.** Record each UTC day on which the share came into force (the
-   `audit` table or a small new row in an existing table; no migration if avoidable: say which).
-   When that is 3 days in the last 7, send one operator alert through `alerts.rs` ("Outgoing mail
-   has run short on 3 of the last 7 days: time to look at the relay plan"), at most once a week.
-**Tests:** the share applies only past half; an admin is never refused; the doorbell's budget is
-per site and doesn't touch members'; the alert fires on the third day and not again that week.
-**Done when:** `scripts/gate.sh` passes; `docs/TEST-DEPLOY.md`'s `[rate_limits]` table names the
-new entry.
-
-### RS-139 — a CP-11 hold covers exactly what its address serves (D-55) · C · C (author) · brief (C, 2026-12-02)
-`crates/web/src/apps/safety.rs` (`resolve`, `on_csam_report`, `held`/`site_held`), its tests, and the
-privacy page's CP-11 paragraph if its wording no longer matches. (1) `resolve` never yields `*` from
-an address: `/p/<slug>` is that page, a member site's host (any path) is that site, a draft's host
-that draft, the member's own host at `/` their top page if one is served there; anything else is a
-"listed" target, like a bare handle. (2) More than 5 distinct targets in one report: hold none, list
-all. (3) A target already held gets the event appended to its record, no second hold row. Tests for
-each, including `bob.n3xu5.art/x` holding nothing. The strongest model writes it (safety and what the
-privacy page promises); ships on a Wednesday with Nova's go.
+### RS-137 — members can delete site versions, and the machine has a bound · S · C · brief (C, 2026-12-03)
+**Decided** in `docs/design/MEMBER-SITES.md` §7 ("What members keep"). Files: `crates/web/src/apps/site_pages.rs`
+(the delete button, its confirmation and handler, beside the site delete at `delete`), `sites.rs` (`new_draft`:
+the 200 cap and `disk::refuse`), `files.rs` (`used`: + 256 bytes per `site_files` row of the host's sites),
+`purge.rs` (unclaimed uploads older than a day), the site page template, tests. **No migration:** check that
+deleting a `site_versions` row removes its `site_files`, notes and uploads (foreign keys or explicit deletes in one
+transaction) and that `purge::sweep_sites` then frees unreferenced blobs; if a migration turns out to be needed,
+stop and say so. Refuse deleting the live version and anything `safety::site_held`. The form passes `origin_ok`
+like the site's other forms. **Tests:** delete frees what only that version named and keeps what the live version
+shares; live and held are refused; the 201st draft is refused; rows count in `used`; a day-old unclaimed upload goes.
+**Done when:** the gate passes. Accessibility: the button and the confirmation work by keyboard with plain labels.
 
 ### RS-131 — the desktop app's calendar · O · C · brief (C, 2026-12-03)
 **What a member gets:** a Calendar tab beside Files and Mail in `bins/n3xu5-app`: their events from now on,

@@ -57,6 +57,32 @@ impl Placing {
         }
     }
 
+    /// A result from groups of seats, best first; a group of more than one is a tie. Empty groups
+    /// are dropped, and a seat named twice keeps only its first place, so any list is a valid
+    /// placing (a game with three or more seats ends this way, `docs/design/CONQUEST.md` §5).
+    pub fn ranked(groups: Vec<Vec<Seat>>) -> Placing {
+        let mut seen: Vec<Seat> = Vec::new();
+        let mut out: Vec<Vec<Seat>> = Vec::new();
+        for group in groups {
+            let mut kept = Vec::new();
+            for seat in group {
+                if !seen.contains(&seat) {
+                    seen.push(seat);
+                    kept.push(seat);
+                }
+            }
+            if !kept.is_empty() {
+                out.push(kept);
+            }
+        }
+        Placing(out)
+    }
+
+    /// The groups, best first.
+    pub fn groups(&self) -> &[Vec<Seat>] {
+        &self.0
+    }
+
     /// Every pair of seats once, with the first seat's score against the second: 1 if its group
     /// places above, 0.5 if they are tied, 0 if below. Pairs come in placing order, so the first
     /// seat of a decided pair is always the one that placed higher (score 1).
@@ -114,6 +140,29 @@ mod tests {
         assert_eq!(
             Placing::from_outcome(Outcome::Draw),
             Placing::draw(Seat(0), Seat(1))
+        );
+    }
+
+    #[test]
+    fn ranked_builds_a_placing_from_groups() {
+        let placing = Placing::ranked(vec![
+            vec![Seat(2)],
+            vec![],
+            vec![Seat(0), Seat(1)],
+            vec![Seat(2)],
+        ]);
+        assert_eq!(placing.groups(), &[vec![Seat(2)], vec![Seat(0), Seat(1)]]);
+        assert_eq!(
+            placing.pairwise(),
+            vec![
+                (Seat(2), Seat(0), 1.0),
+                (Seat(2), Seat(1), 1.0),
+                (Seat(0), Seat(1), 0.5),
+            ]
+        );
+        assert_eq!(
+            Placing::ranked(vec![vec![Seat(1)], vec![Seat(0)]]),
+            Placing::win(Seat(1), Seat(0))
         );
     }
 

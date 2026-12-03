@@ -27,6 +27,7 @@ pub mod board;
 pub mod calendar;
 pub mod chat;
 pub mod collection;
+pub mod conquest;
 pub mod craft;
 pub mod drive;
 pub mod export;

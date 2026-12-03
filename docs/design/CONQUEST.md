@@ -80,3 +80,20 @@ headed lists of territories, each with owner and troops, and the legal actions o
 like the other games' move links, so it works without JavaScript and reads in order with a screen
 reader. A drawn map comes later, from `pos <node> <x> <y>` lines a map may add (a `Graph::parse`
 extension then, not now).
+
+## 10. As built (RS-143, 2026-12-03): the readings taken
+
+- **Setup (§3):** the starting troops are spread on top of the 1 each territory is dealt.
+- **Move (§4.3):** after a `Move` the turn still ends with an explicit `EndPhase`.
+- **Taking a territory (§4.2):** the attacker moves in `dice` troops, or `troops(from) - 1` if it lost
+  some in that roll, so `from` never empties.
+- **Placings (§5):** two seats knocked out in the same round are placed by who went out later, so a
+  placing has no ties from knock-outs.
+- **The computer (§6):** "3 dice against at most 2" is every attack with 3 dice to roll (the defender never
+  rolls more than 2). It attacks from its strongest border territory when that has 4 or more troops, at the
+  enemy neighbour with the fewest troops, and moves all but one troop from its strongest interior territory
+  to its weakest reachable border territory.
+- **The link (§7):** `seed.map.seats.actions`, holding only the person's own actions (seat 0); replay
+  plays the computer's turns itself and refuses the first illegal action. At most 24 kB on the page.
+- **Measured:** a two-seat computer game on Isles ends by conquest in rounds 5 to 12 (seeds 1 to 3), in
+  about 0.1 ms in a release build.

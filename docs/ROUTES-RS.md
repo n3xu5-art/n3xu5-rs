@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 293 (293 distinct method/path pairs)
+- **Registrations:** 294 (294 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -194,8 +194,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/games` | `list` | `crates/web/src/apps/games.rs:23` | site |
 | GET | `/games/checkers` | `checkers` | `crates/web/src/apps/games.rs:24` | site |
 | GET | `/games/collection` | `super::collection::page` | `crates/web/src/apps/games.rs:25` | site |
-| GET | `/games/four` | `super::place::four` | `crates/web/src/apps/games.rs:26` | site |
-| GET | `/games/reversi` | `super::place::reversi` | `crates/web/src/apps/games.rs:27` | site |
+| GET | `/games/conquest` | `super::conquest::page` | `crates/web/src/apps/games.rs:26` | site |
+| GET | `/games/four` | `super::place::four` | `crates/web/src/apps/games.rs:27` | site |
+| GET | `/games/reversi` | `super::place::reversi` | `crates/web/src/apps/games.rs:28` | site |
 | GET | `/hub` | `hub` | `crates/web/src/apps/hub.rs:16` | site |
 | GET | `/hub/` | `hub` | `crates/web/src/apps/hub.rs:17` | site |
 | GET | `/idp/argon2id.min.mjs` | `argon2` | `crates/web/src/split.rs:35` | idp |

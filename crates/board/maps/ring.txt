@@ -1,0 +1,34 @@
+# Ring: 12 territories, 4 regions, a test map (docs/design/CONQUEST.md section 2)
+
+node north-1
+node north-2
+node north-3
+node east-1
+node east-2
+node east-3
+node south-1
+node south-2
+node south-3
+node west-1
+node west-2
+node west-3
+
+edge north-1 north-2
+edge north-2 north-3
+edge north-3 east-1
+edge east-1 east-2
+edge east-2 east-3
+edge east-3 south-1
+edge south-1 south-2
+edge south-2 south-3
+edge south-3 west-1
+edge west-1 west-2
+edge west-2 west-3
+edge west-3 north-1
+edge north-2 south-2
+edge east-2 west-2
+
+region north north-1 north-2 north-3
+region east east-1 east-2 east-3
+region south south-1 south-2 south-3
+region west west-1 west-2 west-3

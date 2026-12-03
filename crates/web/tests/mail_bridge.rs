@@ -70,6 +70,8 @@ async fn bridged_with(limits: &[(&str, serde_json::Value)]) -> (AppState, Signin
         static_dir = "{ROOT}/static"
         test_mode = true
         seed = "{seed_path}"
+        [alerts]
+        ntfy_url = "https://ntfy.invalid/topic"
         [[tenant]]
         domain = "{HOST}"
         kind = "idp"
@@ -637,4 +639,75 @@ async fn system_mail_ignores_the_site_cap() {
             .await
             .is_ok()
     );
+}
+
+/// D-54: no member is limited until the day's site-wide count passes half of `RL_SEND_SITE`;
+/// then each may send 10 more. Admins are never refused.
+#[tokio::test]
+async fn the_fair_share_applies_only_past_half_and_never_to_admins() {
+    let (state, _, _) = bridged_with(&[(
+        "RL_SEND_SITE",
+        serde_json::json!({"limit": 30, "period": 86400}),
+    )])
+    .await;
+    drop_crew_address(&state, "bob").await;
+    // Up to half, bob is free to send more than 10 (and so is anyone).
+    for i in 0..15 {
+        let r = send_as(&state, "bob").await;
+        assert!(r.body.contains("\"ok\":true"), "send {i}: {}", r.body);
+    }
+    // One more tips the day past half. From then on bob has 10 of his own.
+    for i in 0..11 {
+        let r = send_as(&state, "bob").await;
+        assert!(r.body.contains("\"ok\":true"), "share send {i}: {}", r.body);
+    }
+    let r = send_as(&state, "bob").await;
+    assert!(r.body.contains("running low today"), "{}", r.body);
+    assert!(r.body.contains("try again tomorrow"), "{}", r.body);
+    // Another member's share is their own; the admin is not limited.
+    let r = send_as(&state, "alice").await;
+    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    let r = send_as(&state, "root").await;
+    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    // Past her own ten, the admin is still let through.
+    for _ in 0..12 {
+        let r = send_as(&state, "root").await;
+        assert!(r.body.contains("\"ok\":true"), "admin refused: {}", r.body);
+    }
+}
+
+/// D-54: when the share has come into force on 3 of the last 7 days, the operator gets one
+/// alert; a fourth day the same week doesn't send another.
+#[tokio::test]
+async fn the_alert_comes_on_the_third_short_day_and_not_again_that_week() {
+    let (state, _, _) = bridged_with(&[(
+        "RL_SEND_SITE",
+        serde_json::json!({"limit": 2, "period": 86400}),
+    )])
+    .await;
+    let alerts = || state.0.alerts_sent.lock().unwrap().clone();
+    // Three sends make a day short (more than half of 2).
+    for day in [20_000, 20_001] {
+        for _ in 0..3 {
+            n3xu5_web::apps::mail_send::note_send(&state, 2, false, day).await;
+        }
+        assert!(alerts().is_empty(), "day {day}: {:?}", alerts());
+    }
+    // A day that isn't short doesn't count.
+    n3xu5_web::apps::mail_send::note_send(&state, 2, false, 20_002).await;
+    assert!(alerts().is_empty());
+    for _ in 0..3 {
+        n3xu5_web::apps::mail_send::note_send(&state, 2, false, 20_003).await;
+    }
+    let sent = alerts();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(
+        sent[0].contains("short on 3 of the last 7 days") && sent[0].contains("relay plan"),
+        "{sent:?}"
+    );
+    // A fourth short day inside the week sends nothing more.
+    for _ in 0..3 {
+        n3xu5_web::apps::mail_send::note_send(&state, 2, false, 20_004).await;
+    }
+    assert_eq!(alerts().len(), 1, "{:?}", alerts());
 }

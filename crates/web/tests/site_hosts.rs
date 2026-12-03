@@ -22,16 +22,25 @@ async fn instance(msg: u32) -> AppState {
 
 /// As `instance`, with `extra` appended to the config (a `[files]` table, say).
 async fn instance_with(msg: u32, extra: &str) -> AppState {
+    instance_limits(msg, extra, &[]).await
+}
+
+/// As `instance_with`, with the seed's other `rate_limits` keys set too.
+async fn instance_limits(msg: u32, extra: &str, limits: &[(&str, Value)]) -> AppState {
     let mut seed: Value = serde_json::from_str(
         &std::fs::read_to_string(format!("{ROOT}/scenarios/seed.json")).unwrap(),
     )
     .unwrap();
     seed["rate_limits"]["RL_AUTH"]["limit"] = 1000.into();
     seed["rate_limits"]["RL_MSG"]["limit"] = msg.into();
+    for (k, v) in limits {
+        seed["rate_limits"][*k] = v.clone();
+    }
     let path = std::env::temp_dir().join(format!(
-        "{SEED_LIMITS}-{}-{}-{msg}.json",
+        "{SEED_LIMITS}-{}-{}-{msg}-{}.json",
         env!("CARGO_CRATE_NAME"),
-        std::process::id()
+        std::process::id(),
+        limits.len()
     ));
     std::fs::write(&path, seed.to_string()).unwrap();
     let config = Config::from_toml(&format!(
@@ -1173,4 +1182,85 @@ async fn member_pages_and_the_reserved_handle_are_as_they_were() {
     assert_ne!(r.body.as_bytes(), INDEX);
     assert!(state.reserved_handle("drafts"));
     assert!(state.reserved_handle("Drafts"));
+}
+
+/// Give `user` a confirmed email sign-in factor at `addr`, so the doorbell can reach them.
+async fn give_address(state: &AppState, user: i64, addr: &str) {
+    let db = state.db().await;
+    let fid: i64 = sqlx::query_scalar(
+        "INSERT INTO user_factors (user_id, method, confirmed) VALUES (?, 'email_code', 1) RETURNING id",
+    )
+    .bind(user)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let sealed = state
+        .0
+        .seal
+        .seal(addr.as_bytes(), format!("email:{user}:{fid}").as_bytes());
+    sqlx::query("UPDATE user_factors SET secret_sealed = ? WHERE id = ?")
+        .bind(sealed)
+        .bind(fid)
+        .execute(&db)
+        .await
+        .unwrap();
+}
+
+/// A site for `host` with a published draft; answers the draft's host name.
+async fn site_with_draft(state: &AppState, host: i64, name: &str) -> (i64, String) {
+    let site = make_site(&state.db().await, host, name).await;
+    let mut w = wc(state, host, site).await;
+    let (_, draft) = w.publish(&[("index.html", INDEX)], &[]).await;
+    (site, draft)
+}
+
+/// D-54: the doorbell has its own budget per site, is outside the site-wide one and
+/// the members' shares.
+#[tokio::test]
+async fn the_doorbell_has_its_own_budget_per_site_and_is_outside_the_members_budget() {
+    let state = instance_limits(
+        1000,
+        "",
+        &[
+            (
+                "RL_DOORBELL",
+                serde_json::json!({"limit": 2, "period": 86400}),
+            ),
+            (
+                "RL_SEND_SITE",
+                serde_json::json!({"limit": 20, "period": 86400}),
+            ),
+        ],
+    )
+    .await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    give_address(&state, carol, "carol@example.org").await;
+    let (shop, shop_draft) = site_with_draft(&state, carol, "shop").await;
+    let (_, blog_draft) = site_with_draft(&state, carol, "blog").await;
+    let note = |words: &str| note_with(&[], words);
+    let ring = async |host: &str, words: &str| {
+        let before = state.0.mailer.outbox().len();
+        let mut c = on(&state, host);
+        let r = post_note(&mut c, &note(words), Some(&origin_of(host))).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        state.0.mailer.outbox().len() - before
+    };
+    // Two mails fit the shop's budget; the third note is saved but its mail isn't sent.
+    assert_eq!(ring(&shop_draft, "one").await, 1);
+    assert_eq!(ring(&shop_draft, "two").await, 1);
+    assert_eq!(ring(&shop_draft, "three").await, 0);
+    assert_eq!(note_count(&db, shop).await, 3);
+    // Another site still has its own.
+    assert_eq!(ring(&blog_draft, "one").await, 1);
+    // Neither the site-wide budget nor any member's share was touched by the three mails.
+    let day = n3xu5_web::ratelimit::utc_day();
+    assert!(state.limiters().await.share_allows(1, day));
+    assert!(
+        state
+            .limiters()
+            .await
+            .allow(n3xu5_web::ratelimit::Bucket::SendSite, "site")
+    );
+    assert!(!state.limiters().await.share_record(1, false, day));
 }

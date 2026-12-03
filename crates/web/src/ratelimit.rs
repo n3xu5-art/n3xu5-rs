@@ -6,8 +6,10 @@
 //! That's the same "the 6th try inside a minute is refused" behaviour scenarios can see,
 //! though not byte-for-byte Cloudflare's window. Keys are the client IP string.
 
+use std::collections::HashMap;
 use std::net::Ipv6Addr;
 use std::num::NonZeroU32;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
@@ -20,6 +22,48 @@ pub struct Limiters {
     token: DefaultKeyedRateLimiter<String>,
     send_site: DefaultKeyedRateLimiter<String>,
     slowed: DefaultKeyedRateLimiter<String>,
+    doorbell: DefaultKeyedRateLimiter<String>,
+    /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
+    site_limit: u32,
+    share: Mutex<Share>,
+}
+
+/// How many more sends each member gets once the day's mail is short (D-54).
+pub const SHARE_PER_MEMBER: u32 = 10;
+/// The operator alert fires when the share was in force on this many of the last
+/// `SHORT_WINDOW` days, and at most once per `SHORT_WINDOW` days.
+const SHORT_DAYS: usize = 3;
+const SHORT_WINDOW: i64 = 7;
+
+/// The current UTC day number.
+pub fn utc_day() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs() / 86_400).unwrap_or(0))
+}
+
+/// The day's member sends and the days the share was in force (D-54). In memory: a restart
+/// forgets, which only makes the share and the alert come later.
+#[derive(Default)]
+struct Share {
+    day: i64,
+    /// Member sends so far this UTC day, site-wide.
+    sent: u32,
+    /// Sends by each member since the day became short.
+    since_short: HashMap<i64, u32>,
+    /// UTC days (within the window) on which the share came into force.
+    short_days: Vec<i64>,
+    last_alert: Option<i64>,
+}
+
+impl Share {
+    fn roll(&mut self, day: i64) {
+        if self.day != day {
+            self.day = day;
+            self.sent = 0;
+            self.since_short.clear();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +78,9 @@ pub enum Bucket {
     /// Keyed by member id: a member slowed by abuse reports sends one message a minute (D-52,
     /// `crate::abuse`). Not configurable; consulted only for slowed members.
     Slowed,
+    /// Keyed by site id: a site's notes doorbell, 20 a day (`RL_DOORBELL`, D-54). Not counted
+    /// against `SendSite`.
+    Doorbell,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -56,7 +103,49 @@ impl Limiters {
                 limit: 1,
                 period: crate::abuse::SEND_EVERY,
             }),
+            doorbell: limiter(limits.doorbell),
+            site_limit: limits.send_site.limit,
+            share: Mutex::new(Share::default()),
         }
+    }
+
+    fn share(&self) -> std::sync::MutexGuard<'_, Share> {
+        self.share
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// D-54: may this member send, given the day's fair share? Always yes until the day's
+    /// site-wide count passes half of `RL_SEND_SITE`; then each member gets
+    /// `SHARE_PER_MEMBER` more. Callers never ask for admins.
+    pub fn share_allows(&self, user: i64, day: i64) -> bool {
+        let mut s = self.share();
+        s.roll(day);
+        let short = u64::from(s.sent) * 2 > u64::from(self.site_limit);
+        !short || s.since_short.get(&user).copied().unwrap_or(0) < SHARE_PER_MEMBER
+    }
+
+    /// Count one member send (admins' count toward the site's total, never toward a share).
+    /// Returns true when the operator should be told: the share has come into force on
+    /// `SHORT_DAYS` of the last `SHORT_WINDOW` days, and no alert went out in that window.
+    pub fn share_record(&self, user: i64, admin: bool, day: i64) -> bool {
+        let mut s = self.share();
+        s.roll(day);
+        if u64::from(s.sent) * 2 > u64::from(self.site_limit) && !admin {
+            *s.since_short.entry(user).or_insert(0) += 1;
+        }
+        s.sent = s.sent.saturating_add(1);
+        if u64::from(s.sent) * 2 <= u64::from(self.site_limit) || s.short_days.contains(&day) {
+            return false;
+        }
+        s.short_days.push(day);
+        s.short_days.retain(|d| *d > day - SHORT_WINDOW);
+        let due = s.short_days.len() >= SHORT_DAYS
+            && s.last_alert.is_none_or(|a| day - a >= SHORT_WINDOW);
+        if due {
+            s.last_alert = Some(day);
+        }
+        due
     }
 
     /// `allow()`: true if this client (an IP, or for `Token` a `client_id`) may proceed.
@@ -67,6 +156,7 @@ impl Limiters {
             Bucket::Token => &self.token,
             Bucket::SendSite => &self.send_site,
             Bucket::Slowed => &self.slowed,
+            Bucket::Doorbell => &self.doorbell,
         };
         l.check_key(&bucket_key(client)).is_ok()
     }
@@ -81,6 +171,7 @@ impl Limiters {
             &self.token,
             &self.send_site,
             &self.slowed,
+            &self.doorbell,
         ] {
             l.retain_recent();
             l.shrink_to_fit();

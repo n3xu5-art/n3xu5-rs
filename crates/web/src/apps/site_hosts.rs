@@ -712,8 +712,8 @@ async fn intake_note(
 
 /// Tell everyone accepted on the site that notes came (§8). The mail says which site and which
 /// draft (its label, which an editor wrote) and links to the site's page; **nothing of the notes
-/// goes in it**. It goes through the mailer and counts against `RL_SEND_SITE`; one that can't go
-/// doesn't undo the notes.
+/// goes in it**. It goes through the mailer within the site's own `RL_DOORBELL` budget (D-54),
+/// outside `RL_SEND_SITE` and the members' shares. One that can't go doesn't undo the notes.
 async fn doorbell(state: &AppState, db: &SqlitePool, draft: &Draft, coop: &str) {
     let people: Vec<(i64, String)> = sqlx::query_as(
         "SELECT u.id, u.handle FROM site_people p JOIN users u ON u.id = p.user_id
@@ -737,8 +737,14 @@ async fn doorbell(state: &AppState, db: &SqlitePool, draft: &Draft, coop: &str) 
                 continue;
             }
         };
-        if !state.limiters().await.allow(Bucket::SendSite, "site") {
-            tracing::warn!("notes mail: the site's send limit is reached");
+        // Its own budget per site (D-54): not counted against `SendSite`, so a busy site can't
+        // use up the members' share, and members' mail can't silence the doorbell.
+        if !state
+            .limiters()
+            .await
+            .allow(Bucket::Doorbell, &draft.site_id.to_string())
+        {
+            tracing::warn!("notes mail: the site's doorbell budget is used up");
             return;
         }
         let sent = state

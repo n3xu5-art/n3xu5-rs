@@ -846,13 +846,20 @@ async fn relay(
     // Members' mail isn't capped (D-52). The site cap stays: it keeps the relay's daily quota
     // from running out, which would stop sign-in codes too.
     let limiters = state.limiters().await;
+    let admin = sess.role == n3xu5_core::Role::Admin;
+    let day = crate::ratelimit::utc_day();
+    // While the day's mail is short, each member gets a fair share (D-54). Admins never wait.
+    if !admin && !limiters.share_allows(sess.user_id.0, day) {
+        return Err("n3xu5's outgoing mail is running low today, so each member's share is limited: try again tomorrow".to_string());
+    }
     // Everyone's send counts against the site cap; only admins get through once it's full.
-    if !limiters.allow(Bucket::SendSite, "site") && sess.role != n3xu5_core::Role::Admin {
+    if !limiters.allow(Bucket::SendSite, "site") && !admin {
         return Err(
             "n3xu5 has reached its daily limit for outgoing mail: try again later today"
                 .to_string(),
         );
     }
+    note_send(state, sess.user_id.0, admin, day).await;
     state
         .0
         .mailer
@@ -868,6 +875,19 @@ async fn relay(
         })
         .await
         .map_err(|e| send_error_text(&e))
+}
+
+/// Count one member send toward the day's share, and tell the operator when mail has run
+/// short on 3 of the last 7 days (D-54). `day` is the UTC day number.
+pub async fn note_send(state: &AppState, user: i64, admin: bool, day: i64) {
+    if state.limiters().await.share_record(user, admin, day) {
+        crate::alerts::notify(
+            state,
+            "n3xu5: outgoing mail is running short",
+            "Outgoing mail has run short on 3 of the last 7 days: time to look at the relay plan."
+                .into(),
+        );
+    }
 }
 
 /// What a member is told when a send fails. The relay's own words can name hosts, accounts or

@@ -560,6 +560,18 @@ pub struct RateLimits {
     /// Retired by D-52, like `RL_SEND`: new accounts send at once.
     #[serde(rename = "SEND_MIN_AGE", default)]
     pub retired_send_min_age: Option<u64>,
+    /// The notes doorbell (D-54, RS-138): mail to a site's people that notes came. One budget
+    /// per site, outside `RL_SEND_SITE`, so a busy site can't use up the members' share.
+    #[serde(rename = "RL_DOORBELL", default = "default_doorbell_limit")]
+    pub doorbell: Limit,
+}
+
+/// 20 doorbell mails a day per site.
+fn default_doorbell_limit() -> Limit {
+    Limit {
+        limit: 20,
+        period: 86_400,
+    }
 }
 
 /// 80 a day, leaving the relay's 100 a day some headroom for system mail.
@@ -594,6 +606,7 @@ impl Default for RateLimits {
             retired_send: None,
             send_site: default_send_site_limit(),
             retired_send_min_age: None,
+            doorbell: default_doorbell_limit(),
         }
     }
 }

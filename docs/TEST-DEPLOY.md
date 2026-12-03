@@ -403,6 +403,9 @@ resets them.
 | `RL_SEND` | (retired) | D-52: members' mail isn't capped. Still accepted and ignored so an older config starts; remove it. |
 | `SEND_MIN_AGE` | (retired) | D-52: new accounts send at once. Accepted and ignored, like `RL_SEND`; remove it. |
 | `RL_SEND_SITE` | 80 per 86400 s | Site-wide, kept under Resend's 100 a day. Every member send counts, crew and admins included. Once it's full, members and crew are refused; **admins are never blocked**. Sign-in codes and recovery mail don't go through this path, so they aren't counted or blocked. |
+| `RL_DOORBELL` | 20 per 86400 s | D-54. The notes doorbell on member sites: one budget **per site**. It is outside `RL_SEND_SITE` and the members' shares. When it can't send, the notes still save; the mail just isn't sent. |
+
+**The fair share (D-54).** While more than half of `RL_SEND_SITE` is left for the day (UTC), nobody is limited. Past half, each member may send 10 more that day and is then told to try again tomorrow; admins are never limited. If that share comes into force on 3 of any 7 days, the operator gets one alert (at most once a week) to look at the relay plan. The day's counts are in memory, so a restart forgets them.
 
 Example: `RL_SEND_SITE = { limit = 80, period = 86400 }`. The limiter refills steadily (one send
 every `period/limit` seconds) rather than resetting at midnight. The site cap stays under D-52 as a

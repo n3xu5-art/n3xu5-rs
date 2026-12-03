@@ -298,21 +298,84 @@ pub(crate) fn message(
 
 // ── helpers ──────────────────────────────────────────────────────────────────────────────
 
-/// The reference's `originOk`: a missing or `null` Origin passes; otherwise its host must be
-/// this request's host.
+/// The CSRF check on every form and state-changing request.
+///
+/// An `Origin` that names a host must be this request's host. A missing or `null` Origin is
+/// decided by `Sec-Fetch-Site`, which a page can't set: `same-origin` or `none` passes, anything
+/// else (`same-site`, `cross-site`) fails. Member sites and drafts are same-site with the co-op,
+/// and a page there with `Referrer-Policy: no-referrer` sends `Origin: null` (Fetch, "append a
+/// request Origin header"), so `null` alone can't be trusted (audit 2026-12-02 §2.1, RS-133).
+/// Our own Craft pages are `no-referrer` too, so their same-origin `null` still passes here.
+/// With neither header the request is not from a current browser (`n3x`, the desktop app,
+/// curl): a missing Origin passes, a `null` one fails.
 pub(crate) fn origin_ok(headers: &HeaderMap) -> bool {
-    let Some(origin) = headers.get(ORIGIN).and_then(|v| v.to_str().ok()) else {
-        return true;
-    };
-    if origin == "null" {
-        return true;
+    let origin = headers.get(ORIGIN).map(|v| v.to_str().unwrap_or("\u{0}"));
+    match origin {
+        Some(o) if o != "null" => {
+            let host = headers
+                .get(HOST)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            let origin_host = o.split_once("://").map_or(o, |(_, rest)| rest);
+            origin_host.eq_ignore_ascii_case(host)
+        }
+        _ => match headers
+            .get("sec-fetch-site")
+            .map(|v| v.to_str().unwrap_or(""))
+        {
+            Some(site) => {
+                site.eq_ignore_ascii_case("same-origin") || site.eq_ignore_ascii_case("none")
+            }
+            None => origin.is_none(),
+        },
     }
-    let host = headers
-        .get(HOST)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let origin_host = origin.split_once("://").map_or(origin, |(_, rest)| rest);
-    origin_host.eq_ignore_ascii_case(host)
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::origin_ok;
+    use axum::http::{HeaderMap, HeaderValue};
+
+    fn h(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut m = HeaderMap::new();
+        m.insert("host", HeaderValue::from_static("n3xu5.art"));
+        for (k, v) in pairs {
+            m.insert(*k, HeaderValue::from_static(v));
+        }
+        m
+    }
+
+    #[test]
+    fn same_host_origin_passes_and_another_fails() {
+        assert!(origin_ok(&h(&[("origin", "https://n3xu5.art")])));
+        assert!(!origin_ok(&h(&[("origin", "https://a.b.n3xu5.art")])));
+        assert!(!origin_ok(&h(&[("origin", "https://n3xu5.art.evil")])));
+    }
+
+    #[test]
+    fn null_origin_is_decided_by_sec_fetch_site() {
+        assert!(!origin_ok(&h(&[
+            ("origin", "null"),
+            ("sec-fetch-site", "same-site")
+        ])));
+        assert!(!origin_ok(&h(&[
+            ("origin", "null"),
+            ("sec-fetch-site", "cross-site")
+        ])));
+        assert!(origin_ok(&h(&[
+            ("origin", "null"),
+            ("sec-fetch-site", "same-origin")
+        ])));
+        assert!(!origin_ok(&h(&[("origin", "null")])));
+    }
+
+    #[test]
+    fn missing_origin_passes_only_without_a_cross_site_fetch_site() {
+        assert!(origin_ok(&h(&[])));
+        assert!(origin_ok(&h(&[("sec-fetch-site", "same-origin")])));
+        assert!(!origin_ok(&h(&[("sec-fetch-site", "same-site")])));
+        assert!(!origin_ok(&h(&[("sec-fetch-site", "cross-site")])));
+    }
 }
 
 fn session_ttl_secs(state: &AppState) -> i64 {

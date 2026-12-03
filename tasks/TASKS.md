@@ -2640,6 +2640,45 @@ Nova's Steps row per provider (GitHub, GitLab, Google) with the exact registrati
 **Done when:** each provider signs a throwaway account up, in and out on the box, with Nova's go
 for each step.
 
+### RS-134 — member sites can't be used to flood owners or fill the disk · S · C · brief (C, 2026-12-02)
+**Before row 50's freeze (Tue 12-08).** From `docs/audit-2026-12-02.md`, each confirmed by C. Files:
+`crates/web/src/apps/sites.rs`, `site_hosts.rs`, `site_pages.rs`, `files.rs` (`used` only),
+`mail_send.rs` (one line), their tests. No migration, nothing under WORKFLOW §3.
+1. **`golive` (#4, `sites.rs:749`).** Refuse (429, a plain sentence) a second request for the same
+   site within 10 minutes of the last one (`site_golive.asked_at`), and mail owners only when the
+   `SendSite` bucket allows (`state.limiters().await.allow(Bucket::SendSite, "site")`); the request
+   is still recorded when the mail can't go, as today.
+2. **Notes (#3, `site_hosts.rs` `intake_note`).** `crate::disk::refuse(state, body.len())` before
+   storing, as `intake_upload` does; count the notes' bytes in `files::used`
+   (`SUM(LENGTH(text))` of the site's notes, joined on `sites.host_user`) and refuse a note that
+   would take the host over quota, with the upload path's sentence.
+3. **Keep-alive (#8, `touch`, `site_hosts.rs:504`).** Anonymous notes and uploads no longer push
+   `expires_at` out; only an owner's or editor's action does (find the callers; the doc comment
+   says what's true after).
+4. **Text (#9).** Reviewer `name` cut to 100 characters where it's shown (`site_pages.rs:485`); a
+   draft `label` with a control character (`char::is_control`) is refused (`sites.rs:310`).
+5. **Relay text (#10, `mail_send.rs:872`).** Log the relay's detail with `tracing::warn!` and
+   return "the mail relay refused this message".
+**Tests:** one per item, beside the area's existing tests. **Done when:** `scripts/gate.sh` passes
+and each test fails without its change.
+
+### RS-135 — JMAP holds what it says it holds · S · C · brief (C, 2026-12-02)
+From the audit (#5), `crates/web/src/jmap/`. (1) Enforce `maxConcurrentRequests` per account with a
+`tokio::sync::Semaphore` kept in state (busy: JMAP's `limit` error, `"limit": "maxConcurrentRequests"`).
+(2) `Email/get`: a total byte cap per response (16 MiB of body values and blobs), after which the
+remaining ids are refused with `requestTooLarge`. (3) Blob downloads streamed from the store
+(`get_stream` exists) instead of built whole. A test per item.
+
+### RS-136 — a live member site costs one read per version · S · C · brief (C, 2026-12-02)
+From the audit (#6, `site_hosts.rs:295`). Cache a version's manifest (path to sha256 and size) in
+memory by version id, bounded (LRU of 256), dropped when a version's state changes; and a generous
+per-IP bucket on live-site GETs. Tests: a second GET runs no query, a version change is seen at once.
+
+### RS-137 — finished versions don't grow for ever · design · C
+From the audit (#3, #8). Finished and closed versions keep their rows and blobs with no cap and no
+delete. Needs a call on what members keep (the last N live versions, a delete button) written in
+`docs/design/MEMBER-SITES.md` before a brief.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

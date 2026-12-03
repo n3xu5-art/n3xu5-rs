@@ -47,6 +47,20 @@ compromised server can't swap its code, which is the real gain over a web page.
 asks, and it suits forms and lists. `crates/member` holds what the app and `n3x me` share, and the
 session and unlock go in the OS keychain.
 
+**The forum tab (RS-132, decided 2026-12-03 by C).** The forum is Lemmy (D-30): Lemmy 1.0 (beta.2 live)
+behind our lemmy-ui-leptos, at `forum.n3xu5.art`. The app talks to **Lemmy's own API**, not to `/board`
+(the reference's forum, which retires with it): one way to reach the forum, and any Lemmy client works
+the same. Today Caddy sends only the UI, so Lemmy's API (`/api/v4/…`) isn't reachable from outside.
+In order:
+1. **Now:** the Forum tab is a short page and an "Open the forum" button (the system browser), like
+   the sign-in flow. No API.
+2. **A window (production, Nova's go):** Caddy routes `/api/v4/*` on `forum.n3xu5.art` to Lemmy, with
+   Lemmy's own rate limits on. Checked first on a copy: what the anonymous API exposes (it must not
+   list members' emails or anything the UI hides).
+3. **Then:** the tab reads communities and posts anonymously; posting and replying wait for Lemmy
+   1.0's OIDC sign-in with n3xu5 (the same `sso.n3xu5.art` provider), so the app never holds a Lemmy
+   password.
+
 ## 5. Vault and authenticator
 
 **Build or adopt?** D-24 says upstream first, and Vaultwarden is a Rust server with mature clients.

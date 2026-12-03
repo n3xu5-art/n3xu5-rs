@@ -2726,11 +2726,14 @@ each with its time, title, project and their RSVP, and buttons to answer going, 
 the app builds. **Done when:** `scripts/gate.sh` passes. Nothing under WORKFLOW §3 (no crypto: calendar rows are
 plain on the server, as the web calendar shows them).
 
-### RS-132 — the desktop app's forum · design first · C
-The member forum (`/board`) has HTML pages only; its JSON API (`/api/board/*`) is the crew-only PGP board for
-C2-Panel. A forum tab needs a decision first: a member JSON API on `/board` (list threads, read, post, with the
-same escaping as `renderPost`), or the app linking out to the forum in the browser. Written in
-`docs/design/CLIENT-AND-TOOLS.md` §4 before a brief.
+### RS-132 — the desktop app's forum tab, step 1 · O · C · brief (C, 2026-12-03)
+**Decided** in `docs/design/CLIENT-AND-TOOLS.md` §4 ("The forum tab"): the app reaches the forum through
+Lemmy's own API, which isn't exposed yet. Step 1 only: a fourth `Tab::Forum` in `bins/n3xu5-app/src/main.rs`
+with one sentence ("The forum opens in your browser.") and an "Open the forum" button that opens
+`https://forum.<site>` in the system browser the way sign-in opens its page (find that call; derive the
+host from `Endpoints`, don't hard-code it). Nothing else. **Done when:** the gate passes and the tab is
+reachable by keyboard like the others. Steps 2-3 (exposing `/api/v4` in a window, then reading and posting)
+are briefed when step 2 is live.
 
 ## Parallelism map
 

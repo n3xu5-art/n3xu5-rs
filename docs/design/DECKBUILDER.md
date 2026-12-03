@@ -81,3 +81,21 @@ No drawing, no JavaScript, reads in order. Card text is plain words, not icons.
 More than one hire a turn, attack cards (cards that hurt other seats), expansions, people against people
 (MAP-GAMES step 5). Card balance is a first guess: the arena (two computers, many seeds) is how it gets
 tuned, and the numbers here change by that, not by taste.
+
+## 10. As built (RS-144, 2026-12-03): the readings taken, and the first balance data
+
+- **Market (§2):** Volunteer and Neighbour are never in the market; the three goodwill cards have 8 copies
+  with 2 seats and 12 with 3 or 4; 11 piles.
+- **Setup:** each seat in turn order shuffles its ten and draws five; a hand is kept sorted by card.
+- **Phases (§4):** each ends only with an explicit `EndPhase`; action cards play in the act phase, labour
+  cards in the hire phase.
+- **Steps (§3):** `Trash` may take none; `Gain` is mandatory while a pile fits and costs no hire; trashed
+  cards leave the game; Mutual aid's draws for others go into hands already drawn (they hold six).
+- **The end (§5):** checked after each turn; later seats have then had one turn fewer, which the tie-break
+  uses.
+- **The link:** `seed.seats.actions`, the person's own actions only, as Conquest's (CONQUEST.md §10).
+- **Balance, 200 seeds and both seat orders (400 games each):** the §6 computer against itself, first seat
+  182 wins, second 194, 24 draws; against `random`, 400 to 0. **Finding:** §6's rule never hires a Commons
+  fund, because at 6 or more labour a goodwill card is always affordable first. Next: a buying rule that
+  builds before it scores (or a sampling player) and an arena comparison, then tune the costs by the data.
+  Reproduce: `cargo test --release -p n3xu5-board commons_arena_numbers -- --ignored --nocapture`.

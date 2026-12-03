@@ -10,6 +10,7 @@
 //! No dependencies and no I/O, so it builds for the server, the browser and native clients.
 
 pub mod arena;
+pub mod commons;
 pub mod conquest;
 pub mod deck;
 pub mod elo;

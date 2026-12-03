@@ -62,6 +62,7 @@ enum Tab {
     Files,
     Mail,
     Calendar,
+    Forum,
 }
 
 #[derive(Clone)]
@@ -101,6 +102,7 @@ enum Message {
     HomeLoaded(Routed<HomeData>),
     Refresh,
     SelectTab(Tab),
+    OpenForum,
     CalendarLoaded(Routed<Vec<EventRow>>),
     Rsvp(i64, String),
     Rsvped(Routed<(i64, String)>),
@@ -375,7 +377,7 @@ impl App {
                 Task::none()
             }
             Message::Refresh => {
-                if self.busy {
+                if self.busy || self.tab == Tab::Forum {
                     return Task::none();
                 }
                 self.busy = true;
@@ -384,6 +386,7 @@ impl App {
                 match self.tab {
                     Tab::Calendar => calendar_task(self.session.clone()),
                     Tab::Files | Tab::Mail => home_task(self.session.clone()),
+                    Tab::Forum => Task::none(),
                 }
             }
             Message::SelectTab(tab) => {
@@ -395,6 +398,10 @@ impl App {
                     return calendar_task(self.session.clone());
                 }
                 Task::none()
+            }
+            Message::OpenForum => {
+                let eps = self.eps.clone();
+                Task::perform(on_thread(move || open_forum(&eps)), |_| Message::Noop)
             }
             Message::CalendarLoaded(result) => {
                 self.busy = false;
@@ -789,6 +796,7 @@ impl App {
             self.tab_button("Files", Tab::Files),
             self.tab_button("Mail", Tab::Mail),
             self.tab_button("Calendar", Tab::Calendar),
+            self.tab_button("Forum", Tab::Forum),
             button("Refresh").on_press(Message::Refresh),
         ]
         .spacing(8);
@@ -797,6 +805,7 @@ impl App {
             Tab::Files => self.view_files(),
             Tab::Mail => self.view_mail(),
             Tab::Calendar => self.view_calendar(),
+            Tab::Forum => self.view_forum(),
         };
 
         column![header, tabs, content]
@@ -995,6 +1004,16 @@ impl App {
             .height(Length::Fill)
             .into()
     }
+
+    fn view_forum(&self) -> Element<'_, Message> {
+        column![
+            text("Forum"),
+            text("The forum opens in your browser."),
+            button("Open the forum").on_press(Message::OpenForum),
+        ]
+        .spacing(12)
+        .into()
+    }
 }
 
 // ── blocking work, always on its own thread ───────────────
@@ -1052,6 +1071,23 @@ fn finish_sign_in(pending: &Pending, slot: &Slot) -> Routed<()> {
         .ok_or_else(|| "the sign-in was lost".to_string())?;
     let member = sign_in.finish().map_err(|e| e.to_string())?;
     *slot_lock(slot) = Some(Session::Locked(member));
+    Ok(())
+}
+
+/// The forum lives one label under the co-op site (`docs/design/CLIENT-AND-TOOLS.md` §4).
+fn forum_url(eps: &Endpoints) -> String {
+    let host = eps
+        .site
+        .strip_prefix("https://")
+        .or_else(|| eps.site.strip_prefix("http://"))
+        .unwrap_or(&eps.site);
+    format!("https://forum.{host}")
+}
+
+fn open_forum(eps: &Endpoints) -> Routed<()> {
+    let url = forum_url(eps);
+    // Best-effort, exactly like the sign-in page: there may be no browser.
+    let _ = std::process::Command::new("xdg-open").arg(&url).status();
     Ok(())
 }
 
@@ -1473,6 +1509,24 @@ mod tests {
         assert_eq!(app.tab, Tab::Files);
         let _ = app.update(Message::SelectTab(Tab::Mail));
         assert_eq!(app.tab, Tab::Mail);
+    }
+
+    #[test]
+    fn the_forum_tab_is_a_plain_page() {
+        let mut app = test_app();
+        app.screen = Screen::Home;
+        let _ = app.update(Message::SelectTab(Tab::Forum));
+        assert_eq!(app.tab, Tab::Forum);
+        assert!(!app.busy);
+        assert!(app.error.is_none());
+    }
+
+    #[test]
+    fn the_forum_sits_under_the_site() {
+        let bare = Endpoints::new("n3xu5.art", "sso.n3xu5.art");
+        assert_eq!(forum_url(&bare), "https://forum.n3xu5.art");
+        let full = Endpoints::new("https://n3xu5.art", "sso.n3xu5.art");
+        assert_eq!(forum_url(&full), "https://forum.n3xu5.art");
     }
 
     #[test]

@@ -23,6 +23,7 @@ pub struct Limiters {
     send_site: DefaultKeyedRateLimiter<String>,
     slowed: DefaultKeyedRateLimiter<String>,
     doorbell: DefaultKeyedRateLimiter<String>,
+    site_read: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -81,6 +82,9 @@ pub enum Bucket {
     /// Keyed by site id: a site's notes doorbell, 20 a day (`RL_DOORBELL`, D-54). Not counted
     /// against `SendSite`.
     Doorbell,
+    /// Keyed by client IP: requests to live member sites (`RL_SITE_READ`, RS-136). Generous,
+    /// since one page load fetches many files.
+    SiteRead,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -104,6 +108,7 @@ impl Limiters {
                 period: crate::abuse::SEND_EVERY,
             }),
             doorbell: limiter(limits.doorbell),
+            site_read: limiter(limits.site_read),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
         }
@@ -157,6 +162,7 @@ impl Limiters {
             Bucket::SendSite => &self.send_site,
             Bucket::Slowed => &self.slowed,
             Bucket::Doorbell => &self.doorbell,
+            Bucket::SiteRead => &self.site_read,
         };
         l.check_key(&bucket_key(client)).is_ok()
     }
@@ -172,6 +178,7 @@ impl Limiters {
             &self.send_site,
             &self.slowed,
             &self.doorbell,
+            &self.site_read,
         ] {
             l.retain_recent();
             l.shrink_to_fit();
@@ -225,5 +232,21 @@ mod tests {
         assert!(l.allow(Bucket::Auth, "2001:db8:1:2:3:4:5:6"));
         assert!(!l.allow(Bucket::Auth, "2001:DB8:1:2::9"), "same /64");
         assert!(l.allow(Bucket::Auth, "192.0.2.1"), "own key");
+    }
+
+    #[test]
+    fn site_reads_are_per_client_with_ipv6_by_slash_64() {
+        let l = Limiters::new(RateLimits {
+            site_read: Limit {
+                limit: 2,
+                period: 60,
+            },
+            ..RateLimits::default()
+        });
+        assert!(l.allow(Bucket::SiteRead, "2001:db8:1:2:3:4:5:6"));
+        assert!(l.allow(Bucket::SiteRead, "2001:db8:1:2::9"));
+        assert!(!l.allow(Bucket::SiteRead, "2001:db8:1:2::a"), "same /64");
+        assert!(l.allow(Bucket::SiteRead, "192.0.2.1"), "own key");
+        assert_eq!(RateLimits::default().site_read.limit, 600);
     }
 }

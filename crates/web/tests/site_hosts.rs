@@ -1264,3 +1264,97 @@ async fn the_doorbell_has_its_own_budget_per_site_and_is_outside_the_members_bud
     );
     assert!(!state.limiters().await.share_record(1, false, day));
 }
+
+/// RS-136: a live site's manifest is read once per version, not once per request.
+#[tokio::test]
+async fn a_second_get_on_a_live_site_reads_no_file_rows() {
+    let state = instance(1000).await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = make_site(&db, carol, "shop").await;
+    let mut w = wc(&state, carol, shop).await;
+    let (v, _) = w.publish(&[("index.html", INDEX)], &[]).await;
+    go_live(&db, shop, v).await;
+    let mut l = on(&state, &format!("shop.carol.{COOP}"));
+    assert_eq!(l.get("/").await.body.as_bytes(), INDEX);
+    assert_eq!(state.site_cache().await.len(), 1);
+    // Take the rows away: only a cached manifest can still answer.
+    sqlx::query("DELETE FROM site_files WHERE version_id = ?")
+        .bind(v)
+        .execute(&db)
+        .await
+        .unwrap();
+    let again = l.get("/").await;
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(again.body.as_bytes(), INDEX);
+}
+
+/// RS-136: going live with another version, putting one back, and a site being gone are all
+/// seen on the next request, cached or not.
+#[tokio::test]
+async fn a_version_change_is_seen_at_once_despite_the_cache() {
+    let state = instance(1000).await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = make_site(&db, carol, "shop").await;
+    let mut w = wc(&state, carol, shop).await;
+    let (v1, _) = w.publish(&[("index.html", INDEX)], &[]).await;
+    let (v2, _) = w.publish(&[("index.html", A_INDEX)], &[]).await;
+    let mut l = on(&state, &format!("shop.carol.{COOP}"));
+    assert_eq!(l.get("/").await.status, StatusCode::NOT_FOUND, "none live");
+    go_live(&db, shop, v1).await;
+    assert_eq!(l.get("/").await.body.as_bytes(), INDEX);
+    go_live(&db, shop, v2).await;
+    assert_eq!(l.get("/").await.body.as_bytes(), A_INDEX);
+    // Put back, as the approval page does: the version's `live_from` moves too.
+    go_live(&db, shop, v1).await;
+    sqlx::query("UPDATE site_versions SET live_from = 12345 WHERE id = ?")
+        .bind(v1)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(l.get("/").await.body.as_bytes(), INDEX);
+    // Nothing live again, then a hold.
+    sqlx::query("UPDATE sites SET live_version = NULL WHERE id = ?")
+        .bind(shop)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(l.get("/").await.status, StatusCode::NOT_FOUND);
+    go_live(&db, shop, v1).await;
+    assert_eq!(l.get("/").await.body.as_bytes(), INDEX);
+    hold(&db, carol, shop).await;
+    assert_eq!(
+        l.get("/").await.status,
+        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS
+    );
+}
+
+/// RS-136: live-site requests are limited per client, with a plain 429; drafts and other
+/// hosts aren't touched by it.
+#[tokio::test]
+async fn live_site_requests_are_limited_per_ip() {
+    let state = instance_limits(
+        1000,
+        "",
+        &[(
+            "RL_SITE_READ",
+            serde_json::json!({"limit": 3, "period": 60}),
+        )],
+    )
+    .await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = make_site(&db, carol, "shop").await;
+    let mut w = wc(&state, carol, shop).await;
+    let (v, draft) = w.publish(&[("index.html", INDEX)], &[]).await;
+    go_live(&db, shop, v).await;
+    let mut l = on(&state, &format!("shop.carol.{COOP}"));
+    for _ in 0..3 {
+        assert_eq!(l.get("/").await.status, StatusCode::OK);
+    }
+    let r = l.get("/").await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(r.body.len() < 200 && !r.body.contains('<'), "{}", r.body);
+    assert_eq!(on(&state, &draft).get("/").await.status, StatusCode::OK);
+}

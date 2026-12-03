@@ -564,6 +564,18 @@ pub struct RateLimits {
     /// per site, outside `RL_SEND_SITE`, so a busy site can't use up the members' share.
     #[serde(rename = "RL_DOORBELL", default = "default_doorbell_limit")]
     pub doorbell: Limit,
+    /// Requests to live member sites, per client IP (IPv6 by /64) (RS-136). Generous: a page
+    /// load fetches many files; this only stops one client making the server work for ever.
+    #[serde(rename = "RL_SITE_READ", default = "default_site_read_limit")]
+    pub site_read: Limit,
+}
+
+/// 600 a minute per client.
+fn default_site_read_limit() -> Limit {
+    Limit {
+        limit: 600,
+        period: 60,
+    }
 }
 
 /// 20 doorbell mails a day per site.
@@ -607,6 +619,7 @@ impl Default for RateLimits {
             send_site: default_send_site_limit(),
             retired_send_min_age: None,
             doorbell: default_doorbell_limit(),
+            site_read: default_site_read_limit(),
         }
     }
 }

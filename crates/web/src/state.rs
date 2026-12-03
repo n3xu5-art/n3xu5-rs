@@ -21,6 +21,8 @@ pub struct Live {
     pub db: SqlitePool,
     pub store: Store,
     pub limiters: Arc<Limiters>,
+    /// Live sites' manifests by version (RS-136); rebuilt with the rest on a test reset.
+    pub site_cache: Arc<crate::apps::site_hosts::SiteCache>,
 }
 
 pub struct Inner {
@@ -479,6 +481,10 @@ impl AppState {
         gate.try_acquire_owned().ok()
     }
 
+    pub async fn site_cache(&self) -> Arc<crate::apps::site_hosts::SiteCache> {
+        self.0.live.read().await.site_cache.clone()
+    }
+
     pub async fn limiters(&self) -> Arc<Limiters> {
         self.0.live.read().await.limiters.clone()
     }
@@ -505,6 +511,7 @@ async fn fresh_live(
         db,
         store,
         limiters: Arc::new(Limiters::new(limits)),
+        site_cache: Arc::default(),
     })
 }
 

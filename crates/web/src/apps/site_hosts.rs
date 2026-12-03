@@ -14,6 +14,9 @@
 //!
 //! Nothing under `/_n3xu5/` is ever served from a version's files.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
@@ -93,6 +96,11 @@ pub async fn serve(
 ) -> Response {
     let (draft, result) = match host {
         SiteHost::Live { name, handle } => {
+            // A page load fetches many files, so the budget is generous; it is here so one
+            // client can't make the server work for ever (audit 2026-12-02 §3.2, RS-136).
+            if !state.limiters().await.allow(Bucket::SiteRead, ip) {
+                return too_many();
+            }
             let head = Head {
                 method: req.method().clone(),
                 uri: req.uri().clone(),
@@ -134,6 +142,17 @@ fn text(status: StatusCode, msg: &'static str) -> Response {
         msg,
     )
         .into_response()
+}
+
+/// 429 for a client over its live-site budget (`RL_SITE_READ`).
+fn too_many() -> Response {
+    let mut r = text(
+        StatusCode::TOO_MANY_REQUESTS,
+        "Too many requests. Please slow down and try again in a minute.",
+    );
+    r.headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("30"));
+    r
 }
 
 fn not_found() -> Response {
@@ -182,15 +201,19 @@ async fn serve_live(
         return Ok(method_not_allowed("GET, HEAD"));
     }
     let db = state.db().await;
-    let site: Option<(i64, Option<i64>)> = sqlx::query_as(
-        "SELECT s.id, s.live_version FROM sites s JOIN users u ON u.id = s.host_user
-          WHERE u.handle = ? COLLATE NOCASE AND u.disabled = 0 AND s.name = ?",
+    // The version's own row comes in the same query: it keys the manifest cache (below).
+    #[allow(clippy::type_complexity)]
+    let site: Option<(i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT s.id, s.live_version, v.live_from, v.files, v.bytes
+               FROM sites s JOIN users u ON u.id = s.host_user
+               LEFT JOIN site_versions v ON v.id = s.live_version AND v.site_id = s.id
+              WHERE u.handle = ? COLLATE NOCASE AND u.disabled = 0 AND s.name = ?",
     )
     .bind(handle)
     .bind(name)
     .fetch_optional(&db)
     .await?;
-    let Some((site_id, live)) = site else {
+    let Some((site_id, live, live_from, files, bytes)) = site else {
         return Ok(not_found());
     };
     if super::safety::site_held(&db, site_id).await? {
@@ -199,7 +222,14 @@ async fn serve_live(
     let Some(version) = live else {
         return Ok(not_found());
     };
-    serve_files(state, &db, site_id, version, false, head).await
+    let key = CacheKey {
+        site: site_id,
+        version,
+        live_from,
+        files: files.unwrap_or(0),
+        bytes: bytes.unwrap_or(0),
+    };
+    serve_files(state, &db, site_id, version, Some(key), head).await
 }
 
 // ── the draft host ───────────────────────────────────────────────────────────────────────
@@ -278,7 +308,7 @@ async fn serve_draft(
                 uri: req.uri().clone(),
                 headers: req.headers().clone(),
             };
-            serve_files(state, &db, draft.site_id, draft.version, true, &head).await
+            serve_files(state, &db, draft.site_id, draft.version, None, &head).await
         }
         _ => Ok(method_not_allowed("GET, HEAD")),
     }
@@ -287,9 +317,117 @@ async fn serve_draft(
 // ── serving files ────────────────────────────────────────────────────────────────────────
 
 /// One layer of a version: the manifest `lookup` wants, and each entry's hash as hex.
-struct Layer {
+pub struct Layer {
     manifest: Manifest,
     hex: Vec<String>,
+}
+
+/// What a cached manifest is filed under. It is read from the database on every request (the
+/// site row and the version row come with the lookup of the site itself), so a different live
+/// version, a version put back (`live_from` moves), or a version id reused after a delete
+/// (`site`, `files`, `bytes` differ) is a different key and is seen at once: no writer has to
+/// remember to drop anything. A version's files are written once, in the transaction that
+/// makes it, and never change after (`sites::new_draft`), so a key names one manifest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CacheKey {
+    site: i64,
+    version: i64,
+    live_from: Option<i64>,
+    files: i64,
+    bytes: i64,
+}
+
+/// At most this many versions' manifests in memory (RS-136).
+pub const CACHE_ENTRIES: usize = 256;
+/// ...and at most this many file entries in all of them, so 256 big sites can't hold gigabytes.
+pub const CACHE_FILES: usize = 250_000;
+
+/// Live sites' manifests by version: bounded, least recently used out first.
+pub struct SiteCache {
+    max_entries: usize,
+    max_files: usize,
+    inner: Mutex<CacheInner>,
+}
+
+#[derive(Default)]
+struct CacheInner {
+    tick: u64,
+    files: usize,
+    map: HashMap<CacheKey, (u64, Arc<Layer>)>,
+}
+
+impl Default for SiteCache {
+    fn default() -> Self {
+        SiteCache::new(CACHE_ENTRIES, CACHE_FILES)
+    }
+}
+
+impl SiteCache {
+    pub fn new(max_entries: usize, max_files: usize) -> SiteCache {
+        SiteCache {
+            max_entries,
+            max_files,
+            inner: Mutex::new(CacheInner::default()),
+        }
+    }
+
+    fn inner(&self) -> std::sync::MutexGuard<'_, CacheInner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn get(&self, key: &CacheKey) -> Option<Arc<Layer>> {
+        let mut c = self.inner();
+        c.tick += 1;
+        let tick = c.tick;
+        let (used, layer) = c.map.get_mut(key)?;
+        *used = tick;
+        Some(layer.clone())
+    }
+
+    fn put(&self, key: CacheKey, layer: Arc<Layer>) {
+        let weight = layer.manifest.files.len();
+        if weight > self.max_files {
+            return;
+        }
+        let mut c = self.inner();
+        // An older entry for the same version (put back since) is dead weight.
+        let stale: Vec<CacheKey> = c
+            .map
+            .keys()
+            .filter(|k| k.site == key.site && k.version == key.version && **k != key)
+            .copied()
+            .collect();
+        for k in stale {
+            if let Some((_, l)) = c.map.remove(&k) {
+                c.files -= l.manifest.files.len();
+            }
+        }
+        c.tick += 1;
+        let tick = c.tick;
+        if let Some((_, old)) = c.map.insert(key, (tick, layer)) {
+            c.files -= old.manifest.files.len();
+        }
+        c.files += weight;
+        while c.map.len() > self.max_entries || c.files > self.max_files {
+            let Some(oldest) = c.map.iter().min_by_key(|(_, (t, _))| *t).map(|(k, _)| *k) else {
+                break;
+            };
+            if let Some((_, l)) = c.map.remove(&oldest) {
+                c.files -= l.manifest.files.len();
+            }
+        }
+    }
+
+    /// How many manifests are held (for tests and the bound).
+    pub fn len(&self) -> usize {
+        self.inner().map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 async fn layers(
@@ -339,9 +477,11 @@ async fn serve_files(
     db: &SqlitePool,
     site_id: i64,
     version: i64,
-    draft: bool,
+    cache: Option<CacheKey>,
     head: &Head,
 ) -> Result<Response, AppError> {
+    // `Some` is the live host (cached, files layer only); `None` is a draft.
+    let draft = cache.is_none();
     // Reserved for the draft host's own routes, and never in a version's files.
     let raw_path = head.uri.path();
     if raw_path == "/_n3xu5" || raw_path.starts_with("/_n3xu5/") {
@@ -350,7 +490,31 @@ async fn serve_files(
     let Some(path) = crate::portal::percent_decode(raw_path) else {
         return Ok(not_found());
     };
-    let (files, review) = layers(db, version, draft).await?;
+    let (files, review) = match cache {
+        Some(key) => {
+            let cached = state.site_cache().await;
+            let files = match cached.get(&key) {
+                Some(l) => l,
+                None => {
+                    let (l, _) = layers(db, version, false).await?;
+                    let l = Arc::new(l);
+                    cached.put(key, l.clone());
+                    l
+                }
+            };
+            (
+                files,
+                Layer {
+                    manifest: Manifest { files: Vec::new() },
+                    hex: Vec::new(),
+                },
+            )
+        }
+        None => {
+            let (files, review) = layers(db, version, true).await?;
+            (Arc::new(files), review)
+        }
+    };
     let found = match lookup(&files.manifest, draft.then_some(&review.manifest), &path) {
         Lookup::Redirect(to) => {
             let mut location = encode_path(&to);
@@ -838,6 +1002,56 @@ async fn live_and_free(state: &AppState, name: &str, handle: &str) -> Result<boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn key(site: i64, version: i64, live_from: Option<i64>) -> CacheKey {
+        CacheKey {
+            site,
+            version,
+            live_from,
+            files: 1,
+            bytes: 1,
+        }
+    }
+
+    fn layer(n: usize) -> Arc<Layer> {
+        Arc::new(Layer {
+            manifest: Manifest {
+                files: (0..n)
+                    .map(|i| ManifestFile {
+                        path: format!("/{i}"),
+                        sha256: [0; 32],
+                        size: 1,
+                    })
+                    .collect(),
+            },
+            hex: vec![String::new(); n],
+        })
+    }
+
+    #[test]
+    fn the_manifest_cache_is_bounded_least_recently_used_first() {
+        let c = SiteCache::new(3, 10);
+        for v in 1..=3 {
+            c.put(key(1, v, None), layer(1));
+        }
+        assert!(c.get(&key(1, 1, None)).is_some(), "touch 1");
+        c.put(key(1, 4, None), layer(1));
+        assert_eq!(c.len(), 3);
+        assert!(c.get(&key(1, 2, None)).is_none(), "2 was the oldest");
+        assert!(c.get(&key(1, 1, None)).is_some());
+        // The file count bounds it too: a big one pushes the rest out, a huge one isn't kept.
+        c.put(key(1, 5, None), layer(9));
+        assert!(c.get(&key(1, 5, None)).is_some());
+        assert!(c.len() <= 2);
+        c.put(key(1, 6, None), layer(11));
+        assert!(c.get(&key(1, 6, None)).is_none());
+        // A version put back replaces its older entry.
+        let c = SiteCache::new(3, 10);
+        c.put(key(1, 1, Some(1)), layer(1));
+        c.put(key(1, 1, Some(2)), layer(1));
+        assert_eq!(c.len(), 1);
+        assert!(c.get(&key(1, 1, Some(1))).is_none());
+    }
 
     #[test]
     fn loopback_hosts() {

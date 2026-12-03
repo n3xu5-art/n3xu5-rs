@@ -30,6 +30,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 59 | RS-137: what members keep of finished site versions (audit #3, #8) | C design | C | RS-137 | After 12-09 |
 | 60 | RS-139: a CP-11 hold covers exactly what its address serves; at most 5 automatic holds per report (D-55, audit #2) | C | C | `tasks/TASKS.md` RS-139 | **Decided 12-02 (Nova).** Before row 50's freeze if C has the time, else 12-16 |
 | 61 | RS-138: a fair share of mail only when it's short; the doorbell's own budget; the alert that says it's time for a bigger relay plan (D-54) | S | C | `tasks/TASKS.md` RS-138 | **After RS-134** (same files). Sprint 12-09 if both land by Saturday |
+| 62 | Research, report only: how anonymous communities that stay free of abuse material (Dread first) do it: posting rules, who may post images, moderation, hash matching, reporting; what fits n3xu5 without identifying members. Into `docs/design/CLEAN-WITHOUT-ID.md` with sources | S | C | D-56 | After 12-09. Facts only, sources for each claim, say what couldn't be verified; nothing that accesses or describes illegal material |
 
 ## Waiting on Nova
 
@@ -40,7 +41,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | The weekly deploy, **Wednesday 12-09 01:00 ET** (12-02 didn't run; the confirmations are still unanswered) | `docs/RUNBOOK-weekly-deploy.md`, "12-09" |
 | Media library to B2 (12-01): plug in the Lexar; one `sudo` block (`/srv/media`, `user_allow_other`); crypt password into `Passwords.kdbx`; add the library in Jellyfin. Still open: the VPS's bandwidth, for members' Jellyfins later | `docs/design/MEDIA.md` top; Nova's Steps page |
 | Governance path | Vault `00-core/governance/governance-options.md` |
-| Register n3xu5 as an electronic service provider with NCMEC's CyberTipline, so CP-11 reports can be sent automatically | content-policy CP-11 Exceptions |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
 | AutoCraft pilot: a read-only GitHub token in its own gh folder (go and Claude login done 11-25) | `~/DevOps/docs/AUTOCRAFT-PILOT.md` |
 | Which `information-classes` ladder wins: `00-core/information-classes.md` (public/walled/shared/private/sensitive/secret) or `40-reference/information-classes.md` (reference/business/personal/…). Same C0–C5 labels, different meanings; both are in use, so `[[information-classes]]` is ambiguous | Vault `00-core/reports/eightfold-audit-apparatus-2026-11-27.md`, finding 2 |

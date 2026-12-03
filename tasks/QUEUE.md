@@ -24,7 +24,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 51 | After 12-09: record the deploy (`docs/TEST-DEPLOY.md`, `STATE.md`), empty the runbook's 12-09 section, retire `release/games` and its worktree, then refresh the courses whose code changed (AGENTS.md rule 16) | C (record), S (courses) | C | runbook "After"; `_courses/` with `codebase-to-course` | **Sprint 12-09.** Only once Nova ticks the server row; if the deploy is held, the section rolls to 12-16 instead |
 | 53 | Desktop app: RS-132 step 2 (exposing Lemmy's `/api/v4` on `forum.n3xu5.art`) is a production change for a window, Nova's go; then reading and posting. And `/api/cal/events` carrying the member's own rsvp (S, after 12-09; parity with the reference's JSON to check first) | O / N / S | C | `tasks/TASKS.md` RS-132; `CLIENT-AND-TOOLS.md` §4 | RS-131 done 12-03 |
 | 54 | WebCraft, from the artcraft#2220 comments of 11-24 to 11-30 (`WebDev/webcraft/docs/gaps.md` WC-18 to WC-21): WC-18a the web build first (the mobile asks and live-site editing stand on it), then WC-21 (first run: no agent, or which), WC-19 (a Files area on `FilesHost`), WC-20 (editing in the preview: C designs first) | C briefs, S builds | C | gaps.md, WC-18 to WC-21 | **Sprint 12-09. WC-18a1 merged 12-03** (n3xu5-art/webcraft#5, CI green). WC-18a2, WC-19, WC-20, WC-21 are GitHub issues #1-#4 open to outside contributors (CONTRIBUTING.md): check an issue for a claim before taking one. WebCraft changes now go through pull requests (house rule 8). Sorted 12-02 (webcraft `bfaea45`). A reply on #2220 is drafted; posting it waits on Nova |
-| 59 | RS-137: owners delete site versions; 200 versions a site; file rows in the quota; `disk::refuse` on new drafts; unclaimed uploads go after a day (audit #3, #8) | S | C | `tasks/TASKS.md` RS-137; MEMBER-SITES §7 | Decided 12-03. After RS-136 lands (both touch `site_hosts.rs`'s neighbours); after 12-09 unless it's done and reviewed by Saturday |
 | 63 | RS-140: D-54's short days survive a restart (a small file under `data_dir`, day numbers only) | O | C | `tasks/TASKS.md` RS-140 | Taken 12-03 (OpenCode) |
 
 ## Waiting on Nova
@@ -60,6 +59,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 ## Done
 
 | Date | Task | Who | Commit |
+| 12-03 | RS-137: owners delete site versions (confirm first; not live, not held); 200 versions a site; file rows in the quota; `disk::refuse` on new drafts; unclaimed uploads swept after a day (audit #3, #8); gate 744/744 | Sonnet; C reviewed every line | `727a37f` |
 | 12-03 | RS-132 step 1: the desktop app's Forum tab opens the forum in the browser; gate 738/738 | OpenCode; C reviewed every line | `53b3d49` |
 | 12-03 | RS-136: live-site manifests cached (256 versions / 250k files, self-validating key); RL_SITE_READ 600/min per IP (audit #6); gate 737/737 | Sonnet; C reviewed every line | `61e9b38` |
 | 12-03 | Research: staying free of abuse material without identifying members (row 62, D-56), `docs/design/CLEAN-WITHOUT-ID.md`; Dread's own rules unverifiable; ranked options with privacy costs | Sonnet | (this commit) |

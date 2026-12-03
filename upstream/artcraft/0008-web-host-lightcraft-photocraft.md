@@ -1,31 +1,43 @@
-# 0008: one host bridge for LightCraft and PhotoCraft, on `craft-web-host`  (project: storytold/lightcraft and storytold/photocraft, shape: two small PRs, after checking the open ones)
+Checked 2026-12-02 against CHECK-2026-12-02.md: PhotoCraft PR dropped (live claim #3101, #9593 in progress, second implementation reported 11-28); LightCraft half rewritten as an ask-first issue citing craft-libs#358; pins updated to lightcraft 0.21.1 and photocraft 0.23.1.
+Not posted. Three separate posts, in this order. Post as a human, who is accountable for them. No PR for either app.
 
-**State:** drafted (2026-11-27, CONNECTORS.md §4); not posted. **Written against newer facts than CONNECTORS.md §4, which says neither app has a bridge: see "What happens".**
-**Noticed:** 2026-11-26, when n3xu5's photo apps could only open local files.
+## Post 1 of 3
 
-## What happens
-n3xu5's pinned LightCraft 0.18.1 has a `HOSTING.md` that says nothing about a bridge (`static/office/lightcraft/0.18.1/HOSTING.md`), and PhotoCraft 0.20.2's doesn't mention one either (`static/office/photocraft/0.20.2/HOSTING.md`). Reading upstream on 2026-11-27 shows more:
+**Destination: comment on storytold/photocraft#9593 (open, "in progress"; the bot there points to PR #3101). Offer only; no claim, no PR.**
 
-- **LightCraft v0.21.1 does have a bridge**, its own: `apps/lightcraft-web/src/host.rs` (issue #2270, closed), documented in that tag's `docs/web.md`. It speaks `lightcraft:ready`, `open`, `save`, `dirty`, `failed`, plus `cmd` and `response`, in both `?host=parent` and `data-host="page"` modes. Neither that file nor `apps/lightcraft-web/Cargo.toml` mentions `craft-web-host` at that tag, so it is a hand-written copy of the protocol. *(Not verified: that `save` carries the optional `id`, or that it answers `saved`, which `craft-web-host` defines.)* The packaged `HOSTING.md` source, `packaging/web/README.md` at that tag, doesn't mention it.
-- **PhotoCraft** has no bridge in v0.23.1 (its issue #9593 says so, and PhotoCraft's tree at that tag has no host file *(checked by file name only)*). Open work: photocraft#9593 ("a host bridge for embedding pages", labelled in progress) and photocraft#1614 with PR #13515, which uses a different gate, `?embed=<origin>`, and its own messages. Both viewed 2026-11-27.
+Hi, thanks for working on this. We host the PhotoCraft web build at n3xu5, a small co-op's encrypted file drive, and a host bridge is what would let members open a photo from their drive in the app. I saw #3101 and the bridge devborlot described on 11-28 (built on `craft_web_host::web::Host`).
 
-## What we propose
-Make both apps speak the shared contract, so a host needs one code path for them as for WordCraft and GridCraft:
+I'd be glad to review a PR for this, or to test a build against our host page: open a photo from the drive, export, and check the saved file replaces the original. I'll report what I see here. Tell me if that would help or if you'd rather I stay out of the way.
 
-1. **PhotoCraft:** build the bridge on `craft-web-host` (`Host::connect("photocraft", &canvas)`, as in the crate's README) instead of a second protocol. This fits #9593 as written, with `photocraft:ready|open|save|dirty|failed` and both transports. We'd review rather than duplicate, and offer to test it against n3xu5's host.
-2. **LightCraft:** move `host.rs` onto `craft-web-host`, keeping `cmd` and `response` (or moving them to `craft-web-api`'s page API, their call). The gains are the contract's `version: "1"`, `saved`, file-by-`Blob` opening for large photos, and one place to fix.
-3. **Both:** have the packaged `HOSTING.md` describe the bridge, as GridCraft's does ("The parent bridge"), so hosts can find it.
+(An AI agent helped me draft this.)
 
-The photo apps don't need a particular host to use this. n3xu5 is one consumer.
+## Post 2 of 3
 
-## Fits their rules because
-`craft-web-host` was written to be the one bridge (craft-libs#420), and PhotoCraft's open issue already asks for the same messages. It adds no dependency outside their workspace. For LightCraft it removes code.
+**Destination: issue in storytold/lightcraft (plain issue, no template). Search lightcraft issues and PRs for `craft-web-host` right before posting; on 2026-12-02 there were none.**
 
-## Proof (their gate; n3xu5 check)
-To do: `cargo xtask ci` in each repo; on n3xu5, pin the release, open a photo from the encrypted drive in each, export, and check the saved file replaces the original.
+**Title:** Question: should LightCraft's web host bridge move onto `craft-web-host`?
 
-## Open questions
-Who is already writing the PhotoCraft bridge (the author of #9593 says a PR is coming); whether LightCraft's maintainers want the move or consider theirs done; whether a cross-origin parent (draft 0001) lands first.
+LightCraft v0.21.1 has its own web host bridge in `apps/lightcraft-web/src/host.rs` (#2270, closed; documented in `docs/web.md`). `apps/lightcraft-web/Cargo.toml` has no `craft-web-host`, and craft-libs#358 says "LightCraft stays on its own bridge". I'd like to ask whether that is a settled choice, and why, before proposing anything.
 
-## Log
-- 2026-11-27: drafted from CONNECTORS.md §4, corrected against upstream.
+I run n3xu5, a small co-op that hosts the Craft web builds, and we pin LightCraft 0.21.1. A host that wants to treat LightCraft like the other apps would need a second code path, because of these differences from the `craft-web-host` contract (from reading `host.rs`):
+- `ready.version` is the app's release; the contract says "1".
+- `save` carries only `{name, bytes}`, with no `id`.
+- The bridge never sends or reads `saved`, so a host can't confirm a save.
+- `cmd` and `response` are LightCraft's own.
+
+If the maintainers would take it, the move would be small and separate from any behaviour change (a switch to a shared crate first, then `version`, `id` and `saved` in their own PRs, on the craft-libs `rev` LightCraft already pins). If you want to keep your own bridge, that's fine too. In that case I'd suggest that `packaging/web/README.md` (the source of the zip's `HOSTING.md`) describe it, as GridCraft's HOSTING.md does under "The parent bridge", so hosts can find it. I'd happily send that docs change.
+
+Questions:
+1. Is LightCraft staying on its own bridge on purpose? What is the reason?
+2. If a move is welcome, is the order above right?
+3. Would a docs-only PR for the HOSTING.md text be welcome now?
+
+(An AI agent helped me draft this.)
+
+## Post 3 of 3
+
+**Destination: comment on the issue from Post 2, once it exists, per craft-contrib `standards/claims.md`. Only for the docs change in question 3; do not claim the bridge move until the maintainers answer.**
+
+Working on the HOSTING.md text only (the `packaging/web/README.md` part of question 3). I'll hold off on any bridge change until you've answered the questions above.
+
+(An AI agent helped me draft this.)

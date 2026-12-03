@@ -485,7 +485,10 @@ async fn site_page(
             let from = v_json
                 .get("name")
                 .and_then(|x| x.as_str())
-                .unwrap_or("someone");
+                .unwrap_or("someone")
+                .chars()
+                .take(100)
+                .collect::<String>();
             let general: String = v_json
                 .get("general")
                 .and_then(|x| x.as_str())
@@ -495,7 +498,7 @@ async fn site_page(
                 .collect();
             body.push_str(&format!(
                 "<li>Note {n} on version {v}, from {} at {}{}: {}</li>",
-                esc(from),
+                esc(&from),
                 when(*at),
                 if done.is_some() { " (handled)" } else { "" },
                 esc(&general)

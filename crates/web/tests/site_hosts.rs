@@ -17,6 +17,11 @@ const SEED_LIMITS: &str = "n3xu5-site-hosts-seed";
 
 /// An instance with member pages on, and the intake limiter set to `msg` a minute.
 async fn instance(msg: u32) -> AppState {
+    instance_with(msg, "").await
+}
+
+/// As `instance`, with `extra` appended to the config (a `[files]` table, say).
+async fn instance_with(msg: u32, extra: &str) -> AppState {
     let mut seed: Value = serde_json::from_str(
         &std::fs::read_to_string(format!("{ROOT}/scenarios/seed.json")).unwrap(),
     )
@@ -35,6 +40,7 @@ async fn instance(msg: u32) -> AppState {
         static_dir = "{ROOT}/static"
         test_mode = true
         seed = "{seed}"
+        {extra}
         [[tenant]]
         domain = "{HOST}"
         kind = "idp"
@@ -938,7 +944,7 @@ async fn per_draft_caps_name_and_note_limits_and_the_links_life() {
     .await;
     assert_eq!(r.status, StatusCode::OK);
 
-    // A note or upload pushes the link's death to `draft_link_days` from now (90 by default).
+    // An anonymous note or upload doesn't push the link's death out: it stays where it was.
     sqlx::query("UPDATE site_versions SET expires_at = unixepoch() + 60 WHERE id = ?")
         .bind(v)
         .execute(&db)
@@ -962,8 +968,77 @@ async fn per_draft_caps_name_and_note_limits_and_the_links_life() {
         .fetch_one(&db)
         .await
         .unwrap();
-    let want = i64::try_from(unix_now()).unwrap() + 90 * 86_400;
+    let want = i64::try_from(unix_now()).unwrap() + 60;
     assert!((expires - want).abs() < 30, "{expires} vs {want}");
+}
+
+#[tokio::test]
+async fn a_note_is_refused_on_a_full_disk_and_counts_against_the_hosts_quota() {
+    // Full disk: refused before anything is stored.
+    let full = instance_with(
+        1000,
+        &format!(
+            "data_dir = \"{}\"\n[files]\nmin_free_bytes = 9223372036854775807",
+            env!("CARGO_TARGET_TMPDIR")
+        ),
+    )
+    .await;
+    let db = full.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = make_site(&db, carol, "shop").await;
+    // (A draft row put in directly: on a full disk the API can't take its blobs either.)
+    let secret = "abcdefghijklmnopqrstuvwxyz".to_string();
+    let draft = format!("{secret}.drafts.{COOP}");
+    sqlx::query(
+        "INSERT INTO site_versions (site_id, state, secret_hash, expires_at)
+         VALUES (?, 'draft', ?, unixepoch() + 3600)",
+    )
+    .bind(shop)
+    .bind(sha256_hex(&secret))
+    .execute(&db)
+    .await
+    .unwrap();
+    let mut d = on(&full, &draft);
+    let r = post_note(&mut d, &note_with(&[], "hello"), Some(&origin_of(&draft))).await;
+    assert_eq!(r.status, StatusCode::INSUFFICIENT_STORAGE, "{}", r.body);
+    assert_eq!(note_count(&db, shop).await, 0);
+
+    // Quota: notes already held count in the host's used figure, and a note over it is refused.
+    let state = instance(1000).await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = make_site(&db, carol, "shop").await;
+    let mut w = wc(&state, carol, shop).await;
+    let (v, draft) = w.publish(&[("index.html", INDEX)], &[]).await;
+    let mut d = on(&state, &draft);
+    let origin = origin_of(&draft);
+    let note = note_with(&[], "hello");
+    let r = post_note(&mut d, &note, Some(&origin)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let used: i64 =
+        sqlx::query_scalar("SELECT LENGTH(CAST(body AS BLOB)) FROM site_notes WHERE site_id = ?")
+            .bind(shop)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(used >= note.len() as i64);
+    // Room for the held note and one byte short of a second.
+    let blobs: i64 =
+        sqlx::query_scalar("SELECT COALESCE(SUM(size), 0) FROM site_blobs WHERE site_id = ?")
+            .bind(shop)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE users SET files_quota = ? WHERE id = ?")
+        .bind(blobs + used + note.len() as i64 - 1)
+        .bind(carol)
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = post_note(&mut d, &note, Some(&origin)).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
+    assert_eq!(note_count(&db, shop).await, 1);
+    let _ = v;
 }
 
 #[tokio::test]

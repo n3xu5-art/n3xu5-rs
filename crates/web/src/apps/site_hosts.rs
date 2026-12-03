@@ -500,16 +500,6 @@ async fn gate(state: &AppState, headers: &HeaderMap, host: &str, ip: &str) -> Re
     Ok(())
 }
 
-/// A draft link lives 90 days (`[sites] draft_link_days`) after its last note or upload.
-async fn touch(state: &AppState, db: &SqlitePool, version: i64) -> Result<(), AppError> {
-    sqlx::query("UPDATE site_versions SET expires_at = ? WHERE id = ? AND state = 'draft'")
-        .bind(now() + state.0.config.sites.draft_link_days.max(1) * 86_400)
-        .bind(version)
-        .execute(db)
-        .await?;
-    Ok(())
-}
-
 /// 192 random bits as 48 hex digits: the key a reader's upload is named by.
 fn new_upload_key() -> String {
     let mut buf = [0u8; 24];
@@ -636,7 +626,6 @@ async fn intake_upload(
         let _ = store.delete(Namespace::Sites, &store_key).await;
         return Err(e.into());
     }
-    touch(state, db, draft.version).await?;
     Ok(reply(StatusCode::OK, &json!({ "key": key })))
 }
 
@@ -666,6 +655,17 @@ async fn intake_note(
         .map_err(|e| refuse(StatusCode::BAD_REQUEST, &e.to_string()))?;
     let text = String::from_utf8(body.to_vec())
         .map_err(|_| refuse(StatusCode::BAD_REQUEST, "The notes aren't valid JSON."))?;
+
+    if let Some(full) = crate::disk::refuse(state, body.len() as u64) {
+        return Ok(full);
+    }
+    if super::files::used(db, draft.host_user)
+        .await?
+        .saturating_add(body.len() as i64)
+        > super::groups::quota_of(db, state, draft.host_user).await?
+    {
+        return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
+    }
 
     // One transaction: the snapshot and the claim on every upload it names, or nothing.
     let mut tx = db.begin().await?;
@@ -706,7 +706,6 @@ async fn intake_note(
         }
     }
     tx.commit().await?;
-    touch(state, db, draft.version).await?;
     doorbell(state, db, draft, coop).await;
     Ok(reply(StatusCode::OK, &json!({ "ok": true })))
 }

@@ -257,7 +257,7 @@ use `files` only, so going live never carries the review layer. Shared blobs are
   | one file | 25 MiB |
   | files in a version | 10,000 |
   | open (unfinished) drafts per site | 5, each closed after a day unfinished |
-  | a draft link | dies 90 days after its last note or upload, or on `close` |
+  | a draft link | dies 90 days after it was made or last relinked (anonymous notes and uploads don't extend it, audit 12-02), or on `close` |
   | blob uploads in flight | one per quota owner, the D-47 rule (closes the quota race) |
   | every write | passes `disk::refuse` first |
 

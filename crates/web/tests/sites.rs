@@ -1078,6 +1078,10 @@ async fn golive_only_asks_and_a_newer_request_supersedes_the_older() {
 
     let r = w.get(&format!("/golive/{first}")).await;
     assert_eq!(json_of(&r)["state"], "pending");
+    sqlx::query("UPDATE site_golive SET asked_at = asked_at - 700")
+        .execute(&db)
+        .await
+        .unwrap();
     let r = w
         .post("/golive", serde_json::json!({ "version": v2 }))
         .await;
@@ -1133,11 +1137,115 @@ async fn golive_only_asks_and_a_newer_request_supersedes_the_older() {
         .execute(&db)
         .await
         .unwrap();
+    sqlx::query("UPDATE site_golive SET asked_at = asked_at - 700")
+        .execute(&db)
+        .await
+        .unwrap();
     let r = w
         .post("/golive", serde_json::json!({ "version": v1 }))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(live().await, Some(v2));
+}
+
+#[tokio::test]
+async fn golive_asks_once_in_ten_minutes_and_mails_only_while_the_send_bucket_allows() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let bob = uid(&db, "bob").await;
+    let shop = site(&db, carol, "shop").await;
+    join(&db, shop, bob, "editor", true).await;
+    let mut w = wc(&state, bob, shop).await;
+    let (v1, _) = w.publish(&[("index.html", b"one")], &[]).await;
+    let fid: i64 = sqlx::query_scalar(
+        "INSERT INTO user_factors (user_id, method, confirmed) VALUES (?, 'email_code', 1) RETURNING id",
+    )
+    .bind(carol)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let sealed = state.0.seal.seal(
+        b"carol@example.org",
+        format!("email:{carol}:{fid}").as_bytes(),
+    );
+    sqlx::query("UPDATE user_factors SET secret_sealed = ? WHERE id = ?")
+        .bind(sealed)
+        .bind(fid)
+        .execute(&db)
+        .await
+        .unwrap();
+    let asks = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM site_golive WHERE site_id = ?")
+            .bind(shop)
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap()
+    };
+
+    // The send bucket is spent: the request is still recorded, but no mail goes.
+    let mut n = 0;
+    while state
+        .limiters()
+        .await
+        .allow(n3xu5_web::ratelimit::Bucket::SendSite, "site")
+    {
+        n += 1;
+        assert!(n < 100_000, "the bucket never ran out");
+    }
+    let before = state.0.mailer.outbox().len();
+    let r = w
+        .post("/golive", serde_json::json!({ "version": v1 }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(asks().await, 1);
+    assert_eq!(
+        state.0.mailer.outbox().len(),
+        before,
+        "no mail past the bucket"
+    );
+
+    // A second ask inside ten minutes is refused and not recorded; after ten it goes through.
+    let r = w
+        .post("/golive", serde_json::json!({ "version": v1 }))
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert_eq!(asks().await, 1);
+    sqlx::query("UPDATE site_golive SET asked_at = asked_at - 601")
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = w
+        .post("/golive", serde_json::json!({ "version": v1 }))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(asks().await, 2);
+}
+
+#[tokio::test]
+async fn a_draft_label_with_a_control_character_is_refused() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = site(&db, carol, "shop").await;
+    let mut w = wc(&state, carol, shop).await;
+    let files = serde_json::json!([entry("index.html", b"a")]);
+    for label in ["bad\u{1b}[31mred", "two\nlines", "nul\u{0}"] {
+        let r = w
+            .post(
+                "/drafts",
+                serde_json::json!({ "label": label, "files": files }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{label:?}: {}", r.body);
+    }
+    let r = w
+        .post(
+            "/drafts",
+            serde_json::json!({ "label": "fine label", "files": files }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
 }
 
 #[tokio::test]

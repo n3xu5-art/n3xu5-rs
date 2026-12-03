@@ -867,10 +867,21 @@ async fn relay(
             html,
         })
         .await
-        .map_err(|e| match e {
-            crate::mailer::MailError::Off => "no sending relay configured".to_string(),
-            crate::mailer::MailError::Relay(m) => format!("relay error {m}"),
-        })
+        .map_err(|e| send_error_text(&e))
+}
+
+/// What a member is told when a send fails. The relay's own words can name hosts, accounts or
+/// the recipient, so neither the member nor the log gets them: the log keeps the status code
+/// (`mailer.rs` writes `"<status>: <reply>"`) or the transport error's first part.
+fn send_error_text(e: &crate::mailer::MailError) -> String {
+    match e {
+        crate::mailer::MailError::Off => "no sending relay configured".to_string(),
+        crate::mailer::MailError::Relay(m) => {
+            let status = m.split(':').next().unwrap_or("");
+            tracing::warn!(status, "mail relay refused a message");
+            "the mail relay refused this message".to_string()
+        }
+    }
 }
 
 // ── the JSON API ────────────────────────────────────────────────────────────────────────
@@ -1019,6 +1030,12 @@ async fn api_send(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relay_failure_never_shows_the_relays_own_words() {
+        let e = crate::mailer::MailError::Relay("550 smtp.internal.example: user a@b".into());
+        assert_eq!(send_error_text(&e), "the mail relay refused this message");
+    }
 
     #[test]
     fn one_address_is_a_single_bare_address() {

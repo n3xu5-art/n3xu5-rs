@@ -605,3 +605,25 @@ fn only_the_approval_handler_moves_a_live_version() {
         "one statement, in make_live"
     );
 }
+
+#[tokio::test]
+async fn a_reviewers_name_is_cut_to_a_hundred_characters_where_it_is_shown() {
+    let t = setup().await;
+    let name = format!("{}{}", "a".repeat(100), "ZZZ");
+    let body = serde_json::json!({
+        "format": "webcraft-review-notes", "version": 1, "name": name, "general": "hi",
+    })
+    .to_string();
+    sqlx::query("INSERT INTO site_notes (site_id, version_id, body) VALUES (?, ?, ?)")
+        .bind(t.shop)
+        .bind(t.v2)
+        .bind(body)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let mut a = member(&t.state, "alice");
+    let page = a.get(&format!("/sites/{}", t.shop)).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains(&"a".repeat(100)), "{}", page.body);
+    assert!(!page.body.contains("ZZZ"), "the name wasn't cut");
+}

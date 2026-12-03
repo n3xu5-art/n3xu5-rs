@@ -130,6 +130,9 @@ pub(super) async fn used(db: &SqlitePool, owner_id: i64) -> Result<i64, AppError
                           WHERE s.host_user = ?1), 0)
               + COALESCE((SELECT SUM(u.size) FROM site_uploads u
                           JOIN sites s ON s.id = u.site_id
+                          WHERE s.host_user = ?1), 0)
+              + COALESCE((SELECT SUM(LENGTH(CAST(n.body AS BLOB))) FROM site_notes n
+                          JOIN sites s ON s.id = n.site_id
                           WHERE s.host_user = ?1), 0)",
     )
     .bind(owner_id)

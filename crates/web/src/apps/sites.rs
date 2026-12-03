@@ -310,6 +310,9 @@ async fn new_draft(
     if input.label.chars().count() > 200 {
         return Err(bad("The label is at most 200 characters."));
     }
+    if input.label.chars().any(char::is_control) {
+        return Err(bad("The label can't hold control characters."));
+    }
     let limits = limits_of(&state);
     let live = manifest_of(&input.files)?;
     live.check(limits).map_err(|e| bad(&e.to_string()))?;
@@ -739,6 +742,9 @@ async fn version_files(
 
 // ── golive ───────────────────────────────────────────────────────────────────────────────
 
+/// A site can ask to go live once per this long (the owners' mail is the cost of asking).
+const GOLIVE_COOLDOWN_SECS: i64 = 600;
+
 #[derive(Deserialize)]
 struct GoliveIn {
     version: i64,
@@ -781,6 +787,17 @@ async fn golive(
             "That version still has files to upload.",
         ));
     }
+    let last: Option<i64> =
+        sqlx::query_scalar("SELECT MAX(asked_at) FROM site_golive WHERE site_id = ?")
+            .bind(token.site_id)
+            .fetch_one(&db)
+            .await?;
+    if last.is_some_and(|at| now() - at < GOLIVE_COOLDOWN_SECS) {
+        return Err(refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "This site asked to go live a moment ago. Wait ten minutes and ask again.",
+        ));
+    }
     let mut tx = db.begin().await?;
     sqlx::query(
         "UPDATE site_golive SET state = 'superseded' WHERE site_id = ? AND state = 'pending'",
@@ -803,7 +820,15 @@ async fn golive(
         state.origin(domain),
         token.site_id
     );
-    mail_owners(&state, &db, token, &site.name, input.version, &approve).await;
+    if state
+        .limiters()
+        .await
+        .allow(crate::ratelimit::Bucket::SendSite, "site")
+    {
+        mail_owners(&state, &db, token, &site.name, input.version, &approve).await;
+    } else {
+        tracing::warn!("go-live mail: the site's send limit is reached");
+    }
     Ok(reply(
         StatusCode::OK,
         &json!({ "request": request, "approve": approve }),

@@ -10,8 +10,9 @@
 
 use std::collections::BTreeSet;
 
-use n3xu5_board::arena::{Arena, Contest, Player, Report};
+use n3xu5_board::arena::{Arena, Player, Report};
 use n3xu5_board::place::{PlaceGame, PlaceRules};
+use n3xu5_board::play::Play;
 use n3xu5_board::{Game, Rules};
 
 fn main() {
@@ -168,7 +169,7 @@ fn run_place(
     show(arena.run(PlaceGame::new(rules)), json);
 }
 
-fn build<G: Contest>(
+fn build<G: Play>(
     arena: Arena<G>,
     n: usize,
     threads: usize,

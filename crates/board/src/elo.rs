@@ -8,6 +8,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::seat::Placing;
+
 /// Where every rating starts.
 pub const START: i32 = 1200;
 /// A rating never falls below this.
@@ -28,6 +30,40 @@ pub fn expected(ra: i32, rb: i32) -> f64 {
 /// to the nearest whole number, never below [`FLOOR`].
 pub fn update(r: i32, k: f64, score: f64, expected: f64) -> i32 {
     ((r as f64 + k * (score - expected)).round() as i32).max(FLOOR)
+}
+
+/// Fold a finished game with any number of seats into `ratings` (indexed by seat), §3: each seat
+/// is scored as a pairwise result against every other seat in the placing, and its change is the
+/// average of those changes, all worked out from the ratings before the game. With two seats this
+/// is exactly [`update`] for both. A seat with no entry in `ratings` is skipped, and a rating
+/// never goes below [`FLOOR`].
+pub fn update_placing(ratings: &mut [i32], placing: &Placing, k: f64) {
+    let before: Vec<i32> = ratings.to_vec();
+    let mut change = vec![0.0f64; before.len()];
+    let mut pairs = vec![0u32; before.len()];
+    for (a, b, score) in placing.pairwise() {
+        let (ia, ib) = (usize::from(a.0), usize::from(b.0));
+        let (Some(&ra), Some(&rb)) = (before.get(ia), before.get(ib)) else {
+            continue;
+        };
+        let ea = expected(ra, rb);
+        let eb = 1.0 - ea;
+        let da = f64::from(update(ra, k, score, ea) - ra);
+        let db = f64::from(update(rb, k, 1.0 - score, eb) - rb);
+        for (i, d) in [(ia, da), (ib, db)] {
+            if let (Some(c), Some(n)) = (change.get_mut(i), pairs.get_mut(i)) {
+                *c += d;
+                *n += 1;
+            }
+        }
+    }
+    for (i, rating) in ratings.iter_mut().enumerate() {
+        let n = pairs.get(i).copied().unwrap_or(0);
+        if n > 0 {
+            let total = change.get(i).copied().unwrap_or(0.0);
+            *rating = (*rating + (total / f64::from(n)).round() as i32).max(FLOOR);
+        }
+    }
 }
 
 /// K for a player with `games_played` rated games of this game: 40 while provisional, then 20.
@@ -257,5 +293,30 @@ mod tests {
         let provisional = ladder_with(&[("p", "four/line", 1400, 1)]);
         assert_eq!(provisional.objective("p", "line"), None);
         assert_eq!(provisional.general("p"), None);
+    }
+
+    #[test]
+    fn a_placing_of_two_seats_is_the_plain_update() {
+        use crate::seat::{Placing, Seat};
+        let mut ratings = [1300, 1100];
+        update_placing(&mut ratings, &Placing::win(Seat(1), Seat(0)), 40.0);
+        let ea = expected(1300, 1100);
+        assert_eq!(ratings[0], update(1300, 40.0, 0.0, ea));
+        assert_eq!(ratings[1], update(1100, 40.0, 1.0, 1.0 - ea));
+
+        let mut tied = [1200, 1200];
+        update_placing(&mut tied, &Placing::draw(Seat(0), Seat(1)), 40.0);
+        assert_eq!(tied, [1200, 1200]);
+    }
+
+    #[test]
+    fn a_placing_with_a_missing_rating_is_skipped_not_panicked_on() {
+        use crate::seat::{Placing, Seat};
+        let mut ratings = [1200];
+        update_placing(&mut ratings, &Placing::win(Seat(0), Seat(5)), 40.0);
+        assert_eq!(ratings, [1200]);
+        let mut low = [FLOOR, 1200];
+        update_placing(&mut low, &Placing::win(Seat(1), Seat(0)), 40.0);
+        assert!(low[0] >= FLOOR);
     }
 }

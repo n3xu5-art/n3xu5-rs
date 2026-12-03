@@ -1,4 +1,4 @@
-//! The arena (`docs/design/ARENA.md`): play any [`Contest`] game between any players, many times
+//! The arena (`docs/design/ARENA.md`): play any [`Play`] game between any players, many times
 //! at once, and turn the results into a report and Elo ratings.
 //!
 //! Everything here is pure and deterministic: a run is a function of the seed, the start position
@@ -9,117 +9,34 @@ use std::fmt;
 use std::time::Instant;
 
 use crate::elo::Ladder;
-use crate::place;
-use crate::{Game, Outcome, Rng, Side};
+use crate::play::Play;
+use crate::seat::Seat;
+#[cfg(test)]
+use crate::{Game, place};
+use crate::{Rng, Side};
 
-/// One game the arena can run. Only ever called with legal moves.
-pub trait Contest: Clone + Send {
-    type Move: Clone + Send;
-    /// Whose turn it is.
-    fn to_move(&self) -> Side;
-    fn legal(&self) -> Vec<Self::Move>;
-    fn play(&mut self, m: &Self::Move);
-    fn outcome(&self) -> Option<Outcome>;
-    /// The game's own computer: its best move searching `depth` plies within `budget` positions.
-    /// Games whose computer doesn't search take what fits and ignore the rest.
-    fn engine_move(&self, depth: u32, budget: u32) -> Option<Self::Move>;
-}
-
-impl Contest for Game {
-    type Move = crate::Move;
-
-    fn to_move(&self) -> Side {
-        Game::turn(self)
-    }
-
-    fn legal(&self) -> Vec<Self::Move> {
-        Game::legal(self)
-    }
-
-    fn play(&mut self, m: &Self::Move) {
-        Game::play(self, m);
-    }
-
-    fn outcome(&self) -> Option<Outcome> {
-        Game::outcome(self)
-    }
-
-    fn engine_move(&self, depth: u32, budget: u32) -> Option<Self::Move> {
-        Game::best_move(self, depth, budget)
-    }
-}
-
-impl Contest for place::PlaceGame {
-    type Move = place::PlaceMove;
-
-    fn to_move(&self) -> Side {
-        place::PlaceGame::turn(self)
-    }
-
-    fn legal(&self) -> Vec<Self::Move> {
-        place::PlaceGame::legal(self)
-    }
-
-    fn play(&mut self, m: &Self::Move) {
-        let _ = place::PlaceGame::play(self, *m);
-    }
-
-    fn outcome(&self) -> Option<Outcome> {
-        place::PlaceGame::outcome(self)
-    }
-
-    fn engine_move(&self, depth: u32, budget: u32) -> Option<Self::Move> {
-        place::PlaceGame::best_move(self, depth, budget)
-    }
-}
-
-impl Contest for crate::deck::Game {
-    type Move = crate::deck::Action;
-
-    fn to_move(&self) -> Side {
-        if self.turn == crate::deck::HUMAN {
-            Side::First
-        } else {
-            Side::Second
-        }
-    }
-
-    fn legal(&self) -> Vec<Self::Move> {
-        crate::deck::Game::legal(self)
-    }
-
-    fn play(&mut self, m: &Self::Move) {
-        let _ = crate::deck::Game::apply(self, *m);
-    }
-
-    fn outcome(&self) -> Option<Outcome> {
-        crate::deck::Game::outcome(self).map(|outcome| match outcome {
-            crate::deck::Outcome::Human => Outcome::Won(Side::First),
-            crate::deck::Outcome::Computer => Outcome::Won(Side::Second),
-            crate::deck::Outcome::Draw => Outcome::Draw,
-        })
-    }
-
-    /// Collection Deck's computer doesn't search (ARENA.md §2): depth and budget are ignored.
-    fn engine_move(&self, _depth: u32, _budget: u32) -> Option<Self::Move> {
-        Some(crate::deck::Game::computer_move(self))
-    }
-}
-
-/// One player: a name and a way to pick a move. A human, a remote bot or a Matrix room is a later
-/// closure of the same type.
-pub struct Player<G: Contest> {
+/// One player: a name and a way to pick an action. A human, a remote bot or a Matrix room is a
+/// later closure of the same type.
+pub struct Player<G: Play> {
     pub name: String,
     chooser: Chooser<G>,
 }
 
-type Chooser<G> = Box<dyn Fn(&G, &mut Rng) -> <G as Contest>::Move + Send + Sync>;
+/// Picks an action, or `None` when there is nothing to pick (the arena then stops that game).
+type Chooser<G> = Box<dyn Fn(&G, &mut Rng) -> Option<<G as Play>::Action> + Send + Sync>;
 
-impl<G: Contest> Player<G> {
+impl<G: Play> Player<G> {
     /// A player whose choice is `chooser`.
     pub fn chooser<F>(name: &str, chooser: F) -> Player<G>
     where
-        F: Fn(&G, &mut Rng) -> G::Move + Send + Sync + 'static,
+        F: Fn(&G, &mut Rng) -> G::Action + Send + Sync + 'static,
+    {
+        Player::optional(name, move |game, rng| Some(chooser(game, rng)))
+    }
+
+    fn optional<F>(name: &str, chooser: F) -> Player<G>
+    where
+        F: Fn(&G, &mut Rng) -> Option<G::Action> + Send + Sync + 'static,
     {
         Player {
             name: name.to_string(),
@@ -127,36 +44,29 @@ impl<G: Contest> Player<G> {
         }
     }
 
-    /// The first legal move.
+    /// The first legal action.
     pub fn first(name: &str) -> Player<G> {
-        Player::chooser(name, |game: &G, _| {
-            game.legal()
-                .into_iter()
-                .next()
-                .expect("a game that isn't over has a move")
-        })
+        Player::optional(name, |game: &G, _| game.legal().into_iter().next())
     }
 
     /// The game's own computer at `depth` plies within `budget` positions (ARENA.md §2). Falls back
-    /// to the first legal move if the search finds none, so a game that isn't over always moves.
+    /// to the first legal action if the search finds none, so a game that isn't over always moves.
     pub fn engine(name: &str, depth: u32, budget: u32) -> Player<G> {
-        Player::chooser(name, move |game: &G, _| {
-            match game.engine_move(depth, budget) {
-                Some(m) => m,
-                None => game
-                    .legal()
-                    .into_iter()
-                    .next()
-                    .expect("a game that isn't over has a move"),
-            }
+        Player::optional(name, move |game: &G, _| {
+            game.engine_action(depth, budget)
+                .or_else(|| game.legal().into_iter().next())
         })
     }
 
-    /// A seeded random legal move.
+    /// A seeded random legal action.
     pub fn random(name: &str) -> Player<G> {
-        Player::chooser(name, |game: &G, rng| {
-            let moves = game.legal();
-            moves[rng.below(moves.len() as u64) as usize].clone()
+        Player::optional(name, |game: &G, rng| {
+            let mut actions = game.legal();
+            if actions.is_empty() {
+                return None;
+            }
+            let pick = rng.below(actions.len() as u64) as usize;
+            Some(actions.swap_remove(pick))
         })
     }
 }
@@ -226,7 +136,7 @@ pub struct RatingReport {
 }
 
 /// Build and run a set of games.
-pub struct Arena<G: Contest> {
+pub struct Arena<G: Play> {
     players: Vec<Player<G>>,
     games: usize,
     threads: usize,
@@ -237,7 +147,7 @@ pub struct Arena<G: Contest> {
     ladder: Ladder,
 }
 
-impl<G: Contest> Arena<G> {
+impl<G: Play> Arena<G> {
     pub fn new(players: Vec<Player<G>>) -> Arena<G> {
         Arena {
             players,
@@ -412,8 +322,16 @@ fn ordered_pairs(n: usize) -> Vec<(usize, usize)> {
     out
 }
 
-/// Play game `index` from `start`, choosing with the player whose side is to move.
-fn play_one<G: Contest>(
+/// A game that never ran: counted as a capped draw.
+const NOT_PLAYED: GameResult = GameResult {
+    winner: None,
+    capped: true,
+    moves: 0,
+};
+
+/// Play game `index` from `start`, choosing with the player whose seat is to act: seat 0 is the
+/// pair's first player and every other seat is its second (the arena runs two-seat games).
+fn play_one<G: Play>(
     players: &[Player<G>],
     pairs: &[(usize, usize)],
     per_pair: usize,
@@ -422,33 +340,52 @@ fn play_one<G: Contest>(
     index: usize,
     start: &G,
 ) -> GameResult {
-    let (a, b) = pairs[index / per_pair];
+    let Some(&(a, b)) = pairs.get(index / per_pair.max(1)) else {
+        return NOT_PLAYED;
+    };
+    let (Some(first), Some(second)) = (players.get(a), players.get(b)) else {
+        return NOT_PLAYED;
+    };
     let mut game = start.clone();
     let mut rng = Rng::new(seed ^ (index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let mut moves = 0u32;
-    while game.outcome().is_none() && moves < max_moves {
-        let player = if game.to_move() == Side::First {
-            &players[a]
-        } else {
-            &players[b]
+    while moves < max_moves {
+        let Some(seat) = game.to_act() else {
+            break;
         };
-        let m = (player.chooser)(&game, &mut rng);
-        game.play(&m);
+        let player = if seat == Seat(0) { first } else { second };
+        let Some(action) = (player.chooser)(&game, &mut rng) else {
+            break;
+        };
+        if game.apply(&action).is_err() {
+            break;
+        }
         moves += 1;
     }
-    let outcome = game.outcome();
+    let placing = game.placing();
     GameResult {
-        winner: match outcome {
-            Some(Outcome::Won(side)) => Some(side),
-            Some(Outcome::Draw) | None => None,
-        },
-        capped: outcome.is_none(),
+        winner: placing.as_ref().and_then(winner_of),
+        capped: placing.is_none(),
         moves,
     }
 }
 
+/// The side that placed above the other in a two-seat placing; `None` for a tie.
+fn winner_of(placing: &crate::seat::Placing) -> Option<Side> {
+    placing.pairwise().into_iter().find_map(|(a, b, score)| {
+        if score != 1.0 {
+            return None;
+        }
+        match (a, b) {
+            (Seat(0), Seat(1)) => Some(Side::First),
+            (Seat(1), Seat(0)) => Some(Side::Second),
+            _ => None,
+        }
+    })
+}
+
 /// Deal games round-robin to `threads` workers, then put the results back by index.
-fn run_parallel<G: Contest>(
+fn run_parallel<G: Play>(
     players: &[Player<G>],
     pairs: &[(usize, usize)],
     per_pair: usize,
@@ -467,8 +404,9 @@ fn run_parallel<G: Contest>(
                 let mut index = worker;
                 while index < total {
                     let result = play_one(players, pairs, per_pair, seed, max_moves, index, &start);
-                    tx.send((index, result))
-                        .expect("the report is collected before the workers finish");
+                    if tx.send((index, result)).is_err() {
+                        return;
+                    }
                     index += threads;
                 }
             });
@@ -476,13 +414,15 @@ fn run_parallel<G: Contest>(
         drop(tx);
         let mut out = vec![None; total];
         for (index, result) in rx {
-            out[index] = Some(result);
+            if let Some(slot) = out.get_mut(index) {
+                *slot = Some(result);
+            }
         }
         out
     });
     results
         .into_iter()
-        .map(|result| result.expect("every game has a result"))
+        .map(|result| result.unwrap_or(NOT_PLAYED))
         .collect()
 }
 

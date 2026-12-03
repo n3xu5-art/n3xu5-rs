@@ -12,7 +12,10 @@
 pub mod arena;
 pub mod deck;
 pub mod elo;
+pub mod graph;
 pub mod place;
+pub mod play;
+pub mod seat;
 
 /// SplitMix64: small, fast and the same on every machine. Not for secrets; a game's seed is in
 /// its link.
@@ -42,6 +45,15 @@ impl Rng {
                 return x % n;
             }
         }
+    }
+
+    /// A die roll: a number in `1..=sides`. A die with no sides rolls 0.
+    pub fn die(&mut self, sides: u32) -> u32 {
+        if sides == 0 {
+            return 0;
+        }
+        // `below` is under `sides`, so the sum fits in a u32.
+        self.below(u64::from(sides)) as u32 + 1
     }
 
     /// Fisher–Yates.

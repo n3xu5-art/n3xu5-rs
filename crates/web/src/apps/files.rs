@@ -115,6 +115,10 @@ pub(super) fn quota(state: &AppState, sess: &Session) -> i64 {
         .unwrap_or(state.0.config.files.default_quota)
 }
 
+/// What each version's file row counts against the host's quota (MEMBER-SITES.md §7, RS-137),
+/// so the database can't grow for free.
+const SITE_FILE_ROW_BYTES: i64 = 256;
+
 /// Everything a member's one quota counts (D-47): their own files (the trash included), the
 /// files of the groups they own (GROUPS.md §2), and the blobs and readers' uploads of the sites
 /// they host (MEMBER-SITES.md §7). Every quota check and every "used" figure reads this, so the
@@ -133,9 +137,14 @@ pub(super) async fn used(db: &SqlitePool, owner_id: i64) -> Result<i64, AppError
                           WHERE s.host_user = ?1), 0)
               + COALESCE((SELECT SUM(LENGTH(CAST(n.body AS BLOB))) FROM site_notes n
                           JOIN sites s ON s.id = n.site_id
+                          WHERE s.host_user = ?1), 0)
+              + COALESCE((SELECT COUNT(*) * ?2 FROM site_files f
+                          JOIN site_versions v ON v.id = f.version_id
+                          JOIN sites s ON s.id = v.site_id
                           WHERE s.host_user = ?1), 0)",
     )
     .bind(owner_id)
+    .bind(SITE_FILE_ROW_BYTES)
     .fetch_one(db)
     .await?)
 }

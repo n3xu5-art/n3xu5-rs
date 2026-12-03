@@ -1001,6 +1001,37 @@ async fn open_drafts_are_capped_and_a_day_old_one_is_dropped() {
 }
 
 #[tokio::test]
+async fn the_201st_version_of_a_site_is_refused_until_one_is_deleted() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = site(&db, carol, "shop").await;
+    for _ in 0..200 {
+        sqlx::query("INSERT INTO site_versions (site_id, state) VALUES (?, 'draft')")
+            .bind(shop)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let mut w = wc(&state, carol, shop).await;
+    let draft = serde_json::json!({ "files": [entry("index.html", b"x")] });
+    let r = w.post("/drafts", draft.clone()).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(
+        r.body
+            .contains("This site has 200 versions: delete some old ones on its page first"),
+        "{}",
+        r.body
+    );
+    sqlx::query("DELETE FROM site_versions WHERE id = (SELECT MIN(id) FROM site_versions)")
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = w.post("/drafts", draft).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+#[tokio::test]
 async fn golive_only_asks_and_a_newer_request_supersedes_the_older() {
     let (_, state) = Client::new().await;
     let db = state.db().await;

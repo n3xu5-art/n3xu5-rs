@@ -40,6 +40,9 @@ const VERSIONS_PAGE: i64 = 100;
 const NOTES_PAGE: i64 = 50;
 /// An unfinished draft older than this stops counting and is dropped when a new one is made.
 const OPEN_DRAFT_SECS: i64 = 24 * 3600;
+/// Most versions one site holds, whatever their state (RS-137, MEMBER-SITES.md §7). Never
+/// deleted automatically: an owner deletes old ones on the site's page.
+const MAX_VERSIONS: i64 = 200;
 /// A pending request older than this reads as expired.
 const GOLIVE_EXPIRES_SECS: i64 = 14 * 24 * 3600;
 
@@ -366,6 +369,11 @@ async fn new_draft(
         return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
     }
 
+    // Every write passes the disk guard (§7).
+    if let Some(full) = crate::disk::refuse(&state, u64::try_from(new_bytes).unwrap_or(0)) {
+        return Ok(full);
+    }
+
     let mut tx = db.begin().await?;
     // An open draft a day old stops counting and is dropped (rows only).
     sqlx::query(
@@ -385,6 +393,16 @@ async fn new_draft(
         return Err(refuse(
             StatusCode::TOO_MANY_REQUESTS,
             "This site has too many unfinished drafts. Finish or close one, or wait a day.",
+        ));
+    }
+    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM site_versions WHERE site_id = ?")
+        .bind(token.site_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if total >= MAX_VERSIONS {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "This site has 200 versions: delete some old ones on its page first",
         ));
     }
     let version: i64 = sqlx::query_scalar(

@@ -41,6 +41,10 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
 const SITE_BLOB_GRACE_SECS: i64 = 3600;
 
 /// Most stored objects one sweep deletes; the rest wait for the next hour.
+/// How long a reader's upload that no note names is kept (RS-137, MEMBER-SITES.md §7), so a
+/// draft link can't park files.
+const UNCLAIMED_UPLOAD_SECS: i64 = 24 * 3600;
+
 const SITE_SWEEP_BATCH: i64 = 1000;
 
 /// Why a site sweep stopped. What it did before that stays done.
@@ -54,7 +58,8 @@ pub enum SweepError {
 
 /// Member sites' storage (RS-119, MEMBER-SITES.md §7): drop the blobs no version of their site
 /// names any more, then delete from the store every object whose row is gone (`site_gone`,
-/// filled by 0033's triggers, cascades included). Returns how many objects went.
+/// filled by 0033's triggers, cascades included), and first drop uploads no note claimed in a
+/// day. Returns how many objects went.
 ///
 /// A blob's store key is new for every row (`keys::site_blob`), so an object deleted here is
 /// never one a later upload of the same bytes wrote. An object is deleted before its
@@ -71,6 +76,12 @@ pub async fn sweep_sites(db: &SqlitePool, store: &Store) -> Result<u64, SweepErr
     .bind(SITE_BLOB_GRACE_SECS)
     .execute(db)
     .await?;
+
+    // Uploads no note claimed within a day; the `site_uploads_gone` trigger queues their objects.
+    sqlx::query("DELETE FROM site_uploads WHERE note_id IS NULL AND received_at < unixepoch() - ?")
+        .bind(UNCLAIMED_UPLOAD_SECS)
+        .execute(db)
+        .await?;
 
     let gone: Vec<String> =
         sqlx::query_scalar("SELECT store_key FROM site_gone ORDER BY gone_at LIMIT ?")

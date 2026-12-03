@@ -152,14 +152,14 @@ async fn the_quota_counts_a_sites_blob_once_and_its_uploads() {
     upload(&state, s, v1, 4).await;
     assert_eq!(
         used(&mut c).await,
-        before + 1234,
-        "the blob both versions name counts once, the upload counts too"
+        before + 1234 + 4 * 256,
+        "the blob both versions name counts once, the upload counts too, and so do four file rows"
     );
 
     // The drive's own check reads the same number: an upload that only fits without the site
     // is refused.
     sqlx::query("UPDATE users SET files_quota = ? WHERE id = ?")
-        .bind(before + 1234 + 10)
+        .bind(before + 1234 + 4 * 256 + 10)
         .bind(alice)
         .execute(&db)
         .await
@@ -175,7 +175,7 @@ async fn the_quota_counts_a_sites_blob_once_and_its_uploads() {
     let bob = uid(&db, "bob").await;
     let other = site(&db, bob, "shop").await;
     blob(&state, other, &sha(9), 5000, 0).await;
-    assert_eq!(used(&mut c).await, before + 1234);
+    assert_eq!(used(&mut c).await, before + 1234 + 4 * 256);
 }
 
 #[tokio::test]
@@ -449,4 +449,71 @@ async fn a_hold_on_the_site_or_its_host_holds_the_site() {
         held(s).await && held(other).await,
         "a hold on everything of the host's"
     );
+}
+
+#[tokio::test]
+async fn each_version_file_row_counts_256_bytes_against_the_host() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let alice = uid(&db, "alice").await;
+    let mut c = member(&state, "alice");
+    let before = used(&mut c).await;
+    let s = site(&db, alice, "shop").await;
+    version(&db, s, &[("a.html", &sha(1)), ("b.css", &sha(2))]).await;
+    let v2 = version(&db, s, &[("a.html", &sha(1))]).await;
+    assert_eq!(used(&mut c).await, before + 3 * 256, "three rows, no blobs");
+    sqlx::query("DELETE FROM site_versions WHERE id = ?")
+        .bind(v2)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(used(&mut c).await, before + 2 * 256);
+    // Another host's rows are theirs.
+    let bob = uid(&db, "bob").await;
+    let other = site(&db, bob, "shop").await;
+    version(&db, other, &[("a.html", &sha(1))]).await;
+    assert_eq!(used(&mut c).await, before + 2 * 256);
+}
+
+#[tokio::test]
+async fn the_sweep_deletes_an_upload_no_note_claimed_after_a_day() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let alice = uid(&db, "alice").await;
+    let s = site(&db, alice, "shop").await;
+    let v = version(&db, s, &[]).await;
+    let note: i64 = sqlx::query_scalar(
+        "INSERT INTO site_notes (site_id, version_id, body) VALUES (?, ?, '{}') RETURNING id",
+    )
+    .bind(s)
+    .bind(v)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let old_unclaimed = upload(&state, s, v, 1).await;
+    let new_unclaimed = upload(&state, s, v, 1).await;
+    let old_claimed = upload(&state, s, v, 1).await;
+    sqlx::query(
+        "UPDATE site_uploads SET received_at = unixepoch() - 90000 WHERE store_key IN (?, ?)",
+    )
+    .bind(old_unclaimed.as_str())
+    .bind(old_claimed.as_str())
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE site_uploads SET note_id = ? WHERE store_key = ?")
+        .bind(note)
+        .bind(old_claimed.as_str())
+        .execute(&db)
+        .await
+        .unwrap();
+    n3xu5_web::purge::sweep_sites(&db, &state.store().await)
+        .await
+        .unwrap();
+    assert!(
+        !stored(&state, &old_unclaimed).await,
+        "a day-old unclaimed upload goes"
+    );
+    assert!(stored(&state, &new_unclaimed).await, "a newer one stays");
+    assert!(stored(&state, &old_claimed).await, "a claimed one stays");
 }

@@ -11,7 +11,11 @@
 //!   that sign-in's `amr` when the site asks for a second factor; and a site that isn't held. It
 //!   records who, when and that sign-in's `auth_time` and `amr`, moves `live_version` in one
 //!   transaction, and mails every owner.
-//! - A held site (CP-11) can't be made live or deleted. People can still be changed.
+//! - A held site (CP-11) can't be made live or deleted, and none of its versions can be deleted.
+//!   People can still be changed.
+//! - An owner deletes any version but the live one (RS-137, MEMBER-SITES.md §7), after a
+//!   confirmation page; its files, notes and uploads go with it and the hourly sweep frees the
+//!   blobs no other version names.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .route("/sites/{id}/people", post(people))
         .route("/sites/{id}/settings", post(settings))
         .route("/sites/{id}/delete", post(delete))
+        .route("/sites/{id}/versions/{v}/delete", post(delete_version))
         .route(
             "/sites/{id}/approve/{r}",
             get(approve_get).post(approve_post),
@@ -443,7 +448,7 @@ async fn site_page(
                 && !held
                 && s.live_version != Some(*v)
                 && (vstate == "draft" || live_from.is_some());
-            let action = if can_go {
+            let mut action = if can_go {
                 format!(
                     "<a href=\"/sites/{}/drafts/{v}\">{}</a>",
                     s.id,
@@ -456,6 +461,12 @@ async fn site_page(
             } else {
                 String::new()
             };
+            if owner && !held && s.live_version != Some(*v) {
+                action.push_str(&format!(
+                    " <form method=\"post\" action=\"/sites/{}/versions/{v}/delete\" class=\"inline\"><button>Delete version {v}</button></form>",
+                    s.id
+                ));
+            }
             body.push_str(&format!(
                 "<tr><td>{v}{}</td><td>{what}</td><td>{}</td><td>{files}, {}</td><td>{action}</td></tr>",
                 if label.is_empty() { String::new() } else { format!(" <span class=\"fine\">{}</span>", esc(label)) },
@@ -720,6 +731,119 @@ async fn delete(
         .await?;
     tracing::info!(site_id = s.id, by = sess.user_id.0, "site deleted");
     list_page(&state, &sess, &format!("Deleted {}.", s.name)).await
+}
+
+/// Delete one version of a site (RS-137, MEMBER-SITES.md §7). The first `POST` (a button on the
+/// site's page) answers with a page asking to confirm; the second, with `confirm=yes`, deletes.
+/// Rows only: the foreign keys take the version's files, notes, uploads and requests with it,
+/// the `site_gone` triggers queue its uploads, and `purge::sweep_sites` frees the blobs no other
+/// version names. The live version and a held site's versions are refused.
+async fn delete_version(
+    app: App,
+    State(state): State<AppState>,
+    Path((id, v)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let coop = app.site.domain().to_string();
+    let sess = match signed_in(app, &format!("/sites/{id}")) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let f = match form(&sess, &headers, &body) {
+        Ok(f) => f,
+        Err(r) => return Ok(*r),
+    };
+    let db = state.db().await;
+    let Some((s, role)) = mine(&db, &sess, &id).await? else {
+        return Ok(not_found(&sess));
+    };
+    if role != Role::Owner {
+        return site_page(&state, &sess, &coop, &id, "Only an owner can do that.").await;
+    }
+    let Some(version) = num(&v) else {
+        return site_page(&state, &sess, &coop, &id, "There's no such version.").await;
+    };
+    let exists: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM site_versions WHERE id = ? AND site_id = ?")
+            .bind(version)
+            .bind(s.id)
+            .fetch_optional(&db)
+            .await?;
+    if exists.is_none() {
+        return site_page(&state, &sess, &coop, &id, "There's no such version.").await;
+    }
+    if super::safety::site_held(&db, s.id).await? {
+        return site_page(
+            &state,
+            &sess,
+            &coop,
+            &id,
+            "A held site's versions can't be deleted.",
+        )
+        .await;
+    }
+    if s.live_version == Some(version) {
+        return site_page(
+            &state,
+            &sess,
+            &coop,
+            &id,
+            "The live version can't be deleted. Put another version live first.",
+        )
+        .await;
+    }
+    if f.get("confirm").map(String::as_str) != Some("yes") {
+        let page = format!(
+            "<h1>Delete version {version} of {name}?</h1>\
+             <p>This removes the version with its files, notes and uploaded files. It can't be undone. \
+             Files that other versions use are kept.</p>\
+             <form method=\"post\" action=\"/sites/{sid}/versions/{version}/delete\">\
+             <input type=\"hidden\" name=\"confirm\" value=\"yes\">\
+             <button>Delete version {version} for good</button></form>\
+             <p><a href=\"/sites/{sid}\">No, keep it</a></p>",
+            name = esc(&s.name),
+            sid = s.id
+        );
+        return Ok(html(&sess, &s.name, &page, StatusCode::OK));
+    }
+    // One transaction, checking again that it isn't live: the foreign key from `sites` would
+    // refuse a live version anyway.
+    let mut tx = db.begin().await?;
+    let live: Option<i64> = sqlx::query_scalar("SELECT live_version FROM sites WHERE id = ?")
+        .bind(s.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if live == Some(version) {
+        return site_page(
+            &state,
+            &sess,
+            &coop,
+            &id,
+            "The live version can't be deleted. Put another version live first.",
+        )
+        .await;
+    }
+    sqlx::query("DELETE FROM site_versions WHERE id = ? AND site_id = ?")
+        .bind(version)
+        .bind(s.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    tracing::info!(
+        site_id = s.id,
+        version,
+        by = sess.user_id.0,
+        "site version deleted"
+    );
+    site_page(
+        &state,
+        &sess,
+        &coop,
+        &id,
+        &format!("Deleted version {version}."),
+    )
+    .await
 }
 
 // ── the approval page (§5.3, §9) ─────────────────────────────────────────────────────────

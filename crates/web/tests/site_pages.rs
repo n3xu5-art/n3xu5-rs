@@ -627,3 +627,184 @@ async fn a_reviewers_name_is_cut_to_a_hundred_characters_where_it_is_shown() {
     assert!(page.body.contains(&"a".repeat(100)), "{}", page.body);
     assert!(!page.body.contains("ZZZ"), "the name wasn't cut");
 }
+
+async fn version_exists(db: &SqlitePool, v: i64) -> bool {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM site_versions WHERE id = ?")
+        .bind(v)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    n == 1
+}
+
+async fn blobs_of(db: &SqlitePool, site: i64) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM site_blobs WHERE site_id = ?")
+        .bind(site)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_owner_deletes_a_version_and_the_sweep_frees_only_what_it_alone_named() {
+    let t = setup().await;
+    let mut a = member(&t.state, "alice");
+    // v3 shares index.html's bytes with live v1 ("one") and has one file of its own.
+    let v3 = draft(&t.db, t.shop, &[("index.html", "one"), ("own.css", "mine")]).await;
+    let note: i64 = sqlx::query_scalar(
+        "INSERT INTO site_notes (site_id, version_id, body) VALUES (?, ?, '{}') RETURNING id",
+    )
+    .bind(t.shop)
+    .bind(v3)
+    .fetch_one(&t.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO site_uploads (site_id, version_id, note_id, key, name, size, store_key)
+         VALUES (?, ?, ?, 'k1', 'p.jpg', 3, 'up-1')",
+    )
+    .bind(t.shop)
+    .bind(v3)
+    .bind(note)
+    .execute(&t.db)
+    .await
+    .unwrap();
+    let blobs_before = blobs_of(&t.db, t.shop).await;
+    let path = format!("/sites/{}/versions/{v3}/delete", t.shop);
+
+    // The button's form asks first; nothing goes yet.
+    let res = post(&mut a, &path, &[]).await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert!(res.body.contains(&format!("Delete version {v3} for good")));
+    assert!(version_exists(&t.db, v3).await);
+    // The site page offers the button with a plain label, for v2 and v3 but not the live v1.
+    let page = a.get(&format!("/sites/{}", t.shop)).await.body;
+    assert!(page.contains(&format!("<button>Delete version {v3}</button>")));
+    assert!(!page.contains(&format!("<button>Delete version {}</button>", t.v1)));
+
+    // A form from elsewhere is refused.
+    let res = a
+        .send(
+            Request::post(&path)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .header("origin", "https://evil.example"),
+            Body::from("confirm=yes"),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::FORBIDDEN);
+    assert!(version_exists(&t.db, v3).await);
+
+    let res = post(&mut a, &path, &[("confirm", "yes")]).await;
+    assert!(
+        res.body.contains(&format!("Deleted version {v3}.")),
+        "{}",
+        res.body
+    );
+    assert!(!version_exists(&t.db, v3).await);
+    assert!(version_exists(&t.db, t.v1).await && version_exists(&t.db, t.v2).await);
+    for table in ["site_files", "site_notes", "site_uploads"] {
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(*) FROM {table} WHERE version_id = {v3}"
+        )))
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+        assert_eq!(n, 0, "{table} went with the version");
+    }
+    let queued: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM site_gone WHERE store_key = 'up-1'")
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(queued, 1, "the upload's object is queued for the sweep");
+
+    // The sweep frees the blob only v3 named, and keeps the one live v1 shares.
+    sqlx::query("UPDATE site_blobs SET created_at = 0 WHERE site_id = ?")
+        .bind(t.shop)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    n3xu5_web::purge::sweep_sites(&t.db, &t.state.store().await)
+        .await
+        .unwrap();
+    assert_eq!(blobs_of(&t.db, t.shop).await, blobs_before - 1);
+    let mine: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM site_blobs WHERE sha256 = ?")
+        .bind(sha256_hex("mine"))
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    let shared: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM site_blobs WHERE sha256 = ?")
+        .bind(sha256_hex("one"))
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    assert_eq!((mine, shared), (0, 1));
+}
+
+#[tokio::test]
+async fn the_live_version_a_held_site_and_an_editor_cant_delete_a_version() {
+    let t = setup().await;
+    let mut a = member(&t.state, "alice");
+    let mut b = member(&t.state, "bob");
+
+    let res = post(
+        &mut a,
+        &format!("/sites/{}/versions/{}/delete", t.shop, t.v1),
+        &[("confirm", "yes")],
+    )
+    .await;
+    assert!(res.body.contains("The live version can't be deleted."));
+    assert!(version_exists(&t.db, t.v1).await);
+
+    let res = post(
+        &mut b,
+        &format!("/sites/{}/versions/{}/delete", t.shop, t.v2),
+        &[("confirm", "yes")],
+    )
+    .await;
+    assert!(res.body.contains("Only an owner can do that."));
+    assert!(version_exists(&t.db, t.v2).await);
+
+    // Another site's version number finds nothing.
+    let other = site(&t.db, t.alice, "blog").await;
+    let theirs = draft(&t.db, other, &[("index.html", "b")]).await;
+    let res = post(
+        &mut a,
+        &format!("/sites/{}/versions/{theirs}/delete", t.shop),
+        &[("confirm", "yes")],
+    )
+    .await;
+    assert!(res.body.contains("There's no such version."));
+    assert!(version_exists(&t.db, theirs).await);
+
+    // A held site keeps every version, and its page offers no button.
+    let event: i64 = sqlx::query_scalar(
+        "INSERT INTO safety_events (category) VALUES ('csam-report') RETURNING id",
+    )
+    .fetch_one(&t.db)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO content_holds (user_id, slug, event_id) VALUES (?, ?, ?)")
+        .bind(t.alice)
+        .bind(n3xu5_web::apps::safety::site_hold_slug(t.shop))
+        .bind(event)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let res = post(
+        &mut a,
+        &format!("/sites/{}/versions/{}/delete", t.shop, t.v2),
+        &[("confirm", "yes")],
+    )
+    .await;
+    assert!(
+        res.body
+            .contains("A held site's versions can't be deleted.")
+    );
+    assert!(version_exists(&t.db, t.v2).await);
+    assert!(
+        !a.get(&format!("/sites/{}", t.shop))
+            .await
+            .body
+            .contains("<button>Delete version")
+    );
+}

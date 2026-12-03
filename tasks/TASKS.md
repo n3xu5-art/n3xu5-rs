@@ -2761,6 +2761,25 @@ unknown node), `Placing::pairwise` (2 seats, a 3-seat tie), `Seat`/`Side` round 
 each game through `Play`. **Done when:** `scripts/gate.sh` passes, and `examples/arena.rs` gives the same report
 for the same seed as before.
 
+### RS-142 — tic-tac-toe and gomoku at `/games/tictactoe` and `/games/gomoku` · O · C · brief (C, 2026-12-03)
+**What a member gets:** two more placing games on `/games`, against the computer or a friend beside them, the
+same way four-in-a-row and reversi play (`docs/design/PLACING-GAMES.md`). After RS-141.
+**Files:** `crates/board/src/place.rs` (one constructor), `crates/web/src/apps/place.rs` (two `Kind`s and their
+handlers), `crates/web/src/apps/games.rs` (two routes, two links on the hub), their tests, `docs/ROUTES-RS.md`
+(regenerate with `node scripts/routes-rust.mjs --write`). Nothing else.
+1. `PlaceRules::gomoku()`: shape `[15, 15]`, no gravity, `line: Some(5)` (five or more wins, which is how
+   `line_through(..) >= line` already counts: freestyle gomoku), no flips, empty start. `tic_tac_toe()` exists.
+2. `Kind::TicTacToe` and `Kind::Gomoku` in the web module, served like `Kind::Four` (same page, same link
+   format for the moves, same "against the computer / a friend" choice). Hub links: "tic-tac-toe — three in a
+   line, against the computer or a friend" and "gomoku — five in a line on a big board, against the computer or a
+   friend", in the hub's existing style.
+3. The computer on gomoku must answer within the time four-in-a-row does: if the existing search at its usual
+   depth is too slow on 15×15 (time it in a test with a budget), lower the depth for gomoku only via the existing
+   depth/budget parameters, and say what you chose. Don't change the search.
+**Tests:** a tic-tac-toe game to a win and to a draw; gomoku: five in a row wins, six in a row also wins; both
+pages answer 200 with the board; a move link replays. **Done when:** `scripts/gate.sh` passes. Accessibility: the
+board is the same markup as four-in-a-row's (cells are links with names), so nothing new.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

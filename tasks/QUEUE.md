@@ -24,7 +24,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 51 | After 12-09: record the deploy (`docs/TEST-DEPLOY.md`, `STATE.md`), empty the runbook's 12-09 section, retire `release/games` and its worktree, then refresh the courses whose code changed (AGENTS.md rule 16) | C (record), S (courses) | C | runbook "After"; `_courses/` with `codebase-to-course` | **Sprint 12-09.** Only once Nova ticks the server row; if the deploy is held, the section rolls to 12-16 instead |
 | 53 | Desktop app: RS-132 step 2 (exposing Lemmy's `/api/v4` on `forum.n3xu5.art`) is a production change for a window, Nova's go; then reading and posting. And `/api/cal/events` carrying the member's own rsvp (S, after 12-09; parity with the reference's JSON to check first) | O / N / S | C | `tasks/TASKS.md` RS-132; `CLIENT-AND-TOOLS.md` §4 | RS-131 done 12-03 |
 | 54 | WebCraft, from the artcraft#2220 comments of 11-24 to 11-30 (`WebDev/webcraft/docs/gaps.md` WC-18 to WC-21): WC-18a the web build first (the mobile asks and live-site editing stand on it), then WC-21 (first run: no agent, or which), WC-19 (a Files area on `FilesHost`), WC-20 (editing in the preview: C designs first) | C briefs, S builds | C | gaps.md, WC-18 to WC-21 | **Sprint 12-09. WC-18a1 and WC-18a2 merged 12-03** (n3xu5-art/webcraft#5, #6: WebCraft runs in the browser). WC-19, WC-20, WC-21 and the web build's follow-ups are GitHub issues #2-#4, #7-#9 open to outside contributors (CONTRIBUTING.md): check an issue for a claim before taking one. WebCraft changes now go through pull requests (house rule 8). Sorted 12-02 (webcraft `bfaea45`). A reply on #2220 is drafted; posting it waits on Nova |
-| 67 | Commons balance: a buying rule that builds its engine before it scores (or the sampling player, MAP-GAMES step 3), compared in the arena against §6's; then tune card costs by the data (DECKBUILDER.md §10: §6 never hires a Commons fund) | S | C | DECKBUILDER.md §10 | After 12-09 |
+| 67 | The sampling player (MAP-GAMES step 3): a computer that plays futures out from its own view and ranks actions by how often they win; proven in the arena against the fixed rules, then used to test DECKBUILDER.md §10's open cost proposals (Workshop, Mutual aid, Mentor; whether Commons fund at 5 is worth hiring) | C | C | MAP-GAMES.md §1, step 3; DECKBUILDER.md §10 | After 12-09 |
 
 ## Waiting on Nova
 
@@ -59,6 +59,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 ## Done
 
 | Date | Task | Who | Commit |
+| 12-03 | Commons balance: a Builder computer and two arena rounds; Tool library 3 → 4 and Commons fund 6 → 5 accepted by C from the data (DECKBUILDER.md §10); gate 813/813 | Sonnet; C reviewed every line | `2cf0956` `ed8a95d` |
 | 12-03 | RS-144: Commons, the deck-builder, at `/games/commons` (2-4 seats, our own cards, hidden hands, fixed-rule computer; readings and first balance data in DECKBUILDER.md §10); gate 812/812 | Sonnet; C reviewed every line | `20e3a14` |
 | 12-03 | RS-142: tic-tac-toe and gomoku pages; gate 791/791 | OpenCode; C reviewed every line | `59707a4` |
 | 12-03 | RS-143: Conquest against the computer at `/games/conquest` (2-6 seats, Ring and Isles maps, seeded dice, greedy computer; readings in CONQUEST.md §10); gate 788/788 | Sonnet; C reviewed every line | `40f54ef` |

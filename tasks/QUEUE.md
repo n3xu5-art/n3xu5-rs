@@ -29,7 +29,7 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 57 | RS-135: JMAP enforces its concurrency limit, a byte cap per `Email/get`, streamed downloads (audit #5) | S | C | RS-135 | Sprint 12-09 if done by Saturday, else after |
 | 58 | RS-136: a live member site reads its manifest once per version; a per-IP bucket on live GETs (audit #6) | S | C | RS-136 | Sprint 12-09 if time |
 | 59 | RS-137: what members keep of finished site versions (audit #3, #8) | C design | C | RS-137 | After 12-09 |
-| 60 | Audit #2 (an address-only CP-11 report holds a member's whole site, no account needed) and #7 (one member can use up the site-wide mail budget, D-52) | N | C | `docs/audit-2026-12-02.md` §5, §3.4 | **Waits on Nova:** both touch her written decisions (CP-11 option (b) of 12-01, D-52) |
+| 60 | Audit #2 (an address-only CP-11 report holds a member's whole site, no account needed) and #7 (one member can use up the site-wide mail budget, D-52) | N | C | `docs/design/PROPOSAL-2026-12-02-holds-and-mail.md` (drafted 12-02, recommendations marked) | **Waits on Nova's pick:** both touch her written decisions (CP-11 option (b) of 12-01, D-52) |
 
 ## Waiting on Nova
 

@@ -61,13 +61,22 @@ repos. Nothing here has been done yet. **N** = Nova, **C** = Claude, **O** = Ope
    `just check-full` passes that way. A *fresh* export (`ref-sync` on a machine without
    `.reference/`) still reads the old repo's git history, so keep the repo, archived, on disk or
    on Gitea.
-3. **C, with N's OK to commit there:** in `WebDev/n3xu5`, commit the remaining docs and lockfiles as
-   "state at archive", add `ARCHIVED.md` (what replaced it, where each piece went), tag it.
-   **N:** push both remotes, then archive the GitHub repo in its settings.
+3. ✅ **Done 12-02 (C, Nova's go):** `WebDev/n3xu5` committed as "state at archive" (`6bd0da2`) with
+   `ARCHIVED.md`, tagged `final-js-2026-11`, pushed to `gitea` and GitHub; the GitHub repo
+   `n3xu5-art/homepage` is archived (read-only, still private).
 4. **O, from a brief:** the stale pointers in row 6, repo by repo, each line either repointed to
    `n3xu5-rs` or marked "archived". **C:** the DevOps root docs and the session map by hand.
-5. **N + C:** the Cloudflare leftovers, per decision 3. C lists what exists with read-only `wrangler`
-   commands that N runs; N deletes.
+5. **The Cloudflare leftovers (decision 3: export, then delete the Workers, not the data).**
+   ✅ **Export done 12-02 (C, Nova's go):** both D1 databases (`n3xu5-auth`, `n3xu5-auth-staging`,
+   `wrangler d1 export --remote`) and every object of the one non-empty R2 bucket, `n3xu5-mail`
+   (230 objects, 942,684 bytes, already PGP-encrypted; keys from D1's `mail_objects`), copied to
+   `b2crypt:js-archive-2026-12` and checked with `rclone cryptcheck` (233 files, 0 differences).
+   Local copy: `~/.local/share/devops-backups/2026-12-02-js-archive` (mode 700). The other R2
+   buckets of this site (`n3xu5-files`, `n3xu5-pages`, their `-staging` twins, `n3xu5-mail-staging`)
+   were empty. `family-drafts`, `management-media` and `zines-media` belong to other projects:
+   untouched. **Left for the 12-09 window (N deletes, a production change):** the dormant Workers
+   `auth`, `n3xu5-home`, `n3xu5-pages`, `management-portal`. Not `email-gate`, which is live.
+   The D1 databases and R2 buckets stay until Nova says otherwise.
 6. **C:** drop `WebDev/n3xu5` from `bin/devops-doctor.sh`'s dirty-repo warnings once it's archived,
    and from the DevOps `AGENTS.md` list of OpenCode round repos.
 

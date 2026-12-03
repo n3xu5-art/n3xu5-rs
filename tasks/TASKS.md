@@ -2711,6 +2711,22 @@ host from `Endpoints`, don't hard-code it). Nothing else. **Done when:** the gat
 reachable by keyboard like the others. Steps 2-3 (exposing `/api/v4` in a window, then reading and posting)
 are briefed when step 2 is live.
 
+### RS-140 — D-54's short days survive a restart · O · C · brief (C, 2026-12-03)
+**What it fixes:** the fair share's record of which days ran short (`Share.short_days`, `Share.last_alert` in
+`crates/web/src/ratelimit.rs`) lives in memory, so the weekly restart forgets it and the 3-of-7 relay-plan
+alert (D-54) rarely fires. Queue row 63.
+**Files:** `crates/web/src/ratelimit.rs`, `crates/web/src/apps/mail_send.rs` (`note_send` only),
+`crates/web/src/state.rs` (one call at start), their tests. Nothing else. No migration.
+1. `Limiters::short_record(&self) -> (Vec<i64>, Option<i64>)` and `Limiters::restore_short(&self, days: Vec<i64>,
+   last_alert: Option<i64>)` (keep only days within `SHORT_WINDOW` of the newest).
+2. The file: `<data_dir>/mail-short-days.json`, `{"short_days":[…],"last_alert":n|null}`. Written by `note_send`
+   only when `short_days` or `last_alert` changed (have `share_record` say so, or compare before/after), atomically:
+   write `…json.tmp`, then rename. Read once where `AppState::build` makes the limiters; a missing or unreadable
+   file is an empty record (log one line without its contents). Skip both in `test_mode`.
+3. Nothing about members goes in the file: day numbers only.
+**Tests:** a record written and read back gives the same days and alert; a missing or corrupt file starts empty;
+`test_mode` writes nothing. **Done when:** `scripts/gate.sh` passes.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

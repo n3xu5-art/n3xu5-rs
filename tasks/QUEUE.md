@@ -28,7 +28,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 57 | RS-135: JMAP enforces its concurrency limit, a byte cap per `Email/get`, streamed downloads (audit #5) | S | C | RS-135 | Sprint 12-09 if done by Saturday, else after |
 | 58 | RS-136: a live member site reads its manifest once per version; a per-IP bucket on live GETs (audit #6) | S | C | RS-136 | Sprint 12-09 if time |
 | 59 | RS-137: what members keep of finished site versions (audit #3, #8) | C design | C | RS-137 | After 12-09 |
-| 60 | RS-139: a CP-11 hold covers exactly what its address serves; at most 5 automatic holds per report (D-55, audit #2) | C | C | `tasks/TASKS.md` RS-139 | **Decided 12-02 (Nova).** Before row 50's freeze if C has the time, else 12-16 |
 | 62 | Research, report only: how anonymous communities that stay free of abuse material (Dread first) do it: posting rules, who may post images, moderation, hash matching, reporting; what fits n3xu5 without identifying members. Into `docs/design/CLEAN-WITHOUT-ID.md` with sources | S | C | D-56 | After 12-09. Facts only, sources for each claim, say what couldn't be verified; nothing that accesses or describes illegal material |
 | 63 | D-54's short days survive a restart: keep `Share.short_days` and `last_alert` in a small file under `data_dir` (read at start, written when they change), no migration | O | C | RS-138's `ratelimit.rs` `Share` | After 12-09 |
 
@@ -65,6 +64,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 ## Done
 
 | Date | Task | Who | Commit |
+| 12-03 | RS-139: a CP-11 hold covers exactly what its address serves; over 5 things in one report holds none; no second hold row (D-55); privacy page sentence; gate 719/719. Ships 12-09 with Nova's confirmation (sign-in/privacy list) | C (author) | `d41ea4d` |
 | 12-02 | RS-138: a fair share of mail only when it's short; the doorbell's own budget per site; the relay-plan alert (D-54); gate 716/716 | Sonnet; C reviewed every line | `19c5a9a` |
 | 12-02 | RS-134: member sites can't flood owners or fill the disk (audit #3 notes, #4, #8, #9, #10); gate 713/713 | Sonnet; C reviewed every line | `7fd6853` |
 | 12-02 | RS-133: `origin_ok` decides a null or missing `Origin` by `Sec-Fetch-Site` (audit 12-02 §2.1); three unit tests; gate 708/708 (review marks failed only on `a3694d7`, `d3db6d0`, read by C and waiting on Nova's note) | C (author) | `83af173` |

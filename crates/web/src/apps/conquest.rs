@@ -226,15 +226,15 @@ fn actions(game: &Conquest, g: &str, picked: Option<Node>) -> String {
             }
         }
         Phase::Attack => {
-            let mut froms: Vec<Node> = Vec::new();
+            let mut sources: Vec<Node> = Vec::new();
             for a in &legal {
                 if let Action::Attack { from, .. } = a
-                    && !froms.contains(from)
+                    && !sources.contains(from)
                 {
-                    froms.push(*from);
+                    sources.push(*from);
                 }
             }
-            match picked.filter(|p| froms.contains(p)) {
+            match picked.filter(|p| sources.contains(p)) {
                 Some(from) => {
                     for a in &legal {
                         if let Action::Attack { from: f, to, dice } = a
@@ -254,7 +254,7 @@ fn actions(game: &Conquest, g: &str, picked: Option<Node>) -> String {
                     }
                 }
                 None => {
-                    for from in froms {
+                    for from in sources {
                         items.push(pick_link(
                             g,
                             from,
@@ -271,15 +271,15 @@ fn actions(game: &Conquest, g: &str, picked: Option<Node>) -> String {
         }
         Phase::Move(moved) => {
             if !moved {
-                let mut froms: Vec<Node> = Vec::new();
+                let mut sources: Vec<Node> = Vec::new();
                 for a in &legal {
                     if let Action::Move { from, .. } = a
-                        && !froms.contains(from)
+                        && !sources.contains(from)
                     {
-                        froms.push(*from);
+                        sources.push(*from);
                     }
                 }
-                match picked.filter(|p| froms.contains(p)) {
+                match picked.filter(|p| sources.contains(p)) {
                     Some(from) => {
                         let most = game.troops(from).saturating_sub(1);
                         let mut tos: Vec<Node> = Vec::new();
@@ -319,7 +319,7 @@ fn actions(game: &Conquest, g: &str, picked: Option<Node>) -> String {
                         }
                     }
                     None => {
-                        for from in froms {
+                        for from in sources {
                             items.push(pick_link(
                                 g,
                                 from,

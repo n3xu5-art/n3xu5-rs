@@ -75,7 +75,8 @@ repos. Nothing here has been done yet. **N** = Nova, **C** = Claude, **O** = Ope
    buckets of this site (`n3xu5-files`, `n3xu5-pages`, their `-staging` twins, `n3xu5-mail-staging`)
    were empty. `family-drafts`, `management-media` and `zines-media` belong to other projects:
    untouched. **Left for the 12-09 window (N deletes, a production change):** the dormant Workers
-   `auth`, `n3xu5-home`, `n3xu5-pages`, `management-portal`. Not `email-gate`, which is live.
+   that still exist (checked 12-02): `n3xu5-auth`, `n3xu5-auth-staging`, `management-portal`
+   (`n3xu5-home` and `n3xu5-pages` are already gone). Not `n3xu5-email-gate`, which is live.
    The D1 databases and R2 buckets stay until Nova says otherwise.
 6. **C:** drop `WebDev/n3xu5` from `bin/devops-doctor.sh`'s dirty-repo warnings once it's archived,
    and from the DevOps `AGENTS.md` list of OpenCode round repos.

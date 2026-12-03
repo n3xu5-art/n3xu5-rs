@@ -25,7 +25,6 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 | 51 | After 12-09: record the deploy (`docs/TEST-DEPLOY.md`, `STATE.md`), empty the runbook's 12-09 section, retire `release/games` and its worktree, then refresh the courses whose code changed (AGENTS.md rule 16) | C (record), S (courses) | C | runbook "After"; `_courses/` with `codebase-to-course` | **Sprint 12-09.** Only once Nova ticks the server row; if the deploy is held, the section rolls to 12-16 instead |
 | 53 | Desktop app (`bins/n3xu5-app`), next screens per `docs/design/CLIENT-AND-TOOLS.md` §4: calendar, then the forum; briefs RS-131 and RS-132 | C brief, O build | C | to write | **Sprint 12-09.** Untouched since 11-11 (RS-97). App-only: nothing under WORKFLOW §3, so it isn't held by the freeze, but it ships as a signed release only after the vault design (step 5) |
 | 54 | WebCraft, from the artcraft#2220 comments of 11-24 to 11-30 (`WebDev/webcraft/docs/gaps.md` WC-18 to WC-21): WC-18a the web build first (the mobile asks and live-site editing stand on it), then WC-21 (first run: no agent, or which), WC-19 (a Files area on `FilesHost`), WC-20 (editing in the preview: C designs first) | C briefs, S builds | C | gaps.md, WC-18 to WC-21 | **Sprint 12-09.** Sorted 12-02 (webcraft `bfaea45`). A reply on #2220 is drafted; posting it waits on Nova |
-| 56 | RS-134: member sites can't flood owners or fill the disk (audit #3 notes, #4, #8, #9, #10) | S | C | `tasks/TASKS.md` RS-134 | **Before Tuesday's freeze.** Each finding confirmed by C 12-02 |
 | 57 | RS-135: JMAP enforces its concurrency limit, a byte cap per `Email/get`, streamed downloads (audit #5) | S | C | RS-135 | Sprint 12-09 if done by Saturday, else after |
 | 58 | RS-136: a live member site reads its manifest once per version; a per-IP bucket on live GETs (audit #6) | S | C | RS-136 | Sprint 12-09 if time |
 | 59 | RS-137: what members keep of finished site versions (audit #3, #8) | C design | C | RS-137 | After 12-09 |
@@ -66,6 +65,7 @@ did meanwhile. The next stronger session answers and removes it.)*
 ## Done
 
 | Date | Task | Who | Commit |
+| 12-02 | RS-134: member sites can't flood owners or fill the disk (audit #3 notes, #4, #8, #9, #10); gate 713/713 | Sonnet; C reviewed every line | `7fd6853` |
 | 12-02 | RS-133: `origin_ok` decides a null or missing `Origin` by `Sec-Fetch-Site` (audit 12-02 §2.1); three unit tests; gate 708/708 (review marks failed only on `a3694d7`, `d3db6d0`, read by C and waiting on Nova's note) | C (author) | `83af173` |
 | 12-02 | RS-130: audit of what ships 12-09 (`31d80fc..e88c4c7`), report only, `docs/audit-2026-12-02.md`; #1 confirmed by C | Sonnet; C read #1 | (this commit) |
 |---|---|---|---|

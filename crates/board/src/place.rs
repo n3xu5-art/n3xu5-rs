@@ -74,6 +74,17 @@ impl PlaceRules {
             start: Vec::new(),
         }
     }
+
+    /// Gomoku: a `[15, 15]` grid, pieces stay where they're put, five or more in a line wins.
+    pub fn gomoku() -> PlaceRules {
+        PlaceRules {
+            shape: Shape::new(&[15, 15]),
+            gravity: false,
+            line: Some(5),
+            flips: false,
+            start: Vec::new(),
+        }
+    }
 }
 
 /// A move: a piece lands on a cell, or (only under `flips`, with no placement) the turn passes.
@@ -553,6 +564,76 @@ mod tests {
             g.play(m).unwrap();
         }
         assert_eq!(g.outcome(), Some(Outcome::Draw));
+    }
+
+    /// Put a piece on `row, col`, whatever the turn.
+    fn put(game: &mut PlaceGame, row: usize, col: usize) {
+        let cell = game.rules().shape.cell(&[row, col]);
+        game.play(PlaceMove::At(cell)).unwrap();
+    }
+
+    #[test]
+    fn tic_tac_toe_can_be_won_and_drawn() {
+        let mut g = PlaceGame::new(PlaceRules::tic_tac_toe());
+        for (row, col) in [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)] {
+            put(&mut g, row, col);
+        }
+        assert_eq!(g.outcome(), Some(Outcome::Won(Side::First)));
+
+        let mut g = PlaceGame::new(PlaceRules::tic_tac_toe());
+        for (row, col) in [
+            (0, 0),
+            (1, 1),
+            (2, 2),
+            (0, 2),
+            (2, 0),
+            (1, 0),
+            (1, 2),
+            (2, 1),
+            (0, 1),
+        ] {
+            put(&mut g, row, col);
+        }
+        assert_eq!(g.outcome(), Some(Outcome::Draw));
+    }
+
+    #[test]
+    fn gomoku_five_and_six_in_a_line_win() {
+        // Five in a row.
+        let mut g = PlaceGame::new(PlaceRules::gomoku());
+        for (row, col) in [
+            (0, 0),
+            (2, 3),
+            (0, 1),
+            (5, 7),
+            (0, 2),
+            (9, 1),
+            (0, 3),
+            (12, 6),
+            (0, 4),
+        ] {
+            put(&mut g, row, col);
+        }
+        assert_eq!(g.outcome(), Some(Outcome::Won(Side::First)));
+
+        // A sixth stone joins two runs: 0–2 and 4–5 become 0–5.
+        let mut g = PlaceGame::new(PlaceRules::gomoku());
+        for (row, col) in [
+            (0, 0),
+            (2, 3),
+            (0, 1),
+            (5, 7),
+            (0, 2),
+            (9, 1),
+            (0, 4),
+            (12, 6),
+            (0, 5),
+            (14, 10),
+            (0, 3),
+        ] {
+            put(&mut g, row, col);
+        }
+        assert_eq!(g.outcome(), Some(Outcome::Won(Side::First)));
     }
 
     #[test]

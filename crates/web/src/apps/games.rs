@@ -26,13 +26,15 @@ pub fn routes() -> Router<AppState> {
         .route("/games/conquest", get(super::conquest::page))
         .route("/games/four", get(super::place::four))
         .route("/games/reversi", get(super::place::reversi))
+        .route("/games/tictactoe", get(super::place::tictactoe))
+        .route("/games/gomoku", get(super::place::gomoku))
 }
 
 async fn list(app: App, State(_): State<AppState>) -> Response {
     let body = format!(
         "<h1>games</h1>
 <p class=\"sub\">Free to play, with no account.</p>
-<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
+<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
 <p class=\"hint\">{}</p>",
         super::collection::CREDIT_FIRST
     );

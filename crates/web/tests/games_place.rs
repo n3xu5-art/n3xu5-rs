@@ -36,11 +36,39 @@ fn m_of(link: &str) -> String {
 #[tokio::test]
 async fn both_games_start_with_no_moves() {
     let mut c = client().await;
-    for path in ["/games/four", "/games/reversi"] {
+    for path in [
+        "/games/four",
+        "/games/reversi",
+        "/games/tictactoe",
+        "/games/gomoku",
+    ] {
         let page = c.get(path).await;
         assert_eq!(page.status, StatusCode::OK, "{path}");
         assert!(page.body.contains("role=\"status\""), "{}", page.body);
+        assert!(
+            page.body.contains("<table class=\"ck pl\""),
+            "{path}: {}",
+            page.body
+        );
         assert!(!moves(&page.body, path).is_empty(), "{path}: {}", page.body);
+    }
+}
+
+#[tokio::test]
+async fn a_tic_tac_toe_or_gomoku_move_link_replays() {
+    let mut c = client().await;
+    for path in ["/games/tictactoe", "/games/gomoku"] {
+        let page = c.get(path).await;
+        let next = moves(&page.body, path)
+            .into_iter()
+            .next()
+            .expect("a first move");
+        let moved = c.get(&next).await;
+        assert!(moved.status.is_redirection(), "{path}: {}", moved.status);
+        let to = moved.location.expect("a redirect");
+        let after = c.get(&to).await;
+        assert_eq!(after.status, StatusCode::OK, "{path}: {}", after.body);
+        assert_eq!(m_of(&to).len(), 4, "{path}: {to}");
     }
 }
 
@@ -130,6 +158,16 @@ async fn the_games_list_has_both() {
     assert!(page.body.contains("href=\"/games/four\""), "{}", page.body);
     assert!(
         page.body.contains("href=\"/games/reversi\""),
+        "{}",
+        page.body
+    );
+    assert!(
+        page.body.contains("href=\"/games/tictactoe\""),
+        "{}",
+        page.body
+    );
+    assert!(
+        page.body.contains("href=\"/games/gomoku\""),
         "{}",
         page.body
     );

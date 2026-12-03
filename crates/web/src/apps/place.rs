@@ -18,6 +18,8 @@ const MAX_M: usize = 300;
 enum Kind {
     Four,
     Reversi,
+    TicTacToe,
+    Gomoku,
 }
 
 impl Kind {
@@ -25,6 +27,8 @@ impl Kind {
         match self {
             Kind::Four => PlaceRules::four(),
             Kind::Reversi => PlaceRules::reversi(),
+            Kind::TicTacToe => PlaceRules::tic_tac_toe(),
+            Kind::Gomoku => PlaceRules::gomoku(),
         }
     }
 
@@ -32,6 +36,8 @@ impl Kind {
         match self {
             Kind::Four => "/games/four",
             Kind::Reversi => "/games/reversi",
+            Kind::TicTacToe => "/games/tictactoe",
+            Kind::Gomoku => "/games/gomoku",
         }
     }
 
@@ -39,14 +45,21 @@ impl Kind {
         match self {
             Kind::Four => "four-in-a-row",
             Kind::Reversi => "reversi",
+            Kind::TicTacToe => "tic-tac-toe",
+            Kind::Gomoku => "gomoku",
         }
     }
 
     /// How far ahead the computer looks, and how many positions one request may examine (§3).
+    ///
+    /// Gomoku's 15×15 board makes a deep search far too slow, so it looks one move ahead: the
+    /// position score already sees runs of four and takes or blocks them.
     fn search(self) -> (u32, u32) {
         match self {
             Kind::Four => (6, 40_000),
             Kind::Reversi => (4, 40_000),
+            Kind::TicTacToe => (9, 100_000),
+            Kind::Gomoku => (1, 8_000),
         }
     }
 }
@@ -57,6 +70,14 @@ pub async fn four(app: App, OriginalUri(uri): OriginalUri) -> Response {
 
 pub async fn reversi(app: App, OriginalUri(uri): OriginalUri) -> Response {
     page(app, &uri, Kind::Reversi)
+}
+
+pub async fn tictactoe(app: App, OriginalUri(uri): OriginalUri) -> Response {
+    page(app, &uri, Kind::TicTacToe)
+}
+
+pub async fn gomoku(app: App, OriginalUri(uri): OriginalUri) -> Response {
+    page(app, &uri, Kind::Gomoku)
 }
 
 fn link(kind: Kind, moves: &[PlaceMove], two: bool) -> String {
@@ -112,6 +133,10 @@ fn said(kind: Kind, moves: &[PlaceMove], two: bool) -> String {
                 "placed at {} and flipped {flipped} piece{s}",
                 square(&game, *cell)
             )
+        }
+        (Kind::TicTacToe | Kind::Gomoku, PlaceMove::At(cell)) => {
+            let c = game.rules().shape.coords(*cell);
+            format!("placed at row {}, column {}", c[0] + 1, c[1] + 1)
         }
     };
     format!("{mover} {what}.")
@@ -188,6 +213,7 @@ fn page(app: App, uri: &axum::http::Uri, kind: Kind) -> Response {
     let board = match kind {
         Kind::Four => four_board(&game, &moves, &legal, two),
         Kind::Reversi => reversi_board(&game, &moves, &legal, two),
+        Kind::TicTacToe | Kind::Gomoku => grid_board(kind, &game, &moves, &legal, two),
     };
     let pass = if legal == [PlaceMove::Pass] {
         format!(
@@ -218,6 +244,12 @@ fn page(app: App, uri: &axum::http::Uri, kind: Kind) -> Response {
         Kind::Reversi => {
             "Place a disc so it traps a straight line of the other side's discs between it and one of yours; they all turn over. With no such place, you pass. Most discs when neither side can move wins."
         }
+        Kind::TicTacToe => {
+            "Take turns putting a piece in an empty square. Three in a line, across, up or diagonally, wins."
+        }
+        Kind::Gomoku => {
+            "Take turns putting a stone on the grid. Five in a line, across, up or diagonally, wins."
+        }
     };
     let body = format!(
         "<h1>{title}</h1>
@@ -247,6 +279,55 @@ fn who(side: Option<Side>) -> &'static str {
         Some(Side::Second) => "white",
         None => "empty",
     }
+}
+
+/// Tic-tac-toe and gomoku: a plain grid, every empty cell a link, every piece where it was put.
+fn grid_board(
+    kind: Kind,
+    game: &PlaceGame,
+    moves: &[PlaceMove],
+    legal: &[PlaceMove],
+    two: bool,
+) -> String {
+    let shape = &game.rules().shape;
+    let (rows, cols) = (shape.dims()[0], shape.dims()[1]);
+    let mut out = format!(
+        "<table class=\"ck pl\" aria-label=\"{}, {} rows by {} columns\"><tr><th class=\"pl-drop\"></th>",
+        kind.title(),
+        rows,
+        cols
+    );
+    for col in 0..cols {
+        out.push_str(&format!("<th class=\"pl-drop\">{}</th>", col + 1));
+    }
+    out.push_str("</tr>");
+    for row in 0..rows {
+        out.push_str(&format!("<tr><th class=\"pl-drop\">{}</th>", row + 1));
+        for col in 0..cols {
+            let cell = shape.cell(&[row, col]);
+            let at = game.at(cell);
+            let body = if legal.contains(&PlaceMove::At(cell)) {
+                format!(
+                    "<a href=\"{}\" aria-label=\"place at row {}, column {}\"><span class=\"pl-hint\" aria-hidden=\"true\"></span></a>",
+                    super::esc(&move_link(kind, moves, PlaceMove::At(cell), two)),
+                    row + 1,
+                    col + 1
+                )
+            } else {
+                format!(
+                    "<span role=\"img\" aria-label=\"row {}, column {}, {}\">{}</span>",
+                    row + 1,
+                    col + 1,
+                    who(at),
+                    piece(at)
+                )
+            };
+            out.push_str(&format!("<td class=\"ck-l\">{body}</td>"));
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</table>");
+    out
 }
 
 fn four_board(game: &PlaceGame, moves: &[PlaceMove], legal: &[PlaceMove], two: bool) -> String {

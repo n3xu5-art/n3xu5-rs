@@ -12,7 +12,7 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
+    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -21,7 +21,7 @@ use n3xu5_store::{Key, Namespace};
 use serde_json::{Map, Value, json};
 
 use super::mail::{self, Ctx, Fail};
-use super::message;
+use super::message::{self, Chunks};
 use super::session::{self, CORE, MAIL, MAX_CALLS_IN_REQUEST, MAX_SIZE_REQUEST};
 use super::token;
 use crate::Tenant;
@@ -90,7 +90,15 @@ async fn api(State(state): State<AppState>, req: Request) -> Result<Response, Ap
     let req_headers = req.headers().clone();
     let mut r = match caller(&state, &t, &req_headers).await? {
         Err(r) => r,
-        Ok(ctx) => run(&state, &t, &ctx, req).await?,
+        Ok(ctx) => match state.jmap_permit(ctx.user.0) {
+            // RFC 8620 §3.6.1: past `maxConcurrentRequests` the request is refused.
+            None => problem(
+                "limit",
+                "too many requests at once for this account",
+                Some("maxConcurrentRequests"),
+            ),
+            Some(_permit) => run(&state, &t, &ctx, req).await?,
+        },
     };
     r.headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -338,13 +346,15 @@ async fn download(
                 .find(|(k, _)| k == "accept")
                 .and_then(|(_, v)| media_type(v))
                 .map(str::to_string);
-            match blob_bytes(&state, &ctx, &blob).await? {
+            match blob_stream(&state, &ctx, &blob).await? {
                 None => AppError::not_found().into_response(),
-                Some((bytes, default_type)) => {
+                Some((size, stream, default_type)) => {
                     let ty = accept.unwrap_or_else(|| default_type.to_string());
                     let disposition = format!("attachment; filename=\"{}\"", file_name(&name));
-                    let mut r = (StatusCode::OK, bytes).into_response();
+                    let mut r =
+                        (StatusCode::OK, axum::body::Body::from_stream(stream)).into_response();
                     let h = r.headers_mut();
+                    h.insert(CONTENT_LENGTH, HeaderValue::from(size));
                     if let Ok(v) = HeaderValue::from_str(&ty) {
                         h.insert(CONTENT_TYPE, v);
                     }
@@ -363,12 +373,26 @@ async fn download(
     Ok(r)
 }
 
-/// The bytes of `m<id>` (the whole message) or `m<id>_<part>`, and their default type.
-async fn blob_bytes(
+/// A stored object as a stream and its size, or `None` if it is gone.
+async fn open(state: &AppState, key: &str) -> Result<Option<(u64, Chunks)>, AppError> {
+    let Ok(k) = Key::parse(key) else {
+        return Ok(None);
+    };
+    state
+        .store()
+        .await
+        .get_stream(Namespace::Mail, &k)
+        .await
+        .map_err(|e| AppError::Internal(format!("store: {e}")))
+}
+
+/// `m<id>` (the whole message) or `m<id>_<part>` as a stream: its length, the bytes (read from
+/// the store as they are sent, never held whole), and the default type.
+async fn blob_stream(
     state: &AppState,
     ctx: &Ctx,
     blob: &str,
-) -> Result<Option<(Vec<u8>, &'static str)>, AppError> {
+) -> Result<Option<(u64, Chunks, &'static str)>, AppError> {
     let Some(rest) = blob.strip_prefix('m') else {
         return Ok(None);
     };
@@ -380,34 +404,50 @@ async fn blob_bytes(
     let Some(row) = rows.into_iter().find(|r| r.id == id) else {
         return Ok(None);
     };
-    let Some(body) = object(state, &row.key).await? else {
-        return Ok(None);
-    };
-    let attachment = |n: usize| row.attachments.get(n).map(|(k, _)| k.clone());
     match part {
-        Some("1") => Ok(Some((message::armor(&body).into_bytes(), "text/plain"))),
+        Some("1") => {
+            let Some((n, body)) = open(state, &row.key).await? else {
+                return Ok(None);
+            };
+            let n = usize::try_from(n).unwrap_or(usize::MAX);
+            Ok(Some((
+                message::armored_len(n) as u64,
+                message::armor_stream(body),
+                "text/plain",
+            )))
+        }
         Some(p) => {
             let Some(n) = p.parse::<usize>().ok().filter(|n| *n >= 2) else {
                 return Ok(None);
             };
-            let Some(key) = attachment(n - 2) else {
+            let Some((key, _)) = row.attachments.get(n - 2) else {
                 return Ok(None);
             };
-            Ok(object(state, &key)
+            Ok(open(state, key)
                 .await?
-                .map(|b| (b.to_vec(), "application/octet-stream")))
+                .map(|(size, s)| (size, s, "application/octet-stream")))
         }
         None => {
+            let Some((body_len, body)) = open(state, &row.key).await? else {
+                return Ok(None);
+            };
+            let mut meta = row.meta(&ctx.domain);
+            meta.body_len = usize::try_from(body_len).unwrap_or(usize::MAX);
             let mut atts = vec![];
-            for (k, _) in &row.attachments {
-                match object(state, k).await? {
-                    Some(b) => atts.push(b),
-                    None => return Ok(None),
-                }
+            for (i, (k, _)) in row.attachments.iter().enumerate() {
+                let Some((len, s)) = open(state, k).await? else {
+                    return Ok(None);
+                };
+                // The length sent is the one of the objects as they are now.
+                meta.attachment_lens[i] = usize::try_from(len).unwrap_or(usize::MAX);
+                atts.push(s);
             }
-            let refs: Vec<&[u8]> = atts.iter().map(|b| b.as_ref()).collect();
-            let m = row.meta(&ctx.domain);
-            Ok(Some((message::build(&m, &body, &refs), "message/rfc822")))
+            let size = message::Layout::new(&meta).size as u64;
+            Ok(Some((
+                size,
+                message::build_stream(&meta, body, atts),
+                "message/rfc822",
+            )))
         }
     }
 }

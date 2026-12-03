@@ -11,6 +11,7 @@
 //! The armor has no CRC line: RFC 9580 makes the checksum optional, and gpg and OpenPGP.js
 //! read armor without it.
 
+use axum::body::Bytes;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
@@ -188,24 +189,116 @@ impl Layout {
     }
 }
 
+/// Everything before the text part's armor: the headers, and for a multipart message the first
+/// delimiter and the text part's own headers.
+fn text_prefix(m: &Meta, multipart: bool) -> String {
+    let mut s = headers(m, multipart);
+    if multipart {
+        s.push_str(&format!("--{}\r\n{TEXT_HEADERS}\r\n", boundary(m.id)));
+    }
+    s
+}
+
+/// The delimiter and headers of attachment number `n` (1-based).
+fn attachment_prefix(m: &Meta, n: usize) -> String {
+    format!("--{}\r\n{}", boundary(m.id), attachment_headers(n))
+}
+
+/// The closing delimiter of a multipart message.
+fn closing(m: &Meta) -> String {
+    format!("--{}--\r\n", boundary(m.id))
+}
+
 /// The whole message. `attachments` are the stored attachment objects, in row order; their
 /// lengths should be `m.attachment_lens`.
 pub fn build(m: &Meta, body: &[u8], attachments: &[&[u8]]) -> Vec<u8> {
     let multipart = !attachments.is_empty();
-    let mut s = headers(m, multipart);
+    let mut s = text_prefix(m, multipart);
+    s.push_str(&armor(body));
+    for (i, a) in attachments.iter().enumerate() {
+        s.push_str(&attachment_prefix(m, i + 1));
+        b64_lines(a, B64_LINE, &mut s);
+    }
     if multipart {
-        let b = boundary(m.id);
-        s.push_str(&format!("--{b}\r\n{TEXT_HEADERS}\r\n"));
-        s.push_str(&armor(body));
-        for (i, a) in attachments.iter().enumerate() {
-            s.push_str(&format!("--{b}\r\n{}", attachment_headers(i + 1)));
-            b64_lines(a, B64_LINE, &mut s);
-        }
-        s.push_str(&format!("--{b}--\r\n"));
-    } else {
-        s.push_str(&armor(body));
+        s.push_str(&closing(m));
     }
     s.into_bytes()
+}
+
+/// A stream of an object's bytes (`n3xu5_store::ChunkStream`), as the download handler holds it.
+pub type Chunks = n3xu5_store::ChunkStream;
+
+/// `inner` as base64 with `line` characters per CRLF-ended line, one chunk at a time: only
+/// whole lines' worth of input is encoded as it arrives, so memory stays at a chunk or two.
+/// Gives the same bytes as `b64_lines` over the whole input.
+fn b64_stream(inner: Chunks, line: usize) -> Chunks {
+    let step = line / 4 * 3;
+    let state = (inner, Vec::<u8>::new(), false);
+    Box::pin(futures_util::stream::try_unfold(
+        state,
+        move |(mut inner, mut carry, mut done)| async move {
+            use futures_util::StreamExt as _;
+            loop {
+                if done {
+                    return Ok(None);
+                }
+                match inner.next().await {
+                    Some(Err(e)) => return Err(e),
+                    Some(Ok(c)) => {
+                        carry.extend_from_slice(&c);
+                        let n = carry.len() / step * step;
+                        if n > 0 {
+                            let mut out = String::with_capacity(n / 3 * 4 + n / step * 2 + 2);
+                            b64_lines(&carry[..n], line, &mut out);
+                            carry.drain(..n);
+                            return Ok(Some((Bytes::from(out), (inner, carry, done))));
+                        }
+                    }
+                    None => {
+                        done = true;
+                        if !carry.is_empty() {
+                            let mut out = String::new();
+                            b64_lines(&carry, line, &mut out);
+                            carry.clear();
+                            return Ok(Some((Bytes::from(out), (inner, carry, done))));
+                        }
+                    }
+                }
+            }
+        },
+    ))
+}
+
+fn text_chunk(s: String) -> Chunks {
+    Box::pin(futures_util::stream::once(async move {
+        Ok(Bytes::from(s.into_bytes()))
+    }))
+}
+
+/// The armored message `body` (a stream of the stored bytes) as a stream: the same bytes as
+/// `armor`, without holding the body.
+pub fn armor_stream(body: Chunks) -> Chunks {
+    use futures_util::StreamExt as _;
+    text_chunk(ARMOR_BEGIN.to_string())
+        .chain(b64_stream(body, ARMOR_LINE))
+        .chain(text_chunk(ARMOR_END.to_string()))
+        .boxed()
+}
+
+/// The whole message as a stream: the same bytes as `build`, with the body and each attachment
+/// read from its stream instead of held. `m` must carry the streams' real sizes.
+pub fn build_stream(m: &Meta, body: Chunks, attachments: Vec<Chunks>) -> Chunks {
+    use futures_util::StreamExt as _;
+    let multipart = !attachments.is_empty();
+    let mut parts: Vec<Chunks> = vec![text_chunk(text_prefix(m, multipart)), armor_stream(body)];
+    for (i, a) in attachments.into_iter().enumerate() {
+        parts.push(text_chunk(attachment_prefix(m, i + 1)));
+        parts.push(b64_stream(a, B64_LINE));
+    }
+    if multipart {
+        parts.push(text_chunk(closing(m)));
+    }
+    futures_util::stream::iter(parts).flatten().boxed()
 }
 
 #[cfg(test)]
@@ -273,5 +366,37 @@ mod tests {
         let l = Layout::new(&m);
         assert_eq!(l.attachments[0].part_id, "2");
         assert_eq!(l.attachments[0].size, 4);
+    }
+
+    #[tokio::test]
+    async fn the_streamed_message_is_the_built_one_byte_for_byte() {
+        use futures_util::TryStreamExt as _;
+        // Odd chunk sizes, so lines straddle chunk boundaries.
+        fn chunks(b: &[u8]) -> Chunks {
+            let v: Vec<Result<Bytes, n3xu5_store::StoreError>> =
+                b.chunks(7).map(|c| Ok(Bytes::copy_from_slice(c))).collect();
+            Box::pin(futures_util::stream::iter(v))
+        }
+        for body in [0usize, 1, 47, 48, 49, 200] {
+            for atts in [vec![], vec![0], vec![56, 57, 58], vec![1000]] {
+                let m = meta(body, atts.clone());
+                let b: Vec<u8> = (0..body).map(|i| i as u8).collect();
+                let a: Vec<Vec<u8>> = atts
+                    .iter()
+                    .map(|&n| (0..n).map(|i| (i * 3) as u8).collect())
+                    .collect();
+                let refs: Vec<&[u8]> = a.iter().map(Vec::as_slice).collect();
+                let streamed: Vec<Bytes> =
+                    build_stream(&m, chunks(&b), a.iter().map(|x| chunks(x)).collect())
+                        .try_collect()
+                        .await
+                        .unwrap();
+                assert_eq!(
+                    streamed.concat(),
+                    build(&m, &b, &refs),
+                    "body {body}, attachments {atts:?}"
+                );
+            }
+        }
     }
 }

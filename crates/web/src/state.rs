@@ -68,6 +68,9 @@ pub struct Inner {
     pub upload_slots: std::sync::Mutex<std::collections::HashSet<i64>>,
     /// At most four upload bodies buffering at once (RS-111, D-47).
     pub upload_bodies: tokio::sync::Semaphore,
+    /// JMAP requests in flight per account, `maxConcurrentRequests` permits each (RS-135).
+    /// Idle entries are dropped on the next call.
+    pub jmap_gates: std::sync::Mutex<std::collections::HashMap<i64, Arc<tokio::sync::Semaphore>>>,
 }
 
 #[derive(Clone)]
@@ -401,6 +404,7 @@ impl AppState {
             origins,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(4),
+            jmap_gates: std::sync::Mutex::new(std::collections::HashMap::new()),
         }));
         // D-44 step 2: every sealed secret in the current format before the first request.
         if n3xu5_auth::sealed::WRITE_V2 {
@@ -456,6 +460,23 @@ impl AppState {
 
     pub async fn store(&self) -> Store {
         self.0.live.read().await.store.clone()
+    }
+
+    /// A permit for one JMAP API request by this account, or `None` while it already has
+    /// `maxConcurrentRequests` in flight (RFC 8620 §2). The permit is released on drop.
+    pub fn jmap_permit(&self, user: i64) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        let mut gates = self.0.jmap_gates.lock().unwrap_or_else(|e| e.into_inner());
+        // A gate nobody holds a permit of (only the map owns it) is idle: forget it.
+        gates.retain(|_, g| Arc::strong_count(g) > 1);
+        let gate = gates
+            .entry(user)
+            .or_insert_with(|| {
+                Arc::new(tokio::sync::Semaphore::new(
+                    crate::jmap::session::MAX_CONCURRENT_REQUESTS as usize,
+                ))
+            })
+            .clone();
+        gate.try_acquire_owned().ok()
     }
 
     pub async fn limiters(&self) -> Arc<Limiters> {

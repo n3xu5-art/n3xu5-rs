@@ -580,6 +580,9 @@ fn part_json(p: &Part, email_id: &str, props: &[String]) -> Value {
     Value::Object(out)
 }
 
+/// The most body-value bytes one `Email/get` response carries (RS-135).
+pub const MAX_BODY_VALUES_BYTES: usize = 16 * 1024 * 1024;
+
 pub async fn email_get(
     state: &crate::state::AppState,
     db: &SqlitePool,
@@ -600,6 +603,28 @@ pub async fn email_get(
     }
     let wants_values = fetch_text && props.iter().any(|p| p == "bodyValues");
     let by_id: BTreeMap<&str, &Row> = rows.iter().map(|r| (r.id.as_str(), r)).collect();
+    if wants_values {
+        // RS-135: what the response would carry is known from the stored sizes, so refuse
+        // before reading a single body. RFC 8620 §5.1: `requestTooLarge` is the method error
+        // for a /get that asks for more than the server will process in one call.
+        let cap = |len: usize| match usize::try_from(max_bytes) {
+            Ok(m) if m > 0 => len.min(m),
+            _ => len,
+        };
+        let total: usize = ids
+            .iter()
+            .filter_map(|id| by_id.get(id.as_str()))
+            .map(|r| cap(message::armored_len(usize::try_from(r.size).unwrap_or(0))))
+            .fold(0, usize::saturating_add);
+        if total > MAX_BODY_VALUES_BYTES {
+            return Err(Fail::Method(
+                "requestTooLarge",
+                format!(
+                    "the body values would be {total} bytes; at most {MAX_BODY_VALUES_BYTES} per response: ask for fewer ids or set maxBodyValueBytes"
+                ),
+            ));
+        }
+    }
     let (mut list, mut not_found) = (vec![], vec![]);
     for id in ids {
         let Some(r) = by_id.get(id.as_str()) else {

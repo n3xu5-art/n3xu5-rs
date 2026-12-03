@@ -348,3 +348,96 @@ async fn request_and_method_errors_follow_rfc_8620() {
     let r = j.raw("{}".into(), "application/json").await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
 }
+
+async fn user_id(state: &AppState, handle: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
+        .bind(handle)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_fifth_request_at_once_gets_the_max_concurrent_requests_limit() {
+    let (_, state) = Client::new().await;
+    let mut j = Jmap::new(&state, "alice").await;
+    let a = j.acct.clone();
+    let body = json!({"using": CAPS, "methodCalls": [["Core/echo", {"accountId": a}, "e"]]});
+    let (alice, bob) = (user_id(&state, "alice").await, user_id(&state, "bob").await);
+
+    // Four requests in flight: the advertised maxConcurrentRequests.
+    let mut held: Vec<_> = (0..4).map(|_| state.jmap_permit(alice).unwrap()).collect();
+    let r = j.raw(body.to_string(), "application/json").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let v: Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(v["type"], "urn:ietf:params:jmap:error:limit");
+    assert_eq!(v["limit"], "maxConcurrentRequests");
+
+    // The limit is per account: bob is not held up.
+    assert!(state.jmap_permit(bob).is_some());
+
+    // One finishes, and the next request runs.
+    held.pop();
+    let r = j.raw(body.to_string(), "application/json").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // Its permit came back when it ended.
+    assert!(state.jmap_permit(alice).is_some());
+}
+
+#[tokio::test]
+async fn email_get_refuses_more_body_values_than_the_response_cap_with_request_too_large() {
+    let (_, state) = Client::new().await;
+    let mut j = Jmap::new(&state, "alice").await;
+    let a = j.acct.clone();
+    // Three stored messages of 10 MB each would be about 40 MB of armored body values.
+    sqlx::query(
+        "UPDATE mail_objects SET size = 10000000
+         WHERE parent_id IS NULL AND user_id = (SELECT id FROM users WHERE handle = 'alice')",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+    let get = |extra: Value| {
+        let mut args = json!({"accountId": a, "properties": ["bodyValues"],
+                              "fetchTextBodyValues": true});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!([["Email/get", args, "g"]])
+    };
+    let out = j.call(get(json!({}))).await;
+    assert_eq!(out[0][0], "error", "{}", out[0]);
+    assert_eq!(out[0][1]["type"], "requestTooLarge");
+    // Truncating brings it under the cap, and so does not asking for the values.
+    let out = j.call(get(json!({"maxBodyValueBytes": 1000}))).await;
+    assert_eq!(out[0][0], "Email/get", "{}", out[0]);
+    let out = j
+        .call(json!([["Email/get", {"accountId": a, "properties": ["size"]}, "g"]]))
+        .await;
+    assert_eq!(out[0][0], "Email/get");
+}
+
+#[tokio::test]
+async fn downloads_are_sent_with_their_length_whole_and_in_pieces_alike() {
+    let (_, state) = Client::new().await;
+    let mut j = Jmap::new(&state, "alice").await;
+    let a = j.acct.clone();
+    let out = j
+        .call(json!([
+            ["Email/query", {"accountId": a}, "q"],
+            ["Email/get", {"accountId": a,
+                           "#ids": {"resultOf": "q", "name": "Email/query", "path": "/ids"},
+                           "properties": ["blobId", "size"]}, "g"],
+        ]))
+        .await;
+    for m in out[1][1]["list"].as_array().unwrap() {
+        let blob = m["blobId"].as_str().unwrap();
+        let r = j.get(&format!("/jmap/download/{a}/{blob}/m.eml")).await;
+        assert_eq!(r.status, StatusCode::OK);
+        let len = r.headers.get("content-length").unwrap().to_str().unwrap();
+        assert_eq!(len.parse::<usize>().unwrap(), r.body.len());
+        assert_eq!(r.body.len() as u64, m["size"].as_u64().unwrap());
+        assert!(r.body.starts_with("Date: "));
+        assert!(r.body.ends_with("-----END PGP MESSAGE-----\r\n"));
+    }
+}

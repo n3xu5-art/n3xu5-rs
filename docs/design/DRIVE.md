@@ -129,3 +129,20 @@ and its own Trash. `/spaces/{id}` for a shared folder now redirects to `/drive#g
 **Step 4 is done.** Private boards are at `/boards` (`static/js/boards.mjs`, renamed from `spaces.mjs`
 with the documents half removed). `/spaces` redirects to `/boards`, and `/spaces/{id}` to Drive or
 `/boards/{id}`.
+
+## 8. One folder tree for both drives (2026-12-14)
+
+`drive.rs` and `group_drive.rs` had the same folder tree twice: finding a live folder, moving
+without making a loop, trashing a folder with one timestamp, restoring (and bringing back to the
+root what lost its folder), and the steps of deleting a trashed folder. That now lives once in
+`crates/web/src/apps/drive_tree.rs`, over an `Owner` that is a member or a group.
+
+- **Who may do what stays in the route files.** The member side needs only a session; the group
+  side checks membership first (a 404 for a non-member), the key version on create and rename, and
+  the owner (or a file's uploader) before deleting forever. None of those checks moved.
+- **Every query still names the owner.** Each one is written once, with `OWNER` and `FILES` in
+  place of `user_id`/`group_id` and `user_files`/`group_files`, and a macro makes the two
+  `&'static str` copies at compile time. No SQL is put together at run time.
+- **Not shared:** create and rename (the group side seals with a key version the member side
+  doesn't have), trashing a single file (a member's goes through `/api/files`), and deleting a
+  file's stored body (each side does it its own way).

@@ -979,7 +979,12 @@ async fn api_files_upload(
     // `?folder=<id>`: Drive uploads into the folder on screen (DRIVE.md).
     let folder = match query(&uri, "folder").map(|f| f.parse::<i64>()) {
         None => None,
-        Some(Ok(id)) if super::group_drive::folder_of_group(&db, gid, id).await? => Some(id),
+        Some(Ok(id))
+            if super::drive_tree::live_folder(&db, super::drive_tree::Owner::Group(gid), id)
+                .await? =>
+        {
+            Some(id)
+        }
         Some(_) => return Ok(AppError::not_found().into_response()),
     };
     let too_big = || {

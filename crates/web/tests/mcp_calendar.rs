@@ -356,7 +356,7 @@ async fn events_round_trip_on_the_members_own_calendar() {
 }
 
 #[tokio::test]
-async fn one_members_token_never_reaches_anothers_private_events() {
+async fn a_token_never_reaches_another_members_private_events() {
     let (_, state) = Client::new().await;
     let bob = token(&state, "bob", "openid calendar").await;
     let carol = token(&state, "carol", "openid calendar").await;

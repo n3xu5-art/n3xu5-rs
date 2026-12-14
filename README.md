@@ -80,4 +80,16 @@ reference/     (gitignored) pinned export of WebDev/n3xu5 the port is checked ag
 
 ## License
 
-GPL-3.0-or-later. See [`LICENSE`](LICENSE).
+Free to copy, for any use, forever; nobody can copy it and then own n3xu5 (Nova, 2026-12-14).
+
+- **Code** (crates, bins, clients, workers, scripts, deploy, static/js): MIT OR Apache-2.0, at
+  your option. See [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).
+  Apache-2.0's patent grant ends for anyone who sues over the code.
+- **Specifications and documentation** (docs, upstream, tasks, static/learn): CC0 1.0, public
+  domain. See [`LICENSE-CC0`](LICENSE-CC0). Published openly as prior art.
+- **Third-party files keep their own licences:** `static/vendor/openpgp.min.mjs` (OpenPGP.js,
+  LGPL-3.0), the other files in `static/vendor/`, and the Obel Mono fonts in `static/fonts/`
+  (SIL OFL 1.1, see `static/fonts/OFL.txt`).
+- The n3xu5 name and any "n3xu5 validated" mark are not licensed by any of the above.
+
+Until 2026-12-14 the workspace was GPL-3.0-or-later; copies taken before then keep that licence.

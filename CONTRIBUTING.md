@@ -61,8 +61,9 @@ model reading it cold. In short:
 
 ## Licence
 
-The workspace is GPLv3 (see `LICENSE`, D-13). By contributing you agree your work is released
-under it. No CLA: you keep your copyright.
+Code is MIT OR Apache-2.0; specifications and documentation are CC0 1.0 (see the README's
+License section, D-13). By contributing you agree your work is released under the licence of the
+part you change. No CLA: you keep your copyright.
 
 ## Security problems
 

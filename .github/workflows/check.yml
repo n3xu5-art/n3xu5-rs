@@ -44,6 +44,10 @@ jobs:
       - name: wasm
         run: cargo build -p n3xu5-core -p n3xu5-api -p n3xu5-pgp -p n3xu5-client --target wasm32-unknown-unknown
       - name: tree
+        # The script counts plain `cargo tree` lines; colour codes would stop it removing the
+        # repeat markers and inflate the count.
+        env:
+          CARGO_TERM_COLOR: never
         run: scripts/tree-check.sh
 
   checks:

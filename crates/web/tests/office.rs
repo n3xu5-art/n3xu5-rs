@@ -14,8 +14,14 @@ use n3xu5_web::state::AppState;
 const OFFICE: &str = "office.n3xu5.art";
 const LOADER: &str = "\nimport init from './app.js';\nawait init();\n";
 
+/// A fresh fixture folder for each call. Tests run at the same time (one process each under
+/// nextest, threads under `cargo test`), and rewriting one shared `MANIFEST.json` let a test read
+/// it half written (main's CI, 2026-12-14).
 fn assets() -> std::path::PathBuf {
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("office-assets");
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("office-assets-{}-{n}", std::process::id()));
     let app = dir.join("wordcraft/0.12.0");
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(

@@ -9,7 +9,11 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check
+check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check cycle
+
+# The weekly cycle's ledger and week records (docs/CYCLE.md)
+cycle:
+    cargo run -q -p n3xu5-cycle -- check
 
 fmt-check:
     cargo fmt --all --check

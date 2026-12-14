@@ -20,6 +20,17 @@ use crate::rp::RpSite;
 use crate::session::{Session, Stage, lookup};
 use crate::state::AppState;
 
+/// Unwraps a helper's `Result<T, Box<Response>>` (`groups::gate`, `groups::session`), or
+/// returns the boxed response from the handler. Visible to every app module below.
+macro_rules! try_r {
+    ($e:expr) => {
+        match $e {
+            Ok(v) => v,
+            Err(r) => return Ok(*r),
+        }
+    };
+}
+
 pub mod account;
 pub mod admin;
 pub mod admin_members;

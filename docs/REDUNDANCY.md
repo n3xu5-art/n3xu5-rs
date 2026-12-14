@@ -33,6 +33,13 @@ first. Strike an item when its PR lands.
 
 10. **The IdP page preamble.** `email_code.rs`, `passkey.rs`, `recover.rs` and `join.rs` each open
     pages with `idp::require(&db, &headers, &[...])` and the same match; an extractor would hold it.
+12. **Three more in sign-in code.** `oidc-rp/src/http.rs` and `web/src/upstream.rs` fetch JSON
+    with the same capped read (26 lines); `rp.rs` builds a session the same way after its two
+    ID-token checks (25 lines); `email_code.rs`'s two form handlers open the same way (20 lines).
+
+Items 10 and 12 are sign-in code, so they wait until after the 12-16 deploy, to keep that
+deploy's sign-in review to what is already on its list. After #27 and #28 a scan of `crates/*/src`
+(jscpd, 15 lines or more) finds 0.34% duplicated, and these are most of it.
 
 ## Across n3xu5 and WebCraft
 

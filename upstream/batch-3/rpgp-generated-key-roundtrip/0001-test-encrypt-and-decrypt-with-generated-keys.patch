@@ -1,0 +1,198 @@
+From 032804036ed8f458a9328b434c60926433193f1c Mon Sep 17 00:00:00 2001
+From: n3xu5 <232478766+n3xu5-art@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 07:08:47 +0000
+Subject: [PATCH] test: encrypt and decrypt with generated keys
+
+Generate a key with an encryption subkey for each encryption key type,
+export its public key through armor, encrypt to the subkey (SEIPDv1 for
+v4 keys, SEIPDv2 for both) and decrypt with the secret key.
+
+Curve25519 and X448 keys run by default. NIST curves, RSA and
+password-protected keys are slow in debug builds and are ignored, as
+the builder's own slow tests are. ML-KEM keys run with the pqc feature.
+
+Closes #384
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tests/generated_key_roundtrip.rs | 168 +++++++++++++++++++++++++++++++
+ 1 file changed, 168 insertions(+)
+ create mode 100644 tests/generated_key_roundtrip.rs
+
+diff --git a/tests/generated_key_roundtrip.rs b/tests/generated_key_roundtrip.rs
+new file mode 100644
+index 0000000..c2470b7
+--- /dev/null
++++ b/tests/generated_key_roundtrip.rs
+@@ -0,0 +1,168 @@
++//! Encrypt to, and decrypt with, keys made by the key builder, for each encryption key type.
++//!
++//! The builder tests check the structure of generated keys; these check that the keys work.
++
++use pgp::{
++    composed::{
++        Deserializable, EncryptionCaps, KeyType, Message, MessageBuilder, SecretKeyParamsBuilder,
++        SignedPublicKey, SignedSecretKey, SubkeyParamsBuilder,
++    },
++    crypto::{
++        aead::{AeadAlgorithm, ChunkSize},
++        ecc_curve::ECCCurve,
++        sym::SymmetricKeyAlgorithm,
++    },
++    types::{KeyDetails, KeyVersion, Password},
++};
++use rand::{SeedableRng, rngs::ChaCha8Rng};
++
++const MSG: &str = "hello world\n";
++
++/// A key of `version` with a `primary` certifying primary key and one `encryption` subkey
++fn generate(
++    rng: &mut ChaCha8Rng,
++    version: KeyVersion,
++    primary: KeyType,
++    encryption: KeyType,
++    password: &str,
++) -> SignedSecretKey {
++    let mut subkey = SubkeyParamsBuilder::default();
++    subkey
++        .version(version)
++        .key_type(encryption)
++        .can_encrypt(EncryptionCaps::All);
++    if !password.is_empty() {
++        subkey.passphrase(Some(password.to_string()));
++    }
++
++    let mut params = SecretKeyParamsBuilder::default();
++    params
++        .version(version)
++        .key_type(primary)
++        .can_certify(true)
++        .primary_user_id("Alice <alice@example.org>".into())
++        .subkey(subkey.build().unwrap());
++    if !password.is_empty() {
++        params.passphrase(Some(password.to_string()));
++    }
++
++    params.build().unwrap().generate(rng).unwrap()
++}
++
++/// Encrypt `MSG` to the key's encryption subkey (from its public key, after an armor round
++/// trip), with SEIPDv2 and, where `v1`, also SEIPDv1, and decrypt each with the secret key.
++fn roundtrip(rng: &mut ChaCha8Rng, key: &SignedSecretKey, password: &str, v1: bool) {
++    let armored = SignedPublicKey::from(key.clone())
++        .to_armored_string(None.into())
++        .unwrap();
++    let (public, _) = SignedPublicKey::from_string(&armored).unwrap();
++    public.verify_bindings().unwrap();
++    assert_eq!(public.public_subkeys.len(), 1);
++    let enc = &public.public_subkeys[0].key;
++    assert_eq!(enc.version(), key.primary_key.version());
++
++    let mut sealed = Vec::new();
++    if v1 {
++        let mut builder = MessageBuilder::from_bytes("", MSG.as_bytes())
++            .seipd_v1(&mut *rng, SymmetricKeyAlgorithm::AES256);
++        builder.encrypt_to_key(&mut *rng, &enc).unwrap();
++        sealed.push(builder.to_vec(&mut *rng).unwrap());
++    }
++    let mut builder = MessageBuilder::from_bytes("", MSG.as_bytes()).seipd_v2(
++        &mut *rng,
++        SymmetricKeyAlgorithm::AES256,
++        AeadAlgorithm::Ocb,
++        ChunkSize::default(),
++    );
++    builder.encrypt_to_key(&mut *rng, &enc).unwrap();
++    sealed.push(builder.to_vec(&mut *rng).unwrap());
++
++    for bytes in sealed {
++        let message = Message::from_bytes(&bytes[..]).unwrap();
++        let mut decrypted = message
++            .decrypt(&Password::from(password), key)
++            .expect("decrypt");
++        assert_eq!(decrypted.as_data_string().unwrap(), MSG);
++    }
++}
++
++fn check(version: KeyVersion, primary: KeyType, encryption: &[KeyType], password: &str) {
++    let mut rng = ChaCha8Rng::seed_from_u64(0);
++    for enc in encryption {
++        let key = generate(&mut rng, version, primary.clone(), enc.clone(), password);
++        // SEIPDv1 goes with v4 keys; v6 keys get SEIPDv2 only
++        roundtrip(&mut rng, &key, password, version == KeyVersion::V4);
++    }
++}
++
++#[test]
++fn generated_v4_keys_roundtrip() {
++    check(
++        KeyVersion::V4,
++        KeyType::Ed25519Legacy,
++        &[
++            KeyType::ECDH(ECCCurve::Curve25519Legacy),
++            KeyType::X25519,
++            KeyType::X448,
++        ],
++        "",
++    );
++}
++
++#[test]
++fn generated_v6_keys_roundtrip() {
++    check(
++        KeyVersion::V6,
++        KeyType::Ed25519,
++        &[KeyType::X25519, KeyType::X448],
++        "",
++    );
++}
++
++#[test]
++#[ignore] // slow in debug mode
++fn generated_nist_keys_roundtrip() {
++    let nist = [
++        KeyType::ECDH(ECCCurve::P256),
++        KeyType::ECDH(ECCCurve::P384),
++        KeyType::ECDH(ECCCurve::P521),
++    ];
++    check(KeyVersion::V4, KeyType::Ed25519Legacy, &nist, "");
++    check(KeyVersion::V6, KeyType::Ed25519, &nist, "");
++}
++
++#[test]
++#[ignore] // slow in debug mode: the default S2K of a v6 key is Argon2
++fn generated_protected_keys_roundtrip() {
++    check(
++        KeyVersion::V4,
++        KeyType::Ed25519Legacy,
++        &[KeyType::X25519],
++        "secret",
++    );
++    check(
++        KeyVersion::V6,
++        KeyType::Ed25519,
++        &[KeyType::X25519],
++        "secret",
++    );
++}
++
++#[test]
++#[ignore] // slow in debug mode
++fn generated_rsa_keys_roundtrip() {
++    for version in [KeyVersion::V4, KeyVersion::V6] {
++        check(version, KeyType::Rsa(2048), &[KeyType::Rsa(2048)], "");
++    }
++}
++
++#[cfg(feature = "pqc")]
++#[test]
++fn generated_pqc_keys_roundtrip() {
++    check(
++        KeyVersion::V6,
++        KeyType::Ed25519,
++        &[KeyType::MlKem768X25519, KeyType::MlKem1024X448],
++        "",
++    );
++}
+-- 
+2.43.0
+

@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 301 (301 distinct method/path pairs)
+- **Registrations:** 303 (303 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -22,7 +22,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/.well-known/oauth-protected-resource` | `resource_metadata` | `crates/web/src/mcp.rs:64` | site |
 | GET | `/.well-known/oauth-protected-resource/mcp` | `resource_metadata` | `crates/web/src/mcp.rs:63` | site |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:65` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:93` | any |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:94` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |
@@ -306,6 +306,8 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/support/t/{*rest}` | `thread` | `crates/web/src/apps/support.rs:29` | site |
 | GET | `/terms` | `terms` | `crates/web/src/apps/policy.rs:38` | site |
 | GET | `/theme.css` | `theme_css` | `crates/web/src/apps/settings.rs:28` | site |
+| GET | `/upstream/{id}/callback` | `callback` | `crates/web/src/upstream.rs:331` | idp |
+| GET | `/upstream/{id}/start` | `start` | `crates/web/src/upstream.rs:330` | idp |
 | GET | `/verify` | `verify_page` | `crates/web/src/idp.rs:77` | idp |
 | POST | `/verify` | `verify_totp` | `crates/web/src/idp.rs:77` | idp |
 | POST | `/verify/email` | `verify` | `crates/web/src/email_code.rs:43` | idp |

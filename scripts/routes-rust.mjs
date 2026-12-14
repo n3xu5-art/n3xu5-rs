@@ -333,7 +333,7 @@ function hostFor(file) {
   if (relative.startsWith('crates/web/src/apps/') || relative.startsWith('crates/web/src/jmap/')) return 'site';
   if (base === 'rp.rs' || base === 'mail_bridge.rs' || base === 'mcp.rs') return 'site';
   if (
-    ['idp.rs', 'oidc.rs', 'recover.rs', 'passkey.rs', 'email_code.rs', 'split.rs', 'security.rs', 'join.rs'].includes(
+    ['idp.rs', 'oidc.rs', 'recover.rs', 'passkey.rs', 'email_code.rs', 'split.rs', 'security.rs', 'join.rs', 'upstream.rs'].includes(
       base,
     )
   ) {

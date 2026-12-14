@@ -11,11 +11,11 @@
       "why": "Nothing goes out on Wednesday past an unanswered confirmation. Claude rewrites the list from what landed since the last deploy on Tuesday 12-15 evening (queue row 50).",
       "due": "2026-12-15",
       "how": [
-        { "text": "Wait for Claude to post the 12-16 list on Tuesday evening. It is written into the weekly deploy runbook." },
-        { "text": "Read the list: migrations first, then anything that touches sign-in, then the rest.", "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/RUNBOOK-weekly-deploy.md" },
-        { "text": "Answer each line in the chat with yes or not yet. One not yet holds the whole deploy." }
+        { "text": "Read the prepared list: every change since the last deploy (12-02) in n3xu5-rs, and everything in WebCraft's first release, each with its risk, what to test by hand, and a ship or hold suggestion. Migrations first, then sign-in, then the rest.", "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/deploys/2026-12-16.md" },
+        { "text": "On Tuesday evening Claude checks the list against main again and adds a line for anything that landed after it was written." },
+        { "text": "Answer each sign-in line, and the list as a whole, in the chat with yes or not yet. One not yet holds the whole deploy." }
       ],
-      "source": { "repo": "n3xu5-rs", "path": "tasks/QUEUE.md" },
+      "source": { "repo": "n3xu5-rs", "path": "docs/deploys/2026-12-16.md" },
       "status": "open",
       "added_on": "2026-12-14",
       "added_by": "Claude"

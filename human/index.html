@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Your steps · n3xu5</title>
+  <link rel="stylesheet" href="portal.css">
+</head>
+<body>
+  <a class="skip" href="#steps">Skip to your steps</a>
+  <header>
+    <h1>Your steps</h1>
+    <p class="lede">What only you can do for n3xu5 and WebCraft. Each step says why it's yours, what to click or run, and where the full story is.</p>
+    <p class="promise">This page never acts for you and holds no secrets. Ticking a step only remembers it in this browser and gives you a line to paste to Claude.</p>
+  </header>
+
+  <nav aria-label="Filter">
+    <fieldset>
+      <legend>Project</legend>
+      <label><input type="radio" name="project" value="all" checked> All</label>
+      <label><input type="radio" name="project" value="n3xu5"> n3xu5</label>
+      <label><input type="radio" name="project" value="webcraft"> WebCraft</label>
+      <label><input type="radio" name="project" value="artcraft"> ArtCraft</label>
+      <label><input type="radio" name="project" value="other"> Other</label>
+    </fieldset>
+    <fieldset>
+      <legend>What I have on hand</legend>
+      <label><input type="radio" name="where" value="all" checked> Show everything</label>
+      <label><input type="radio" name="where" value="phone"> My phone</label>
+      <label><input type="radio" name="where" value="browser"> A browser</label>
+    </fieldset>
+  </nav>
+
+  <main id="steps">
+    <p id="status" role="status">Loading your steps…</p>
+    <section aria-labelledby="h-ready">
+      <h2 id="h-ready">Ready now <span class="count" id="n-ready"></span></h2>
+      <ol id="ready" class="steps"></ol>
+    </section>
+    <section aria-labelledby="h-waiting">
+      <h2 id="h-waiting">Waiting on something first <span class="count" id="n-waiting"></span></h2>
+      <ol id="waiting" class="steps"></ol>
+    </section>
+    <details>
+      <summary><h2 id="h-done">Done <span class="count" id="n-done"></span></h2></summary>
+      <ol id="done" class="steps"></ol>
+    </details>
+  </main>
+
+  <footer>
+    <p>Steps come from <code>human/steps.json</code> in n3xu5-rs. Agents add to it; <code>just steps-check</code> keeps it honest. <span id="source"></span></p>
+  </footer>
+
+  <template id="step-tpl">
+    <li class="step">
+      <article>
+        <header>
+          <h3 class="title"></h3>
+          <p class="meta"></p>
+        </header>
+        <p class="why"></p>
+        <p class="waits"></p>
+        <ol class="how"></ol>
+        <p class="note"></p>
+        <p class="source"></p>
+        <div class="tick">
+          <label><input type="checkbox" class="did"> I did this</label>
+          <div class="tell" hidden>
+            <p>Paste this to Claude so the list gets updated:</p>
+            <div class="copyrow"><code class="tell-line"></code><button type="button" class="copy">Copy</button></div>
+          </div>
+        </div>
+      </article>
+    </li>
+  </template>
+
+  <script src="portal.js"></script>
+</body>
+</html>

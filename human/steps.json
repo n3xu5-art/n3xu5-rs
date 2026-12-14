@@ -1,0 +1,261 @@
+{
+  "$schema": "./steps.schema.json",
+  "version": 1,
+  "steps": [
+    {
+      "id": "n3xu5-deploy-12-16-signoff",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "anywhere",
+      "title": "Answer the confirmations for the 12-16 deploy",
+      "why": "Nothing goes out on Wednesday past an unanswered confirmation. Claude rewrites the list from what landed since the last deploy on Tuesday 12-15 evening (queue row 50).",
+      "due": "2026-12-15",
+      "how": [
+        { "text": "Wait for Claude to post the 12-16 list on Tuesday evening. It is written into the weekly deploy runbook." },
+        { "text": "Read the list: migrations first, then anything that touches sign-in, then the rest.", "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/RUNBOOK-weekly-deploy.md" },
+        { "text": "Answer each line in the chat with yes or not yet. One not yet holds the whole deploy." }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "tasks/QUEUE.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-deploy-12-16",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Run the weekly deploy, Wednesday 12-16 at 01:00 Eastern",
+      "why": "Production changes only go out in the weekly window and only when you run them. 12-02 was the last deploy; 12-09 didn't run.",
+      "due": "2026-12-16",
+      "how": [
+        { "text": "Deploy the server. It runs a canary on a copy of live data and takes a backup before it swaps; if either fails nothing changes.", "command": "cd ~/DevOps/Native/n3xu5-rs && deploy/redeploy.sh" },
+        { "text": "Check it from outside. Both lines must say 200.", "command": "curl -s -o /dev/null -w \"site %{http_code}\\n\" https://n3xu5.art/ && curl -s -o /dev/null -w \"sso %{http_code}\\n\" https://sso.n3xu5.art/.well-known/openid-configuration" },
+        { "text": "Sign in as yourself and open mail, files and settings." },
+        { "text": "If it didn't come up, run the one rollback command the deploy printed, then tell Claude what it said. Don't try a second deploy the same night." }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "docs/RUNBOOK-weekly-deploy.md" },
+      "waits_on": ["n3xu5-deploy-12-16-signoff"],
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-signin-clients-mythos-zines",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Register the MythOS and Forsyth Zines sign-in clients",
+      "why": "Neither site can sign anyone in through n3xu5 until its client exists. The 12-02 deploy record lists this as not done that night.",
+      "how": [
+        { "text": "Have each site's secret prompt ready: each command prints a secret once." },
+        { "text": "On the box, with the live database path from /opt/n3xu5d/config.toml, add MythOS (fill in its host).", "command": "n3x oidc client add --db <database> --id mythos --label \"MythOS\" --redirect https://<the MythOS host>/auth/callback" },
+        { "text": "Add Forsyth Zines.", "command": "n3x oidc client add --db <database> --id forsythzines --label \"Forsyth Zines research\" --redirect https://forsythzines.art/research/callback --require-scope zines:research" },
+        { "text": "Finish each list on your laptop: ~/DevOps/WebDev/mythos-os/worker/README.md and ~/DevOps/WebDev/ForsythZines/gate/README.md." },
+        { "text": "Give zines:research to the members who should reach the research section; grants didn't carry over from the old site." }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "docs/RUNBOOK-weekly-deploy.md" },
+      "note": "The runbook files this under a deploy night; each command still waits for your go.",
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-archive-js-cloudflare",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "browser",
+      "title": "Delete the dormant Cloudflare Workers of the old JS site and archive its repo",
+      "why": "The data is already exported to encrypted B2 (12-02). Deleting the Workers and archiving the repo are account changes only you make (D-37).",
+      "how": [
+        { "text": "Open the retirement plan and go to step 5, the Cloudflare leftovers.", "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/ARCHIVE-JS.md" },
+        { "text": "In the Cloudflare dashboard, delete the Workers it names (auth, n3xu5-home, n3xu5-pages, management-portal). Keep the data." },
+        { "text": "On GitHub, open the old homepage repo's Settings and choose Archive this repository. Keep it private: it names a real member." }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "docs/ARCHIVE-JS.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-media-library",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Finish the media library move to B2",
+      "why": "The upload, the encryption password and the Jellyfin library all need your hands and your password vault.",
+      "how": [
+        { "text": "Plug in the Lexar drive." },
+        { "text": "Run the one sudo block from the media design doc (it sets up /srv/media and user_allow_other).", "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/design/MEDIA.md" },
+        { "text": "Put the crypt password in Passwords.kdbx. The Lexar's copy is only freed once this is done and the check shows no differences." },
+        { "text": "Add the library in Jellyfin." }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "docs/design/MEDIA.md" },
+      "note": "Claude hasn't checked how far the upload has got since 12-02.",
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-uncommitted-change-jar",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "laptop",
+      "title": "Say what to do with the uncommitted work in change-jar and sensitive-archive",
+      "why": "Both folders hold another session's uncommitted work, so an agent can't add the check gate there until you say keep, commit or drop (queue row 1).",
+      "how": [
+        { "text": "Look at git status in each folder on your laptop." },
+        { "text": "Tell Claude for each: commit it as it is, keep it aside, or drop it." }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "tasks/QUEUE.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-information-classes",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "laptop",
+      "title": "Pick which information-classes ladder wins",
+      "why": "Two notes in the vault use the same C0 to C5 labels with different meanings, so links to information-classes are ambiguous.",
+      "how": [
+        { "text": "Read finding 2 of the audit in your vault: 00-core/reports/eightfold-audit-apparatus-2026-11-27.md." },
+        { "text": "Choose 00-core (public, walled, shared, private, sensitive, secret) or 40-reference (reference, business, personal and so on), and tell Claude." }
+      ],
+      "source": { "path": "(vault) 00-core/reports/eightfold-audit-apparatus-2026-11-27.md" },
+      "note": "The vault's exact folder on your laptop isn't recorded in the repo.",
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-governance-path",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "laptop",
+      "title": "Choose the governance path",
+      "why": "The holding body, co-op and company layers wait on your pick.",
+      "how": [
+        { "text": "Read 00-core/governance/governance-options.md in your vault." },
+        { "text": "Tell Claude which option, or what to change in it." }
+      ],
+      "source": { "path": "(vault) 00-core/governance/governance-options.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "opencampus-charter-review",
+      "project": "other",
+      "kind": "review",
+      "where": "laptop",
+      "title": "Review OpenCampus's charter draft before it's published",
+      "why": "It speaks for the project, so it goes out only once you've read it.",
+      "how": [
+        { "text": "Open ~/DevOps/WebDev/opencampus/docs/CHARTER.md." },
+        { "text": "Tell Claude it's fine, or what to change." }
+      ],
+      "source": { "path": "~/DevOps/WebDev/opencampus/docs/CHARTER.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "autocraft-readonly-token",
+      "project": "artcraft",
+      "kind": "do",
+      "where": "browser",
+      "title": "Make a read-only GitHub token for the AutoCraft pilot",
+      "why": "Tokens are account security, so only you make them. It goes in the pilot's own gh folder, never in a chat or a file in a repo.",
+      "how": [
+        { "text": "Follow the token section of ~/DevOps/docs/AUTOCRAFT-PILOT.md on your laptop." },
+        { "text": "Tell Claude it's in place. Don't paste the token anywhere." }
+      ],
+      "source": { "path": "~/DevOps/docs/AUTOCRAFT-PILOT.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "artcraft-upstream-drafts-0005-0008",
+      "project": "artcraft",
+      "kind": "post",
+      "where": "browser",
+      "title": "Post the ArtCraft upstream drafts 0005 to 0008, or say which to drop",
+      "why": "Each is a public post in your name to ArtCraft's maintainers: the web gateway, release.json, open links, and the LightCraft and PhotoCraft bridges.",
+      "how": [
+        { "text": "Read the drafts.", "link": "https://github.com/n3xu5-art/n3xu5-rs/tree/main/upstream/artcraft" },
+        { "text": "Post each where it says, or tell Claude which to drop. 0008 asks PhotoCraft to review open work, not duplicate it." }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "upstream/artcraft" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "webcraft-artcraft-2220-reply",
+      "project": "webcraft",
+      "kind": "post",
+      "where": "browser",
+      "title": "Post the drafted reply on ArtCraft issue 2220",
+      "why": "It answers the WebCraft comments of 11-24 to 11-30; a reply there goes out in your name.",
+      "how": [
+        { "text": "Ask Claude for the drafted reply, read it, then post it on the issue yourself or tell Claude to." }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "tasks/QUEUE.md" },
+      "note": "Queue row 54 says a reply is drafted; this list doesn't say where the draft is kept.",
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "webcraft-rpgp-expiry-upstream",
+      "project": "webcraft",
+      "kind": "post",
+      "where": "anywhere",
+      "title": "Say whether Claude may offer the key-expiry change to rPGP upstream",
+      "why": "WC-37f: an expiry option for rPGP's key builder, offered to the rPGP maintainers. A post on someone else's project waits for your go.",
+      "how": [
+        { "text": "Read the paragraph on the fix in WebCraft's design notes (search for WC-37f).", "link": "https://github.com/n3xu5-art/webcraft/blob/main/docs/design.md" },
+        { "text": "Tell Claude yes or not yet." }
+      ],
+      "source": { "repo": "webcraft", "path": "docs/design.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "webcraft-html-css-rfc",
+      "project": "webcraft",
+      "kind": "post",
+      "where": "anywhere",
+      "title": "Say whether to post the HTML tree and CSS proposal to the Craft maintainers",
+      "why": "Decided 11-19: build here, post later. The crate exists now, so the post waits only on your go.",
+      "how": [
+        { "text": "Read the draft.", "link": "https://github.com/n3xu5-art/webcraft/blob/main/docs/upstream/craft-html-tree-and-css.md" },
+        { "text": "Tell Claude yes, not yet, or what to change." }
+      ],
+      "source": { "repo": "webcraft", "path": "docs/upstream/craft-html-tree-and-css.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    },
+    {
+      "id": "webcraft-cloudflare-real-check",
+      "project": "webcraft",
+      "kind": "do",
+      "where": "browser",
+      "title": "Allow the real Cloudflare publishing check, with a token you make",
+      "why": "Publishing to Cloudflare is only tested against a stand-in. The real check needs your go and an API token from your account.",
+      "how": [
+        { "text": "Read what the check does in WebCraft's gaps list (WC-16d).", "link": "https://github.com/n3xu5-art/webcraft/blob/main/docs/gaps.md" },
+        { "text": "If you want it run, make a Cloudflare API token limited to one test account and keep it on your laptop. Tell Claude when it's there; never paste it." }
+      ],
+      "source": { "repo": "webcraft", "path": "docs/gaps.md" },
+      "status": "open",
+      "added_on": "2026-12-14",
+      "added_by": "Claude"
+    }
+  ]
+}

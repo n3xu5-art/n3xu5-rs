@@ -30,6 +30,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 ## Waiting on Nova
 
+Each of these also has a step with links and commands in `human/steps.json`, shown by the portal (`just steps-serve`; `human/README.md`). Keep the two in step until this table is retired.
+
 | What | Where the steps are |
 |---|---|
 | Archiving the JS site, D-37: your go for the D1/R2 export, then deleting the dormant Workers and p0rkch0p-intake's (D-45) in the 11-25 window; archiving the GitHub repo in its settings | `docs/ARCHIVE-JS.md` |

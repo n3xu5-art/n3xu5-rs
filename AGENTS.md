@@ -15,6 +15,7 @@ before touching anything.** If you were started with a task ID, do that task and
 | `scenarios/` | HTTP parity scenarios | a port is done when its scenarios pass on **both** servers |
 | `reference/` | pinned read-only export of `WebDev/n3xu5` (`just ref-sync`) | **read it, never edit it.** It's what the port is checked against |
 | `tasks/` | the round spec, `spike-pgp/` | read-only for agents |
+| `human/` | Nova's steps portal: `steps.json` lists what only she can do | add a step when work reaches something only Nova can do; rules in `human/README.md`, checked by `just steps-check` |
 
 ## The gate
 

@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes tree scenarios
+check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check
 
 fmt-check:
     cargo fmt --all --check
@@ -59,6 +59,14 @@ routes:
 # server's real tokens is in crates/web/tests/oidc.rs.
 web-client:
     node clients/web/oidc-rp.test.mjs
+
+# Nova's steps (human/steps.json): the schema plus ids, waits_on, links and no secrets
+steps-check:
+    node scripts/steps-check.mjs
+
+# The steps portal on http://127.0.0.1:8787/ (human/ only, local file, unpushed steps included)
+steps-serve:
+    node scripts/steps-serve.mjs
 
 # The crates native clients and the browser will share must stay wasm-buildable.
 wasm:

@@ -223,6 +223,46 @@ def check_slim() -> None:
         print(f"  note still being weighed, no verdict yet: {', '.join(open_rows)}")
 
 
+TENANT = re.compile(r"(?<![A-Za-z0-9-])n3xu5\.art\b")
+
+
+def check_tenant() -> None:
+    """AGENTS.md: code never assumes n3xu5.art. Test code is skipped: everything from a
+    file's first `#[cfg(test)]` on, and the tests/ folders. Comments are skipped too."""
+    print("no hardcoded tenant (AGENTS.md)")
+    p = SPEC / "known/tenant.json"
+    known = load_json(p)
+    if not validate("known", p, known):
+        return
+    used = [False] * len(known["entries"])
+    hits = bad = 0
+    files = sorted(f for top in ("crates", "bins") for f in (ROOT / top).glob("*/src/**/*.rs"))
+    for f in files:
+        r = rel(f)
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.strip()
+            if code.startswith("#[cfg(test)]"):
+                break
+            if code.startswith("//") or not TENANT.search(code):
+                continue
+            hits += 1
+            match = [i for i, e in enumerate(known["entries"]) if e["file"] == r and e["contains"] in line]
+            if not match:
+                bad += 1
+                fail(f"{r}:{n} names n3xu5.art; take the tenant from the Host header and config, or list it in {rel(p)} with a reason")
+            for i in match:
+                used[i] = True
+    for e, u in zip(known["entries"], used):
+        if not u:
+            bad += 1
+            fail(f"{rel(p)}: {e['file']} no longer has {e['contains']!r}; delete the entry")
+    counts = {w: sum(1 for e in known["entries"] if e["why"] == w) for w in ("default", "parity", "open")}
+    if not bad:
+        ok(f"{len(files)} source files; {hits} lines name n3xu5.art, each listed with a reason")
+    if counts["open"]:
+        print(f"  note {counts['open']} listed as open, still to fix; {counts['default']} operator defaults; {counts['parity']} kept for parity")
+
+
 def check_scenarios() -> None:
     print("scenarios (scenarios/**/*.toml)")
     files = sorted(Path(p) for p in glob.glob(str(ROOT / "scenarios/**/*.toml"), recursive=True))
@@ -469,6 +509,7 @@ def main() -> int:
     check_machines()
     check_dependencies()
     check_slim()
+    check_tenant()
     check_scenarios()
     check_routes(known)
     check_courses()

@@ -1,0 +1,79 @@
+{
+  "$schema": "../schema/known.schema.json",
+  "note": "Places outside tests where the server names n3xu5.art itself. A new one fails `just spec`; fixing one means deleting its entry here.",
+  "rule": "no-hardcoded-tenant",
+  "entries": [
+    {
+      "file": "bins/n3x/src/main.rs",
+      "contains": "default_value = \"n3xu5.art\"",
+      "why": "default",
+      "note": "the n3x CLI's --site flag"
+    },
+    {
+      "file": "bins/n3x/src/main.rs",
+      "contains": "default_value = \"sso.n3xu5.art\"",
+      "why": "default",
+      "note": "the n3x CLI's --idp flag"
+    },
+    {
+      "file": "bins/n3x/src/smoke.rs",
+      "contains": "\"n3xu5.art\".into()",
+      "why": "default",
+      "note": "smoke test host when the config names none"
+    },
+    {
+      "file": "bins/n3xu5-app/src/main.rs",
+      "contains": "unwrap_or_else(|_| \"n3xu5.art\"",
+      "why": "default",
+      "note": "N3XU5_SITE unset"
+    },
+    {
+      "file": "bins/n3xu5-app/src/main.rs",
+      "contains": "unwrap_or_else(|_| \"sso.n3xu5.art\"",
+      "why": "default",
+      "note": "N3XU5_IDP unset"
+    },
+    {
+      "file": "crates/site/src/config.rs",
+      "contains": "\"https://sso.n3xu5.art\".into()",
+      "why": "default",
+      "note": "serde default for the issuer"
+    },
+    {
+      "file": "crates/web/src/apps/calendar.rs",
+      "contains": "format!(\"evt-{}@n3xu5.art\"",
+      "why": "parity",
+      "note": "event UIDs copy the reference's randToken() + '@n3xu5.art'; every tenant's events carry n3xu5.art"
+    },
+    {
+      "file": "crates/web/src/apps/admin.rs",
+      "contains": "placeholder=\\\"zines@n3xu5.art\\\"",
+      "why": "open",
+      "note": "placeholder text shows n3xu5.art on every tenant's admin page"
+    },
+    {
+      "file": "crates/web/src/apps/admin.rs",
+      "contains": "placeholder=\\\"them@n3xu5.art\\\"",
+      "why": "open",
+      "note": "as above"
+    },
+    {
+      "file": "crates/web/src/apps/project.rs",
+      "contains": "placeholder=\\\"{p}@n3xu5.art\\\"",
+      "why": "open",
+      "note": "project alias placeholder, in both alias forms"
+    },
+    {
+      "file": "crates/web/src/apps/project.rs",
+      "contains": "An alias like <code>{p}@n3xu5.art</code>",
+      "why": "open",
+      "note": "project alias hint"
+    },
+    {
+      "file": "crates/web/src/user_pages.rs",
+      "contains": "hosted on <a href=\\\"https://n3xu5.art\\\">",
+      "why": "open",
+      "note": "user page footer; may be meant as the host's credit, which is Nova's call"
+    }
+  ]
+}

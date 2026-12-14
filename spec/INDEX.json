@@ -394,14 +394,23 @@
     {
       "id": "no-hardcoded-tenant",
       "title": "No hardcoded tenant",
-      "kind": "convention",
+      "kind": "standard",
       "status": "active",
       "stage": "albedo",
       "rule": "Code never assumes n3xu5.art; the tenant comes from the Host header plus config.",
-      "enforced_by": null,
+      "enforced_by": {
+        "recipe": "spec",
+        "files": [
+          "scripts/spec-check.py",
+          "spec/known/tenant.json"
+        ],
+        "ci": ".github/workflows/spec.yml"
+      },
       "sources": [
         "AGENTS.md"
-      ]
+      ],
+      "schema": "spec/schema/known.schema.json",
+      "notes": "The check reads server code outside tests for the bare name n3xu5.art. Today's breaks are listed in spec/known/tenant.json, each as an operator default, a parity copy or open; any new one fails, and the list only shrinks on purpose."
     },
     {
       "id": "no-secrets-in-output",

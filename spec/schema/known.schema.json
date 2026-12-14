@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/spec/schema/known.schema.json",
+  "title": "Known exceptions to a checked rule",
+  "description": "A list of places in the code that break a rule today, each with a reason. The check fails on any break that isn't listed and on any listed entry it can no longer find, so the list only shrinks on purpose. `default` is an operator default that config or a flag replaces; `parity` copies the reference's behaviour on purpose; `open` is a real break still to fix.",
+  "type": "object",
+  "required": ["note", "rule", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "note": { "type": "string" },
+    "rule": { "description": "The INDEX.json id these entries are exceptions to.", "type": "string" },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "contains", "why"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string", "pattern": "^(crates|bins)/[^/]+/src/.+\\.rs$" },
+          "contains": { "description": "Text on the offending line, long enough to pick it out.", "type": "string", "minLength": 8 },
+          "why": { "enum": ["default", "parity", "open"] },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  }
+}

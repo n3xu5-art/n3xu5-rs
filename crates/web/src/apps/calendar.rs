@@ -1127,7 +1127,25 @@ async fn api_events(app: App, State(state): State<AppState>) -> Result<Response,
     }
     let mut rows: Vec<&SqliteRow> = order.iter().map(|id| by_id[id]).collect();
     rows.sort_by_key(|r| col_i64(r, "starts_at").unwrap_or_default());
-    let items: Vec<String> = rows.into_iter().map(row_json).collect();
+    // The caller's own answer to each, so a client shows it without asking per event (queue
+    // row 53). Not in the reference's rows: the parity scenario normalizes it away.
+    let answers: std::collections::HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>(
+        "SELECT event_id, rsvp FROM event_actions WHERE user_id = ? AND rsvp IS NOT NULL",
+    )
+    .bind(uid)
+    .fetch_all(&db)
+    .await?
+    .into_iter()
+    .collect();
+    let items: Vec<String> = rows
+        .into_iter()
+        .map(|r| {
+            let mine = col_i64(r, "id")
+                .and_then(|id| answers.get(&id))
+                .map_or_else(|| "null".to_string(), |a| rows::json_str(a));
+            row_json_with(r, &[("my_rsvp", mine)])
+        })
+        .collect();
     Ok(json(StatusCode::OK, format!("[{}]", items.join(","))))
 }
 

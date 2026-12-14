@@ -22,6 +22,16 @@ pub struct EventDetail {
     pub shares: Vec<CalendarShare>,
 }
 
+/// One event in `GET /api/cal/events`: the row, plus the caller's own RSVP (`going`, `maybe`,
+/// `no`, or `None` when they haven't answered). n3xu5d only; the reference sends the row alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedEvent {
+    #[serde(flatten)]
+    pub event: Event,
+    #[serde(default)]
+    pub my_rsvp: Option<String>,
+}
+
 /// Fields shared by create and update. `starts_at`/`ends_at` are **date strings** run through
 /// JavaScript `Date.parse` and stored as unix seconds. A port must accept the same formats.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -111,7 +121,7 @@ pub struct Shared {
 
 endpoint!(
     /// Events the caller owns, was shared, or can see via a project (or public), sorted by start.
-    ListEvents: Get "/api/cal/events", () => Vec<Event>
+    ListEvents: Get "/api/cal/events", () => Vec<ListedEvent>
 );
 endpoint!(GetEvent: Get "/api/cal/event", EventId => EventDetail);
 endpoint!(CreateEvent: Post "/api/cal/event", EventCreate => EventSaved);

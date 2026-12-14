@@ -18,25 +18,9 @@ use n3xu5_board::play::Play;
 use n3xu5_board::seat::{MAX_SEATS, Seat};
 
 use super::App;
-use super::games::query;
+use super::games::{self, Replayed, capital, fresh_seed, query, replayed, seat_name};
 
 const PATH: &str = "/games/conquest";
-/// A game link longer than this is refused before replaying (a long game is a few thousand).
-const MAX_G: usize = 24_000;
-
-fn seat_name(seat: Seat) -> String {
-    if seat.0 == 0 {
-        "you".to_string()
-    } else {
-        format!("computer {}", seat.0)
-    }
-}
-
-fn capital(s: &str) -> String {
-    let mut c = s.chars();
-    c.next()
-        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
-}
 
 fn map_title(map: MapId) -> &'static str {
     match map {
@@ -54,27 +38,7 @@ fn troops_word(n: u32) -> String {
 }
 
 fn refused(app: &App, why: &str) -> Response {
-    let body = format!(
-        "<h1>Conquest</h1>\n<p class=\"hint\" role=\"status\">That game can't be played on: {}.</p>\n<p class=\"hint\"><a href=\"{PATH}\">new game</a> · <a href=\"/games\">all games</a></p>",
-        super::esc(why)
-    );
-    super::doc(
-        "conquest",
-        &body,
-        StatusCode::BAD_REQUEST,
-        app.session.as_ref(),
-        "",
-    )
-}
-
-fn fresh_seed() -> u64 {
-    let mut bytes = [0u8; 8];
-    if getrandom::getrandom(&mut bytes).is_ok() {
-        return u64::from_le_bytes(bytes);
-    }
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as u64)
+    games::refused(app, "Conquest", "conquest", PATH, why)
 }
 
 pub async fn page(app: App, OriginalUri(uri): OriginalUri) -> Response {
@@ -96,24 +60,10 @@ pub async fn page(app: App, OriginalUri(uri): OriginalUri) -> Response {
         let to = format!("{PATH}?g={}", encode(fresh_seed(), map, seats, &[]));
         return Redirect::to(&to).into_response();
     };
-    if g.len() > MAX_G {
-        return refused(&app, "the link is too long");
-    }
-    if let Some(p) = query(&uri, "p") {
-        match decode_actions(&p) {
-            Ok(one) if one.len() == 1 => {}
-            Ok(_) => return refused(&app, "that isn't one action"),
-            Err(e) => return refused(&app, e.0),
-        }
-        let next = format!("{g}{p}");
-        return match replay(&next) {
-            Ok(_) => Redirect::to(&format!("{PATH}?g={next}")).into_response(),
-            Err(e) => refused(&app, e.0),
-        };
-    }
-    let game = match replay(&g) {
-        Ok(game) => game,
-        Err(e) => return refused(&app, e.0),
+    let game = match replayed(PATH, &g, query(&uri, "p"), decode_actions, replay) {
+        Ok(Replayed::Game(game)) => game,
+        Ok(Replayed::Moved(to)) => return to,
+        Err(why) => return refused(&app, why),
     };
     let picked = query(&uri, "from")
         .and_then(|v| v.parse::<u32>().ok())

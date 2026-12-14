@@ -229,13 +229,30 @@ pub fn check_ledger(root: &Path, text: &str, today: Day, r: &mut Report) {
                 Some(_) => {}
             }
         }
-        if stage >= Stage::Rubedo {
-            if empty_cell(get(4)) {
-                r.errors.push(format!(
-                    "{at}: C5 rubedo and later need a pointer to the written critique"
-                ));
-            } else if let Err(e) = pointer_ok(root, get(4)) {
-                r.errors.push(format!("{at}: C5 critique: {e}"));
+        // A pointer that's written must resolve, whatever the stage; it's required from its stage on.
+        for (col, rule, name, from, what) in [
+            (
+                4,
+                "C5",
+                "critique",
+                Stage::Rubedo,
+                "a pointer to the written critique",
+            ),
+            (
+                5,
+                "C6",
+                "friction",
+                Stage::Exited,
+                "a pointer to the recorded outside friction",
+            ),
+        ] {
+            if empty_cell(get(col)) {
+                if stage >= from {
+                    r.errors
+                        .push(format!("{at}: {rule} {from:?} and later need {what}"));
+                }
+            } else if let Err(e) = pointer_ok(root, get(col)) {
+                r.errors.push(format!("{at}: {rule} {name}: {e}"));
             }
         }
         let eight = get(6).trim();
@@ -256,18 +273,9 @@ pub fn check_ledger(root: &Path, text: &str, today: Day, r: &mut Report) {
                 }
             }
         };
-        if stage == Stage::Exited {
-            if empty_cell(get(5)) {
-                r.errors.push(format!(
-                    "{at}: C6 exited needs a pointer to the recorded outside friction"
-                ));
-            } else if let Err(e) = pointer_ok(root, get(5)) {
-                r.errors.push(format!("{at}: C6 friction: {e}"));
-            }
-            if score != Some(8) {
-                r.errors
-                    .push(format!("{at}: C7 exited needs all eight conditions (8/8)"));
-            }
+        if stage == Stage::Exited && score != Some(8) {
+            r.errors
+                .push(format!("{at}: C7 exited needs all eight conditions (8/8)"));
         }
     }
 }

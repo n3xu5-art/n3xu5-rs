@@ -11,29 +11,25 @@ first. Strike an item when its PR lands.
    `apps/games.rs`.
 2. **JSON API helpers** (#11): `try_r!` ×4, `gate`/`session` ×2, `b64url_ok` ×2 and the drive
    constants, now one copy each.
+3. **Not-found answers** (#19): 49 handlers now call `AppError::not_found()`. The text
+   not-found answers in `office.rs` and `site_hosts.rs` stay: those routes answer text.
+4. **The JSON gate** (this PR): `json_only` + "signed in or 401" is `json_session` in
+   `apps/mod.rs`, used by calendar, files, mail, mail_send and `groups::gate`. Admin and board
+   keep their own openings, since they refuse with 403 for a role, not 401.
+5. **The test seed race** (#20): each test server's seed file has its own path.
 
 ## Next, ranked
 
-3. **The JSON gate written inline.** 13 handlers repeat `json_only` + session + body parse instead
-   of calling `groups::gate`: calendar 4, files 3, mail_send 2, admin 2, mail 1, board 1. Move
-   `gate`, `session` and `num` to a neutral `apps/json_api.rs` and call them. Calendar waits on #3.
-4. **A member's drive and a group's drive.** `drive.rs` and `group_drive.rs` have the same
+6. **A member's drive and a group's drive.** `drive.rs` and `group_drive.rs` have the same
    rename, move, trash, restore and purge handlers (about 200 lines), differing in the owner column
    (`user_id` or `group_id`), the files table and who may purge. One implementation over an
    `Owner` would halve it. Worth a short design note first (delete rights differ), and a deploy-day
    look, since it is SQL.
-5. **The IdP page preamble.** `email_code.rs`, `passkey.rs`, `recover.rs` and `join.rs` each open
+7. **The IdP page preamble.** `email_code.rs`, `passkey.rs`, `recover.rs` and `join.rs` each open
    pages with `idp::require(&db, &headers, &[...])` and the same match; an extractor would hold it.
-6. **Admin forms.** `admin.rs` and `admin_members.rs` repeat form-handling blocks (about 70 lines).
-7. **Not-found answers.** About 50 handlers spell out `AppError::new(NOT_FOUND, "not found")`
-   where `AppError::not_found()` exists, and `office.rs` and `site_hosts.rs` each have a text
-   not-found of their own.
-8. **Tests.** `drive`/`group_drive`, `mail`/`mail_bridge`/`account` and the two games' tests set
+8. **Admin forms.** `admin.rs` and `admin_members.rs` repeat form-handling blocks (about 70 lines).
+9. **Tests.** `drive`/`group_drive`, `mail`/`mail_bridge`/`account` and the two games' tests set
    up the same way; a few shared helpers in `tests/common` would do.
-
-Found on the way, not a redundancy: `tests/common/mod.rs` removes the per-process seed file right
-after `AppState::build`, while another test in the same process may still be reading it. Under
-plain `cargo test` that fails about one run in ten; nextest (one process per test) doesn't hit it.
 
 ## Across n3xu5 and WebCraft
 

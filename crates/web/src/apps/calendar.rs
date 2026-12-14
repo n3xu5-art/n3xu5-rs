@@ -1235,12 +1235,7 @@ async fn api_event_create(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Response, AppError> {
-    if let Some(r) = super::json_only(&headers) {
-        return Ok(r);
-    }
-    let Some(sess) = app.session.as_ref() else {
-        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
-    };
+    let sess = try_r!(super::json_session(&app, &headers));
     let b = body_of(&headers, &bytes);
     event_create(&state.db().await, sess, &b).await
 }
@@ -1467,12 +1462,7 @@ async fn api_action(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Response, AppError> {
-    if let Some(r) = super::json_only(&headers) {
-        return Ok(r);
-    }
-    let Some(sess) = app.session.as_ref() else {
-        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
-    };
+    let sess = try_r!(super::json_session(&app, &headers));
     let b = body_of(&headers, &bytes);
     if !truthy(b.get("event_id")) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "event_id required").into_response());
@@ -1531,12 +1521,7 @@ async fn api_share(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Response, AppError> {
-    if let Some(r) = super::json_only(&headers) {
-        return Ok(r);
-    }
-    let Some(sess) = app.session.as_ref() else {
-        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
-    };
+    let sess = try_r!(super::json_session(&app, &headers));
     let b = body_of(&headers, &bytes);
     if !truthy(b.get("event_id")) || !truthy(b.get("handle")) {
         return Ok(
@@ -1592,12 +1577,7 @@ async fn api_unshare(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Response, AppError> {
-    if let Some(r) = super::json_only(&headers) {
-        return Ok(r);
-    }
-    let Some(sess) = app.session.as_ref() else {
-        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
-    };
+    let sess = try_r!(super::json_session(&app, &headers));
     let b = body_of(&headers, &bytes);
     if !truthy(b.get("event_id")) || !truthy(b.get("handle")) {
         return Ok(

@@ -122,7 +122,12 @@ async fn a_post_from_another_origin_is_forbidden() {
         "week_start=1&clock_24h=1",
     )
     .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);    assert!(r.body.contains("<p class=\"err\">bad origin</p>"), "{}", r.body);
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(
+        r.body.contains("<p class=\"err\">bad origin</p>"),
+        "{}",
+        r.body
+    );
 }
 
 #[tokio::test]

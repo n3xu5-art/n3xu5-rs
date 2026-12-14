@@ -5,7 +5,9 @@
 2. Every file a schema governs satisfies it (spec/INDEX.json, spec/machines/*.json,
    scenarios/**/*.toml, docs/routes.json, static/learn/COURSES.json, the two static manifests).
 3. Cross-references hold: a standard's check is a real recipe, its files and sources exist, a
-   decision it names is in tasks/00-RESTACK.md, a manifest's hashes match the bytes, and so on.
+   decision it names is in tasks/00-RESTACK.md, each decision row since D-35 says who decided,
+   member crates take dependencies only from the workspace, every ignored advisory has a reason,
+   a manifest's hashes match the bytes, and so on.
 4. Every behaviour model in spec/machines/ is explored state by state: each invariant holds in
    every reachable state, each action fires somewhere, each `reachable` target is reached, and a
    state with no way forward is one the model allows to be terminal.
@@ -105,13 +107,16 @@ def recipes() -> set[str]:
 
 def check_decisions() -> set[str]:
     print("decisions (tasks/00-RESTACK.md)")
-    text = (ROOT / "tasks/00-RESTACK.md").read_text(encoding="utf-8")
-    ids = re.findall(r"^\| \*\*(D-\d+[a-z]?)\*\*", text, flags=re.M)
+    p = ROOT / "tasks/00-RESTACK.md"
+    text = p.read_text(encoding="utf-8")
+    rows = re.findall(r"^\| \*\*(D-(\d+)[a-z]?)\*\*([^|]*)\|", text, flags=re.M)
+    ids = [r[0] for r in rows]
     dupes = sorted({d for d in ids if ids.count(d) > 1})
     if dupes:
         fail(f"decision ids used twice: {', '.join(dupes)}")
-    else:
-        ok(f"{len(ids)} decisions, each id used once")
+    good = all([validate("decision", p, {"id": i, "n": int(n), "header": h.strip()}) for i, n, h in rows])
+    if good and not dupes:
+        ok(f"{len(ids)} decisions, each id once; every row since D-35 says who decided and when")
     return set(ids)
 
 
@@ -158,6 +163,104 @@ def check_index(known_decisions: set[str]) -> None:
         r = rel(p2)
         if r not in named and p2.name not in ("standard.schema.json", "machine.schema.json"):
             fail(f"{r} is in spec/ but no INDEX.json entry names it")
+
+
+def check_dependencies() -> None:
+    print("dependencies (AGENTS.md, deny.toml)")
+    bad = 0
+    files = sorted(ROOT.glob("crates/*/Cargo.toml")) + sorted(ROOT.glob("bins/*/Cargo.toml"))
+    for p in files:
+        d = tomllib.loads(p.read_text(encoding="utf-8"))
+        tables = [(sec, d.get(sec, {})) for sec in ("dependencies", "dev-dependencies", "build-dependencies")]
+        for target, tv in d.get("target", {}).items():
+            tables += [(f"target.{target}.{sec}", tv.get(sec, {})) for sec in ("dependencies", "dev-dependencies", "build-dependencies")]
+        for sec, deps in tables:
+            for name, spec in deps.items():
+                if not (isinstance(spec, dict) and (spec.get("workspace") is True or "path" in spec)):
+                    fail(f"{rel(p)} [{sec}] {name}: use `{{ workspace = true }}`; versions are pinned once, in the root Cargo.toml")
+                    bad += 1
+    if not bad:
+        ok(f"{len(files)} member crates take every dependency from the workspace")
+    deny = tomllib.loads((ROOT / "deny.toml").read_text(encoding="utf-8"))
+    ignores = deny.get("advisories", {}).get("ignore", [])
+    missing = [i if isinstance(i, str) else i.get("id", "?") for i in ignores if not (isinstance(i, dict) and str(i.get("reason", "")).strip())]
+    if missing:
+        fail(f"deny.toml: ignored advisories with no written reason: {', '.join(missing)}")
+    else:
+        ok(f"deny.toml: {len(ignores)} ignored advisories, each with its reason")
+
+
+SLIM_VERDICT = re.compile(r"^\*\*(keep|kept|merge|merged|cut|upstream)\b")
+
+
+def check_slim() -> None:
+    print("slimming ledger (docs/design/SLIM.md)")
+    p = ROOT / "docs/design/SLIM.md"
+    cols = verdict = None
+    rows = 0
+    open_rows: list[str] = []
+    for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.startswith("|"):
+            cols = verdict = None
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+        if cols is None:
+            cols, verdict = len(cells), (cells.index("Verdict") if "Verdict" in cells else None)
+            continue
+        if verdict is None or set(line) <= set("|-: "):
+            continue
+        rows += 1
+        if len(cells) != cols:
+            fail(f"SLIM.md line {n}: {len(cells)} cells under a {cols}-column header")
+            continue
+        v = cells[verdict]
+        if v.startswith("**weigh"):
+            open_rows.append(f"line {n} ({cells[0]})")
+        elif not (SLIM_VERDICT.match(v) or v == "covered by the row above"):
+            fail(f"SLIM.md line {n} ({cells[0]}): verdict must be keep, merge, cut or upstream, not {v[:30]!r}")
+    ok(f"{rows} ledger rows, each with a verdict")
+    if open_rows:
+        print(f"  note still being weighed, no verdict yet: {', '.join(open_rows)}")
+
+
+TENANT = re.compile(r"(?<![A-Za-z0-9-])n3xu5\.art\b")
+
+
+def check_tenant() -> None:
+    """AGENTS.md: code never assumes n3xu5.art. Test code is skipped: everything from a
+    file's first `#[cfg(test)]` on, and the tests/ folders. Comments are skipped too."""
+    print("no hardcoded tenant (AGENTS.md)")
+    p = SPEC / "known/tenant.json"
+    known = load_json(p)
+    if not validate("known", p, known):
+        return
+    used = [False] * len(known["entries"])
+    hits = bad = 0
+    files = sorted(f for top in ("crates", "bins") for f in (ROOT / top).glob("*/src/**/*.rs"))
+    for f in files:
+        r = rel(f)
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.strip()
+            if code.startswith("#[cfg(test)]"):
+                break
+            if code.startswith("//") or not TENANT.search(code):
+                continue
+            hits += 1
+            match = [i for i, e in enumerate(known["entries"]) if e["file"] == r and e["contains"] in line]
+            if not match:
+                bad += 1
+                fail(f"{r}:{n} names n3xu5.art; take the tenant from the Host header and config, or list it in {rel(p)} with a reason")
+            for i in match:
+                used[i] = True
+    for e, u in zip(known["entries"], used):
+        if not u:
+            bad += 1
+            fail(f"{rel(p)}: {e['file']} no longer has {e['contains']!r}; delete the entry")
+    counts = {w: sum(1 for e in known["entries"] if e["why"] == w) for w in ("default", "parity", "open")}
+    if not bad:
+        ok(f"{len(files)} source files; {hits} lines name n3xu5.art, each listed with a reason")
+    if counts["open"]:
+        print(f"  note {counts['open']} listed as open, still to fix; {counts['default']} operator defaults; {counts['parity']} kept for parity")
 
 
 def check_scenarios() -> None:
@@ -404,6 +507,9 @@ def main() -> int:
     known = check_decisions()
     check_index(known)
     check_machines()
+    check_dependencies()
+    check_slim()
+    check_tenant()
     check_scenarios()
     check_routes(known)
     check_courses()

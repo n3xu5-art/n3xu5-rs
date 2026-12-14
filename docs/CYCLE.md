@@ -100,6 +100,13 @@ wrote a document, which is the treadmill the charter warns about. H1 and H2 are 
 are called that; the promotion path is a check.
 
 The checker is one standard-library file, `bins/cycle/src/cycle.rs`; WebCraft's `cargo xtask ci`
-carries a copy (`xtask/src/cycle.rs`). Change both together. The n3xu5 standards themselves (in
-checkable notation, another round) are what Albedo critiques against; when they land, they are
-linked from here.
+carries a copy (`xtask/src/cycle.rs`). Change both together.
+
+## 6. The standards this cycle works against
+
+The n3xu5 standards are in `spec/` in checkable notation (`spec/README.md`, checked by
+`just spec`). The cycle's own logic is the state machine `spec/machines/opus-cycle.json`, and the
+Wednesday window is `spec/machines/weekly-deploy.json`. This procedure is `weekly-cycle` in
+`spec/INDEX.json`, and the ledger check above is what makes `opus-cycle` a standard rather than a
+convention. Albedo critiques against `spec/INDEX.json`; a rule added or changed in a week goes
+into it with the recipe that checks it.

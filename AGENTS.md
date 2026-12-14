@@ -4,7 +4,7 @@ The Rust rebuild of n3xu5: one server (`n3xu5d`), one operator CLI (`n3x`), and 
 share. **Read `tasks/00-RESTACK.md` (why, constraints, design) and `tasks/TASKS.md` (the work)
 before touching anything.** If you were started with a task ID, do that task and nothing else.
 
-## The weekly cycle (read this second)
+## The weekly cycle and the standards (read this second)
 
 Work follows `docs/CYCLE.md`: the charter's Nigredo, Albedo and Rubedo, one week at a time, closed
 by the Wednesday window. Before choosing work, read it and this week's record,
@@ -18,6 +18,8 @@ by the Wednesday window. Before choosing work, read it and this week's record,
 - **Promotions need evidence**, recorded in `docs/cycle/LEDGER.md` in the same pull request: a
   dated human witness for Albedo, a written critique for Rubedo, recorded outside friction and
   8/8 for an exit. `just cycle` checks the ledger and the week records.
+- **The standards are `spec/`** (`spec/README.md`, `just spec`). A rule you add or change goes
+  into `spec/INDEX.json` with the recipe that checks it, or as a convention that says it has none.
 - **What you find goes in the week's record:** friction under `## Rubedo`, critique rulings
   under `## Albedo`. Deploy day reads it. Agents never deploy; the window is Nova's.
 

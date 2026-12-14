@@ -190,6 +190,39 @@ def check_dependencies() -> None:
         ok(f"deny.toml: {len(ignores)} ignored advisories, each with its reason")
 
 
+SLIM_VERDICT = re.compile(r"^\*\*(keep|kept|merge|merged|cut|upstream)\b")
+
+
+def check_slim() -> None:
+    print("slimming ledger (docs/design/SLIM.md)")
+    p = ROOT / "docs/design/SLIM.md"
+    cols = verdict = None
+    rows = 0
+    open_rows: list[str] = []
+    for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.startswith("|"):
+            cols = verdict = None
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+        if cols is None:
+            cols, verdict = len(cells), (cells.index("Verdict") if "Verdict" in cells else None)
+            continue
+        if verdict is None or set(line) <= set("|-: "):
+            continue
+        rows += 1
+        if len(cells) != cols:
+            fail(f"SLIM.md line {n}: {len(cells)} cells under a {cols}-column header")
+            continue
+        v = cells[verdict]
+        if v.startswith("**weigh"):
+            open_rows.append(f"line {n} ({cells[0]})")
+        elif not (SLIM_VERDICT.match(v) or v == "covered by the row above"):
+            fail(f"SLIM.md line {n} ({cells[0]}): verdict must be keep, merge, cut or upstream, not {v[:30]!r}")
+    ok(f"{rows} ledger rows, each with a verdict")
+    if open_rows:
+        print(f"  note still being weighed, no verdict yet: {', '.join(open_rows)}")
+
+
 def check_scenarios() -> None:
     print("scenarios (scenarios/**/*.toml)")
     files = sorted(Path(p) for p in glob.glob(str(ROOT / "scenarios/**/*.toml"), recursive=True))
@@ -435,6 +468,7 @@ def main() -> int:
     check_index(known)
     check_machines()
     check_dependencies()
+    check_slim()
     check_scenarios()
     check_routes(known)
     check_courses()

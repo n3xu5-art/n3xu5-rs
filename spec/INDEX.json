@@ -417,6 +417,28 @@
       ]
     },
     {
+      "id": "slim-ledger",
+      "title": "Every duplicate in the ledger has a verdict",
+      "kind": "standard",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "Each row of SLIM.md's tables ends in one of four verdicts (keep, merge, cut, upstream), with its reason; a row still being weighed says so.",
+      "enforced_by": {
+        "recipe": "spec",
+        "files": [
+          "scripts/spec-check.py"
+        ],
+        "ci": ".github/workflows/spec.yml"
+      },
+      "sources": [
+        "docs/design/SLIM.md"
+      ],
+      "decisions": [
+        "D-38"
+      ],
+      "notes": "The check reads the ledger's tables; finding a new duplicate in the code is still done by hand, which is why one-way-per-job stays a convention."
+    },
+    {
       "id": "one-way-per-job",
       "title": "One way to do each job inside; as many standards as possible at the edges",
       "kind": "convention",

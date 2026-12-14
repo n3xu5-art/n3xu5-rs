@@ -81,7 +81,7 @@ These are ours to fix, cheap, and they're where "seven ways" is literally true:
 | Query-string reading | 4 | `axum::extract::Query` | **merge** |
 | Form parsing | 4 (`mail_send` twice, `support`, `mail`) | `url::form_urlencoded`, already used in `crates/member` | **merge** |
 | Percent-decoding | 1 by hand (`portal.rs`) | `percent-encoding`, already in the tree | **merge** |
-| Constant-time compare | 4 (`password.rs`, `oidc.rs`, `rp.rs`, `account.rs` twice); `groups.rs` `ct_ok` is a ciphertext size check, not a compare | **merged 11-12:** `n3xu5_auth::ct_eq`; `web` no longer names `subtle`. **Kept:** `n3xu5_oidc_rp::same`, because a ported site shouldn't depend on password hashing to sign people in |
+| Constant-time compare | 4 (`password.rs`, `oidc.rs`, `rp.rs`, `account.rs` twice); `groups.rs` `ct_ok` is a ciphertext size check, not a compare | `n3xu5_auth::ct_eq` | **merged 11-12:** `n3xu5_auth::ct_eq`; `web` no longer names `subtle`. **Kept:** `n3xu5_oidc_rp::same`, because a ported site shouldn't depend on password hashing to sign people in |
 | Random token | 2 (two RNG paths) | §2's `new_token()` | **merge** |
 | SHA-256 as hex | 1, with hand-written hex | fine as one function; no new crate for hex | **keep** |
 | "now" in seconds | 3 wrappers of one | call `idp::now_secs` directly | **merge** |

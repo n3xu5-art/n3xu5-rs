@@ -93,6 +93,7 @@ impl Client {
         top: &str,
         tail: &str,
     ) -> (Client, AppState) {
+        let seed = relaxed_seed_with(rate_limit, token);
         let config = Config::from_toml(&format!(
             r#"
             {top}
@@ -112,11 +113,11 @@ impl Client {
             forum = "https://forum.n3xu5.art"
             {tail}
             "#,
-            seed = relaxed_seed_with(rate_limit, token).display()
+            seed = seed.display()
         ))
         .unwrap();
         let state = AppState::build(config).await.unwrap();
-        let _ = std::fs::remove_file(relaxed_seed_with_path(rate_limit, token)); // read at build; not needed after
+        let _ = std::fs::remove_file(&seed); // read at build; this call's own file, so no other test reads it
         let app = n3xu5_web::router(state.clone());
         (
             Client {
@@ -299,9 +300,13 @@ pub fn relaxed_seed_with(limit: u32, token: Option<u32>) -> std::path::PathBuf {
     p
 }
 
+/// A path no other call shares: tests in one process run side by side, and one removes its seed
+/// file once its server is built, so two calls must never write the same file.
 pub fn relaxed_seed_with_path(limit: u32, token: Option<u32>) -> std::path::PathBuf {
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     std::env::temp_dir().join(format!(
-        "n3xu5-idp-seed-{}-{}-{limit}-{}.json",
+        "n3xu5-idp-seed-{}-{}-{limit}-{}-{n}.json",
         env!("CARGO_CRATE_NAME"),
         std::process::id(),
         token.map_or_else(|| "default".to_string(), |t| t.to_string())

@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/spec/schema/standard.schema.json",
+  "title": "n3xu5 standards index",
+  "description": "spec/INDEX.json: every n3xu5 rule written so far, classified by the standards system (Vault 00-core/standards-system.md, quoted in static/learn/the-standards). The template's fields are type, class, status, stage, enforced-by and tags; this schema is that template made checkable. A rule of kind `standard` must name the check that fails it; anything without one is a `convention`, and says so.",
+  "type": "object",
+  "required": ["note", "standards"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "note": { "type": "string" },
+    "standards": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "required": ["id", "title", "kind", "status", "stage", "rule", "enforced_by", "sources"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Stable name: lower-case words joined by dots or dashes.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+        },
+        "title": { "type": "string", "minLength": 3 },
+        "kind": {
+          "description": "standard: a rule that constrains choices and can be seen broken. convention: a standard with no check. procedure: an ordered sequence a person performs. pipeline: an ordered sequence a machine performs.",
+          "enum": ["standard", "convention", "procedure", "pipeline"]
+        },
+        "class": { "type": "string", "pattern": "^C[0-9]$" },
+        "status": { "enum": ["draft", "active", "superseded"] },
+        "stage": { "enum": ["nigredo", "albedo", "rubedo", "exited"] },
+        "rule": {
+          "description": "The rule itself, in one or two plain sentences.",
+          "type": "string",
+          "minLength": 10
+        },
+        "enforced_by": {
+          "description": "The check that fails when the rule is broken: a recipe in the justfile, optionally with the files it runs. null means \"nothing yet\": the rule is a convention.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["recipe"],
+              "additionalProperties": false,
+              "properties": {
+                "recipe": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+                "files": { "type": "array", "items": { "type": "string" } },
+                "ci": { "type": "string" }
+              }
+            }
+          ]
+        },
+        "model": {
+          "description": "A machine in spec/machines/ whose invariants state this rule's logic. Checking the model proves the rule is consistent; it doesn't prove anyone follows it.",
+          "type": "string",
+          "pattern": "^spec/machines/[a-z0-9-]+\\.json$"
+        },
+        "schema": {
+          "description": "A JSON Schema in spec/schema/ that the rule's files must satisfy.",
+          "type": "string",
+          "pattern": "^spec/schema/[a-z0-9-]+\\.schema\\.json$"
+        },
+        "sources": {
+          "description": "Where the rule is written in prose. Repo paths are checked to exist; `vault:` and `devops:` paths live on Nova's laptop and can't be checked from here.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^((vault|devops):)?[A-Za-z0-9_./ -]+(#.*)?$" }
+        },
+        "decisions": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^D-[0-9]+[a-z]?$" }
+        },
+        "notes": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "standard" } } },
+          "then": { "properties": { "enforced_by": { "type": "object" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "convention" } } },
+          "then": { "properties": { "enforced_by": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "pipeline" } } },
+          "then": { "properties": { "enforced_by": { "type": "object" } } }
+        }
+      ]
+    }
+  }
+}

@@ -144,3 +144,7 @@ image:
     scripts/fetch-office.sh
     podman run --rm -v "$PWD":/src -v "$HOME/.cargo/registry":/usr/local/cargo/registry -w /src -e CARGO_TARGET_DIR=/src/target/bookworm docker.io/library/rust:bookworm cargo build --release --locked -p n3xu5d -p n3x
     podman build -t n3xu5d:test -f deploy/Dockerfile .
+
+# The standards in logical notation: schemas, cross-references and behaviour models (spec/README.md).
+spec:
+    python3 scripts/spec-check.py

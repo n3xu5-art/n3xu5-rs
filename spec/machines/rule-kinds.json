@@ -1,0 +1,389 @@
+{
+  "$schema": "../schema/machine.schema.json",
+  "id": "rule-kinds",
+  "title": "The four kinds of rule, and how one is promoted",
+  "sources": [
+    "vault:00-core/standards-system.md lines 22-37 and 101-102, as quoted in static/learn/the-standards/index.html §2",
+    "static/learn/the-standards/index.html#2"
+  ],
+  "notes": "One rule's life. A rule (convention or standard) and a sequence (procedure or pipeline) are separate families: a rule never becomes a sequence. `runs` counts manual runs, capped at 3 because the third is the signal.",
+  "vars": {
+    "kind": {
+      "enum": [
+        "convention",
+        "standard",
+        "procedure",
+        "pipeline"
+      ]
+    },
+    "has_check": {
+      "type": "boolean",
+      "why": "Something can fail when the rule is broken."
+    },
+    "runs": {
+      "range": [
+        0,
+        3
+      ],
+      "why": "Times a person has performed the procedure."
+    },
+    "reason": {
+      "type": "boolean",
+      "why": "A written reason why the procedure can't become a pipeline."
+    }
+  },
+  "init": [
+    {
+      "kind": "convention",
+      "has_check": false,
+      "runs": 0,
+      "reason": false
+    },
+    {
+      "kind": "procedure",
+      "has_check": false,
+      "runs": 0,
+      "reason": false
+    }
+  ],
+  "actions": [
+    {
+      "name": "add_check",
+      "why": "convention ──[add a check]──▶ standard",
+      "when": {
+        "==": [
+          {
+            "var": "kind"
+          },
+          "convention"
+        ]
+      },
+      "then": {
+        "kind": "standard",
+        "has_check": true
+      }
+    },
+    {
+      "name": "lose_check",
+      "why": "A convention that calls itself a standard is a standard you'll wrongly trust: when the check goes, so does the name.",
+      "when": {
+        "==": [
+          {
+            "var": "kind"
+          },
+          "standard"
+        ]
+      },
+      "then": {
+        "kind": "convention",
+        "has_check": false
+      }
+    },
+    {
+      "name": "run_by_hand",
+      "why": "A person performs the procedure once more.",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "kind"
+              },
+              "procedure"
+            ]
+          },
+          {
+            "<": [
+              {
+                "var": "runs"
+              },
+              3
+            ]
+          }
+        ]
+      },
+      "then": {
+        "runs": {
+          "+": [
+            {
+              "var": "runs"
+            },
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "automate",
+      "why": "procedure ──[run it 3×]──▶ pipeline",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "kind"
+              },
+              "procedure"
+            ]
+          },
+          {
+            ">=": [
+              {
+                "var": "runs"
+              },
+              3
+            ]
+          },
+          {
+            "!": {
+              "var": "reason"
+            }
+          }
+        ]
+      },
+      "then": {
+        "kind": "pipeline",
+        "has_check": true
+      }
+    },
+    {
+      "name": "write_reason",
+      "why": "...or gets a written reason why it can't be.",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "kind"
+              },
+              "procedure"
+            ]
+          },
+          {
+            ">=": [
+              {
+                "var": "runs"
+              },
+              3
+            ]
+          },
+          {
+            "!": {
+              "var": "reason"
+            }
+          }
+        ]
+      },
+      "then": {
+        "reason": true
+      }
+    }
+  ],
+  "invariants": [
+    {
+      "name": "a standard has a check",
+      "why": "Test: can it be violated, and would the violation be visible by inspection?",
+      "holds": {
+        "or": [
+          {
+            "!=": [
+              {
+                "var": "kind"
+              },
+              "standard"
+            ]
+          },
+          {
+            "var": "has_check"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a convention has no check",
+      "why": "If it had one it would be a standard.",
+      "holds": {
+        "or": [
+          {
+            "!=": [
+              {
+                "var": "kind"
+              },
+              "convention"
+            ]
+          },
+          {
+            "!": {
+              "var": "has_check"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a pipeline was run by hand three times first",
+      "holds": {
+        "or": [
+          {
+            "!=": [
+              {
+                "var": "kind"
+              },
+              "pipeline"
+            ]
+          },
+          {
+            "==": [
+              {
+                "var": "runs"
+              },
+              3
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a pipeline runs without a human and has no excuse on file",
+      "holds": {
+        "or": [
+          {
+            "!=": [
+              {
+                "var": "kind"
+              },
+              "pipeline"
+            ]
+          },
+          {
+            "and": [
+              {
+                "var": "has_check"
+              },
+              {
+                "!": {
+                  "var": "reason"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "rules never turn into sequences, or back",
+      "holds": {
+        "or": [
+          {
+            "and": [
+              {
+                "in": [
+                  {
+                    "var": "kind"
+                  },
+                  [
+                    "convention",
+                    "standard"
+                  ]
+                ]
+              },
+              {
+                "==": [
+                  {
+                    "var": "runs"
+                  },
+                  0
+                ]
+              },
+              {
+                "!": {
+                  "var": "reason"
+                }
+              }
+            ]
+          },
+          {
+            "in": [
+              {
+                "var": "kind"
+              },
+              [
+                "procedure",
+                "pipeline"
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "reachable": [
+    {
+      "name": "a convention becomes a standard",
+      "state": {
+        "==": [
+          {
+            "var": "kind"
+          },
+          "standard"
+        ]
+      }
+    },
+    {
+      "name": "a procedure becomes a pipeline",
+      "state": {
+        "==": [
+          {
+            "var": "kind"
+          },
+          "pipeline"
+        ]
+      }
+    },
+    {
+      "name": "a procedure stays manual, with its reason written",
+      "state": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "kind"
+              },
+              "procedure"
+            ]
+          },
+          {
+            "var": "reason"
+          }
+        ]
+      }
+    }
+  ],
+  "terminal": {
+    "or": [
+      {
+        "==": [
+          {
+            "var": "kind"
+          },
+          "pipeline"
+        ]
+      },
+      {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "kind"
+              },
+              "procedure"
+            ]
+          },
+          {
+            "var": "reason"
+          }
+        ]
+      }
+    ]
+  }
+}

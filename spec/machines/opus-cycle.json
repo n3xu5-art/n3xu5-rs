@@ -1,0 +1,517 @@
+{
+  "$schema": "../schema/machine.schema.json",
+  "id": "opus-cycle",
+  "title": "The cycle every standard, library, service and procedure goes round, and its exit",
+  "sources": [
+    "vault:00-core/charter.md (the cycle, exit tests and the eight conditions), as quoted in static/learn/the-standards/index.html §3",
+    "static/learn/the-standards/index.html#3",
+    "tasks/00-RESTACK.md (D-34, Opus I)"
+  ],
+  "notes": "Nigredo: make it exist, watch it work. Albedo: critique in writing. Rubedo: hand it to someone who didn't build it. Exit when all eight conditions hold; fewer than eight, and the missing ones become the scope of the next Nigredo. `conditions` counts how many of the eight hold.",
+  "vars": {
+    "stage": {
+      "enum": [
+        "nigredo",
+        "albedo",
+        "rubedo",
+        "exited"
+      ]
+    },
+    "witnessed": {
+      "type": "boolean",
+      "why": "It works, once, observed by a human. Not \"should work.\" Watched working."
+    },
+    "critique": {
+      "type": "boolean",
+      "why": "A written critique exists and its rulings are resolved or explicitly deferred."
+    },
+    "handoff": {
+      "type": "boolean",
+      "why": "Someone outside the build used it and their friction was recorded."
+    },
+    "conditions": {
+      "range": [
+        0,
+        8
+      ],
+      "why": "How many of the eight exit conditions hold."
+    },
+    "rounds": {
+      "range": [
+        1,
+        3
+      ],
+      "why": "Which time round the cycle; bounded so the check is finite."
+    }
+  },
+  "init": {
+    "stage": "nigredo",
+    "witnessed": false,
+    "critique": false,
+    "handoff": false,
+    "conditions": 0,
+    "rounds": 1
+  },
+  "actions": [
+    {
+      "name": "watch_it_work",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "nigredo"
+            ]
+          },
+          {
+            "!": {
+              "var": "witnessed"
+            }
+          }
+        ]
+      },
+      "then": {
+        "witnessed": true
+      }
+    },
+    {
+      "name": "promote_to_albedo",
+      "why": "The dated sentence that a human watched it work is the written promotion.",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "nigredo"
+            ]
+          },
+          {
+            "var": "witnessed"
+          }
+        ]
+      },
+      "then": {
+        "stage": "albedo"
+      }
+    },
+    {
+      "name": "write_critique",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "albedo"
+            ]
+          },
+          {
+            "!": {
+              "var": "critique"
+            }
+          }
+        ]
+      },
+      "then": {
+        "critique": true
+      }
+    },
+    {
+      "name": "promote_to_rubedo",
+      "why": "Promotion needs a pointer to the critique.",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "albedo"
+            ]
+          },
+          {
+            "var": "critique"
+          }
+        ]
+      },
+      "then": {
+        "stage": "rubedo"
+      }
+    },
+    {
+      "name": "hand_to_a_stranger",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "rubedo"
+            ]
+          },
+          {
+            "!": {
+              "var": "handoff"
+            }
+          }
+        ]
+      },
+      "then": {
+        "handoff": true
+      }
+    },
+    {
+      "name": "meet_a_condition",
+      "why": "Release and use make another of the eight hold.",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "rubedo"
+            ]
+          },
+          {
+            "var": "handoff"
+          },
+          {
+            "<": [
+              {
+                "var": "conditions"
+              },
+              8
+            ]
+          }
+        ]
+      },
+      "then": {
+        "conditions": {
+          "+": [
+            {
+              "var": "conditions"
+            },
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "round_again",
+      "why": "Real use found gaps: the missing conditions are the next Nigredo's scope. Evidence is per round, so it starts fresh.",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "rubedo"
+            ]
+          },
+          {
+            "var": "handoff"
+          },
+          {
+            "<": [
+              {
+                "var": "conditions"
+              },
+              8
+            ]
+          },
+          {
+            "<": [
+              {
+                "var": "rounds"
+              },
+              3
+            ]
+          }
+        ]
+      },
+      "then": {
+        "stage": "nigredo",
+        "witnessed": false,
+        "critique": false,
+        "handoff": false,
+        "rounds": {
+          "+": [
+            {
+              "var": "rounds"
+            },
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "exit",
+      "why": "Boringness, not perfection: all eight conditions hold.",
+      "when": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "rubedo"
+            ]
+          },
+          {
+            "var": "handoff"
+          },
+          {
+            "==": [
+              {
+                "var": "conditions"
+              },
+              8
+            ]
+          }
+        ]
+      },
+      "then": {
+        "stage": "exited"
+      }
+    }
+  ],
+  "invariants": [
+    {
+      "name": "past nigredo means a human watched it work",
+      "holds": {
+        "or": [
+          {
+            "in": [
+              {
+                "var": "stage"
+              },
+              [
+                "nigredo"
+              ]
+            ]
+          },
+          {
+            "var": "witnessed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rubedo or later means a written critique exists",
+      "holds": {
+        "or": [
+          {
+            "in": [
+              {
+                "var": "stage"
+              },
+              [
+                "nigredo",
+                "albedo"
+              ]
+            ]
+          },
+          {
+            "var": "critique"
+          }
+        ]
+      }
+    },
+    {
+      "name": "exited means all eight conditions hold and a stranger used it",
+      "holds": {
+        "or": [
+          {
+            "!=": [
+              {
+                "var": "stage"
+              },
+              "exited"
+            ]
+          },
+          {
+            "and": [
+              {
+                "==": [
+                  {
+                    "var": "conditions"
+                  },
+                  8
+                ]
+              },
+              {
+                "var": "handoff"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "no stage is skipped",
+      "why": "A critique can only exist from albedo on, and a hand-off only in rubedo, within a round.",
+      "holds": {
+        "and": [
+          {
+            "or": [
+              {
+                "!": {
+                  "var": "critique"
+                }
+              },
+              {
+                "in": [
+                  {
+                    "var": "stage"
+                  },
+                  [
+                    "albedo",
+                    "rubedo",
+                    "exited"
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "or": [
+              {
+                "!": {
+                  "var": "handoff"
+                }
+              },
+              {
+                "in": [
+                  {
+                    "var": "stage"
+                  },
+                  [
+                    "rubedo",
+                    "exited"
+                  ]
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "conditions only grow in rubedo",
+      "holds": {
+        "or": [
+          {
+            "==": [
+              {
+                "var": "conditions"
+              },
+              0
+            ]
+          },
+          {
+            "in": [
+              {
+                "var": "stage"
+              },
+              [
+                "rubedo",
+                "exited"
+              ]
+            ]
+          },
+          {
+            ">": [
+              {
+                "var": "rounds"
+              },
+              1
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "reachable": [
+    {
+      "name": "it exits",
+      "state": {
+        "==": [
+          {
+            "var": "stage"
+          },
+          "exited"
+        ]
+      }
+    },
+    {
+      "name": "it goes round again with conditions carried over",
+      "state": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "nigredo"
+            ]
+          },
+          {
+            ">": [
+              {
+                "var": "rounds"
+              },
+              1
+            ]
+          },
+          {
+            ">": [
+              {
+                "var": "conditions"
+              },
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "it exits on a later round",
+      "state": {
+        "and": [
+          {
+            "==": [
+              {
+                "var": "stage"
+              },
+              "exited"
+            ]
+          },
+          {
+            ">": [
+              {
+                "var": "rounds"
+              },
+              1
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "terminal": {
+    "==": [
+      {
+        "var": "stage"
+      },
+      "exited"
+    ]
+  }
+}

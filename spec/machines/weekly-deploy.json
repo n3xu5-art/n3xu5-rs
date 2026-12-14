@@ -1,0 +1,122 @@
+{
+  "$schema": "../schema/machine.schema.json",
+  "id": "weekly-deploy",
+  "title": "One weekly deploy window",
+  "sources": [
+    "docs/RUNBOOK-weekly-deploy.md",
+    "AGENTS.md (Rules: deploys wait for the weekly window and Nova's go each time)"
+  ],
+  "notes": "Models one window, from before it opens until it closes. Production is `swapped` (the new build went live), `config_added` (new keys written on the box) or `rolled_back`. The model checks that the runbook's own order can't let production change without the gate, a clean tree, answered confirmations, Nova's go, a passing canary and a good backup. It can't check that anyone follows the runbook.",
+  "vars": {
+    "phase": { "enum": ["between", "before", "deploying", "checking", "after", "done"] },
+    "window": { "type": "boolean", "why": "Wednesdays, about 01:00 US Eastern." },
+    "tree_clean": { "type": "boolean", "why": "Clean and level with origin/main." },
+    "gate": { "enum": ["unrun", "pass", "fail"], "why": "scripts/gate.sh full." },
+    "confirmations_open": { "type": "boolean", "why": "This week's open questions for Nova." },
+    "go": { "type": "boolean", "why": "Nova said go for the deploy." },
+    "attempts": { "range": [0, 1], "why": "Don't try a second deploy the same night." },
+    "canary": { "enum": ["unrun", "pass", "fail"], "why": "The new build run on a copy of live data." },
+    "backup": { "enum": ["unrun", "ok", "fail"], "why": "The cold backup to B2 before the swap." },
+    "swapped": { "type": "boolean" },
+    "outside_ok": { "enum": ["unrun", "yes", "no"], "why": "Site and sso both answer 200 from outside." },
+    "config_added": { "type": "boolean" },
+    "rolled_back": { "type": "boolean" },
+    "recorded": { "type": "boolean", "why": "docs/TEST-DEPLOY.md and STATE.md updated." }
+  },
+  "init": {
+    "phase": "between", "window": false, "tree_clean": false, "gate": "unrun", "confirmations_open": true,
+    "go": false, "attempts": 0, "canary": "unrun", "backup": "unrun", "swapped": false,
+    "outside_ok": "unrun", "config_added": false, "rolled_back": false, "recorded": false
+  },
+  "actions": [
+    { "name": "window_opens", "when": { "==": [{ "var": "phase" }, "between"] }, "then": { "phase": "before", "window": true } },
+    { "name": "level_the_tree", "when": { "and": [{ "==": [{ "var": "phase" }, "before"] }, { "!": { "var": "go" } }, { "!": { "var": "tree_clean" } }] }, "then": { "tree_clean": true } },
+    { "name": "gate_passes", "when": { "and": [{ "==": [{ "var": "phase" }, "before"] }, { "!": { "var": "go" } }] }, "then": { "gate": "pass" } },
+    { "name": "gate_fails", "when": { "and": [{ "==": [{ "var": "phase" }, "before"] }, { "!": { "var": "go" } }] }, "then": { "gate": "fail" } },
+    { "name": "nova_answers_confirmations", "when": { "and": [{ "==": [{ "var": "phase" }, "before"] }, { "var": "confirmations_open" }] }, "then": { "confirmations_open": false } },
+    {
+      "name": "nova_says_go",
+      "why": "Don't deploy past an unanswered confirmation; the gate must end in GATE PASS.",
+      "when": { "and": [{ "==": [{ "var": "phase" }, "before"] }, { "var": "window" }, { "var": "tree_clean" }, { "==": [{ "var": "gate" }, "pass"] }, { "!": { "var": "confirmations_open" } }, { "!": { "var": "go" } }] },
+      "then": { "go": true }
+    },
+    {
+      "name": "run_redeploy",
+      "when": { "and": [{ "==": [{ "var": "phase" }, "before"] }, { "var": "go" }, { "==": [{ "var": "attempts" }, 0] }] },
+      "then": { "phase": "deploying", "attempts": 1 }
+    },
+    { "name": "canary_passes", "when": { "and": [{ "==": [{ "var": "phase" }, "deploying"] }, { "==": [{ "var": "canary" }, "unrun"] }] }, "then": { "canary": "pass" } },
+    { "name": "canary_fails", "when": { "and": [{ "==": [{ "var": "phase" }, "deploying"] }, { "==": [{ "var": "canary" }, "unrun"] }] }, "then": { "canary": "fail" } },
+    { "name": "backup_ok", "when": { "and": [{ "==": [{ "var": "phase" }, "deploying"] }, { "==": [{ "var": "canary" }, "pass"] }, { "==": [{ "var": "backup" }, "unrun"] }] }, "then": { "backup": "ok" } },
+    { "name": "backup_fails", "when": { "and": [{ "==": [{ "var": "phase" }, "deploying"] }, { "==": [{ "var": "canary" }, "pass"] }, { "==": [{ "var": "backup" }, "unrun"] }] }, "then": { "backup": "fail" } },
+    {
+      "name": "swap",
+      "when": { "and": [{ "==": [{ "var": "phase" }, "deploying"] }, { "==": [{ "var": "canary" }, "pass"] }, { "==": [{ "var": "backup" }, "ok"] }] },
+      "then": { "swapped": true, "phase": "checking" }
+    },
+    {
+      "name": "stop_unchanged",
+      "why": "If the canary or the backup fails, it stops and nothing has changed.",
+      "when": { "and": [{ "==": [{ "var": "phase" }, "deploying"] }, { "or": [{ "==": [{ "var": "canary" }, "fail"] }, { "==": [{ "var": "backup" }, "fail"] }] }] },
+      "then": { "phase": "after" }
+    },
+    { "name": "outside_check_ok", "when": { "and": [{ "==": [{ "var": "phase" }, "checking"] }, { "==": [{ "var": "outside_ok" }, "unrun"] }] }, "then": { "outside_ok": "yes" } },
+    { "name": "outside_check_fails", "when": { "and": [{ "==": [{ "var": "phase" }, "checking"] }, { "==": [{ "var": "outside_ok" }, "unrun"] }] }, "then": { "outside_ok": "no" } },
+    {
+      "name": "add_config_keys",
+      "why": "Only after step 1 succeeds: an old build refuses keys it doesn't know (the 11-04 incident).",
+      "when": { "and": [{ "==": [{ "var": "phase" }, "checking"] }, { "var": "swapped" }, { "==": [{ "var": "outside_ok" }, "yes"] }, { "!": { "var": "config_added" } }] },
+      "then": { "config_added": true }
+    },
+    { "name": "checks_done", "when": { "and": [{ "==": [{ "var": "phase" }, "checking"] }, { "==": [{ "var": "outside_ok" }, "yes"] }] }, "then": { "phase": "after" } },
+    {
+      "name": "roll_back",
+      "why": "redeploy.sh prints the one rollback command; run it, then stop.",
+      "when": { "and": [{ "==": [{ "var": "phase" }, "checking"] }, { "==": [{ "var": "outside_ok" }, "no"] }] },
+      "then": { "rolled_back": true, "phase": "after" }
+    },
+    { "name": "record_it", "when": { "and": [{ "==": [{ "var": "phase" }, "after"] }, { "!": { "var": "recorded" } }] }, "then": { "recorded": true } },
+    { "name": "window_closes", "when": { "and": [{ "in": [{ "var": "phase" }, ["before", "after"]] }, { "or": [{ "==": [{ "var": "phase" }, "before"] }, { "var": "recorded" }] }] }, "then": { "phase": "done", "window": false } }
+  ],
+  "invariants": [
+    {
+      "name": "production changes only inside the window",
+      "holds": { "or": [{ "var": "window" }, { "==": [{ "var": "phase" }, "done"] }, { "!": { "or": [{ "var": "swapped" }, { "var": "config_added" }, { "var": "rolled_back" }] } }] }
+    },
+    {
+      "name": "nothing goes live without gate, clean tree, answered confirmations and Nova's go",
+      "holds": { "or": [{ "!": { "var": "swapped" } }, { "and": [{ "var": "go" }, { "var": "tree_clean" }, { "==": [{ "var": "gate" }, "pass"] }, { "!": { "var": "confirmations_open" } }] }] }
+    },
+    {
+      "name": "nothing goes live without a passing canary and a good backup",
+      "holds": { "or": [{ "!": { "var": "swapped" } }, { "and": [{ "==": [{ "var": "canary" }, "pass"] }, { "==": [{ "var": "backup" }, "ok"] }] }] }
+    },
+    {
+      "name": "a failed canary or backup changes nothing",
+      "holds": { "or": [{ "!": { "or": [{ "==": [{ "var": "canary" }, "fail"] }, { "==": [{ "var": "backup" }, "fail"] }] } }, { "!": { "or": [{ "var": "swapped" }, { "var": "config_added" }, { "var": "rolled_back" }] } }] }
+    },
+    {
+      "name": "config keys only after the new build is up and answering",
+      "holds": { "or": [{ "!": { "var": "config_added" } }, { "and": [{ "var": "swapped" }, { "==": [{ "var": "outside_ok" }, "yes"] }] }] }
+    },
+    {
+      "name": "a rollback only follows a failed outside check",
+      "holds": { "or": [{ "!": { "var": "rolled_back" } }, { "and": [{ "var": "swapped" }, { "==": [{ "var": "outside_ok" }, "no"] }, { "!": { "var": "config_added" } }] }] }
+    },
+    {
+      "name": "one deploy per night",
+      "holds": { "<=": [{ "var": "attempts" }, 1] }
+    },
+    {
+      "name": "a window that changed production closes with a record",
+      "holds": { "or": [{ "!=": [{ "var": "phase" }, "done"] }, { "!": { "var": "swapped" } }, { "var": "recorded" }] }
+    }
+  ],
+  "reachable": [
+    { "name": "a clean deploy with new config", "state": { "and": [{ "==": [{ "var": "phase" }, "done"] }, { "var": "swapped" }, { "var": "config_added" }, { "!": { "var": "rolled_back" } }] } },
+    { "name": "a canary failure that changes nothing", "state": { "and": [{ "==": [{ "var": "phase" }, "done"] }, { "==": [{ "var": "canary" }, "fail"] }] } },
+    { "name": "a rollback", "state": { "and": [{ "==": [{ "var": "phase" }, "done"] }, { "var": "rolled_back" }] } },
+    { "name": "a week with no deploy", "state": { "and": [{ "==": [{ "var": "phase" }, "done"] }, { "==": [{ "var": "attempts" }, 0] }] } }
+  ],
+  "terminal": { "==": [{ "var": "phase" }, "done"] }
+}

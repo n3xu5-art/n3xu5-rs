@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""Validate n3xu5's standards written in logical notation (spec/README.md).
+
+1. Every JSON Schema in spec/schema/ is itself valid (draft 2020-12).
+2. Every file a schema governs satisfies it (spec/INDEX.json, spec/machines/*.json,
+   scenarios/**/*.toml, docs/routes.json, static/learn/COURSES.json, the two static manifests).
+3. Cross-references hold: a standard's check is a real recipe, its files and sources exist, a
+   decision it names is in tasks/00-RESTACK.md, a manifest's hashes match the bytes, and so on.
+4. Every behaviour model in spec/machines/ is explored state by state: each invariant holds in
+   every reachable state, each action fires somewhere, each `reachable` target is reached, and a
+   state with no way forward is one the model allows to be terminal.
+
+Prints one line per check and ends with `SPEC PASS` or `SPEC FAIL`; exits 0 or 1.
+Needs Python 3.11+ and the `jsonschema` package (pinned in .github/workflows/spec.yml).
+"""
+
+from __future__ import annotations
+
+import glob
+import hashlib
+import json
+import re
+import sys
+import tomllib
+from collections import deque
+from pathlib import Path
+
+try:
+    from jsonschema import Draft202012Validator
+except ImportError:  # pragma: no cover
+    print("spec-check needs the jsonschema package: python3 -m pip install 'jsonschema==4.26.0'")
+    print("SPEC FAIL")
+    sys.exit(1)
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = ROOT / "spec"
+failures: list[str] = []
+
+
+def ok(msg: str) -> None:
+    print(f"  ok   {msg}")
+
+
+def fail(msg: str) -> None:
+    failures.append(msg)
+    print(f"  FAIL {msg}")
+
+
+def rel(p: Path) -> str:
+    return str(p.relative_to(ROOT))
+
+
+def load_json(p: Path):
+    with p.open(encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ── 1 and 2: schemas and the files they govern ──────────────────────────────────────────────
+
+def schema(name: str) -> Draft202012Validator:
+    return VALIDATORS[name]
+
+
+def check_schemas() -> None:
+    print("schemas")
+    for p in sorted((SPEC / "schema").glob("*.schema.json")):
+        try:
+            s = load_json(p)
+            Draft202012Validator.check_schema(s)
+            VALIDATORS[p.name.removesuffix(".schema.json")] = Draft202012Validator(s)
+            ok(rel(p))
+        except Exception as e:  # noqa: BLE001
+            fail(f"{rel(p)}: {e}")
+
+
+VALIDATORS: dict[str, Draft202012Validator] = {}
+
+
+def validate(name: str, path: Path, data) -> bool:
+    v = VALIDATORS.get(name)
+    if v is None:
+        fail(f"{rel(path)}: no schema {name}")
+        return False
+    errs = sorted(v.iter_errors(data), key=lambda e: list(e.absolute_path))
+    if errs:
+        for e in errs[:5]:
+            # For a oneOf, report the deepest reason inside the branch that got furthest.
+            while e.context:
+                e = max(e.context, key=lambda c: len(c.absolute_path))
+            where = "/".join(str(x) for x in e.absolute_path) or "(top)"
+            fail(f"{rel(path)} at {where}: {e.message[:200]}")
+        return False
+    return True
+
+
+def decisions() -> set[str]:
+    text = (ROOT / "tasks/00-RESTACK.md").read_text(encoding="utf-8")
+    return set(re.findall(r"^\| \*\*(D-\d+[a-z]?)\*\*", text, flags=re.M))
+
+
+def recipes() -> set[str]:
+    text = (ROOT / "justfile").read_text(encoding="utf-8")
+    return set(re.findall(r"^([a-z][a-z0-9-]*)(?:\s[^:\n]*)?:(?!=)", text, flags=re.M))
+
+
+def check_decisions() -> set[str]:
+    print("decisions (tasks/00-RESTACK.md)")
+    text = (ROOT / "tasks/00-RESTACK.md").read_text(encoding="utf-8")
+    ids = re.findall(r"^\| \*\*(D-\d+[a-z]?)\*\*", text, flags=re.M)
+    dupes = sorted({d for d in ids if ids.count(d) > 1})
+    if dupes:
+        fail(f"decision ids used twice: {', '.join(dupes)}")
+    else:
+        ok(f"{len(ids)} decisions, each id used once")
+    return set(ids)
+
+
+def check_index(known_decisions: set[str]) -> None:
+    print("standards index (spec/INDEX.json)")
+    p = SPEC / "INDEX.json"
+    data = load_json(p)
+    if not validate("standard", p, data):
+        return
+    have = recipes()
+    seen: set[str] = set()
+    named: set[str] = set()
+    for s in data["standards"]:
+        sid = s["id"]
+        if sid in seen:
+            fail(f"{sid}: id used twice")
+        seen.add(sid)
+        enf = s["enforced_by"]
+        if enf:
+            if enf["recipe"] not in have:
+                fail(f"{sid}: enforced_by recipe `{enf['recipe']}` is not in the justfile")
+            for f in enf.get("files", []):
+                if not (ROOT / f).exists():
+                    fail(f"{sid}: enforced_by file {f} doesn't exist")
+            if "ci" in enf and not (ROOT / enf["ci"]).exists():
+                fail(f"{sid}: CI file {enf['ci']} doesn't exist")
+        for key in ("model", "schema"):
+            if key in s:
+                named.add(s[key])
+                if not (ROOT / s[key]).exists():
+                    fail(f"{sid}: {key} {s[key]} doesn't exist")
+        for src in s["sources"]:
+            if src.startswith(("vault:", "devops:")):
+                continue
+            path = src.split("#", 1)[0].split(" (", 1)[0].strip()
+            if not (ROOT / path).exists():
+                fail(f"{sid}: source {path} doesn't exist")
+        for d in s.get("decisions", []):
+            if d not in known_decisions:
+                fail(f"{sid}: decision {d} isn't in tasks/00-RESTACK.md")
+    kinds = {k: sum(1 for s in data["standards"] if s["kind"] == k) for k in ("standard", "convention", "procedure", "pipeline")}
+    ok(f"{len(seen)} entries: " + ", ".join(f"{n} {k}" for k, n in kinds.items()))
+    for p2 in sorted((SPEC / "machines").glob("*.json")) + sorted((SPEC / "schema").glob("*.schema.json")):
+        r = rel(p2)
+        if r not in named and p2.name not in ("standard.schema.json", "machine.schema.json"):
+            fail(f"{r} is in spec/ but no INDEX.json entry names it")
+
+
+def check_scenarios() -> None:
+    print("scenarios (scenarios/**/*.toml)")
+    files = sorted(Path(p) for p in glob.glob(str(ROOT / "scenarios/**/*.toml"), recursive=True))
+    good = 0
+    for p in files:
+        try:
+            data = tomllib.loads(p.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as e:
+            fail(f"{rel(p)}: not TOML: {e}")
+            continue
+        if validate("scenario", p, data):
+            good += 1
+    if good == len(files):
+        ok(f"{good} scenario files")
+
+
+def check_routes(known_decisions: set[str]) -> None:
+    print("route contract (docs/routes.json)")
+    p = ROOT / "docs/routes.json"
+    data = load_json(p)
+    if not validate("routes", p, data):
+        return
+    seen: set[tuple[str, str, str]] = set()
+    for r in data:
+        key = (r["worker"], r["method"], r["path"])
+        if key in seen:
+            fail(f"routes.json: {' '.join(key)} listed twice")
+        seen.add(key)
+        if r["port"].startswith("no:") and r["port"][3:] not in known_decisions:
+            fail(f"routes.json: {r['method']} {r['path']} cites {r['port'][3:]}, which isn't a decision")
+    ok(f"{len(data)} routes, each once, every dropped one citing a real decision")
+
+
+def check_courses() -> None:
+    print("learn courses (static/learn/COURSES.json)")
+    p = ROOT / "static/learn/COURSES.json"
+    data = load_json(p)
+    if not validate("courses", p, data):
+        return
+    slugs = [c["slug"] for c in data["courses"]]
+    if len(slugs) != len(set(slugs)):
+        fail("COURSES.json: a slug is listed twice")
+    for c in data["courses"]:
+        d = ROOT / "static/learn" / c["slug"]
+        for f in ["index.html", *c["files"]]:
+            if not (d / f).is_file():
+                fail(f"COURSES.json: {c['slug']}/{f} doesn't exist")
+    ok(f"{len(slugs)} courses, every file present")
+
+
+def check_manifests() -> None:
+    print("static manifests")
+    p = ROOT / "static/MANIFEST.json"
+    data = load_json(p)
+    if validate("static-manifest", p, data):
+        bad = 0
+        drift: list[str] = []
+        for url, e in data["files"].items():
+            f = ROOT / "static" / e["file"]
+            if not f.is_file():
+                fail(f"MANIFEST.json {url}: {e['file']} doesn't exist")
+                bad += 1
+            elif "sha256" in e and hashlib.sha256(f.read_bytes()).hexdigest() != e["sha256"]:
+                if e["source"].startswith("vendor:"):
+                    fail(f"MANIFEST.json {url}: vendored {e['file']} doesn't match its pinned sha256")
+                    bad += 1
+                else:
+                    drift.append(url)
+        if not bad:
+            ok(f"static/MANIFEST.json: {len(data['files'])} files present, vendored pins match")
+        if drift:
+            print(f"  note {len(drift)} n3xu5-edited files differ from the hash they started from: {', '.join(drift)}")
+    p = ROOT / "static/office/MANIFEST.json"
+    data = load_json(p)
+    if validate("office-manifest", p, data):
+        bad = 0
+        for app, e in data["apps"].items():
+            v = e["version"]
+            if not e["zip"].startswith(f"{app}-web-{v}.") or not re.search(rf"/v?{re.escape(v)}$", e["source"]):
+                fail(f"office/MANIFEST.json {app}: zip, tag and version {v} disagree")
+                bad += 1
+        if not bad:
+            ok(f"static/office/MANIFEST.json: {len(data['apps'])} apps, zip, tag and version agree")
+
+
+# ── 4: behaviour models ──────────────────────────────────────────────────────────────────────
+
+class LogicError(Exception):
+    pass
+
+
+def ev(rule, s: dict):
+    """A strict subset of JsonLogic (jsonlogic.com): no truthiness tricks beyond its own."""
+    if isinstance(rule, list):
+        return [ev(r, s) for r in rule]
+    if not isinstance(rule, dict):
+        return rule
+    if len(rule) != 1:
+        raise LogicError(f"a rule has exactly one operator: {rule}")
+    (op, args), = rule.items()
+    if op == "var":
+        name = args[0] if isinstance(args, list) else args
+        if name not in s:
+            raise LogicError(f"unknown var {name}")
+        return s[name]
+    if not isinstance(args, list):
+        args = [args]
+    if op == "and":
+        return all(bool(ev(a, s)) for a in args)
+    if op == "or":
+        return any(bool(ev(a, s)) for a in args)
+    if op == "!":
+        return not bool(ev(args[0], s))
+    if op == "if":
+        for i in range(0, len(args) - 1, 2):
+            if ev(args[i], s):
+                return ev(args[i + 1], s)
+        return ev(args[-1], s) if len(args) % 2 else None
+    vals = [ev(a, s) for a in args]
+    if op == "==":
+        return vals[0] == vals[1]
+    if op == "!=":
+        return vals[0] != vals[1]
+    if op in ("<", "<=", ">", ">="):
+        a, b = vals
+        return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
+    if op == "in":
+        return vals[0] in vals[1]
+    if op == "+":
+        return sum(vals)
+    if op == "-":
+        return vals[0] - vals[1] if len(vals) == 2 else -vals[0]
+    raise LogicError(f"operator {op} isn't in the allowed subset")
+
+
+def domain(spec: dict) -> dict[str, list]:
+    out = {}
+    for name, v in spec.items():
+        if "enum" in v:
+            out[name] = list(v["enum"])
+        elif "range" in v:
+            lo, hi = v["range"]
+            out[name] = list(range(lo, hi + 1))
+        else:
+            out[name] = [False, True]
+    return out
+
+
+def show(s: dict) -> str:
+    return " ".join(f"{k}={v}" for k, v in s.items())
+
+
+def trace(parents: dict, key) -> list[str]:
+    steps = []
+    while parents[key] is not None:
+        key, action = parents[key]
+        steps.append(action)
+    return list(reversed(steps))
+
+
+def check_machine(p: Path, m: dict) -> None:
+    dom = domain(m["vars"])
+    names = list(m["vars"])
+    inits = m["init"] if isinstance(m["init"], list) else [m["init"]]
+    label = m["id"]
+    try:
+        queue: deque[dict] = deque()
+        parents: dict[tuple, tuple | None] = {}
+        for s in inits:
+            if set(s) != set(names):
+                fail(f"{label}: init state must give exactly {names}")
+                return
+            for k, v in s.items():
+                if v not in dom[k]:
+                    fail(f"{label}: init {k}={v!r} is outside its domain")
+                    return
+            key = tuple(s[n] for n in names)
+            if key not in parents:
+                parents[key] = None
+                queue.append(dict(s))
+        fired: set[str] = set()
+        reached = {r["name"]: False for r in m.get("reachable", [])}
+        broken: list[str] = []
+        while queue:
+            s = queue.popleft()
+            key = tuple(s[n] for n in names)
+            for inv in m["invariants"]:
+                if not ev(inv["holds"], s):
+                    path = " → ".join(trace(parents, key)) or "(initial state)"
+                    broken.append(f"{label}: invariant \"{inv['name']}\" fails in [{show(s)}] after: {path}")
+            for r in m.get("reachable", []):
+                if not reached[r["name"]] and ev(r["state"], s):
+                    reached[r["name"]] = True
+            enabled = 0
+            for a in m["actions"]:
+                if not ev(a["when"], s):
+                    continue
+                enabled += 1
+                fired.add(a["name"])
+                t = dict(s)
+                for var, expr in a["then"].items():
+                    if var not in dom:
+                        raise LogicError(f"action {a['name']} sets unknown var {var}")
+                    val = ev(expr, s)
+                    if val not in dom[var]:
+                        raise LogicError(f"action {a['name']} sets {var}={val!r}, outside its domain, from [{show(s)}]")
+                    t[var] = val
+                tkey = tuple(t[n] for n in names)
+                if tkey not in parents:
+                    parents[tkey] = (key, a["name"])
+                    queue.append(t)
+            if not enabled and not ev(m["terminal"], s):
+                path = " → ".join(trace(parents, key)) or "(initial state)"
+                broken.append(f"{label}: stuck in [{show(s)}], which isn't terminal, after: {path}")
+        for b in broken[:5]:
+            fail(b)
+        for a in m["actions"]:
+            if a["name"] not in fired:
+                fail(f"{label}: action {a['name']} never fires (a dead rule)")
+        for name, hit in reached.items():
+            if not hit:
+                fail(f"{label}: \"{name}\" is never reached")
+        if not broken and fired == {a["name"] for a in m["actions"]} and all(reached.values()):
+            ok(f"{label}: {len(parents)} states, {len(m['invariants'])} invariants hold, "
+               f"{len(m['actions'])} actions all fire, {len(reached)} targets reached, no deadlock")
+    except (LogicError, KeyError, TypeError, IndexError) as e:
+        fail(f"{label}: {e}")
+
+
+def check_machines() -> None:
+    print("behaviour models (spec/machines/*.json)")
+    for p in sorted((SPEC / "machines").glob("*.json")):
+        m = load_json(p)
+        if validate("machine", p, m):
+            if m["id"] != p.stem:
+                fail(f"{rel(p)}: id {m['id']} doesn't match the file name")
+            check_machine(p, m)
+
+
+def main() -> int:
+    check_schemas()
+    known = check_decisions()
+    check_index(known)
+    check_machines()
+    check_scenarios()
+    check_routes(known)
+    check_courses()
+    check_manifests()
+    if failures:
+        print(f"SPEC FAIL ({len(failures)} problem{'s' if len(failures) != 1 else ''})")
+        return 1
+    print("SPEC PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

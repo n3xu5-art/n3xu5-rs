@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/spec/schema/scenario.schema.json",
+  "title": "n3xu5 HTTP parity scenario",
+  "description": "One scenarios/<area>/*.toml file, as scenarios/README.md describes it, read as JSON. A file is either an HTTP scenario ([[step]]) run by `n3x smoke` on both servers, or a page-parity spec ([[page]]) for crates/web/tests/parity.rs. Never both.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/stepFile"
+    },
+    {
+      "$ref": "#/$defs/pageFile"
+    }
+  ],
+  "$defs": {
+    "method": {
+      "enum": [
+        "GET",
+        "POST",
+        "PUT",
+        "DELETE",
+        "PATCH",
+        "HEAD",
+        "OPTIONS"
+      ]
+    },
+    "path": {
+      "description": "Starts with / or with a ${capture} taken earlier (README: paths may use ${captures}).",
+      "type": "string",
+      "pattern": "^(/|\\$\\{[A-Za-z_][A-Za-z0-9_]*\\})"
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "form": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "integer",
+          "boolean"
+        ]
+      }
+    },
+    "stepFile": {
+      "type": "object",
+      "required": [
+        "name",
+        "step"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+(:[0-9]+)?$"
+        },
+        "reset": {
+          "type": "boolean"
+        },
+        "servers": {
+          "description": "Only for deliberate divergences, with a comment saying why.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "reference",
+              "n3xu5d"
+            ]
+          }
+        },
+        "step": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "name",
+        "path",
+        "expect"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method": {
+          "$ref": "#/$defs/method"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "as": {
+          "type": "string"
+        },
+        "form": {
+          "$ref": "#/$defs/form"
+        },
+        "json": {
+          "type": "string"
+        },
+        "headers": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "client_ip": {
+          "type": "string"
+        },
+        "expect": {
+          "$ref": "#/$defs/expect"
+        },
+        "capture": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "from",
+              "regex"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^(location|body|header:[A-Za-z0-9-]+)$"
+              },
+              "regex": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "not": {
+        "required": [
+          "form",
+          "json"
+        ]
+      }
+    },
+    "expect": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/status"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/status"
+              }
+            }
+          ]
+        },
+        "location": {
+          "type": "string"
+        },
+        "location_prefix": {
+          "type": "string"
+        },
+        "location_regex": {
+          "type": "string"
+        },
+        "contains": {
+          "$ref": "#/$defs/strings"
+        },
+        "not_contains": {
+          "$ref": "#/$defs/strings"
+        },
+        "region": {
+          "type": "string"
+        },
+        "body_prefix": {
+          "type": "string"
+        },
+        "headers": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "headers_absent": {
+          "$ref": "#/$defs/strings"
+        },
+        "header_not_contains": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "set_cookie": {
+          "$ref": "#/$defs/strings"
+        },
+        "json": {
+          "description": "JSON Pointer (RFC 6901) to exact value.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^(/.*)?$"
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "location",
+              "location_prefix"
+            ]
+          },
+          {
+            "required": [
+              "location",
+              "location_regex"
+            ]
+          },
+          {
+            "required": [
+              "location_prefix",
+              "location_regex"
+            ]
+          }
+        ]
+      }
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "pageFile": {
+      "type": "object",
+      "required": [
+        "page"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/page"
+          }
+        }
+      }
+    },
+    "page": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "method": {
+          "$ref": "#/$defs/method"
+        },
+        "host": {
+          "type": "string"
+        },
+        "as": {
+          "$ref": "#/$defs/strings"
+        },
+        "form": {
+          "$ref": "#/$defs/form"
+        },
+        "json": {
+          "type": "string"
+        },
+        "normalize": {
+          "$ref": "#/$defs/strings"
+        },
+        "capture": {
+          "$ref": "#/$defs/stringMap"
+        },
+        "setup": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/setup"
+          }
+        }
+      },
+      "not": {
+        "required": [
+          "form",
+          "json"
+        ]
+      }
+    },
+    "setup": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "method": {
+          "$ref": "#/$defs/method"
+        },
+        "as": {
+          "type": "string"
+        },
+        "form": {
+          "$ref": "#/$defs/form"
+        },
+        "json": {
+          "type": "string"
+        },
+        "capture": {
+          "$ref": "#/$defs/stringMap"
+        }
+      },
+      "not": {
+        "required": [
+          "form",
+          "json"
+        ]
+      }
+    }
+  }
+}

@@ -23,14 +23,12 @@ first. Strike an item when its PR lands.
    `tests/common/pgp_key.rs` makes it once.
 8. **Test set-up** (#26): a signed-in member client (15 copies), a guest on the co-op site (the
    four games' tests) and the drive tests' JSON POST live once in `tests/common`.
+9. **The drive folder tree** (#27): a member's drive and a group's drive share one folder tree in
+   `apps/drive_tree.rs` over an `Owner`; who may do what stays in each route file
+   (`docs/design/DRIVE.md` §8).
 
 ## Next, ranked
 
-9. **A member's drive and a group's drive.** `drive.rs` and `group_drive.rs` have the same
-   rename, move, trash, restore and purge handlers (about 200 lines), differing in the owner column
-   (`user_id` or `group_id`), the files table and who may purge. One implementation over an
-   `Owner` would halve it. Worth a short design note first (delete rights differ), and a deploy-day
-   look, since it is SQL.
 10. **The IdP page preamble.** `email_code.rs`, `passkey.rs`, `recover.rs` and `join.rs` each open
     pages with `idp::require(&db, &headers, &[...])` and the same match; an extractor would hold it.
 

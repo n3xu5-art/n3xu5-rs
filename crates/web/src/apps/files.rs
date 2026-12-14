@@ -405,7 +405,12 @@ async fn api_upload(
     // `?folder=<id>`: Drive uploads into the folder on screen (DRIVE.md).
     let folder = match param("folder").map(|f| f.parse::<i64>()) {
         None => None,
-        Some(Ok(id)) if super::drive::live_folder(&db, uid, id).await? => Some(id),
+        Some(Ok(id))
+            if super::drive_tree::live_folder(&db, super::drive_tree::Owner::Member(uid), id)
+                .await? =>
+        {
+            Some(id)
+        }
         Some(_) => return Ok(AppError::not_found().into_response()),
     };
     let freed = replaced.as_ref().map_or(0, |(_, _, size)| *size);

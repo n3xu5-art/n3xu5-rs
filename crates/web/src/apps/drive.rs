@@ -10,9 +10,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bytes::Bytes;
 use serde_json::{Map, Value, json as j};
-use sqlx::SqlitePool;
 
 use super::App;
+use super::drive_tree::{self as tree, Owner, target};
 use super::files::{b64url_ok, purge_row, quota, used};
 use super::groups::{gate, num};
 use crate::error::AppError;
@@ -146,34 +146,6 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
     Ok(json(StatusCode::OK, body.to_string()))
 }
 
-/// A live folder of this member's, or `None`.
-pub(super) async fn live_folder(db: &SqlitePool, user_id: i64, id: i64) -> Result<bool, AppError> {
-    Ok(sqlx::query_scalar::<_, i64>(
-        "SELECT 1 FROM drive_folders WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
-    )
-    .bind(id)
-    .bind(user_id)
-    .fetch_optional(db)
-    .await?
-    .is_some())
-}
-
-/// The target folder of a request: `Ok(None)` is the root. An unknown one is a 404.
-async fn target(
-    db: &SqlitePool,
-    user_id: i64,
-    b: &Map<String, Value>,
-    key: &str,
-) -> Result<Result<Option<i64>, Response>, AppError> {
-    match b.get(key) {
-        None | Some(Value::Null) => Ok(Ok(None)),
-        Some(_) => match num(b, key) {
-            Some(id) if live_folder(db, user_id, id).await? => Ok(Ok(Some(id))),
-            _ => Ok(Err(AppError::not_found().into_response())),
-        },
-    }
-}
-
 /// A folder or file name: base64url ciphertext of a sensible size.
 pub(super) fn name_ok(s: &str) -> bool {
     (16..=4096).contains(&s.len()) && b64url_ok(s)
@@ -205,9 +177,8 @@ async fn api_create(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, NAME_MSG).into_response());
     };
     let db = state.db().await;
-    let parent = match target(&db, uid, &b, "parent_id").await? {
-        Ok(p) => p,
-        Err(r) => return Ok(r),
+    let Some(parent) = target(&db, Owner::Member(uid), &b, "parent_id").await? else {
+        return Ok(AppError::not_found().into_response());
     };
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM drive_folders WHERE user_id = ?")
         .bind(uid)
@@ -273,7 +244,7 @@ async fn api_move(
     body: Bytes,
 ) -> Result<Response, AppError> {
     let (sess, b) = try_r!(gate(&app, &headers, &body));
-    let uid = sess.user_id.0;
+    let me = Owner::Member(sess.user_id.0);
     let Some(kind) = kind(&b) else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
@@ -281,68 +252,25 @@ async fn api_move(
         return Ok(AppError::not_found().into_response());
     };
     let db = state.db().await;
-    let dest = match target(&db, uid, &b, "folder_id").await? {
-        Ok(d) => d,
-        Err(r) => return Ok(r),
-    };
-    let sql = if kind == "file" {
-        "UPDATE user_files SET folder_id = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
-    } else {
-        if !live_folder(&db, uid, id).await? {
-            return Ok(AppError::not_found().into_response());
-        }
-        // Walk up from the destination: reaching the folder itself would make a loop.
-        if let Some(d) = dest {
-            let inside: Option<i64> = sqlx::query_scalar(
-                "WITH RECURSIVE up(id, parent_id) AS (
-                   SELECT id, parent_id FROM drive_folders WHERE id = ?
-                   UNION ALL
-                   SELECT f.id, f.parent_id FROM drive_folders f JOIN up ON f.id = up.parent_id
-                 ) SELECT 1 FROM up WHERE id = ?",
-            )
-            .bind(d)
-            .bind(id)
-            .fetch_optional(&db)
-            .await?;
-            if inside.is_some() {
-                return Ok(AppError::new(
-                    StatusCode::BAD_REQUEST,
-                    "a folder can't move inside itself",
-                )
-                .into_response());
-            }
-        }
-        "UPDATE drive_folders SET parent_id = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
-    };
-    let done = sqlx::query(sql)
-        .bind(dest)
-        .bind(id)
-        .bind(uid)
-        .execute(&db)
-        .await?
-        .rows_affected();
-    if done == 0 {
+    let Some(dest) = target(&db, me, &b, "folder_id").await? else {
         return Ok(AppError::not_found().into_response());
-    }
-    Ok(json(StatusCode::OK, OK.into()))
-}
-
-/// `t`: a folder of this member's and everything under it (binds: folder id, user id).
-macro_rules! subtree {
-    ($tail:literal) => {
-        concat!(
-            "WITH RECURSIVE t(id) AS (
-               SELECT id FROM drive_folders WHERE id = ? AND user_id = ?
-               UNION ALL
-               SELECT f.id FROM drive_folders f JOIN t ON f.parent_id = t.id
-             ) ",
-            $tail
-        )
     };
+    moved(tree::move_item(&db, me, kind == "file", id, dest).await?)
 }
 
-/// Trash a folder and everything live inside it, all with one timestamp, so restoring brings
-/// back exactly what this trashed and not what was trashed earlier on its own.
+/// The answer to a move, for both drives.
+pub(super) fn moved(m: tree::Moved) -> Result<Response, AppError> {
+    Ok(match m {
+        tree::Moved::Done => json(StatusCode::OK, OK.into()),
+        tree::Moved::NotFound => AppError::not_found().into_response(),
+        tree::Moved::Loop => {
+            AppError::new(StatusCode::BAD_REQUEST, "a folder can't move inside itself")
+                .into_response()
+        }
+    })
+}
+
+/// Trash a folder and everything live inside it (a file alone goes through `/api/files`).
 async fn api_trash(
     app: App,
     State(state): State<AppState>,
@@ -350,42 +278,21 @@ async fn api_trash(
     body: Bytes,
 ) -> Result<Response, AppError> {
     let (sess, b) = try_r!(gate(&app, &headers, &body));
-    let uid = sess.user_id.0;
+    let me = Owner::Member(sess.user_id.0);
     let db = state.db().await;
     let Some(id) = num(&b, "id") else {
         return Ok(AppError::not_found().into_response());
     };
-    if !live_folder(&db, uid, id).await? {
-        return Ok(AppError::not_found().into_response());
-    }
     let now: i64 = sqlx::query_scalar("SELECT unixepoch()")
         .fetch_one(&db)
         .await?;
-    let mut tx = db.begin().await?;
-    sqlx::query(subtree!(
-        "UPDATE user_files SET deleted_at = ?
-         WHERE deleted_at IS NULL AND folder_id IN (SELECT id FROM t)"
-    ))
-    .bind(id)
-    .bind(uid)
-    .bind(now)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(subtree!(
-        "UPDATE drive_folders SET deleted_at = ?
-         WHERE deleted_at IS NULL AND id IN (SELECT id FROM t)"
-    ))
-    .bind(id)
-    .bind(uid)
-    .bind(now)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    if !tree::trash_folder(&db, me, id, now).await? {
+        return Ok(AppError::not_found().into_response());
+    }
     Ok(json(StatusCode::OK, OK.into()))
 }
 
-/// Restore a file or a folder. Something whose folder is gone or still in the trash comes back
-/// to the root, where it can be found.
+/// Restore a file or a folder.
 async fn api_restore(
     app: App,
     State(state): State<AppState>,
@@ -393,7 +300,6 @@ async fn api_restore(
     body: Bytes,
 ) -> Result<Response, AppError> {
     let (sess, b) = try_r!(gate(&app, &headers, &body));
-    let uid = sess.user_id.0;
     let Some(kind) = kind(&b) else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
@@ -401,60 +307,10 @@ async fn api_restore(
         return Ok(AppError::not_found().into_response());
     };
     let db = state.db().await;
-    if kind == "file" {
-        let done = sqlx::query(
-            "UPDATE user_files SET deleted_at = NULL, folder_id = (
-               SELECT d.id FROM drive_folders d
-               WHERE d.id = user_files.folder_id AND d.deleted_at IS NULL
-             ) WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
-        )
-        .bind(id)
-        .bind(uid)
-        .execute(&db)
-        .await?
-        .rows_affected();
-        if done == 0 {
-            return Ok(AppError::not_found().into_response());
-        }
-        return Ok(json(StatusCode::OK, OK.into()));
-    }
-    let when: Option<i64> = sqlx::query_scalar(
-        "SELECT deleted_at FROM drive_folders WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
-    )
-    .bind(id)
-    .bind(uid)
-    .fetch_optional(&db)
-    .await?;
-    let Some(when) = when else {
+    let me = Owner::Member(sess.user_id.0);
+    if !tree::restore(&db, me, kind == "file", id).await? {
         return Ok(AppError::not_found().into_response());
-    };
-    let mut tx = db.begin().await?;
-    sqlx::query(subtree!(
-        "UPDATE user_files SET deleted_at = NULL
-         WHERE deleted_at = ? AND folder_id IN (SELECT id FROM t)"
-    ))
-    .bind(id)
-    .bind(uid)
-    .bind(when)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(subtree!(
-        "UPDATE drive_folders SET deleted_at = NULL
-         WHERE deleted_at = ? AND id IN (SELECT id FROM t)"
-    ))
-    .bind(id)
-    .bind(uid)
-    .bind(when)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "UPDATE drive_folders SET parent_id = NULL WHERE id = ? AND parent_id IN
-           (SELECT id FROM drive_folders WHERE deleted_at IS NOT NULL)",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    }
     Ok(json(StatusCode::OK, OK.into()))
 }
 
@@ -467,36 +323,17 @@ async fn api_purge(
 ) -> Result<Response, AppError> {
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let uid = sess.user_id.0;
+    let me = Owner::Member(uid);
     let Some(id) = num(&b, "id") else {
         return Ok(AppError::not_found().into_response());
     };
     let db = state.db().await;
-    let trashed: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM drive_folders WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL",
-    )
-    .bind(id)
-    .bind(uid)
-    .fetch_optional(&db)
-    .await?;
-    if trashed.is_none() {
+    if !tree::trashed_folder(&db, me, id).await? {
         return Ok(AppError::not_found().into_response());
     }
-    let files: Vec<i64> = sqlx::query_scalar(subtree!(
-        "SELECT id FROM user_files
-         WHERE deleted_at IS NOT NULL AND folder_id IN (SELECT id FROM t)"
-    ))
-    .bind(id)
-    .bind(uid)
-    .fetch_all(&db)
-    .await?;
-    for file in files {
+    for file in tree::trashed_files_under(&db, me, id).await? {
         purge_row(&state, &db, uid, file).await?;
     }
-    // Children go with it (`ON DELETE CASCADE`).
-    sqlx::query("DELETE FROM drive_folders WHERE id = ? AND user_id = ?")
-        .bind(id)
-        .bind(uid)
-        .execute(&db)
-        .await?;
+    tree::delete_folder(&db, me, id).await?;
     Ok(json(StatusCode::OK, OK.into()))
 }

@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: spec-${{ github.ref }}
-  cancel-in-progress: true
+  group: spec-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   spec:

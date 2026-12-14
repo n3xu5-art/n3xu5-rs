@@ -42,6 +42,10 @@ by the Wednesday window. Before choosing work, read it and this week's record,
 done when `just check` **and** that task's own *Done when* commands pass. Claude re-runs both,
 plus `just guard`, before anything counts as done. A self-report of "done" isn't evidence.
 
+CI and merging (`docs/HYGIENE.md`): merge only when every check on the PR's current head commit
+has passed. `scripts/ci-wait.sh <PR>` waits for that and prints the SHA to merge; exit 2 means
+still running, so run it again rather than stopping the task.
+
 ## Rules
 
 - **Dependencies:** every allowed third-party crate is pinned in the root `Cargo.toml`

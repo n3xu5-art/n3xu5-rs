@@ -11,16 +11,51 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request's branch cancels its older run. Every push to main runs to the end,
+# so each merge gets its own result and main's dependency cache gets saved.
 concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: true
+  group: check-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # A pull request that changes only documents no Rust build reads skips `rust`; a skipped job
+  # counts as passed for a required check. Pushes always run everything, and so does any file the
+  # pattern doesn't name. `docs/routes.json` (read by crates/api's tests) and `docs/cycle/` (the
+  # cycle checker's records) count as code.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.files.outputs.rust }}
+    steps:
+      - name: What changed
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then echo "rust=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename')
+          count=$(printf '%s\n' "$files" | grep -c . || true)
+          code=$(printf '%s\n' "$files" | grep -Ev '^(human/|upstream/|tasks/|spec/|docs/|[^/]*\.md$|\.github/pull_request_template\.md$)' || true)
+          code+=$(printf '%s\n' "$files" | grep -E '^docs/(routes\.json$|cycle/)' || true)
+          if [ "$count" -gt 0 ] && [ "$count" -lt 3000 ] && [ -z "$code" ]; then
+            echo "Only documents changed ($count files): the rust job is skipped."
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          fi
+
   rust:
+    needs: changes
+    # Runs unless the changes job said "documents only"; if that job failed, this still runs.
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -29,7 +64,24 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libwayland-dev libxkbcommon-dev
       - name: Toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
+      # Dependencies, and the board engine whose game-playing tests were the slowest third of the
+      # test run, are built optimised here (CI only; the repository's profiles are unchanged).
+      # Debug assertions and overflow checks stay on. The cache key names this setting.
+      - name: Optimise dependencies in test builds
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          cat >> "${CARGO_HOME:-$HOME/.cargo}/config.toml" <<'TOML'
+          [profile.dev.package."*"]
+          opt-level = 2
+          [profile.dev.package.n3xu5-board]
+          opt-level = 3
+          TOML
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: opt-deps-v1
+          # Pull requests read main's entry and don't save their own, so the 10 GB cache budget
+          # keeps main's entry instead of filling up with one per branch.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest

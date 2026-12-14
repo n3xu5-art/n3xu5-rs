@@ -37,8 +37,9 @@ plain `cargo test` that fails about one run in ten; nextest (one process per tes
 
 ## Across n3xu5 and WebCraft
 
-Findings only: no code moves between the repositories. n3xu5-rs is GPL until the relicense (#4)
-lands, and WebCraft takes shared code only from `storytold/craft-libs`.
+Findings only: no code moves between the repositories. Both are MIT OR Apache-2.0 since #4, but
+WebCraft takes shared code only from `storytold/craft-libs` (its shared rule 9), so a shared piece
+goes there or into a written standard, not from one repository into the other.
 
 - **The member-sites API** (`docs/design/MEMBER-SITES.md` §5.1). The server is
   `apps/sites.rs`; WebCraft's client (`crates/publish/src/n3xu5.rs`) was written by reading those

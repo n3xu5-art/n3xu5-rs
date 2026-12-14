@@ -172,6 +172,18 @@ struct Doc<'a> {
     nav: Option<Nav>,
 }
 
+/// The page a form POST gets when its `Origin` isn't this site: a 403 in the usual shell. The
+/// check itself (`origin_ok`) stays at each route.
+pub fn bad_origin(title: &str, sess: Option<&Session>) -> Response {
+    doc(
+        title,
+        "<p class=\"err\">bad origin</p>",
+        StatusCode::FORBIDDEN,
+        sess,
+        "",
+    )
+}
+
 /// The reference's `htmlDoc(title, body, status, {}, sess, scripts)`: the shell around `body`
 /// (already-escaped HTML), with the nav when `sess` is given. The active nav entry is the
 /// reference's `NAV_TITLE_MAP[title] || title`.

@@ -86,13 +86,7 @@ async fn account(
     let db = state.db().await;
     if method == Method::POST {
         if !origin_ok(&headers) {
-            return Ok(super::doc(
-                "account",
-                "<p class=\"err\">bad origin</p>",
-                StatusCode::FORBIDDEN,
-                None,
-                "",
-            ));
+            return Ok(super::bad_origin("account", None));
         }
         if !is_form(&headers) {
             return Err(AppError::Internal(

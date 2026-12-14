@@ -5,13 +5,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::*;
-use n3xu5_pgp::SecretCert;
 use n3xu5_web::state::AppState;
-use pgp::composed::{
-    ArmorOptions, EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedPublicKey,
-    SubkeyParamsBuilder,
-};
-use pgp::crypto::ecc_curve::ECCCurve;
 
 const CAROL_PW: &str = "correct-horse-battery";
 const NEW_PW: &str = "a brand new password";
@@ -317,29 +311,7 @@ async fn an_admin_link_only_for_members_who_allow_it() {
 #[tokio::test]
 async fn crew_recover_by_decrypting_a_challenge_to_their_key() {
     let (_, state) = Client::new().await;
-    let sk = SecretKeyParamsBuilder::default()
-        .key_type(KeyType::Ed25519Legacy)
-        .can_certify(true)
-        .can_sign(true)
-        .primary_user_id("dana <dana@example.invalid>".into())
-        .passphrase(Some(KEY_PASS.into()))
-        .subkeys(vec![
-            SubkeyParamsBuilder::default()
-                .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
-                .can_encrypt(EncryptionCaps::All)
-                .passphrase(Some(KEY_PASS.into()))
-                .build()
-                .unwrap(),
-        ])
-        .build()
-        .unwrap()
-        .generate(rand::thread_rng())
-        .unwrap();
-    let secret =
-        SecretCert::from_armored(&sk.to_armored_string(ArmorOptions::default()).unwrap()).unwrap();
-    let public = SignedPublicKey::from(sk)
-        .to_armored_string(ArmorOptions::default())
-        .unwrap();
+    let (secret, public) = test_key("dana <dana@example.invalid>", Some(KEY_PASS), true).pair();
     sqlx::query("UPDATE users SET pgp_pubkey = ? WHERE handle = 'dana'")
         .bind(&public)
         .execute(&state.db().await)

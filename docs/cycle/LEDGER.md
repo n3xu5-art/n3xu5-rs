@@ -12,3 +12,4 @@ documents, for example) aren't in git; they join this table when they move into 
 | n3xu5d, the server | albedo | 2026-11-11 | 2026-11-05 | `docs/audit-2026-12-02.md` | — | — |
 | The weekly deploy (`docs/RUNBOOK-weekly-deploy.md`) | nigredo | 2026-11-11 | — | — | — | — |
 | The weekly cycle (`docs/CYCLE.md`) | nigredo | 2026-12-14 | — | — | — | — |
+| The calendar connector (`docs/CONNECTOR-CALENDAR.md`) | nigredo | 2026-12-14 | — | — | — | — |

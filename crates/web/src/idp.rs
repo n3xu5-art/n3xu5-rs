@@ -859,45 +859,56 @@ async fn login(
     {
         return AppError::from(e).into_response();
     }
-    // Anyone with a factor proves it next. Without one, the global floor (D-19) puts crew
-    // and admins into enrol-only; everyone else is signed in.
-    let has_factor = match confirmed_factors(&db, user.id).await {
-        Ok(f) => !f.is_empty(),
-        Err(e) => return e.into_response(),
-    };
-    let role: Role = user.role.parse().unwrap_or(Role::User);
+    match begin_session(&state, &db, user.id, &user.role, return_to, "pwd").await {
+        Ok(res) => res,
+        Err(e) => e.into_response(),
+    }
+}
+
+/// The step after a first factor is accepted, shared by `/login` (a password, `pwd`) and an
+/// upstream provider's callback (`fed`, UPSTREAM-SIGNIN §3.4): a confirmed second factor means
+/// `/verify` next; without one, the global floor (D-19) puts crew and admins into enrol-only;
+/// everyone else is signed in. Makes the session, records the sign-in, and sets the cookie.
+pub(crate) async fn begin_session(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+    role: &str,
+    return_to: Option<&str>,
+    first_factor: &str,
+) -> Result<Response, AppError> {
+    let has_factor = !confirmed_factors(db, user_id).await?.is_empty();
+    let role: Role = role.parse().unwrap_or(Role::User);
     let (stage, ttl, next) = if has_factor {
         ("second_factor", PENDING_TTL_SECS, "/verify")
     } else if state.floor(role).second_factor > SecondFactor::Optional {
-        ("enroll", session_ttl_secs(&state), "/")
+        ("enroll", session_ttl_secs(state), "/")
     } else {
-        ("full", session_ttl_secs(&state), return_to.unwrap_or("/"))
+        ("full", session_ttl_secs(state), return_to.unwrap_or("/"))
     };
     // A pending session keeps the return_to until the factor is done.
     let pending_return = (stage != "full").then_some(return_to).flatten();
     let tok = new_token();
-    if let Err(e) = sqlx::query(
-        "INSERT INTO idp_sessions (token_hash, user_id, stage, auth_time, expires_at, return_to)
-         VALUES (?, ?, ?, unixepoch(), unixepoch() + ?, ?)",
+    sqlx::query(
+        "INSERT INTO idp_sessions (token_hash, user_id, stage, auth_time, expires_at, return_to, first_factor)
+         VALUES (?, ?, ?, unixepoch(), unixepoch() + ?, ?, ?)",
     )
     .bind(sha256_hex(&tok))
-    .bind(user.id)
+    .bind(user_id)
     .bind(stage)
     .bind(ttl)
     .bind(pending_return)
-    .execute(&db)
-    .await
-    {
-        return AppError::from(e).into_response();
-    }
-    // The admin directory's "last sign-in": the password was just accepted.
+    .bind(first_factor)
+    .execute(db)
+    .await?;
+    // The admin directory's "last sign-in": the first factor was just accepted.
     let _ = sqlx::query("UPDATE users SET last_sign_in = unixepoch() WHERE id = ?")
-        .bind(user.id)
-        .execute(&db)
+        .bind(user_id)
+        .execute(db)
         .await;
     let mut res = go(next);
     res.headers_mut().insert(SET_COOKIE, cookie(&tok, ttl));
-    res
+    Ok(res)
 }
 
 async fn logout(

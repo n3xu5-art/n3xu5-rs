@@ -23,6 +23,9 @@ pub struct Names {
     /// The last look a member used on this device (RS-102): a preset name only, never an id or a
     /// handle. It lets the sign-in pages match the member before they've said who they are.
     pub look: &'static str,
+    /// An upstream provider sign-in in flight (`state`), between `/upstream/{id}/start` and its
+    /// callback (UPSTREAM-SIGNIN §3.2).
+    pub upstream: &'static str,
 }
 
 const PRODUCTION: Names = Names {
@@ -30,6 +33,7 @@ const PRODUCTION: Names = Names {
     idp: "__Host-n3xu5_idp",
     rp: "__Host-n3xu5_rp",
     look: "__Host-n3xu5_look",
+    upstream: "__Host-n3xu5_upstream",
 };
 
 const TEST: Names = Names {
@@ -37,6 +41,7 @@ const TEST: Names = Names {
     idp: "n3xu5_idp",
     rp: "n3xu5_rp",
     look: "n3xu5_look",
+    upstream: "n3xu5_upstream",
 };
 
 static NAMES: OnceLock<Names> = OnceLock::new();
@@ -62,6 +67,10 @@ pub fn look() -> &'static str {
     names().look
 }
 
+pub fn upstream() -> &'static str {
+    names().upstream
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +82,7 @@ mod tests {
             PRODUCTION.idp,
             PRODUCTION.rp,
             PRODUCTION.look,
+            PRODUCTION.upstream,
         ] {
             assert!(n.starts_with("__Host-"), "{n}");
         }

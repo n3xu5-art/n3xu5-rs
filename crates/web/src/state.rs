@@ -66,6 +66,8 @@ pub struct Inner {
     pub alerts_sent: std::sync::Mutex<Vec<String>>,
     /// Upstream sign-in providers (`config.upstreams`, checked at start; UPSTREAM-SIGNIN §2).
     pub upstreams: Vec<crate::upstream::Upstream>,
+    /// How n3xu5 reaches upstream providers (RS-126); test mode can swap in a stand-in.
+    pub upstream_client: std::sync::RwLock<crate::upstream::Client>,
     /// Members or group owners with an upload in flight (RS-111, D-47).
     pub upload_slots: std::sync::Mutex<std::collections::HashSet<i64>>,
     /// At most four upload bodies buffering at once (RS-111, D-47).
@@ -410,6 +412,9 @@ impl AppState {
             live: RwLock::new(live),
             alerts_sent: std::sync::Mutex::new(Vec::new()),
             upstreams,
+            upstream_client: std::sync::RwLock::new(crate::upstream::Client::new(Arc::new(
+                crate::upstream::Reqwest::new(),
+            ))),
             origins,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(4),
@@ -420,6 +425,28 @@ impl AppState {
             crate::sealed_rows::reseal_all(&state.db().await, &state.0.seal).await?;
         }
         Ok(state)
+    }
+
+    /// The client for upstream sign-in providers (RS-126).
+    pub fn upstream_client(&self) -> crate::upstream::Client {
+        self.0
+            .upstream_client
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Test mode only: reach upstream providers through `net` instead of the network.
+    pub fn use_upstream_net(&self, net: Arc<dyn crate::upstream::Net>) {
+        assert!(
+            self.0.config.test_mode,
+            "use_upstream_net is test mode only"
+        );
+        *self
+            .0
+            .upstream_client
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = crate::upstream::Client::new(net);
     }
 
     /// Test mode only: rebuild DB, store and limiters from the seed.

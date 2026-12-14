@@ -79,6 +79,7 @@ pub fn router(state: AppState) -> Router {
         .merge(idp::routes())
         .merge(oidc::routes())
         .merge(rp::routes())
+        .merge(upstream::routes())
         .merge(security::routes())
         .merge(recover::routes())
         .merge(passkey::routes())

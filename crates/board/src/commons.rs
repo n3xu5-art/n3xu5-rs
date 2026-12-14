@@ -31,12 +31,16 @@
 //!   at 3 or more); otherwise a Tool library at 3 or more. It plays all labour cards first, plays
 //!   the action card that gives the most actions first, trashes nothing and, if it ever gains a
 //!   card, takes the dearest goodwill card (else the dearest card) it may.
+//! - The sampling player ([`Commons::sampler_action`], DECKBUILDER.md §10 round 4) plays labour
+//!   first and ranks every other choice by [`crate::sample::choose`], dealing from its own view
+//!   (see the [`Sample`] impl for what a seat is taken to know) with §6's rule in the playouts.
 //! - Page links hold only the person's actions (seat 0); the computers' turns are played by the
 //!   replay, as in Conquest.
 
 use crate::Rng;
 use crate::deck::Illegal;
 use crate::play::Play;
+use crate::sample::{self, Budget, Sample};
 use crate::seat::{Placing, Seat};
 
 /// The fewest seats a game has.
@@ -447,6 +451,9 @@ pub struct Commons {
     hires: u32,
     pending: Option<Pending>,
     placing: Option<Placing>,
+    /// What each card costs here, by [`Card::id`]: the table's costs unless a balance study
+    /// changed them ([`Commons::with_costs`]).
+    costs: [u8; ALL.len()],
 }
 
 impl Commons {
@@ -477,6 +484,7 @@ impl Commons {
             hires: 1,
             pending: None,
             placing: None,
+            costs: ALL.map(|c| c.def().cost),
         };
         for seat in 0..usize::from(seats) {
             let mut deck: Vec<Card> = std::iter::repeat_n(Card::Volunteer, 7)
@@ -493,6 +501,25 @@ impl Commons {
     }
 
     // ---- reading the state ------------------------------------------------------------
+
+    /// What `card` costs in this game.
+    pub fn cost(&self, card: Card) -> u32 {
+        self.costs
+            .get(usize::from(card.id()))
+            .map_or_else(|| card.cost(), |&c| u32::from(c))
+    }
+
+    /// The same game with some cards' costs changed, for balance studies in the arena. A link
+    /// replays only the table's costs, so a page never plays this.
+    #[cfg(test)]
+    pub(crate) fn with_costs(mut self, changes: &[(Card, u8)]) -> Commons {
+        for &(card, cost) in changes {
+            if let Some(c) = self.costs.get_mut(usize::from(card.id())) {
+                *c = cost;
+            }
+        }
+        self
+    }
 
     pub fn seed(&self) -> u64 {
         self.seed
@@ -596,7 +623,7 @@ impl Commons {
 
     fn gainable(&self, max_cost: u8) -> bool {
         ALL.iter()
-            .any(|&c| c.hireable() && c.cost() <= u32::from(max_cost) && self.left(c) > 0)
+            .any(|&c| c.hireable() && self.cost(c) <= u32::from(max_cost) && self.left(c) > 0)
     }
 
     /// Carry out steps in order for the seat to act, stopping at a choice only the seat can make.
@@ -668,10 +695,10 @@ impl Commons {
         if self.left(card) == 0 {
             return Err(Illegal("that pile is empty"));
         }
-        if card.cost() > self.labour {
+        if self.cost(card) > self.labour {
             return Err(Illegal("you don't have the labour for that"));
         }
-        self.labour -= card.cost();
+        self.labour -= self.cost(card);
         self.hires -= 1;
         self.take_from_market(card);
         Ok(())
@@ -711,7 +738,7 @@ impl Commons {
                 }
             }
             (Step::Gain(max), Action::Gain(card)) => {
-                if !card.hireable() || card.cost() > u32::from(*max) || self.left(*card) == 0 {
+                if !card.hireable() || self.cost(*card) > u32::from(*max) || self.left(*card) == 0 {
                     return Err(Illegal("you can't take that card"));
                 }
                 self.take_from_market(*card);
@@ -802,11 +829,11 @@ impl Commons {
                             .copied()
                             .filter(|&c| {
                                 c.hireable()
-                                    && c.cost() <= u32::from(*max)
+                                    && self.cost(c) <= u32::from(*max)
                                     && self.left(c) > 0
                                     && (!goodwill || c.kind() == Kind::Goodwill)
                             })
-                            .max_by_key(|c| c.cost())
+                            .max_by_key(|&c| self.cost(c))
                     };
                     dearest(true).or_else(|| dearest(false)).map(Action::Gain)
                 }
@@ -846,7 +873,7 @@ impl Commons {
         match who {
             Computer::Builder(n) if self.turns(Seat(self.turn)) < n => BUILD_ORDER
                 .into_iter()
-                .find(|&c| self.left(c) > 0 && c.cost() <= max),
+                .find(|&c| self.left(c) > 0 && self.cost(c) <= max),
             _ => None,
         }
     }
@@ -856,14 +883,14 @@ impl Commons {
         let labour = self.labour;
         BUILD_ORDER
             .into_iter()
-            .find(|&c| self.hires > 0 && self.left(c) > 0 && c.cost() <= labour)
+            .find(|&c| self.hires > 0 && self.left(c) > 0 && self.cost(c) <= labour)
             .map_or(Action::EndPhase, Action::Hire)
     }
 
     /// The buying rule of §6, with the labour the seat has now.
     fn computer_hire(&self, seat: Seat) -> Action {
         let labour = self.labour;
-        let can = |c: Card| self.hires > 0 && self.left(c) > 0 && c.cost() <= labour;
+        let can = |c: Card| self.hires > 0 && self.left(c) > 0 && self.cost(c) <= labour;
         if labour >= 6 {
             let goodwill = [Card::Charter, Card::Cooperative, Card::Garden]
                 .into_iter()
@@ -903,6 +930,49 @@ impl Commons {
             }
         }
         Err(Illegal("the computers play too long"))
+    }
+
+    /// The sampling player's action (MAP-GAMES.md step 3, DECKBUILDER.md §6): labour cards are
+    /// played first, since playing one only adds labour; every other choice is ranked by
+    /// [`sample::choose`], dealing from this seat's view, with §6's rule playing every seat in
+    /// the playouts.
+    pub fn sampler_action(&self, budget: Budget, rng: &mut Rng) -> Option<Action> {
+        if self.placing.is_some() {
+            return None;
+        }
+        let labour = self
+            .me()
+            .and_then(|p| p.hand.iter().position(|c| c.kind() == Kind::Labour));
+        if let (None, Phase::Hire, Some(i)) = (self.pending, self.phase, labour) {
+            return Some(Action::Play(i));
+        }
+        sample::choose(self, budget, |g, _| g.computer(), rng)
+    }
+}
+
+/// Dealing from a seat's view. A seat remembers the starting deck and every hire, gain and trash
+/// (all face up), so it knows which cards each other seat holds between its hand and its draw
+/// pile, but not which are where; of its own cards it knows its hand and which are in its draw
+/// pile, but not their order. So: each other seat's hand and draw pile are shuffled together and
+/// dealt again at their sizes, its own draw pile is shuffled, and the game's future shuffles get a
+/// new seed. Discards, played cards and the market are face up and stay.
+impl Sample for Commons {
+    fn deal(&self, seat: Seat, rng: &mut Rng) -> Commons {
+        let mut g = self.clone();
+        g.rng = Rng::new(rng.next_u64());
+        for (i, p) in g.players.iter_mut().enumerate() {
+            if i == usize::from(seat.0) {
+                rng.shuffle(&mut p.draw);
+                continue;
+            }
+            let in_hand = p.hand.len();
+            let mut pool: Vec<Card> = p.hand.drain(..).chain(p.draw.drain(..)).collect();
+            rng.shuffle(&mut pool);
+            p.hand = pool.split_off(pool.len().saturating_sub(in_hand));
+            p.hand.sort();
+            p.draw = pool;
+        }
+        g
     }
 }
 
@@ -974,7 +1044,7 @@ impl Play for Commons {
                 }
                 Some(Step::Gain(max)) => {
                     for c in ALL {
-                        if c.hireable() && c.cost() <= u32::from(*max) && self.left(c) > 0 {
+                        if c.hireable() && self.cost(c) <= u32::from(*max) && self.left(c) > 0 {
                             out.push(Action::Gain(c));
                         }
                     }
@@ -997,7 +1067,7 @@ impl Play for Commons {
                 }
                 if self.hires > 0 {
                     for c in ALL {
-                        if c.hireable() && self.left(c) > 0 && c.cost() <= self.labour {
+                        if c.hireable() && self.left(c) > 0 && self.cost(c) <= self.labour {
                             out.push(Action::Hire(c));
                         }
                     }
@@ -1886,6 +1956,244 @@ mod tests {
                     })
                     .collect();
                 println!("  {label} hires/game: {}", row.join(" "));
+            }
+        }
+    }
+
+    #[test]
+    fn costs_follow_the_table_unless_a_study_changes_them() {
+        let g = game(2);
+        for (i, c) in ALL.iter().enumerate() {
+            assert_eq!(usize::from(c.id()), i);
+            assert_eq!(g.cost(*c), c.cost());
+        }
+        let mut g = game(2).with_costs(&[(Card::CommonsFund, 4)]);
+        assert_eq!(g.cost(Card::CommonsFund), 4);
+        g.phase = Phase::Hire;
+        g.labour = 4;
+        give(&mut g, &[]);
+        assert!(g.legal().contains(&Action::Hire(Card::CommonsFund)));
+        g.apply(&Action::Hire(Card::CommonsFund))
+            .expect("affordable at 4");
+        assert_eq!(g.labour, 0);
+    }
+
+    /// Every card a seat holds, wherever it is, sorted.
+    fn holdings(g: &Commons, seat: usize) -> Vec<Card> {
+        let mut all: Vec<Card> = g.players[seat].owned().copied().collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn a_deal_changes_only_what_the_seat_cannot_see() {
+        let mut g = computer_game_until(5, 3, 120);
+        let seat = g.to_act().expect("still going");
+        let me = usize::from(seat.0);
+        let mut changed = false;
+        for seed in 0..20 {
+            let d = g.deal(seat, &mut Rng::new(seed));
+            // What the seat sees is the same.
+            assert_eq!(d.view(seat), g.view(seat));
+            for p in 0..3 {
+                assert_eq!(
+                    holdings(&d, p),
+                    holdings(&g, p),
+                    "seat {p} holds the same cards"
+                );
+                assert_eq!(d.players[p].discard, g.players[p].discard);
+            }
+            let mut mine = d.players[me].draw.clone();
+            let mut truth = g.players[me].draw.clone();
+            mine.sort();
+            truth.sort();
+            assert_eq!(mine, truth, "its own draw pile is the same cards");
+            changed |= (0..3).any(|p| p != me && d.players[p].hand != g.players[p].hand);
+        }
+        assert!(changed, "other hands are dealt again");
+        // The deal is a function of its seed.
+        let (a, b) = (
+            g.deal(seat, &mut Rng::new(7)),
+            g.deal(seat, &mut Rng::new(7)),
+        );
+        assert_eq!(a.players[0].hand, b.players[0].hand);
+        assert_eq!(a.players[1].draw, b.players[1].draw);
+        // Playing on from a deal is a legal game.
+        let mut d = g.deal(seat, &mut Rng::new(3));
+        g = d.clone();
+        for _ in 0..50_000 {
+            let Some(a) = d.computer() else { break };
+            d.apply(&a).expect("legal in the deal");
+        }
+        assert!(d.placing().is_some());
+        assert!(g.placing().is_none());
+    }
+
+    /// A game the §6 computer played for `moves` actions.
+    fn computer_game_until(seed: u64, seats: u8, moves: u32) -> Commons {
+        let mut g = Commons::new(seed, seats).expect("a game");
+        for _ in 0..moves {
+            let Some(a) = g.computer() else { break };
+            g.apply(&a).expect("legal");
+        }
+        g
+    }
+
+    #[test]
+    fn the_sampler_plays_labour_first_and_then_only_legal_actions() {
+        let small = Budget {
+            playouts: 2,
+            max_moves: 20_000,
+        };
+        let mut g = game(2);
+        g.phase = Phase::Hire;
+        give(&mut g, &[Card::Neighbour, Card::Volunteer]);
+        assert_eq!(
+            g.sampler_action(small, &mut Rng::new(1)),
+            Some(Action::Play(0))
+        );
+        let mut g = computer_game_until(9, 2, 60);
+        let mut rng = Rng::new(2);
+        for _ in 0..12 {
+            let Some(a) = g.sampler_action(small, &mut rng) else {
+                break;
+            };
+            assert!(g.legal().contains(&a), "{a:?}");
+            g.apply(&a).expect("legal");
+        }
+        // Same game, same seed, same choice.
+        let g = computer_game_until(9, 2, 61);
+        assert_eq!(
+            g.sampler_action(small, &mut Rng::new(5)),
+            g.sampler_action(small, &mut Rng::new(5))
+        );
+    }
+
+    #[test]
+    fn the_sampler_ends_the_game_when_that_wins_and_waiting_loses() {
+        // One Charter left and 8 labour: hiring it ends the game with seat 0 ahead, 10 goodwill to
+        // 8. Anything else leaves it to seat 1, whose cards (it can't see which are in hand, but
+        // all are Tool libraries) give it 10 labour to hire the Charter next turn and win.
+        let mut g = game(2);
+        g.market[usize::from(Card::Charter.id())] = 1;
+        g.players[1].hand = vec![Card::ToolLibrary; 5];
+        g.players[1].draw.clear();
+        g.players[1].discard = vec![Card::Cooperative; 2];
+        let hand = std::mem::take(&mut g.players[0].hand);
+        g.players[0].discard.extend(hand);
+        g.phase = Phase::Hire;
+        g.labour = 8;
+        assert!(g.legal().len() > 3);
+        let budget = Budget {
+            playouts: 4,
+            max_moves: 20_000,
+        };
+        let pick = g.sampler_action(budget, &mut Rng::new(3));
+        assert_eq!(pick, Some(Action::Hire(Card::Charter)));
+    }
+
+    /// Who plays a seat in the sampling study.
+    #[derive(Clone, Copy)]
+    enum Who {
+        Rule,
+        Sampler(u32),
+    }
+
+    /// One study game: the seats' goodwill, seat 0's turns and every hire, by seat and card.
+    fn study_game(
+        seed: u64,
+        who: [Who; 2],
+        costs: &[(Card, u8)],
+        hires: &mut [[u32; 13]; 2],
+    ) -> (u32, u32) {
+        let mut g = Commons::new(seed, 2).expect("a game").with_costs(costs);
+        let mut rng = Rng::new(seed ^ 0x5a5a);
+        for _ in 0..200_000 {
+            let Some(seat) = g.to_act() else { break };
+            let a = match who[usize::from(seat.0)] {
+                Who::Rule => g.computer(),
+                Who::Sampler(n) => g.sampler_action(
+                    Budget {
+                        playouts: n,
+                        max_moves: 20_000,
+                    },
+                    &mut rng,
+                ),
+            };
+            let Some(a) = a else { break };
+            if let Action::Hire(card) = a {
+                hires[usize::from(seat.0)][usize::from(card.id())] += 1;
+            }
+            g.apply(&a).expect("legal");
+        }
+        (g.goodwill(Seat(0)), g.goodwill(Seat(1)))
+    }
+
+    /// The sampling player against §6, and the open cost proposals of DECKBUILDER.md §10 tested
+    /// with it: `cargo test --release -p n3xu5-board commons_sampler -- --ignored --nocapture`.
+    /// `COMMONS_SEEDS` (default 50) sets how many seeds; each is played in both seat orders.
+    #[test]
+    #[ignore = "prints the balance numbers"]
+    fn commons_sampler_arena_numbers() {
+        let seeds: u64 = std::env::var("COMMONS_SEEDS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(50);
+        let playouts: u32 = std::env::var("COMMONS_PLAYOUTS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(16);
+        let s = Who::Sampler(playouts);
+        type Table<'a> = (&'a str, &'a [(Card, u8)], Who);
+        let tables: [Table; 6] = [
+            ("costs as built", &[], Who::Rule),
+            ("Workshop 4 to 3", &[(Card::Workshop, 3)], Who::Rule),
+            ("Mutual aid 5 to 4", &[(Card::MutualAid, 4)], Who::Rule),
+            ("Mentor 4 to 3", &[(Card::Mentor, 3)], Who::Rule),
+            ("Commons fund 5 to 4", &[(Card::CommonsFund, 4)], Who::Rule),
+            ("costs as built, sampler against itself", &[], s),
+        ];
+        for (label, costs, rival) in tables {
+            let started = std::time::Instant::now();
+            let (mut w, mut l, mut d, mut games) = (0, 0, 0, 0u64);
+            let mut by = [[0u32; 13]; 2];
+            for seed in 1..=seeds {
+                for flip in [false, true] {
+                    let who = if flip { [rival, s] } else { [s, rival] };
+                    let mut h = [[0u32; 13]; 2];
+                    let (g0, g1) = study_game(seed, who, costs, &mut h);
+                    let (mine, theirs) = if flip { (g1, g0) } else { (g0, g1) };
+                    match mine.cmp(&theirs) {
+                        std::cmp::Ordering::Greater => w += 1,
+                        std::cmp::Ordering::Less => l += 1,
+                        std::cmp::Ordering::Equal => d += 1,
+                    }
+                    games += 1;
+                    for (i, row) in h.iter().enumerate() {
+                        let side = if (i == 0) != flip { 0 } else { 1 };
+                        for (k, v) in row.iter().enumerate() {
+                            by[side][k] += v;
+                        }
+                    }
+                }
+            }
+            println!(
+                "{label}: sampler({playouts}), first-named, {games} games: W{w} L{l} D{d} by goodwill ({:.0}s)",
+                started.elapsed().as_secs_f64()
+            );
+            for (side, who) in ["sampler", "rival"].iter().enumerate() {
+                let row: Vec<String> = ALL
+                    .iter()
+                    .filter(|c| c.hireable())
+                    .map(|c| {
+                        format!(
+                            "{}={:.2}",
+                            c.name(),
+                            f64::from(by[side][usize::from(c.id())]) / games as f64
+                        )
+                    })
+                    .collect();
+                println!("  {who} hires/game: {}", row.join(" "));
             }
         }
     }

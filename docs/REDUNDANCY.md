@@ -23,7 +23,7 @@ first. Strike an item when its PR lands.
    `tests/common/pgp_key.rs` makes it once.
 8. **Test set-up** (#26): a signed-in member client (15 copies), a guest on the co-op site (the
    four games' tests) and the drive tests' JSON POST live once in `tests/common`.
-9. **The drive folder tree** (#NN): a member's drive and a group's drive share one folder tree in
+9. **The drive folder tree** (#27): a member's drive and a group's drive share one folder tree in
    `apps/drive_tree.rs` over an `Owner`; who may do what stays in each route file
    (`docs/design/DRIVE.md` §8).
 

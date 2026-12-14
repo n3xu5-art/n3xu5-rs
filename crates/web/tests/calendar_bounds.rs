@@ -7,13 +7,6 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
 
-fn member(state: &n3xu5_web::state::AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
 const TITLE_LONG_MSG: &str = "that title is too long (200 characters at most)";
 const STARTS: &str = "2026-11-01T09:30";
 

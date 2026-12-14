@@ -6,13 +6,6 @@ mod common;
 use axum::http::StatusCode;
 use common::*;
 
-async fn client() -> Client {
-    let (_, state) = Client::new().await;
-    let mut c = Client::on(&state);
-    c.host = COOP.into();
-    c
-}
-
 /// The links on a page that make a move.
 fn moves(page: &str, path: &str) -> Vec<String> {
     page.split("href=\"")
@@ -35,7 +28,7 @@ fn m_of(link: &str) -> String {
 
 #[tokio::test]
 async fn both_games_start_with_no_moves() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     for path in [
         "/games/four",
         "/games/reversi",
@@ -56,7 +49,7 @@ async fn both_games_start_with_no_moves() {
 
 #[tokio::test]
 async fn a_tic_tac_toe_or_gomoku_move_link_replays() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     for path in ["/games/tictactoe", "/games/gomoku"] {
         let page = c.get(path).await;
         let next = moves(&page.body, path)
@@ -74,7 +67,7 @@ async fn a_tic_tac_toe_or_gomoku_move_link_replays() {
 
 #[tokio::test]
 async fn following_the_first_move_keeps_the_game_going() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     for path in ["/games/four", "/games/reversi"] {
         let mut page = c.get(path).await;
         for turn in 0..15 {
@@ -103,7 +96,7 @@ async fn following_the_first_move_keeps_the_game_going() {
 
 #[tokio::test]
 async fn the_computer_answers_and_says_what_it_did() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     // Cells count up axis 0 first, so column 4's bottom square is cell 3 × 6 = 18, "0i".
     let to = c
         .get("/games/four?m=&p=0i")
@@ -121,7 +114,7 @@ async fn the_computer_answers_and_says_what_it_did() {
 
 #[tokio::test]
 async fn two_players_on_one_device_get_no_computer_move() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let to = c
         .get("/games/four?m=&two=1&p=0i")
         .await
@@ -133,7 +126,7 @@ async fn two_players_on_one_device_get_no_computer_move() {
 
 #[tokio::test]
 async fn made_up_and_overlong_moves_are_refused() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     // Reversi's a1 (cell 0) flips nothing at the start.
     let page = c.get("/games/reversi?m=00").await;
     assert_eq!(page.status, StatusCode::BAD_REQUEST);
@@ -153,7 +146,7 @@ async fn made_up_and_overlong_moves_are_refused() {
 
 #[tokio::test]
 async fn the_games_list_has_both() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let page = c.get("/games").await;
     assert!(page.body.contains("href=\"/games/four\""), "{}", page.body);
     assert!(

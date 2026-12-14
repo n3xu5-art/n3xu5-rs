@@ -13,25 +13,6 @@ use serde_json::{Value, json};
 const NAME: &str = "AAAAAAAAAAAAAAAAAAAAAAAA";
 const WRAPPED: &str = "-----BEGIN PGP MESSAGE-----\nx\n-----END PGP MESSAGE-----\n";
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
-async fn post(c: &mut Client, path: &str, body: Value) -> (StatusCode, Value) {
-    let req = Request::builder()
-        .method("POST")
-        .uri(path)
-        .header("content-type", "application/json");
-    let res = c.send(req, Body::from(body.to_string())).await;
-    (
-        res.status,
-        serde_json::from_str(&res.body).unwrap_or(Value::Null),
-    )
-}
-
 /// A group owned by bob with alice in it. Groups need data keys, set straight in the database.
 async fn group(state: &AppState, kind: &str) -> i64 {
     sqlx::query("UPDATE users SET data_pubkey = 'x' WHERE handle IN ('alice','bob')")
@@ -72,7 +53,7 @@ async fn group(state: &AppState, kind: &str) -> i64 {
 }
 
 async fn folder(c: &mut Client, gid: i64, parent: Value) -> i64 {
-    let (status, body) = post(
+    let (status, body) = api_post(
         c,
         &format!("/api/groups/{gid}/folders"),
         json!({"parent_id": parent, "name_ct": NAME, "key_version": 1}),
@@ -138,7 +119,7 @@ async fn a_non_member_and_a_board_get_404_everywhere() {
             StatusCode::NOT_FOUND
         );
         for path in ["folders", "rename", "move", "trash", "restore", "purge"] {
-            let (status, _) = post(who, &format!("/api/groups/{g}/{path}"), body.clone()).await;
+            let (status, _) = api_post(who, &format!("/api/groups/{g}/{path}"), body.clone()).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
         }
     }
@@ -154,14 +135,14 @@ async fn items_of_another_group_are_out_of_reach() {
     let file = upload(&mut bob, one, None).await;
     let moved = json!({"kind": "file", "id": file, "folder_id": null});
     assert_eq!(
-        post(&mut bob, &format!("/api/groups/{two}/move"), moved)
+        api_post(&mut bob, &format!("/api/groups/{two}/move"), moved)
             .await
             .0,
         StatusCode::NOT_FOUND
     );
     let into = json!({"kind": "file", "id": upload(&mut bob, two, None).await, "folder_id": top});
     assert_eq!(
-        post(&mut bob, &format!("/api/groups/{two}/move"), into)
+        api_post(&mut bob, &format!("/api/groups/{two}/move"), into)
             .await
             .0,
         StatusCode::NOT_FOUND
@@ -177,7 +158,7 @@ async fn a_folder_cant_move_inside_itself() {
     let inner = folder(&mut bob, gid, json!(top)).await;
     let body = json!({"kind": "folder", "id": top, "folder_id": inner});
     assert_eq!(
-        post(&mut bob, &format!("/api/groups/{gid}/move"), body)
+        api_post(&mut bob, &format!("/api/groups/{gid}/move"), body)
             .await
             .0,
         StatusCode::BAD_REQUEST
@@ -193,17 +174,17 @@ async fn trash_and_restore_keep_what_was_trashed_earlier_in_the_trash() {
     let kept = upload(&mut alice, gid, Some(top)).await;
     let earlier = upload(&mut alice, gid, Some(top)).await;
     let path = format!("/api/groups/{gid}/trash");
-    post(&mut alice, &path, json!({"kind": "file", "id": earlier})).await;
+    api_post(&mut alice, &path, json!({"kind": "file", "id": earlier})).await;
     sqlx::query("UPDATE group_files SET deleted_at = deleted_at - 5 WHERE id = ?")
         .bind(earlier)
         .execute(&state.db().await)
         .await
         .unwrap();
-    post(&mut alice, &path, json!({"kind": "folder", "id": top})).await;
+    api_post(&mut alice, &path, json!({"kind": "folder", "id": top})).await;
     assert!(find(&tree(&mut alice, gid).await, "files", kept)["deleted_at"].is_i64());
 
     let path = format!("/api/groups/{gid}/restore");
-    let (status, _) = post(&mut alice, &path, json!({"kind": "folder", "id": top})).await;
+    let (status, _) = api_post(&mut alice, &path, json!({"kind": "folder", "id": top})).await;
     assert_eq!(status, StatusCode::OK);
     let t = tree(&mut alice, gid).await;
     assert!(find(&t, "files", kept)["deleted_at"].is_null());
@@ -217,13 +198,13 @@ async fn a_restored_file_whose_folder_is_gone_comes_back_to_the_root() {
     let mut bob = member(&state, "bob");
     let top = folder(&mut bob, gid, Value::Null).await;
     let file = upload(&mut bob, gid, Some(top)).await;
-    post(
+    api_post(
         &mut bob,
         &format!("/api/groups/{gid}/trash"),
         json!({"kind": "folder", "id": top}),
     )
     .await;
-    post(
+    api_post(
         &mut bob,
         &format!("/api/groups/{gid}/restore"),
         json!({"kind": "file", "id": file}),
@@ -248,18 +229,18 @@ async fn only_the_owner_or_uploader_deletes_forever() {
     let f = json!({"kind": "file", "id": file});
     // Not while it's live.
     assert_eq!(
-        post(&mut bob, &purge, f.clone()).await.0,
+        api_post(&mut bob, &purge, f.clone()).await.0,
         StatusCode::NOT_FOUND
     );
-    post(&mut alice, &trash, f.clone()).await;
-    post(&mut alice, &trash, json!({"kind": "folder", "id": top})).await;
+    api_post(&mut alice, &trash, f.clone()).await;
+    api_post(&mut alice, &trash, json!({"kind": "folder", "id": top})).await;
     assert_eq!(
-        post(&mut alice, &purge, f.clone()).await.0,
+        api_post(&mut alice, &purge, f.clone()).await.0,
         StatusCode::FORBIDDEN
     );
     let d = json!({"kind": "folder", "id": top});
     assert_eq!(
-        post(&mut alice, &purge, d.clone()).await.0,
+        api_post(&mut alice, &purge, d.clone()).await.0,
         StatusCode::FORBIDDEN
     );
 
@@ -268,8 +249,8 @@ async fn only_the_owner_or_uploader_deletes_forever() {
         .fetch_one(&state.db().await)
         .await
         .unwrap();
-    assert_eq!(post(&mut bob, &purge, f).await.0, StatusCode::OK);
-    assert_eq!(post(&mut bob, &purge, d).await.0, StatusCode::OK);
+    assert_eq!(api_post(&mut bob, &purge, f).await.0, StatusCode::OK);
+    assert_eq!(api_post(&mut bob, &purge, d).await.0, StatusCode::OK);
     let t = tree(&mut bob, gid).await;
     assert!(t["files"].as_array().unwrap().is_empty(), "{t}");
     assert!(t["folders"].as_array().unwrap().is_empty(), "{t}");
@@ -292,7 +273,7 @@ async fn a_stale_key_version_is_refused() {
     let mut bob = member(&state, "bob");
     let body = json!({"parent_id": null, "name_ct": NAME, "key_version": 9});
     assert_eq!(
-        post(&mut bob, &format!("/api/groups/{gid}/folders"), body)
+        api_post(&mut bob, &format!("/api/groups/{gid}/folders"), body)
             .await
             .0,
         StatusCode::CONFLICT
@@ -300,7 +281,7 @@ async fn a_stale_key_version_is_refused() {
     let top = folder(&mut bob, gid, Value::Null).await;
     let body = json!({"kind": "folder", "id": top, "name_ct": NAME, "key_version": 9});
     assert_eq!(
-        post(&mut bob, &format!("/api/groups/{gid}/rename"), body)
+        api_post(&mut bob, &format!("/api/groups/{gid}/rename"), body)
             .await
             .0,
         StatusCode::CONFLICT
@@ -313,7 +294,7 @@ async fn a_trashed_file_cant_be_read_or_saved() {
     let gid = group(&state, "shared").await;
     let mut bob = member(&state, "bob");
     let file = upload(&mut bob, gid, None).await;
-    post(
+    api_post(
         &mut bob,
         &format!("/api/groups/{gid}/trash"),
         json!({"kind": "file", "id": file}),

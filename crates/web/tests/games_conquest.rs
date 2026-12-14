@@ -6,13 +6,6 @@ use axum::http::StatusCode;
 use common::*;
 use n3xu5_board::conquest::{MapId, replay};
 
-async fn client() -> Client {
-    let (_, state) = Client::new().await;
-    let mut c = Client::on(&state);
-    c.host = COOP.into();
-    c
-}
-
 /// The links on a page that move the game on, unescaped.
 fn links(page: &str) -> Vec<String> {
     page.split("href=\"")
@@ -25,7 +18,7 @@ fn links(page: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn a_new_game_redirects_to_a_link_and_the_page_lists_every_territory() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let start = c.get("/games/conquest").await;
     assert!(start.status.is_redirection(), "{}", start.status);
     let to = start.location.expect("a redirect");
@@ -48,7 +41,7 @@ async fn a_new_game_redirects_to_a_link_and_the_page_lists_every_territory() {
 
 #[tokio::test]
 async fn the_ring_and_more_seats_are_asked_for_in_the_link() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let start = c.get("/games/conquest?map=ring&seats=3").await;
     let to = start.location.expect("a redirect");
     assert!(to.contains(".ring.3."), "{to}");
@@ -69,7 +62,7 @@ async fn the_ring_and_more_seats_are_asked_for_in_the_link() {
 
 #[tokio::test]
 async fn following_the_first_legal_link_keeps_the_game_going() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let mut at = c
         .get("/games/conquest?map=ring")
         .await
@@ -101,7 +94,7 @@ async fn following_the_first_legal_link_keeps_the_game_going() {
 
 #[tokio::test]
 async fn a_picked_territory_lists_its_attacks_and_moves() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let start = c
         .get("/games/conquest?map=ring")
         .await
@@ -126,7 +119,7 @@ async fn a_picked_territory_lists_its_attacks_and_moves() {
 
 #[tokio::test]
 async fn hostile_links_are_refused_not_panicked_on() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let good = c.get("/games/conquest").await.location.expect("a redirect");
     let g = good
         .strip_prefix("/games/conquest?g=")
@@ -159,7 +152,7 @@ async fn hostile_links_are_refused_not_panicked_on() {
 
 #[tokio::test]
 async fn the_games_list_links_to_conquest() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let page = c.get("/games").await;
     assert!(
         page.body.contains("href=\"/games/conquest\""),

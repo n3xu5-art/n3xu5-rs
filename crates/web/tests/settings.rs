@@ -5,19 +5,11 @@ mod common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
-use n3xu5_web::state::AppState;
 use regex::Regex;
 
 fn body_start(body: &str) -> &str {
     let at = body.find("<body>").expect("a body element") + "<body>".len();
     &body[at..]
-}
-
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
 }
 
 async fn post_origin(c: &mut Client, path: &str, origin: Option<&str>, form: &str) -> Res {

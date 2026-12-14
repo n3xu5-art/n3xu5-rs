@@ -8,14 +8,6 @@ mod common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
-use n3xu5_web::state::AppState;
-
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
 
 /// The test public key the keyless parity scenarios use, so there's one copy.
 fn data_pubkey() -> String {

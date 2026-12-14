@@ -9,13 +9,6 @@ use common::*;
 use n3xu5_web::jmap::token::{self, CLIENT_ID, MAX_LIVE, PATH, SCOPE, TTL};
 use n3xu5_web::state::AppState;
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
 async fn mint(c: &mut Client, origin: Option<&str>) -> Res {
     let mut req = Request::post(PATH);
     if let Some(o) = origin {

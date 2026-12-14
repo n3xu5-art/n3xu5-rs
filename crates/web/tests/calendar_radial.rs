@@ -11,13 +11,6 @@ use common::*;
 use n3xu5_web::state::AppState;
 use regex::Regex;
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
 async fn set_week_start(state: &AppState, handle: &str, week_start: i64) {
     sqlx::query("UPDATE users SET week_start = ? WHERE handle = ?")
         .bind(week_start)

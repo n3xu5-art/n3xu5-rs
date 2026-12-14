@@ -9,13 +9,6 @@ use n3xu5_web::apps::jsdate;
 use n3xu5_web::state::AppState;
 use regex::Regex;
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
 async fn set_prefs(state: &AppState, handle: &str, week_start: i64, clock_24h: i64) {
     sqlx::query("UPDATE users SET week_start = ?, clock_24h = ? WHERE handle = ?")
         .bind(week_start)

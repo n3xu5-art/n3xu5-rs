@@ -1,4 +1,4 @@
-//! The weekly cycle's checks (`docs/CYCLE.md`): the stage ledger, the week records and a pull
+//! The weekly cycle's checks (n3xu5-rs `docs/CYCLE.md`, WebCraft `docs/cycle.md`): the stage ledger, the week records and a pull
 //! request's description. Standard library only, so the same file runs in n3xu5-rs (canonical:
 //! `bins/cycle/src/cycle.rs`) and in WebCraft's `cargo xtask ci` (`xtask/src/cycle.rs`, a copy).
 //! Change both together; each says which rule (C1, W2, P1…) a message comes from.
@@ -414,7 +414,7 @@ pub fn check_pr_body(body: &str) -> Vec<String> {
     match field(body, "cycle:") {
         Some(v) if KINDS.iter().any(|k| v.to_ascii_lowercase().starts_with(k)) => {}
         _ => errors.push(format!(
-            "P1 the description needs a line `Cycle: <{}>` naming the stage this work is (docs/CYCLE.md §4)",
+            "P1 the description needs a line `Cycle: <{}>` naming the stage this work is (the weekly cycle's doc, §4)",
             KINDS.join(" | ")
         )),
     }

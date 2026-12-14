@@ -242,13 +242,7 @@ async fn member_act(
         Err(r) => return Ok(*r),
     };
     if !origin_ok(&headers) {
-        return Ok(super::doc(
-            "admin",
-            "<p class=\"err\">bad origin</p>",
-            StatusCode::FORBIDDEN,
-            None,
-            "",
-        ));
+        return Ok(super::bad_origin("admin", None));
     }
     let f: Vec<(String, String)> = crate::util::form_pairs(&body);
     let get = |k: &str| {
@@ -520,13 +514,7 @@ async fn upgrade_grant(
         Err(r) => return Ok(*r),
     };
     if !origin_ok(&headers) {
-        return Ok(super::doc(
-            "admin",
-            "<p class=\"err\">bad origin</p>",
-            StatusCode::FORBIDDEN,
-            None,
-            "",
-        ));
+        return Ok(super::bad_origin("admin", None));
     }
     let f: Vec<(String, String)> = crate::util::form_pairs(&body);
     let get = |k: &str| f.iter().find(|(n, _)| n == k).map_or("", |(_, v)| v.trim());
@@ -688,13 +676,7 @@ async fn invite_revoke(
         return Ok(*r);
     }
     if !origin_ok(&headers) {
-        return Ok(super::doc(
-            "admin",
-            "<p class=\"err\">bad origin</p>",
-            StatusCode::FORBIDDEN,
-            None,
-            "",
-        ));
+        return Ok(super::bad_origin("admin", None));
     }
     let id = crate::util::form_pairs(&body)
         .into_iter()

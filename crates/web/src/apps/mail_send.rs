@@ -558,13 +558,7 @@ pub async fn web(
         return Ok(compose_form(&f, "", sess));
     }
     if !origin_ok(headers) {
-        return Ok(super::doc(
-            "compose",
-            "<p class=\"err\">bad origin</p>",
-            StatusCode::FORBIDDEN,
-            Some(sess),
-            "",
-        ));
+        return Ok(super::bad_origin("compose", Some(sess)));
     }
     let mut f = parse_form(headers, body);
     if s(&f.to).is_empty() || s(&f.body).is_empty() {
@@ -714,13 +708,7 @@ async fn send(
         return Ok(super::redirect("/mail/compose"));
     }
     if !origin_ok(headers) {
-        return Ok(super::doc(
-            "compose",
-            "<p class=\"err\">bad origin</p>",
-            StatusCode::FORBIDDEN,
-            Some(sess),
-            "",
-        ));
+        return Ok(super::bad_origin("compose", Some(sess)));
     }
     let f = form_fields(body);
     let attachments = match f.att.as_deref() {

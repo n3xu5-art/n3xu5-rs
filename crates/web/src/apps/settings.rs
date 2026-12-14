@@ -287,13 +287,7 @@ async fn page(
         // The same check as every other form here: a foreign Origin is refused, a missing one
         // passes (as in the reference; the session cookie isn't sent cross-site anyway).
         if !origin_ok(&headers) {
-            return Ok(super::doc(
-                "settings",
-                "<p class=\"err\">bad origin</p>",
-                StatusCode::FORBIDDEN,
-                None,
-                "",
-            ));
+            return Ok(super::bad_origin("settings", None));
         }
         let f: BTreeMap<String, String> = crate::util::form_pairs(&body).into_iter().collect();
         let mut p = prefs(&db, sess.user_id.0).await?;

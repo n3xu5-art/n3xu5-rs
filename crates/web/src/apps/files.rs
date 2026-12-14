@@ -849,13 +849,7 @@ async fn web(
     purge_expired(&state, &db, sess.user_id.0).await?;
     if method == Method::POST && uri.path() == "/files/del" {
         if !origin_ok(&headers) {
-            return Ok(super::doc(
-                "files",
-                "<p class=\"err\">bad origin</p>",
-                StatusCode::FORBIDDEN,
-                None,
-                "",
-            ));
+            return Ok(super::bad_origin("files", None));
         }
         let id = crate::util::form_pairs(&body)
             .into_iter()
@@ -876,13 +870,7 @@ async fn web(
     if method == Method::POST && matches!(uri.path(), "/files/trash/restore" | "/files/trash/purge")
     {
         if !origin_ok(&headers) {
-            return Ok(super::doc(
-                "files",
-                "<p class=\"err\">bad origin</p>",
-                StatusCode::FORBIDDEN,
-                None,
-                "",
-            ));
+            return Ok(super::bad_origin("files", None));
         }
         let form: Vec<(String, String)> = crate::util::form_pairs(&body);
         let param = |k: &str| {

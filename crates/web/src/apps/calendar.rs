@@ -716,13 +716,7 @@ async fn create(
     f: Form,
 ) -> Result<Response, AppError> {
     if !origin_ok(headers) {
-        return Ok(super::doc(
-            "cal",
-            "<p class=\"err\">bad origin</p>",
-            StatusCode::FORBIDDEN,
-            None,
-            "",
-        ));
+        return Ok(super::bad_origin("cal", None));
     }
     let get = |k: &str| f.get(k).map(String::as_str).unwrap_or("");
     if !is_crew(db, Some(sess), get("project")).await? {
@@ -798,13 +792,7 @@ async fn action(
     f: Form,
 ) -> Result<Response, AppError> {
     if !origin_ok(headers) {
-        return Ok(super::doc(
-            "cal",
-            "<p class=\"err\">bad origin</p>",
-            StatusCode::FORBIDDEN,
-            None,
-            "",
-        ));
+        return Ok(super::bad_origin("cal", None));
     }
     let get = |k: &str| f.get(k).map(String::as_str).unwrap_or("");
     let ev: Option<(i64, String, String)> =

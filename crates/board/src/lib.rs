@@ -17,6 +17,7 @@ pub mod elo;
 pub mod graph;
 pub mod place;
 pub mod play;
+pub mod sample;
 pub mod seat;
 
 /// SplitMix64: small, fast and the same on every machine. Not for secrets; a game's seed is in

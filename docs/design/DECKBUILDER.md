@@ -186,3 +186,63 @@ Hires per game per seat, averaged over both orders:
   Mutual aid. The fund at 5 still sits behind Assembly (also 5) in Builder's list and behind goodwill cards
   in §6, so a fixed rule cannot show whether it is now worth hiring; only a value-ranking player can.
 - **Next:** the sampling player of §6, then re-judge the fund, Workshop, Mutual aid and Mentor with it.
+
+### Round 4, the sampling player (queue row 67, 2026-12-14)
+
+The sampling player of §6 (MAP-GAMES.md step 3) is built: `n3xu5_board::sample` is the game-free part
+(a `Sample` trait and `choose`), and `Commons::sampler_action` uses it. For each legal action it deals the
+unseen cards from its own seat's view, plays the future out with §6's rule for every seat, and takes the
+action with the best mean result. Readings taken:
+
+- **What a seat knows.** It remembers the starting deck and every hire, gain and trash (all face up), so it
+  knows which cards each other seat holds between hand and draw pile, not which are where; of its own it
+  knows its hand and which cards are in its draw pile, not their order. A deal shuffles each other seat's
+  hand and draw pile together and deals them again at their sizes, shuffles its own draw pile, and reseeds
+  the game's future shuffles. Discards, played cards and the market stay.
+- **Labour first.** Labour cards are played before any choice, since playing one only adds labour.
+- **The rule's choice among equals.** The rule's own action is kept unless another scores strictly better,
+  so a decided game is played as the rule would. Without this the sampler lost 4 of 4 trial games: in a
+  decided game every action scores the same and it took the first in card order (Organiser).
+- **Score.** A future scores 1 for placing above the other seat, 0.5 for a tie and 0 below; every action
+  sees the same futures (common random numbers).
+
+Reproduce: `COMMONS_SEEDS=200 COMMONS_PLAYOUTS=32 cargo test --release -p n3xu5-board commons_sampler --
+--ignored --nocapture` (about 5 minutes on 4 cores). Two seats, 200 seeds, both seat orders (400 games a
+row), 32 futures per action; W/L/D are the sampler's, by goodwill. Cost rows change one card only.
+
+| Match | W | L | D |
+|---|---|---|---|
+| Sampler vs §6, costs as built | 389 | 8 | 3 |
+| Sampler vs §6, Workshop 4 to 3 | 392 | 6 | 2 |
+| Sampler vs §6, Mutual aid 5 to 4 | 390 | 7 | 3 |
+| Sampler vs §6, Mentor 4 to 3 | 387 | 11 | 2 |
+| Sampler vs §6, Commons fund 5 to 4 | 386 | 11 | 3 |
+| Sampler vs sampler, costs as built | 195 | 195 | 10 |
+
+The sampler's hires per game (against §6 unless named):
+
+| Costs | Organiser | Tool lib. | Potluck | Mentor | Workshop | Mutual aid | Assembly | Commons fund | Garden | Coop. | Charter |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| As built | 1.90 | 4.18 | 1.70 | 0.74 | 0.38 | 0.12 | 0.88 | 3.51 | 3.40 | 2.68 | 4.89 |
+| Workshop 3 | 1.78 | 4.07 | 1.65 | 0.74 | **0.65** | 0.12 | 0.88 | 3.54 | 3.09 | 2.71 | 4.75 |
+| Mutual aid 4 | 1.90 | 4.17 | 1.73 | 0.70 | 0.39 | **0.18** | 0.84 | 3.55 | 3.37 | 2.68 | 4.91 |
+| Mentor 3 | 1.74 | 4.12 | 1.66 | **1.08** | 0.42 | 0.12 | 0.88 | 3.54 | 3.38 | 2.71 | 4.83 |
+| Fund 4 | 1.51 | 3.38 | 1.24 | 0.50 | 0.33 | 0.10 | 0.71 | **4.08** | 2.97 | 2.92 | 5.00 |
+| As built, vs sampler | 1.98 | 3.54 | 0.90 | 0.25 | 0.22 | 0.08 | 0.69 | 4.42 | 1.08 | 2.85 | 3.89 |
+
+- **The sampler is far stronger than §6:** 389 wins to 8. It wins mostly by the Charter (4.9 a game to
+  §6's 1.2) and by the Commons fund, which no fixed rule ever hired. Against itself it is level, 195 to 195,
+  as it must be.
+- **Commons fund at 5 is worth hiring:** 3.5 a game against §6 and 4.4 against itself, now a core card. At 4
+  it would take over from the Tool library (3.4 Tool libraries a game instead of 4.2) for no gain in wins.
+  No change proposed; keep it at 5.
+- **Workshop and Mentor are hired, rarely:** Workshop 0.38 a game, Mentor 0.74; at a cost of 3 each, about
+  twice as often (0.65 and 1.08), with no change in wins. They are playable at their costs; a drop to 3 is
+  a matter of taste, not of balance. No change proposed.
+- **Mutual aid is barely hired at any cost:** 0.12 a game at 5, 0.18 at 4, 0.08 against itself. Its other
+  seats' draw helps the rivals, so a cost cut doesn't fix it. **Proposed (not applied; a design change,
+  Nova's call):** change its effect rather than its cost, for example drop the others' draw or give it
+  +1 action.
+- **Caveat:** the playouts use §6's rule, so the sampler judges a card by how §6 would use it afterwards;
+  a card that needs careful play (Mentor's trash, which §6 never uses) is undervalued. Win counts against
+  §6 are too high to show small cost effects; the hire counts are the signal.

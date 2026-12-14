@@ -1,0 +1,13 @@
+[package]
+name = "n3xu5-cycle"
+description = "The weekly cycle's checks: the stage ledger, the week records, a pull request's description (docs/CYCLE.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Standard library only, so WebCraft's xtask can carry the same `cycle.rs`.
+[dependencies]

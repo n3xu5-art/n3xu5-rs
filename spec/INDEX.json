@@ -360,21 +360,51 @@
     {
       "id": "opus-cycle",
       "title": "Nigredo, albedo, rubedo, and the exit",
-      "kind": "convention",
+      "kind": "standard",
       "status": "active",
       "stage": "albedo",
       "rule": "Each standard, library, service and procedure goes round the cycle with evidence at each promotion (a witness, a written critique, a recorded hand-off) and exits only when all eight conditions hold.",
-      "enforced_by": null,
+      "enforced_by": {
+        "recipe": "cycle",
+        "files": [
+          "bins/cycle/src/cycle.rs",
+          "docs/cycle/LEDGER.md"
+        ],
+        "ci": ".github/workflows/cycle.yml"
+      },
       "model": "spec/machines/opus-cycle.json",
       "sources": [
         "vault:00-core/charter.md",
         "static/learn/the-standards/index.html#3",
-        "tasks/00-RESTACK.md"
+        "tasks/00-RESTACK.md",
+        "docs/CYCLE.md"
       ],
       "decisions": [
         "D-34"
       ],
-      "notes": "The cycle's own logic is checked by `just spec`. Whether a given artifact really went through each stage with its evidence isn't checked by anything yet, so this stays a convention."
+      "notes": "The cycle's own logic is checked by `just spec`. Each artifact's stage and evidence is checked by `just cycle` over docs/cycle/LEDGER.md (docs/CYCLE.md rules C1 to C7): a witness date for albedo, a critique that resolves for rubedo, recorded friction and 8/8 for an exit. Whether the evidence is honest is still read by people."
+    },
+    {
+      "id": "weekly-cycle",
+      "title": "The cycle, one week at a time",
+      "kind": "procedure",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "Each week is named by the Wednesday window that closes it and has a record with Nigredo, Albedo, Rubedo, Deploy review and Exits sections; each day's focus is a stage, never a lock; every pull request names its stage and what deploy day should weigh.",
+      "enforced_by": {
+        "recipe": "cycle",
+        "files": [
+          "bins/cycle/src/cycle.rs",
+          "docs/cycle/WEEK-TEMPLATE.md"
+        ],
+        "ci": ".github/workflows/cycle.yml"
+      },
+      "model": "spec/machines/opus-cycle.json",
+      "sources": [
+        "docs/CYCLE.md",
+        "docs/RUNBOOK-weekly-deploy.md"
+      ],
+      "notes": "W1, W2 and the pull-request lines P1 and P2 fail the check; W3 (this week has a record) and W4 (a past week's deploy review is filled) only warn, so main never waits on a document. The day's focus (H1) is a convention."
     },
     {
       "id": "weekly-deploy",

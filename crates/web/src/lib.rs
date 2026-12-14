@@ -21,6 +21,7 @@ pub mod jmap;
 pub mod join;
 pub mod mail_bridge;
 pub mod mailer;
+pub mod mcp;
 pub mod modules;
 pub mod net;
 pub mod office;
@@ -85,6 +86,7 @@ pub fn router(state: AppState) -> Router {
         .merge(email_code::routes())
         .merge(join::routes())
         .merge(jmap::routes())
+        .merge(mcp::routes())
         .merge(mail_bridge::routes())
         .merge(apps::routes());
     if state.0.config.test_mode {

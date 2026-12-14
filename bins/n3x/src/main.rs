@@ -179,6 +179,13 @@ enum ClientCmd {
         /// May skip PKCE (a confidential client that sends none, e.g. Gitea). Not with --public.
         #[arg(long)]
         pkce_optional: bool,
+        /// A scope beyond OIDC's this client may ask for (repeatable): `calendar` for the
+        /// Claude calendar connector (docs/CONNECTOR-CALENDAR.md).
+        #[arg(long = "scope")]
+        extra_scopes: Vec<String>,
+        /// Issue refresh tokens (30 days, single use), so a connector stays connected.
+        #[arg(long)]
+        refresh: bool,
     },
     /// Change an existing client. A rotated secret is printed once; the old one stops working.
     Set {
@@ -239,6 +246,8 @@ fn main() -> ExitCode {
                             first_party,
                             require_scope,
                             pkce_optional,
+                            extra_scopes,
+                            refresh,
                         },
                 },
         } => admin::client_add(
@@ -251,6 +260,8 @@ fn main() -> ExitCode {
                 first_party,
                 require_scope: &require_scope,
                 pkce_optional,
+                extra_scopes: &extra_scopes.join(" "),
+                refresh,
             },
         )
         .map(|()| true),

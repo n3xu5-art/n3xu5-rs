@@ -49,13 +49,21 @@ use crate::util::b64u;
 use crate::{ClientIp, Tenant};
 
 const SCOPES: [&str; 4] = ["openid", "profile", "email", "groups"];
+/// Scopes beyond OIDC's that a client may be allowed (`sso_clients.extra_scopes`, 0036). Only
+/// a client registered with one can ask for it.
+pub const EXTRA_SCOPES: [&str; 1] = [CALENDAR_SCOPE];
+/// Read and change the member's calendar through `/mcp` (`crate::mcp`).
+pub const CALENDAR_SCOPE: &str = "calendar";
 const CODE_TTL: i64 = 60;
 const ACCESS_TTL: i64 = 3600;
 const ID_TTL: i64 = 600;
+/// A refresh token lives this long from when it's issued; each use issues a new one.
+pub const REFRESH_TTL: i64 = 30 * 86_400;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/.well-known/openid-configuration", get(discovery))
+        .route("/.well-known/oauth-authorization-server", get(as_metadata))
         .route("/oidc/jwks.json", get(jwks))
         .route("/oidc/authorize", get(authorize_get).post(authorize_post))
         .route("/oidc/token", axum::routing::post(token))
@@ -153,6 +161,35 @@ async fn discovery(IdpHost(t): IdpHost, State(state): State<AppState>) -> Respon
     )
 }
 
+/// RFC 8414 authorization server metadata, for OAuth clients that don't read OIDC discovery
+/// (MCP clients such as Claude's connectors). The same endpoints; it also lists the extra scopes
+/// and the refresh grant, which only clients registered for them get.
+async fn as_metadata(IdpHost(t): IdpHost, State(state): State<AppState>) -> Response {
+    if state.0.oidc.is_none() {
+        return unconfigured();
+    }
+    let iss = issuer(&t);
+    let scopes: Vec<&str> = SCOPES.iter().chain(EXTRA_SCOPES.iter()).copied().collect();
+    public_cache(
+        axum::Json(serde_json::json!({
+            "issuer": iss,
+            "authorization_endpoint": format!("{iss}/oidc/authorize"),
+            "token_endpoint": format!("{iss}/oidc/token"),
+            "jwks_uri": format!("{iss}/oidc/jwks.json"),
+            "userinfo_endpoint": format!("{iss}/oidc/userinfo"),
+            "response_types_supported": ["code"],
+            "response_modes_supported": ["query"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "token_endpoint_auth_methods_supported":
+                ["client_secret_basic", "client_secret_post", "none"],
+            "code_challenge_methods_supported": ["S256"],
+            "scopes_supported": scopes,
+            "authorization_response_iss_parameter_supported": true,
+        }))
+        .into_response(),
+    )
+}
+
 async fn jwks(IdpHost(_): IdpHost, State(state): State<AppState>) -> Response {
     match &state.0.oidc {
         Some(k) => public_cache(axum::Json(k.jwks()).into_response()),
@@ -227,6 +264,17 @@ struct ClientRow {
     pkce_optional: bool,
     first_party: bool,
     public: bool,
+    /// Scopes from [`EXTRA_SCOPES`] this client may ask for, space-separated.
+    extra_scopes: String,
+}
+
+impl ClientRow {
+    fn extra(&self) -> Vec<&str> {
+        self.extra_scopes
+            .split_ascii_whitespace()
+            .filter(|s| EXTRA_SCOPES.contains(s))
+            .collect()
+    }
 }
 
 /// RFC 8252 §7.3: for a public client, a registered `http://127.0.0.1/path` (or `[::1]`)
@@ -307,7 +355,7 @@ async fn check(db: &SqlitePool, iss: &str, mut p: AuthParams) -> Result<Checked,
         ));
     }
     let client: Option<ClientRow> = sqlx::query_as(
-        "SELECT redirects, require_scope, label, pkce_optional, first_party, public
+        "SELECT redirects, require_scope, label, pkce_optional, first_party, public, extra_scopes
            FROM sso_clients WHERE rp_id = ? AND oidc = 1",
     )
     .bind(&p.client_id)
@@ -354,10 +402,23 @@ async fn check(db: &SqlitePool, iss: &str, mut p: AuthParams) -> Result<Checked,
     }
     let mut scopes: Vec<&str> = Vec::new();
     let mut site: Option<Requested> = None;
-    for s in p.scope.split_ascii_whitespace() {
+    let extra = client.extra();
+    // A connector client (one with extra scopes) may send no scope, or leave `openid` out, as
+    // MCP clients do: it gets `openid` and everything it's registered for, or what it named.
+    let connector_default = format!("openid {}", extra.join(" "));
+    let requested = if !extra.is_empty() && p.scope.trim().is_empty() {
+        connector_default.as_str()
+    } else {
+        p.scope.as_str()
+    };
+    if !extra.is_empty() {
+        scopes.push("openid");
+    }
+    for s in requested.split_ascii_whitespace() {
         match site_token::parse_scope(s) {
             Ok(None) => {
-                if SCOPES.contains(&s) && !scopes.contains(&s) {
+                let allowed = SCOPES.contains(&s) || extra.contains(&s);
+                if allowed && !scopes.contains(&s) {
                     scopes.push(s);
                 }
             }
@@ -437,6 +498,7 @@ struct ConsentPage<'a> {
     p: &'a AuthParams,
     shares_email: bool,
     shares_groups: bool,
+    shares_calendar: bool,
 }
 
 async fn authorize_get(
@@ -625,6 +687,7 @@ async fn authorize(
                 p: &p,
                 shares_email: scopes.contains(&"email"),
                 shares_groups: scopes.contains(&"groups"),
+                shares_calendar: scopes.contains(&CALENDAR_SCOPE),
             }
             .render(),
         );
@@ -788,6 +851,8 @@ pub(crate) struct TokenClient {
     secret_hash: String,
     pkce_optional: bool,
     pub public: bool,
+    /// Issues refresh tokens and accepts `grant_type=refresh_token` (0036).
+    refresh: bool,
 }
 
 /// A registered OIDC client, for the token endpoint (and in-process first-party sites).
@@ -796,7 +861,7 @@ pub(crate) async fn load_client(
     client_id: &str,
 ) -> Result<Option<TokenClient>, AppError> {
     Ok(sqlx::query_as(
-        "SELECT secret_hash, pkce_optional, public FROM sso_clients WHERE rp_id = ? AND oidc = 1",
+        "SELECT secret_hash, pkce_optional, public, refresh FROM sso_clients WHERE rp_id = ? AND oidc = 1",
     )
     .bind(client_id)
     .fetch_optional(db)
@@ -915,6 +980,13 @@ async fn token(
         );
         return r;
     };
+    if field("grant_type") == "refresh_token" && client.refresh {
+        return match refresh(&state, &t, &client_id, &field("refresh_token")).await {
+            Ok(Ok(tokens)) => no_store(axum::Json(tokens).into_response()),
+            Ok(Err(why)) => oauth_err(StatusCode::BAD_REQUEST, "invalid_grant", why),
+            Err(e) => e.into_response(),
+        };
+    }
     if field("grant_type") != "authorization_code" {
         return oauth_err(
             StatusCode::BAD_REQUEST,
@@ -969,12 +1041,12 @@ pub(crate) async fn redeem(
     redirect_uri: &str,
     verifier: &str,
 ) -> Result<Result<TokenResponse, &'static str>, AppError> {
-    let Some(keys) = &state.0.oidc else {
+    if state.0.oidc.is_none() {
         return Err(AppError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "OIDC is not configured",
         ));
-    };
+    }
     let db = state.db().await;
     sqlx::query("DELETE FROM oidc_codes WHERE expires_at < unixepoch() - 3600")
         .execute(&db)
@@ -1015,24 +1087,66 @@ pub(crate) async fn redeem(
     if !pkce_ok {
         return Ok(Err("PKCE verification failed"));
     }
-    let scopes: Vec<&str> = row.scope.split(' ').collect();
-    let Some(claims) = claims(state, t, &db, row.user_id, &scopes).await? else {
+    issue_tokens(
+        state,
+        t,
+        &db,
+        &Grant {
+            client_id,
+            user_id: row.user_id,
+            scope: &row.scope,
+            nonce: &row.nonce,
+            auth_time: row.auth_time,
+            factors_used: &row.factors_used,
+            first_factor: &row.first_factor,
+            refresh: client.refresh,
+        },
+    )
+    .await
+}
+
+/// What a code or a refresh token was issued for: everything the new tokens carry.
+struct Grant<'a> {
+    client_id: &'a str,
+    user_id: i64,
+    scope: &'a str,
+    nonce: &'a str,
+    auth_time: i64,
+    factors_used: &'a str,
+    first_factor: &'a str,
+    /// Also issue a refresh token.
+    refresh: bool,
+}
+
+/// The ID token, the access token and (for a refresh client) a refresh token for `g`.
+/// `Ok(Err(_))` when the account can't sign in any more (disabled or gone).
+async fn issue_tokens(
+    state: &AppState,
+    t: &Tenant,
+    db: &SqlitePool,
+    g: &Grant<'_>,
+) -> Result<Result<TokenResponse, &'static str>, AppError> {
+    let Some(keys) = &state.0.oidc else {
+        return Err(AppError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "OIDC is not configured",
+        ));
+    };
+    let scopes: Vec<&str> = g.scope.split(' ').collect();
+    let Some(claims) = claims(state, t, db, g.user_id, &scopes).await? else {
         return Ok(Err("account is unavailable"));
     };
     let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
     let mut id = serde_json::to_value(&claims).expect("claims serialise");
     let obj = id.as_object_mut().expect("object");
     obj.insert("iss".into(), issuer(t).into());
-    obj.insert("aud".into(), client_id.into());
+    obj.insert("aud".into(), g.client_id.into());
     obj.insert("iat".into(), now.into());
     obj.insert("exp".into(), (now + ID_TTL).into());
-    obj.insert("auth_time".into(), row.auth_time.into());
-    obj.insert(
-        "amr".into(),
-        amr(&row.first_factor, &row.factors_used).into(),
-    );
-    if !row.nonce.is_empty() {
-        obj.insert("nonce".into(), row.nonce.clone().into());
+    obj.insert("auth_time".into(), g.auth_time.into());
+    obj.insert("amr".into(), amr(g.first_factor, g.factors_used).into());
+    if !g.nonce.is_empty() {
+        obj.insert("nonce".into(), g.nonce.into());
     }
     let access = crate::idp::new_token();
     sqlx::query(
@@ -1040,19 +1154,99 @@ pub(crate) async fn redeem(
          VALUES (?, ?, ?, ?, unixepoch() + ?)",
     )
     .bind(sha256_hex(&access))
-    .bind(client_id)
-    .bind(row.user_id)
-    .bind(&row.scope)
+    .bind(g.client_id)
+    .bind(g.user_id)
+    .bind(g.scope)
     .bind(ACCESS_TTL)
-    .execute(&db)
+    .execute(db)
     .await?;
+    let refresh_token = if g.refresh {
+        let r = crate::idp::new_token();
+        sqlx::query(
+            "INSERT INTO oidc_refresh (token_hash, client_id, user_id, scope, auth_time,
+                                       factors_used, first_factor, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)",
+        )
+        .bind(sha256_hex(&r))
+        .bind(g.client_id)
+        .bind(g.user_id)
+        .bind(g.scope)
+        .bind(g.auth_time)
+        .bind(g.factors_used)
+        .bind(g.first_factor)
+        .bind(REFRESH_TTL)
+        .execute(db)
+        .await?;
+        Some(r)
+    } else {
+        None
+    };
     Ok(Ok(TokenResponse {
         access_token: access,
         token_type: "Bearer".into(),
         expires_in: ACCESS_TTL,
         id_token: keys.sign(&id),
-        scope: row.scope,
+        scope: g.scope.to_string(),
+        refresh_token,
     }))
+}
+
+#[derive(sqlx::FromRow)]
+struct RefreshRow {
+    client_id: String,
+    user_id: i64,
+    scope: String,
+    auth_time: i64,
+    factors_used: String,
+    first_factor: String,
+}
+
+/// `grant_type=refresh_token` for an authenticated refresh client. The token is claimed
+/// (deleted) before anything else is checked, so it's single use whatever happens next; the
+/// answer carries its replacement. A token issued to another client is refused, and so is any
+/// token once the member is disabled.
+async fn refresh(
+    state: &AppState,
+    t: &Tenant,
+    client_id: &str,
+    token: &str,
+) -> Result<Result<TokenResponse, &'static str>, AppError> {
+    if token.is_empty() || token.len() > 128 {
+        return Ok(Err("refresh_token is required"));
+    }
+    let db = state.db().await;
+    sqlx::query("DELETE FROM oidc_refresh WHERE expires_at < unixepoch()")
+        .execute(&db)
+        .await?;
+    let row: Option<RefreshRow> = sqlx::query_as(
+        "DELETE FROM oidc_refresh WHERE token_hash = ? AND expires_at > unixepoch()
+         RETURNING client_id, user_id, scope, auth_time, factors_used, first_factor",
+    )
+    .bind(sha256_hex(token))
+    .fetch_optional(&db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(Err("refresh token is invalid, expired or already used"));
+    };
+    if row.client_id != client_id {
+        return Ok(Err("refresh token was issued to another client"));
+    }
+    issue_tokens(
+        state,
+        t,
+        &db,
+        &Grant {
+            client_id,
+            user_id: row.user_id,
+            scope: &row.scope,
+            nonce: "",
+            auth_time: row.auth_time,
+            factors_used: &row.factors_used,
+            first_factor: &row.first_factor,
+            refresh: true,
+        },
+    )
+    .await
 }
 
 use sha2::Digest as _;

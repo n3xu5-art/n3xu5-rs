@@ -198,6 +198,8 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("sessions", "auth_time"),         // 0010, RS-24
     ("sessions", "amr"),               // 0034, RS-123
     ("oidc_codes", "first_factor"),    // 0035, RS-125
+    ("sso_clients", "extra_scopes"),   // 0036, connectors
+    ("sso_clients", "refresh"),        // 0036
     ("users", "last_sign_in"),         // 0011, admin member directory
     ("user_files", "deleted_at"),      // 0013, files trash
     ("users", "week_start"),           // 0014, display settings
@@ -259,6 +261,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     // 0035: upstream sign-in (RS-125).
     "upstream_links",
     "upstream_logins",
+    "oidc_refresh", // 0036, connectors' refresh tokens
 ];
 
 #[tokio::test]

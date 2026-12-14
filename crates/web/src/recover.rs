@@ -568,6 +568,7 @@ async fn reset(
         "DELETE FROM idp_sessions WHERE user_id = ?",
         "DELETE FROM sessions WHERE user_id = ?",
         "DELETE FROM recovery_tokens WHERE user_id = ?",
+        "DELETE FROM oidc_refresh WHERE user_id = ?",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user_id)

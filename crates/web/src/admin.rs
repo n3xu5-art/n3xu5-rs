@@ -34,6 +34,8 @@ pub enum AdminError {
     PublicPkceOptional,
     #[error("a public client has no secret to rotate")]
     PublicSecret,
+    #[error("scope {0:?}: a client may only be given extra scopes from: calendar")]
+    BadScope(String),
     #[error("nothing to change: give --pkce-optional or --rotate-secret")]
     NoChange,
     #[error("database: {0}")]
@@ -89,6 +91,11 @@ pub struct NewClient<'a> {
     pub require_scope: &'a str,
     /// May skip PKCE (a confidential client that sends none, e.g. Gitea). Never for a public one.
     pub pkce_optional: bool,
+    /// Scopes beyond OIDC's this client may ask for, space-separated (`calendar`): a
+    /// connector, such as Claude's (docs/CONNECTOR-CALENDAR.md).
+    pub extra_scopes: &'a str,
+    /// Issue refresh tokens (30 days, single use), so a connector stays connected.
+    pub refresh: bool,
 }
 
 /// Register an OIDC client. A confidential client's secret is returned **once** (only its
@@ -110,6 +117,13 @@ pub async fn add_oidc_client(
     if c.public && c.pkce_optional {
         return Err(AdminError::PublicPkceOptional);
     }
+    let extra: Vec<&str> = c.extra_scopes.split_ascii_whitespace().collect();
+    if let Some(bad) = extra
+        .iter()
+        .find(|s| !crate::oidc::EXTRA_SCOPES.contains(s))
+    {
+        return Err(AdminError::BadScope((*bad).to_string()));
+    }
     for r in c.redirects {
         let ok = url::Url::parse(r).is_ok_and(|u| {
             let loopback = matches!(u.host_str(), Some("127.0.0.1") | Some("[::1]"));
@@ -130,8 +144,8 @@ pub async fn add_oidc_client(
     let secret = (!c.public).then(crate::idp::new_token);
     sqlx::query(
         "INSERT INTO sso_clients (rp_id, secret_hash, redirects, require_scope, label,
-                                  oidc, pkce_optional, first_party, public)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
+                                  oidc, pkce_optional, first_party, public, extra_scopes, refresh)
+         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
     )
     .bind(c.id)
     .bind(secret.as_deref().map(sha256_hex).unwrap_or_default())
@@ -141,6 +155,8 @@ pub async fn add_oidc_client(
     .bind(c.pkce_optional)
     .bind(c.first_party)
     .bind(c.public)
+    .bind(extra.join(" "))
+    .bind(c.refresh)
     .execute(db)
     .await?;
     Ok(secret)
@@ -289,6 +305,8 @@ mod tests {
             first_party: true,
             require_scope: "",
             pkce_optional: false,
+            extra_scopes: "",
+            refresh: false,
         };
         assert_eq!(
             add_oidc_client(&db, &public).await.unwrap(),
@@ -360,6 +378,8 @@ mod tests {
             first_party: false,
             require_scope: "",
             pkce_optional: false,
+            extra_scopes: "",
+            refresh: false,
         };
         let secret = add_oidc_client(&db, &conf).await.unwrap().unwrap();
         let game = NewClient {
@@ -475,6 +495,8 @@ mod tests {
             first_party: false,
             require_scope: "",
             pkce_optional: true,
+            extra_scopes: "",
+            refresh: false,
         };
         add_oidc_client(&db, &conf).await.unwrap();
         assert!(row(&db, "gitea").await.1);

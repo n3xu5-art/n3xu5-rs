@@ -331,7 +331,7 @@ function hostFor(file) {
   const relative = rel(file);
   const base = path.basename(file);
   if (relative.startsWith('crates/web/src/apps/') || relative.startsWith('crates/web/src/jmap/')) return 'site';
-  if (base === 'rp.rs' || base === 'mail_bridge.rs') return 'site';
+  if (base === 'rp.rs' || base === 'mail_bridge.rs' || base === 'mcp.rs') return 'site';
   if (
     ['idp.rs', 'oidc.rs', 'recover.rs', 'passkey.rs', 'email_code.rs', 'split.rs', 'security.rs', 'join.rs'].includes(
       base,

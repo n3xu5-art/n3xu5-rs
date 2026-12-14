@@ -423,7 +423,8 @@
       "sources": [
         "AGENTS.md",
         "docs/LOGGING.md"
-      ]
+      ],
+      "notes": "A search of print and log calls (12-14) found secrets named only where n3x prints a new client's secret once to the operator, on purpose. A check for this would be a guess at variable names, so it stays a convention until there is a better test, such as a log-capture test over the parity scenarios."
     },
     {
       "id": "slim-ledger",

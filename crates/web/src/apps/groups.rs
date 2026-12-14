@@ -244,7 +244,7 @@ async fn owner_refusal(db: &SqlitePool, gid: i64, uid: i64) -> Result<Response, 
     Ok(if role_of(db, gid, uid).await?.is_some() {
         AppError::new(StatusCode::FORBIDDEN, "owner only").into_response()
     } else {
-        AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
+        AppError::not_found().into_response()
     })
 }
 
@@ -478,7 +478,7 @@ async fn api_pubkey(
             .fetch_optional(&db)
             .await?;
     let Some((uid, pubkey)) = row.filter(|(_, k)| !k.is_empty()) else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let fingerprint = n3xu5_pgp::Cert::from_armored(&pubkey)
         .map(|c| c.fingerprint())
@@ -504,10 +504,10 @@ async fn api_get(
     let sess = try_r!(session(&app));
     let db = state.db().await;
     if role_of(&db, gid, sess.user_id.0).await?.is_none() {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     let Some(g) = group(&db, gid).await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let members: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
         "SELECT gm.user_id, u.handle, gm.role, u.data_pubkey
@@ -742,10 +742,10 @@ async fn api_remove(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "user_id required").into_response());
     };
     let Some(g) = group(&db, gid).await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     if role_of(&db, gid, target).await?.is_none() {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     if g.owner_id == target {
         return Ok(
@@ -845,7 +845,7 @@ async fn api_leave(
     let db = state.db().await;
     let role = match role_of(&db, gid, sess.user_id.0).await? {
         Some(r) => r,
-        None => return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response()),
+        None => return Ok(AppError::not_found().into_response()),
     };
     if role == "owner" {
         return Ok(AppError::new(
@@ -915,7 +915,7 @@ async fn api_files(
     let sess = try_r!(session(&app));
     let db = state.db().await;
     if kind_ok(&db, gid, sess.user_id.0, "shared").await?.is_none() {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     let rows: Vec<FileRow> = sqlx::query_as(
         "SELECT id, name_ct, key_version, size, rev, uploaded_by, updated_by, updated_at
@@ -961,7 +961,7 @@ async fn api_files_upload(
     };
     let db = state.db().await;
     let Some((_, g)) = kind_ok(&db, gid, sess.user_id.0, "shared").await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let name = query(&uri, "name").unwrap_or_default();
     if name.is_empty() || name.chars().count() < 16 || name.chars().count() > 4096 {
@@ -987,7 +987,7 @@ async fn api_files_upload(
     let folder = match query(&uri, "folder").map(|f| f.parse::<i64>()) {
         None => None,
         Some(Ok(id)) if super::group_drive::folder_of_group(&db, gid, id).await? => Some(id),
-        Some(_) => return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response()),
+        Some(_) => return Ok(AppError::not_found().into_response()),
     };
     let too_big = || {
         AppError::new(
@@ -1085,7 +1085,7 @@ async fn api_file_get(
     let sess = try_r!(session(&app));
     let db = state.db().await;
     if kind_ok(&db, gid, sess.user_id.0, "shared").await?.is_none() {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     let r2_key: Option<String> = sqlx::query_scalar(
         "SELECT r2_key FROM group_files WHERE id = ? AND group_id = ? AND deleted_at IS NULL",
@@ -1095,7 +1095,7 @@ async fn api_file_get(
     .fetch_optional(&db)
     .await?;
     let Some(r2_key) = r2_key else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let obj: Option<Bytes> = match Key::parse(&r2_key) {
         Ok(k) => state
@@ -1139,7 +1139,7 @@ async fn api_file_put(
     };
     let db = state.db().await;
     let Some((_, g)) = kind_ok(&db, gid, sess.user_id.0, "shared").await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let Some(rev) = query(&uri, "rev").and_then(|v| v.trim().parse::<i64>().ok()) else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "rev required").into_response());
@@ -1166,7 +1166,7 @@ async fn api_file_put(
             .fetch_optional(&db)
             .await?;
     let Some((old_key, current, old_size)) = row else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     if rev != current {
         return Ok(json(
@@ -1296,7 +1296,7 @@ async fn api_post_create(
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let db = state.db().await;
     let Some((_, g)) = kind_ok(&db, gid, sess.user_id.0, "board").await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let Some(body_ct) = b.get("body_ct").and_then(Value::as_str) else {
         return Ok(
@@ -1379,7 +1379,7 @@ async fn api_posts(
     let sess = try_r!(session(&app));
     let db = state.db().await;
     if kind_ok(&db, gid, sess.user_id.0, "board").await?.is_none() {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     let mut posts: Vec<String> = Vec::new();
     match query(&uri, "topic") {
@@ -1397,7 +1397,7 @@ async fn api_posts(
             .fetch_optional(&db)
             .await?;
             if is_topic.is_none() {
-                return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+                return Ok(AppError::not_found().into_response());
             }
             // The topic, then its replies, oldest first (the topic started before them).
             let rows: Vec<ThreadRow> =
@@ -1471,7 +1471,7 @@ async fn api_post_delete(
     let (sess, _b) = try_r!(gate(&app, &headers, &body));
     let db = state.db().await;
     let Some((role, _g)) = kind_ok(&db, gid, sess.user_id.0, "board").await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let author: Option<Option<i64>> =
         sqlx::query("SELECT author_id FROM group_posts WHERE id = ? AND group_id = ?")
@@ -1481,7 +1481,7 @@ async fn api_post_delete(
             .await?
             .and_then(|r| r.try_get("author_id").ok());
     let Some(author) = author else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     if role != "owner" && author != Some(sess.user_id.0) {
         return Ok(

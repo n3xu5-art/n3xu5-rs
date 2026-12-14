@@ -397,7 +397,7 @@ async fn api_upload(
             .fetch_optional(&db)
             .await?;
             if row.is_none() {
-                return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+                return Ok(AppError::not_found().into_response());
             }
             row
         }
@@ -406,7 +406,7 @@ async fn api_upload(
     let folder = match param("folder").map(|f| f.parse::<i64>()) {
         None => None,
         Some(Ok(id)) if super::drive::live_folder(&db, uid, id).await? => Some(id),
-        Some(_) => return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response()),
+        Some(_) => return Ok(AppError::not_found().into_response()),
     };
     let freed = replaced.as_ref().map_or(0, |(_, _, size)| *size);
     if used(&db, uid).await? - freed + declared as i64 > quota(&state, sess) {
@@ -523,7 +523,7 @@ async fn api_download(
     .fetch_optional(&db)
     .await?;
     let Some(row) = row else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let key: String = sqlx::Row::try_get(&row, "r2_key")?;
     let obj = match Key::parse(&key) {
@@ -624,7 +624,7 @@ async fn api_restore(
     .execute(&db)
     .await?;
     Ok(if res.rows_affected() == 0 {
-        AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
+        AppError::not_found().into_response()
     } else {
         json(StatusCode::OK, "{\"ok\":true}".into())
     })

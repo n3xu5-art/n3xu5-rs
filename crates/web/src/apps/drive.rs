@@ -169,9 +169,7 @@ async fn target(
         None | Some(Value::Null) => Ok(Ok(None)),
         Some(_) => match num(b, key) {
             Some(id) if live_folder(db, user_id, id).await? => Ok(Ok(Some(id))),
-            _ => Ok(Err(
-                AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
-            )),
+            _ => Ok(Err(AppError::not_found().into_response())),
         },
     }
 }
@@ -247,7 +245,7 @@ async fn api_rename(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, NAME_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let sql = if kind == "file" {
         "UPDATE user_files SET name_ct = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
@@ -263,7 +261,7 @@ async fn api_rename(
         .await?
         .rows_affected();
     if done == 0 {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     Ok(json(StatusCode::OK, OK.into()))
 }
@@ -280,7 +278,7 @@ async fn api_move(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let db = state.db().await;
     let dest = match target(&db, uid, &b, "folder_id").await? {
@@ -291,7 +289,7 @@ async fn api_move(
         "UPDATE user_files SET folder_id = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
     } else {
         if !live_folder(&db, uid, id).await? {
-            return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+            return Ok(AppError::not_found().into_response());
         }
         // Walk up from the destination: reaching the folder itself would make a loop.
         if let Some(d) = dest {
@@ -324,7 +322,7 @@ async fn api_move(
         .await?
         .rows_affected();
     if done == 0 {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     Ok(json(StatusCode::OK, OK.into()))
 }
@@ -355,10 +353,10 @@ async fn api_trash(
     let uid = sess.user_id.0;
     let db = state.db().await;
     let Some(id) = num(&b, "id") else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     if !live_folder(&db, uid, id).await? {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     let now: i64 = sqlx::query_scalar("SELECT unixepoch()")
         .fetch_one(&db)
@@ -400,7 +398,7 @@ async fn api_restore(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, KIND_MSG).into_response());
     };
     let Some(id) = num(&b, "id") else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let db = state.db().await;
     if kind == "file" {
@@ -416,7 +414,7 @@ async fn api_restore(
         .await?
         .rows_affected();
         if done == 0 {
-            return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+            return Ok(AppError::not_found().into_response());
         }
         return Ok(json(StatusCode::OK, OK.into()));
     }
@@ -428,7 +426,7 @@ async fn api_restore(
     .fetch_optional(&db)
     .await?;
     let Some(when) = when else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let mut tx = db.begin().await?;
     sqlx::query(subtree!(
@@ -470,7 +468,7 @@ async fn api_purge(
     let (sess, b) = try_r!(gate(&app, &headers, &body));
     let uid = sess.user_id.0;
     let Some(id) = num(&b, "id") else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let db = state.db().await;
     let trashed: Option<i64> = sqlx::query_scalar(
@@ -481,7 +479,7 @@ async fn api_purge(
     .fetch_optional(&db)
     .await?;
     if trashed.is_none() {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     }
     let files: Vec<i64> = sqlx::query_scalar(subtree!(
         "SELECT id FROM user_files

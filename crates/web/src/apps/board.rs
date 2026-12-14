@@ -1487,7 +1487,7 @@ async fn api_obj(
         .fetch_optional(&state.db().await)
         .await?;
     let Some(row) = row else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     Ok((
         StatusCode::OK,

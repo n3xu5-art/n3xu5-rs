@@ -26,7 +26,7 @@ first. Strike an item when its PR lands.
 9. **The drive folder tree** (#27): a member's drive and a group's drive share one folder tree in
    `apps/drive_tree.rs` over an `Owner`; who may do what stays in each route file
    (`docs/design/DRIVE.md` §8).
-11. **The "bad origin" page** (#NN): eleven form routes built the same 403 page; it is
+11. **The "bad origin" page** (#28): eleven form routes built the same 403 page; it is
    `apps::bad_origin`. The `origin_ok` check itself stays at each route.
 
 ## Next, ranked

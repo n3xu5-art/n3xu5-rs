@@ -7,55 +7,14 @@ mod common;
 
 use axum::http::StatusCode;
 use common::*;
-use n3xu5_pgp::{Cert, SecretCert, decrypt_text};
-use pgp::composed::{
-    ArmorOptions, EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedPublicKey,
-    SubkeyParamsBuilder,
-};
-use pgp::crypto::ecc_curve::ECCCurve;
+use n3xu5_pgp::{Cert, decrypt_text};
 
 const PASS: &str = "test passphrase";
 
-struct Key {
-    secret: SecretCert,
-    secret_armored: String,
-    public_armored: String,
-}
+type Key = TestKey;
 
-/// ed25519 primary with a cv25519 encryption subkey, or none when `encrypt` is false.
 fn make_key(encrypt: bool) -> Key {
-    let subkeys = if encrypt {
-        vec![
-            SubkeyParamsBuilder::default()
-                .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
-                .can_encrypt(EncryptionCaps::All)
-                .passphrase(Some(PASS.into()))
-                .build()
-                .unwrap(),
-        ]
-    } else {
-        vec![]
-    };
-    let sk = SecretKeyParamsBuilder::default()
-        .key_type(KeyType::Ed25519Legacy)
-        .can_certify(true)
-        .can_sign(true)
-        .primary_user_id("carol <carol@example.invalid>".into())
-        .passphrase(Some(PASS.into()))
-        .subkeys(subkeys)
-        .build()
-        .unwrap()
-        .generate(rand::thread_rng())
-        .unwrap();
-    let secret_armored = sk.to_armored_string(ArmorOptions::default()).unwrap();
-    let public_armored = SignedPublicKey::from(sk)
-        .to_armored_string(ArmorOptions::default())
-        .unwrap();
-    Key {
-        secret: SecretCert::from_armored(&secret_armored).unwrap(),
-        secret_armored,
-        public_armored,
-    }
+    test_key("carol <carol@example.invalid>", Some(PASS), encrypt)
 }
 
 /// Decrypt the challenge shown on a page, as `gpg --decrypt` would.

@@ -10,11 +10,6 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
 use n3xu5_web::state::AppState;
-use pgp::composed::{
-    ArmorOptions, EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedPublicKey,
-    SubkeyParamsBuilder,
-};
-use pgp::crypto::ecc_curve::ECCCurve;
 
 const PASSWORD: &str = "a long new password";
 
@@ -58,30 +53,7 @@ async fn join(c: &mut Client, code: &str, handle: &str, password: &str, key: &st
 }
 
 fn public_key(encryption_subkey: bool) -> String {
-    let subkeys = if encryption_subkey {
-        vec![
-            SubkeyParamsBuilder::default()
-                .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
-                .can_encrypt(EncryptionCaps::All)
-                .build()
-                .unwrap(),
-        ]
-    } else {
-        vec![]
-    };
-    let sk = SecretKeyParamsBuilder::default()
-        .key_type(KeyType::Ed25519Legacy)
-        .can_certify(true)
-        .can_sign(true)
-        .primary_user_id("erin <erin@example.invalid>".into())
-        .subkeys(subkeys)
-        .build()
-        .unwrap()
-        .generate(rand::thread_rng())
-        .unwrap();
-    SignedPublicKey::from(sk)
-        .to_armored_string(ArmorOptions::default())
-        .unwrap()
+    test_key("erin <erin@example.invalid>", None, encryption_subkey).public_armored
 }
 
 #[tokio::test]

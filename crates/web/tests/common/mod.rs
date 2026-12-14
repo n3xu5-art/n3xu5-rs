@@ -11,6 +11,10 @@ use n3xu5_web::state::AppState;
 use regex::Regex;
 use tower::ServiceExt;
 
+pub mod pgp_key;
+#[allow(unused_imports)] // only the tests that make keys use them
+pub use pgp_key::{TestKey, test_key};
+
 pub const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 pub const HOST: &str = "sso.n3xu5.art";
 /// The co-op site, a first-party relying party of the IdP.

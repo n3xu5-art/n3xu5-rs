@@ -14,11 +14,6 @@ use n3xu5_pgp::SecretCert;
 use n3xu5_store::{Key, Namespace};
 use n3xu5_web::config::Config;
 use n3xu5_web::state::AppState;
-use pgp::composed::{
-    ArmorOptions, EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedPublicKey,
-    SubkeyParamsBuilder,
-};
-use pgp::crypto::ecc_curve::ECCCurve;
 
 const PASS: &str = "bridge test passphrase";
 
@@ -94,30 +89,7 @@ async fn bridged_with(limits: &[(&str, serde_json::Value)]) -> (AppState, Signin
 }
 
 fn recipient() -> (SecretCert, String) {
-    let sk = SecretKeyParamsBuilder::default()
-        .key_type(KeyType::Ed25519Legacy)
-        .can_certify(true)
-        .can_sign(true)
-        .primary_user_id("bob <bob@n3xu5.art>".into())
-        .passphrase(Some(PASS.into()))
-        .subkeys(vec![
-            SubkeyParamsBuilder::default()
-                .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
-                .can_encrypt(EncryptionCaps::All)
-                .passphrase(Some(PASS.into()))
-                .build()
-                .unwrap(),
-        ])
-        .build()
-        .unwrap()
-        .generate(rand::thread_rng())
-        .unwrap();
-    let secret =
-        SecretCert::from_armored(&sk.to_armored_string(ArmorOptions::default()).unwrap()).unwrap();
-    let public = SignedPublicKey::from(sk)
-        .to_armored_string(ArmorOptions::default())
-        .unwrap();
-    (secret, public)
+    test_key("bob <bob@n3xu5.art>", Some(PASS), true).pair()
 }
 
 async fn user_id(state: &AppState, handle: &str) -> i64 {

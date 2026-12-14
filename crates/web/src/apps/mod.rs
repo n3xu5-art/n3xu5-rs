@@ -232,6 +232,20 @@ pub fn json_only(headers: &axum::http::HeaderMap) -> Option<Response> {
         .then(|| AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only").into_response())
 }
 
+/// [`json_only`], then signed in or `401 {"error":"no session"}`: the opening of every JSON POST
+/// that a member makes. Use it with `try_r!`.
+pub(crate) fn json_session<'a>(
+    app: &'a App,
+    headers: &axum::http::HeaderMap,
+) -> Result<&'a Session, Box<Response>> {
+    if let Some(r) = json_only(headers) {
+        return Err(Box::new(r));
+    }
+    app.session.as_ref().ok_or_else(|| {
+        Box::new(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response())
+    })
+}
+
 /// JavaScript's `encodeURIComponent`.
 pub fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

@@ -723,12 +723,7 @@ async fn api_read(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    if let Some(r) = super::json_only(&headers) {
-        return Ok(r);
-    }
-    let Some(sess) = app.session.as_ref() else {
-        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
-    };
+    let sess = try_r!(super::json_session(&app, &headers));
     let b: serde_json::Map<String, Value> = serde_json::from_slice(&body).unwrap_or_default();
     if !super::admin::truthy(b.get("id")) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());

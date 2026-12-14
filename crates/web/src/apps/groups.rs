@@ -177,14 +177,7 @@ pub(super) fn gate(
     headers: &HeaderMap,
     body: &Bytes,
 ) -> Result<(Session, Map<String, Value>), Box<Response>> {
-    if let Some(r) = super::json_only(headers) {
-        return Err(Box::new(r));
-    }
-    let Some(sess) = app.session.clone() else {
-        return Err(Box::new(
-            AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response(),
-        ));
-    };
+    let sess = super::json_session(app, headers)?.clone();
     Ok((sess, serde_json::from_slice(body).unwrap_or_default()))
 }
 

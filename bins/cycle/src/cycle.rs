@@ -398,13 +398,16 @@ pub fn check_repo(root: &Path, today: Day) -> Report {
 
 /// What a pull request's description says, with Markdown emphasis taken off a line's start.
 fn field<'a>(body: &'a str, key: &str) -> Option<&'a str> {
-    body.lines().find_map(|l| {
-        let t = l.trim().trim_start_matches(['*', '_', '-', ' ']);
-        let lower = t.to_ascii_lowercase();
-        lower
-            .starts_with(key)
-            .then(|| t[key.len()..].trim_start_matches(['*', '_']).trim())
-    })
+    body.lines()
+        .find_map(|l| {
+            let t = l.trim().trim_start_matches(['*', '_', '-', ' ']);
+            let lower = t.to_ascii_lowercase();
+            lower
+                .starts_with(key)
+                .then(|| t[key.len()..].trim_start_matches(['*', '_']).trim())
+        })
+        // A template's guidance, left in place, isn't an answer.
+        .map(|v| v.split("<!--").next().unwrap_or("").trim())
 }
 
 /// P1–P2 over a pull request's description.
@@ -527,6 +530,10 @@ mod tests {
             1
         );
         assert_eq!(check_pr_body("Deploy review:").len(), 2);
+        assert_eq!(
+            check_pr_body("Cycle: <!-- nigredo | albedo -->\nDeploy review: <!-- what -->").len(),
+            2
+        );
     }
 
     #[test]

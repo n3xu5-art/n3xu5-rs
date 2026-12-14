@@ -1,0 +1,34 @@
+name: Cycle
+
+# The weekly cycle's checks (docs/CYCLE.md §5): the stage ledger and week records on every push and
+# pull request, and a pull request's description (its `Cycle:` and `Deploy review:` lines). `edited`
+# is listed so that fixing a description reruns the check without a new commit.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cycle-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  cycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml picks the toolchain; the checker is standard library only, so this
+      # builds one small crate.
+      - name: The ledger and the week records
+        run: cargo run -q --locked -p n3xu5-cycle -- check
+      - name: The pull request's description
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: cargo run -q --locked -p n3xu5-cycle -- pr-body

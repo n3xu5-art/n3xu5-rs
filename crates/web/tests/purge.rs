@@ -137,6 +137,17 @@ async fn expired_rows_are_swept_and_live_ones_stay() {
     )
     .await;
 
+    insert_pair(
+        &db,
+        "INSERT INTO oidc_refresh (token_hash, client_id, user_id, auth_time, expires_at)
+         VALUES ('expired-oidc_refresh', 'claude-calendar', ?, 0, ?)",
+        "INSERT INTO oidc_refresh (token_hash, client_id, user_id, auth_time, expires_at)
+         VALUES ('live-oidc_refresh', 'claude-calendar', ?, 0, ?)",
+        uid,
+        (old, live),
+    )
+    .await;
+
     let expired_factor: i64 = sqlx::query_scalar(
         "INSERT INTO user_factors (user_id, method, confirmed) VALUES (?, 'totp', 0) RETURNING id",
     )
@@ -165,7 +176,7 @@ async fn expired_rows_are_swept_and_live_ones_stay() {
     }
 
     let gone = n3xu5_web::purge::purge_expired(&db).await.unwrap();
-    assert_eq!(gone, 8, "one expired row in each of eight tables");
+    assert_eq!(gone, 9, "one expired row in each of nine tables");
 
     for (table, column) in [
         ("sessions", "token_hash"),
@@ -175,6 +186,7 @@ async fn expired_rows_are_swept_and_live_ones_stay() {
         ("recovery_tokens", "token_hash"),
         ("oidc_codes", "code_hash"),
         ("oidc_tokens", "token_hash"),
+        ("oidc_refresh", "token_hash"),
     ] {
         let sql = format!("SELECT COUNT(*) FROM {table} WHERE {column} = ?");
         assert_eq!(

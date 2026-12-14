@@ -223,7 +223,12 @@ async fn sign_out_everywhere(db: &SqlitePool, id: i64) -> Result<u64, AppError> 
         .bind(id)
         .execute(db)
         .await?;
-    Ok(a.rows_affected() + b.rows_affected())
+    // Connectors' refresh tokens too, or one would stay connected for a month.
+    let c = sqlx::query("DELETE FROM oidc_refresh WHERE user_id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(a.rows_affected() + b.rows_affected() + c.rows_affected())
 }
 
 async fn member_act(

@@ -117,19 +117,41 @@ pub async fn lookup(
     .fetch_optional(db)
     .await?;
     let Some(r) = row else { return Ok(None) };
+    Ok(build(r, token_hash, stage))
+}
+
+/// The member `user_id` as a full-stage [`Session`] with no session row behind it, for a
+/// request that proved who it is another way: an OAuth access token checked by its caller
+/// (`crate::mcp`). `token_hash` is empty, so nothing keyed on the session row matches it.
+/// `None` for a disabled or unknown member.
+pub async fn for_user(db: &SqlitePool, user_id: UserId) -> sqlx::Result<Option<Session>> {
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT u.id AS user_id, 'full' AS stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey,
+                u.disabled, u.js_enabled, u.week_start, u.clock_24h, u.date_format, u.time_zone,
+                u.calendar_system, u.numerals, u.theme, u.text_size, u.udk_wrapped,
+                u.udk_created_at, u.data_pubkey, u.files_quota, NULL AS auth_time
+           FROM users u WHERE u.id = ?",
+    )
+    .bind(user_id.0)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.and_then(|r| build(r, String::new(), Stage::Full)))
+}
+
+fn build(r: Row, token_hash: String, stage: Stage) -> Option<Session> {
     if r.disabled != 0 {
-        return Ok(None);
+        return None;
     }
     let Ok(session_stage) = r.stage.parse::<SessionStage>() else {
-        return Ok(None);
+        return None;
     };
     if stage == Stage::Full && session_stage != SessionStage::Full {
-        return Ok(None);
+        return None;
     }
     let Ok(role) = r.role.parse::<Role>() else {
-        return Ok(None);
+        return None;
     };
-    Ok(Some(Session {
+    Some(Session {
         forum: None,
         user_id: UserId(r.user_id),
         handle: r.handle,
@@ -152,5 +174,5 @@ pub async fn lookup(
         data_pubkey: r.data_pubkey,
         files_quota: r.files_quota,
         auth_time: r.auth_time,
-    }))
+    })
 }

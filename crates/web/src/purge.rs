@@ -26,6 +26,7 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
         // its row and revokes what it issued.
         "DELETE FROM oidc_codes WHERE expires_at < unixepoch() - 3600",
         "DELETE FROM oidc_tokens WHERE expires_at < unixepoch() - 3600",
+        "DELETE FROM oidc_refresh WHERE expires_at < unixepoch()",
     ] {
         gone += sqlx::query(statement)
             .execute(&mut *tx)

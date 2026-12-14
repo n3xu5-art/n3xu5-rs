@@ -1017,7 +1017,7 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
 
 // ── the JSON API ──────────────────────────────────────────────────────────────────────────
 
-type Body = Map<String, Value>;
+pub(crate) type Body = Map<String, Value>;
 
 /// The reference's `body(req)`: form fields when the request is a form, else the JSON object
 /// (anything else reads as `{}`). POSTs only get here as JSON (`json_only`); `PUT` and `DELETE`
@@ -1161,8 +1161,17 @@ async fn api_event_get(
     let Some(id) = query_param(&uri, "id").filter(|s| !s.is_empty()) else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());
     };
-    let db = state.db().await;
-    let Some(ev) = select_event(&db, Some(&Value::String(id.clone()))).await? else {
+    event_get(&state.db().await, sess, &id).await
+}
+
+/// `GET /api/cal/event?id=` for `sess`, also `crate::mcp`'s `get_event`.
+pub(crate) async fn event_get(
+    db: &SqlitePool,
+    sess: &Session,
+    id: &str,
+) -> Result<Response, AppError> {
+    let db = db.clone();
+    let Some(ev) = select_event(&db, Some(&Value::String(id.to_string()))).await? else {
         return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
     let ev_id = col_i64(&ev, "id").unwrap_or_default();
@@ -1215,6 +1224,15 @@ async fn api_event_create(
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
+    event_create(&state.db().await, sess, &b).await
+}
+
+/// `POST /api/cal/event`'s body for `sess`, also `crate::mcp`'s `create_event`.
+pub(crate) async fn event_create(
+    db: &SqlitePool,
+    sess: &Session,
+    b: &Body,
+) -> Result<Response, AppError> {
     let f = |k: &str| b.get(k);
     if !truthy(f("project")) || !truthy(f("title")) || !truthy(f("starts_at")) {
         return Ok(AppError::new(
@@ -1226,7 +1244,7 @@ async fn api_event_create(
     if let Some(msg) = event_too_long(&text(f("title")), &text(f("location")), &text(f("descr"))) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, msg.as_str()).into_response());
     }
-    let db = state.db().await;
+    let db = db.clone();
     if !is_crew(&db, Some(sess), &text(f("project"))).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "not project crew").into_response());
     }
@@ -1281,11 +1299,20 @@ async fn api_event_update(
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
+    event_update(&state.db().await, sess, &b).await
+}
+
+/// `PUT /api/cal/event`'s body for `sess`, also `crate::mcp`'s `update_event`.
+pub(crate) async fn event_update(
+    db: &SqlitePool,
+    sess: &Session,
+    b: &Body,
+) -> Result<Response, AppError> {
     let f = |k: &str| b.get(k);
     if !truthy(f("id")) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());
     }
-    let db = state.db().await;
+    let db = db.clone();
     let Some(ev) = select_event(&db, f("id")).await? else {
         return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
@@ -1390,10 +1417,19 @@ async fn api_event_delete(
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
+    event_delete(&state.db().await, sess, &b).await
+}
+
+/// `DELETE /api/cal/event`'s body for `sess`, also `crate::mcp`'s `delete_event`.
+pub(crate) async fn event_delete(
+    db: &SqlitePool,
+    sess: &Session,
+    b: &Body,
+) -> Result<Response, AppError> {
     if !truthy(b.get("id")) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "id required").into_response());
     }
-    let db = state.db().await;
+    let db = db.clone();
     let Some(ev) = select_event(&db, b.get("id")).await? else {
         return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
     };
@@ -1690,4 +1726,134 @@ mod tests {
             expect(at(0, 5), "2026-01-01 00:05 UTC")
         );
     }
+}
+
+// ── for connectors (`crate::mcp`) ─────────────────────────────────────────────────────────
+
+/// One occurrence of an event a member can see, as `crate::mcp` reports it: a recurring event
+/// gives one per instance in the range, each with the series' `id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Occurrence {
+    pub id: i64,
+    pub project: String,
+    pub title: String,
+    pub descr: String,
+    pub location: String,
+    pub starts_at: i64,
+    pub ends_at: Option<i64>,
+    pub visibility: String,
+    pub kind: String,
+    pub recurrence: Option<String>,
+    /// The member made it, or it's on their own calendar.
+    pub mine: bool,
+    /// The member's own RSVP (`going`, `maybe`, `no`), if any.
+    pub rsvp: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct OccRow {
+    #[sqlx(flatten)]
+    ev: Ev,
+    created_by: i64,
+    rsvp: Option<String>,
+}
+
+/// The member's own calendar's project id (`me:<id>`), where a connector's new events go.
+pub(crate) fn personal_project(sess: &Session) -> String {
+    personal(sess.user_id.0)
+}
+
+/// Every occurrence `sess` can see that overlaps `[from, to]` (unix seconds), sorted by start:
+/// what the month page shows (their projects' events and public ones), plus events they made
+/// or that were shared with them. Recurring events are expanded as the pages expand them.
+pub(crate) async fn occurrences(
+    db: &SqlitePool,
+    sess: &Session,
+    from: i64,
+    to: i64,
+) -> Result<Vec<Occurrence>, AppError> {
+    let uid = sess.user_id.0;
+    let mine = project_ids(db, uid, sess.role).await?;
+    let sql = format!(
+        "SELECT e.id, e.project, e.title, e.descr, e.location, e.starts_at, e.ends_at, e.visibility,
+                e.chat_url, e.uid, e.type, e.recurrence, e.created_by, ea.rsvp
+           FROM events e
+           LEFT JOIN event_actions ea ON ea.event_id = e.id AND ea.user_id = ?
+          WHERE (e.project IN ({}) OR e.visibility = 'public' OR e.created_by = ?
+                 OR e.id IN (SELECT event_id FROM calendar_shares WHERE shared_with = ?))
+            AND e.starts_at <= ?
+            AND (COALESCE(e.recurrence, '') != ''
+                 OR COALESCE(NULLIF(e.ends_at, 0), e.starts_at) >= ?)
+          ORDER BY e.starts_at",
+        in_list(&mine)
+    );
+    let mut q = sqlx::query_as::<_, OccRow>(sqlx::AssertSqlSafe(sql)).bind(uid);
+    for p in &mine {
+        q = q.bind(p);
+    }
+    let rows = q
+        .bind(uid)
+        .bind(uid)
+        .bind(to)
+        .bind(from)
+        .fetch_all(db)
+        .await?;
+    let me = personal(uid);
+    let mut out = Vec::new();
+    for r in rows {
+        let is_mine = r.created_by == uid || r.ev.project == me;
+        let instances = if r.ev.recurrence.as_deref().is_some_and(|x| !x.is_empty()) {
+            // An instance that began before `from` but runs into it still overlaps: start the
+            // expansion a little early and filter on the end.
+            let span = r.ev.ends_at.filter(|&e| e != 0).unwrap_or(r.ev.starts_at) - r.ev.starts_at;
+            expand(&r.ev, from - span.max(0), to)
+        } else {
+            vec![r.ev.clone()]
+        };
+        for ev in instances {
+            let end = ev.ends_at.filter(|&e| e != 0).unwrap_or(ev.starts_at);
+            if end < from || ev.starts_at > to {
+                continue;
+            }
+            out.push(Occurrence {
+                id: ev.id,
+                project: ev.project,
+                title: ev.title,
+                descr: ev.descr,
+                location: ev.location,
+                starts_at: ev.starts_at,
+                ends_at: ev.ends_at.filter(|&e| e != 0),
+                visibility: ev.visibility,
+                kind: ev.kind,
+                recurrence: ev.recurrence.filter(|x| !x.is_empty()),
+                mine: is_mine,
+                rsvp: r.rsvp.clone(),
+            });
+        }
+    }
+    out.sort_by_key(|o| (o.starts_at, o.id));
+    Ok(out)
+}
+
+/// The calendars (projects) the member can add events to, as `(id, name)`: their own first
+/// (named "Your calendar"), then the rest by id, as `/api/cal/projects` lists them.
+pub(crate) async fn calendars(
+    db: &SqlitePool,
+    sess: &Session,
+) -> Result<Vec<(String, String)>, AppError> {
+    let own = personal_project(sess);
+    let mut out = vec![(own.clone(), "Your calendar".to_string())];
+    for id in project_ids(db, sess.user_id.0, sess.role).await? {
+        if id == own {
+            continue;
+        }
+        let name: Option<String> = sqlx::query_scalar("SELECT name FROM projects WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(db)
+            .await?;
+        if let Some(name) = name {
+            out.push((id, name));
+        }
+    }
+    Ok(out)
 }

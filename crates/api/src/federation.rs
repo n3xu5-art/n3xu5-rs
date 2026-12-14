@@ -92,6 +92,9 @@ pub struct TokenResponse {
     pub expires_in: i64,
     pub id_token: String,
     pub scope: String,
+    /// Only for a client registered for refresh tokens (`n3x oidc client add --refresh`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
 }
 
 /// ID-token / userinfo claims. Which ones appear depends on the granted scopes.

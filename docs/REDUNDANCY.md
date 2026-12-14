@@ -17,17 +17,18 @@ first. Strike an item when its PR lands.
    `apps/mod.rs`, used by calendar, files, mail, mail_send and `groups::gate`. Admin and board
    keep their own openings, since they refuse with 403 for a role, not 401.
 5. **The test seed race** (#20): each test server's seed file has its own path.
+6. **Admin ops** (#22): the admin check every op repeated is `admin_run`, and the user and
+   group lookups are `id_by`, in `admin.rs`. `admin_members.rs` had no copy of these.
 
 ## Next, ranked
 
-6. **A member's drive and a group's drive.** `drive.rs` and `group_drive.rs` have the same
+7. **A member's drive and a group's drive.** `drive.rs` and `group_drive.rs` have the same
    rename, move, trash, restore and purge handlers (about 200 lines), differing in the owner column
    (`user_id` or `group_id`), the files table and who may purge. One implementation over an
    `Owner` would halve it. Worth a short design note first (delete rights differ), and a deploy-day
    look, since it is SQL.
-7. **The IdP page preamble.** `email_code.rs`, `passkey.rs`, `recover.rs` and `join.rs` each open
+8. **The IdP page preamble.** `email_code.rs`, `passkey.rs`, `recover.rs` and `join.rs` each open
    pages with `idp::require(&db, &headers, &[...])` and the same match; an extractor would hold it.
-8. **Admin forms.** `admin.rs` and `admin_members.rs` repeat form-handling blocks (about 70 lines).
 9. **Tests.** `drive`/`group_drive`, `mail`/`mail_bridge`/`account` and the two games' tests set
    up the same way; a few shared helpers in `tests/common` would do.
 

@@ -144,6 +144,44 @@ fn admin_of(app: &App) -> Option<&Session> {
     app.session.as_ref().filter(|s| s.role == Role::Admin)
 }
 
+/// [`run`] for an admin-only op: a signed-in admin, or `403 {"error":"admin only"}` (after the
+/// JSON-only gate, as the reference orders it).
+async fn admin_run<F, Fut>(
+    app: &App,
+    headers: &HeaderMap,
+    body: &Bytes,
+    json_route: bool,
+    f: F,
+) -> Result<Response, AppError>
+where
+    F: FnOnce(Fields) -> Fut,
+    Fut: std::future::Future<Output = Result<Op, AppError>>,
+{
+    let admin = admin_of(app).is_some();
+    run(headers, body, json_route, |b| async move {
+        if !admin {
+            return Ok(ADMIN_ONLY);
+        }
+        f(b).await
+    })
+    .await
+}
+
+const USER_BY_HANDLE: &str = "SELECT id FROM users WHERE handle = ?";
+const GROUP_BY_NAME: &str = "SELECT id FROM mail_groups WHERE name = ?";
+
+/// The id a one-column lookup finds for a field's text, if any.
+async fn id_by(
+    db: &sqlx::SqlitePool,
+    sql: &'static str,
+    value: Option<&Value>,
+) -> Result<Option<i64>, AppError> {
+    Ok(sqlx::query_scalar(sql)
+        .bind(text(value))
+        .fetch_optional(db)
+        .await?)
+}
+
 /// The reference's admin-op dispatch: the JSON-only gate, then for a form POST the Origin check,
 /// the op, and a redirect to `/admin?msg=…` (the op's `link`, `address`, `name`, `reminder` or
 /// `handle`, else `done`; or `error: …`).
@@ -234,10 +272,7 @@ async fn op_invite(
         let db = state.db().await;
         let mut group_id: Option<i64> = None;
         if truthy(Some(&group)) {
-            group_id = sqlx::query_scalar("SELECT id FROM mail_groups WHERE name = ?")
-                .bind(text(Some(&group)))
-                .fetch_optional(&db)
-                .await?;
+            group_id = id_by(&db, GROUP_BY_NAME, Some(&group)).await?;
             if group_id.is_none() {
                 return Ok(Op::Err(StatusCode::NOT_FOUND, "no such group"));
             }
@@ -291,10 +326,7 @@ async fn op_group(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    run(&headers, &body, true, |b| async move {
-        if admin_of(&app).is_none() {
-            return Ok(ADMIN_ONLY);
-        }
+    admin_run(&app, &headers, &body, true, |b| async move {
         let name = text(field(&b, "name"));
         if !truthy(field(&b, "name")) || !valid_name(&name, 32) {
             return Ok(Op::Err(
@@ -325,15 +357,9 @@ async fn op_group_member(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    run(&headers, &body, true, |b| async move {
-        if admin_of(&app).is_none() {
-            return Ok(ADMIN_ONLY);
-        }
+    admin_run(&app, &headers, &body, true, |b| async move {
         let db = state.db().await;
-        let group: Option<i64> = sqlx::query_scalar("SELECT id FROM mail_groups WHERE name = ?")
-            .bind(text(field(&b, "group")))
-            .fetch_optional(&db)
-            .await?;
+        let group = id_by(&db, GROUP_BY_NAME, field(&b, "group")).await?;
         let Some(group_id) = group else {
             return Ok(Op::Err(StatusCode::NOT_FOUND, "no such group"));
         };
@@ -375,15 +401,9 @@ async fn op_group_alias(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    run(&headers, &body, true, |b| async move {
-        if admin_of(&app).is_none() {
-            return Ok(ADMIN_ONLY);
-        }
+    admin_run(&app, &headers, &body, true, |b| async move {
         let db = state.db().await;
-        let group: Option<i64> = sqlx::query_scalar("SELECT id FROM mail_groups WHERE name = ?")
-            .bind(text(field(&b, "group")))
-            .fetch_optional(&db)
-            .await?;
+        let group = id_by(&db, GROUP_BY_NAME, field(&b, "group")).await?;
         let Some(group_id) = group else {
             return Ok(Op::Err(StatusCode::NOT_FOUND, "no such group"));
         };
@@ -421,10 +441,7 @@ async fn op_elevate(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    run(&headers, &body, true, |b| async move {
-        if admin_of(&app).is_none() {
-            return Ok(ADMIN_ONLY);
-        }
+    admin_run(&app, &headers, &body, true, |b| async move {
         let db = state.db().await;
         let user: Option<(i64, Option<String>)> =
             sqlx::query_as("SELECT id, pgp_pubkey FROM users WHERE handle = ?")
@@ -466,10 +483,7 @@ async fn op_grant(
             return Ok(ADMIN_ONLY);
         };
         let db = state.db().await;
-        let user: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
-            .bind(text(field(&b, "handle")))
-            .fetch_optional(&db)
-            .await?;
+        let user = id_by(&db, USER_BY_HANDLE, field(&b, "handle")).await?;
         let Some(user_id) = user else {
             return Ok(Op::Err(StatusCode::NOT_FOUND, "no such user"));
         };
@@ -508,10 +522,7 @@ async fn op_grant_revoke(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    run(&headers, &body, true, |b| async move {
-        if admin_of(&app).is_none() {
-            return Ok(ADMIN_ONLY);
-        }
+    admin_run(&app, &headers, &body, true, |b| async move {
         if !truthy(field(&b, "handle")) || !truthy(field(&b, "scope")) {
             return Ok(Op::Err(
                 StatusCode::BAD_REQUEST,
@@ -519,10 +530,7 @@ async fn op_grant_revoke(
             ));
         }
         let db = state.db().await;
-        let user: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
-            .bind(text(field(&b, "handle")))
-            .fetch_optional(&db)
-            .await?;
+        let user = id_by(&db, USER_BY_HANDLE, field(&b, "handle")).await?;
         let Some(user_id) = user else {
             return Ok(Op::Err(StatusCode::NOT_FOUND, "no such user"));
         };
@@ -554,10 +562,7 @@ async fn op_email(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    run(&headers, &body, true, |b| async move {
-        if admin_of(&app).is_none() {
-            return Ok(ADMIN_ONLY);
-        }
+    admin_run(&app, &headers, &body, true, |b| async move {
         if !truthy(field(&b, "handle"))
             || !truthy(field(&b, "address"))
             || !truthy(field(&b, "forward_to"))
@@ -568,10 +573,7 @@ async fn op_email(
             ));
         }
         let db = state.db().await;
-        let user: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
-            .bind(text(field(&b, "handle")))
-            .fetch_optional(&db)
-            .await?;
+        let user = id_by(&db, USER_BY_HANDLE, field(&b, "handle")).await?;
         let Some(user_id) = user else {
             return Ok(Op::Err(StatusCode::NOT_FOUND, "no such user"));
         };
@@ -616,10 +618,7 @@ async fn op_project(
     body: Bytes,
 ) -> Result<Response, AppError> {
     // Only reachable as an admin form in the reference; a JSON POST finds no route.
-    run(&headers, &body, false, |b| async move {
-        if admin_of(&app).is_none() {
-            return Ok(ADMIN_ONLY);
-        }
+    admin_run(&app, &headers, &body, false, |b| async move {
         let id = text(field(&b, "id"));
         let ok = (2..=40).contains(&id.len())
             && id

@@ -13,7 +13,7 @@ first. Strike an item when its PR lands.
    constants, now one copy each.
 3. **Not-found answers** (#19): 49 handlers now call `AppError::not_found()`. The text
    not-found answers in `office.rs` and `site_hosts.rs` stay: those routes answer text.
-4. **The JSON gate** (this PR): `json_only` + "signed in or 401" is `json_session` in
+4. **The JSON gate** (#21): `json_only` + "signed in or 401" is `json_session` in
    `apps/mod.rs`, used by calendar, files, mail, mail_send and `groups::gate`. Admin and board
    keep their own openings, since they refuse with 403 for a role, not 401.
 5. **The test seed race** (#20): each test server's seed file has its own path.

@@ -271,11 +271,24 @@ mod tests {
 
     #[test]
     fn a_legacy_value_starting_with_the_version_byte_still_opens() {
+        use chacha20poly1305::aead::Aead as _;
         let k = SealKey::from_bytes(&[3u8; 32]);
-        let found = (0..2000)
-            .map(|_| k.seal_legacy(b"seed", b"totp:1:1"))
-            .find(|s| s[0] == V2)
-            .expect("about 1 in 256 legacy nonces starts with 0x02");
+        // Build the legacy value with a nonce that starts with the version byte, rather than
+        // drawing random seals until one does: 2000 draws missed about 1 run in 2500.
+        let mut nonce = [7u8; NONCE_LEGACY];
+        nonce[0] = V2;
+        let ct = k
+            .legacy
+            .encrypt(
+                &XNonce::from(nonce),
+                chacha20poly1305::aead::Payload {
+                    msg: b"seed",
+                    aad: b"totp:1:1",
+                },
+            )
+            .unwrap();
+        let found = [nonce.as_slice(), &ct].concat();
+        assert_eq!(found[0], V2);
         assert_eq!(k.open(&found, b"totp:1:1").as_deref(), Some(&b"seed"[..]));
         assert!(matches!(
             k.reseal(&found, b"totp:1:1"),

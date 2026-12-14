@@ -5,7 +5,9 @@
 2. Every file a schema governs satisfies it (spec/INDEX.json, spec/machines/*.json,
    scenarios/**/*.toml, docs/routes.json, static/learn/COURSES.json, the two static manifests).
 3. Cross-references hold: a standard's check is a real recipe, its files and sources exist, a
-   decision it names is in tasks/00-RESTACK.md, a manifest's hashes match the bytes, and so on.
+   decision it names is in tasks/00-RESTACK.md, each decision row since D-35 says who decided,
+   member crates take dependencies only from the workspace, every ignored advisory has a reason,
+   a manifest's hashes match the bytes, and so on.
 4. Every behaviour model in spec/machines/ is explored state by state: each invariant holds in
    every reachable state, each action fires somewhere, each `reachable` target is reached, and a
    state with no way forward is one the model allows to be terminal.
@@ -105,13 +107,16 @@ def recipes() -> set[str]:
 
 def check_decisions() -> set[str]:
     print("decisions (tasks/00-RESTACK.md)")
-    text = (ROOT / "tasks/00-RESTACK.md").read_text(encoding="utf-8")
-    ids = re.findall(r"^\| \*\*(D-\d+[a-z]?)\*\*", text, flags=re.M)
+    p = ROOT / "tasks/00-RESTACK.md"
+    text = p.read_text(encoding="utf-8")
+    rows = re.findall(r"^\| \*\*(D-(\d+)[a-z]?)\*\*([^|]*)\|", text, flags=re.M)
+    ids = [r[0] for r in rows]
     dupes = sorted({d for d in ids if ids.count(d) > 1})
     if dupes:
         fail(f"decision ids used twice: {', '.join(dupes)}")
-    else:
-        ok(f"{len(ids)} decisions, each id used once")
+    good = all([validate("decision", p, {"id": i, "n": int(n), "header": h.strip()}) for i, n, h in rows])
+    if good and not dupes:
+        ok(f"{len(ids)} decisions, each id once; every row since D-35 says who decided and when")
     return set(ids)
 
 
@@ -158,6 +163,31 @@ def check_index(known_decisions: set[str]) -> None:
         r = rel(p2)
         if r not in named and p2.name not in ("standard.schema.json", "machine.schema.json"):
             fail(f"{r} is in spec/ but no INDEX.json entry names it")
+
+
+def check_dependencies() -> None:
+    print("dependencies (AGENTS.md, deny.toml)")
+    bad = 0
+    files = sorted(ROOT.glob("crates/*/Cargo.toml")) + sorted(ROOT.glob("bins/*/Cargo.toml"))
+    for p in files:
+        d = tomllib.loads(p.read_text(encoding="utf-8"))
+        tables = [(sec, d.get(sec, {})) for sec in ("dependencies", "dev-dependencies", "build-dependencies")]
+        for target, tv in d.get("target", {}).items():
+            tables += [(f"target.{target}.{sec}", tv.get(sec, {})) for sec in ("dependencies", "dev-dependencies", "build-dependencies")]
+        for sec, deps in tables:
+            for name, spec in deps.items():
+                if not (isinstance(spec, dict) and (spec.get("workspace") is True or "path" in spec)):
+                    fail(f"{rel(p)} [{sec}] {name}: use `{{ workspace = true }}`; versions are pinned once, in the root Cargo.toml")
+                    bad += 1
+    if not bad:
+        ok(f"{len(files)} member crates take every dependency from the workspace")
+    deny = tomllib.loads((ROOT / "deny.toml").read_text(encoding="utf-8"))
+    ignores = deny.get("advisories", {}).get("ignore", [])
+    missing = [i if isinstance(i, str) else i.get("id", "?") for i in ignores if not (isinstance(i, dict) and str(i.get("reason", "")).strip())]
+    if missing:
+        fail(f"deny.toml: ignored advisories with no written reason: {', '.join(missing)}")
+    else:
+        ok(f"deny.toml: {len(ignores)} ignored advisories, each with its reason")
 
 
 def check_scenarios() -> None:
@@ -404,6 +434,7 @@ def main() -> int:
     known = check_decisions()
     check_index(known)
     check_machines()
+    check_dependencies()
     check_scenarios()
     check_routes(known)
     check_courses()

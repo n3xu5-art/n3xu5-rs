@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/spec/schema/decision.schema.json",
+  "title": "A row of the decision log",
+  "description": "One `| **D-<n>** ... |` row of tasks/00-RESTACK.md's decision table, as spec-check.py reads it: its id, number and the text between the id and the first `|` (the mark and who decided). D-34 (Opus I) set the rules from D-35 on: every row says who decided and when; a row Claude decided under the delegation says \"C, delegated\"; and a delegated decision touching licence terms, member-facing names or member limits (D-40, D-41, D-46, D-47) is provisional (⏸) until Nova confirms it.",
+  "type": "object",
+  "required": ["id", "n", "header"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^D-[0-9]+[a-z]?$" },
+    "n": { "type": "integer", "minimum": 1 },
+    "header": { "type": "string" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "n": { "minimum": 35 } } },
+      "then": {
+        "properties": {
+          "header": {
+            "description": "✅ or ⏸, then (MM-DD, who): Nova, or C, delegated, optionally confirmed by Nova.",
+            "pattern": "^(✅|⏸) \\([01][0-9]-[0-3][0-9], (Nova\\b.*|C, delegated(; .*confirmed by Nova.*)?)\\)$"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "id": { "enum": ["D-40", "D-41", "D-46", "D-47"] },
+          "header": { "pattern": "^✅" }
+        }
+      },
+      "then": { "properties": { "header": { "pattern": "confirmed by Nova" } } }
+    }
+  ]
+}

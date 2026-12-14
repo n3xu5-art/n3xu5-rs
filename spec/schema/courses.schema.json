@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/spec/schema/courses.schema.json",
+  "title": "Learn course list",
+  "description": "static/learn/COURSES.json: the courses /learn lists and serves (docs/design/LEARN.md). spec-check.py also checks that every named file exists under static/learn/<slug>/ and that each course has its index.html.",
+  "type": "object",
+  "required": [
+    "note",
+    "courses"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "type": "string"
+    },
+    "courses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "slug",
+          "title",
+          "summary",
+          "built_from",
+          "files"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "built_from": {
+            "description": "The repo and commit the course describes, so a reader can tell how old it is. Other sources the course quotes may follow after ` + `.",
+            "type": "string",
+            "pattern": "^[a-z0-9-]+@[0-9a-f]{7,40}( \\+ [^\\n]+)?$"
+          },
+          "files": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/spec/schema/machine.schema.json",
+  "title": "n3xu5 behaviour model",
+  "description": "A finite state machine whose rules are written in JsonLogic (jsonlogic.com), so any JsonLogic library in any language reads them the same way. scripts/spec-check.py visits every reachable state, checks every invariant in each one, and fails on a rule that never fires, a target that can't be reached, or a stuck state that isn't allowed to be terminal.",
+  "type": "object",
+  "required": ["id", "title", "sources", "vars", "init", "actions", "invariants", "terminal"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "title": { "type": "string" },
+    "sources": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "notes": { "type": "string" },
+    "vars": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["enum"],
+            "additionalProperties": false,
+            "properties": { "enum": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "why": { "type": "string" } }
+          },
+          {
+            "type": "object",
+            "required": ["type"],
+            "additionalProperties": false,
+            "properties": { "type": { "const": "boolean" }, "why": { "type": "string" } }
+          },
+          {
+            "type": "object",
+            "required": ["range"],
+            "additionalProperties": false,
+            "properties": {
+              "range": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
+              "why": { "type": "string" }
+            }
+          }
+        ]
+      }
+    },
+    "init": {
+      "description": "One starting state, or a list of them. Every var must be given.",
+      "oneOf": [
+        { "$ref": "#/$defs/state" },
+        { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/state" } }
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "when", "then"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "why": { "type": "string" },
+          "when": { "$ref": "#/$defs/logic" },
+          "then": {
+            "description": "New values, each a literal or a JsonLogic expression over the state before the step. Vars not named keep their value.",
+            "type": "object",
+            "minProperties": 1
+          }
+        }
+      }
+    },
+    "invariants": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "holds"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "why": { "type": "string" },
+          "holds": { "$ref": "#/$defs/logic" }
+        }
+      }
+    },
+    "reachable": {
+      "description": "States that must be reachable, so an invariant can't pass by making everything impossible.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "state"],
+        "additionalProperties": false,
+        "properties": { "name": { "type": "string" }, "state": { "$ref": "#/$defs/logic" } }
+      }
+    },
+    "terminal": {
+      "description": "A state where no action is enabled must satisfy this. Anything else is a deadlock.",
+      "$ref": "#/$defs/logic"
+    }
+  },
+  "$defs": {
+    "state": {
+      "type": "object",
+      "additionalProperties": { "type": ["string", "boolean", "integer"] }
+    },
+    "logic": {
+      "description": "A JsonLogic rule restricted to: var, ==, !=, <, <=, >, >=, and, or, !, in, +, -, if.",
+      "oneOf": [
+        { "type": ["boolean", "integer", "string", "null"] },
+        { "type": "array" },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "propertyNames": { "enum": ["var", "==", "!=", "<", "<=", ">", ">=", "and", "or", "!", "in", "+", "-", "if"] }
+        }
+      ]
+    }
+  }
+}

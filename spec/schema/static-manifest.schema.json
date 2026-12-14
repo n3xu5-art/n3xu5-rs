@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/spec/schema/static-manifest.schema.json",
+  "title": "Static files manifest",
+  "description": "static/MANIFEST.json: what n3xu5d serves at each static URL, from which file, as what type, and (for vendored and generated files) the exact bytes. spec-check.py also checks each file exists and, where a sha256 is given, that the bytes match.",
+  "type": "object",
+  "required": [
+    "files"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "type": "string"
+    },
+    "reference": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$"
+    },
+    "files": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^/[A-Za-z0-9_./-]+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "file",
+          "content_type",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_./-]+$"
+          },
+          "content_type": {
+            "type": "string",
+            "pattern": "^[a-z]+/[a-z0-9.+-]+(; ?charset=[a-z0-9-]+)?$"
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256",
+            "description": "For `vendor:` files, a pin: the bytes must match. For files extracted from the reference (`inline:`, `function:`) or written here, the hash the file started from; spec-check reports drift from it without failing."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

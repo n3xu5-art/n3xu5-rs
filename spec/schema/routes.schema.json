@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/spec/schema/routes.schema.json",
+  "title": "n3xu5 route contract",
+  "description": "docs/routes.json: every route of the JS reference, and whether the port keeps it. `port` is `yes`, or `no:D-<n>` naming the decision in tasks/00-RESTACK.md that drops it; spec-check.py checks that decision exists. `*` as a path is only for the EMAIL handler, which takes every address.",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "required": [
+      "worker",
+      "method",
+      "path",
+      "handler",
+      "auth",
+      "body",
+      "inputs",
+      "response",
+      "rate_limit",
+      "tables",
+      "buckets",
+      "port",
+      "source",
+      "notes"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "worker": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+$"
+      },
+      "method": {
+        "enum": [
+          "GET",
+          "POST",
+          "PUT",
+          "DELETE",
+          "PATCH",
+          "ANY",
+          "EMAIL"
+        ]
+      },
+      "path": {
+        "type": "string",
+        "pattern": "^(/|\\*$)"
+      },
+      "handler": {
+        "type": "string",
+        "minLength": 1
+      },
+      "auth": {
+        "enum": [
+          "anon",
+          "user",
+          "crew",
+          "admin",
+          "basic",
+          "oidc-bearer",
+          "pgp-stage",
+          "rp-secret"
+        ]
+      },
+      "body": {
+        "enum": [
+          "none",
+          "form",
+          "json",
+          "form|json",
+          "bytes"
+        ]
+      },
+      "inputs": {
+        "type": "object",
+        "required": [
+          "query",
+          "form",
+          "json"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "$ref": "#/$defs/names"
+          },
+          "form": {
+            "$ref": "#/$defs/names"
+          },
+          "json": {
+            "$ref": "#/$defs/names"
+          }
+        }
+      },
+      "response": {
+        "enum": [
+          "page",
+          "json",
+          "redirect",
+          "module",
+          "bytes",
+          "zip",
+          "none"
+        ]
+      },
+      "rate_limit": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "string",
+            "pattern": "^RL_[A-Z_]+$"
+          }
+        ]
+      },
+      "tables": {
+        "$ref": "#/$defs/names"
+      },
+      "buckets": {
+        "$ref": "#/$defs/names"
+      },
+      "port": {
+        "type": "string",
+        "pattern": "^(yes|no:D-[0-9]+[a-z]?)$"
+      },
+      "source": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_./-]+:[0-9]+$"
+      },
+      "notes": {
+        "type": "string"
+      }
+    },
+    "allOf": [
+      {
+        "if": {
+          "properties": {
+            "body": {
+              "const": "none"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "inputs": {
+              "properties": {
+                "form": {
+                  "maxItems": 0
+                },
+                "json": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "properties": {
+            "path": {
+              "const": "*"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "method": {
+              "const": "EMAIL"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "$defs": {
+    "names": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

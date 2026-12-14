@@ -1,0 +1,248 @@
+{
+  "$schema": "schema/standard.schema.json",
+  "note": "Every n3xu5 rule written down so far, classified by the standards system: a standard names the check that fails it; a convention says it has none yet; a procedure is done by a person; a pipeline by a machine. `just spec` validates this file against spec/schema/standard.schema.json and checks each named recipe, file, model and decision exists. Stages are Claude's first estimate (12-14) for Nova to correct.",
+  "standards": [
+    {
+      "id": "gate",
+      "title": "just check is the gate",
+      "kind": "standard",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "A change is done only when `just check` passes in full, run through scripts/gate.sh so the exit code can't hide behind a pipe. A pass means safe to commit, not reviewed.",
+      "enforced_by": { "recipe": "check", "files": ["scripts/gate.sh"] },
+      "sources": ["AGENTS.md", "justfile", "static/learn/the-standards/index.html#4"]
+    },
+    {
+      "id": "licences-and-advisories",
+      "title": "Dependencies carry GPL-3.0-compatible licences and no unreviewed advisories",
+      "kind": "standard",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "Every dependency's licence is on deny.toml's allow list, every ignored advisory carries a written reason, and no crate comes from an unknown registry or git source or by wildcard version.",
+      "enforced_by": { "recipe": "deny", "files": ["deny.toml"] },
+      "sources": ["deny.toml", "static/learn/the-standards/index.html#5"]
+    },
+    {
+      "id": "pinned-dependencies",
+      "title": "Every third-party crate is pinned once, in the workspace",
+      "kind": "standard",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "A member crate uses a dependency only through `{ workspace = true }`; new crates are added to the root Cargo.toml by Claude, never by OpenCode.",
+      "enforced_by": { "recipe": "guard", "files": ["Cargo.toml"] },
+      "sources": ["AGENTS.md"],
+      "notes": "guard catches an edit to the root Cargo.toml; deny catches wildcard versions. Nothing yet fails a member crate that pins its own version."
+    },
+    {
+      "id": "server-tree-slim",
+      "title": "The server carries no desktop-only crate",
+      "kind": "standard",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "n3xu5d runs with members' data, so no desktop toolkit or keychain crate may reach its dependency tree; tree sizes are printed every run so growth shows in review.",
+      "enforced_by": { "recipe": "tree", "files": ["scripts/tree-check.sh"] },
+      "sources": ["docs/design/SLIM.md", "static/learn/the-standards/index.html#5"],
+      "decisions": ["D-38"]
+    },
+    {
+      "id": "shareable-crates-wasm",
+      "title": "core, api, pgp and client build for wasm32",
+      "kind": "standard",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "The domain, route-contract, OpenPGP and client crates do no IO and build for wasm32-unknown-unknown, so native and browser clients can share them.",
+      "enforced_by": { "recipe": "wasm" },
+      "sources": ["AGENTS.md", "README.md"]
+    },
+    {
+      "id": "no-unsafe",
+      "title": "No unsafe code",
+      "kind": "standard",
+      "status": "active",
+      "stage": "exited",
+      "rule": "`unsafe` is forbidden workspace-wide.",
+      "enforced_by": { "recipe": "clippy", "files": ["Cargo.toml"] },
+      "sources": ["AGENTS.md", "Cargo.toml"]
+    },
+    {
+      "id": "formatting-and-spelling",
+      "title": "rustfmt and typos are clean",
+      "kind": "standard",
+      "status": "active",
+      "stage": "exited",
+      "rule": "Code is formatted by rustfmt and the tree passes typos with typos.toml.",
+      "enforced_by": { "recipe": "fmt-check", "files": ["typos.toml"] },
+      "sources": ["justfile"]
+    },
+    {
+      "id": "guarded-files",
+      "title": "OpenCode doesn't edit guarded files",
+      "kind": "standard",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "The root Cargo.toml, AGENTS.md, opencode.json, justfile, deny.toml, typos.toml, rust-toolchain.toml, .gitignore, tasks/, deploy/, migrations and the gate scripts change only by Claude after review; reference/ never changes.",
+      "enforced_by": { "recipe": "guard" },
+      "sources": ["AGENTS.md", "justfile"]
+    },
+    {
+      "id": "route-contract",
+      "title": "Every reference route is ported or dropped by a named decision",
+      "kind": "standard",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "docs/routes.json lists every route of the JS reference once, with its auth, body, inputs and response; `port` is `yes` or `no:D-<n>` naming the decision that drops it, and the Rust router matches it.",
+      "enforced_by": { "recipe": "spec", "files": ["scripts/routes-rust.mjs", "scripts/spec-check.py"], "ci": ".github/workflows/spec.yml" },
+      "schema": "spec/schema/routes.schema.json",
+      "sources": ["docs/ROUTES.md", "docs/ROUTES-RS.md", "AGENTS.md"],
+      "decisions": ["D-8", "D-9"],
+      "notes": "`just routes` checks the Rust side; `just spec` checks the contract's shape and that each cited decision exists."
+    },
+    {
+      "id": "parity-scenarios",
+      "title": "A port is done when its scenarios pass on both servers",
+      "kind": "standard",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "Scenarios assert behaviour a user or relying party can see, are written before the port, pass on the reference first, and use only test values. A scenario that passes on one server only is a finding.",
+      "enforced_by": { "recipe": "scenarios", "files": ["scripts/smoke-both.sh"] },
+      "sources": ["scenarios/README.md", "AGENTS.md"]
+    },
+    {
+      "id": "scenario-format",
+      "title": "Scenario files follow the documented format",
+      "kind": "standard",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "Each scenarios/<area>/*.toml file is either an HTTP scenario of steps or a page-parity spec, with only the fields scenarios/README.md defines; a misspelt key fails instead of being silently ignored.",
+      "enforced_by": { "recipe": "spec", "files": ["scripts/spec-check.py"], "ci": ".github/workflows/spec.yml" },
+      "schema": "spec/schema/scenario.schema.json",
+      "sources": ["scenarios/README.md"]
+    },
+    {
+      "id": "static-manifest",
+      "title": "Every served static file is listed, and vendored bytes are pinned",
+      "kind": "standard",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "static/MANIFEST.json maps each static URL to its file, content type and source; where it gives a sha256, the file's bytes match it.",
+      "enforced_by": { "recipe": "spec", "files": ["scripts/spec-check.py"], "ci": ".github/workflows/spec.yml" },
+      "schema": "spec/schema/static-manifest.schema.json",
+      "sources": ["static/MANIFEST.json"]
+    },
+    {
+      "id": "craft-app-pins",
+      "title": "Hosted Craft apps are pinned to one release and its hash",
+      "kind": "standard",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "static/office/MANIFEST.json pins each Craft web build to a release tag, a version and the sha256 of its zip, and the three agree; scripts/fetch-office.sh refuses a zip that doesn't match the release's SHA256SUMS.",
+      "enforced_by": { "recipe": "spec", "files": ["scripts/spec-check.py", "scripts/fetch-office.sh"], "ci": ".github/workflows/spec.yml" },
+      "schema": "spec/schema/office-manifest.schema.json",
+      "sources": ["docs/design/CONNECTORS.md", "docs/RUNBOOK-weekly-deploy.md"],
+      "decisions": ["D-51"]
+    },
+    {
+      "id": "learn-courses",
+      "title": "Every listed course is complete and dated",
+      "kind": "standard",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "static/learn/COURSES.json lists each course with the commit it was built from, and every file it names exists. A course is added only after it passes LEARN.md §3 and Nova says to publish.",
+      "enforced_by": { "recipe": "spec", "files": ["scripts/spec-check.py"], "ci": ".github/workflows/spec.yml" },
+      "schema": "spec/schema/courses.schema.json",
+      "sources": ["docs/design/LEARN.md", "static/learn/COURSES.json"],
+      "notes": "The LEARN.md §3 review and Nova's go are a procedure; only the file's shape and completeness are checked."
+    },
+    {
+      "id": "standards-system",
+      "title": "Four kinds of rule, and the promotion paths",
+      "kind": "standard",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "Every rule is a standard, convention, procedure or pipeline. A convention becomes a standard by adding a check and goes back when the check goes; a procedure performed three times becomes a pipeline or gets a written reason why it can't.",
+      "enforced_by": { "recipe": "spec", "files": ["scripts/spec-check.py"], "ci": ".github/workflows/spec.yml" },
+      "model": "spec/machines/rule-kinds.json",
+      "sources": ["vault:00-core/standards-system.md", "static/learn/the-standards/index.html#2"]
+    },
+    {
+      "id": "standards-index",
+      "title": "Every rule is in the index, honestly classified",
+      "kind": "standard",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "Each rule n3xu5 holds itself to has an entry here; one that calls itself a standard names a real recipe that fails it, and one without a check says it's a convention.",
+      "enforced_by": { "recipe": "spec", "files": ["scripts/spec-check.py"], "ci": ".github/workflows/spec.yml" },
+      "schema": "spec/schema/standard.schema.json",
+      "sources": ["static/learn/the-standards/index.html#2", "spec/README.md"],
+      "notes": "Covers the standard template's type, class, status, stage and enforced-by fields. Nothing yet checks that a new rule written in prose gets an entry."
+    },
+    {
+      "id": "behaviour-models",
+      "title": "Behaviour models are explored in full",
+      "kind": "standard",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "Each spec/machines/*.json model is explored state by state: every invariant holds in every reachable state, every action fires, every named target is reached, and nothing gets stuck outside an allowed end.",
+      "enforced_by": { "recipe": "spec", "files": ["scripts/spec-check.py"], "ci": ".github/workflows/spec.yml" },
+      "schema": "spec/schema/machine.schema.json",
+      "sources": ["spec/README.md"]
+    },
+    {
+      "id": "opus-cycle",
+      "title": "Nigredo, albedo, rubedo, and the exit",
+      "kind": "convention",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "Each standard, library, service and procedure goes round the cycle with evidence at each promotion (a witness, a written critique, a recorded hand-off) and exits only when all eight conditions hold.",
+      "enforced_by": null,
+      "model": "spec/machines/opus-cycle.json",
+      "sources": ["vault:00-core/charter.md", "static/learn/the-standards/index.html#3", "tasks/00-RESTACK.md"],
+      "decisions": ["D-34"],
+      "notes": "The cycle's own logic is checked by `just spec`. Whether a given artifact really went through each stage with its evidence isn't checked by anything yet, so this stays a convention."
+    },
+    {
+      "id": "weekly-deploy",
+      "title": "Production changes once a week, with Nova's go",
+      "kind": "procedure",
+      "status": "active",
+      "stage": "rubedo",
+      "rule": "Production changes only in the Wednesday window, after a clean tree, a passing gate, answered confirmations and Nova's go; a failed canary or backup changes nothing; config keys follow a good deploy; one attempt per night; every deploy is recorded. Merging to main isn't shipping.",
+      "enforced_by": null,
+      "model": "spec/machines/weekly-deploy.json",
+      "sources": ["docs/RUNBOOK-weekly-deploy.md", "AGENTS.md"],
+      "notes": "The runbook's order is proven consistent by the model. Following it is done by people."
+    },
+    {
+      "id": "no-hardcoded-tenant",
+      "title": "No hardcoded tenant",
+      "kind": "convention",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "Code never assumes n3xu5.art; the tenant comes from the Host header plus config.",
+      "enforced_by": null,
+      "sources": ["AGENTS.md"]
+    },
+    {
+      "id": "no-secrets-in-output",
+      "title": "Never print or log secrets",
+      "kind": "convention",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "Key material, passwords, session tokens and decrypted user data are never printed or logged, in tests or otherwise; test keys are generated inside the test.",
+      "enforced_by": null,
+      "sources": ["AGENTS.md", "docs/LOGGING.md"]
+    },
+    {
+      "id": "one-way-per-job",
+      "title": "One way to do each job inside; as many standards as possible at the edges",
+      "kind": "convention",
+      "status": "active",
+      "stage": "albedo",
+      "rule": "Inside our own code there is one way per job; a second way is allowed when it helps an upstream we like or supports another standard, and gets a SLIM.md line naming its reason.",
+      "enforced_by": null,
+      "sources": ["docs/design/SLIM.md", "tasks/00-RESTACK.md"],
+      "decisions": ["D-38", "D-50"],
+      "notes": "The ledger is kept by hand; tree-check catches only the server's desktop crates."
+    }
+  ]
+}

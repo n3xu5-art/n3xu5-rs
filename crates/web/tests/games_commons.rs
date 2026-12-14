@@ -8,13 +8,6 @@ use n3xu5_board::commons::{ALL, replay};
 use n3xu5_board::play::Play;
 use n3xu5_board::seat::Seat;
 
-async fn client() -> Client {
-    let (_, state) = Client::new().await;
-    let mut c = Client::on(&state);
-    c.host = COOP.into();
-    c
-}
-
 /// The links on a page that move the game on, unescaped.
 fn links(page: &str) -> Vec<String> {
     page.split("href=\"")
@@ -27,7 +20,7 @@ fn links(page: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn a_new_game_redirects_to_a_link_and_the_page_names_every_card_in_the_hand() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let start = c.get("/games/commons").await;
     assert!(start.status.is_redirection(), "{}", start.status);
     let to = start.location.expect("a redirect");
@@ -63,7 +56,7 @@ async fn a_new_game_redirects_to_a_link_and_the_page_names_every_card_in_the_han
 
 #[tokio::test]
 async fn more_seats_are_asked_for_in_the_link() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     for seats in 2..=4 {
         let start = c.get(&format!("/games/commons?seats={seats}")).await;
         let to = start.location.expect("a redirect");
@@ -85,7 +78,7 @@ async fn more_seats_are_asked_for_in_the_link() {
 
 #[tokio::test]
 async fn following_the_last_legal_link_plays_a_game_to_its_end() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let mut at = c
         .get("/games/commons?seats=3")
         .await
@@ -114,7 +107,7 @@ async fn following_the_last_legal_link_plays_a_game_to_its_end() {
 
 #[tokio::test]
 async fn a_move_changes_the_page_and_the_hire_phase_offers_the_market() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let start = c.get("/games/commons").await.location.expect("a redirect");
     let page = c.get(&start).await;
     let end_act = links(&page.body)
@@ -136,7 +129,7 @@ async fn a_move_changes_the_page_and_the_hire_phase_offers_the_market() {
 
 #[tokio::test]
 async fn hostile_links_are_refused_not_panicked_on() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let good = c.get("/games/commons").await.location.expect("a redirect");
     let g = good
         .strip_prefix("/games/commons?g=")
@@ -169,7 +162,7 @@ async fn hostile_links_are_refused_not_panicked_on() {
 
 #[tokio::test]
 async fn the_games_list_links_to_commons_after_conquest() {
-    let mut c = client().await;
+    let mut c = coop_guest().await;
     let page = c.get("/games").await;
     let commons = page.body.find("href=\"/games/commons\"").expect(&page.body);
     let conquest = page

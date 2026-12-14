@@ -340,3 +340,36 @@ pub fn relaxed_seed_path(limit: u32) -> std::path::PathBuf {
         std::process::id()
     ))
 }
+
+/// A client on the co-op site signed in as `handle` (the seed's session cookie is the handle).
+pub fn member(state: &AppState, handle: &str) -> Client {
+    let mut c = Client::on(state);
+    c.host = COOP.into();
+    c.jar.insert("n3xu5_session".into(), handle.into());
+    c
+}
+
+/// A visitor, signed out, on the co-op site of a fresh server.
+pub async fn coop_guest() -> Client {
+    let (_, state) = Client::new().await;
+    let mut c = Client::on(&state);
+    c.host = COOP.into();
+    c
+}
+
+/// A JSON POST to the API, and its status and JSON answer (`null` when the answer isn't JSON).
+pub async fn api_post(
+    c: &mut Client,
+    path: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let req = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("content-type", "application/json");
+    let res = c.send(req, Body::from(body.to_string())).await;
+    (
+        res.status,
+        serde_json::from_str(&res.body).unwrap_or(serde_json::Value::Null),
+    )
+}

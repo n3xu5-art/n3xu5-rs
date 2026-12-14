@@ -6,32 +6,12 @@ mod common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
-use n3xu5_web::state::AppState;
 use serde_json::{Value, json};
 
 const NAME: &str = "AAAAAAAAAAAAAAAAAAAAAAAA";
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
-async fn post(c: &mut Client, path: &str, body: Value) -> (StatusCode, Value) {
-    let req = Request::builder()
-        .method("POST")
-        .uri(path)
-        .header("content-type", "application/json");
-    let res = c.send(req, Body::from(body.to_string())).await;
-    (
-        res.status,
-        serde_json::from_str(&res.body).unwrap_or(Value::Null),
-    )
-}
-
 async fn folder(c: &mut Client, parent: Value) -> i64 {
-    let (status, body) = post(
+    let (status, body) = api_post(
         c,
         "/api/drive/folders",
         json!({"parent_id": parent, "name_ct": NAME}),
@@ -90,27 +70,27 @@ async fn nothing_crosses_between_members() {
 
     let new = json!({"parent_id": top, "name_ct": NAME});
     assert_eq!(
-        post(&mut alice, "/api/drive/folders", new).await.0,
+        api_post(&mut alice, "/api/drive/folders", new).await.0,
         StatusCode::NOT_FOUND
     );
     let rename = json!({"kind": "folder", "id": top, "name_ct": NAME});
     assert_eq!(
-        post(&mut alice, "/api/drive/rename", rename).await.0,
+        api_post(&mut alice, "/api/drive/rename", rename).await.0,
         StatusCode::NOT_FOUND
     );
     let moved = json!({"kind": "file", "id": file, "folder_id": null});
     assert_eq!(
-        post(&mut alice, "/api/drive/move", moved).await.0,
+        api_post(&mut alice, "/api/drive/move", moved).await.0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        post(&mut alice, "/api/drive/trash", json!({"id": top}))
+        api_post(&mut alice, "/api/drive/trash", json!({"id": top}))
             .await
             .0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        post(&mut alice, "/api/drive/purge", json!({"id": top}))
+        api_post(&mut alice, "/api/drive/purge", json!({"id": top}))
             .await
             .0,
         StatusCode::NOT_FOUND
@@ -119,7 +99,7 @@ async fn nothing_crosses_between_members() {
     let mine = upload(&mut alice, None).await;
     let into = json!({"kind": "file", "id": mine, "folder_id": top});
     assert_eq!(
-        post(&mut alice, "/api/drive/move", into).await.0,
+        api_post(&mut alice, "/api/drive/move", into).await.0,
         StatusCode::NOT_FOUND
     );
     let req = Request::builder()
@@ -145,13 +125,13 @@ async fn a_folder_cant_move_inside_itself() {
     for dest in [top, inner] {
         let body = json!({"kind": "folder", "id": top, "folder_id": dest});
         assert_eq!(
-            post(&mut bob, "/api/drive/move", body).await.0,
+            api_post(&mut bob, "/api/drive/move", body).await.0,
             StatusCode::BAD_REQUEST
         );
     }
     let out = json!({"kind": "folder", "id": inner, "folder_id": null});
     assert_eq!(
-        post(&mut bob, "/api/drive/move", out).await.0,
+        api_post(&mut bob, "/api/drive/move", out).await.0,
         StatusCode::OK
     );
     assert_eq!(
@@ -170,7 +150,7 @@ async fn trash_takes_a_folders_contents_and_restore_brings_back_only_those() {
     let earlier = upload(&mut bob, Some(top)).await;
     // Trashed on its own first, and a second earlier by the clock.
     assert_eq!(
-        post(&mut bob, "/api/files/del", json!({"id": earlier}))
+        api_post(&mut bob, "/api/files/del", json!({"id": earlier}))
             .await
             .0,
         StatusCode::OK
@@ -182,7 +162,7 @@ async fn trash_takes_a_folders_contents_and_restore_brings_back_only_those() {
         .unwrap();
 
     assert_eq!(
-        post(&mut bob, "/api/drive/trash", json!({"id": top}))
+        api_post(&mut bob, "/api/drive/trash", json!({"id": top}))
             .await
             .0,
         StatusCode::OK
@@ -193,7 +173,7 @@ async fn trash_takes_a_folders_contents_and_restore_brings_back_only_those() {
 
     let body = json!({"kind": "folder", "id": top});
     assert_eq!(
-        post(&mut bob, "/api/drive/restore", body).await.0,
+        api_post(&mut bob, "/api/drive/restore", body).await.0,
         StatusCode::OK
     );
     let l = list(&mut bob).await;
@@ -208,11 +188,11 @@ async fn a_file_restored_from_a_trashed_folder_comes_back_to_the_root() {
     let mut bob = member(&state, "bob");
     let top = folder(&mut bob, Value::Null).await;
     let file = upload(&mut bob, Some(top)).await;
-    post(&mut bob, "/api/drive/trash", json!({"id": top})).await;
+    api_post(&mut bob, "/api/drive/trash", json!({"id": top})).await;
 
     let body = json!({"kind": "file", "id": file});
     assert_eq!(
-        post(&mut bob, "/api/drive/restore", body).await.0,
+        api_post(&mut bob, "/api/drive/restore", body).await.0,
         StatusCode::OK
     );
     let l = list(&mut bob).await;
@@ -229,14 +209,14 @@ async fn purging_a_folder_deletes_what_is_in_it_and_frees_the_space() {
     upload(&mut bob, Some(inner)).await;
     // Not while it's live.
     assert_eq!(
-        post(&mut bob, "/api/drive/purge", json!({"id": top}))
+        api_post(&mut bob, "/api/drive/purge", json!({"id": top}))
             .await
             .0,
         StatusCode::NOT_FOUND
     );
-    post(&mut bob, "/api/drive/trash", json!({"id": top})).await;
+    api_post(&mut bob, "/api/drive/trash", json!({"id": top})).await;
     assert_eq!(
-        post(&mut bob, "/api/drive/purge", json!({"id": top}))
+        api_post(&mut bob, "/api/drive/purge", json!({"id": top}))
             .await
             .0,
         StatusCode::OK
@@ -252,8 +232,8 @@ async fn emptying_the_trash_takes_folders_too() {
     let (_, state) = Client::new().await;
     let mut bob = member(&state, "bob");
     let top = folder(&mut bob, Value::Null).await;
-    post(&mut bob, "/api/drive/trash", json!({"id": top})).await;
-    post(&mut bob, "/api/files/purge", json!({"all": true})).await;
+    api_post(&mut bob, "/api/drive/trash", json!({"id": top})).await;
+    api_post(&mut bob, "/api/files/purge", json!({"all": true})).await;
     assert!(
         list(&mut bob).await["folders"]
             .as_array()

@@ -8,16 +8,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
 use n3xu5_pgp::SecretCert;
-use n3xu5_web::state::AppState;
 
 const PASS: &str = "mail test passphrase";
-
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
 
 fn key() -> (SecretCert, String) {
     test_key("bob <bob@n3xu5.art>", Some(PASS), true).pair()

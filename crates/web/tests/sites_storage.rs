@@ -15,13 +15,6 @@ use sqlx::SqlitePool;
 
 const NAME: &str = "AAAAAAAAAAAAAAAAAAAAAAAA";
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
 fn sha(n: u8) -> String {
     format!("{n:02x}").repeat(32)
 }

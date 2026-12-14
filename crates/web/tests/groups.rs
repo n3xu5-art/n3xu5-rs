@@ -11,13 +11,6 @@ use common::*;
 use n3xu5_store::Namespace;
 use n3xu5_web::state::AppState;
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
 /// The test data key, the one the keyless parity scenarios pin.
 fn data_pubkey() -> String {
     let toml = std::fs::read_to_string(format!("{ROOT}/scenarios/pages/account-api.toml")).unwrap();

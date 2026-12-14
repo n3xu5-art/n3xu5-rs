@@ -13,13 +13,6 @@ use n3xu5_web::state::AppState;
 
 const NAME: &str = "AAAAAAAAAAAAAAAAAAAAAAAA";
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
 async fn upload(
     c: &mut Client,
     content_type: Option<&str>,

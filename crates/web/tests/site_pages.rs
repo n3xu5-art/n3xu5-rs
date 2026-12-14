@@ -10,13 +10,6 @@ use n3xu5_web::session::sha256_hex;
 use n3xu5_web::state::AppState;
 use sqlx::SqlitePool;
 
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
-
 async fn uid(db: &SqlitePool, handle: &str) -> i64 {
     sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
         .bind(handle)

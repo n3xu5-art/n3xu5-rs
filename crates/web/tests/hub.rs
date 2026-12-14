@@ -5,14 +5,6 @@ mod common;
 
 use axum::http::StatusCode;
 use common::*;
-use n3xu5_web::state::AppState;
-
-fn member(state: &AppState, handle: &str) -> Client {
-    let mut c = Client::on(state);
-    c.host = COOP.into();
-    c.jar.insert("n3xu5_session".into(), handle.into());
-    c
-}
 
 #[tokio::test]
 async fn home_shows_every_app_a_member_can_use() {

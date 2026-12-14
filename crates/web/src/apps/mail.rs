@@ -702,7 +702,7 @@ async fn api_obj(
             .fetch_optional(&state.db().await)
             .await?;
     let Some(key) = key else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let Some((size, stream)) = object(&state, &key).await? else {
         return Ok(AppError::new(StatusCode::GONE, "object missing").into_response());

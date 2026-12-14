@@ -47,7 +47,7 @@ macro_rules! subtree {
 }
 
 fn not_found() -> Response {
-    AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
+    AppError::not_found().into_response()
 }
 
 async fn live_folder(db: &SqlitePool, gid: i64, id: i64) -> Result<bool, AppError> {

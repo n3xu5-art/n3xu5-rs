@@ -924,7 +924,7 @@ async fn event_ics(
         .and_then(|r| r.strip_suffix(".ics"))
         .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
     let Some(id) = id else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let ev: Option<Ev> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {EV_COLS} FROM events WHERE id = ?"
@@ -933,7 +933,7 @@ async fn event_ics(
     .fetch_optional(db)
     .await?;
     let Some(ev) = ev else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     if ev.visibility != "public" && !is_crew(db, sess, &ev.project).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "forbidden").into_response());
@@ -957,14 +957,14 @@ async fn feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Response,
         .and_then(|r| r.strip_suffix(".ics"))
         .filter(|s| feed_name_ok(s))
     else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let name: Option<String> = sqlx::query_scalar("SELECT name FROM projects WHERE id = ?")
         .bind(id)
         .fetch_optional(db)
         .await?;
     let Some(name) = name else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let rows: Vec<Ev> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {EV_COLS} FROM events WHERE project = ? AND visibility = 'public' ORDER BY starts_at"
@@ -983,7 +983,7 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
         .and_then(|r| r.strip_suffix(".ics"))
         .filter(|s| feed_name_ok(s))
     else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let user: Option<(i64, String, String)> =
         sqlx::query_as("SELECT id, handle, role FROM users WHERE cal_token = ? AND disabled = 0")
@@ -991,7 +991,7 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
             .fetch_optional(db)
             .await?;
     let Some((id, handle, role)) = user else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let role = if role == "admin" {
         Role::Admin
@@ -1190,7 +1190,7 @@ pub(crate) async fn event_get(
 ) -> Result<Response, AppError> {
     let db = db.clone();
     let Some(ev) = select_event(&db, Some(&Value::String(id.to_string()))).await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     let ev_id = col_i64(&ev, "id").unwrap_or_default();
     if !event_visible(&db, sess, &ev).await? {
@@ -1332,7 +1332,7 @@ pub(crate) async fn event_update(
     }
     let db = db.clone();
     let Some(ev) = select_event(&db, f("id")).await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     if !is_crew(&db, Some(sess), &col_str(&ev, "project")).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "not project crew").into_response());
@@ -1449,7 +1449,7 @@ pub(crate) async fn event_delete(
     }
     let db = db.clone();
     let Some(ev) = select_event(&db, b.get("id")).await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     if !is_crew(&db, Some(sess), &col_str(&ev, "project")).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "not project crew").into_response());
@@ -1479,7 +1479,7 @@ async fn api_action(
     }
     let db = state.db().await;
     let Some(ev) = select_event(&db, b.get("event_id")).await? else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "not found").into_response());
+        return Ok(AppError::not_found().into_response());
     };
     if col_str(&ev, "visibility") != "public"
         && !is_crew(&db, Some(sess), &col_str(&ev, "project")).await?

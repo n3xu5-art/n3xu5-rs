@@ -6,7 +6,7 @@ exclude = ["tasks/spike-pgp"]
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-license = "GPL-3.0-or-later"
+license = "MIT OR Apache-2.0"
 repository = "https://git.n3xu5.art/n0v4p4x/n3xu5-rs"
 publish = false
 

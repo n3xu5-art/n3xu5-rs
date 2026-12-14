@@ -39,6 +39,8 @@ use crate::session::Session;
 use crate::state::AppState;
 use crate::util::json;
 
+mod radial;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/cal", any(web))
@@ -397,6 +399,9 @@ receiving updates until you paste the new link in. Only do this if the old one l
     if query_param(&uri, "view").as_deref() == Some("list") {
         return list(&db, &uri, sess, &origin).await;
     }
+    if query_param(&uri, "view").as_deref() == Some("radial") {
+        return radial::page(&db, &uri, sess).await;
+    }
     month(&db, &uri, sess).await
 }
 
@@ -500,7 +505,7 @@ async fn month(
         "<style>.wrap{{max-width:980px}}</style><h1>calendar — {handle}</h1>
 {note}
 <a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
-<div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a></div>
+<div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a> <a href=\"/cal/?view=radial&z=month&y={y}&m={m}\">radial</a></div>
 <div class=\"cal-nav\">
   <a href=\"/cal/?view=month&y={prev_y}&m={prev_m}\">← {prev_name} {prev_y}</a>
   <span class=\"month-label\">{month_name} {y}</span>
@@ -682,7 +687,7 @@ async fn list(
         "<h1>calendar — {handle}</h1>
 {note}
 <a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
-<div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a></div>
+<div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a> <a href=\"/cal/?view=radial\">radial</a></div>
 <div class=\"note\"><strong>subscribe in Google/Apple Calendar (or any app):</strong> paste this link in as
 a URL/\"from URL\" calendar subscription — it includes every crew event you can see, not just public ones,
 so it's the closest thing to \"replacing\" a normal calendar app right now.<br>

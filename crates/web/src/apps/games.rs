@@ -9,6 +9,7 @@ use axum::extract::{OriginalUri, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
+use n3xu5_board::deck::Illegal;
 use n3xu5_board::{CROWNED_DISC, DISC, Game, Move, Outcome, Profile, Rules, Side};
 
 use super::App;
@@ -47,6 +48,90 @@ pub(super) fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
         .into_iter()
         .find(|(k, _)| k == key)
         .map(|(_, v)| v)
+}
+
+/// A replayed game's link longer than this is refused before replaying (a long game is a few
+/// thousand). Commons and Conquest share it.
+pub(super) const MAX_G: usize = 24_000;
+
+/// A seat's name in a replayed game: seat 0 is you, the rest are computers.
+pub(super) fn seat_name(seat: n3xu5_board::seat::Seat) -> String {
+    if seat.0 == 0 {
+        "you".to_string()
+    } else {
+        format!("computer {}", seat.0)
+    }
+}
+
+/// `s` with its first letter in upper case.
+pub(super) fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// A new game's seed, from the OS, else the clock.
+pub(super) fn fresh_seed() -> u64 {
+    let mut bytes = [0u8; 8];
+    if getrandom::getrandom(&mut bytes).is_ok() {
+        return u64::from_le_bytes(bytes);
+    }
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64)
+}
+
+/// The 400 page of a replayed game, saying why its link can't be played on: `title` is the
+/// heading, `name` the document name, `path` the page a new game starts from.
+pub(super) fn refused(app: &App, title: &str, name: &str, path: &str, why: &str) -> Response {
+    let body = format!(
+        "<h1>{title}</h1>\n<p class=\"hint\" role=\"status\">That game can't be played on: {}.</p>\n<p class=\"hint\"><a href=\"{path}\">new game</a> · <a href=\"/games\">all games</a></p>",
+        super::esc(why)
+    );
+    super::doc(
+        name,
+        &body,
+        StatusCode::BAD_REQUEST,
+        app.session.as_ref(),
+        "",
+    )
+}
+
+/// What a replayed game's link (`?g=`, with an optional move in `?p=`) comes to.
+pub(super) enum Replayed<T> {
+    /// `?p=` was one legal action: go to the link with it added.
+    Moved(Response),
+    /// The game as the link has it.
+    Game(T),
+}
+
+/// The part every replayed game's page shares: refuse an over-long link, add the one action in
+/// `?p=` and redirect, else replay `?g=`. The error says why the link was refused.
+pub(super) fn replayed<T, A>(
+    path: &str,
+    g: &str,
+    p: Option<String>,
+    decode_actions: fn(&str) -> Result<Vec<A>, Illegal>,
+    replay: fn(&str) -> Result<T, Illegal>,
+) -> Result<Replayed<T>, &'static str> {
+    if g.len() > MAX_G {
+        return Err("the link is too long");
+    }
+    if let Some(p) = p {
+        match decode_actions(&p) {
+            Ok(one) if one.len() == 1 => {}
+            Ok(_) => return Err("that isn't one action"),
+            Err(e) => return Err(e.0),
+        }
+        let next = format!("{g}{p}");
+        return match replay(&next) {
+            Ok(_) => Ok(Replayed::Moved(
+                Redirect::to(&format!("{path}?g={next}")).into_response(),
+            )),
+            Err(e) => Err(e.0),
+        };
+    }
+    replay(g).map(Replayed::Game).map_err(|e| e.0)
 }
 
 fn link(game: &Game, two: bool, extra: &str) -> String {

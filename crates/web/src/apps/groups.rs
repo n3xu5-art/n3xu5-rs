@@ -30,6 +30,7 @@ use sqlx::Row;
 use sqlx::SqlitePool;
 
 use super::App;
+use super::files::b64url_ok;
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
@@ -159,15 +160,6 @@ async fn space_page(
 }
 
 // ── the shared little pieces ──────────────────────────────────────────────────────────────
-
-macro_rules! try_r {
-    ($e:expr) => {
-        match $e {
-            Ok(v) => v,
-            Err(r) => return Ok(*r),
-        }
-    };
-}
 
 /// A number from a JSON body, accepting the string form too (browser forms send strings).
 pub(super) fn num(b: &Map<String, Value>, k: &str) -> Option<i64> {
@@ -312,14 +304,6 @@ fn upload_refused(headers: &HeaderMap) -> Option<Response> {
         None | Some("") | Some("application/octet-stream") if origin_ok(headers) => None,
         _ => Some(AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only").into_response()),
     }
-}
-
-/// `b64urlDecode` succeeds: base64(url) characters, no stray character past a group (the same
-/// rule as [`super::files::b64url_ok`]; the ciphertext the browser sends as a name).
-fn b64url_ok(s: &str) -> bool {
-    s.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'+' | b'/'))
-        && s.len() % 4 != 1
 }
 
 /// The declared body length: `Content-Length`, else the body's own exact size. `None` is an

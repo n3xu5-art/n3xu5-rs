@@ -849,16 +849,17 @@ mod api {
     use axum::extract::State;
     use axum::http::{HeaderMap, StatusCode, header};
     use axum::response::{IntoResponse, Response};
-    use serde_json::{Map, Value};
+    use serde_json::Value;
 
     use super::super::admin::{raw, text, truthy};
     use super::super::rows::{json_str, rows_json};
     use super::{Ctx, fresh};
     use crate::ClientIp;
     use crate::apps::App;
+    use crate::apps::groups::{gate, session};
     use crate::error::AppError;
     use crate::ratelimit::Bucket;
-    use crate::session::{Session, sha256_hex};
+    use crate::session::sha256_hex;
     use crate::state::AppState;
     use crate::util::json;
 
@@ -869,38 +870,6 @@ mod api {
 
     const NOT_FRESH: &str =
         "confirm it's you first: sign in again at the IdP, then try again within 10 minutes";
-
-    /// The JSON-only gate, the session, and the body (`{}` if it isn't a JSON object).
-    fn gate(
-        app: &App,
-        headers: &HeaderMap,
-        body: &Bytes,
-    ) -> Result<(Session, Map<String, Value>), Box<Response>> {
-        if let Some(r) = super::super::json_only(headers) {
-            return Err(Box::new(r));
-        }
-        let Some(sess) = app.session.clone() else {
-            return Err(Box::new(
-                AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response(),
-            ));
-        };
-        Ok((sess, serde_json::from_slice(body).unwrap_or_default()))
-    }
-
-    fn session(app: &App) -> Result<Session, Box<Response>> {
-        app.session.clone().ok_or_else(|| {
-            Box::new(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response())
-        })
-    }
-
-    macro_rules! try_r {
-        ($e:expr) => {
-            match $e {
-                Ok(v) => v,
-                Err(r) => return Ok(*r),
-            }
-        };
-    }
 
     fn ctx<'a>(state: &'a AppState, db: &'a sqlx::SqlitePool, app: &'a App) -> Ctx<'a> {
         Ctx {

@@ -20,8 +20,8 @@ use crate::state::AppState;
 use crate::util::json;
 
 /// More folders than anyone needs; it only stops a script filling the table.
-const MAX_FOLDERS: i64 = 20_000;
-const NAME_MSG: &str = "name_ct (base64url IV||ciphertext) required";
+pub(super) const MAX_FOLDERS: i64 = 20_000;
+pub(super) const NAME_MSG: &str = "name_ct (base64url IV||ciphertext) required";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -176,27 +176,20 @@ async fn target(
     }
 }
 
-fn name_ok(s: &str) -> bool {
+/// A folder or file name: base64url ciphertext of a sensible size.
+pub(super) fn name_ok(s: &str) -> bool {
     (16..=4096).contains(&s.len()) && b64url_ok(s)
 }
 
-fn kind(b: &Map<String, Value>) -> Option<&str> {
+/// `kind`: `file` or `folder`.
+pub(super) fn kind(b: &Map<String, Value>) -> Option<&str> {
     b.get("kind")
         .and_then(Value::as_str)
         .filter(|k| matches!(*k, "file" | "folder"))
 }
 
-const KIND_MSG: &str = "kind: file or folder";
-const OK: &str = "{\"ok\":true}";
-
-macro_rules! try_r {
-    ($e:expr) => {
-        match $e {
-            Ok(v) => v,
-            Err(r) => return Ok(*r),
-        }
-    };
-}
+pub(super) const KIND_MSG: &str = "kind: file or folder";
+pub(super) const OK: &str = "{\"ok\":true}";
 
 async fn api_create(
     app: App,

@@ -13,16 +13,13 @@ use serde_json::{Map, Value, json as j};
 use sqlx::SqlitePool;
 
 use super::App;
+use super::drive::{KIND_MSG, MAX_FOLDERS, NAME_MSG, OK, kind, name_ok};
 use super::groups::{gate, kind_ok, num, session};
 use crate::error::AppError;
 use crate::state::AppState;
 use crate::util::json;
 
-const MAX_FOLDERS: i64 = 20_000;
 const THIRTY_DAYS: i64 = 2_592_000;
-const NAME_MSG: &str = "name_ct (base64url IV||ciphertext) required";
-const KIND_MSG: &str = "kind: file or folder";
-const OK: &str = "{\"ok\":true}";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -49,27 +46,8 @@ macro_rules! subtree {
     };
 }
 
-macro_rules! try_r {
-    ($e:expr) => {
-        match $e {
-            Ok(v) => v,
-            Err(r) => return Ok(*r),
-        }
-    };
-}
-
 fn not_found() -> Response {
     AppError::new(StatusCode::NOT_FOUND, "not found").into_response()
-}
-
-fn name_ok(s: &str) -> bool {
-    (16..=4096).contains(&s.len()) && super::files::b64url_ok(s)
-}
-
-fn kind(b: &Map<String, Value>) -> Option<&str> {
-    b.get("kind")
-        .and_then(Value::as_str)
-        .filter(|k| matches!(*k, "file" | "folder"))
 }
 
 async fn live_folder(db: &SqlitePool, gid: i64, id: i64) -> Result<bool, AppError> {

@@ -348,6 +348,61 @@ async fn admin_routes_and_tickets_refuse_members() {
     }
 }
 
+/// Every action behind the one shared admin check (#22) refuses a member who isn't an admin,
+/// before it reads a field, and changes nothing.
+#[tokio::test]
+async fn each_shared_admin_check_action_refuses_a_member() {
+    let (_, state) = Client::new().await;
+    let groups = scalar(&state, "SELECT COUNT(*) FROM mail_groups").await;
+    let projects = scalar(&state, "SELECT COUNT(*) FROM projects").await;
+    let mut carol = signed_in(&state, "carol").await;
+    for (path, body) in [
+        ("/auth/group", r#"{"name":"zines"}"#),
+        (
+            "/auth/group/member",
+            r#"{"group":"zines","handle":"carol"}"#,
+        ),
+        ("/auth/group/alias", r#"{"group":"zines","alias":"zine"}"#),
+        ("/auth/elevate", r#"{"handle":"carol","role":"admin"}"#),
+        ("/auth/grant/revoke", r#"{"handle":"bob","scope":"crew:x"}"#),
+        (
+            "/auth/email",
+            r#"{"handle":"carol","address":"c@example.org"}"#,
+        ),
+    ] {
+        let r = json_post(&mut carol, path, body).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
+    }
+    // A form answers with a redirect that carries the refusal, as every admin form does.
+    let r = carol
+        .post("/auth/project", &[("id", "zines"), ("name", "Zines")])
+        .await;
+    assert_eq!(
+        r.location.as_deref(),
+        Some("/admin?msg=error%3A%20admin%20only"),
+        "/auth/project: {} {}",
+        r.status,
+        r.body
+    );
+
+    assert_eq!(
+        scalar(&state, "SELECT COUNT(*) FROM mail_groups").await,
+        groups
+    );
+    assert_eq!(
+        scalar(&state, "SELECT COUNT(*) FROM projects").await,
+        projects
+    );
+    assert_eq!(
+        scalar(
+            &state,
+            "SELECT COUNT(*) FROM users WHERE handle = 'carol' AND role = 'user'"
+        )
+        .await,
+        1
+    );
+}
+
 #[tokio::test]
 async fn the_two_hundred_and_first_forum_post_in_a_day_is_refused() {
     let (_, state) = Client::new().await;

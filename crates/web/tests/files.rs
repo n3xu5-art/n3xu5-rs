@@ -461,3 +461,106 @@ async fn a_large_file_downloads_byte_identical_with_its_length() {
     );
     assert_eq!(r.body.as_bytes(), &bytes[..]);
 }
+
+/// The member's stored objects, whatever the database says.
+async fn objects(state: &AppState) -> Vec<String> {
+    state
+        .store()
+        .await
+        .list(Namespace::Files, "")
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(k, _)| k.as_str().to_string())
+        .collect()
+}
+
+fn in_pieces(bytes: &[u8], piece: usize) -> Body {
+    let pieces: Vec<Result<bytes::Bytes, std::io::Error>> = bytes
+        .chunks(piece)
+        .map(|p| Ok(bytes::Bytes::copy_from_slice(p)))
+        .collect();
+    Body::from_stream(futures_util::stream::iter(pieces))
+}
+
+#[tokio::test]
+async fn an_upload_arriving_in_pieces_is_stored_across_parts_and_reads_back() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    // Over two of the store's 5 MiB parts, sent the way a browser does, a piece at a time.
+    let bytes: Vec<u8> = (0..(12 * 1024 * 1024 + 7))
+        .map(|i| (i % 253) as u8)
+        .collect();
+    let req = Request::post(format!("/api/files?name={NAME}"))
+        .header("content-length", bytes.len())
+        .header("origin", "https://n3xu5.art");
+    let r = bob.send(req, in_pieces(&bytes, 64 * 1024)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let size: i64 = sqlx::query_scalar("SELECT size FROM user_files WHERE id = 1")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(size, bytes.len() as i64);
+    let key: String = sqlx::query_scalar("SELECT r2_key FROM user_files WHERE id = 1")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let back = state
+        .store()
+        .await
+        .get(Namespace::Files, &n3xu5_store::Key::parse(&key).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(back[..] == bytes[..], "the bytes are stored exactly");
+}
+
+#[tokio::test]
+async fn a_body_longer_than_it_declares_keeps_nothing() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let req = Request::post(format!("/api/files?name={NAME}"))
+        .header("content-length", "6000000")
+        .header("origin", "https://n3xu5.art");
+    let r = bob
+        .send(req, in_pieces(&vec![7u8; 6_000_100], 100_000))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_files")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    assert!(
+        objects(&state).await.is_empty(),
+        "{:?}",
+        objects(&state).await
+    );
+}
+
+#[tokio::test]
+async fn a_body_that_breaks_off_keeps_nothing_and_frees_the_slot() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let mut pieces: Vec<Result<bytes::Bytes, std::io::Error>> =
+        vec![Ok(bytes::Bytes::from(vec![7u8; 6 * 1024 * 1024]))];
+    pieces.push(Err(std::io::Error::other("the connection went")));
+    let req = Request::post(format!("/api/files?name={NAME}"))
+        .header("content-length", 8 * 1024 * 1024)
+        .header("origin", "https://n3xu5.art");
+    let r = bob
+        .send(req, Body::from_stream(futures_util::stream::iter(pieces)))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert!(
+        objects(&state).await.is_empty(),
+        "{:?}",
+        objects(&state).await
+    );
+    // The member's one upload slot came back.
+    assert_eq!(
+        upload(&mut bob, None, None, &[7; 64]).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(objects(&state).await.len(), 1);
+}

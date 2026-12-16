@@ -489,7 +489,7 @@ async fn put_blob(
     {
         return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
     }
-    // One upload at a time per quota owner, and at most four bodies buffering (RS-111, D-47).
+    // One upload at a time per quota owner, and at most four uploads streaming in at once (RS-111, D-47).
     let Some(_slot) = super::files::UploadSlot::take(&state, site.host_user) else {
         return Err(refuse(
             StatusCode::TOO_MANY_REQUESTS,
@@ -516,31 +516,38 @@ async fn put_blob(
         .acquire()
         .await
         .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
-    let Ok(body) = axum::body::to_bytes(req.into_body(), declared).await else {
+    let key = n3xu5_store::keys::site_blob(token.site_id, &sha256)?;
+    let mut hash = Sha256::new();
+    let read = super::files::stream_to_store(
+        &state,
+        Namespace::Sites,
+        &key,
+        req.into_body(),
+        declared,
+        |piece| hash.update(piece),
+    )
+    .await?;
+    let super::files::Streamed::Read(up) = read else {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "The body is longer than declared.",
         ));
     };
-    if body.len() != declared {
+    if up.written() != declared as u64 {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "The body is shorter than declared.",
         ));
     }
-    // The hash is checked before anything is written, so a mismatch keeps nothing.
-    if to_hex(&Sha256::digest(&body)) != sha256 {
+    // The hash is checked before the object is made, so a mismatch keeps nothing.
+    if to_hex(&hash.finalize()) != sha256 {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "The bytes don't match the hash. Nothing was kept.",
         ));
     }
-    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
-        return Ok(full);
-    }
-    let key = n3xu5_store::keys::site_blob(token.site_id, &sha256)?;
+    super::files::finish(up).await?;
     let store = state.store().await;
-    store.put(Namespace::Sites, &key, body).await?;
     let row = sqlx::query(
         "INSERT INTO site_blobs (site_id, sha256, size, store_key) VALUES (?, ?, ?, ?)",
     )

@@ -754,24 +754,30 @@ async fn intake_upload(
         .acquire()
         .await
         .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
-    let Ok(body) = axum::body::to_bytes(req.into_body(), declared).await else {
+    let store_key = n3xu5_store::keys::site_upload(draft.site_id);
+    let read = super::files::stream_to_store(
+        state,
+        Namespace::Sites,
+        &store_key,
+        req.into_body(),
+        declared,
+        |_| {},
+    )
+    .await?;
+    let super::files::Streamed::Read(up) = read else {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "The body is longer than declared.",
         ));
     };
-    if body.len() != declared {
+    if up.written() != declared as u64 {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "The body is shorter than declared.",
         ));
     }
-    if let Some(full) = crate::disk::refuse(state, body.len() as u64) {
-        return Ok(full);
-    }
-    let store_key = n3xu5_store::keys::site_upload(draft.site_id);
+    super::files::finish(up).await?;
     let store = state.store().await;
-    store.put(Namespace::Sites, &store_key, body).await?;
     let key = new_upload_key();
     let row = sqlx::query(
         "INSERT INTO site_uploads (site_id, version_id, key, name, size, store_key)

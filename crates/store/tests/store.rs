@@ -388,3 +388,86 @@ async fn local_store_writes_only_under_root() {
     entries.sort();
     assert_eq!(entries, [OsString::from("root")]);
 }
+
+/// Every file under `dir`, at any depth.
+fn files_under(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn an_upload_written_in_pieces_reads_back_whole_across_parts() {
+    let (_parent, memory, local) = backends();
+    // Two and a bit parts, in uneven pieces.
+    let whole: Vec<u8> = (0..(2 * n3xu5_store::Upload::PART + 12_345))
+        .map(|i| (i % 251) as u8)
+        .collect();
+    for store in [&memory, &local] {
+        let key = keys::file(7);
+        let mut up = store.begin(Namespace::Files, &key).await.unwrap();
+        for piece in whole.chunks(1_000_003) {
+            up.write(Bytes::copy_from_slice(piece)).await.unwrap();
+        }
+        assert_eq!(up.written(), whole.len() as u64);
+        assert_eq!(
+            store.head(Namespace::Files, &key).await.unwrap(),
+            None,
+            "nothing until finish"
+        );
+        assert_eq!(up.finish().await.unwrap(), whole.len() as u64);
+        let back = store.get(Namespace::Files, &key).await.unwrap().unwrap();
+        assert_eq!(back.len(), whole.len());
+        assert!(back[..] == whole[..]);
+    }
+}
+
+#[tokio::test]
+async fn an_empty_upload_makes_an_empty_object() {
+    let (_parent, memory, local) = backends();
+    for store in [&memory, &local] {
+        let key = keys::file(8);
+        let up = store.begin(Namespace::Files, &key).await.unwrap();
+        assert_eq!(up.finish().await.unwrap(), 0);
+        assert_eq!(store.head(Namespace::Files, &key).await.unwrap(), Some(0));
+    }
+}
+
+#[tokio::test]
+async fn an_aborted_or_dropped_upload_leaves_nothing() {
+    let (parent, memory, local) = backends();
+    for store in [&memory, &local] {
+        let key = keys::file(9);
+        let mut up = store.begin(Namespace::Files, &key).await.unwrap();
+        up.write(Bytes::from(vec![1u8; n3xu5_store::Upload::PART + 10]))
+            .await
+            .unwrap();
+        up.abort().await.unwrap();
+        assert_eq!(store.head(Namespace::Files, &key).await.unwrap(), None);
+
+        let mut up = store.begin(Namespace::Files, &key).await.unwrap();
+        up.write(Bytes::from(vec![2u8; n3xu5_store::Upload::PART + 10]))
+            .await
+            .unwrap();
+        drop(up);
+        assert_eq!(store.head(Namespace::Files, &key).await.unwrap(), None);
+    }
+    // The local store's staged file goes too (removed in the background, so give it a moment).
+    for _ in 0..50 {
+        if files_under(&parent.root()).is_empty() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("left behind: {:?}", files_under(&parent.root()));
+}

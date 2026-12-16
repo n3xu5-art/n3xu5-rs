@@ -436,3 +436,28 @@ too. Abuse reports, not caps, slow a member who sends badly (queue row 39).
   `/opt/caddy/Caddyfile`: no `forward_auth`, `auth_request` or `auth/authorize`.
 - **Not done tonight:** the MythOS and Forsyth Zines clients and the `zines:research` grants; no
   config keys added (all take defaults).
+
+## 2026-12-16: `main` at `9fa86c4` (RS-126 to RS-128, the calendar connector, streamed uploads)
+
+- **Commit:** `9fa86c4` (#48), in place of the `42d9023` pinned first: the laptop's gate on
+  `42d9023` failed page parity on `GET /api/cal/events` (the test's pattern, not the server).
+  `scripts/gate.sh full` passed on `9fa86c4` at about 17:25 US Eastern: 892 tests, page parity,
+  scenarios 30/30 on the reference and 67/67 on `n3xu5d`, review marks ok. Run from the laptop at
+  about 17:33 US Eastern on Nova's go, off the 01:00 slot. **Image:** `sha256:35e52ba07c4b`.
+  Replaces `a624eb8` (12-02).
+- **Canary:** passed on a copy of live data (sso 303, site 200, `/terms` 200, `/api/files` 401,
+  `/join` 200). **Backup:** cold, `pre-deploy-n3xu5d-20261216T223342Z.tar` kept on the box (the
+  rollback copy), uploaded to B2 and verified as `daily/n3xu5d-20261216T223342Z.tar.age`.
+  Twelve new Craft app versions shipped to `/opt/n3xu5d/office`.
+- **Migrations applied:** `0036_oidc_refresh` (checked read-only afterwards: recorded as
+  successful, `sso_clients` has `extra_scopes` and `refresh`, `oidc_refresh` is empty).
+- **Checked from outside:** site and sso 200; the connector's metadata `resource 200`, `as 200`,
+  and `POST /mcp` 401, as `docs/CONNECTOR-CALENDAR.md` step 2 expects. No error or panic in the new
+  container's log in its first minutes.
+- **Counts:** unclaimed uploads for RS-137's first sweep: 0 (counted before the window).
+- **Not done by the agent:** registering `claude-calendar` (`CONNECTOR-CALENDAR.md` step 3). It
+  prints a client secret once that only Nova may see, so she ran it herself the same evening and
+  connected it in Claude. Through the connector: `list_calendars`, `list_events`, then a private
+  test event created, listed and deleted (hand test 9 passed). One small mismatch: the create reply
+  names the visibility `crew` where the list says `private`. Hand tests 3 to 8 of
+  `docs/deploys/2026-12-16.md` are Nova's. No config keys added (all take defaults).

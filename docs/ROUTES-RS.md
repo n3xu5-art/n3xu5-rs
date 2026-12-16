@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 305 (305 distinct method/path pairs)
+- **Registrations:** 307 (307 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -308,7 +308,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/theme.css` | `theme_css` | `crates/web/src/apps/settings.rs:28` | site |
 | GET | `/upstream/join` | `join_form` | `crates/web/src/upstream.rs:341` | idp |
 | POST | `/upstream/join` | `join` | `crates/web/src/upstream.rs:341` | idp |
+| POST | `/upstream/links/{id}/delete` | `unlink` | `crates/web/src/upstream.rs:343` | idp |
 | GET | `/upstream/{id}/callback` | `callback` | `crates/web/src/upstream.rs:340` | idp |
+| POST | `/upstream/{id}/link` | `link` | `crates/web/src/upstream.rs:342` | idp |
 | GET | `/upstream/{id}/start` | `start` | `crates/web/src/upstream.rs:339` | idp |
 | GET | `/verify` | `verify_page` | `crates/web/src/idp.rs:77` | idp |
 | POST | `/verify` | `verify_totp` | `crates/web/src/idp.rs:77` | idp |

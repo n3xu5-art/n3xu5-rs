@@ -50,6 +50,12 @@ for <code>n3xu5.art</code> addresses and encrypts it to you before passing it on
 briefly in plaintext while doing so; moving that onto our own server is planned.</li>
 <li><strong>Let's Encrypt</strong> issues our HTTPS certificates.</li>
 <li>Email sign-in codes, if you use them, are sent through an outside mail service.</li>
+<li><strong>Signing in with another account</strong> (GitHub, or another provider the instance
+lists), if you choose to: that provider learns that its account signs in to n3xu5, and when you
+sign in or link it here. It doesn't learn your handle, your mail or files, or which n3xu5 site you
+were going to. We keep only a scrambled form of its account number (so a copy of our database
+doesn't say which account it is), which provider it is, and when you last used it, never your
+name, email or username there, and we drop its tokens at once.</li>
 <li><strong>Mail you send</strong> passes through our server, which encrypts it when the recipient
 has a key, and is delivered by an outside mail service (Resend), which sees whatever wasn't
 encrypted. Attachments you add wait in the server's memory, unencrypted, for up to an hour between

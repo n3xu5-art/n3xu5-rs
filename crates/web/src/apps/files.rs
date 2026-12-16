@@ -57,8 +57,9 @@ pub(super) const MAX_FILES: i64 = 10_000;
 
 /// What came of streaming a request body into the store.
 pub(super) enum Streamed {
-    /// All of it, in an object not yet made: [`n3xu5_store::Upload::finish`] makes it, dropping
-    /// it keeps nothing.
+    /// All of it, in an object not yet made: [`n3xu5_store::Upload::finish`] makes it. A caller
+    /// that refuses it after all can just return: a dropped `Upload` aborts itself, which an
+    /// S3-style store needs to throw its parts away.
     Read(n3xu5_store::Upload),
     /// More than `limit` bytes came; nothing was kept.
     TooLong,

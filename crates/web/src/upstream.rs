@@ -1010,12 +1010,14 @@ async fn join(
         Ok(r) => r,
         Err(e) => return e.into_response(),
     };
-    // The welcome page in the redirect's place: the session cookie it set, and its address as
-    // the way on (the app, or a second-factor step where the instance asks for one).
+    // The welcome page in the sign-in's place: the session cookie it set, and where it led as
+    // the way on. That's its redirect (a second-factor step, or the IdP's home), or, where it
+    // answers with a page that continues to the app, the app's `return_to`.
     let next = signed_in
         .headers()
         .get(axum::http::header::LOCATION)
         .and_then(|v| v.to_str().ok())
+        .or(return_to)
         .unwrap_or("/")
         .to_string();
     let mut res = page(

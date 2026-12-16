@@ -956,6 +956,17 @@ async fn a_new_account_is_made_through_a_provider_linked_and_signed_in() {
 }
 
 #[tokio::test]
+async fn a_join_started_by_an_app_continues_to_the_app() {
+    let mut f = flow_with("", OPEN).await;
+    let return_to = "/oidc/authorize?response_type=code&client_id=mail&scope=openid";
+    f.unlinked(return_to).await;
+    let r = f.join("newbie").await;
+    assert!(r.body.contains("Welcome, newbie"), "{}", r.body);
+    let href = cap(&r.body, r#"<a href="([^"]+)">Continue</a>"#);
+    assert_eq!(href.replace("&amp;", "&"), return_to);
+}
+
+#[tokio::test]
 async fn with_open_sign_up_off_the_choice_is_hidden_and_the_post_refused() {
     let mut f = flow().await;
     let page = f.unlinked("").await;

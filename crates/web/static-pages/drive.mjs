@@ -58,11 +58,14 @@ const plain = async (ct) => {
 };
 const sealName = async (name) => b64urlEncode(await encryptBlob(key, new TextEncoder().encode(name)));
 
-// My Drive.
+// My Drive. A save names the version it started from, so a second tab or device can't silently
+// overwrite a newer save (DRIVE-ADAPTER.md §5).
+const versions = new Map();
 const mine = {
   shared: false,
   async list() {
     const r = await (await fetch('/api/drive/list')).json();
+    for (const f of r.files) if (f.version) versions.set(f.id, f.version);
     $('drive-used').textContent = size(r.used) + ' of ' + size(r.quota) + ' used';
     const named = (f) => plain(f.name_ct).then((name) => ({ ...f, name }));
     return [await Promise.all(r.folders.map(named)), await Promise.all(r.files.map(named))];
@@ -80,11 +83,19 @@ const mine = {
   },
   async upload(name, bytes, file, folder) {
     const q = new URLSearchParams({ name: await sealName(name) });
-    if (file) q.set('replace', String(file.id));
-    else if (folder !== null) q.set('folder', String(folder));
+    if (file) {
+      q.set('replace', String(file.id));
+      if (versions.has(file.id)) q.set('if', versions.get(file.id));
+    } else if (folder !== null) q.set('folder', String(folder));
     const r = await fetch('/api/files?' + q, { method: 'POST', body: await encryptBlob(key, bytes) });
     const j = await r.json().catch(() => ({}));
+    if (file && r.status === 409) {
+      const keep = await confirmIt('This file changed since you opened it', 'A newer save is already there. Keep yours as a separate copy?', 'Keep a copy');
+      if (!keep) throw new Error('Not saved: the newer version stays.');
+      return await mine.upload(copyName(name), bytes, null, folder);
+    }
     if (!r.ok) throw new Error(j.error === 'quota exceeded' ? 'You\'re out of storage.' : j.error || 'upload failed (' + r.status + ')');
+    if (file && j.version) versions.set(file.id, j.version);
     return j.id;
   },
 };

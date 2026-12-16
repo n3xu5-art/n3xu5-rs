@@ -59,7 +59,8 @@ the default."* It's the body and UI face of every page n3xu5 draws.
    added, so the CSP stays as strict as it is.
 4. **Built-in presets:** the current violet (default; only the font differs from the reference,
    so parity tests don't move), **a light theme**, **a high-contrast theme**, and **a Five Dollar Wrench theme**
-   (§3). "Follow my system" picks light or dark from `prefers-color-scheme`.
+   (§3). Seasonal presets come and go the same way: **Winterfest** (Nova, 2026-12-16),
+   opt-in only, removed after the season by deleting it (a stored choice falls back to the default). "Follow my system" picks light or dark from `prefers-color-scheme`.
 5. **Accessibility is enforced:** a custom theme is refused if text and background fall below
    WCAG AA contrast (4.5:1 for body text), checked when it's saved (Vault
    `standards/accessibility.md`).

@@ -86,6 +86,29 @@ pub const CONTRAST: Palette = Palette {
     scheme: "dark",
 };
 
+/// Winterfest, the season's look (Nova, 2026-12-16): a midnight sky, snow-white text, ice-cyan
+/// links and candle-gold buttons, with holly and evergreen for bad and good. Opt-in from the
+/// look picker. It's seasonal: to take it down, delete this constant and the `Winterfest`
+/// variant. Members who picked it fall back to the site default, because `Theme::parse` turns
+/// an unknown name into `Default`.
+pub const WINTERFEST: Palette = Palette {
+    bg: "#0b1220",
+    bg2: "#060a14",
+    border: "#22405e",
+    fg: "#e8f4ff",
+    dim: "#93adc9",
+    accent: "#7dd3fc",
+    accent2: "#fbbf24",
+    glow: "rgba(125,211,252,.12)",
+    ok: "#6ee7b7",
+    bad: "#fb7185",
+    piece_a: "#b91c1c",
+    piece_a_edge: "#fecaca",
+    piece_b: "#e8f4ff",
+    piece_b_edge: "#22405e",
+    scheme: "dark",
+};
+
 /// A member's choice, as stored in `users.theme`. `Default` is the empty string: whatever the
 /// site uses, today `Dark`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +117,8 @@ pub enum Theme {
     Dark,
     Light,
     Contrast,
+    /// The seasonal Winterfest look ([`WINTERFEST`]).
+    Winterfest,
     /// Light or dark, as the member's device asks (`prefers-color-scheme`), and the high-contrast
     /// palette when it asks for more contrast.
     System,
@@ -101,11 +126,12 @@ pub enum Theme {
 
 impl Theme {
     /// Every choice, in the order the settings page lists them, with its label.
-    pub const ALL: [(Theme, &'static str); 5] = [
+    pub const ALL: [(Theme, &'static str); 6] = [
         (Theme::Default, "site default"),
         (Theme::Dark, "dark"),
         (Theme::Light, "light"),
         (Theme::Contrast, "high contrast"),
+        (Theme::Winterfest, "winterfest (seasonal)"),
         (Theme::System, "follow my device"),
     ];
 
@@ -115,6 +141,7 @@ impl Theme {
             Theme::Dark => "dark",
             Theme::Light => "light",
             Theme::Contrast => "contrast",
+            Theme::Winterfest => "winterfest",
             Theme::System => "system",
         }
     }
@@ -137,6 +164,7 @@ impl Theme {
             Theme::Default | Theme::Dark => root(&DARK),
             Theme::Light => root(&LIGHT),
             Theme::Contrast => root(&CONTRAST),
+            Theme::Winterfest => root(&WINTERFEST),
             Theme::System => format!(
                 "{}@media (prefers-color-scheme:light){{{}}}@media (prefers-contrast:more){{{}}}",
                 root(&DARK),
@@ -267,7 +295,12 @@ mod tests {
 
     #[test]
     fn every_presets_text_meets_wcag_aa() {
-        for (name, p) in [("dark", DARK), ("light", LIGHT), ("contrast", CONTRAST)] {
+        for (name, p) in [
+            ("dark", DARK),
+            ("light", LIGHT),
+            ("contrast", CONTRAST),
+            ("winterfest", WINTERFEST),
+        ] {
             for (token, ratio) in text_pairs(&p) {
                 assert!(ratio >= 4.5, "{name}: {token} is {ratio:.2}:1, under 4.5:1");
             }
@@ -279,7 +312,12 @@ mod tests {
     /// WCAG's line for things that aren't text).
     #[test]
     fn game_pieces_can_be_seen_in_every_preset() {
-        for (name, p) in [("dark", DARK), ("light", LIGHT), ("contrast", CONTRAST)] {
+        for (name, p) in [
+            ("dark", DARK),
+            ("light", LIGHT),
+            ("contrast", CONTRAST),
+            ("winterfest", WINTERFEST),
+        ] {
             let apart = contrast(p.piece_a, p.piece_b).unwrap();
             assert!(apart >= 3.0, "{name}: the two sides are {apart:.2}:1");
             for (side, fill, edge) in [
@@ -302,7 +340,12 @@ mod tests {
     /// The sign-in pages' filled buttons: page-colour text on `accent2`.
     #[test]
     fn filled_buttons_can_be_read_in_every_preset() {
-        for (name, p) in [("dark", DARK), ("light", LIGHT), ("contrast", CONTRAST)] {
+        for (name, p) in [
+            ("dark", DARK),
+            ("light", LIGHT),
+            ("contrast", CONTRAST),
+            ("winterfest", WINTERFEST),
+        ] {
             let ratio = contrast(p.bg, p.accent2).unwrap();
             assert!(ratio >= 4.5, "{name}: button text is {ratio:.2}:1");
         }
@@ -365,6 +408,16 @@ mod tests {
             }
             assert!(checked > 0, "{page}: found no text colours to check");
         }
+    }
+
+    /// The seasonal look is opt-in: nobody gets it without choosing it, and a stored choice
+    /// still means something if the preset is taken down after the season.
+    #[test]
+    fn winterfest_is_opt_in() {
+        assert_eq!(Theme::parse("winterfest"), Theme::Winterfest);
+        assert_ne!(Theme::Default.css(), Theme::Winterfest.css());
+        assert!(!Theme::System.css().contains(WINTERFEST.bg));
+        assert_eq!(Theme::Winterfest.css(), root(&WINTERFEST));
     }
 
     #[test]

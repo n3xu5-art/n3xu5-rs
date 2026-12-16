@@ -13,6 +13,8 @@
 //! host = "n3xu5.art"          # default
 //! # regexes whose matches are replaced in both bodies before comparing (timestamps etc.)
 //! normalize = ['\d{4}-\d\d-\d\d \d\d:\d\d UTC']
+//! # regexes whose matches are removed from both bodies, for a field only one server sends
+//! strip = [',"my_rsvp":(null|"[a-z]+")']
 //!
 //! # method = "POST" and form = {…} (or json = '…') make the compared request a POST
 //!
@@ -73,6 +75,10 @@ struct Page {
     host: String,
     #[serde(default)]
     normalize: Vec<String>,
+    /// Like `normalize`, but a match is removed rather than replaced, so a field that only
+    /// `n3xu5d` sends compares equal to the reference's body without it.
+    #[serde(default)]
+    strip: Vec<String>,
     #[serde(default)]
     setup: Vec<Step>,
 }
@@ -237,8 +243,11 @@ fn is_page(content_type: Option<&str>) -> bool {
     content_type.is_some_and(|c| c.starts_with("text/html"))
 }
 
-fn normalized(body: &[u8], patterns: &[Regex]) -> Vec<u8> {
+fn normalized(body: &[u8], strip: &[Regex], patterns: &[Regex]) -> Vec<u8> {
     let mut s = String::from_utf8_lossy(body).into_owned();
+    for re in strip {
+        s = re.replace_all(&s, "").into_owned();
+    }
     for re in patterns {
         s = re.replace_all(&s, "<normalized>").into_owned();
     }
@@ -348,6 +357,11 @@ async fn pages_match_the_reference() {
                 .iter()
                 .map(|p| Regex::new(p).unwrap_or_else(|e| panic!("{name}: {e}")))
                 .collect();
+            let strip: Vec<Regex> = page
+                .strip
+                .iter()
+                .map(|p| Regex::new(p).unwrap_or_else(|e| panic!("{name}: {e}")))
+                .collect();
             for who in &page.r#as {
                 client
                     .post(format!("{}/__test/reset", reference.base))
@@ -438,8 +452,8 @@ async fn pages_match_the_reference() {
                     pages += 1;
                 } else {
                     let (ref_body, rs_body) = (
-                        normalized(&a.body, &patterns),
-                        normalized(&b.body, &patterns),
+                        normalized(&a.body, &strip, &patterns),
+                        normalized(&b.body, &strip, &patterns),
                     );
                     if ref_body != rs_body {
                         why.push(first_difference(&ref_body, &rs_body));

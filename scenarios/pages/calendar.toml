@@ -558,8 +558,10 @@ path = "/api/cal/events"
 # bob differs on purpose: every member has a personal calendar now (crates/web/tests/upgrades.rs),
 # and the reference returned nothing at all, public events included, to someone with no project.
 as = ["root", "alice", ""]
-# n3xu5d adds the caller's own `my_rsvp` to each event (queue row 53); the reference has none.
-normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+', ',"my_rsvp":(null|"[a-z]+")']
+normalize = ['"uid":"[^"]+"', '"created_at":\d+', '"updated_at":\d+']
+# n3xu5d adds the caller's own `my_rsvp` to each event (queue row 53); the reference has none, so
+# it's removed, not replaced: a `<normalized>` left in only one body failed parity on 12-16.
+strip = [',"my_rsvp":(null|"[a-z]+")']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"

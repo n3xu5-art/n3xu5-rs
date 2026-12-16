@@ -1,6 +1,6 @@
 # n3xu5 release notes: week of 2026-12-16
 
-Draft for Nova. These describe everything on `main` at `42d9023`, the commit that ships tonight. Cut any line whose change is held tonight (see
+Draft for Nova. These describe everything on `main` at `9fa86c4`, the commit that ships tonight. Cut any line whose change is held tonight (see
 `docs/deploys/2026-12-16.md`). This is the first release since 12-02.
 
 ## New

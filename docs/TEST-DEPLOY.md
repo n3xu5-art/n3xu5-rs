@@ -456,5 +456,8 @@ too. Abuse reports, not caps, slow a member who sends badly (queue row 39).
   container's log in its first minutes.
 - **Counts:** unclaimed uploads for RS-137's first sweep: 0 (counted before the window).
 - **Not done by the agent:** registering `claude-calendar` (`CONNECTOR-CALENDAR.md` step 3). It
-  prints a client secret once that only Nova may see, so she runs it herself. Hand tests 3 to 9 of
-  `docs/deploys/2026-12-16.md` are hers. No config keys added (all take defaults).
+  prints a client secret once that only Nova may see, so she ran it herself the same evening and
+  connected it in Claude. Through the connector: `list_calendars`, `list_events`, then a private
+  test event created, listed and deleted (hand test 9 passed). One small mismatch: the create reply
+  names the visibility `crew` where the list says `private`. Hand tests 3 to 8 of
+  `docs/deploys/2026-12-16.md` are Nova's. No config keys added (all take defaults).

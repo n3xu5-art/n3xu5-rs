@@ -818,6 +818,11 @@ async fn login(
     };
     let cred = PasswordCredential;
     let ok = match &user {
+        // No password opens it, and refusing straight away would show the handle exists.
+        Some(u) if u.pass_hash == crate::split::NO_PASSWORD => {
+            crate::split::verify_nobody(&state, &form.password, &DUMMY_HASH);
+            false
+        }
         Some(u) => crate::split::verify(
             &state,
             &form.password,

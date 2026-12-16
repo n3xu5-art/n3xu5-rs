@@ -616,17 +616,17 @@ async fn call(
                 return Ok(tool_err("id is required"));
             };
             let v = from_api(calendar::event_get(db, sess, &id.to_string()).await).await?;
-            Ok(with_iso_times(v))
+            Ok(tool_reply(v))
         }
         "create_event" => match api_body(args, true, sess) {
-            Ok(b) => Ok(with_iso_times(
+            Ok(b) => Ok(tool_reply(
                 from_api(calendar::event_create(db, sess, &b).await).await?,
             )),
             Err(e) => Ok(tool_err(&e)),
         },
         "update_event" => match api_body(args, false, sess) {
             Ok(b) if b.len() == 1 => Ok(tool_err("give at least one field to change")),
-            Ok(b) => Ok(with_iso_times(
+            Ok(b) => Ok(tool_reply(
                 from_api(calendar::event_update(db, sess, &b).await).await?,
             )),
             Err(e) => Ok(tool_err(&e)),
@@ -643,9 +643,10 @@ async fn call(
     }
 }
 
-/// Add `start`/`end` in ISO form next to the API's unix `starts_at`/`ends_at`, wherever an
-/// event object appears in a tool's answer.
-fn with_iso_times(mut v: Value) -> Value {
+/// Put the calendar API's answer in the tools' own terms, wherever an event object appears in
+/// it: `start`/`end` in ISO form next to the unix `starts_at`/`ends_at`, and `visibility` as the
+/// tools name it (`private` or `public`, as `occurrence_json` does), not the stored `crew`.
+fn tool_reply(mut v: Value) -> Value {
     fn walk(v: &mut Value) {
         match v {
             Value::Object(o) => {
@@ -653,6 +654,11 @@ fn with_iso_times(mut v: Value) -> Value {
                     if let Some(secs) = o.get(from).and_then(Value::as_i64).filter(|&s| s != 0) {
                         o.insert(to.into(), Value::String(utc_iso(secs)));
                     }
+                }
+                if let Some(Value::String(vis)) = o.get_mut("visibility")
+                    && vis != "public"
+                {
+                    *vis = "private".into();
                 }
                 for (_, child) in o.iter_mut() {
                     walk(child);

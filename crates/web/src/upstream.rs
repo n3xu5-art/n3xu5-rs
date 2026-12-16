@@ -26,7 +26,7 @@ use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use base64::Engine as _;
 use n3xu5_oidc_rp::http::{Answer, InFlight, Rp, Transport};
 use serde::Deserialize;
@@ -339,6 +339,8 @@ pub fn routes() -> Router<AppState> {
         .route("/upstream/{id}/start", get(start))
         .route("/upstream/{id}/callback", get(callback))
         .route("/upstream/join", get(join_form).post(join))
+        .route("/upstream/{id}/link", post(link))
+        .route("/upstream/links/{id}/delete", post(unlink))
 }
 
 fn upstream_cookie(value: &str, max_age: i64) -> HeaderValue {
@@ -394,7 +396,6 @@ async fn start(
     Path(id): Path<String>,
     Query(q): Query<StartQuery>,
 ) -> Response {
-    let host = t.domain.as_str();
     let Some(up) = state.0.upstreams.iter().find(|u| u.id == id) else {
         return AppError::not_found().into_response();
     };
@@ -402,7 +403,19 @@ async fn start(
         return AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response();
     }
     let return_to = valid_return_to(&q.return_to).then_some(q.return_to.as_str());
-    let redirect_uri = redirect_uri(&t, &up.id);
+    to_provider(&state, &t, up, return_to, None).await
+}
+
+/// Sends the browser to the provider (§3.2): a sign-in, or with `link_user_id` a link (§6).
+async fn to_provider(
+    state: &AppState,
+    t: &crate::Tenant,
+    up: &Upstream,
+    return_to: Option<&str>,
+    link_user_id: Option<i64>,
+) -> Response {
+    let host = t.domain.as_str();
+    let redirect_uri = redirect_uri(t, &up.id);
     let (url, pending) = match up.kind {
         UpstreamKind::Oidc => {
             let client = state.upstream_client();
@@ -430,14 +443,15 @@ async fn start(
     };
     let db = state.db().await;
     if let Err(e) = sqlx::query(
-        "INSERT INTO upstream_logins (state_hash, provider, verifier, nonce, return_to, expires_at)
-         VALUES (?, ?, ?, ?, ?, unixepoch() + ?)",
+        "INSERT INTO upstream_logins (state_hash, provider, verifier, nonce, return_to, link_user_id, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, unixepoch() + ?)",
     )
     .bind(sha256_hex(&pending.state))
     .bind(&up.id)
     .bind(&pending.verifier)
     .bind(&pending.nonce)
     .bind(return_to)
+    .bind(link_user_id)
     .bind(PENDING_TTL)
     .execute(&db)
     .await
@@ -669,10 +683,7 @@ async fn callback(
         Err(e) => return AppError::from(e).into_response(),
     };
     let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
-    // A link in flight (`link_user_id`, §6) is RS-128's; this route only signs in.
-    let Some(row) =
-        row.filter(|r| r.provider == up.id && r.expires_at > now && r.link_user_id.is_none())
-    else {
+    let Some(row) = row.filter(|r| r.provider == up.id && r.expires_at > now) else {
         return fail(&R_STATE);
     };
     let pending = n3xu5_oidc_rp::Pending {
@@ -692,6 +703,11 @@ async fn callback(
     };
     let key = subject_key(state.0.seal.label_key(), &up.issuer, &subject);
     drop(subject);
+    if let Some(user_id) = row.link_user_id {
+        let mut res = finish_link(&state, host, &headers, up, user_id, &key).await;
+        res.headers_mut().append(SET_COOKIE, upstream_cookie("", 0));
+        return res;
+    }
     let linked: Option<Linked> = match sqlx::query_as(
         "SELECT l.id AS link_id, u.id AS user_id, u.role, u.disabled
            FROM upstream_links l JOIN users u ON u.id = l.user_id
@@ -1037,6 +1053,306 @@ async fn join(
     res
 }
 
+// ── linking and unlinking (§6, RS-128) ───────────────────────────────────────────────────
+
+/// How recent a sign-in must be to link a provider, or to set a first password (§6, §9).
+pub(crate) const FRESH_SECS: i64 = 600;
+
+/// Was this session's sign-in proven in the last [`FRESH_SECS`]?
+pub(crate) fn fresh(s: &crate::idp::IdpSession) -> bool {
+    let now = i64::try_from(now_secs()).unwrap_or(i64::MAX);
+    now.saturating_sub(s.auth_time) < FRESH_SECS
+}
+
+/// "Sign in again first", for a step that needs a recent sign-in.
+pub(crate) fn sign_in_again(host: &str, what: &str) -> Response {
+    message(
+        host,
+        StatusCode::FORBIDDEN,
+        "Sign in again first",
+        &format!("To {what}, sign in again: your last sign-in was more than ten minutes ago."),
+        "/login",
+    )
+}
+
+/// One provider on the sign-in page: "Or sign in with …", a plain link, so it works with no
+/// script. `return_to` goes along, and stays at n3xu5.
+pub struct ProviderLink {
+    pub href: String,
+    pub label: String,
+}
+
+pub(crate) fn provider_links(state: &AppState, return_to: &str) -> Vec<ProviderLink> {
+    state
+        .0
+        .upstreams
+        .iter()
+        .map(|u| ProviderLink {
+            href: if return_to.is_empty() {
+                format!("/upstream/{}/start", u.id)
+            } else {
+                format!(
+                    "/upstream/{}/start?return_to={}",
+                    u.id,
+                    url::form_urlencoded::byte_serialize(return_to.as_bytes()).collect::<String>()
+                )
+            },
+            label: u.label.clone(),
+        })
+        .collect()
+}
+
+/// A link, as the security page lists it.
+pub struct LinkView {
+    pub id: i64,
+    pub label: String,
+    pub linked: String,
+    pub used: Option<String>,
+}
+
+/// A provider this account could link.
+pub struct Linkable {
+    pub id: String,
+    pub label: String,
+}
+
+/// The account's links, and the configured providers it hasn't linked.
+pub(crate) async fn links_of(
+    state: &AppState,
+    db: &sqlx::SqlitePool,
+    user_id: i64,
+) -> Result<(Vec<LinkView>, Vec<Linkable>), AppError> {
+    let rows: Vec<(i64, String, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT id, provider, created_at, last_used_at FROM upstream_links
+          WHERE user_id = ? ORDER BY created_at, id",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let linkable = state
+        .0
+        .upstreams
+        .iter()
+        .filter(|u| !rows.iter().any(|(_, p, _, _)| *p == u.id))
+        .map(|u| Linkable {
+            id: u.id.clone(),
+            label: u.label.clone(),
+        })
+        .collect();
+    let links = rows
+        .into_iter()
+        .map(|(id, provider, created, used)| LinkView {
+            id,
+            label: label_of(state, &provider).to_string(),
+            linked: day(created),
+            used: used.map(day),
+        })
+        .collect();
+    Ok((links, linkable))
+}
+
+/// A UTC day, `YYYY-MM-DD` (Howard Hinnant's `civil_from_days`).
+fn day(ts: i64) -> String {
+    let z = ts.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// `POST /upstream/{id}/link` from the security page: a full session whose sign-in is under ten
+/// minutes old, then §3 with `link_user_id` set.
+async fn link(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let host = t.domain.as_str();
+    let Some(up) = state.0.upstreams.iter().find(|u| u.id == id) else {
+        return AppError::not_found().into_response();
+    };
+    if !crate::idp::origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    let db = state.db().await;
+    let s = match crate::idp::require(&db, &headers, &["full"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response();
+    }
+    if !fresh(&s) {
+        return sign_in_again(host, &format!("link {}", up.label));
+    }
+    to_provider(&state, &t, up, None, Some(s.user_id)).await
+}
+
+/// The callback's end for a link (§6): only while this browser is still signed in as the account
+/// that asked, and never onto a subject linked to anyone, or a second link to one provider.
+/// Neither refusal names a handle.
+async fn finish_link(
+    state: &AppState,
+    host: &str,
+    headers: &HeaderMap,
+    up: &Upstream,
+    user_id: i64,
+    key: &str,
+) -> Response {
+    let db = state.db().await;
+    let say = |status: StatusCode, msg: &str| {
+        tracing::info!(provider = %up.id, user_id, "upstream link refused");
+        message(host, status, "Not linked", msg, "/")
+    };
+    match crate::idp::current(&db, headers).await {
+        Ok(Some(s)) if s.user_id == user_id && s.stage == "full" => {}
+        Ok(_) => {
+            return say(
+                StatusCode::BAD_REQUEST,
+                "This browser isn't signed in to the account that asked for the link any more. Sign in, then link again from your security page.",
+            );
+        }
+        Err(e) => return e.into_response(),
+    }
+    let owner: Option<i64> =
+        match sqlx::query_scalar("SELECT user_id FROM upstream_links WHERE subject_key = ?")
+            .bind(key)
+            .fetch_optional(&db)
+            .await
+        {
+            Ok(o) => o,
+            Err(e) => return AppError::from(e).into_response(),
+        };
+    match owner {
+        Some(o) if o == user_id => {
+            return say(
+                StatusCode::OK,
+                &format!("That {} account is already linked to yours.", up.label),
+            );
+        }
+        Some(_) => {
+            return say(
+                StatusCode::CONFLICT,
+                &format!(
+                    "That {} account is already linked to another n3xu5 account.",
+                    up.label
+                ),
+            );
+        }
+        None => {}
+    }
+    let inserted =
+        sqlx::query("INSERT INTO upstream_links (user_id, provider, subject_key) VALUES (?, ?, ?)")
+            .bind(user_id)
+            .bind(&up.id)
+            .bind(key)
+            .execute(&db)
+            .await;
+    match inserted {
+        Ok(_) => {
+            tracing::info!(provider = %up.id, user_id, "upstream link");
+            crate::idp::redirect("/")
+        }
+        // A race on the subject, or a second link to the same provider.
+        Err(e) if e.to_string().contains("UNIQUE") => say(
+            StatusCode::CONFLICT,
+            &format!(
+                "This account already has a {} link, or that {} account was just linked elsewhere. Unlink first, then try again.",
+                up.label, up.label
+            ),
+        ),
+        Err(e) => AppError::from(e).into_response(),
+    }
+}
+
+/// `POST /upstream/links/{id}/delete`: unlink, while the account keeps another way in (a
+/// password, or another link). Otherwise §6's refusal.
+async fn unlink(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+) -> Response {
+    let host = t.domain.as_str();
+    if !crate::idp::origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    let db = state.db().await;
+    let s = match crate::idp::require(&db, &headers, &["full"]).await {
+        Ok(s) => s,
+        Err(r) => return *r,
+    };
+    let result: Result<Option<bool>, AppError> = async {
+        let mut tx = db.begin().await?;
+        let mine: Option<String> =
+            sqlx::query_scalar("SELECT provider FROM upstream_links WHERE id = ? AND user_id = ?")
+                .bind(id)
+                .bind(s.user_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some(provider) = mine else {
+            return Ok(None);
+        };
+        let (pass_hash, others): (String, i64) = sqlx::query_as(
+            "SELECT u.pass_hash,
+                    (SELECT COUNT(*) FROM upstream_links l WHERE l.user_id = u.id AND l.id != ?)
+               FROM users u WHERE u.id = ?",
+        )
+        .bind(id)
+        .bind(s.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if pass_hash == crate::split::NO_PASSWORD && others == 0 {
+            return Ok(Some(false));
+        }
+        sqlx::query("DELETE FROM upstream_links WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        tracing::info!(provider = %provider, user_id = s.user_id, "upstream unlink");
+        Ok(Some(true))
+    }
+    .await;
+    match result {
+        Ok(Some(true)) => crate::idp::redirect("/"),
+        Ok(Some(false)) => message(
+            host,
+            StatusCode::CONFLICT,
+            "Not unlinked",
+            "Add a password or another sign-in first, or you couldn't get back in.",
+            "/",
+        ),
+        Ok(None) => AppError::not_found().into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+/// `n3x upstream orphans`: the handles whose only way in is `provider`, by its config id (no
+/// password, and no other link). Before a provider entry is removed, these are the accounts that
+/// would be locked out.
+pub async fn orphans(db: &sqlx::SqlitePool, provider: &str) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT u.handle FROM users u
+          WHERE u.pass_hash = ?
+            AND EXISTS (SELECT 1 FROM upstream_links l WHERE l.user_id = u.id AND l.provider = ?)
+            AND NOT EXISTS (SELECT 1 FROM upstream_links l WHERE l.user_id = u.id AND l.provider != ?)
+          ORDER BY u.handle",
+    )
+    .bind(crate::split::NO_PASSWORD)
+    .bind(provider)
+    .bind(provider)
+    .fetch_all(db)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1055,6 +1371,13 @@ mod tests {
             subject_key(&k, "https://a.example", "b"),
             subject_key(&k, "https://a.exampleb", "")
         );
+    }
+
+    #[test]
+    fn days() {
+        assert_eq!(day(0), "1970-01-01");
+        assert_eq!(day(951_782_400), "2000-02-29");
+        assert_eq!(day(1_797_379_200), "2026-12-16");
     }
 
     #[test]

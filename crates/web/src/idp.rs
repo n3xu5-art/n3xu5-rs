@@ -97,6 +97,8 @@ struct LoginPage<'a> {
     return_to: &'a str,
     /// The registered label of the app that sent the user here, so a look-alike is noticeable.
     asking: Option<String>,
+    /// "Or sign in with …", one per configured provider (UPSTREAM-SIGNIN §6, RS-128).
+    providers: Vec<crate::upstream::ProviderLink>,
 }
 
 pub enum HomeStage {
@@ -137,6 +139,12 @@ struct HomePage<'a> {
     can_email: bool,
     /// An admin, or a manager of some project: may edit security requirements.
     manages_policies: bool,
+    /// Has a n3xu5 password (an account made through a provider may not, RS-127).
+    has_password: bool,
+    /// Sign-in through providers (UPSTREAM-SIGNIN §6): this account's links, and the
+    /// providers it could link.
+    links: Vec<crate::upstream::LinkView>,
+    linkable: Vec<crate::upstream::Linkable>,
 }
 
 #[derive(Template)]
@@ -657,6 +665,23 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
         Ok(scopes) => s.role == "admin" || !scopes.is_empty(),
         Err(e) => return e.into_response(),
     };
+    let has_password: bool =
+        match sqlx::query_scalar::<_, String>("SELECT pass_hash FROM users WHERE id = ?")
+            .bind(s.user_id)
+            .fetch_one(&db)
+            .await
+        {
+            Ok(h) => h != crate::split::NO_PASSWORD,
+            Err(e) => return AppError::from(e).into_response(),
+        };
+    let (links, linkable) = if show_factors {
+        match crate::upstream::links_of(&state, &db, s.user_id).await {
+            Ok(l) => l,
+            Err(e) => return e.into_response(),
+        }
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let needs = match s.required_methods.as_deref().map(Methods::from_used) {
         Some(m) if m == Methods::NONE.with(Method::Passkey) => "a passkey",
         _ => "a second factor",
@@ -694,6 +719,9 @@ async fn home(IdpHost(t): IdpHost, State(state): State<AppState>, headers: Heade
             can_passkey: s.permits(Method::Passkey),
             can_email: s.permits(Method::EmailCode) && state.0.mailer.is_on(),
             manages_policies,
+            has_password,
+            links,
+            linkable,
         }
         .render(),
     )
@@ -741,6 +769,7 @@ async fn login_page(
             error: None,
             return_to,
             asking,
+            providers: crate::upstream::provider_links(&state, return_to),
         }
         .render(),
     )
@@ -796,6 +825,7 @@ async fn login(
                 error: Some(msg),
                 return_to: return_to.unwrap_or(""),
                 asking: asking.clone(),
+                providers: crate::upstream::provider_links(&state, return_to.unwrap_or("")),
             }
             .render(),
         )
@@ -1465,6 +1495,18 @@ struct PasswordPage<'a> {
     handle: &'a str,
     done: bool,
     error: Option<&'a str>,
+    /// The account has no password yet (made through a provider): no "current" field, and a
+    /// sign-in under ten minutes old instead (UPSTREAM-SIGNIN §9).
+    first: bool,
+}
+
+/// Does this account have no password yet?
+async fn has_no_password(db: &SqlitePool, user_id: i64) -> Result<bool, AppError> {
+    let h: String = sqlx::query_scalar("SELECT pass_hash FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_one(db)
+        .await?;
+    Ok(h == crate::split::NO_PASSWORD)
 }
 
 async fn password_page(
@@ -1477,6 +1519,13 @@ async fn password_page(
         Ok(s) => s,
         Err(r) => return *r,
     };
+    let first = match has_no_password(&db, s.user_id).await {
+        Ok(f) => f,
+        Err(e) => return e.into_response(),
+    };
+    if first && !crate::upstream::fresh(&s) {
+        return crate::upstream::sign_in_again(t.domain.as_str(), "add a password");
+    }
     page(
         StatusCode::OK,
         PasswordPage {
@@ -1484,6 +1533,7 @@ async fn password_page(
             handle: &s.handle,
             done: false,
             error: None,
+            first,
         }
         .render(),
     )
@@ -1520,6 +1570,10 @@ async fn password_change(
         Ok(s) => s,
         Err(r) => return *r,
     };
+    let first = match has_no_password(&db, s.user_id).await {
+        Ok(f) => f,
+        Err(e) => return e.into_response(),
+    };
     let fail = |status: StatusCode, msg: &str| {
         page(
             status,
@@ -1528,6 +1582,7 @@ async fn password_change(
                 handle: &s.handle,
                 done: false,
                 error: Some(msg),
+                first,
             }
             .render(),
         )
@@ -1535,7 +1590,11 @@ async fn password_change(
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
         return fail(StatusCode::TOO_MANY_REQUESTS, "slow down");
     }
-    if f.current.is_empty() || f.next.is_empty() {
+    // A first password (§9): no old one to check, so the sign-in must be recent instead.
+    if first && !crate::upstream::fresh(&s) {
+        return crate::upstream::sign_in_again(host, "add a password");
+    }
+    if (!first && f.current.is_empty()) || f.next.is_empty() {
         return fail(StatusCode::OK, "current and new password required");
     }
     if f.next.chars().count() < 12 {
@@ -1553,9 +1612,11 @@ async fn password_change(
             Ok(h) => h,
             Err(e) => return AppError::from(e).into_response(),
         };
-    if !stored.is_some_and(|(h, salt, v)| {
-        crate::split::verify(&state, &f.current, &h, salt.as_deref(), v)
-    }) {
+    if !first
+        && !stored.is_some_and(|(h, salt, v)| {
+            crate::split::verify(&state, &f.current, &h, salt.as_deref(), v)
+        })
+    {
         return fail(StatusCode::OK, "current password is wrong");
     }
     let Some(next) = crate::split::enroll(&state, &f.next, &f.auth_salt) else {
@@ -1600,6 +1661,7 @@ async fn password_change(
                 handle: &s.handle,
                 done: true,
                 error: None,
+                first: false,
             }
             .render(),
         ),

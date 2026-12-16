@@ -59,6 +59,23 @@ pub fn user_add(db: &Path, handle: &str, role: &str) -> Result<()> {
     })
 }
 
+/// `n3x upstream orphans`: see `n3xu5_web::upstream::orphans`. Nothing changes.
+pub fn upstream_orphans(db: &Path, provider: &str) -> Result<()> {
+    runtime()?.block_on(async {
+        let pool = n3xu5_db::open_file(db)
+            .await
+            .context("opening the database")?;
+        let handles = n3xu5_web::upstream::orphans(&pool, provider)
+            .await
+            .context("reading links")?;
+        for h in &handles {
+            println!("{h}");
+        }
+        eprintln!("{} account(s) sign in only with {provider}", handles.len());
+        Ok(())
+    })
+}
+
 /// `n3x db snapshot`: see `n3xu5_db::snapshot`.
 pub fn db_snapshot(db: &Path, out: &Path) -> Result<()> {
     runtime()?.block_on(async {

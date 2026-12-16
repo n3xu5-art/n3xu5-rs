@@ -1105,3 +1105,251 @@ async fn a_second_join_with_the_same_subject_is_refused() {
     );
     assert_eq!(f.count("SELECT COUNT(*) FROM upstream_links").await, 1);
 }
+
+// ── RS-128: linking, unlinking, buttons, a first password, orphans ───────────────────────
+
+impl Flow {
+    /// From the security page: link the provider, through to the callback's answer.
+    async fn link_from_security_page(&mut self) -> Res {
+        let r = self.c.post("/upstream/peer/link", &[]).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+        let at_provider = r.location.unwrap();
+        assert!(
+            at_provider.starts_with("https://up.test/oidc/authorize?"),
+            "{at_provider}"
+        );
+        let back = self.up.get(&path_of(&at_provider)).await;
+        let back = back.next().unwrap_or_else(|| panic!("{}", back.body));
+        self.c.get(&path_of(&back)).await
+    }
+
+    async fn stale(&self) {
+        sqlx::query("UPDATE idp_sessions SET auth_time = auth_time - 700")
+            .execute(&self.state.db().await)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn link_and_unlink_from_the_security_page() {
+    let mut f = flow().await;
+    assert!(
+        f.c.login("carol", "correct-horse-battery")
+            .await
+            .status
+            .is_redirection()
+    );
+    let home = f.c.get("/").await;
+    assert!(home.body.contains("Link Peer"), "{}", home.body);
+
+    let r = f.link_from_security_page().await;
+    assert_eq!(r.location.as_deref(), Some("/"), "{}", r.body);
+    let home = f.c.get("/").await;
+    assert!(home.body.contains("<b>Peer</b>: linked "), "{}", home.body);
+    assert!(
+        home.body
+            .contains("unless you add a passkey or an app code")
+    );
+    assert!(!home.body.contains("Link Peer"));
+    assert!(
+        home.body.contains("Link GitHub") || home.body.contains("Link Label gh"),
+        "{}",
+        home.body
+    );
+
+    // The link signs carol in.
+    f.c.post("/logout", &[]).await;
+    let back = f.sign_in_at_provider("").await;
+    assert_eq!(f.c.get(&path_of(&back)).await.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        f.session("carol").await,
+        Some(("full".into(), "fed".into()))
+    );
+
+    // Unlinked: carol still has her password.
+    let id: i64 = f.count("SELECT id FROM upstream_links").await;
+    let r = f.c.post(&format!("/upstream/links/{id}/delete"), &[]).await;
+    assert_eq!(r.location.as_deref(), Some("/"), "{}", r.body);
+    assert_eq!(f.count("SELECT COUNT(*) FROM upstream_links").await, 0);
+}
+
+#[tokio::test]
+async fn linking_a_subject_already_linked_elsewhere_names_nobody() {
+    let mut f = flow().await;
+    f.link_carol("bob").await;
+    assert!(
+        f.c.login("carol", "correct-horse-battery")
+            .await
+            .status
+            .is_redirection()
+    );
+    let r = f.link_from_security_page().await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(
+        r.body.contains("already linked to another n3xu5 account"),
+        "{}",
+        r.body
+    );
+    let main = r.body.split("<main").nth(1).unwrap_or(&r.body);
+    assert!(!main.contains("bob"), "{}", r.body);
+    assert_eq!(f.count("SELECT COUNT(*) FROM upstream_links").await, 1);
+}
+
+#[tokio::test]
+async fn someone_elses_link_and_a_missing_one_are_not_found() {
+    let mut f = flow().await;
+    f.link_carol("bob").await;
+    let id: i64 = f.count("SELECT id FROM upstream_links").await;
+    assert!(
+        f.c.login("carol", "correct-horse-battery")
+            .await
+            .status
+            .is_redirection()
+    );
+    let r = f.c.post(&format!("/upstream/links/{id}/delete"), &[]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert_eq!(f.count("SELECT COUNT(*) FROM upstream_links").await, 1);
+}
+
+#[tokio::test]
+async fn unlinking_the_last_way_in_is_refused() {
+    let mut f = flow_with("", OPEN).await;
+    f.unlinked("").await;
+    assert!(f.join("newbie").await.body.contains("Welcome, newbie"));
+    let home = f.c.get("/").await;
+    assert!(home.body.contains("Add a n3xu5 password"), "{}", home.body);
+    let id: i64 = f.count("SELECT id FROM upstream_links").await;
+    let r = f.c.post(&format!("/upstream/links/{id}/delete"), &[]).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(
+        r.body.contains("Add a password or another sign-in first"),
+        "{}",
+        r.body
+    );
+    assert_eq!(f.count("SELECT COUNT(*) FROM upstream_links").await, 1);
+}
+
+#[tokio::test]
+async fn a_stale_sign_in_is_asked_to_sign_in_again_to_link_or_add_a_first_password() {
+    let mut f = flow_with("", OPEN).await;
+    assert!(
+        f.c.login("carol", "correct-horse-battery")
+            .await
+            .status
+            .is_redirection()
+    );
+    f.stale().await;
+    let r = f.c.post("/upstream/peer/link", &[]).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert!(r.body.contains("Sign in again first"), "{}", r.body);
+    assert_eq!(f.count("SELECT COUNT(*) FROM upstream_logins").await, 0);
+
+    f.c.post("/logout", &[]).await;
+    f.unlinked("").await;
+    assert!(f.join("newbie").await.body.contains("Welcome, newbie"));
+    f.stale().await;
+    assert_eq!(f.c.get("/password").await.status, StatusCode::FORBIDDEN);
+    let r =
+        f.c.post(
+            "/password",
+            &[
+                ("next", "a-first-password-for-newbie"),
+                ("confirm", "a-first-password-for-newbie"),
+            ],
+        )
+        .await;
+    assert!(r.body.contains("Sign in again first"), "{}", r.body);
+    assert_eq!(
+        f.count("SELECT COUNT(*) FROM users WHERE handle = 'newbie' AND pass_hash = '!'")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_first_password_needs_no_old_one_and_then_signs_in() {
+    let mut f = flow_with("", OPEN).await;
+    f.unlinked("").await;
+    assert!(f.join("newbie").await.body.contains("Welcome, newbie"));
+    let page = f.c.get("/password").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("Add a password"), "{}", page.body);
+    assert!(!page.body.contains("name=\"current\""), "{}", page.body);
+    let pw = "a-first-password-for-newbie";
+    let r =
+        f.c.post("/password", &[("next", pw), ("confirm", pw)])
+            .await;
+    assert!(r.body.contains("Password changed"), "{}", r.body);
+    // Now the link can go, and the password signs in.
+    let id: i64 = f.count("SELECT id FROM upstream_links").await;
+    let r = f.c.post(&format!("/upstream/links/{id}/delete"), &[]).await;
+    assert_eq!(r.location.as_deref(), Some("/"), "{}", r.body);
+    f.c.post("/logout", &[]).await;
+    assert!(f.c.login("newbie", pw).await.status.is_redirection());
+    assert_eq!(
+        f.session("newbie").await,
+        Some(("full".into(), "pwd".into()))
+    );
+}
+
+#[tokio::test]
+async fn the_sign_in_page_offers_each_provider_as_a_plain_link() {
+    let mut f = flow().await;
+    let r = f.c.get("/login").await;
+    assert!(
+        r.body.contains(r#"href="/upstream/peer/start""#),
+        "{}",
+        r.body
+    );
+    assert!(
+        r.body.contains(r#"href="/upstream/gh/start""#),
+        "{}",
+        r.body
+    );
+    let return_to = "/oidc/authorize?response_type=code&client_id=mail";
+    let r =
+        f.c.get(&format!("/login?return_to={}", enc(return_to)))
+            .await;
+    assert!(
+        r.body.replace("&amp;", "&").contains(&format!(
+            "/upstream/peer/start?return_to={}",
+            url::form_urlencoded::byte_serialize(return_to.as_bytes()).collect::<String>()
+        )),
+        "{}",
+        r.body
+    );
+    // None configured: none offered.
+    let (mut c, _) = Client::new().await;
+    assert!(!c.get("/login").await.body.contains("/upstream/"));
+}
+
+#[tokio::test]
+async fn orphans_are_the_accounts_a_provider_alone_lets_in() {
+    let mut f = flow_with("", OPEN).await;
+    f.unlinked("").await;
+    assert!(f.join("newbie").await.body.contains("Welcome, newbie"));
+    // carol has a password, so her GitHub link doesn't make her an orphan.
+    f.link("carol", "gh", n3xu5_web::upstream::GITHUB_ISSUER, "1")
+        .await;
+    let db = f.state.db().await;
+    assert_eq!(
+        n3xu5_web::upstream::orphans(&db, "peer").await.unwrap(),
+        ["newbie"]
+    );
+    assert!(
+        n3xu5_web::upstream::orphans(&db, "gh")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // A second link means two ways in.
+    f.link("newbie", "gh", n3xu5_web::upstream::GITHUB_ISSUER, "2")
+        .await;
+    assert!(
+        n3xu5_web::upstream::orphans(&db, "peer")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

@@ -184,6 +184,14 @@ On the IdP's security page (where factors are listed):
   `upstream_links.last_used_at` is the record, and the server log line names the account id and
   provider, never the subject.
 
+*As built (RS-128, 12-16, not deployed):* `POST /upstream/{id}/link` and
+`POST /upstream/links/{id}/delete` in `upstream.rs`; the panel is on the home page beside the
+factors. A link is a §3 sign-in with `upstream_logins.link_user_id` set; the callback checks the
+same browser is still signed in as that account, fully, before attaching the subject. Someone
+else's link id answers 404, the same as a missing one. The sign-in page lists each provider as a
+plain link to `/upstream/{id}/start`, carrying `return_to`, so it needs no script.
+`n3x upstream orphans --db … --provider …` prints the handles whose only way in is that provider.
+
 ## 7. Second factors and floors
 
 - **A provider is a first factor only.** Everything after the password at `/login` happens after
@@ -223,6 +231,10 @@ On the IdP's security page (where factors are listed):
 - **A first password for an account that has none** needs a sign-in under 10 minutes old (the
   provider's, since there's no old password). Changing an existing password still needs the old
   one, as today.
+
+*As built (RS-128):* `/password` shows "Add a password" with no current-password field for an
+account with no password, and refuses (as for a link) a sign-in over 10 minutes old. The salt
+answer for such an account is the made-up one a nonexistent handle gets (RS-127).
 
 ## 10. What doesn't change
 

@@ -1,7 +1,8 @@
 //! n3x — Operator CLI: migrate, import/export, smoke, stalwart sync, oidc client register, deploy.
 //!
 //! So far: `smoke` (RS-02), the bootstrap commands `user add`, `oidc client add`, `oidc client set` and
-//! `oidc keygen` (`docs/TEST-DEPLOY.md`), and `db snapshot` for backups (`deploy/n3xu5d-backup.sh`). The rest land with their tasks (`tasks/TASKS.md`).
+//! `oidc keygen` (`docs/TEST-DEPLOY.md`), `db snapshot` for backups (`deploy/n3xu5d-backup.sh`), and
+//! `upstream orphans`. The rest land with their tasks (`tasks/TASKS.md`).
 
 mod admin;
 mod import;
@@ -62,6 +63,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: MailBridgeCmd,
     },
+    /// Signing in through upstream providers (`docs/design/UPSTREAM-SIGNIN.md`).
+    Upstream {
+        #[command(subcommand)]
+        cmd: UpstreamCmd,
+    },
     /// A member's own client: sign in, unlock, list and fetch files, read mail (RS-92).
     Me {
         #[command(subcommand)]
@@ -72,6 +78,19 @@ enum Cmd {
         /// The IdP (a domain, or a base URL for tests).
         #[arg(long, global = true, default_value = "sso.n3xu5.art")]
         idp: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum UpstreamCmd {
+    /// List the accounts whose only way in is this provider (no password, no other link), one
+    /// handle a line: the accounts that removing its `[[upstream]]` entry would lock out.
+    Orphans {
+        #[arg(long)]
+        db: PathBuf,
+        /// The provider's config id (`[[upstream]] id`).
+        #[arg(long)]
+        provider: String,
     },
 }
 
@@ -221,6 +240,9 @@ fn main() -> ExitCode {
             cmd: MailBridgeCmd::Keygen { out },
         } => admin::mail_bridge_keygen(&out).map(|()| true),
         Cmd::Me { cmd, site, idp } => me::run(&cmd, &site, &idp).map(|()| true),
+        Cmd::Upstream {
+            cmd: UpstreamCmd::Orphans { db, provider },
+        } => admin::upstream_orphans(&db, &provider).map(|()| true),
         Cmd::Db {
             cmd: DbCmd::Snapshot { db, out },
         } => admin::db_snapshot(&db, &out).map(|()| true),

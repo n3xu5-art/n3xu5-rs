@@ -46,7 +46,22 @@
 {% endif %}
 </div>
 {% endif %}
-{% if show_factors %}<p><a href="/password">Change your password</a></p>
+{% if show_factors && (!links.is_empty() || !linkable.is_empty()) %}
+<h2 style="font-size:1rem;margin:1.4rem 0 .5rem">Sign in with another account</h2>
+<div class="panel">
+{% for l in links %}
+  <form method="post" action="/upstream/links/{{ l.id }}/delete" style="padding:.6rem;margin:.4rem 0">
+    <p><b>{{ l.label }}</b>: linked {{ l.linked }}{% if let Some(u) = l.used %}, last used {{ u }}{% endif %}</p>
+    <p class="fine">Anyone who gets into this {{ l.label }} account can sign in here, unless you add a passkey or an app code. Your encrypted mail and files still need this device or your recovery phrase.</p>
+    <button type="submit">Unlink</button>
+  </form>
+{% endfor %}
+{% for p in linkable %}
+  <form method="post" action="/upstream/{{ p.id }}/link" style="margin:.4rem 0"><button type="submit">Link {{ p.label }}</button></form>
+{% endfor %}
+</div>
+{% endif %}
+{% if show_factors %}{% if has_password %}<p><a href="/password">Change your password</a></p>{% else %}<p><a href="/password">Add a n3xu5 password</a></p>{% endif %}
 <p><a href="/recovery">Password recovery: choose how you'd get back in</a></p>{% endif %}
 {% if manages_policies %}<p><a href="/security">Security requirements for your projects</a></p>{% endif %}
 <form class="quiet" method="post" action="/logout"><button type="submit">sign out</button></form>

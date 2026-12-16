@@ -16,6 +16,9 @@
   <input id="password" name="password" type="password" autocomplete="current-password" required>
   <button type="submit">Sign in</button>
 </form>
+{% if !providers.is_empty() %}
+<p class="fine">Or sign in with{% for p in providers %} <a href="{{ p.href }}">{{ p.label }}</a>{% if !loop.last %},{% endif %}{% endfor %}.</p>
+{% endif %}
 <noscript><p class="fine">With JavaScript off, your password reaches our server when you sign in, so your keys are less protected.</p></noscript>
 <p class="fine"><a href="/recover">Forgot your password?</a></p>
 {% endblock %}

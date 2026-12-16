@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 305 (305 distinct method/path pairs)
+- **Registrations:** 307 (307 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |

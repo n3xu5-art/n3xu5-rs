@@ -35,6 +35,9 @@ use crate::error::AppError;
 use crate::session::sha256_hex;
 use crate::state::AppState;
 
+/// Everything JMAP on the co-op is under this path: the one place the office lets MailCraft's page
+/// connect (`crate::office`, JMAP.md §6).
+pub const JMAP_PREFIX: &str = "/jmap/";
 pub const SESSION_PATH: &str = "/jmap/session";
 pub const WELL_KNOWN: &str = "/.well-known/jmap";
 

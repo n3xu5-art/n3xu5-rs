@@ -2812,6 +2812,27 @@ answers 200 and names every card in the hand in words.
 **Done when:** `scripts/gate.sh` passes; non-test code doesn't panic on any link. Report the arena's result for
 the §6 computer against itself and against `random` over 200 seeds (it's the first balance data).
 
+### RS-145 — one sharing model: `shares`, `access::can`, every reader moved · C, then S · C (every line) · brief (C, 2026-12-16)
+**The design is `docs/design/SHARING.md` (D-57): build it as written.** Queue row 70. After row 51 (the 12-16 record);
+the migration ships in a Wednesday window with Nova's go (AGENTS.md rule 3).
+**Files:** a new migration in `crates/db/migrations/`; a new `crates/web/src/access.rs`; then the readers:
+`crates/web/src/apps/calendar.rs`, `crates/web/src/user_pages.rs`, `crates/web/src/apps/account.rs` (pages),
+`crates/web/src/apps/site_pages.rs` and `site_hosts.rs`, `crates/web/src/mcp.rs`, the purge sweep; their tests.
+1. **Migration (C writes; WORKFLOW §3):** `shares` as SHARING §3.2, its indexes, the delete triggers of §3.4 (every
+   object table, `users`, `groups`), and the §8 backfill. Drops nothing. A test on a fixture shaped like production
+   proves every object visible to every member before is visible after, except §1's listed fixes.
+2. **`access.rs` (C):** `can(db, caller, obj, need)` and the list predicate it exports (§3.5), with a property test
+   that a list and single reads agree for random shares, containers and callers. Strangers get 404 (§2.3 rule 3).
+3. **Readers (S; C reads every line):** calendar (the five checks named in §1 finding 1, both feeds, RSVP, the
+   single `.ics`), pages (new pages private, "Publish" adds the `anyone` share behind `may_publish`), sites and
+   drafts (`link`/`close` become relink/revoke), the MCP connector (drop its `crew` mapping). Emit iCalendar
+   `CLASS` (§6). Nothing outside `access.rs` reads `shares`.
+4. **The share sheet (S; C reviews):** one form for every type, works without JavaScript; widening confirms,
+   narrowing doesn't (§2.3 rule 2); links shown once, with label and expiry (§4.1).
+5. **Drive link shares (C; cryptography):** §4.3, key in the fragment.
+6. **The drop migration (C):** a window after step 1 has been live a week.
+**Done when:** SHARING §10's "Done when" holds and `scripts/gate.sh full` passes at each step.
+
 ## Parallelism map
 
 - After RS-01: RS-02 (C), RS-11, RS-13 and RS-21 (O) are all independent. RS-03 runs whenever.

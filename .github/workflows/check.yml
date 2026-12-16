@@ -114,6 +114,8 @@ jobs:
         run: node scripts/routes-rust.mjs --check
       - name: web-client
         run: node clients/web/oidc-rp.test.mjs
+      - name: mailcraft-token
+        run: node crates/web/static-pages/mailcraft.test.mjs
       - name: steps
         run: node scripts/steps-check.mjs
       - uses: crate-ci/typos@v1

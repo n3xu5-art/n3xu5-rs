@@ -9,14 +9,14 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 303 (303 distinct method/path pairs)
+- **Registrations:** 305 (305 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
 |---|---|---|---|---|
 | ANY | `/` | `root` | `crates/web/src/idp.rs:72` | idp |
-| GET | `/.well-known/jmap` | `session` | `crates/web/src/jmap/session.rs:56` | site |
-| OPTIONS | `/.well-known/jmap` | `preflight` | `crates/web/src/jmap/session.rs:56` | site |
+| GET | `/.well-known/jmap` | `session` | `crates/web/src/jmap/session.rs:59` | site |
+| OPTIONS | `/.well-known/jmap` | `preflight` | `crates/web/src/jmap/session.rs:59` | site |
 | GET | `/.well-known/matrix/client` | `matrix_discovery` | `crates/web/src/apps/chat.rs:26` | site |
 | GET | `/.well-known/oauth-authorization-server` | `as_metadata` | `crates/web/src/oidc.rs:66` | idp |
 | GET | `/.well-known/oauth-protected-resource` | `resource_metadata` | `crates/web/src/mcp.rs:64` | site |
@@ -129,7 +129,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/api/sites/{id}/uploads/{key}` | `upload` | `crates/web/src/apps/sites.rs:68` | site |
 | GET | `/api/sites/{id}/versions` | `versions` | `crates/web/src/apps/sites.rs:60` | site |
 | GET | `/api/sites/{id}/versions/{v}/files` | `version_files` | `crates/web/src/apps/sites.rs:61` | site |
-| GET | `/apps` | `apps` | `crates/web/src/apps/craft.rs:15` | site |
+| GET | `/apps` | `apps` | `crates/web/src/apps/craft.rs:22` | site |
+| GET | `/apps/mailcraft` | `mailcraft` | `crates/web/src/apps/craft.rs:23` | site |
+| GET | `/apps/mailcraft.mjs` | `mailcraft_module` | `crates/web/src/apps/craft.rs:24` | site |
 | GET | `/auth/callback` | `callback` | `crates/web/src/rp.rs:55` | site |
 | POST | `/auth/elevate` | `op_elevate` | `crates/web/src/apps/admin.rs:41` | site |
 | POST | `/auth/email` | `op_email` | `crates/web/src/apps/admin.rs:44` | site |
@@ -215,9 +217,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/jmap/api` | `api` | `crates/web/src/jmap/api.rs:36` | site |
 | GET | `/jmap/download/{account}/{blob}/{name}` | `download` | `crates/web/src/jmap/api.rs:37` | site |
 | OPTIONS | `/jmap/download/{account}/{blob}/{name}` | `session::preflight` | `crates/web/src/jmap/api.rs:37` | site |
-| GET | `/jmap/session` | `session` | `crates/web/src/jmap/session.rs:55` | site |
-| OPTIONS | `/jmap/session` | `preflight` | `crates/web/src/jmap/session.rs:55` | site |
-| OPTIONS | `/jmap/{*rest}` | `preflight` | `crates/web/src/jmap/session.rs:57` | site |
+| GET | `/jmap/session` | `session` | `crates/web/src/jmap/session.rs:58` | site |
+| OPTIONS | `/jmap/session` | `preflight` | `crates/web/src/jmap/session.rs:58` | site |
+| OPTIONS | `/jmap/{*rest}` | `preflight` | `crates/web/src/jmap/session.rs:60` | site |
 | ANY | `/join` | `join` | `crates/web/src/join.rs:31` | idp |
 | GET | `/learn` | `index` | `crates/web/src/apps/learn.rs:28` | site |
 | GET | `/learn/` | `\|\| async { Redirect::permanent("/learn") }` | `crates/web/src/apps/learn.rs:29` | site |

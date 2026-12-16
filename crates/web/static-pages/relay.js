@@ -16,7 +16,10 @@
   const frame = document.createElement('iframe');
   frame.title = app;
   frame.allow = 'clipboard-read; clipboard-write; fullscreen';
-  frame.src = `/${app}/${version}/index.html?host=parent` + (author ? '&author=' + encodeURIComponent(author) : '');
+  // The co-op page may name the member's account in our fragment (MailCraft, JMAP.md §4): pass
+  // it on to the app's frame. Fragments never reach a server; anything else in one is dropped.
+  const account = /^#account=[^&#\s]{3,320}$/.test(location.hash) ? location.hash : '';
+  frame.src = `/${app}/${version}/index.html?host=parent` + (author ? '&author=' + encodeURIComponent(author) : '') + account;
   document.body.appendChild(frame);
   const prefix = app + ':';
   const transferable = (data) => (data && data.bytes instanceof ArrayBuffer ? [data.bytes] : []);

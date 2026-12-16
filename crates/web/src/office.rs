@@ -9,6 +9,8 @@
 //!   builds' `HOSTING.md` (hashed files immutable, `index.html` revalidated).
 //! - `/relay.html` and `/relay.js`: our relay between the co-op page and the app's
 //!   same-origin `postMessage` bridge. The co-op origin is fixed by config.
+//! - `/host/<app>.js`: a script of ours that an app's own page loads first, for the few apps
+//!   that have one ([`HOST_SCRIPTS`]; MailCraft's names the member's JMAP account, JMAP.md §4).
 //! - Anything else: 404. No cookies are ever set here.
 //!
 //! Configured as `[[tenant]] kind = "office"` with `parent = "<coop domain>"` and optionally
@@ -26,6 +28,27 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 const RELAY_JS: &str = include_str!("../static-pages/relay.js");
+
+/// The apps whose page gets a script of ours, first in its `<head>`, and where on the co-op that
+/// page may connect besides this origin. Code, not config (JMAP.md §4, §6): one entry. The
+/// script is served at `/host/<app>.js`.
+const HOST_SCRIPTS: [HostScript; 1] = [HostScript {
+    app: "mailcraft",
+    js: include_str!("../static-pages/mailcraft-host.js"),
+    connect: crate::jmap::session::JMAP_PREFIX,
+}];
+
+struct HostScript {
+    app: &'static str,
+    js: &'static str,
+    /// A path on the co-op origin, ending in `/`: the page may connect there (CSP `connect-src`),
+    /// and its `n3xu5-jmap` meta names the session resource under it.
+    connect: &'static str,
+}
+
+fn host_script(app: &str) -> Option<&'static HostScript> {
+    HOST_SCRIPTS.iter().find(|h| h.app == app)
+}
 
 /// One pinned app, ready to serve.
 #[derive(Debug, Clone)]
@@ -82,13 +105,44 @@ fn inline_script_hashes(html: &str) -> Vec<String> {
     out
 }
 
-fn app_csp(parent_origin: &str, hashes: &[String]) -> String {
+/// `connect`: a path on the co-op the app may also connect to (its host script's), else none.
+fn app_csp(parent_origin: &str, hashes: &[String], connect: Option<&str>) -> String {
+    let connect = connect.map_or(String::new(), |p| format!(" {parent_origin}{p}"));
     format!(
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' {}; style-src 'self' 'unsafe-inline'; \
-         img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; \
+         img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'{connect}; worker-src 'self' blob:; \
          frame-ancestors 'self' {parent_origin}; base-uri 'none'; form-action 'none'",
         hashes.join(" ")
     )
+}
+
+/// `index.html` with the host script first in its `<head>`, after a meta naming the co-op's JMAP
+/// session (from config, never the request). Both are same-origin or not scripts, so the CSP's
+/// inline-script hashes, computed from the file as fetched, still hold.
+fn with_host_script(html: &str, host: &HostScript, parent_origin: &str) -> String {
+    let insert = format!(
+        "\n<meta name=\"n3xu5-jmap\" content=\"{}{}session\">\n<script src=\"/host/{}.js\"></script>",
+        crate::apps::esc(parent_origin),
+        host.connect,
+        host.app
+    );
+    let lower = html.to_ascii_lowercase();
+    // After `<head …>`; failing that, before anything else (a browser puts both in the head).
+    let at = lower
+        .find("<head")
+        .filter(|&i| {
+            matches!(
+                lower.as_bytes().get(i + 5),
+                Some(b'>' | b' ' | b'\t' | b'\n' | b'\r')
+            )
+        })
+        .and_then(|i| lower[i..].find('>').map(|j| i + j + 1))
+        .unwrap_or(0);
+    let mut out = String::with_capacity(html.len() + insert.len());
+    out.push_str(&html[..at]);
+    out.push_str(&insert);
+    out.push_str(&html[at..]);
+    out
 }
 
 impl OfficeSite {
@@ -113,7 +167,11 @@ impl OfficeSite {
             let dir = assets.join(&name).join(&m.version);
             let index = std::fs::read_to_string(dir.join("index.html"))
                 .map_err(|e| format!("{name} {}: {e} (run scripts/fetch-office.sh)", m.version))?;
-            let csp = app_csp(&parent_origin, &inline_script_hashes(&index));
+            let csp = app_csp(
+                &parent_origin,
+                &inline_script_hashes(&index),
+                host_script(&name).map(|h| h.connect),
+            );
             apps.insert(
                 name,
                 App {
@@ -250,6 +308,20 @@ pub async fn serve(site: &OfficeSite, req: Request) -> Response {
         }
         _ => {}
     }
+    if let Some(name) = path
+        .strip_prefix("/host/")
+        .and_then(|p| p.strip_suffix(".js"))
+    {
+        return match host_script(name).filter(|h| site.apps.contains_key(h.app)) {
+            Some(h) => with_headers(
+                h.js,
+                "text/javascript; charset=utf-8",
+                "default-src 'none'",
+                "no-cache",
+            ),
+            None => not_found(),
+        };
+    }
     let mut parts = path.trim_start_matches('/').splitn(3, '/');
     let (Some(name), Some(version), rest) = (parts.next(), parts.next(), parts.next()) else {
         return not_found();
@@ -271,6 +343,14 @@ pub async fn serve(site: &OfficeSite, req: Request) -> Response {
     let Ok(bytes) = tokio::fs::read(&file).await else {
         return not_found();
     };
+    let bytes = match host_script(name) {
+        Some(h) if rel == "index.html" => match String::from_utf8(bytes) {
+            Ok(html) => with_host_script(&html, h, &site.parent_origin).into_bytes(),
+            // Not text: served as fetched, and the app opens without the host script.
+            Err(e) => e.into_bytes(),
+        },
+        _ => bytes,
+    };
     let cache = if rel.ends_with(".html") {
         "no-cache"
     } else {
@@ -291,6 +371,45 @@ mod tests {
         let want = base64::engine::general_purpose::STANDARD
             .encode(Sha256::digest(b"\nimport init from './a.js';\n"));
         assert_eq!(h[0], format!("'sha256-{want}'"));
+    }
+
+    #[test]
+    fn the_host_script_goes_first_in_the_head_and_names_the_session_from_config() {
+        let h = host_script("mailcraft").unwrap();
+        let want = "\n<meta name=\"n3xu5-jmap\" content=\"https://n3xu5.art/jmap/session\">\n<script src=\"/host/mailcraft.js\"></script>";
+        let page = "<!DOCTYPE html><html><HEAD lang=x><script type=module>x</script></head></html>";
+        let out = with_host_script(page, h, "https://n3xu5.art");
+        assert_eq!(
+            out,
+            format!(
+                "<!DOCTYPE html><html><HEAD lang=x>{want}<script type=module>x</script></head></html>"
+            )
+        );
+        assert_eq!(
+            inline_script_hashes(&out),
+            inline_script_hashes(page),
+            "the loader hashes don't move"
+        );
+        // `<header>` isn't `<head>`; with no head at all, the insert leads the file.
+        let out = with_host_script("<header>x</header>", h, "https://n3xu5.art");
+        assert_eq!(out, format!("{want}<header>x</header>"));
+        assert_eq!(host_script("wordcraft").map(|h| h.app), None);
+        assert_eq!(
+            format!("{}session", h.connect),
+            crate::jmap::session::SESSION_PATH,
+            "the meta names the real session resource"
+        );
+    }
+
+    #[test]
+    fn only_an_app_with_a_host_script_may_connect_to_the_coop() {
+        let mail = app_csp("https://n3xu5.art", &[], Some("/jmap/"));
+        assert!(
+            mail.contains("connect-src 'self' https://n3xu5.art/jmap/;"),
+            "{mail}"
+        );
+        let other = app_csp("https://n3xu5.art", &[], None);
+        assert!(other.contains("connect-src 'self';"), "{other}");
     }
 
     #[test]

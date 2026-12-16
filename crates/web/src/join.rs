@@ -164,11 +164,8 @@ async fn register(
     if (f.invite.is_empty() && !open_signup) || f.handle.is_empty() || f.password.is_empty() {
         return Ok(Err("invite, handle, password required"));
     }
-    if !valid_handle(&f.handle) {
-        return Ok(Err("handle: 2-32 chars, alnum/_/-"));
-    }
-    if state.reserved_handle(&f.handle) || state.retired_handle(&f.handle).await? {
-        return Ok(Err("that handle is reserved"));
+    if let Some(problem) = handle_problem(state, &f.handle).await? {
+        return Ok(Err(problem));
     }
     // JS `length` counts UTF-16 units; for the 12-character floor, chars is the stricter count.
     if f.password.chars().count() < 12 {
@@ -197,16 +194,10 @@ async fn register(
         return Ok(Err("invalid or used invite"));
     };
     let pubkey = f.pgp_pubkey.trim();
-    let mut fpr = None;
-    if !pubkey.is_empty() {
-        let Ok(cert) = n3xu5_pgp::Cert::from_armored(pubkey) else {
-            return Ok(Err("unreadable pgp key"));
-        };
-        if !cert.can_encrypt(now_secs() as i64) {
-            return Ok(Err(NO_ENCRYPTION_SUBKEY));
-        }
-        fpr = Some(cert.fingerprint());
-    }
+    let fpr = match pgp_fingerprint(pubkey) {
+        Ok(fpr) => fpr,
+        Err(e) => return Ok(Err(e)),
+    };
     if inv.role == "crew" && fpr.is_none() {
         return Ok(Err("crew invites require a pgp public key"));
     }
@@ -269,14 +260,44 @@ async fn register(
     }))
 }
 
-/// Open sign-up: a plain member, no invite, no grants. Capped instance-wide per hour.
-async fn open_register(
+/// Why a handle can't be taken, before anyone looks for an account with it: the shape, then
+/// the reserved and retired lists. Invites, open sign-up and joining through a provider
+/// (`upstream`, RS-127) all ask this.
+pub(crate) async fn handle_problem(
     state: &AppState,
+    handle: &str,
+) -> Result<Option<&'static str>, AppError> {
+    if !valid_handle(handle) {
+        return Ok(Some("handle: 2-32 chars, alnum/_/-"));
+    }
+    if state.reserved_handle(handle) || state.retired_handle(handle).await? {
+        return Ok(Some("that handle is reserved"));
+    }
+    Ok(None)
+}
+
+/// An optional armored PGP public key: its fingerprint, or why it can't be used.
+fn pgp_fingerprint(pubkey: &str) -> Result<Option<String>, &'static str> {
+    if pubkey.is_empty() {
+        return Ok(None);
+    }
+    let Ok(cert) = n3xu5_pgp::Cert::from_armored(pubkey) else {
+        return Err("unreadable pgp key");
+    };
+    if !cert.can_encrypt(now_secs() as i64) {
+        return Err(NO_ENCRYPTION_SUBKEY);
+    }
+    Ok(Some(cert.fingerprint()))
+}
+
+/// Open sign-up's checks before an account is made, for a password join and a join through a
+/// provider alike: the instance-wide cap per rolling hour, then the optional PGP key. The key's
+/// fingerprint, or the reason to refuse.
+pub(crate) async fn open_checks(
     db: &sqlx::SqlitePool,
-    f: &JoinForm,
     per_hour: i64,
-    quota: Option<i64>,
-) -> Result<Result<Welcome, &'static str>, AppError> {
+    pubkey: &str,
+) -> Result<Result<Option<String>, &'static str>, AppError> {
     let recent: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM users WHERE joined_open = 1 AND created_at > unixepoch() - 3600",
     )
@@ -287,38 +308,75 @@ async fn open_register(
             "lots of people are joining right now: please try again in an hour",
         ));
     }
-    let pubkey = f.pgp_pubkey.trim();
-    let mut fpr = None;
-    if !pubkey.is_empty() {
-        let Ok(cert) = n3xu5_pgp::Cert::from_armored(pubkey) else {
-            return Ok(Err("unreadable pgp key"));
-        };
-        if !cert.can_encrypt(now_secs() as i64) {
-            return Ok(Err(NO_ENCRYPTION_SUBKEY));
-        }
-        fpr = Some(cert.fingerprint());
-    }
-    let Some(enrolled) = crate::split::enroll(state, &f.password, &f.auth_salt) else {
-        return Ok(Err("could not save that password"));
-    };
+    Ok(pgp_fingerprint(pubkey))
+}
+
+/// An open sign-up's account as stored: a plain member, `joined_open = 1`, no invite, no grants.
+pub(crate) struct OpenMember<'a> {
+    pub handle: &'a str,
+    pub pass_hash: &'a str,
+    pub auth_salt: Option<&'a str>,
+    pub auth_v: i64,
+    /// Already trimmed and checked by [`open_checks`]; empty for none.
+    pub pgp_pubkey: &'a str,
+    pub pgp_fpr: Option<&'a str>,
+    pub files_quota: Option<i64>,
+}
+
+/// Stores an [`OpenMember`]: its id, or "handle taken".
+pub(crate) async fn insert_open<'e, E>(
+    db: E,
+    m: &OpenMember<'_>,
+) -> Result<Result<i64, &'static str>, AppError>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
     let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
         "INSERT INTO users (js_enabled, handle, pass_hash, auth_salt, auth_v, role, pgp_pubkey, pgp_fpr, joined_open, files_quota) VALUES (1, ?, ?, ?, ?, 'user', ?, ?, 1, ?) RETURNING id",
     )
-    .bind(&f.handle)
-    .bind(&enrolled.pass_hash)
-    .bind(&enrolled.salt)
-    .bind(enrolled.v)
-    .bind((!pubkey.is_empty()).then_some(pubkey))
-    .bind(&fpr)
-    .bind(quota)
+    .bind(m.handle)
+    .bind(m.pass_hash)
+    .bind(m.auth_salt)
+    .bind(m.auth_v)
+    .bind((!m.pgp_pubkey.is_empty()).then_some(m.pgp_pubkey))
+    .bind(m.pgp_fpr)
+    .bind(m.files_quota)
     .fetch_one(db)
     .await;
     match inserted {
-        Ok(_) => Ok(Ok(Welcome {
-            handle: f.handle.clone(),
-            role: "user".into(),
-        })),
+        Ok(id) => Ok(Ok(id)),
         Err(e) if e.to_string().contains("UNIQUE") => Ok(Err("handle taken")),
         Err(e) => Err(e.into()),
     }
+}
+
+/// Open sign-up: a plain member, no invite, no grants. Capped instance-wide per hour.
+async fn open_register(
+    state: &AppState,
+    db: &sqlx::SqlitePool,
+    f: &JoinForm,
+    per_hour: i64,
+    quota: Option<i64>,
+) -> Result<Result<Welcome, &'static str>, AppError> {
+    let pubkey = f.pgp_pubkey.trim();
+    let fpr = match open_checks(db, per_hour, pubkey).await? {
+        Ok(fpr) => fpr,
+        Err(e) => return Ok(Err(e)),
+    };
+    let Some(enrolled) = crate::split::enroll(state, &f.password, &f.auth_salt) else {
+        return Ok(Err("could not save that password"));
+    };
+    let member = OpenMember {
+        handle: &f.handle,
+        pass_hash: &enrolled.pass_hash,
+        auth_salt: enrolled.salt.as_deref(),
+        auth_v: enrolled.v,
+        pgp_pubkey: pubkey,
+        pgp_fpr: fpr.as_deref(),
+        files_quota: quota,
+    };
+    Ok(insert_open(db, &member).await?.map(|_| Welcome {
+        handle: f.handle.clone(),
+        role: "user".into(),
+    }))
 }

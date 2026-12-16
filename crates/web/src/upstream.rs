@@ -7,6 +7,12 @@
 //!   ([`crate::idp::begin_session`], `first_factor = 'fed'`); an unlinked one gets a page that
 //!   names nobody.
 //!
+//! - RS-127, joining (§5): with open sign-up on, the unlinked page offers "Make a new n3xu5
+//!   account". The subject's key is held for fifteen minutes in an `upstream_logins` row of its
+//!   own, behind this browser's cookie, while `GET`/`POST /upstream/join` ask for a handle (and
+//!   optionally a PGP key) under open sign-up's rules. The account has no password
+//!   ([`crate::split::NO_PASSWORD`]), is linked, and is signed in with `first_factor = 'fed'`.
+//!
 //! Nothing a provider hands back is kept or logged: its code and tokens are dropped once the
 //! subject is known, and the subject is stored only as [`subject_key`]. Log lines and error pages
 //! name the step that failed and the provider's config id, never a value (AGENTS.md rule 7).
@@ -325,10 +331,14 @@ impl Client {
 /// How long a sign-in at a provider may take (§3.2).
 const PENDING_TTL: i64 = 600;
 
+/// How long an unlinked subject is held for a join (§5).
+const HOLD_TTL: i64 = 900;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/upstream/{id}/start", get(start))
         .route("/upstream/{id}/callback", get(callback))
+        .route("/upstream/join", get(join_form).post(join))
 }
 
 fn upstream_cookie(value: &str, max_age: i64) -> HeaderValue {
@@ -464,6 +474,8 @@ struct UnlinkedPage<'a> {
     host: &'a str,
     label: &'a str,
     login: String,
+    /// Open sign-up is on and the subject is held: offer "Make a new n3xu5 account".
+    join: bool,
 }
 
 /// Why a callback was refused: the step, for the log and the page. Never a value.
@@ -646,7 +658,7 @@ async fn callback(
     }
     let db = state.db().await;
     let row: Option<PendingRow> = match sqlx::query_as(
-        "DELETE FROM upstream_logins WHERE state_hash = ?
+        "DELETE FROM upstream_logins WHERE state_hash = ? AND subject_key IS NULL
          RETURNING provider, verifier, nonce, return_to, link_user_id, expires_at",
     )
     .bind(sha256_hex(q_state))
@@ -692,6 +704,8 @@ async fn callback(
         Ok(l) => l,
         Err(e) => return AppError::from(e).into_response(),
     };
+    // The browser's cookie afterwards: cleared, unless it now points at a join's hold.
+    let mut next_cookie = upstream_cookie("", 0);
     let mut res = match linked {
         None => {
             tracing::info!(provider = %up.id, "upstream sign-in: not linked");
@@ -702,12 +716,24 @@ async fn callback(
                 ),
                 None => "/login".to_string(),
             };
+            let join = if state.0.config.join.open {
+                match hold(&db, &up.id, &key, row.return_to.as_deref()).await {
+                    Ok(h) => {
+                        next_cookie = upstream_cookie(&h, HOLD_TTL);
+                        true
+                    }
+                    Err(e) => return e.into_response(),
+                }
+            } else {
+                false
+            };
             page(
                 StatusCode::OK,
                 UnlinkedPage {
                     host,
                     label: &up.label,
                     login,
+                    join,
                 }
                 .render(),
             )
@@ -740,6 +766,271 @@ async fn callback(
             }
         }
     };
+    res.headers_mut().append(SET_COOKIE, next_cookie);
+    res
+}
+
+// ── joining through a provider (§5, RS-127) ──────────────────────────────────────────────
+
+/// Holds an unlinked subject's key for a join: a row of its own, under a fresh random state
+/// that only this browser's cookie carries. `verifier` and `nonce` are empty: a hold is never a
+/// sign-in in flight, and the callback won't take one.
+async fn hold(
+    db: &sqlx::SqlitePool,
+    provider: &str,
+    key: &str,
+    return_to: Option<&str>,
+) -> Result<String, AppError> {
+    let state = crate::idp::new_token();
+    sqlx::query(
+        "INSERT INTO upstream_logins (state_hash, provider, verifier, nonce, return_to, subject_key, expires_at)
+         VALUES (?, ?, '', '', ?, ?, unixepoch() + ?)",
+    )
+    .bind(sha256_hex(&state))
+    .bind(provider)
+    .bind(return_to)
+    .bind(key)
+    .bind(HOLD_TTL)
+    .execute(db)
+    .await?;
+    Ok(state)
+}
+
+#[derive(sqlx::FromRow)]
+struct Held {
+    provider: String,
+    return_to: Option<String>,
+    subject_key: String,
+}
+
+/// This browser's unexpired hold, if it has one.
+async fn held(db: &sqlx::SqlitePool, headers: &HeaderMap) -> Result<Option<Held>, AppError> {
+    let Some(c) = token(headers, crate::cookies::upstream()) else {
+        return Ok(None);
+    };
+    Ok(sqlx::query_as(
+        "SELECT provider, return_to, subject_key FROM upstream_logins
+          WHERE state_hash = ? AND subject_key IS NOT NULL AND expires_at > unixepoch()",
+    )
+    .bind(sha256_hex(&c))
+    .fetch_optional(db)
+    .await?)
+}
+
+const R_HOLD: Refusal = Refusal::new(
+    "hold",
+    "This sign-up wasn't started in this browser, or it took longer than fifteen minutes. Sign in with your provider again.",
+);
+
+#[derive(Template)]
+#[template(path = "idp/upstream_join.html")]
+struct JoinPage<'a> {
+    host: &'a str,
+    label: &'a str,
+    handle: &'a str,
+    error: Option<&'a str>,
+}
+
+#[derive(Template)]
+#[template(path = "idp/upstream_welcome.html")]
+struct WelcomePage<'a> {
+    host: &'a str,
+    handle: &'a str,
+    label: &'a str,
+    next: &'a str,
+}
+
+fn label_of<'a>(state: &'a AppState, provider: &str) -> &'a str {
+    state
+        .0
+        .upstreams
+        .iter()
+        .find(|u| u.id == provider)
+        .map_or("provider", |u| u.label.as_str())
+}
+
+/// `GET /upstream/join`: the join form, minus the password, for the subject this browser holds.
+/// Nothing from the provider is filled in (§5): suggesting its username would tie the two in
+/// public.
+async fn join_form(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    let host = t.domain.as_str();
+    if !state.0.config.join.open {
+        return AppError::not_found().into_response();
+    }
+    let db = state.db().await;
+    let held = match held(&db, &headers).await {
+        Ok(h) => h,
+        Err(e) => return e.into_response(),
+    };
+    let Some(h) = held else {
+        tracing::warn!(step = R_HOLD.step, "upstream join refused");
+        return refused(host, R_HOLD.status, R_HOLD.msg);
+    };
+    page(
+        StatusCode::OK,
+        JoinPage {
+            host,
+            label: label_of(&state, &h.provider),
+            handle: "",
+            error: None,
+        }
+        .render(),
+    )
+}
+
+#[derive(Deserialize)]
+struct JoinForm {
+    #[serde(default)]
+    handle: String,
+    #[serde(default)]
+    pgp_pubkey: String,
+}
+
+/// `POST /upstream/join`: open sign-up's rules (`join::handle_problem`, `join::open_checks`,
+/// `join::insert_open`), with `pass_hash = '!'`, `auth_v = 1` and no salt, and the link. The
+/// hold is used once, inside the same transaction, so two tabs can't both join with it, and a
+/// subject linked meanwhile is refused. Then the account is signed in as a linked sign-in is.
+async fn join(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    headers: HeaderMap,
+    axum::Form(f): axum::Form<JoinForm>,
+) -> Response {
+    let host = t.domain.as_str();
+    let cfg = &state.0.config.join;
+    if !cfg.open {
+        return AppError::not_found().into_response();
+    }
+    if !crate::idp::origin_ok(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response();
+    }
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response();
+    }
+    let db = state.db().await;
+    let h = match held(&db, &headers).await {
+        Ok(Some(h)) => h,
+        Ok(None) => {
+            tracing::warn!(step = R_HOLD.step, "upstream join refused");
+            return refused(host, R_HOLD.status, R_HOLD.msg);
+        }
+        Err(e) => return e.into_response(),
+    };
+    let label = label_of(&state, &h.provider);
+    let again = |error: &str| {
+        page(
+            StatusCode::OK,
+            JoinPage {
+                host,
+                label,
+                handle: &f.handle,
+                error: Some(error),
+            }
+            .render(),
+        )
+    };
+    let handle = f.handle.as_str();
+    match crate::join::handle_problem(&state, handle).await {
+        Ok(Some(problem)) => return again(problem),
+        Ok(None) => {}
+        Err(e) => return e.into_response(),
+    }
+    let pubkey = f.pgp_pubkey.trim();
+    let fpr = match crate::join::open_checks(&db, cfg.open_per_hour, pubkey).await {
+        Ok(Ok(fpr)) => fpr,
+        Ok(Err(e)) => return again(e),
+        Err(e) => return e.into_response(),
+    };
+    let made = async {
+        let mut tx = db.begin().await?;
+        let cookie = token(&headers, crate::cookies::upstream()).unwrap_or_default();
+        let used = sqlx::query(
+            "DELETE FROM upstream_logins
+              WHERE state_hash = ? AND subject_key = ? AND expires_at > unixepoch()",
+        )
+        .bind(sha256_hex(&cookie))
+        .bind(&h.subject_key)
+        .execute(&mut *tx)
+        .await?;
+        if used.rows_affected() == 0 {
+            return Ok::<_, AppError>(Err(None));
+        }
+        let linked: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM upstream_links WHERE subject_key = ?")
+                .bind(&h.subject_key)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if linked.is_some() {
+            return Ok(Err(Some(
+                "This account at the provider was linked to a n3xu5 account meanwhile. Sign in with the provider again to use it.",
+            )));
+        }
+        let member = crate::join::OpenMember {
+            handle,
+            pass_hash: crate::split::NO_PASSWORD,
+            auth_salt: None,
+            auth_v: 1,
+            pgp_pubkey: pubkey,
+            pgp_fpr: fpr.as_deref(),
+            files_quota: state.0.config.files.open_signup_quota,
+        };
+        let id = match crate::join::insert_open(&mut *tx, &member).await? {
+            Ok(id) => id,
+            // The hold comes back with the rollback, so they can pick another handle.
+            Err(e) => return Ok(Err(Some(e))),
+        };
+        sqlx::query("INSERT INTO upstream_links (user_id, provider, subject_key) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(&h.provider)
+            .bind(&h.subject_key)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Ok(id))
+    }
+    .await;
+    let id = match made {
+        Ok(Ok(id)) => id,
+        Ok(Err(None)) => {
+            tracing::warn!(step = R_HOLD.step, "upstream join refused");
+            return refused(host, R_HOLD.status, R_HOLD.msg);
+        }
+        Ok(Err(Some(e))) => return again(e),
+        Err(e) => return e.into_response(),
+    };
+    tracing::info!(provider = %h.provider, user_id = id, "upstream join");
+    let return_to = h.return_to.as_deref().filter(|r| valid_return_to(r));
+    let signed_in = match crate::idp::begin_session(&state, &db, id, "user", return_to, "fed").await
+    {
+        Ok(r) => r,
+        Err(e) => return e.into_response(),
+    };
+    // The welcome page in the redirect's place: the session cookie it set, and its address as
+    // the way on (the app, or a second-factor step where the instance asks for one).
+    let next = signed_in
+        .headers()
+        .get(axum::http::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("/")
+        .to_string();
+    let mut res = page(
+        StatusCode::OK,
+        WelcomePage {
+            host,
+            handle,
+            label,
+            next: &next,
+        }
+        .render(),
+    );
+    for c in signed_in.headers().get_all(SET_COOKIE) {
+        res.headers_mut().append(SET_COOKIE, c.clone());
+    }
     res.headers_mut().append(SET_COOKIE, upstream_cookie("", 0));
     res
 }

@@ -407,6 +407,12 @@ struct Flow {
 }
 
 async fn flow() -> Flow {
+    flow_with("", "").await
+}
+
+/// [`flow`], with more of n3xu5's config: `top` as top-level keys, `extra` as tables (such as
+/// `[join]`).
+async fn flow_with(top: &str, extra: &str) -> Flow {
     let up_seed = seed_file(json!([
         { "client_id": "client-peer", "secret": PEER_SECRET, "redirects": [PEER_CB],
           "label": "n3xu5 downstream", "first_party": true },
@@ -442,11 +448,13 @@ async fn flow() -> Flow {
             static_dir = "{ROOT}/static"
             test_mode = true
             seed = "{}"
+            {top}
             [[tenant]]
             domain = "{HOST}"
             kind = "idp"
             email_domain = "n3xu5.art"
             {}{}
+            {extra}
             "#,
             seed.display(),
             entry("peer", "oidc", Some(UP_ISSUER), &peer, "label = \"Peer\"")
@@ -866,4 +874,223 @@ async fn github_signs_in_by_numeric_id_and_never_logs_the_token() {
     ] {
         assert!(!text.contains(secret), "{secret} is in the log");
     }
+}
+
+// ── RS-127: making an account through a provider ─────────────────────────────────────────
+
+const OPEN: &str = "[join]\nopen = true\n";
+
+impl Flow {
+    /// An unlinked sign-in at the provider, landing on the unlinked page.
+    async fn unlinked(&mut self, return_to: &str) -> Res {
+        let back = self.sign_in_at_provider(return_to).await;
+        let r = self.c.get(&path_of(&back)).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r
+    }
+
+    async fn join(&mut self, handle: &str) -> Res {
+        self.c.post("/upstream/join", &[("handle", handle)]).await
+    }
+
+    async fn count(&self, sql: &'static str) -> i64 {
+        sqlx::query_scalar(sql)
+            .fetch_one(&self.state.db().await)
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_new_account_is_made_through_a_provider_linked_and_signed_in() {
+    let mut f = flow_with("", OPEN).await;
+    let page = f.unlinked("").await;
+    assert!(
+        page.body.contains(r#"href="/upstream/join""#),
+        "{}",
+        page.body
+    );
+
+    let form = f.c.get("/upstream/join").await;
+    assert_eq!(form.status, StatusCode::OK, "{}", form.body);
+    assert!(!form.body.contains("type=\"password\""), "{}", form.body);
+    // Nothing from the provider is filled in: carol's handle there isn't offered here.
+    assert!(!form.body.contains("carol"), "{}", form.body);
+
+    let r = f.join("newbie").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("Welcome, newbie"), "{}", r.body);
+    assert!(r.body.contains("Your other devices"), "{}", r.body);
+    let (pass_hash, salt, v, open): (String, Option<String>, i64, i64) = sqlx::query_as(
+        "SELECT pass_hash, auth_salt, auth_v, joined_open FROM users WHERE handle = 'newbie'",
+    )
+    .fetch_one(&f.state.db().await)
+    .await
+    .unwrap();
+    assert_eq!((pass_hash.as_str(), salt, v, open), ("!", None, 1, 1));
+    assert_eq!(
+        f.session("newbie").await,
+        Some(("full".into(), "fed".into()))
+    );
+    assert_eq!(
+        f.c.jar.get("n3xu5_upstream").map(String::as_str),
+        Some(""),
+        "the hold's cookie is cleared"
+    );
+    assert_eq!(f.count("SELECT COUNT(*) FROM upstream_logins").await, 0);
+
+    // The link works: the next sign-in at the provider lands in the new account.
+    f.c.post("/logout", &[]).await;
+    let back = f.sign_in_at_provider("").await;
+    let done = f.c.get(&path_of(&back)).await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    assert_eq!(
+        f.session("newbie").await,
+        Some(("full".into(), "fed".into()))
+    );
+    assert_eq!(
+        f.count("SELECT COUNT(*) FROM upstream_links WHERE last_used_at IS NOT NULL")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn with_open_sign_up_off_the_choice_is_hidden_and_the_post_refused() {
+    let mut f = flow().await;
+    let page = f.unlinked("").await;
+    assert!(!page.body.contains("/upstream/join"), "{}", page.body);
+    assert_eq!(f.count("SELECT COUNT(*) FROM upstream_logins").await, 0);
+    assert_eq!(
+        f.c.get("/upstream/join").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(f.join("newbie").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        f.count("SELECT COUNT(*) FROM users WHERE handle = 'newbie'")
+            .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn the_per_hour_cap_applies_and_the_hold_survives_a_refusal() {
+    let mut f = flow_with("", "[join]\nopen = true\nopen_per_hour = 1\n").await;
+    f.unlinked("").await;
+    sqlx::query("UPDATE users SET joined_open = 1, created_at = unixepoch() WHERE handle = 'bob'")
+        .execute(&f.state.db().await)
+        .await
+        .unwrap();
+    let r = f.join("newbie").await;
+    assert!(r.body.contains("lots of people are joining"), "{}", r.body);
+    assert_eq!(
+        f.count("SELECT COUNT(*) FROM users WHERE handle = 'newbie'")
+            .await,
+        0
+    );
+    // A bad or taken handle gets the form back, and the same hold still works.
+    assert!(f.join("x").await.body.contains("handle: 2-32 chars"));
+    sqlx::query("UPDATE users SET joined_open = 0 WHERE handle = 'bob'")
+        .execute(&f.state.db().await)
+        .await
+        .unwrap();
+    assert!(f.join("bob").await.body.contains("handle taken"));
+    assert!(f.join("newbie").await.body.contains("Welcome, newbie"));
+}
+
+#[tokio::test]
+async fn an_expired_or_missing_hold_is_refused() {
+    let mut f = flow_with("", OPEN).await;
+    f.unlinked("").await;
+    sqlx::query("UPDATE upstream_logins SET expires_at = unixepoch() - 1")
+        .execute(&f.state.db().await)
+        .await
+        .unwrap();
+    for r in [f.c.get("/upstream/join").await, f.join("newbie").await] {
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert!(r.body.contains("fifteen minutes"), "{}", r.body);
+    }
+    // Another browser, with no hold of its own.
+    let mut other = Client::on(&f.state);
+    let r = other.post("/upstream/join", &[("handle", "newbie")]).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(
+        f.count("SELECT COUNT(*) FROM users WHERE handle = 'newbie'")
+            .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_hold_is_never_taken_as_a_sign_in_in_flight() {
+    let mut f = flow_with("", OPEN).await;
+    f.unlinked("").await;
+    let hold = f.c.jar["n3xu5_upstream"].clone();
+    let r =
+        f.c.get(&format!("/upstream/peer/callback?state={hold}&code=x"))
+            .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    // Still there for the join.
+    f.c.jar.insert("n3xu5_upstream".into(), hold);
+    assert!(f.join("newbie").await.body.contains("Welcome, newbie"));
+}
+
+#[tokio::test]
+async fn the_salt_answer_for_an_account_with_no_password_is_nobodys() {
+    let mut f = flow_with("password_split = true", OPEN).await;
+    f.unlinked("").await;
+    assert!(f.join("newbie").await.body.contains("Welcome, newbie"));
+    let ask = |handle: &str| {
+        let state = f.state.clone();
+        let handle = handle.to_string();
+        async move {
+            let mut c = Client::on(&state);
+            c.send(
+                Request::builder()
+                    .method("POST")
+                    .uri("/login/salt")
+                    .header("content-type", "application/json")
+                    .header("origin", format!("https://{HOST}")),
+                Body::from(json!({ "handle": handle }).to_string()),
+            )
+            .await
+        }
+    };
+    let new = ask("newbie").await;
+    assert_eq!(new.status, StatusCode::OK, "{}", new.body);
+    let fake: Value = serde_json::from_str(&new.body).unwrap();
+    assert_eq!(fake["v"], 1);
+    assert_eq!(fake["salt"].as_str().unwrap().len(), 24);
+    // The same shape as for a handle nobody has; and stable, as a made-up salt is.
+    let nobody: Value = serde_json::from_str(&ask("nobody-here").await.body).unwrap();
+    assert_eq!(nobody["v"], 1);
+    assert_ne!(nobody["salt"], fake["salt"]);
+    let again: Value = serde_json::from_str(&ask("newbie").await.body).unwrap();
+    assert_eq!(again, fake);
+}
+
+#[tokio::test]
+async fn a_second_join_with_the_same_subject_is_refused() {
+    let mut f = flow_with("", OPEN).await;
+    // Two tabs: two holds for the same subject, each behind its own cookie.
+    f.unlinked("").await;
+    let first = f.c.jar["n3xu5_upstream"].clone();
+    f.unlinked("").await;
+    let second = f.c.jar["n3xu5_upstream"].clone();
+    assert_ne!(first, second);
+    assert!(f.join("newbie").await.body.contains("Welcome, newbie"));
+    f.c.jar.insert("n3xu5_upstream".into(), first);
+    let r = f.join("another").await;
+    assert!(
+        r.body.contains("linked to a n3xu5 account meanwhile"),
+        "{}",
+        r.body
+    );
+    assert!(!r.body.contains("newbie"), "{}", r.body);
+    assert_eq!(
+        f.count("SELECT COUNT(*) FROM users WHERE handle = 'another'")
+            .await,
+        0
+    );
+    assert_eq!(f.count("SELECT COUNT(*) FROM upstream_links").await, 1);
 }

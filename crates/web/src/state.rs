@@ -70,7 +70,7 @@ pub struct Inner {
     pub upstream_client: std::sync::RwLock<crate::upstream::Client>,
     /// Members or group owners with an upload in flight (RS-111, D-47).
     pub upload_slots: std::sync::Mutex<std::collections::HashSet<i64>>,
-    /// At most four upload bodies buffering at once (RS-111, D-47).
+    /// At most four uploads streaming in at once (RS-111, D-47); each holds a few store parts.
     pub upload_bodies: tokio::sync::Semaphore,
     /// JMAP requests in flight per account, `maxConcurrentRequests` permits each (RS-135).
     /// Idle entries are dropped on the next call.

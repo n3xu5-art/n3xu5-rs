@@ -1,6 +1,6 @@
 # JMAP on n3xu5d, for MailCraft (D-51, step 2): design note
 
-**Status: proposed 2026-11-27; token, session, mail methods and downloads built 11-27, not deployed. Still to do: the office host script, relay and CSP (§4, §6), and the conformance test against `mailcraft-jmap` (§7).** This is step 2 of `MAILCRAFT.md` §5: MailCraft's
+**Status: proposed 2026-11-27; token, session, mail methods and downloads built 11-27; the office host script, relay, co-op page and CSP (§4, §6) built 12-16; none deployed. Still to do: the conformance test against `mailcraft-jmap` and the browser check (§7).** This is step 2 of `MAILCRAFT.md` §5: MailCraft's
 browser build lists a member's n3xu5 mail. It can't open that mail yet, because opening needs the
 page key holder (step 3). The note covers three things:
 
@@ -165,8 +165,9 @@ each one. It needs only the fragment copy.
 `e.source` is its own relay frame. To answer, it calls `POST /api/jmap/token` and posts the reply
 back to the relay frame at the office origin. It mints a fresh token on each request.
 MailCraft asks at every Send/Receive and download, but a run is a handful of requests. If that
-proves too many, the page reuses an unexpired token for up to five minutes. That's a judgment to
-make from measurement, not now.
+proves too many, the page reuses an unexpired token for up to five minutes. As built (12-16) the page
+does reuse one for five minutes, because `MAX_LIVE` is 20 and a mailbox's downloads could pass that
+in one run; measuring may still change it.
 
 ## 5. n3xu5 mail as JMAP
 
@@ -371,7 +372,7 @@ Writing our own copy of the types would be the second way, so don't.
 | `crates/web/src/jmap/api.rs` | the request dispatcher, back-references, limits | Sonnet, strongest model reviews; **built 11-27** by the strongest model, with `tests/jmap_mail.rs` |
 | `crates/web/src/jmap/mail.rs` | Mailbox, Email and Thread from the rows | Sonnet, strongest model reviews; **built 11-27** by the strongest model, with `tests/jmap_mail.rs` |
 | `crates/web/src/jmap/message.rs` | the pure builder and its size function | Sonnet, strongest model reviews; **built 11-27** by the strongest model, with `tests/jmap_mail.rs` |
-| office host insert, `/host/mailcraft.js`, relay fragment, CSP, co-op opener | §4 and §6 | Sonnet, strongest model reviews (it carries the token) |
+| office host insert, `/host/mailcraft.js`, relay fragment, CSP, co-op opener | §4 and §6 | Sonnet, strongest model reviews (it carries the token); **built 12-16** by the strongest model: `office.rs` `HOST_SCRIPTS`, `static-pages/mailcraft-host.js`, `relay.js`, `/apps/mailcraft` in `apps/craft.rs` with `static-pages/mailcraft.mjs`, tests in `tests/office.rs` and `static-pages/mailcraft.test.mjs` |
 
 Add `crates/web/src/jmap/token.rs` to the path lists in `WORKFLOW.md` §3 and
 `scripts/review-check.sh` in the same commit that creates it.

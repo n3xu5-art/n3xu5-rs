@@ -217,7 +217,13 @@ async fn saving_over_a_file_replaces_it_for_its_owner_only() {
             Body::from(vec![2u8; 64]),
         )
         .await;
-    assert_eq!(r.body, r#"{"ok":true,"id":1,"replaced":true}"#);
+    // The reply also carries the new version, for a conditional save next time (DRIVE-ADAPTER.md §5).
+    assert!(
+        r.body
+            .starts_with(r#"{"ok":true,"id":1,"replaced":true,"version":""#),
+        "{}",
+        r.body
+    );
     let (size, name_ct, new_key): (i64, String, String) =
         sqlx::query_as("SELECT size, name_ct, r2_key FROM user_files WHERE id = 1")
             .fetch_one(&state.db().await)
@@ -272,34 +278,192 @@ async fn an_office_host_needs_a_coop_parent() {
     }
 }
 
-/// D-51: MailCraft is pinned like a Craft app and listed on `/apps` under its own heading, with
-/// its own makers named, and not as an app that opens from Drive (it has no bridge yet).
-#[tokio::test]
-async fn apps_lists_mailcraft_under_mail_with_its_own_credit() {
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("office-assets-mail");
+/// A fixture with MailCraft (and WordCraft beside it), in a folder of its own.
+fn mail_assets() -> std::path::PathBuf {
+    let dir = assets();
     let app = dir.join("mailcraft/0.15.0");
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(
         dir.join("MANIFEST.json"),
-        r#"{"apps":{"mailcraft":{"version":"0.15.0","sha256":"x","source":"https://github.com/UCSLabs/mailcraft/releases/tag/v0.15.0","zip":"x"}}}"#,
+        r#"{"apps":{"wordcraft":{"version":"0.12.0","sha256":"x","source":"x","zip":"x"},"mailcraft":{"version":"0.15.0","sha256":"x","source":"https://github.com/UCSLabs/mailcraft/releases/tag/v0.15.0","zip":"x"}}}"#,
     )
     .unwrap();
-    std::fs::write(app.join("index.html"), "<!DOCTYPE html><html></html>").unwrap();
+    std::fs::write(
+        app.join("index.html"),
+        format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><script type=\"module\">{LOADER}</script></head><body></body></html>"),
+    )
+    .unwrap();
+    dir
+}
+
+async fn mail_state() -> AppState {
     let office = format!(
         "[[tenant]]\ndomain = \"{OFFICE}\"\nkind = \"office\"\n[tenant.office]\nparent = \"{COOP}\"\nassets = \"{}\"",
-        dir.display()
+        mail_assets().display()
     );
-    let state = AppState::build(config(&office)).await.unwrap();
+    AppState::build(config(&office)).await.unwrap()
+}
+
+/// D-51: MailCraft is pinned like a Craft app and listed on `/apps` under its own heading, with
+/// its own makers named, and not as an app that opens from Drive (it has no bridge yet). Its card
+/// opens the co-op page around it, which brings the member's mail (JMAP.md §4).
+#[tokio::test]
+async fn apps_lists_mailcraft_under_mail_with_its_own_credit() {
+    let state = mail_state().await;
     let page = on(&state, COOP, Some("bob")).get("/apps").await;
     assert_eq!(page.status, StatusCode::OK);
     let body = page.body;
     assert!(body.contains("mail and calendar"), "{body}");
+    assert!(body.contains("href=\"/apps/mailcraft\""), "{body}");
     assert!(
-        body.contains(&format!("href=\"https://{OFFICE}/mailcraft/0.15.0/\"")),
-        "{body}"
+        body.contains(&format!("href=\"https://{OFFICE}/wordcraft/0.12.0/\"")),
+        "the other apps still open on the office host: {body}"
     );
     assert!(body.contains("github.com/UCSLabs/mailcraft"), "{body}");
     let card = &body[body.find("id=\"mailcraft\"").unwrap()..];
     let card = &card[..card.find("</a>").unwrap()];
     assert!(!card.contains("opens from drive"), "{card}");
+}
+
+/// JMAP.md §4 and §6: MailCraft's own page gets our host script first and a meta naming the
+/// co-op's session from config; its CSP may connect to the co-op's `/jmap/` and nowhere else.
+/// No other app gets either.
+#[tokio::test]
+async fn mailcrafts_page_gets_the_host_script_and_may_connect_only_to_jmap() {
+    let state = mail_state().await;
+    let mut o = on(&state, OFFICE, None);
+
+    let page = o.get("/mailcraft/0.15.0/").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(
+        page.body.starts_with(
+            "<!DOCTYPE html><html><head>\n<meta name=\"n3xu5-jmap\" content=\"https://n3xu5.art/jmap/session\">\n<script src=\"/host/mailcraft.js\"></script><meta charset=\"utf-8\">"
+        ),
+        "{}",
+        page.body
+    );
+    let csp = page.headers["content-security-policy"].to_str().unwrap();
+    assert!(
+        csp.contains("connect-src 'self' https://n3xu5.art/jmap/;"),
+        "{csp}"
+    );
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let hash =
+        base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(LOADER.as_bytes()));
+    assert!(csp.contains(&format!("'sha256-{hash}'")), "{csp}");
+    // A query string doesn't change what the page is.
+    let framed = o.get("/mailcraft/0.15.0/index.html?host=parent").await;
+    assert_eq!(framed.body, page.body);
+
+    let js = o.get("/host/mailcraft.js").await;
+    assert_eq!(js.status, StatusCode::OK);
+    assert_eq!(js.headers["content-type"], "text/javascript; charset=utf-8");
+    assert_eq!(js.headers["content-security-policy"], "default-src 'none'");
+    for part in [
+        "window.mailcraftJmap",
+        "meta[name=\"n3xu5-jmap\"]",
+        "'mailcraft:n3xu5-token-request'",
+        "if (window.parent === window) return;",
+    ] {
+        assert!(js.body.contains(part), "{part}");
+    }
+
+    let word = o.get("/wordcraft/0.12.0/").await;
+    assert!(!word.body.contains("n3xu5-jmap"), "{}", word.body);
+    let wcsp = word.headers["content-security-policy"].to_str().unwrap();
+    assert!(wcsp.contains("connect-src 'self';"), "{wcsp}");
+    for path in [
+        "/host/wordcraft.js",
+        "/host/x.js",
+        "/host/",
+        "/host/mailcraft",
+    ] {
+        assert_eq!(o.get(path).await.status, StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // An office host without MailCraft serves no host script for it.
+    let plain = state_without_mailcraft().await;
+    assert_eq!(
+        on(&plain, OFFICE, None)
+            .get("/host/mailcraft.js")
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    // The relay hands an account fragment on to the app's frame, and nothing else.
+    let relay = o.get("/relay.js").await.body;
+    assert!(
+        relay.contains("/^#account=[^&#\\s]{3,320}$/.test(location.hash)"),
+        "{relay}"
+    );
+}
+
+async fn state_without_mailcraft() -> AppState {
+    state().await
+}
+
+/// JMAP.md §4: the co-op page frames MailCraft through the relay with the member's address in the
+/// fragment, may frame only the office host, and brings the script that answers token requests.
+#[tokio::test]
+async fn the_mailcraft_page_frames_the_relay_with_the_members_address() {
+    let state = mail_state().await;
+
+    let anon = on(&state, COOP, None).get("/apps/mailcraft").await;
+    assert!(!anon.body.contains("relay.html"), "signed out: no frame");
+
+    let mut bob = on(&state, COOP, Some("bob"));
+    let page = bob.get("/apps/mailcraft").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(
+        !page.body.contains("relay.html"),
+        "JS off: nothing to frame"
+    );
+    assert!(
+        page.body
+            .contains(&format!("href=\"https://{OFFICE}/mailcraft/0.15.0/\"")),
+        "JS off: MailCraft on its own: {}",
+        page.body
+    );
+
+    sqlx::query("UPDATE users SET js_enabled = 1 WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let page = bob.get("/apps/mailcraft").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(
+        page.body.contains(&format!(
+            "data-office=\"https://{OFFICE}\" src=\"https://{OFFICE}/relay.html?app=mailcraft&v=0.15.0#account=bob@{COOP}\""
+        )),
+        "{}",
+        page.body
+    );
+    assert!(
+        page.body
+            .contains("<script src=\"/apps/mailcraft.mjs\" type=\"module\"></script>")
+    );
+    let csp = page.headers["content-security-policy"].to_str().unwrap();
+    assert!(
+        csp.ends_with(&format!("; frame-src https://{OFFICE}")),
+        "{csp}"
+    );
+
+    let module = bob.get("/apps/mailcraft.mjs").await;
+    assert_eq!(
+        module.headers["content-type"],
+        "text/javascript; charset=utf-8"
+    );
+    for part in [
+        "e.origin !== officeOrigin || e.source !== frame.contentWindow",
+        "fetch('/api/jmap/token', { method: 'POST'",
+        "type: 'mailcraft:n3xu5-token', id: d.id",
+    ] {
+        assert!(module.body.contains(part), "{part}");
+    }
+
+    // A site whose office host has no MailCraft has no such page.
+    let plain = state_without_mailcraft().await;
+    let r = on(&plain, COOP, Some("bob")).get("/apps/mailcraft").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
 }

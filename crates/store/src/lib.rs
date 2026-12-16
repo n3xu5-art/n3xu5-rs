@@ -12,7 +12,7 @@ use futures_util::stream::BoxStream;
 use object_store::local::LocalFileSystem;
 use object_store::memory::InMemory;
 use object_store::path::Path;
-use object_store::{ObjectStore, ObjectStoreExt};
+use object_store::{ObjectStore, ObjectStoreExt, WriteMultipart};
 
 /// A stream of an object's bytes, as `get_stream` returns it.
 pub type ChunkStream = BoxStream<'static, Result<Bytes, StoreError>>;
@@ -162,6 +162,18 @@ impl Store {
         Ok(())
     }
 
+    /// Start writing an object a piece at a time, so a large body never sits whole in memory.
+    /// Nothing is at `key` until [`Upload::finish`]; [`Upload::abort`], or dropping the
+    /// `Upload`, leaves nothing behind.
+    pub async fn begin(&self, ns: Namespace, key: &Key) -> Result<Upload, StoreError> {
+        let location = Store::location(ns, key)?;
+        let upload = self.inner.put_multipart(&location).await?;
+        Ok(Upload {
+            parts: WriteMultipart::new_with_chunk_size(upload, Upload::PART),
+            written: 0,
+        })
+    }
+
     pub async fn get(&self, ns: Namespace, key: &Key) -> Result<Option<Bytes>, StoreError> {
         let location = Store::location(ns, key)?;
         match self.inner.get(&location).await {
@@ -259,6 +271,46 @@ impl Store {
             store: "local",
             source: Box::new(err),
         })
+    }
+}
+
+/// An object being written by [`Store::begin`]. At most [`Upload::IN_FLIGHT`] parts of
+/// [`Upload::PART`] bytes are held at once, so one upload holds about 15 MiB however large it is.
+pub struct Upload {
+    parts: WriteMultipart,
+    written: u64,
+}
+
+impl Upload {
+    /// 5 MiB: the smallest part S3 and R2 take (all but the last).
+    pub const PART: usize = 5 * 1024 * 1024;
+    /// Parts written at once; the next `write` waits for one to finish.
+    pub const IN_FLIGHT: usize = 2;
+
+    /// Add `bytes` to the object, waiting first if [`Upload::IN_FLIGHT`] parts are being written.
+    pub async fn write(&mut self, bytes: Bytes) -> Result<(), StoreError> {
+        self.parts.wait_for_capacity(Upload::IN_FLIGHT).await?;
+        self.written += bytes.len() as u64;
+        self.parts.put(bytes);
+        Ok(())
+    }
+
+    /// Bytes written so far.
+    pub fn written(&self) -> u64 {
+        self.written
+    }
+
+    /// Write what's left and make the object; its size.
+    pub async fn finish(self) -> Result<u64, StoreError> {
+        let written = self.written;
+        self.parts.finish().await?;
+        Ok(written)
+    }
+
+    /// Stop, keeping nothing.
+    pub async fn abort(self) -> Result<(), StoreError> {
+        self.parts.abort().await?;
+        Ok(())
     }
 }
 

@@ -28,6 +28,10 @@ use crate::state::AppState;
 
 const SALT_LEN: usize = 16;
 
+/// The `pass_hash` of an account with no password (`UPSTREAM-SIGNIN.md` §4): no stored format,
+/// so no password verifies against it.
+pub const NO_PASSWORD: &str = "!";
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/login/salt", post(salt))
@@ -87,9 +91,11 @@ async fn salt(
             .bind(&ask.handle)
             .fetch_optional(&db)
             .await?;
+    // An account with no password (`auth_v = 1`, no salt: made through a provider, RS-127)
+    // answers as a handle nobody has, as a closed old account does.
     let (salt, v) = match row {
         Some((Some(s), 1)) => (s, 1),
-        Some(_) if !v0_closed(&state) => (String::new(), 0),
+        Some((_, 0)) if !v0_closed(&state) => (String::new(), 0),
         _ => (fake_salt(&state, &ask.handle), 1),
     };
     Ok(Json(serde_json::json!({ "salt": salt, "v": v })).into_response())

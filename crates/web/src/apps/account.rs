@@ -1112,7 +1112,14 @@ mod api {
             (1, Some(salt)) => format!(",\"auth_salt\":{}", opt_str(Some(salt))),
             _ => String::new(),
         };
-        let login = format!("{login}{split}");
+        // An account made through a provider has no password to wrap the keys under (RS-127):
+        // the page offers a recovery phrase instead. Absent for everyone else.
+        let no_password = if row.pass_hash == crate::split::NO_PASSWORD {
+            ",\"no_password\":true"
+        } else {
+            ""
+        };
+        let login = format!("{login}{split}{no_password}");
         Ok(json(
             StatusCode::OK,
             format!(

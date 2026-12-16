@@ -154,6 +154,16 @@ the common one).
   A browser that can't keep keys requires the recovery phrase first, as it does today.
 - **No server-held key**, for anyone: the default stays operator-blind (`PROTECTION-MODES.md`).
 
+*As built (RS-127, 12-16, not deployed):* `GET`/`POST /upstream/join` in `upstream.rs`, sharing
+`join.rs`'s `handle_problem`, `open_checks` and `insert_open` with open sign-up. The hold is its
+own `upstream_logins` row (empty verifier and nonce), which the callback never takes as a sign-in.
+Keys are per origin and made on the app site, so the IdP's welcome page explains "Your other
+devices" and the choice itself happens where the keys are: `/api/account/keyless` adds
+`no_password`, and `unlock.mjs` then offers the recovery phrase in place of the password (and
+requires it first where the browser can't keep keys). "Add a n3xu5 password" waits for RS-128's
+first password (§9). `/login` spends the dummy hash on a `'!'` account, so timing doesn't single
+it out, and `/login/salt` gives it the made-up salt.
+
 ## 6. Linking and unlinking
 
 On the IdP's security page (where factors are listed):

@@ -119,4 +119,11 @@ jobs:
       - name: steps
         run: node scripts/steps-check.mjs
       - uses: crate-ci/typos@v1
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # cargo-deny runs as a binary, not EmbarkStudios/cargo-deny-action: that action builds a
+      # Docker image from Docker Hub's `rust`, and on 12-16 Docker Hub refused GitHub's runners
+      # (401, then 429), failing this job on every branch before any check ran.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: deny
+        run: cargo deny check

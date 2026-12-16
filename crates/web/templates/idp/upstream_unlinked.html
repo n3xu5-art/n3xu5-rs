@@ -4,4 +4,5 @@
 <h1>Not linked yet</h1>
 <div class="panel" role="status"><p>This {{ label }} account isn't linked to a n3xu5 account.</p></div>
 <p>If you already have a n3xu5 account, <a href="{{ login }}">sign in the usual way</a>, then link {{ label }} from your security page.</p>
+{% if join %}<p>Or <a href="/upstream/join">make a new n3xu5 account</a> that signs in with {{ label }}. You have fifteen minutes.</p>{% endif %}
 {% endblock %}

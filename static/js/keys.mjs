@@ -50,7 +50,8 @@ if ($('kk-manage')) {
   // The password as a key: on by default, off for keys the server can't reach.
   const useIt = $('kk-use-password'), stop = $('kk-stop-password');
   const showPassword = info => {
-    useIt.hidden = hasLogin(info);
+    // An account with no n3xu5 password (made through a provider) has none to use.
+    useIt.hidden = hasLogin(info) || !!(info && info.no_password);
     stop.hidden = !(hasLogin(info) && hasRecovery(info));
   };
   keyInfo().then(showPassword).catch(() => {});

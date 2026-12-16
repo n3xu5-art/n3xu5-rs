@@ -83,6 +83,9 @@ async function showUnlocked(dataKey) {
       panel.textContent = '';
       panel.hidden = true;
     });
+  // Made through a provider, with no n3xu5 password: the recovery phrase is the way to another
+  // device, still a standing offer (RS-127).
+  if (info.no_password) return toPhrase();
   offerPassword(stale
     ? 'Enter your password so it can still open your mail and files on a new device.'
     : 'Your mail and files are encrypted, and the keys are on this device. Enter your password once so it can open them on a new device too, or if this browser\'s data is ever cleared.',
@@ -92,7 +95,7 @@ async function showUnlocked(dataKey) {
 // A browser that can't keep keys (often a private window): a way back in can't be an offer
 // here, because closing the window would lose everything without it. The keys are made at the
 // first attempt, so a mistyped password only means trying again.
-function setUpWithPassword() {
+function setUpWithPassword(noPassword) {
   let made = false;
   const make = async recovery => {
     if (made) return recovery && changeRecovery(recovery);
@@ -101,11 +104,14 @@ function setUpWithPassword() {
     made = true;
   };
   const done = async () => { await remember(false).catch(() => {}); location.reload(); };
+  const toPhrase = () => offerRecovery(
+    'You\'ll need a recovery phrase to get back in.',
+    async phrase => { await make(phrase); await done(); });
+  // No n3xu5 password to fall back on (RS-127): the recovery phrase comes first.
+  if (noPassword) return toPhrase();
   offerPassword(
     'This browser can\'t keep your encryption keys between visits. Enter your password so you can get back in.',
-    () => offerRecovery(
-      'You\'ll need a recovery phrase to get back in.',
-      async phrase => { await make(phrase); await done(); }),
+    toPhrase,
     () => make(null),
     done);
 }
@@ -113,7 +119,10 @@ function setUpWithPassword() {
 async function setUpNow() {
   panel.textContent = '';
   panel.appendChild(el('p', 'Getting your encryption ready...', 'hint'));
-  if (!(await deviceAvailable())) return setUpWithPassword();
+  if (!(await deviceAvailable())) {
+    const info = await keyInfo().catch(() => null);
+    return setUpWithPassword(!!(info && info.no_password));
+  }
   try {
     await setUpSilently();
     await rememberDevice();

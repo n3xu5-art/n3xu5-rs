@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 309 (309 distinct method/path pairs)
+- **Registrations:** 310 (310 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -47,15 +47,16 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/account/handle` | `api::handle` | `crates/web/src/apps/account.rs:45` | site |
 | POST | `/api/account/key` | `api::key` | `crates/web/src/apps/account.rs:46` | site |
 | POST | `/api/account/key/verify` | `api::key_verify` | `crates/web/src/apps/account.rs:47` | site |
-| GET | `/api/account/keyless` | `api::keyless_get` | `crates/web/src/apps/account.rs:51` | site |
-| POST | `/api/account/keyless` | `api::keyless_post` | `crates/web/src/apps/account.rs:51` | site |
-| POST | `/api/account/login-wrapper` | `api::login_wrapper` | `crates/web/src/apps/account.rs:55` | site |
+| GET | `/api/account/keyless` | `api::keyless_get` | `crates/web/src/apps/account.rs:52` | site |
+| POST | `/api/account/keyless` | `api::keyless_post` | `crates/web/src/apps/account.rs:52` | site |
+| POST | `/api/account/login-wrapper` | `api::login_wrapper` | `crates/web/src/apps/account.rs:56` | site |
 | POST | `/api/account/page` | `api::page` | `crates/web/src/apps/account.rs:49` | site |
 | POST | `/api/account/page/delete` | `api::page_delete` | `crates/web/src/apps/account.rs:50` | site |
+| POST | `/api/account/page/publish` | `api::page_publish` | `crates/web/src/apps/account.rs:51` | site |
 | GET | `/api/account/pages` | `api::pages` | `crates/web/src/apps/account.rs:48` | site |
 | POST | `/api/account/password` | `api::password` | `crates/web/src/apps/account.rs:44` | site |
-| GET | `/api/account/session-key` | `api::session_key_get` | `crates/web/src/apps/account.rs:56` | site |
-| POST | `/api/account/session-key/forget` | `api::session_key_forget` | `crates/web/src/apps/account.rs:57` | site |
+| GET | `/api/account/session-key` | `api::session_key_get` | `crates/web/src/apps/account.rs:57` | site |
+| POST | `/api/account/session-key/forget` | `api::session_key_forget` | `crates/web/src/apps/account.rs:58` | site |
 | POST | `/api/admin/ticket/reply` | `api_ticket_reply` | `crates/web/src/apps/admin.rs:48` | site |
 | POST | `/api/admin/ticket/status` | `api_ticket_status` | `crates/web/src/apps/admin.rs:49` | site |
 | GET | `/api/admin/tickets` | `api_tickets` | `crates/web/src/apps/admin.rs:47` | site |

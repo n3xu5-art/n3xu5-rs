@@ -127,6 +127,10 @@ pub struct SavePageRequest {
     pub format: Option<String>,
     #[serde(default)]
     pub content: Option<String>,
+    /// n3xu5d only: `true` publishes, `false` unpublishes, absent keeps the page as it was. A
+    /// new page starts unpublished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +143,15 @@ pub struct PageSaved {
 pub struct DeletePageRequest {
     #[serde(default)]
     pub slug: Option<String>,
+}
+
+/// n3xu5d only: make a saved page public (`publish: true`) or only its owner's again.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PublishPageRequest {
+    #[serde(default)]
+    pub slug: Option<String>,
+    #[serde(default)]
+    pub publish: bool,
 }
 
 endpoint!(
@@ -162,6 +175,10 @@ endpoint!(
 endpoint!(
     /// 200-with-error quirk.
     DeletePage: Post "/api/account/page/delete", DeletePageRequest => Reply<Ack>
+);
+endpoint!(
+    /// 200-with-error quirk. n3xu5d only.
+    PublishPage: Post "/api/account/page/publish", PublishPageRequest => Reply<Ack>
 );
 endpoint!(ListPages: Get "/api/account/pages", () => Vec<UserPage>);
 endpoint!(

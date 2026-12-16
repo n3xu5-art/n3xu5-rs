@@ -54,7 +54,8 @@ pub struct CalendarShare {
     pub handle: String,
 }
 
-/// `SELECT slug, title, format, bytes, updated_at FROM user_pages`. `slug` is `""` for the home page.
+/// `SELECT slug, title, format, bytes, updated_at, published FROM user_pages`. `slug` is `""` for
+/// the home page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserPage {
     pub slug: String,
@@ -62,6 +63,10 @@ pub struct UserPage {
     pub format: String,
     pub bytes: i64,
     pub updated_at: i64,
+    /// n3xu5d only: 1 when anyone can read the page. The reference sends none (its pages are
+    /// all public), so it reads as `None` there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published: Option<i64>,
 }
 
 /// `SELECT id, enc_meta, size, received_at, read FROM mail_objects`. `enc_meta` is

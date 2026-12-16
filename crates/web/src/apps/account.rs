@@ -48,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/account/pages", get(api::pages))
         .route("/api/account/page", post(api::page))
         .route("/api/account/page/delete", post(api::page_delete))
+        .route("/api/account/page/publish", post(api::page_publish))
         .route(
             "/api/account/keyless",
             get(api::keyless_get).post(api::keyless_post),
@@ -189,6 +190,8 @@ async fn account(
                 return account_page(&ctx, &sess, &format!("JavaScript {word}.")).await;
             }
             "/account/page" => {
+                // Unticked keeps the page as it was: an edit never takes a page down by itself.
+                let publish = (field("publish") == "1").then_some(true);
                 let msg = match save_page(
                     &ctx,
                     sess.user_id.0,
@@ -196,13 +199,28 @@ async fn account(
                     &field("title"),
                     &field("format"),
                     &field("content"),
+                    publish,
                 )
                 .await?
                 {
-                    Ok(slug) => format!(
-                        "page saved: {}",
-                        if slug.is_empty() { "(homepage)" } else { &slug }
+                    Ok((slug, published)) => format!(
+                        "page saved: {}{}",
+                        if slug.is_empty() { "(homepage)" } else { &slug },
+                        if published {
+                            ""
+                        } else {
+                            " (not public yet: publish it in the list above)"
+                        }
                     ),
+                    Err(e) => format!("error: {e}"),
+                };
+                return account_page(&ctx, &sess, &msg).await;
+            }
+            "/account/page/publish" => {
+                let publish = field("value") == "1";
+                let msg = match publish_page(&ctx, sess.user_id.0, &field("slug"), publish).await? {
+                    Ok(()) if publish => "page published: anyone can read it now.".to_string(),
+                    Ok(()) => "page unpublished: only you can see it in this list.".to_string(),
                     Err(e) => format!("error: {e}"),
                 };
                 return account_page(&ctx, &sess, &msg).await;
@@ -526,7 +544,9 @@ pub(crate) async fn may_publish(
     Ok(open == 0)
 }
 
-/// `savePage`.
+/// `savePage`. A new page starts unpublished, so nothing goes public until its owner says so;
+/// `publish` sets it (`None` keeps an existing page as it was). Answers the slug and whether the
+/// page is now public.
 async fn save_page(
     ctx: &Ctx<'_>,
     user_id: i64,
@@ -534,7 +554,8 @@ async fn save_page(
     title: &str,
     format: &str,
     content: &str,
-) -> Result<Result<String, String>, AppError> {
+    publish: Option<bool>,
+) -> Result<Result<(String, bool), String>, AppError> {
     if !may_publish(ctx.state, ctx.db, user_id).await? {
         return Ok(Err(
             "public pages aren't open yet to accounts made without an invite: they open once automated abuse-image checks are in place (see /terms)".into(),
@@ -600,12 +621,15 @@ async fn save_page(
         .await
         .put(Namespace::Pages, &key, Bytes::from(content.to_string()))
         .await?;
-    sqlx::query(
-        "INSERT INTO user_pages (user_id, slug, title, r2_key, format, bytes, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, unixepoch())
+    // The column's default (1, from the reference) is never relied on: a new row says 0.
+    let publish = publish.map(i64::from);
+    let published: i64 = sqlx::query_scalar(
+        "INSERT INTO user_pages (user_id, slug, title, r2_key, format, bytes, published, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, 0), unixepoch())
          ON CONFLICT(user_id, slug) DO UPDATE SET
            title = excluded.title, r2_key = excluded.r2_key, format = excluded.format,
-           bytes = excluded.bytes, updated_at = unixepoch()",
+           bytes = excluded.bytes, published = COALESCE(?, published), updated_at = unixepoch()
+         RETURNING published",
     )
     .bind(user_id)
     .bind(&slug)
@@ -613,9 +637,40 @@ async fn save_page(
     .bind(key.as_str())
     .bind(format)
     .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
-    .execute(ctx.db)
+    .bind(publish)
+    .bind(publish)
+    .fetch_one(ctx.db)
     .await?;
-    Ok(Ok(slug))
+    Ok(Ok((slug, published != 0)))
+}
+
+/// Make a saved page public, or take it back to only its owner. Publishing asks the same
+/// question as saving (pages by request); a page held under CP-11 stays as it is.
+async fn publish_page(
+    ctx: &Ctx<'_>,
+    user_id: i64,
+    slug: &str,
+    publish: bool,
+) -> Result<Result<(), &'static str>, AppError> {
+    if publish && !may_publish(ctx.state, ctx.db, user_id).await? {
+        return Ok(Err(
+            "public pages aren't open yet to accounts made without an invite: they open once automated abuse-image checks are in place (see /terms)",
+        ));
+    }
+    let slug = slug.trim().to_lowercase();
+    if crate::apps::safety::held(ctx.db, user_id, &slug).await? {
+        return Ok(Err("this page can't be changed right now; contact support"));
+    }
+    let done = sqlx::query("UPDATE user_pages SET published = ? WHERE user_id = ? AND slug = ?")
+        .bind(i64::from(publish))
+        .bind(user_id)
+        .bind(&slug)
+        .execute(ctx.db)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Ok(Err("no such page"));
+    }
+    Ok(Ok(()))
 }
 
 /// `deletePage`.
@@ -663,6 +718,7 @@ fn udk_section(_sess: &Session) -> String {
 struct PageRow {
     slug: String,
     bytes: i64,
+    published: i64,
 }
 
 /// The "sign in again first" line shown in place of a form that needs a fresh sign-in.
@@ -683,11 +739,12 @@ async fn page_limit(ctx: &Ctx<'_>, user_id: i64) -> Result<i64, AppError> {
 }
 
 async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Response, AppError> {
-    let pages: Vec<PageRow> =
-        sqlx::query_as("SELECT slug, bytes FROM user_pages WHERE user_id = ? ORDER BY slug")
-            .bind(sess.user_id.0)
-            .fetch_all(ctx.db)
-            .await?;
+    let pages: Vec<PageRow> = sqlx::query_as(
+        "SELECT slug, bytes, published FROM user_pages WHERE user_id = ? ORDER BY slug",
+    )
+    .bind(sess.user_id.0)
+    .fetch_all(ctx.db)
+    .await?;
     let projects = pages.iter().filter(|p| !p.slug.is_empty()).count() as i64;
     let base = format!("{}.{}", sess.handle, ctx.site);
     let rows: String = pages
@@ -698,20 +755,29 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
             } else {
                 (esc(&p.slug), format!("/p/{}", esc(&p.slug)))
             };
+            let (state, value, button) = if p.published != 0 {
+                ("public", 0, "unpublish")
+            } else {
+                ("only you", 1, "publish")
+            };
             format!(
                 "<tr><td>{name}</td>
     <td><a href=\"https://{base}{path}\">{base}{path}</a></td>
     <td>{}b</td>
-    <td><form method=\"post\" action=\"/account/page/delete\" style=\"display:inline\"><input type=\"hidden\" name=\"slug\" value=\"{}\"><input type=\"submit\" value=\"delete\"></form></td></tr>",
+    <td>{state}</td>
+    <td><form method=\"post\" action=\"/account/page/publish\" style=\"display:inline\"><input type=\"hidden\" name=\"slug\" value=\"{slug}\"><input type=\"hidden\" name=\"value\" value=\"{value}\"><input type=\"submit\" value=\"{button}\"></form>
+    <form method=\"post\" action=\"/account/page/delete\" style=\"display:inline\"><input type=\"hidden\" name=\"slug\" value=\"{slug}\"><input type=\"submit\" value=\"delete\"></form></td></tr>",
                 p.bytes,
-                esc(&p.slug)
+                slug = esc(&p.slug)
             )
         })
         .collect();
     let table = if pages.is_empty() {
         "<p class=\"hint\">no pages yet.</p>".to_string()
     } else {
-        format!("<table><tr><th>page</th><th>url</th><th>size</th><th></th></tr>{rows}</table>")
+        format!(
+            "<table><tr><th>page</th><th>url</th><th>size</th><th>who can read it</th><th></th></tr>{rows}</table>"
+        )
     };
     let note = if msg.is_empty() {
         String::new()
@@ -766,7 +832,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
 <p class=\"hint\">Every setting in one place, including display and sign-in: <a href=\"/settings\">settings →</a></p>
 {udk}
 <h2>my pages</h2>
-<p class=\"hint\">One homepage at <code>{base}</code>, plus up to {max_pages} project pages at <code>{base}/p/&lt;slug&gt;</code>. Markdown or raw HTML, {kb}KB each.</p>
+<p class=\"hint\">One homepage at <code>{base}</code>, plus up to {max_pages} project pages at <code>{base}/p/&lt;slug&gt;</code>. Markdown or raw HTML, {kb}KB each. A new page is only yours until you publish it.</p>
 {scripts_note}
 {table}
 <form method=\"post\" action=\"/account/page\">
@@ -774,6 +840,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
   <label>title</label><input aria-label=\"title\" name=\"title\">
   <label>format</label><select aria-label=\"format\" name=\"format\"><option value=\"md\">markdown</option><option value=\"html\">raw html</option></select>
   <label>content</label><textarea aria-label=\"content\" name=\"content\" placeholder=\"# hello\"></textarea>
+  <label><input type=\"checkbox\" name=\"publish\" value=\"1\"> publish it now (anyone can read it)</label>
   <input type=\"submit\" value=\"save page →\"></form>
 <h2>change password</h2>
 <p class=\"hint\">Change your password at <a href=\"https://{idp}/password\">{idp}</a>.</p>
@@ -998,7 +1065,7 @@ mod api {
     pub async fn pages(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
         let sess = try_r!(session(&app));
         let rows = sqlx::query(
-            "SELECT slug, title, format, bytes, updated_at FROM user_pages WHERE user_id = ? ORDER BY slug",
+            "SELECT slug, title, format, bytes, updated_at, published FROM user_pages WHERE user_id = ? ORDER BY slug",
         )
         .bind(sess.user_id.0)
         .fetch_all(&state.db().await)
@@ -1023,6 +1090,11 @@ mod api {
             Some(Value::String(f)) => f.clone(),
             _ => String::new(),
         };
+        // Absent keeps the page as it was (a new one starts unpublished).
+        let publish = b
+            .get("publish")
+            .filter(|v| !v.is_null())
+            .map(|v| truthy(Some(v)));
         let r = super::save_page(
             &ctx(&state, &db, &app),
             sess.user_id.0,
@@ -1030,15 +1102,40 @@ mod api {
             &or_empty(b.get("title")),
             &format,
             &or_empty(b.get("content")),
+            publish,
         )
         .await?;
         Ok(match r {
-            Ok(slug) => json(
+            // The reference's reply, unchanged; `published` lives in the page list.
+            Ok((slug, _)) => json(
                 StatusCode::OK,
                 format!("{{\"ok\":true,\"slug\":{}}}", json_str(&slug)),
             ),
             Err(e) => refusal(&e),
         })
+    }
+
+    pub async fn page_publish(
+        app: App,
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Result<Response, AppError> {
+        let (sess, b) = try_r!(gate(&app, &headers, &body));
+        let db = state.db().await;
+        Ok(
+            match super::publish_page(
+                &ctx(&state, &db, &app),
+                sess.user_id.0,
+                &text(b.get("slug")),
+                truthy(b.get("publish")),
+            )
+            .await?
+            {
+                Ok(()) => json(StatusCode::OK, "{\"ok\":true}".into()),
+                Err(e) => refusal(e),
+            },
+        )
     }
 
     pub async fn page_delete(

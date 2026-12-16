@@ -33,6 +33,8 @@ as = ["bob"]
 path = "/api/account/pages"
 as = ["bob", "alice"]
 normalize = ['"updated_at":\d+']
+# n3xu5d also says whether each page is public (12-16: new pages start unpublished).
+strip = [',"published":[01]']
 [[page.setup]]
 method = "POST"
 path = "/api/account/page"

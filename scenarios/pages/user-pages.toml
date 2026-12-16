@@ -1,7 +1,8 @@
 # RS-32 public pages: the apex landing page (the reference's n3xu5-home worker) and members'
 # sites at <handle>.n3xu5.art (n3xu5-pages), written through /api/account/page. The reference
 # server routes the zone as Cloudflare did: auth routes on the apex, n3xu5-home for the rest
-# of it, n3xu5-pages for *.n3xu5.art.
+# of it, n3xu5-pages for *.n3xu5.art. Since 12-16 n3xu5d saves a new page unpublished, so each
+# save below sends "publish":true (the reference ignores it and publishes anyway).
 
 [[page]]
 path = "/"
@@ -30,7 +31,7 @@ as = [""]
 method = "POST"
 path = "/api/account/page"
 as = "bob"
-json = '{"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
+json = '{"publish":true,"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
 
 [[page]]
 path = "/"
@@ -40,7 +41,7 @@ as = [""]
 method = "POST"
 path = "/api/account/page"
 as = "bob"
-json = '{"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
+json = '{"publish":true,"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
 
 [[page]]
 path = "/p/zines"
@@ -50,7 +51,7 @@ as = [""]
 method = "POST"
 path = "/api/account/page"
 as = "bob"
-json = '{"slug":"Zines","title":"Zines & <friends>","format":"html","content":"<p>raw <b>html</b></p>"}'
+json = '{"publish":true,"slug":"Zines","title":"Zines & <friends>","format":"html","content":"<p>raw <b>html</b></p>"}'
 
 [[page]]
 path = "/p/ZINES/"
@@ -60,7 +61,7 @@ as = [""]
 method = "POST"
 path = "/api/account/page"
 as = "bob"
-json = '{"slug":"Zines","title":"Zines & <friends>","format":"html","content":"<p>raw <b>html</b></p>"}'
+json = '{"publish":true,"slug":"Zines","title":"Zines & <friends>","format":"html","content":"<p>raw <b>html</b></p>"}'
 
 [[page]]
 path = "/p/a"
@@ -70,7 +71,7 @@ as = [""]
 method = "POST"
 path = "/api/account/page"
 as = "bob"
-json = '{"slug":"a","title":"","content":"plain"}'
+json = '{"publish":true,"slug":"a","title":"","content":"plain"}'
 
 [[page]]
 path = "/p/none"
@@ -95,7 +96,7 @@ as = [""]
 method = "POST"
 path = "/api/account/page"
 as = "bob"
-json = '{"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
+json = '{"publish":true,"title":"","format":"md","content":"# Hi *there*\n\npara one\nstill **bold**, `co<de>`\n\n- a\n- [b](https://x.example/?a=1&b=2)\n1. one\n2. [bad](javascript:alert(1))\n\n## end\r\n"}'
 
 [[page]]
 path = "/p/"

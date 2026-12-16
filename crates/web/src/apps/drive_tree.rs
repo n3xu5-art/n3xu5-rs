@@ -6,8 +6,13 @@
 //! folder with everything in it, restoring, and the steps of deleting a trashed folder. Who may
 //! do each of these stays in the two route files, where it differs: a member owns their whole
 //! drive, while in a group any member may organise and only the owner or a file's uploader may
-//! delete forever. Every query here still names the owner, so nothing here can reach another
-//! member's or group's rows.
+//! delete forever.
+//!
+//! Every statement that changes or lists rows names the owner, so nothing here can reach another
+//! member's or group's rows even if a folder id were ever written wrong. (The callers also check
+//! every folder id as the owner's before writing it: `live_folder` before an upload into a
+//! folder, `target` before a create or a move. The walk down a subtree follows `parent_id` and
+//! relies on that; the owner in each statement is the second guard.)
 
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
@@ -180,18 +185,20 @@ pub(super) async fn trash_folder(
     let mut tx = db.begin().await?;
     sqlx::query(subtree!(o;
         "UPDATE " FILES " SET deleted_at = ?
-         WHERE deleted_at IS NULL AND folder_id IN (SELECT id FROM t)"))
+         WHERE " OWNER " = ? AND deleted_at IS NULL AND folder_id IN (SELECT id FROM t)"))
     .bind(id)
     .bind(o.id())
     .bind(now)
+    .bind(o.id())
     .execute(&mut *tx)
     .await?;
     sqlx::query(subtree!(o;
         "UPDATE drive_folders SET deleted_at = ?
-         WHERE deleted_at IS NULL AND id IN (SELECT id FROM t)"))
+         WHERE " OWNER " = ? AND deleted_at IS NULL AND id IN (SELECT id FROM t)"))
     .bind(id)
     .bind(o.id())
     .bind(now)
+    .bind(o.id())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -210,8 +217,9 @@ pub(super) async fn restore(
         let done = sqlx::query(tree_sql!(o;
             "UPDATE " FILES " SET deleted_at = NULL, folder_id = (
                SELECT d.id FROM drive_folders d
-               WHERE d.id = " FILES ".folder_id AND d.deleted_at IS NULL
+               WHERE d.id = " FILES ".folder_id AND d." OWNER " = ? AND d.deleted_at IS NULL
              ) WHERE id = ? AND " OWNER " = ? AND deleted_at IS NOT NULL"))
+        .bind(o.id())
         .bind(id)
         .bind(o.id())
         .execute(db)
@@ -231,25 +239,27 @@ pub(super) async fn restore(
     let mut tx = db.begin().await?;
     sqlx::query(subtree!(o;
         "UPDATE " FILES " SET deleted_at = NULL
-         WHERE deleted_at = ? AND folder_id IN (SELECT id FROM t)"))
+         WHERE " OWNER " = ? AND deleted_at = ? AND folder_id IN (SELECT id FROM t)"))
     .bind(id)
+    .bind(o.id())
     .bind(o.id())
     .bind(when)
     .execute(&mut *tx)
     .await?;
     sqlx::query(subtree!(o;
         "UPDATE drive_folders SET deleted_at = NULL
-         WHERE deleted_at = ? AND id IN (SELECT id FROM t)"))
+         WHERE " OWNER " = ? AND deleted_at = ? AND id IN (SELECT id FROM t)"))
     .bind(id)
+    .bind(o.id())
     .bind(o.id())
     .bind(when)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "UPDATE drive_folders SET parent_id = NULL WHERE id = ? AND parent_id IN
-           (SELECT id FROM drive_folders WHERE deleted_at IS NOT NULL)",
-    )
+    sqlx::query(tree_sql!(o;
+        "UPDATE drive_folders SET parent_id = NULL WHERE id = ? AND " OWNER " = ? AND parent_id IN
+           (SELECT id FROM drive_folders WHERE deleted_at IS NOT NULL)"))
     .bind(id)
+    .bind(o.id())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -277,8 +287,9 @@ pub(super) async fn trashed_files_under(
 ) -> Result<Vec<i64>, AppError> {
     Ok(sqlx::query_scalar(subtree!(o;
         "SELECT id FROM " FILES "
-         WHERE deleted_at IS NOT NULL AND folder_id IN (SELECT id FROM t)"))
+         WHERE " OWNER " = ? AND deleted_at IS NOT NULL AND folder_id IN (SELECT id FROM t)"))
     .bind(id)
+    .bind(o.id())
     .bind(o.id())
     .fetch_all(db)
     .await?)

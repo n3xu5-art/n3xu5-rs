@@ -116,6 +116,67 @@ async fn nothing_crosses_between_members() {
     );
 }
 
+/// The callers never write a folder id that isn't the owner's, but if one ever were, a folder's
+/// trash, restore and purge still reach only its owner's files (critique 2026-12-20, ruling 2).
+#[tokio::test]
+async fn a_file_pointed_into_someone_elses_folder_is_left_alone() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let mut alice = member(&state, "alice");
+    let top = folder(&mut bob, Value::Null).await;
+    let hers = upload(&mut alice, None).await;
+    sqlx::query("UPDATE user_files SET folder_id = ? WHERE id = ?")
+        .bind(top)
+        .bind(hers)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let live = |l: &Value| find(l, "files", hers)["deleted_at"].is_null();
+
+    assert_eq!(
+        api_post(&mut bob, "/api/drive/trash", json!({"id": top}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert!(live(&list(&mut alice).await));
+
+    // Trashed on her side too, at the same moment, so a restore by timestamp would match it.
+    let when: i64 = sqlx::query_scalar("SELECT deleted_at FROM drive_folders WHERE id = ?")
+        .bind(top)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE user_files SET deleted_at = ? WHERE id = ?")
+        .bind(when)
+        .bind(hers)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let body = json!({"kind": "folder", "id": top});
+    assert_eq!(
+        api_post(&mut bob, "/api/drive/trash", json!({"id": top}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        api_post(&mut bob, "/api/drive/restore", body).await.0,
+        StatusCode::OK
+    );
+    assert!(!live(&list(&mut alice).await));
+
+    api_post(&mut bob, "/api/drive/trash", json!({"id": top})).await;
+    assert_eq!(
+        api_post(&mut bob, "/api/drive/purge", json!({"id": top}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let l = list(&mut alice).await;
+    assert!(find(&l, "files", hers)["deleted_at"].is_i64(), "{l}");
+}
+
 #[tokio::test]
 async fn a_folder_cant_move_inside_itself() {
     let (_, state) = Client::new().await;

@@ -86,3 +86,6 @@ test helpers' bodies. Anything merged on 12-16 outside the duplicates pass and t
 - 1: an `Upload` dropped before it finishes now aborts itself (`crates/store`), so every
   refusal after streaming, and any error on the way, keeps nothing on an S3-style store too.
   One place instead of seven call sites; tested with a store that records the abort.
+- 2: every statement in `apps/drive_tree.rs` that changes or lists rows names the owner, and its
+  comment says what the walk down a subtree relies on. A test points one member's file into
+  another's folder by hand and checks that trash, restore and purge leave it alone.

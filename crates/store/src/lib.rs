@@ -169,7 +169,7 @@ impl Store {
         let location = Store::location(ns, key)?;
         let upload = self.inner.put_multipart(&location).await?;
         Ok(Upload {
-            parts: WriteMultipart::new_with_chunk_size(upload, Upload::PART),
+            parts: Some(WriteMultipart::new_with_chunk_size(upload, Upload::PART)),
             written: 0,
         })
     }
@@ -276,8 +276,13 @@ impl Store {
 
 /// An object being written by [`Store::begin`]. At most [`Upload::IN_FLIGHT`] parts of
 /// [`Upload::PART`] bytes are held at once, so one upload holds about 15 MiB however large it is.
+///
+/// Dropped before [`Upload::finish`], it is aborted, so a refused upload keeps nothing on any
+/// store. Local disk removes its staging file on drop by itself, but an S3-style store can't:
+/// its parts stay until aborted (object_store's `MultipartUpload::abort`). The abort runs on the
+/// current Tokio runtime; with none, the drop is all there is.
 pub struct Upload {
-    parts: WriteMultipart,
+    parts: Option<WriteMultipart>,
     written: u64,
 }
 
@@ -289,9 +294,10 @@ impl Upload {
 
     /// Add `bytes` to the object, waiting first if [`Upload::IN_FLIGHT`] parts are being written.
     pub async fn write(&mut self, bytes: Bytes) -> Result<(), StoreError> {
-        self.parts.wait_for_capacity(Upload::IN_FLIGHT).await?;
+        let parts = self.parts.as_mut().ok_or(StoreError::UploadEnded)?;
+        parts.wait_for_capacity(Upload::IN_FLIGHT).await?;
         self.written += bytes.len() as u64;
-        self.parts.put(bytes);
+        parts.put(bytes);
         Ok(())
     }
 
@@ -301,16 +307,29 @@ impl Upload {
     }
 
     /// Write what's left and make the object; its size.
-    pub async fn finish(self) -> Result<u64, StoreError> {
-        let written = self.written;
-        self.parts.finish().await?;
-        Ok(written)
+    pub async fn finish(mut self) -> Result<u64, StoreError> {
+        let parts = self.parts.take().ok_or(StoreError::UploadEnded)?;
+        parts.finish().await?;
+        Ok(self.written)
     }
 
     /// Stop, keeping nothing.
-    pub async fn abort(self) -> Result<(), StoreError> {
-        self.parts.abort().await?;
+    pub async fn abort(mut self) -> Result<(), StoreError> {
+        let parts = self.parts.take().ok_or(StoreError::UploadEnded)?;
+        parts.abort().await?;
         Ok(())
+    }
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        if let Some(parts) = self.parts.take()
+            && let Ok(rt) = tokio::runtime::Handle::try_current()
+        {
+            rt.spawn(async move {
+                let _ = parts.abort().await;
+            });
+        }
     }
 }
 
@@ -320,6 +339,9 @@ pub enum StoreError {
     InvalidKey(String),
     #[error("range past end of object")]
     InvalidRange,
+    /// An [`Upload`] used after it finished or was aborted; the type keeps this from happening.
+    #[error("upload already ended")]
+    UploadEnded,
     #[error(transparent)]
     Backend(#[from] object_store::Error),
 }
@@ -388,5 +410,86 @@ pub mod import {
             }
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use object_store::{MultipartUpload, PutPayload, PutResult, UploadPart};
+
+    use super::*;
+
+    /// A multipart upload that only records whether it was aborted, as S3 would need it to be.
+    #[derive(Debug)]
+    struct Recorded(Arc<AtomicBool>);
+
+    impl MultipartUpload for Recorded {
+        fn put_part(&mut self, _data: PutPayload) -> UploadPart {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn complete<'life0, 'async_trait>(
+            &'life0 mut self,
+        ) -> Pin<Box<dyn Future<Output = object_store::Result<PutResult>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            Self: 'async_trait,
+        {
+            Box::pin(std::future::pending())
+        }
+
+        fn abort<'life0, 'async_trait>(
+            &'life0 mut self,
+        ) -> Pin<Box<dyn Future<Output = object_store::Result<()>> + Send + 'async_trait>>
+        where
+            'life0: 'async_trait,
+            Self: 'async_trait,
+        {
+            self.0.store(true, Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    fn recorded() -> (Upload, Arc<AtomicBool>) {
+        let aborted = Arc::new(AtomicBool::new(false));
+        let parts = WriteMultipart::new(Box::new(Recorded(aborted.clone())));
+        (
+            Upload {
+                parts: Some(parts),
+                written: 0,
+            },
+            aborted,
+        )
+    }
+
+    #[tokio::test]
+    async fn an_upload_dropped_before_it_finishes_is_aborted() {
+        let (mut up, aborted) = recorded();
+        up.write(Bytes::from_static(b"refused after reading"))
+            .await
+            .unwrap();
+        drop(up);
+        for _ in 0..100 {
+            if aborted.load(Ordering::SeqCst) {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("the dropped upload was never aborted");
+    }
+
+    #[tokio::test]
+    async fn an_aborted_upload_is_not_aborted_again_on_drop() {
+        let (up, aborted) = recorded();
+        up.abort().await.unwrap();
+        assert!(aborted.swap(false, Ordering::SeqCst));
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!aborted.load(Ordering::SeqCst));
     }
 }

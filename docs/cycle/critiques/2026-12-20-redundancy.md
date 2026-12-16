@@ -83,4 +83,6 @@ test helpers' bodies. Anything merged on 12-16 outside the duplicates pass and t
 
 ## Resolved
 
-Nothing yet. Each fix's pull request adds its line here.
+- 1: an `Upload` dropped before it finishes now aborts itself (`crates/store`), so every
+  refusal after streaming, and any error on the way, keeps nothing on an S3-style store too.
+  One place instead of seven call sites; tested with a store that records the abort.

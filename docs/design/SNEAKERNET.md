@@ -1,0 +1,439 @@
+# Sneakernet: n3xu5 over sticks, paper, radios and anything else that carries bytes (design, 2026-12-16)
+
+**Status:** designed by C on 2026-12-16; not built. Recorded as **D-58** in `tasks/00-RESTACK.md`;
+the work is queue rows 71 to 79 and the briefs in §9. Nova answered §10's questions the same day. Everything under §5 and §6 is cryptography:
+written or read line by line by the strongest model (`~/DevOps/WORKFLOW.md` §3).
+
+**Nova's want (12-16):** *"Eventually the goal is that n3xu5 as an environment works on everything
+from sneakernet to neonets (like LoRa) to conventional internet and overlay protocols."* Sneakernet
+is the first step: a suite for carrying messages and files by hand, by courier, through dead drops
+and across air gaps. It grows out of WebCraft's offline sidecar (WebCraft `docs/design.md` §28) and
+its parcels (`crates/parcel`, `crates/seal`, `crates/offline`, WC-37a, #130).
+
+**The answer in one paragraph.** What travels is a **bundle**: a Bundle Protocol version 7 bundle
+(RFC 9171), the IETF's format for store-carry-forward over links that come and go. Its payload is
+one **envelope**: an OpenPGP message (RFC 9580), signed inside and encrypted to recipients whose
+key IDs are hidden, padded to a few fixed sizes. Bundles are carried by **bearers**, which the DTN
+world calls convergence layers: a folder on any stick or card first, then QR codes and paper, then
+Reticulum and Meshtastic radios, then TCP over the internet, Tor, Yggdrasil and I2P. Inside there is
+one way (one bundle format, one envelope, one key kind); at the edges there are as many bearers and
+gateways as there are standards worth reaching (AGENTS.md rule 5, D-50). The code lives in a new
+public repository, `sneakernet`, because WebCraft and n3xu5d both need it and neither should carry
+the other (§7). Not post-quantum yet, and flagged as such, with an opt-in post-quantum mode from
+the start because a carried stick is exactly what an adversary keeps for later (§6).
+
+## 1. What it is for, and for whom
+
+Sneakernet is for moving something from one person or machine to another when there is no network
+between them, or none that should be trusted with it. Ease is Proton's bar and privacy Signal's
+(UX bar, 11-06): a person sends "a note and two photos to Sam" and the encryption, padding and
+hiding happen without a choice to make. Stronger settings are opt-in.
+
+| Who | What they do | What they fear | What Sneakernet must give them |
+|---|---|---|---|
+| **An operator with an offline machine** (WebCraft's journalist, a member keeping keys on Tails) | Makes keys, opens sealed tips, signs a canary, on a machine that never touches a network | The stick: moving one between machines is how offline machines are attacked (§28.5); a server that writes the parcel | Small errands with no stick at all (QR, §4.2); everything that comes in judged as hostile; nothing secret leaves |
+| **Two people who met once** | Exchange letters and files by stick, card or post | The carrier reading them, learning who writes to whom, or swapping them | Encrypted, hidden recipients, signed inside, padded; a swap or a replay refused |
+| **A courier** carrying many people's bundles | Moves a stick of bundles between a town and a node | Being made to read or vouch for what they carry | They learn as little as possible: sizes in steps, a coarse date, an opaque mailbox (§3.3) |
+| **A dead drop** (a shared card, a public folder, a pinned file) | Leaves bundles where anyone can pick them up | Anyone who collects the drop learning anything | A blind mode: no addressee at all; each person tries each bundle and keeps only what opens (§3.3) |
+| **An intermittent link** (a village node online an hour a day, a radio mesh, a phone that syncs at the library) | Queues until a link appears | Losing messages, or old ones arriving after they matter | Store and forward with lifetimes; bundles that expire are dropped by everyone who holds them |
+| **A member of n3xu5** away from it (travelling, cut off, or on a node at a parents' house) | Keeps using mail, files and their calendar through whichever link there is | Their account being usable by whoever holds a stick | n3xu5d as a node that accepts bundles for a member's mailbox and sends theirs out (§5.4); no sign-in token ever travels |
+
+**Threat models it serves, in short:** a carrier who is curious or coerced; a stick that is lost,
+seized or copied (read now, or kept until the cryptography breaks: §6); a drop watched by someone
+who collects everything; a server that is not trusted to write what the offline side acts on; an
+intermittent link that delivers late, twice or out of order.
+
+**Out of scope, on purpose:** anonymity against someone who watches the person carrying the stick
+(Sneakernet can't hide that Alice handed Bob a card); a tampered offline machine (§28.5 still
+holds); real-time conversation (that is Matrix and mail, when a network is there); deniability
+(OpenPGP signatures prove who signed: §5.2 says so, and §9's later rows keep it on the list).
+
+## 2. What exists, and what we take from each
+
+Reuse rather than invent. Checked 2026-12-16 from the specifications and the crates' own metadata;
+what wasn't checked is marked.
+
+| Standard or project | What it is | What we take | What we don't, and why |
+|---|---|---|---|
+| **Bundle Protocol v7** (RFC 9171), BPSec (RFC 9172, 9173), TCPCLv4 (RFC 9174) | The IETF's store-carry-forward format for delay- and disruption-tolerant networks: CBOR bundles with endpoint IDs, lifetimes, hop limits; carried by "convergence layers" | **The bundle itself** (§3), the word and idea of convergence layers (our bearers), TCPCLv4 for the internet and overlays (§4.5). Rust: `bp7` 0.12.2 (dtn7, MIT OR Apache-2.0) and dtn7's own `d7sneakers`, a file-based sneakernet on it: the closest prior art | BPSec's security contexts are symmetric only (HMAC, AES-GCM with a shared key) and leave the primary block readable; our end-to-end protection is the envelope inside (§5). `bp7` parses with `serde_cbor`, which is unmaintained: §3.4 |
+| **Reticulum** and **LXMF** | A cryptographic network stack that runs over LoRa (RNode), serial, packet radio, IP; LXMF is its message format, with propagation nodes for store-and-forward and "paper" messages as QR codes | A **bearer** (§4.4): a bundle travels as a Reticulum resource or LXMF attachment. LXMF's paper messages show QR delivery works for people | Its own identities and addressing (X25519 and Ed25519, 16-byte destination hashes) stay inside the bearer. The reference stack is Python under the Reticulum License (MIT with added use restrictions, *to confirm at row 76*); the Rust ports found (`reticulum` 0.1.0, `reticulum-rs-core` 0.17 from LXMF-rs, EPL-2.0 OR GPL-2.0-or-later) don't fit an MIT/Apache workspace as a linked library. So the bearer talks to a local `rnsd` as a separate process |
+| **Meshtastic** | Cheap LoRa mesh firmware with flood routing, channels and, since 2.5, public-key direct messages | A **bearer for tiny bundles only** (§4.4): a payload is about 230 bytes, so it carries contact cards, acknowledgements and short notes | Large transfers: a few kilobytes would take many minutes of a shared, duty-cycled band |
+| **Briar** (Bramble protocols) | Android messenger over Tor, Bluetooth, Wi-Fi and removable drives; contacts are added in person by QR | **Contacts made in person by scanning each other** (§5.3); its removable-drive sync is the proof that people will carry messages on a card | Its own transport and sync protocols: Java/Android only, and a second format. A gateway later if asked (row 79) |
+| **NNCP** | Store-and-forward between nodes, with `nncp-xfer` for sneakernet directories, onion-like "via" routes and multicast areas | The shape of a spool folder (§4.1) and that nothing needs a clock; "via" as a later idea | Its packet format: Go, GPLv3, its own cryptography. A gateway later (row 79) |
+| **Secure Scuttlebutt** | Signed append-only feeds, gossiped between peers, often by sneakernet | The lesson | Append-only per-author logs mean nothing can be taken back and every carrier learns who wrote what: the opposite of §1's bar |
+| **age** (and `rage`) | Simple file encryption to X25519 or SSH recipients; version 1.3 adds hybrid ML-KEM-768 + X25519 recipients | **An edge**: files encrypted with age can be sent and opened (row 79); its post-quantum recipients are the reason (D-50: it supports another standard) | The envelope: n3xu5 mail, WebCraft's sealing and the sidecar are OpenPGP already, and Tails ships GnuPG. `age` 0.13 (MIT OR Apache-2.0) depends on `ml-kem` and `hpke`: post-quantum is there |
+| **OpenPGP** (RFC 9580; draft-ietf-openpgp-pqc) | The format n3xu5 mail, WebCraft's sealing and the sidecar already use, through rPGP 0.21 | **The envelope** (§5): sign, encrypt, armour, keys, revocations. rPGP 0.21 has a `pqc` feature (ML-KEM, ML-DSA, SLH-DSA) for the draft's post-quantum keys | — |
+| **Uniform Resources** (Blockchain Commons BCR-2020-005, Bytewords BCR-2020-012) | How air-gapped wallets move data by animated QR: fountain-coded parts, and words a person can type | **The QR and paper bearer** (§4.2): one encoding for a screen, a printed page and a person typing | A wallet's CBOR types; only the transport part. Crate choice at row 72 |
+| **iroh** | QUIC with hole punching and relays; already n3xu5's north-star plan for node-to-node replication (`00-RESTACK.md` §8) | A bearer between nodes once that plan starts | — |
+
+## 3. The bundle
+
+### 3.1 One format
+
+A Sneakernet bundle is a BPv7 bundle with:
+
+- **A primary block** as RFC 9171 has it, with CRC-32C, and with these choices for privacy:
+  - **Source:** the null endpoint (`dtn:none`). Who sent it is inside the envelope, never outside.
+    RFC 9171 then requires the bundle not to be fragmented and to ask for no status reports, which
+    we want anyway: bearers that can't carry a bundle whole chunk it themselves (§4).
+  - **Destination:** a **mailbox** (§3.3), never a person's name or key.
+  - **Report-to:** `dtn:none`.
+  - **Creation time:** the day it was made, rounded down to midnight UTC, with a random sequence
+    number. A person may choose "no date": then the time is 0 (which RFC 9171 allows for a node
+    with no accurate clock) and a Bundle Age block carries the age. Offline machines' clocks are
+    often wrong; the precise time is inside the envelope.
+  - **Lifetime:** 30 days by default, up to a year; carriers and drops discard what has expired.
+- **A Hop Count block** (limit 16), so a bundle can't circle a mesh forever.
+- **One payload block:** the envelope (§5), and nothing else.
+
+Nothing else may appear. A bundle with any other block, a fragment, a source, or a payload larger
+than its bearer's cap is refused whole. Every size is capped before it is read: 64 KiB on radios,
+16 MiB on folders and the internet (§28.4's 16 MiB limit for one message), larger only by an
+explicit "large file" bundle split into numbered parts inside the envelope, never by BP
+fragmentation.
+
+### 3.2 What a carrier can see
+
+| Visible | Hidden |
+|---|---|
+| That there is a bundle; its padded size step; the day it was made (or nothing); its lifetime; its mailbox, or that it is blind | Who sent it; who it is for; what it is; how many recipients; the exact time; whether it answers another |
+
+### 3.3 Mailboxes and blind bundles
+
+- **A mailbox** is a random 128-bit token, written `dtn://sn/<26 base32 letters>`. A person makes a
+  new one for each contact when they meet (§5.3), so two of their contacts' bundles can't be linked
+  by a carrier, and a mailbox that is abused is thrown away. A node (§5.4) holds bundles for the
+  mailboxes registered to it and nothing else.
+- **A blind bundle** goes to `dtn://sn/~drop`, the one group endpoint every Sneakernet reader
+  watches (the `~` marks a group in the `dtn` scheme). The recipient isn't named anywhere: each
+  reader tries every blind bundle against their keys and keeps only what opens. For dead drops,
+  revocations (§5.5) and first contact through an introduction. It costs the reader a trial
+  decryption per bundle, so a drop folder is capped by count as well as size.
+
+### 3.4 The CBOR question
+
+`bp7` parses with `serde_cbor` 0.11, unmaintained since 2021 (RUSTSEC-2021-0127), and parsing
+hostile bytes from a stranger's stick is exactly this suite's attack surface. Nothing in n3xu5-rs,
+WebCraft or craft-libs (at `7c069a8`) uses CBOR yet. *The stopgap:* the bundle crate pins a fork of
+`bp7` moved to `ciborium` (maintained, MIT OR Apache-2.0), and fuzzes its decoder. *The fix:* the
+same change offered upstream to dtn7's `bp7-rs` as a pull request, once Nova approves posting it;
+then the pin moves to the release that has it. `ciborium` becomes the one CBOR crate across the
+lineup (rule 5).
+
+## 4. Bearers: one interface, many links
+
+Every bearer does two things: **put** bundles somewhere and **take** the bundles found there. It
+declares the largest bundle it carries whole, whether it carries metadata of its own (a radio's
+address, an IP address), and whether it needs a network. The suite chooses a bearer for what a
+person asked ("on this stick", "as a QR on screen", "to the node"), never silently.
+
+| Bearer | Carries | Order |
+|---|---|---|
+| **Folder** (USB, SD, any mounted disk; also a synced folder or an email attachment) | Up to 16 MiB a bundle | First (row 71) |
+| **QR on a screen, and paper** | Up to 64 KiB, fountain-coded across frames or pages | Second (row 72) |
+| **Reticulum** (RNode LoRa, serial, packet radio, IP) | Up to 64 KiB as a resource | Row 76, virtual first (§8.1) |
+| **Meshtastic** | Bundles that fit one packet (about 230 bytes) | Row 77, simulated first (§8.1) |
+| **TCPCLv4** (RFC 9174) over the internet, Tor, Yggdrasil, I2P, later iroh | Up to 16 MiB | Row 75 |
+
+### 4.1 Folder
+
+A folder anyone can open, with nothing in it that needs reading to be safe:
+
+```
+sneakernet/
+  README.txt            what this is and how to open it, in plain words, in the reader's languages
+  bundles/
+    3f9a….bundle        one file per bundle, named by its SHA-256; no other names, no dates
+```
+
+Taking reads only `bundles/*.bundle`: regular files, opened without following links and without
+blocking (WebCraft's `read_file`, moved here: §7), each capped before it is read; anything else is
+named and left alone. Putting writes a new file and never overwrites one. A bundle taken is not
+deleted from the stick unless the person says so, since a drop is shared.
+
+### 4.2 QR and paper
+
+The case for it is §28.5: the stick is the attack. Small errands (a public key, a check's answer, a
+canary to sign, a revocation, a contact card) fit in a few QR frames, which cross an air gap by
+camera and carry nothing that can run. Uniform Resources fountain codes let a camera pick up the
+frames in any order and miss some. The same parts print as pages of QR codes with the Bytewords
+underneath, so a page can be typed in if a camera fails. The sidecar shows QR codes on its screen
+and reads them with a camera when the machine has one; the online side reads them with a phone or
+webcam.
+
+### 4.3 Radios: the rules for both
+
+LoRa bands are shared, slow and duty-cycled. A bearer on them sends only bundles that fit its cap,
+in order of priority (revocations first), and never repeats a bundle a peer already has. Licence-
+free ISM bands only (915 MHz in the Americas, 868 MHz in Europe): **encryption is not allowed on
+amateur bands**, so a Sneakernet radio never runs on one, whatever the hardware could do.
+
+### 4.4 Reticulum and Meshtastic
+
+Reticulum carries a bundle as a resource to a destination, or to an LXMF propagation node for
+store-and-forward; the bearer runs `rnsd` as a separate process and speaks to it locally (licences,
+§2). Meshtastic carries only one-packet bundles through the device's client API. Both bearers'
+own encryption is a second layer we neither count on nor turn off.
+
+### 4.5 The internet and overlays
+
+TCPCLv4 between nodes, which every BPv7 implementation speaks, so a Sneakernet node can trade
+bundles with ION, µD3TN or dtn7 nodes. Over Tor (an onion service, like WebCraft's `serve --onion`),
+Yggdrasil or I2P, it is the same bearer on a different socket. HTTPS upload to n3xu5d is not a
+second protocol: it is how a member's own browser hands bundles to their node (§5.4), and it uses
+the same `take` checks.
+
+## 5. Keys, identity and n3xu5 accounts across a gap
+
+### 5.1 One key kind
+
+A Sneakernet identity is an **OpenPGP key**, the kind the sidecar already makes (§28.4): version 4,
+Ed25519 primary for signing, Curve25519 subkey for encryption, secret parts protected with AES-256
+and iterated, salted SHA-256, which GnuPG 2.4 reads. Keys made in GnuPG work too. A person may hold
+several, one per circle they keep apart; the suite never links them. **Not post-quantum, and
+flagged** in every place a key is shown (§6).
+
+### 5.2 The envelope
+
+1. The content and an inner header (an application type such as `note`, `files`,
+   `webcraft.errand` or `n3xu5.mail`; a random 128-bit message ID; the exact time; the sender's
+   reply mailbox; what it answers, if anything) are encoded as CBOR.
+2. That is **signed** by the sender's key, then **encrypted** to every recipient and to the
+   sender's own key (so a sent copy can be read back), with AES-256 in integrity-protected data
+   version 1, which GnuPG reads; version 2 (AEAD) when the watch list says GnuPG reads it (§27.5).
+3. **Recipients' key IDs are hidden** (the wildcard key ID, what `gpg --throw-keyids` writes). A
+   reader tries their keys. If rPGP 0.21 can't write or read a wildcard key ID, SN-1b stops and
+   reports, and an upstream change is the fix.
+4. The whole is **padded** to the next of WebCraft seal's size steps (1 KiB doubling to 64 KiB; then
+   by MiB to 16 MiB).
+5. A signature proves to the recipient who sent it, and would prove it to anyone the recipient shows
+   it to. Said in the interface, in words, the first time a person sends.
+
+**Opening checks, in order:** caps; the bundle (§3.1); decrypts with one of the reader's keys; the
+signature verifies against a known contact's key that is not revoked; the message ID is not in the
+reader's seen-set (kept for the longest lifetime, a year); the header's application type is known.
+A failure says which, in a sentence, and nothing of the content is shown.
+
+### 5.3 Contacts
+
+- **In person, by QR (the default):** each shows a contact card (their public key, a fresh mailbox
+  for this contact, a name they choose for themselves) and scans the other's; both see the same
+  short safety number. As Briar and Signal do.
+- **By a contact's introduction:** a signed card forwarded inside an envelope, marked "introduced by
+  Sam, not met".
+- **From n3xu5,** once queue row 68 publishes members' keys at their own address (WKD), with their
+  say-so: marked "from n3xu5.art, not met" until compared.
+
+### 5.4 n3xu5 accounts across a gap
+
+- **Nothing that signs a person in ever travels.** OpenID Connect, passkeys and session cookies need
+  the network; no Sneakernet bundle carries a token, a recovery phrase (KEYS.md §2.3) or a password.
+- **n3xu5d becomes a node** (row 74): a member registers mailboxes to their account; bundles for
+  those mailboxes arriving over any bearer (TCPCL, a member's own upload, a stick at a physical node
+  such as the parents' house node) wait in the member's Sneakernet inbox, which their own device
+  opens, since n3xu5d never holds the secret key. The reverse: what is queued for a member who is
+  away can be fetched as bundles by their own device and carried.
+- **A request across the gap** (publish this page, send this mail) is a signed envelope of an
+  application type n3xu5d knows, verified against a key the member registered with a signed-in
+  session beforehand. n3xu5d believes its own record of what a member allowed, as WebCraft's
+  `parcel take` does (§28.2), and never the bundle's claims. Which requests are allowed is decided
+  at row 74 with the strongest model; nothing that changes sign-in, recovery or keys is among them.
+- **Binding is optional:** a Sneakernet key can be certified by the member's n3xu5 key, or not, so
+  a person's courier identity need not be tied to their account.
+
+### 5.5 Revocation and lost sticks
+
+A revocation certificate travels as a **blind bundle** (so anyone may pass it on) at the highest
+priority on every bearer, and every reader who sees it stops encrypting to that key and says so.
+Keys don't expire yet (rPGP's builder can't set an expiry; WC-37f, rPGP #976); until then the guide
+says to rotate a courier key every year. A lost stick holds ciphertext only, but ciphertext can be
+kept until the cryptography breaks: that is §6's reason for a post-quantum option now.
+
+## 6. Post-quantum: what is flagged, and the dated watch list
+
+Following queue row 69's practice (accept what isn't post-quantum, flag it in the system and in
+suggestions, keep a dated list). **Dated 2026-12-16; read again at row 69's quarterly watch, first
+2027-03.**
+
+| Part | Primitive | Post-quantum? | Flag |
+|---|---|---|---|
+| Envelope encryption (default) | X25519 (OpenPGP v4 Curve25519) | **No** | "Not yet post-quantum": on every key, contact and send screen |
+| Envelope signatures | Ed25519 | **No** (forgery needs a quantum computer at the time; no harvest risk) | Same flag |
+| Envelope data | AES-256, SHA-256 | Yes (at these sizes) | — |
+| Bundle CRC, Bytewords CRC | CRC-32C, CRC-32 | Not security | — |
+| Reticulum links | X25519, Ed25519 | **No** | Bearer-only; the envelope is what counts |
+| Meshtastic direct messages | X25519, AES-CCM | **No** | Same |
+| Tor, Yggdrasil, I2P | Their own handshakes, not post-quantum as far as checked; I2P's hybrid ML-KEM work *to confirm at the watch* | **No** | Same |
+
+**The opt-in post-quantum mode (row 78):** OpenPGP version 6 keys with ML-KEM-768 + X25519 for
+encryption and ML-DSA-65 + Ed25519 for signatures, as draft-ietf-openpgp-pqc defines them, through
+rPGP's `pqc` feature: the same envelope and the same crate, so still one way. Between Sneakernet
+users only, since GnuPG doesn't read the draft's form, and labelled "post-quantum (draft standard;
+may need re-sending when the standard is final)". It is offered first to anyone who says their
+sticks may be seized. For age users, age's own hybrid recipients at the edge (row 79).
+
+**Switch the default when** the draft is an RFC and GnuPG, rPGP and one other implementation open
+the same key's messages (the same trigger as WebCraft §27.5). **Look for each quarter:** the
+draft's status; GnuPG 2.5's Kyber form converging with the draft's; NIST IR 8547's 2030 deprecation
+and 2035 disallowance of elliptic-curve keys moving earlier; BSI or ANSSI asking for hybrids
+sooner; Reticulum, Meshtastic, Tor, Yggdrasil and I2P adding post-quantum handshakes.
+
+## 7. Where it lives, and the shared code
+
+**The design lives here** (`docs/design/`), beside the lineup's other designs, with its decision
+in `00-RESTACK.md`. **The code lives in a new public repository, `sneakernet`** (MIT OR
+Apache-2.0, Rust), with the normative format in its `SPEC.md` (this doc keeps the why). Why a repo
+of its own, and not crates in n3xu5-rs or WebCraft:
+
+1. **Two consumers, neither of which should carry the other.** WebCraft (public, its gate through
+   `storytold/craft-common-actions`, its own releases) and n3xu5d (weekly Wednesday deploys) both
+   need it. A git dependency on n3xu5-rs would fetch the whole server into WebCraft's build; the
+   reverse would put an editor in n3xu5's.
+2. **It is a format for others to implement.** Its spec, versions and issues deserve a home that is
+   about the format.
+3. **No network code, checked whole.** The offline tool must have none (§28.1). A workspace whose
+   only networked crates are the bearers, each behind its own feature, makes WebCraft's
+   dependency-tree check simple to keep.
+
+It is public from its first commit, on GitHub under `n3xu5-art` and on Gitea (`git.n3xu5.art`):
+Nova's go, 12-16 (§10).
+
+**What moves there, so nothing is written twice:**
+
+| Today | Moves to | Then |
+|---|---|---|
+| WebCraft `crates/seal` (encrypt to OpenPGP keys, judge a key file, padding) | `sneakernet-seal`, unchanged, as a stopgap | Offered to craft-libs beside `craft-openpgp`, as `seal.rs` itself says it was written to be, with Nova's go and storytold's process (claim first). When accepted, both sides depend on `craft-openpgp` and the stopgap goes. Then `n3xu5-pgp`'s own encryption for mail is moved onto the same code (it must keep building for wasm32), so the lineup has one way to encrypt |
+| WebCraft `crates/offline`: `read_secret`, `open`, `make_key` | `sneakernet-seal` (secret-key side, behind a feature the server never turns on) | The sidecar keeps its steps and needs; the cryptography is the shared crate's |
+| WebCraft `crates/parcel`: `read_file`, `write_new`, `real_folder` (hostile-folder reading) | `sneakernet-folder`, the folder bearer | — |
+| WebCraft parcels (`parcel.json`, `in/`, `out/`, needs, the online record) | Stay in WebCraft, as the `webcraft.errand` application type | Carried as bundles (row 73): the parcel folder becomes the folder bearer plus WebCraft's README, and errands can go by QR with no stick. Version 1 parcels stay readable for one release |
+
+The online record (§28.2: the online side believes its own record, not the parcel) stays WebCraft's
+and becomes n3xu5d's pattern for requests across a gap (§5.4): it is application logic, not format.
+
+## 8. The first thin slice
+
+**"A sealed note on a stick, between two people who met once."** Two people make Sneakernet
+identities on two machines with no network, exchange contact cards (by file in this slice: QR is
+row 72), and one sends the other a note and a file on a stick. The other opens it, sees who sent it,
+and a carrier who copies the stick learns only §3.2's left column. It runs on Tails in offline mode.
+Nothing in it touches n3xu5d or WebCraft.
+
+It proves the bundle, the envelope, the folder bearer, hidden recipients, the seen-set and the
+caps, which every later row stands on. It is built in three parts (§9), the first two in parallel, and tested as §8.1 says.
+
+### 8.1 Testing without hardware or a second person (Nova, 12-16)
+
+Every bearer is proved virtually before anyone carries anything:
+
+- **Two machines with no network:** two rootless Podman containers started with `--network none`,
+  sharing one folder that stands for the stick (the folder bearer), each with its own identity. This
+  is the SN-1c trial, in CI as well as on the laptop. Nova's own phone-and-laptop run comes after,
+  when a phone client exists (QR first: row 72).
+- **QR:** codes rendered to images, then read back from the images (with noise, rotation and dropped
+  frames, so the fountain code is exercised); a webcam is a manual check, not a gate.
+- **Reticulum (row 76):** two `rnsd` instances joined only by a local virtual interface, so no radio
+  is needed; the bearer can't tell the difference. A test that imposes LoRa's rate and size limits
+  on that link keeps it honest. *To confirm at row 76:* which of Reticulum's interfaces fits best.
+- **Meshtastic (row 77):** Meshtastic's native Linux daemon (`meshtasticd`) with its simulated radio,
+  two instances on one machine. *To confirm at row 77* that the simulator still ships and is usable
+  headless; if not, the bearer is tested against a recorded serial exchange.
+- **The internet and overlays (row 75):** TCPCL between containers; Tor, Yggdrasil and I2P each in a
+  container of its own, on a private network.
+
+## 9. Briefs and queue rows
+
+### SN-1a — a bundle and a folder of them · S · C reviews · brief (C, 2026-12-16)
+
+**Where it may change:** the new `sneakernet` repository only: crates `sneakernet-bundle` and
+`sneakernet-folder`, its `justfile`, CI and `SPEC.md` §1–§3. No cryptography.
+
+**Read first:** this doc §3, §4.1; RFC 9171 §4 (the bundle format); `bp7`
+0.12.2's `bundle.rs` and `primary.rs`; WebCraft `crates/parcel/src/lib.rs` `read_file`, `write_new`,
+`real_folder` and their tests.
+
+1. Create the workspace on Gitea as `n0v4p4x/sneakernet`: MIT OR Apache-2.0, `rust-toolchain.toml`
+   and lints copied from WebCraft's root, `deny.toml` that bans every networking crate (copy
+   WebCraft's offline check), `just check` (fmt, clippy, test, deny).
+2. Fork `bp7` 0.12.2 to Gitea as `n0v4p4x/bp7-rs`, move it from `serde_cbor` to `ciborium`, keep its
+   tests passing, and pin the fork by revision.
+3. `sneakernet-bundle`: `Bundle::new(mailbox, payload, lifetime, dated: bool)`, `Bundle::encode`,
+   `Bundle::decode(bytes, cap)` enforcing every rule of §3.1 (refusals named in an enum), `Mailbox`
+   (random, `dtn://sn/` + 26 base32), `Mailbox::BLIND`.
+4. `sneakernet-folder`: `put(dir, &Bundle)`, `take(dir, cap) -> (Vec<Bundle>, Vec<Skipped>)`, the
+   layout of §4.1, the README text in `SPEC.md`.
+5. `SPEC.md` §1–§3: the bundle as built, with a hex example.
+
+**Stop and report** if `bp7` can't be moved to `ciborium` without changing its public API, or if
+RFC 9171 and §3.1 disagree.
+
+**Tests:** round trip; each refusal of §3.1 by name; a property test that `decode` never panics on
+any bytes; a `cargo fuzz` target for `decode` run for 10 minutes in CI on main; folder: links,
+fifos, oversized and non-bundle files skipped and named.
+
+**Don't:** add crates beyond `bp7` (fork), `ciborium`, and what WebCraft's parcel already uses;
+write any cryptography; touch WebCraft.
+
+**Done when:** `just check` is green on Gitea's CI and the fuzz target has run.
+
+### SN-1b — the envelope · C writes · C (separate agent) reviews · brief (C, 2026-12-16)
+
+**Where:** `sneakernet-seal` only. Strongest model, every line (WORKFLOW §3).
+
+1. Move WebCraft `crates/seal` in unchanged, history kept (`git subtree split` or a patch series);
+   and `crates/offline`'s `make_key`, `read_secret`, `open` behind a `secret` feature.
+2. `Envelope::seal(content, header, from: &Secret, to: &[Recipient]) -> Vec<u8>`: §5.2 steps 1–4.
+   `Envelope::open(bytes, keys, contacts, seen) -> Result<Opened, Refused>`: §5.2's checks in order.
+3. The wildcard key ID on writing and trying every key on reading. **Stop and report** if rPGP 0.21
+   can't do either: the fix is upstream, not a workaround.
+4. The inner header as CBOR with `ciborium` (§3.4), capped.
+
+**Tests:** a GnuPG 2.4 trial both ways (it opens what we seal with `--try-secret-key`; we open what
+`gpg --throw-keyids --sign --encrypt` writes), as WC-35a's trial does; a tampered byte, a wrong key,
+a replayed message ID, a revoked signer, an unknown signer each refused by name; padding steps
+exact; nothing in any error holds content or a User ID.
+
+**Done when:** `just check` green, the GnuPG trial run and recorded, and the review's findings mended.
+
+### SN-1c — `sn`, the tool two people use · S · C reviews · brief to write when 1a and 1b land
+
+`sn id new`, `sn card` (writes a contact card file with a fresh mailbox), `sn contact add <card>`
+(shows the safety number), `sn send --to <name> --on <folder> <file>…`, `sn take <folder>`. Accessible
+the same way the sidecar is when it gets a window; in this slice a CLI with plain sentences. A
+trial between two network-less containers sharing a folder (§8.1), run in CI, then by Nova on a laptop
+with Tails offline, recorded.
+
+### Queue rows (added to `tasks/QUEUE.md`)
+
+| Row | What | Who | Reviewer | After |
+|---|---|---|---|---|
+| 71 | **SN-1, the thin slice** (§8): 1a bundle and folder, 1b envelope, 1c `sn` and the trial | S, C (1b) | C | Now; 1a and 1b in parallel |
+| 72 | **SN-2, QR and paper**: Uniform Resources bearer, pages with Bytewords as PDF and text (no offline printer yet), contact cards by QR; the sidecar shows and reads QR | S | C | Row 71 |
+| 73 | **SN-3, WebCraft on the shared core**: seal and the folder reading moved out (§7), parcels as `webcraft.errand` bundles, errands by QR | C (seal moves), S | C | Rows 71, 72; a WebCraft PR |
+| 74 | **SN-4, n3xu5d as a node**: mailboxes registered to an account, the Sneakernet inbox, member upload, requests across a gap and which are allowed (§5.4) | C | C | Row 71; migration and route ship on a Wednesday with Nova's go |
+| 75 | **SN-5, TCPCLv4** between nodes, over the internet, Tor, Yggdrasil, I2P; interop with one other BPv7 implementation | S | C | Row 74 |
+| 76 | **SN-6, Reticulum bearer** through a local `rnsd`; confirm the Reticulum License first | S | C | Row 71; virtual interface (§8.1) |
+| 77 | **SN-7, Meshtastic bearer** for one-packet bundles | S | C | Row 71; simulated radio (§8.1) |
+| 78 | **SN-8, post-quantum opt-in** (§6): v6 keys, ML-KEM-768 + X25519, ML-DSA-65 + Ed25519 through rPGP `pqc` | C | C (separate agent) | Row 71 |
+| 79 | **SN-9, gateways at the edge**: age files (and its post-quantum recipients), NNCP spools, LXMF messages; Briar if anyone asks | S | C | Row 71 |
+
+Upstream, with Nova's go to post (12-16; memory: fix upstream limits): `bp7-rs` onto
+`ciborium` (§3.4); `seal` into `craft-openpgp` (§7); rPGP's wildcard key ID if SN-1b finds it
+missing.
+
+## 10. Nova's answers (2026-12-16)
+
+1. **Who first:** Nova, between her phone and a laptop; and **virtual tests first**, so the suite is
+   proved without people or hardware (§8.1).
+2. **Radios:** none owned. Rows 76 and 77 are built and tested against virtual radios (§8.1); real
+   boards are a later question, asked again when those rows are done.
+3. **Amateur licence:** not applicable while there are no radios. §4.3's rule (licence-free bands
+   only) stands.
+4. **A physical node:** only for Nova's own testing. There is no public or private drop address;
+   row 74 builds n3xu5d's node for members' mailboxes, and no drop point is advertised.
+5. **Going public:** go. `n3xu5-art/sneakernet` is created public on GitHub (and on Gitea) when
+   SN-1a starts, with its first commit.
+6. **Posting upstream:** go, for the `bp7-rs` pull request (SN-1a) and the `craft-openpgp` one
+   (row 73). Both follow the upstream's own rules (storytold's: claim first).
+7. **QR and paper:** an offline machine with a camera for QR exists; no offline printer. The paper
+   bearer (row 72) makes PDFs and plain text; printing waits for a printer that never goes online,
+   and the guide says why a networked printer is a leak.

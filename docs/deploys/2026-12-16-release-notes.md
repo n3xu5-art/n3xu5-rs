@@ -1,8 +1,8 @@
 # n3xu5 release notes: week of 2026-12-16
 
-Draft for Nova. These describe everything on `main` at `5b1bc86` plus RS-127 and RS-128. Cut any
-line whose change is held tonight (see `docs/deploys/2026-12-16.md`), and add the Winterfest line
-only if the theme ships. This is the first release since 12-02.
+Draft for Nova. These describe everything on `main` at `4a693bc`, plus RS-128 (#32) and
+Winterfest (#42), which are merging for tonight. Cut any line whose change is held tonight (see
+`docs/deploys/2026-12-16.md`). This is the first release since 12-02.
 
 ## New
 
@@ -17,7 +17,8 @@ only if the theme ships. This is the first release since 12-02.
 - **New games:** Conquest, tic-tac-toe, gomoku and Commons, a deck-builder, all on one game core
   in `/games`.
 - **Delete old versions of your member site**, from `/sites`.
-- *(If it ships)* **Winterfest:** a winter theme for the season.
+- **Winterfest.** A seasonal look you can pick on `/settings`: midnight blue, snow-white text,
+  ice-cyan links and candle-gold buttons. Nothing changes unless you choose it.
 
 ## Better
 

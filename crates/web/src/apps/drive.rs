@@ -107,6 +107,8 @@ struct File {
     size: i64,
     uploaded_at: i64,
     deleted_at: Option<i64>,
+    /// Only for `version`; never sent.
+    r2_key: String,
 }
 
 async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
@@ -123,7 +125,7 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
     .fetch_all(&db)
     .await?;
     let files: Vec<File> = sqlx::query_as(
-        "SELECT id, folder_id, name_ct, size, uploaded_at, deleted_at FROM user_files WHERE user_id = ? ORDER BY id",
+        "SELECT id, folder_id, name_ct, size, uploaded_at, deleted_at, r2_key FROM user_files WHERE user_id = ? ORDER BY id",
     )
     .bind(uid)
     .fetch_all(&db)
@@ -138,7 +140,8 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
         .iter()
         .map(|f| {
             j!({"id": f.id, "folder_id": f.folder_id, "name_ct": f.name_ct, "size": f.size,
-                "uploaded_at": f.uploaded_at, "deleted_at": f.deleted_at})
+                "uploaded_at": f.uploaded_at, "deleted_at": f.deleted_at,
+                "version": super::files::version(&f.r2_key)})
         })
         .collect();
     let body = j!({"folders": folders, "files": files, "used": used(&db, uid).await?,

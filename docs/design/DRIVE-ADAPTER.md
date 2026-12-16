@@ -109,7 +109,9 @@ would silently lose one save. The fix needs no migration:
 
 - **The version** is an opaque string derived from `r2_key`, for example the first 16 bytes of
   `SHA-256(r2_key)` in base64url. It changes on every save because every save writes a new key,
-  and it doesn't reveal the storage path. `/api/files` and `/api/drive/list` add it as `version`.
+  and it doesn't reveal the storage path. `/api/drive/list` and the replace reply carry it as
+  `version`. `/api/files` and the new-upload reply stay as they are, because they match the
+  reference byte for byte; the adapter lists through `/api/drive/list` anyway.
 - **`?if=<version>`** on a replace makes it conditional. The `UPDATE` gains
   `AND r2_key = <the key the version was made from>` and the handler checks `rows_affected`. Zero
   rows means someone else saved first: delete the object just written and answer **409** with the
@@ -160,7 +162,8 @@ This is the only change outside the adapter, it's small, and it's useful to the 
 | A6 | Shared folders (group keys) | C | Yes |
 | A7 | Offer layer 1 upstream to craft-libs | draft by C, Nova posts | n/a |
 
-A1 and A2 can go now. A3 onward wait until after the 12-16 deploy window and Nova's review, and
+A1 is built (`crates/web/src/apps/files.rs`, test
+`a_replace_that_names_an_old_version_is_refused_and_leaves_nothing_behind`). A2 can go now. A3 onward wait until after the 12-16 deploy window and Nova's review, and
 A4 also waits on where the crate can live (§3).
 
 ## Not verified

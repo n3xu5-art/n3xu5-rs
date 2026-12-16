@@ -217,7 +217,13 @@ async fn saving_over_a_file_replaces_it_for_its_owner_only() {
             Body::from(vec![2u8; 64]),
         )
         .await;
-    assert_eq!(r.body, r#"{"ok":true,"id":1,"replaced":true}"#);
+    // The reply also carries the new version, for a conditional save next time (DRIVE-ADAPTER.md §5).
+    assert!(
+        r.body
+            .starts_with(r#"{"ok":true,"id":1,"replaced":true,"version":""#),
+        "{}",
+        r.body
+    );
     let (size, name_ct, new_key): (i64, String, String) =
         sqlx::query_as("SELECT size, name_ct, r2_key FROM user_files WHERE id = 1")
             .fetch_one(&state.db().await)

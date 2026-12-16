@@ -564,3 +564,82 @@ async fn a_body_that_breaks_off_keeps_nothing_and_frees_the_slot() {
     );
     assert_eq!(objects(&state).await.len(), 1);
 }
+
+/// `DRIVE-ADAPTER.md` §5: `&if=<version>` makes a replace conditional, so two devices saving
+/// the same file can't silently overwrite each other.
+#[tokio::test]
+async fn a_replace_that_names_an_old_version_is_refused_and_leaves_nothing_behind() {
+    let (_, state) = Client::new().await;
+    let mut bob = member(&state, "bob");
+    let r = upload(&mut bob, None, Some("https://n3xu5.art"), &[1; 40]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let uid: i64 = sqlx::query_scalar("SELECT user_id FROM user_files WHERE id = 1")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let version_of = |body: &str| {
+        let v: serde_json::Value = serde_json::from_str(body).unwrap();
+        let file = v.get("files").map_or(&v, |f| &f[0]);
+        file["version"].as_str().unwrap().to_string()
+    };
+    let list = bob.get("/api/drive/list").await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.body);
+    let first = version_of(&list.body);
+    assert!(
+        !list.body.contains("u/"),
+        "the object key isn't sent: {}",
+        list.body
+    );
+
+    let save = |v: &str| {
+        Request::post(format!("/api/files?name={NAME}&replace=1&if={v}"))
+            .header("origin", "https://n3xu5.art")
+    };
+    // A save from the current version lands and moves the version on.
+    let r = bob.send(save(&first), Body::from(vec![2u8; 40])).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let second = version_of(&r.body);
+    assert_ne!(first, second);
+    assert_eq!(second, version_of(&bob.get("/api/drive/list").await.body));
+
+    // A second device still holding the first version is refused, and told the current one.
+    let r = bob.send(save(&first), Body::from(vec![3u8; 40])).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(version_of(&r.body), second);
+    let r = bob.get("/api/files/dl?id=1").await;
+    assert_eq!(
+        r.body.as_bytes(),
+        &[2u8; 40][..],
+        "the refused save changed nothing"
+    );
+    let objects = state
+        .store()
+        .await
+        .list(Namespace::Files, &format!("u/{uid}/"))
+        .await
+        .unwrap();
+    assert_eq!(objects.len(), 1, "no orphan object: {objects:?}");
+
+    // Without `if=` a replace still overwrites, as the web office's Save does.
+    let r = bob
+        .send(
+            Request::post(format!("/api/files?name={NAME}&replace=1"))
+                .header("origin", "https://n3xu5.art"),
+            Body::from(vec![4u8; 40]),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // `if=` alone means nothing, and someone else's file is still not found.
+    let r = bob
+        .send(
+            Request::post(format!("/api/files?name={NAME}&if={second}"))
+                .header("origin", "https://n3xu5.art"),
+            Body::from(vec![5u8; 40]),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let mut alice = member(&state, "alice");
+    let r = alice.send(save(&second), Body::from(vec![6u8; 40])).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+}

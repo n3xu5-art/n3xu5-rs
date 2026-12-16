@@ -74,7 +74,11 @@ async fn report(state: &AppState, kind: &str, where_: &str) -> Res {
 }
 
 async fn published(state: &AppState) {
-    let r = save_page(state, &format!(r#"{{"content":"{SECRET_CONTENT}"}}"#)).await;
+    let r = save_page(
+        state,
+        &format!(r#"{{"publish":true,"content":"{SECRET_CONTENT}"}}"#),
+    )
+    .await;
     assert!(r.body.contains("\"ok\":true"), "{}", r.body);
     assert_eq!(visit(state, "/").await.status, StatusCode::OK);
 }

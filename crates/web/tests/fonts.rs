@@ -103,7 +103,7 @@ async fn a_members_markdown_page_uses_it_from_its_own_host() {
     bob.jar.insert("n3xu5_session".into(), "bob".into());
     bob.send(
         Request::post("/api/account/page").header("content-type", "application/json"),
-        Body::from(r##"{"format":"markdown","content":"# hello"}"##),
+        Body::from(r##"{"publish":true,"format":"markdown","content":"# hello"}"##),
     )
     .await;
     let r = on(&state, format!("bob.{COOP}"), "/").await;

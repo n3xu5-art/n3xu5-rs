@@ -1,7 +1,7 @@
 # Sneakernet: n3xu5 over sticks, paper, radios and anything else that carries bytes (design, 2026-12-16)
 
 **Status:** designed by C on 2026-12-16; not built. Recorded as **D-58** in `tasks/00-RESTACK.md`;
-the work is queue rows 71 to 79 and the briefs in §9. Everything under §5 and §6 is cryptography:
+the work is queue rows 71 to 79 and the briefs in §9. Nova answered §10's questions the same day. Everything under §5 and §6 is cryptography:
 written or read line by line by the strongest model (`~/DevOps/WORKFLOW.md` §3).
 
 **Nova's want (12-16):** *"Eventually the goal is that n3xu5 as an environment works on everything
@@ -131,8 +131,8 @@ person asked ("on this stick", "as a QR on screen", "to the node"), never silent
 |---|---|---|
 | **Folder** (USB, SD, any mounted disk; also a synced folder or an email attachment) | Up to 16 MiB a bundle | First (row 71) |
 | **QR on a screen, and paper** | Up to 64 KiB, fountain-coded across frames or pages | Second (row 72) |
-| **Reticulum** (RNode LoRa, serial, packet radio, IP) | Up to 64 KiB as a resource | Row 76, needs radios |
-| **Meshtastic** | Bundles that fit one packet (about 230 bytes) | Row 77, needs radios |
+| **Reticulum** (RNode LoRa, serial, packet radio, IP) | Up to 64 KiB as a resource | Row 76, virtual first (§8.1) |
+| **Meshtastic** | Bundles that fit one packet (about 230 bytes) | Row 77, simulated first (§8.1) |
 | **TCPCLv4** (RFC 9174) over the internet, Tor, Yggdrasil, I2P, later iroh | Up to 16 MiB | Row 75 |
 
 ### 4.1 Folder
@@ -295,8 +295,8 @@ of its own, and not crates in n3xu5-rs or WebCraft:
    only networked crates are the bearers, each behind its own feature, makes WebCraft's
    dependency-tree check simple to keep.
 
-It starts on Gitea (`git.n3xu5.art`, private) so building needn't wait; it goes public on GitHub
-under `n3xu5-art` with Nova's go (§10).
+It is public from its first commit, on GitHub under `n3xu5-art` and on Gitea (`git.n3xu5.art`):
+Nova's go, 12-16 (§10).
 
 **What moves there, so nothing is written twice:**
 
@@ -319,7 +319,26 @@ and a carrier who copies the stick learns only §3.2's left column. It runs on T
 Nothing in it touches n3xu5d or WebCraft.
 
 It proves the bundle, the envelope, the folder bearer, hidden recipients, the seen-set and the
-caps, which every later row stands on. It is built in three parts (§9), the first two in parallel.
+caps, which every later row stands on. It is built in three parts (§9), the first two in parallel, and tested as §8.1 says.
+
+### 8.1 Testing without hardware or a second person (Nova, 12-16)
+
+Every bearer is proved virtually before anyone carries anything:
+
+- **Two machines with no network:** two rootless Podman containers started with `--network none`,
+  sharing one folder that stands for the stick (the folder bearer), each with its own identity. This
+  is the SN-1c trial, in CI as well as on the laptop. Nova's own phone-and-laptop run comes after,
+  when a phone client exists (QR first: row 72).
+- **QR:** codes rendered to images, then read back from the images (with noise, rotation and dropped
+  frames, so the fountain code is exercised); a webcam is a manual check, not a gate.
+- **Reticulum (row 76):** two `rnsd` instances joined only by a local virtual interface, so no radio
+  is needed; the bearer can't tell the difference. A test that imposes LoRa's rate and size limits
+  on that link keeps it honest. *To confirm at row 76:* which of Reticulum's interfaces fits best.
+- **Meshtastic (row 77):** Meshtastic's native Linux daemon (`meshtasticd`) with its simulated radio,
+  two instances on one machine. *To confirm at row 77* that the simulator still ships and is usable
+  headless; if not, the bearer is tested against a recorded serial exchange.
+- **The internet and overlays (row 75):** TCPCL between containers; Tor, Yggdrasil and I2P each in a
+  container of its own, on a private network.
 
 ## 9. Briefs and queue rows
 
@@ -380,43 +399,41 @@ exact; nothing in any error holds content or a User ID.
 `sn id new`, `sn card` (writes a contact card file with a fresh mailbox), `sn contact add <card>`
 (shows the safety number), `sn send --to <name> --on <folder> <file>…`, `sn take <folder>`. Accessible
 the same way the sidecar is when it gets a window; in this slice a CLI with plain sentences. A
-two-person trial on two machines (one on Tails offline), recorded.
+trial between two network-less containers sharing a folder (§8.1), run in CI, then by Nova on a laptop
+with Tails offline, recorded.
 
 ### Queue rows (added to `tasks/QUEUE.md`)
 
 | Row | What | Who | Reviewer | After |
 |---|---|---|---|---|
 | 71 | **SN-1, the thin slice** (§8): 1a bundle and folder, 1b envelope, 1c `sn` and the trial | S, C (1b) | C | Now; 1a and 1b in parallel |
-| 72 | **SN-2, QR and paper**: Uniform Resources bearer, printed pages with Bytewords, contact cards by QR; the sidecar shows and reads QR | S | C | Row 71 |
+| 72 | **SN-2, QR and paper**: Uniform Resources bearer, pages with Bytewords as PDF and text (no offline printer yet), contact cards by QR; the sidecar shows and reads QR | S | C | Row 71 |
 | 73 | **SN-3, WebCraft on the shared core**: seal and the folder reading moved out (§7), parcels as `webcraft.errand` bundles, errands by QR | C (seal moves), S | C | Rows 71, 72; a WebCraft PR |
 | 74 | **SN-4, n3xu5d as a node**: mailboxes registered to an account, the Sneakernet inbox, member upload, requests across a gap and which are allowed (§5.4) | C | C | Row 71; migration and route ship on a Wednesday with Nova's go |
 | 75 | **SN-5, TCPCLv4** between nodes, over the internet, Tor, Yggdrasil, I2P; interop with one other BPv7 implementation | S | C | Row 74 |
-| 76 | **SN-6, Reticulum bearer** through a local `rnsd`; confirm the Reticulum License first | S | C | Row 71; radios (Nova, §10) |
-| 77 | **SN-7, Meshtastic bearer** for one-packet bundles | S | C | Row 71; radios |
+| 76 | **SN-6, Reticulum bearer** through a local `rnsd`; confirm the Reticulum License first | S | C | Row 71; virtual interface (§8.1) |
+| 77 | **SN-7, Meshtastic bearer** for one-packet bundles | S | C | Row 71; simulated radio (§8.1) |
 | 78 | **SN-8, post-quantum opt-in** (§6): v6 keys, ML-KEM-768 + X25519, ML-DSA-65 + Ed25519 through rPGP `pqc` | C | C (separate agent) | Row 71 |
 | 79 | **SN-9, gateways at the edge**: age files (and its post-quantum recipients), NNCP spools, LXMF messages; Briar if anyone asks | S | C | Row 71 |
 
-Upstream, each waiting on Nova's go to post (memory: fix upstream limits): `bp7-rs` onto
+Upstream, with Nova's go to post (12-16; memory: fix upstream limits): `bp7-rs` onto
 `ciborium` (§3.4); `seal` into `craft-openpgp` (§7); rPGP's wildcard key ID if SN-1b finds it
 missing.
 
-## 10. Questions that are Nova's
+## 10. Nova's answers (2026-12-16)
 
-Engineering questions are settled above (AGENTS.md rule 16). These are wants and the physical world:
-
-1. **Who uses it first?** Which two people (or which journalist, family member or courier) run the
-   SN-1c trial with you, and on what machines? It decides whose language the README speaks first.
-2. **Radios.** Rows 76 and 77 need LoRa hardware: how many, and is there a budget? The usual
-   choices are RNode-compatible boards (LilyGO T-Beam or T3S3, Heltec V3) for Reticulum; the same
-   boards run Meshtastic, but not both at once. Which band: 915 MHz (the Americas) or 868 MHz?
-3. **Does anyone involved hold an amateur radio licence?** Encryption isn't allowed on amateur
-   bands, so Sneakernet stays on licence-free ISM; a licensee should know their radio mustn't be
-   switched over.
-4. **A physical node:** should the parents'-house node (PARENTS-NODE.md) take sticks as a drop
-   point once row 74 lands? It needs someone there who will plug a stick in.
-5. **Going public:** your go to create `n3xu5-art/sneakernet` on GitHub (it starts private on
-   Gitea).
-6. **Posting upstream:** your go for the `bp7-rs` pull request now, and for the `craft-openpgp`
-   one when row 73 is ready.
-7. **A camera and a printer:** does the offline machine you'd use have a webcam (for QR in), and is
-   there a printer that never goes online (for paper)?
+1. **Who first:** Nova, between her phone and a laptop; and **virtual tests first**, so the suite is
+   proved without people or hardware (§8.1).
+2. **Radios:** none owned. Rows 76 and 77 are built and tested against virtual radios (§8.1); real
+   boards are a later question, asked again when those rows are done.
+3. **Amateur licence:** not applicable while there are no radios. §4.3's rule (licence-free bands
+   only) stands.
+4. **A physical node:** only for Nova's own testing. There is no public or private drop address;
+   row 74 builds n3xu5d's node for members' mailboxes, and no drop point is advertised.
+5. **Going public:** go. `n3xu5-art/sneakernet` is created public on GitHub (and on Gitea) when
+   SN-1a starts, with its first commit.
+6. **Posting upstream:** go, for the `bp7-rs` pull request (SN-1a) and the `craft-openpgp` one
+   (row 73). Both follow the upstream's own rules (storytold's: claim first).
+7. **QR and paper:** an offline machine with a camera for QR exists; no offline printer. The paper
+   bearer (row 72) makes PDFs and plain text; printing waits for a printer that never goes online,
+   and the guide says why a networked printer is a leak.

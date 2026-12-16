@@ -30,7 +30,7 @@ use sqlx::Row;
 use sqlx::SqlitePool;
 
 use super::App;
-use super::files::b64url_ok;
+use super::files::{Streamed, b64url_ok, stream_to_store};
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
@@ -994,7 +994,7 @@ async fn api_files_upload(
         )
         .into_response()
     };
-    // Refuse on the declared length and the quota before buffering the inner body
+    // Refuse on the declared length and the quota before reading the inner body
     // (RS-111, D-47).
     let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= MAX_UPLOAD) else {
         return Ok(too_big());
@@ -1019,7 +1019,7 @@ async fn api_files_upload(
                 .into_response(),
         );
     }
-    // One upload at a time per group owner, and at most four bodies buffering (RS-111, D-47).
+    // One upload at a time per group owner, and at most four uploads streaming in at once (RS-111, D-47).
     let Some(_slot) = super::files::UploadSlot::take(&state, g.owner_id) else {
         return Ok(AppError::new(
             StatusCode::TOO_MANY_REQUESTS,
@@ -1033,29 +1033,22 @@ async fn api_files_upload(
         .acquire()
         .await
         .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
-    let Ok(body) = axum::body::to_bytes(raw, MAX_UPLOAD).await else {
-        return Ok(too_big());
-    };
-    if body.len() < 16 {
-        return Ok(too_big());
-    }
-    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
-        return Ok(full);
-    }
-    // Keep the checks after reading too: the real length is what's stored (RS-111).
-    let used = super::files::used(&db, g.owner_id).await?;
-    if used + body.len() as i64 > quota_of(&db, &state, g.owner_id).await? {
-        return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
-    }
     // Objects live in the `files` namespace, keyed under the quota they count against.
     let key = n3xu5_store::keys::file(g.owner_id);
-    let size = body.len() as i64;
-    state
-        .store()
-        .await
-        .put(Namespace::Files, &key, body)
-        .await
-        .map_err(|e| AppError::Internal(format!("store: {e}")))?;
+    let Streamed::Read(up) =
+        stream_to_store(&state, Namespace::Files, &key, raw, declared, |_| {}).await?
+    else {
+        return Ok(too_big());
+    };
+    if up.written() < 16 {
+        return Ok(too_big());
+    }
+    // Keep the check after reading too: the real length is what's stored (RS-111).
+    let used = super::files::used(&db, g.owner_id).await?;
+    if used + up.written() as i64 > quota_of(&db, &state, g.owner_id).await? {
+        return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
+    }
+    let size = super::files::finish(up).await?;
     let id = sqlx::query(
         "INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size, uploaded_by, updated_by, folder_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1179,7 +1172,7 @@ async fn api_file_put(
         )
         .into_response()
     };
-    // Refuse on the declared length and the quota before buffering the inner body
+    // Refuse on the declared length and the quota before reading the inner body
     // (RS-111, D-47).
     let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= MAX_UPLOAD) else {
         return Ok(too_big());
@@ -1191,7 +1184,7 @@ async fn api_file_put(
     if let Some(full) = crate::disk::refuse(&state, declared as u64) {
         return Ok(full);
     }
-    // One upload at a time per group owner, and at most four bodies buffering (RS-111, D-47).
+    // One upload at a time per group owner, and at most four uploads streaming in at once (RS-111, D-47).
     let Some(_slot) = super::files::UploadSlot::take(&state, g.owner_id) else {
         return Ok(AppError::new(
             StatusCode::TOO_MANY_REQUESTS,
@@ -1205,29 +1198,22 @@ async fn api_file_put(
         .acquire()
         .await
         .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
-    let Ok(body) = axum::body::to_bytes(raw, MAX_UPLOAD).await else {
+    let key = n3xu5_store::keys::file(g.owner_id);
+    let Streamed::Read(up) =
+        stream_to_store(&state, Namespace::Files, &key, raw, declared, |_| {}).await?
+    else {
         return Ok(too_big());
     };
-    if body.len() < 16 {
+    if up.written() < 16 {
         return Ok(too_big());
     }
-    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
-        return Ok(full);
-    }
-    // Keep the checks after reading too: the real length is what's stored (RS-111).
+    // Keep the check after reading too: the real length is what's stored (RS-111).
     let used = super::files::used(&db, g.owner_id).await?;
-    if used - old_size + body.len() as i64 > quota_of(&db, &state, g.owner_id).await? {
+    if used - old_size + up.written() as i64 > quota_of(&db, &state, g.owner_id).await? {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
     let new_rev = current + 1;
-    let key = n3xu5_store::keys::file(g.owner_id);
-    let size = body.len() as i64;
-    state
-        .store()
-        .await
-        .put(Namespace::Files, &key, body)
-        .await
-        .map_err(|e| AppError::Internal(format!("store: {e}")))?;
+    let size = super::files::finish(up).await?;
     // `rev` in the WHERE: the check above can't see a save landing between it and here, and
     // two saves must never both win.
     let saved = sqlx::query(

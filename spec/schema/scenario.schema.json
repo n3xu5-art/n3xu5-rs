@@ -287,6 +287,9 @@
         "normalize": {
           "$ref": "#/$defs/strings"
         },
+        "strip": {
+          "$ref": "#/$defs/strings"
+        },
         "capture": {
           "$ref": "#/$defs/stringMap"
         },

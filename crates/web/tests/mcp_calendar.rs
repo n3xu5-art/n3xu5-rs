@@ -288,7 +288,10 @@ async fn events_round_trip_on_the_members_own_calendar() {
     assert_eq!(ev["start"], "2026-12-15T14:00:00Z");
     assert_eq!(ev["end"], "2026-12-15T15:00:00Z");
     assert_eq!(ev["project"], format!("me:{bob}"));
-    assert_eq!(ev["visibility"], "crew", "private by default");
+    assert_eq!(
+        ev["visibility"], "private",
+        "private by default, named as the tools name it"
+    );
     let id = ev["id"].as_i64().unwrap();
 
     let week = json!({"start":"2026-12-14T00:00:00Z","end":"2026-12-21T00:00:00Z"});
@@ -322,6 +325,37 @@ async fn events_round_trip_on_the_members_own_calendar() {
             .as_str()
             .unwrap()
             .contains("Dentist (moved)")
+    );
+    // Every reply names visibility as the tools do: never the stored `crew` (12-16).
+    assert!(
+        !got["content"][0]["text"].as_str().unwrap().contains("crew"),
+        "{got}"
+    );
+    assert_eq!(
+        list["structuredContent"]["events"][0]["visibility"],
+        "private"
+    );
+    let shown = call(
+        &mut c,
+        &tok,
+        "update_event",
+        json!({"id": id, "visibility": "public"}),
+    )
+    .await;
+    assert_eq!(
+        shown["structuredContent"]["event"]["visibility"], "public",
+        "{shown}"
+    );
+    let hidden = call(
+        &mut c,
+        &tok,
+        "update_event",
+        json!({"id": id, "visibility": "private"}),
+    )
+    .await;
+    assert_eq!(
+        hidden["structuredContent"]["event"]["visibility"], "private",
+        "{hidden}"
     );
     let nothing = call(&mut c, &tok, "update_event", json!({"id": id})).await;
     assert_eq!(nothing["isError"], true);

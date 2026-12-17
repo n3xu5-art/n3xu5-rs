@@ -157,7 +157,7 @@ nothing on the site's server to carry off.
 
 | # | What | Who |
 |---|---|---|
-| IS-0 | Reserve `openpgpkey`, `autoconfig`, `autodiscover`, `mta-sts` as handles (no wait) | C |
+| IS-0 | Reserve `openpgpkey`, `autoconfig`, `autodiscover`, `mta-sts` as handles (no wait). **Done 12-17, #71** | C |
 | IS-1 | Pairwise `sub` and ticked claims: migration (`sso_clients.subject`), `--sector`, the consent page | C |
 | IS-2 | WKD: the account switch, the user ID added in the browser, both methods served, the Caddy step | C (browser key code), S (routes), N (Caddy) |
 | IS-3 | Sealed forms into the inbox, on `craft-openpgp`'s `seal` once it's there | C |

@@ -261,7 +261,7 @@ fn tools() -> Value {
             "location": {"type": "string"},
             "description": {"type": "string"},
             "visibility": {"type": "string", "enum": ["private", "public"],
-                "description": "private (default): only the calendar's people. public: every n3xu5 member, and the public feeds"},
+                "description": "private (default): only the calendar's people, and anyone it is shared with. public: anyone, signed in or not; the calendar's public feed serves it"},
             "type": {"type": "string", "enum": ["event", "task", "quest", "ritual"]},
             "recurrence": {"type": "string", "enum": ["none", "daily", "weekly", "monthly", "yearly", "full-moon", "new-moon"]},
         });

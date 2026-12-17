@@ -14,5 +14,7 @@ held (see `docs/deploys/2026-12-23.md`). A quiet week: fixes only.
 
 ## Better
 
+- **Events shared with you behave like your own.** They show on every calendar view and in your
+  private feed, and you can answer them and download them.
 - **Claude's calendar connector** now calls a private event private every time, as the list
   always did.

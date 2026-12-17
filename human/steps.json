@@ -417,6 +417,27 @@
       "added_on": "2026-12-17",
       "added_by": "Claude",
       "note": "Provider page names checked against the providers' documentation as Claude knows it, not clicked through; if a menu has moved, the callback and scope are what matter."
+    },
+    {
+      "id": "n3xu5-identity-services-answers",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "anywhere",
+      "title": "Answer the three questions on identity services for other sites",
+      "why": "The design is done (D-59); what is offered and to whom is yours. Nothing is built before you answer.",
+      "how": [
+        {
+          "text": "Read §8 of the design and answer each question in the chat: which sites may sign in with n3xu5, who gets sealed forms into their inbox, who may publish a key by WKD.",
+          "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/design/IDENTITY-SERVICES.md"
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/design/IDENTITY-SERVICES.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-17",
+      "added_by": "Claude"
     }
   ]
 }

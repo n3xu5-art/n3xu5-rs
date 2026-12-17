@@ -80,3 +80,64 @@ async fn legacy_rows_are_resealed_once_and_still_open() {
     assert_eq!(second.rewritten, 0, "nothing left to do: {second:?}");
     assert_eq!(second.unopenable, 1);
 }
+
+/// Review of #67: a database whose every sealed row belongs to another key is a wrong key file,
+/// which startup refuses rather than locking those members out; one stray row among good ones
+/// isn't.
+#[tokio::test]
+async fn every_row_unopenable_means_the_wrong_key() {
+    let (_c, state) = Client::new().await;
+    let db = state.db().await;
+    let uid: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'carol'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let other = n3xu5_auth::sealed::SealKey::from_bytes(&[9u8; 32]);
+    for _ in 0..2 {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO user_factors (user_id, method) VALUES (?, 'totp') RETURNING id",
+        )
+        .bind(uid)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE user_factors SET secret_sealed = ? WHERE id = ?")
+            .bind(other.seal(b"x", format!("totp:{uid}:{id}").as_bytes()))
+            .bind(id)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let done = reseal_all(&db, &state.0.seal).await.unwrap();
+    assert_eq!((done.unopenable, done.rewritten, done.current), (2, 0, 0));
+    assert!(done.wrong_key());
+
+    let good: i64 = sqlx::query_scalar(
+        "INSERT INTO user_factors (user_id, method) VALUES (?, 'totp') RETURNING id",
+    )
+    .bind(uid)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE user_factors SET secret_sealed = ? WHERE id = ?")
+        .bind(
+            state
+                .0
+                .seal
+                .seal(b"y", format!("totp:{uid}:{good}").as_bytes()),
+        )
+        .bind(good)
+        .execute(&db)
+        .await
+        .unwrap();
+    let done = reseal_all(&db, &state.0.seal).await.unwrap();
+    assert_eq!((done.unopenable, done.current), (2, 1));
+    assert!(
+        !done.wrong_key(),
+        "one good row: a stray, not the wrong key"
+    );
+    assert!(
+        !n3xu5_web::sealed_rows::Resealed::default().wrong_key(),
+        "no rows at all"
+    );
+}

@@ -56,6 +56,22 @@ pub async fn open_file_with(
     Ok(pool)
 }
 
+/// An existing database, read-only: never created, never migrated, never written. For `n3x`
+/// commands that only read, where a mistyped path must fail rather than answer from a new empty
+/// file (review of #68: `upstream orphans` said "0 account(s)" for a path that didn't exist).
+/// Run it as the database's owner (in the container, `docker exec`): opened by another user while
+/// the server is stopped, SQLite may create `-wal` and `-shm` files that user owns.
+pub async fn open_read_only(path: &std::path::Path) -> sqlx::Result<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false)
+        .read_only(true);
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+}
+
 /// A consistent copy of a live database for backups: `VACUUM INTO` while the server keeps
 /// running, then `PRAGMA integrity_check` on the copy. Never migrates (a backup taken by a newer
 /// `n3x` must not change the schema), never creates `src`, and refuses an existing `out`.

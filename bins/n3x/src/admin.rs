@@ -59,10 +59,11 @@ pub fn user_add(db: &Path, handle: &str, role: &str) -> Result<()> {
     })
 }
 
-/// `n3x upstream orphans`: see `n3xu5_web::upstream::orphans`. Nothing changes.
+/// `n3x upstream orphans`: see `n3xu5_web::upstream::orphans`. Nothing changes: the database
+/// is opened read-only, and a path with no database is an error, not "0 account(s)".
 pub fn upstream_orphans(db: &Path, provider: &str) -> Result<()> {
     runtime()?.block_on(async {
-        let pool = n3xu5_db::open_file(db)
+        let pool = n3xu5_db::open_read_only(db)
             .await
             .context("opening the database")?;
         let handles = n3xu5_web::upstream::orphans(&pool, provider)
@@ -72,6 +73,19 @@ pub fn upstream_orphans(db: &Path, provider: &str) -> Result<()> {
             println!("{h}");
         }
         eprintln!("{} account(s) sign in only with {provider}", handles.len());
+        if handles.is_empty() {
+            let linked = n3xu5_web::upstream::links(&pool, provider)
+                .await
+                .context("reading links")?;
+            if linked == 0 {
+                eprintln!(
+                    "no account has a link to {provider} at all: if that's unexpected, check the \
+                     id against the [[upstream]] entries in config.toml"
+                );
+            } else {
+                eprintln!("{linked} account(s) linked to {provider}, each with another way in");
+            }
+        }
         Ok(())
     })
 }

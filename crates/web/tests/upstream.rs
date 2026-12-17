@@ -1351,5 +1351,7 @@ async fn orphans_are_the_accounts_a_provider_alone_lets_in() {
             .await
             .unwrap()
             .is_empty()
-    );
+    ); // No orphans for gh, but two accounts linked; a mistyped id has none at all.
+    assert_eq!(n3xu5_web::upstream::links(&db, "gh").await.unwrap(), 2);
+    assert_eq!(n3xu5_web::upstream::links(&db, "githb").await.unwrap(), 0);
 }

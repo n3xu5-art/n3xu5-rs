@@ -96,7 +96,7 @@ time, in the order Nova likes: GitHub, GitLab, Google. Each is a row on Nova's S
    history or a log; the service user in the container is uid 10001:
 
    ```bash
-   ssh -t n3xu5-box 'read -rsp "client secret: " s; echo; printf %s "$s" | install -m 600 -o 10001 -g 10001 /dev/stdin /opt/n3xu5d/keys/upstream-<id>.secret'
+   ssh -t n3xu5-box 'bash -c '\''read -rsp "client secret: " s; echo; printf %s "$s" | install -m 600 -o 10001 -g 10001 /dev/stdin /opt/n3xu5d/keys/upstream-<id>.secret'\'''
    ```
 
 3. **Add the entry** to `/opt/n3xu5d/config.toml` (the client id isn't secret), then restart:

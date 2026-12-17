@@ -69,6 +69,65 @@ against `main` on Tuesday 12-22; members' notes are `docs/deploys/2026-12-23-rel
 Live is `9fa86c4` (12-16). The 11-25 games branch and the 12-02 server list were cleared on 12-17:
 12-02 ran (`a624eb8`), 12-16 ran (`9fa86c4`), and both are recorded in `docs/TEST-DEPLOY.md`.
 
+## Separate steps: sign in through other providers (RS-129), each its own go
+
+The code is live since 12-16 (`9fa86c4`, RS-125 to RS-128); nothing shows until a provider is
+listed in the server's config. Design: `docs/design/UPSTREAM-SIGNIN.md` §11. One provider at a
+time, in the order Nova likes: GitHub, GitLab, Google. Each is a row on Nova's Steps
+(`n3xu5-upstream-github`, `-gitlab`, `-google`). Below, `<id>` is `github`, `gitlab` or
+`google`.
+
+1. **Register the app** at the provider, signed in as n3xu5's own account there. Callback (GitHub
+   calls it "Authorization callback URL", the others "Redirect URI"):
+   `https://sso.n3xu5.art/upstream/<id>/callback`. Scopes: none for GitHub; only `openid` for
+   GitLab and Google.
+   - GitHub: Settings › Developer settings › OAuth Apps › New OAuth App. Homepage
+     `https://n3xu5.art`. Leave device flow off.
+   - GitLab: Preferences › Applications › Add new application. Confidential on, scope `openid`
+     only.
+   - Google: Google Cloud console › APIs & Services. First the OAuth consent screen (External,
+     app name n3xu5, support address, scope `openid` only, so no review by Google), then
+     Credentials › Create credentials › OAuth client ID › Web application, with the redirect URI.
+2. **Put the client secret on the box.** It is asked for without echo and never lands in shell
+   history or a log; the service user in the container is uid 10001:
+
+   ```bash
+   ssh -t n3xu5-box 'read -rsp "client secret: " s; echo; printf %s "$s" | install -m 600 -o 10001 -g 10001 /dev/stdin /opt/n3xu5d/keys/upstream-<id>.secret'
+   ```
+
+3. **Add the entry** to `/opt/n3xu5d/config.toml` (the client id isn't secret), then restart:
+
+   ```toml
+   [[upstream]]
+   id = "github"
+   label = "GitHub"
+   kind = "github"
+   client_id = "<the client id GitHub shows>"
+   client_secret_file = "/keys/upstream-github.secret"
+   ```
+
+   GitLab and Google are the same with `kind = "oidc"` and an issuer: `issuer =
+   "https://gitlab.com"` (label "GitLab"), `issuer = "https://accounts.google.com"` (label
+   "Google").
+
+   ```bash
+   ssh n3xu5-box 'docker restart n3xu5d && sleep 3 && docker logs --since 1m n3xu5d 2>&1 | tail -5'
+   ```
+
+   A bad entry stops the server with a message naming the entry (never the secret): take the
+   entry out and restart, as in Undo.
+4. **Check by hand** with a throwaway account at the provider: on `https://sso.n3xu5.art/login`
+   the new button shows; make an account through it, sign out, sign in through it again, then
+   unlink it on `https://sso.n3xu5.art/` (the signed-in home page) once the account has a
+   password. Tell the agent what happened.
+
+**Undo:** take the entry out of `config.toml` and `docker restart n3xu5d`. Links stay in the table,
+unused. Accounts with no other way in:
+
+```bash
+ssh n3xu5-box 'docker exec n3xu5d n3x upstream orphans --db /data/n3xu5.db --provider <id>'
+```
+
 ## Carried from 12-02: separate steps, each its own go
 
 *Not re-checked on 12-17: Nova's Steps (`human/steps.json`) says which are still open.*

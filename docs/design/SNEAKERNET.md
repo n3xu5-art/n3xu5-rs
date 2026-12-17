@@ -474,6 +474,147 @@ specified above); touch WebCraft or n3xu5-rs; push.
 
 **Done when:** `just check` and `just trial` are green locally, on a branch `sn-1c`, committed by topic; C reviews before it is pushed.
 
+### SN-2a — QR and paper in `sn` · S writes · C reviews · brief (C, 2026-12-17)
+
+Row 72 is split in two. **SN-2a** (this brief) is the QR and paper bearer as a crate and in `sn`. **SN-2b** is the WebCraft sidecar
+showing QR on its screen and reading it with a camera. SN-2b comes after row 73 puts WebCraft on the shared core, so the sidecar calls this
+crate instead of copying it.
+
+**Where it may change:** the `sneakernet` repository: a new crate `crates/qr` (package `sneakernet-qr`), `crates/sn` (new commands only),
+`SPEC.md` §7 (new), `README.md`, `deny.toml` and `.github/workflows/check.yml` if needed. Nothing in `bundle`, `folder` or `seal`.
+
+**Read first:**
+- `SPEC.md` §2, §3 and §5, and `crates/sn/src/commands.rs`.
+- The design: `git -C ~/DevOps/Native/n3xu5-rs show github/main:docs/design/SNEAKERNET.md`, §4 (the bearer table), §4.2 and §8.1.
+- Blockchain Commons BCR-2020-005 (Uniform Resources) and BCR-2020-012 (Bytewords).
+- The `ur` 0.5 crate's docs and tests.
+
+**Dependencies, chosen (C, 12-17):**
+- **`ur` 0.5** (MIT): the UR encoder and decoder with fountain codes and Bytewords. Blockchain Commons' own `bc-ur` wraps it.
+- **`qrcode` 0.15**, default features off, to make codes.
+- **`rqrr` 0.11**, default features off, to read them. Feed it greyscale pixels with `PreparedImage::prepare_from_greyscale`.
+- **`png`** to write and read images.
+- Nothing else for run time. The PDF is written by hand (below).
+- `ur` brings `minicbor` and `bitcoin_hashes`: a second CBOR crate and a second SHA-256 inside a dependency. Rule 5 makes that upstream's
+  to fix and ours to ask for. Add a row to n3xu5-rs `docs/design/SLIM.md`'s text in your report (C will place it); don't edit n3xu5-rs.
+- If `ur` 0.5 can't do something below (a custom UR type, the fountain parts past the pure ones, decoding parts in any order), **stop and
+  report**.
+
+**`sneakernet-qr`:**
+1. **UR types:** `sn-bundle` for a bundle and `sn-card` for a contact card. Lowercase, per BCR-2020-005. The message is the file's bytes,
+   as they are. A message is at most **64 KiB** (design §4); refuse anything larger.
+2. **`Encoder::new(kind, bytes, fragment)`** gives the parts as `ur:` strings: first the pure ones, then fountain parts without end.
+   - Default fragment: 200 bytes, which keeps a code readable on a phone screen.
+   - `pure_parts()` gives just the first `seqLen` parts, which is what paper needs.
+3. **`Decoder`:** feed it strings in any order. It refuses a part of another kind or of another message, once it has the first. It ends
+   with the bytes, or says how far along it is.
+   - Cap what it holds: refuse a `seqLen` over 64 KiB divided by the smallest fragment, and a part over 1 KiB.
+   - Never panic on any string: a property test and a fuzz target `decode_part`.
+4. **`qr::image(part) -> Png bytes`**: the part in upper case (UR's QR form, the alphanumeric mode), error correction level M, a 4-module
+   quiet zone, and a set number of pixels per module. **`qr::read(png bytes) -> Vec<String>`**: every code in an image, as text.
+5. **`paper::pdf(parts, title) -> Vec<u8>`:** a PDF 1.4 you write yourself.
+   - Pages are **A4 and US Letter safe**: content within 190 × 250 mm, centred on a 210 × 279.4 mm page.
+   - Each page has two parts. Each part is a QR code drawn as filled squares (vector, so it prints sharp), and under it the part as text:
+     `ur:sn-bundle/3-7/` then the Bytewords in **standard style** (four-letter words, spaces) in 9-point Courier. Courier is a standard 14
+     font, so nothing is embedded and the text can be copied out of the PDF.
+   - A page header: the title, "page n of m", and "Scan the codes in any order. If a code won't scan, type the words under it into
+     `sn qr read --typed`."
+   - Set the document's `/Title` and `/Lang (en)`.
+   - Write the cross-reference table with exact offsets. `qpdf --check` must pass, and the CI job installs qpdf and poppler-utils.
+6. **`paper::text(parts) -> String`:** the same parts as plain text, one per paragraph, for a screen reader or for copying by hand.
+7. **Typed words read back:** a part typed as standard Bytewords (four-letter words, spaces, any case, extra spaces) with its `ur:…/n-m/`
+   prefix becomes the minimal form `ur` reads. A mistyped word is refused by name ("word 12, 'abcd', isn't a Bytewords word"). The CRC
+   catches the rest.
+
+**`sn` commands:**
+- `sn qr write <file> <dir>`:
+  - The file is a bundle (`.bundle`) or a card (`.sncard`); refuse any other.
+  - Into `<dir>`, which must be empty or not exist: `frames/0001.png`…, the pure parts plus as many fountain parts again (so a camera
+    that misses half still finishes), `pages.pdf` and `pages.txt`.
+  - Say how many frames and pages there are.
+- `sn qr show <file>`:
+  - Plays the frames in the terminal (Unicode half blocks: `qrcode`'s dense renderer), about 4 a second, until Enter or Ctrl-C.
+  - First it says "Point the other machine's camera at this, or photograph it."
+  - It refuses with a sentence if the terminal is narrower than the code.
+- `sn qr read [--typed] <path>… --into <folder>`:
+  - Paths are images (PNG) or folders of them, read in name order; with `--typed`, text files of typed parts.
+  - When whole: a bundle is checked with `Bundle::decode` and put into `<folder>` with `folder::put`, ready for `sn take`; a card is
+    checked with `Card::decode` and written as `<card name>.sncard` in the current folder, never overwriting, ready for `sn contact add`.
+  - If not whole: says how many parts it has and roughly how many more it needs, and exits 1.
+  - Nothing is ever executed or opened: it only decodes.
+- `sn card <contact> --qr <dir>`: makes the card as now, and writes it as `qr write` does as well.
+
+**Tests** (design §8.1: codes rendered to images, then read back):
+- Encode and decode round trips at 1 byte, 1 KiB, a 4 KiB bundle and 64 KiB. Over 64 KiB is refused.
+- Parts in reversed and shuffled order.
+- **A third of the frames dropped**: still finishes using fountain parts.
+- Images:
+  - Every frame rendered to PNG, then a damaged copy: rotated 90° and 180°, salt-and-pepper noise on 2% of pixels, scaled down to 2
+    pixels a module. All read back with `qr::read`.
+  - The PDF rasterised with `pdftoppm -r 150` and every page read back to the whole message.
+  - Skip the PDF test with a message if poppler is missing locally; in CI it must run.
+- `qpdf --check` on the PDF.
+- The PDF's text holds each part's words (`pdftotext`).
+- Typed words: right, wrong case, extra spaces, one wrong word refused by name.
+- The decoder refuses mixed kinds and mixed messages.
+- `sn` end to end:
+  - `sn send` → bundle → `sn qr write` → PNG images → `sn qr read --into` a folder → `sn take`. The same through `--typed` from `pages.txt`.
+  - A card by QR, then `contact add`.
+- The property test and the fuzz target `decode_part`, added to `just fuzz` and the CI fuzz job.
+
+**Accessibility:**
+- The text of every page and frame is available as `pages.txt`.
+- Messages are plain sentences.
+- The terminal player can be stopped with Enter.
+- Nothing is conveyed by colour.
+
+**Don't:**
+- Touch WebCraft, n3xu5-rs, or the bundle, folder and seal crates.
+- Add a camera crate (SN-2b).
+- Add crates beyond those named.
+- Push.
+
+**Done when:** `just check` is green, the PDF and image tests have run locally, the fuzz target has had 5 minutes locally, commits are by
+topic on branch `sn-2a`, and the SLIM row text is in your report.
+
+### SN-2c — sending to the drop (`sn send --drop`) · S writes · C reviews · brief (C, 2026-12-17; Nova's want 12-17)
+
+The dead drop, from the sending side. `sn take` already opens bundles addressed to the blind endpoint `dtn://sn/~drop` (design §3.3), but
+`sn send` only addresses a contact's mailbox. With `--drop`, the bundle goes to `~drop`: the recipient is sealed inside the envelope and
+named nowhere outside it, so a stick left somewhere says nothing of whom its bundles are for, not even a mailbox.
+
+**Where it may change:** `crates/sn` (send, and tests), `scripts/trial.sh`, `SPEC.md` §6, `README.md`. **No change to the seal, bundle,
+folder or qr crates.** The envelope is already sealed to one recipient with no key IDs and nine session-key packets (SPEC §4.1); only the
+bundle's destination changes. If you find that isn't so, stop and report.
+
+**Read first:** design §3.2 and §3.3 (`git -C ~/DevOps/Native/n3xu5-rs show github/main:docs/design/SNEAKERNET.md`); `SPEC.md` §2–§6;
+`crates/sn/src/commands.rs` (`send`, `take`); `scripts/trial.sh`.
+
+1. `sn send --drop --to <contact>… --on <folder> <file>…`: as now (one envelope per recipient, `to` = that contact, `reply` = the mailbox
+   I gave them, inside), but each bundle's destination is `Mailbox::BLIND`. Without `--drop`, nothing changes.
+2. What it says: how many bundles went on the stick, and in words that they are addressed to the shared drop, so whoever finds the stick
+   can't tell whom they are for, and that each person who reads from the drop tries them, and only the person each was sealed to can open
+   it. Never the contact's name in anything written to the stick.
+3. `sn take`, check and keep: a drop bundle that opens for me is taken and removed (unless `--keep`), as a mailbox bundle is; one that
+   doesn't open for me is counted with "for other people" and left, **without a refusal and with exit 0**, whether I have contacts or none.
+   A drop bundle that opens for me but whose signer isn't one of my contacts is refused as now (exit 1).
+4. `SPEC.md` §6: `--drop`, and what a carrier sees of a drop bundle (the day, the lifetime, the size step, that it is for the drop;
+   nothing else). `README.md`: one example.
+
+**Tests (`crates/sn/tests/cli.rs`):** a drop bundle from Alice to Bob, taken by Bob (files right, bundle removed); its destination on the
+stick decodes as the blind endpoint and the bytes of Bob's mailbox and name appear nowhere in the bundle file; Carol with no contacts and
+Carol with Alice as a contact both pass over it with exit 0 and it stays; `--drop` to two people makes two drop bundles, each opened only
+by its own person; a second take of a copy is refused as seen.
+
+**Trial (`scripts/trial.sh`), a new step after step 8:** Alice drops a blind bundle for Bob on the stick; the script checks its
+destination is `~drop` (read the bundle file with `grep -c` for `~drop`, or better, add nothing: `sn` doesn't print destinations, so check
+that no bundle file holds Bob's mailbox text, which is in `bob-home/mailboxes`'s first column); Carol takes first and passes over it
+(exit 0, "for other people", the bundle still there); Bob takes it, and the file comes out the same.
+
+**Don't:** change any crate but `sn`; push; touch other repos.
+
+**Done when:** `just check` and `just trial` green locally, commits by topic on branch `sn-2c` from current `main`; C reviews before push.
+
 ### Queue rows (added to `tasks/QUEUE.md`)
 
 | Row | What | Who | Reviewer | After |

@@ -316,21 +316,63 @@ fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
     out
 }
 
-/// Visible events (`project IN (mine) OR visibility='public'`) with extra conditions.
+/// The events member `uid` may see, as a condition on `events`: public ones, those of the
+/// calendars they're crew on (`mine`, from [`project_ids`]), those they made, and those shared
+/// with them. Every list and feed of a member's events uses it, and [`may_see`] is the same rule
+/// for one event, so a list and a single read can't disagree (D-57 finding 1). `e` is the
+/// events table's alias with its dot (`""` or `"e."`). Binds: `mine`, then `uid` twice.
+fn seen_by(e: &str, mine: &[String]) -> String {
+    format!(
+        "({e}project IN ({}) OR {e}visibility = 'public' OR {e}created_by = ? \
+          OR {e}id IN (SELECT event_id FROM calendar_shares WHERE shared_with = ?))",
+        in_list(mine)
+    )
+}
+
+/// Whether `sess` may see event `id`: public, crew of its project, its creator, or shared with
+/// them ([`seen_by`] for one event). The single `.ics`, RSVP and the JSON reads all ask this.
+async fn may_see(
+    db: &SqlitePool,
+    sess: Option<&Session>,
+    id: i64,
+    project: &str,
+    visibility: &str,
+) -> Result<bool, AppError> {
+    if visibility == "public" {
+        return Ok(true);
+    }
+    let Some(s) = sess else { return Ok(false) };
+    if is_crew(db, Some(s), project).await? {
+        return Ok(true);
+    }
+    let hit: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM events WHERE id = ?1 AND (created_by = ?2
+           OR id IN (SELECT event_id FROM calendar_shares WHERE shared_with = ?2))",
+    )
+    .bind(id)
+    .bind(s.user_id.0)
+    .fetch_optional(db)
+    .await?;
+    Ok(hit.is_some())
+}
+
+/// The events `uid` may see ([`seen_by`]) with extra conditions.
 async fn visible(
     db: &SqlitePool,
     mine: &[String],
+    uid: i64,
     cond: &str,
     binds: &[i64],
 ) -> Result<Vec<Ev>, AppError> {
     let sql = format!(
-        "SELECT {EV_COLS} FROM events WHERE (project IN ({}) OR visibility='public') {cond} ORDER BY starts_at",
-        in_list(mine)
+        "SELECT {EV_COLS} FROM events WHERE {} {cond} ORDER BY starts_at",
+        seen_by("", mine)
     );
     let mut q = sqlx::query_as::<_, Ev>(sqlx::AssertSqlSafe(sql));
     for id in mine {
         q = q.bind(id);
     }
+    q = q.bind(uid).bind(uid);
     for b in binds {
         q = q.bind(b);
     }
@@ -457,7 +499,7 @@ async fn month(
     let grid_start = first - offset * 86_400;
     let grid_end = grid_start + 41 * 86_400;
     let mine = project_ids(db, sess.user_id.0, sess.role).await?;
-    let rows = visible(db, &mine, "AND starts_at < ?", &[grid_end]).await?;
+    let rows = visible(db, &mine, sess.user_id.0, "AND starts_at < ?", &[grid_end]).await?;
     let mut expanded = Vec::new();
     for ev in &rows {
         if ev.recurrence.as_deref().is_some_and(|r| !r.is_empty()) {
@@ -575,6 +617,7 @@ async fn list(
             let rows = visible(
                 db,
                 &mine,
+                sess.user_id.0,
                 "AND starts_at <= ? AND (ends_at >= ? OR (ends_at IS NULL AND starts_at >= ?))",
                 &[m_end, m_start, m_start],
             )
@@ -583,7 +626,16 @@ async fn list(
                 .flat_map(|ev| expand(ev, m_start, m_end))
                 .collect::<Vec<_>>()
         }
-        _ => visible(db, &mine, "AND starts_at >= ?", &[now() - 86_400]).await?,
+        _ => {
+            visible(
+                db,
+                &mine,
+                sess.user_id.0,
+                "AND starts_at >= ?",
+                &[now() - 86_400],
+            )
+            .await?
+        }
     };
     let mut list = String::new();
     for ev in &events {
@@ -849,7 +901,7 @@ async fn action(
     let Some((id, project, visibility)) = ev else {
         return Ok(super::redirect("/cal"));
     };
-    if visibility != "public" && !is_crew(db, Some(sess), &project).await? {
+    if !may_see(db, Some(sess), id, &project, &visibility).await? {
         return Ok(cal_page(
             "<h1>calendar</h1><p class=\"err\">forbidden.</p>",
             StatusCode::FORBIDDEN,
@@ -946,7 +998,8 @@ fn ics(body: String, filename: Option<String>) -> Response {
     r
 }
 
-/// `GET /cal/event/<id>.ics`: public events to anyone, crew events to that project's crew.
+/// `GET /cal/event/<id>.ics`: public events to anyone, others to whoever may see them
+/// ([`may_see`]).
 async fn event_ics(
     db: &SqlitePool,
     sess: Option<&Session>,
@@ -969,7 +1022,7 @@ async fn event_ics(
     let Some(ev) = ev else {
         return Ok(AppError::not_found().into_response());
     };
-    if ev.visibility != "public" && !is_crew(db, sess, &ev.project).await? {
+    if !may_see(db, sess, ev.id, &ev.project, &ev.visibility).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "forbidden").into_response());
     }
     Ok(ics(
@@ -1033,15 +1086,7 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
         Role::User
     };
     let mine = project_ids(db, id, role).await?;
-    let sql = format!(
-        "SELECT {EV_COLS} FROM events WHERE project IN ({}) OR visibility = 'public' ORDER BY starts_at",
-        in_list(&mine)
-    );
-    let mut q = sqlx::query_as::<_, Ev>(sqlx::AssertSqlSafe(sql));
-    for p in &mine {
-        q = q.bind(p);
-    }
-    let rows = q.fetch_all(db).await?;
+    let rows = visible(db, &mine, id, "", &[]).await?;
     let v: Vec<String> = rows.iter().map(|e| vevent(e, origin)).collect();
     Ok(ics(
         vcalendar(&v.join("\r\n"), &format!("n3xu5 — {handle}")),
@@ -1183,23 +1228,17 @@ async fn api_events(app: App, State(state): State<AppState>) -> Result<Response,
     Ok(json(StatusCode::OK, format!("[{}]", items.join(","))))
 }
 
-/// Whether `sess` may see `ev`: public, crew of its project, its creator, or shared with them.
-/// The requested event and each child go through this same rule.
+/// [`may_see`] for a row read with `SELECT *`. The requested event and each child go through
+/// this same rule.
 async fn event_visible(db: &SqlitePool, sess: &Session, ev: &SqliteRow) -> Result<bool, AppError> {
-    if col_str(ev, "visibility") == "public"
-        || is_crew(db, Some(sess), &col_str(ev, "project")).await?
-        || col_i64(ev, "created_by") == Some(sess.user_id.0)
-    {
-        return Ok(true);
-    }
-    let id = col_i64(ev, "id").unwrap_or_default();
-    let shared: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM calendar_shares WHERE event_id = ? AND shared_with = ?")
-            .bind(id)
-            .bind(sess.user_id.0)
-            .fetch_optional(db)
-            .await?;
-    Ok(shared.is_some())
+    may_see(
+        db,
+        Some(sess),
+        col_i64(ev, "id").unwrap_or_default(),
+        &col_str(ev, "project"),
+        &col_str(ev, "visibility"),
+    )
+    .await
 }
 
 async fn api_event_get(
@@ -1505,9 +1544,7 @@ async fn api_action(
     let Some(ev) = select_event(&db, b.get("event_id")).await? else {
         return Ok(AppError::not_found().into_response());
     };
-    if col_str(&ev, "visibility") != "public"
-        && !is_crew(&db, Some(sess), &col_str(&ev, "project")).await?
-    {
+    if !event_visible(&db, sess, &ev).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "forbidden").into_response());
     }
     let q =
@@ -1811,13 +1848,12 @@ pub(crate) async fn occurrences(
                 e.chat_url, e.uid, e.type, e.recurrence, e.created_by, ea.rsvp
            FROM events e
            LEFT JOIN event_actions ea ON ea.event_id = e.id AND ea.user_id = ?
-          WHERE (e.project IN ({}) OR e.visibility = 'public' OR e.created_by = ?
-                 OR e.id IN (SELECT event_id FROM calendar_shares WHERE shared_with = ?))
+          WHERE {}
             AND e.starts_at <= ?
             AND (COALESCE(e.recurrence, '') != ''
                  OR COALESCE(NULLIF(e.ends_at, 0), e.starts_at) >= ?)
           ORDER BY e.starts_at",
-        in_list(&mine)
+        seen_by("e.", &mine)
     );
     let mut q = sqlx::query_as::<_, OccRow>(sqlx::AssertSqlSafe(sql)).bind(uid);
     for p in &mine {

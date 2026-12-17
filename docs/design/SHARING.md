@@ -40,7 +40,9 @@ out of scope (§9).
    (`:926`) and RSVP (`:1462`) admit only public and crew, so a person an event was shared with can
    see it and can't answer it or subscribe to it. The token feed (`:991`) leaves out events shared
    with the member and events they made in someone else's project; the dashboard list (`:1075-1100`)
-   and the MCP list (`:1764-1769`) include both. Five checks, three answers.
+   and the MCP list (`:1764-1769`) include both. Five checks, three answers. (Fixed ahead of RS-145 on
+   12-17: every list and feed uses one condition, `seen_by`, and every single read its one-event form,
+   `may_see`, both in `calendar.rs`.)
 2. **`cal_token` is stored in the clear** (fixed ahead of RS-145 on 12-16: it now holds the link's SHA-256, existing links hashed at startup) (`calendar.rs:977` compares it directly), while draft-link
    secrets are stored hashed (`0033_sites.sql:38-39`). A database leak leaks every feed.
 3. **Pages are public on save.** `user_pages.published` defaults to 1 and `save_page` never sets it
@@ -48,7 +50,7 @@ out of scope (§9).
    That breaks the bar "private by default, sharing explicit" (UX and privacy bar, 11-06).
 4. **"public" means two things.** The MCP tool tells clients a public event reaches "every n3xu5
    member, and the public feeds" (`mcp.rs:264`); the project `.ics` feed (`calendar.rs:958`) serves
-   it to anyone with no sign-in. Anyone is the true answer.
+   it to anyone with no sign-in. Anyone is the true answer. (The MCP tool's wording fixed 12-17.)
 5. **No link shares outside sites, no people shares outside events and sites, no public outside
    events, pages and sites.** Each gap is where a type's own mechanism stopped.
 

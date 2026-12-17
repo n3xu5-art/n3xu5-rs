@@ -761,7 +761,7 @@ pub(super) async fn page(
 
     let mine = project_ids(db, sess.user_id.0, sess.role).await?;
     let (from, to) = (p.start - off_s, end - off_s);
-    let rows = visible(db, &mine, "AND starts_at < ?", &[to]).await?;
+    let rows = visible(db, &mine, sess.user_id.0, "AND starts_at < ?", &[to]).await?;
     let mut hits = Vec::new();
     for ev in &rows {
         let instances = if ev.recurrence.as_deref().is_some_and(|r| !r.is_empty()) {

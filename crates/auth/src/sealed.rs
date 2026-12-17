@@ -26,10 +26,10 @@ use aes_gcm::Aes256Gcm;
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use sha2::Digest as _;
 
-/// D-44 step 2 sets this to `true` (one deploy after step 1 is live): new seals use AES-256-GCM
-/// and startup re-seals every legacy row. While `false`, nothing is written in a format the
-/// running-before binary can't read.
-pub const WRITE_V2: bool = false;
+/// D-44 step 2 (12-17, one deploy after step 1 went live on 12-16 in `9fa86c4`): new seals use
+/// AES-256-GCM and startup re-seals every legacy row. A rollback must go no further back than step
+/// 1's image, which reads both formats; anything older can't open what this one writes.
+pub const WRITE_V2: bool = true;
 
 /// The version byte that starts every current sealed value.
 const V2: u8 = 2;

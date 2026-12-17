@@ -3,6 +3,70 @@
   "version": 1,
   "steps": [
     {
+      "id": "n3xu5-deploy-12-23-signoff",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "anywhere",
+      "title": "Answer the confirmations for the 12-23 deploy",
+      "why": "Nothing goes out on Wednesday past an unanswered confirmation. A quiet week: fixes only. Claude re-checks the list against main on Tuesday 12-22.",
+      "due": "2026-12-22",
+      "how": [
+        {
+          "text": "Read the running list: every change since the 12-16 deploy, each with its risk, what to test by hand, and a ship or hold suggestion.",
+          "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/deploys/2026-12-23.md"
+        },
+        {
+          "text": "Read the members' release notes beside it and cut any line whose change is held.",
+          "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/deploys/2026-12-23-release-notes.md"
+        },
+        {
+          "text": "Answer the list in the chat with yes or not yet. One not yet holds the whole deploy."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/deploys/2026-12-23.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-17",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-deploy-12-23",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Run the weekly deploy, Wednesday 12-23 at 01:00 Eastern",
+      "why": "Production changes only go out in the weekly window and only when you run them. 12-16 is live (9fa86c4).",
+      "due": "2026-12-23",
+      "how": [
+        {
+          "text": "Deploy the server. It runs a canary on a copy of live data and takes a backup before it swaps; if either fails nothing changes.",
+          "command": "cd ~/DevOps/Native/n3xu5-rs && deploy/redeploy.sh"
+        },
+        {
+          "text": "Check it from outside. Both lines must say 200.",
+          "command": "curl -s -o /dev/null -w \"site %{http_code}\\n\" https://n3xu5.art/ && curl -s -o /dev/null -w \"sso %{http_code}\\n\" https://sso.n3xu5.art/.well-known/openid-configuration"
+        },
+        {
+          "text": "Sign in as yourself and open mail, files and settings."
+        },
+        {
+          "text": "If it didn't come up, run the one rollback command the deploy printed, then tell Claude what it said. Don't try a second deploy the same night."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/RUNBOOK-weekly-deploy.md"
+      },
+      "waits_on": [
+        "n3xu5-deploy-12-23-signoff"
+      ],
+      "status": "open",
+      "added_on": "2026-12-17",
+      "added_by": "Claude"
+    },
+    {
       "id": "n3xu5-deploy-12-16-signoff",
       "project": "n3xu5",
       "kind": "decide",
@@ -16,7 +80,9 @@
         { "text": "Answer each sign-in line, and the list as a whole, in the chat with yes or not yet. One not yet holds the whole deploy." }
       ],
       "source": { "repo": "n3xu5-rs", "path": "docs/deploys/2026-12-16.md" },
-      "status": "open",
+      "status": "done",
+      "done_on": "2026-12-16",
+      "note": "Closed 12-17 from the deploy record (docs/TEST-DEPLOY.md, 2026-12-16): 9fa86c4 went live on Nova's go that evening.",
       "added_on": "2026-12-14",
       "added_by": "Claude"
     },
@@ -36,7 +102,9 @@
       ],
       "source": { "repo": "n3xu5-rs", "path": "docs/RUNBOOK-weekly-deploy.md" },
       "waits_on": ["n3xu5-deploy-12-16-signoff"],
-      "status": "open",
+      "status": "done",
+      "done_on": "2026-12-16",
+      "note": "Closed 12-17 from the deploy record (docs/TEST-DEPLOY.md, 2026-12-16): 9fa86c4 went live on Nova's go that evening.",
       "added_on": "2026-12-14",
       "added_by": "Claude"
     },

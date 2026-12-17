@@ -420,6 +420,12 @@ impl AppState {
             upload_bodies: tokio::sync::Semaphore::new(4),
             jmap_gates: std::sync::Mutex::new(std::collections::HashMap::new()),
         }));
+        // Calendar feed links stored as they are become their SHA-256 (12-16), before the first
+        // request, so a link already in someone's calendar app keeps working.
+        let hashed = crate::apps::calendar::hash_feed_tokens(&state.db().await).await?;
+        if hashed > 0 {
+            tracing::info!(hashed, "calendar feed links now stored hashed");
+        }
         // D-44 step 2: every sealed secret in the current format before the first request.
         if n3xu5_auth::sealed::WRITE_V2 {
             crate::sealed_rows::reseal_all(&state.db().await, &state.0.seal).await?;

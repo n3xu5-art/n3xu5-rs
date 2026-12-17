@@ -109,7 +109,8 @@ as = ["root"]
 [[page]]
 path = "/cal/?view=list&y=2026&m=11"
 as = ["root", "alice", "bob"]
-normalize = ['/cal/me/[A-Za-z0-9_-]+\.ics']
+# The feed box differs on purpose (12-16): n3xu5d keeps only the link's hash and shows it once.
+normalize = ['<div class="note">[\s\S]*?</div>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
@@ -154,7 +155,8 @@ form = { event_id = "2", rsvp = "maybe" }
 [[page]]
 path = "/cal/?view=list&y=2026&m=3"
 as = ["bob"]
-normalize = ['/cal/me/[A-Za-z0-9_-]+\.ics']
+# The feed box differs on purpose (12-16): n3xu5d keeps only the link's hash and shows it once.
+normalize = ['<div class="note">[\s\S]*?</div>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
@@ -184,7 +186,8 @@ json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-
 [[page]]
 path = "/cal/?view=list"
 as = ["root", "alice", "bob"]
-normalize = ['/cal/me/[A-Za-z0-9_-]+\.ics']
+# The feed box differs on purpose (12-16): n3xu5d keeps only the link's hash and shows it once.
+normalize = ['<div class="note">[\s\S]*?</div>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
@@ -214,17 +217,16 @@ json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-
 [[page]]
 path = "/cal/?view=list&y=2026"
 as = ["root"]
-normalize = ['/cal/me/[A-Za-z0-9_-]+\.ics']
+# The feed box differs on purpose (12-16): n3xu5d keeps only the link's hash and shows it once.
+normalize = ['<div class="note">[\s\S]*?</div>']
 
 [[page]]
 path = "/cal/?view=list&regen=confirm"
 as = ["bob"]
 
-[[page]]
-path = "/cal/token?regen=1"
-method = "POST"
-form = { }
-as = ["bob"]
+# POST /cal/token?regen=1 differs on purpose (12-16): the reference redirects and shows the link on
+# every list page; n3xu5d keeps only the link's SHA-256, so it answers with the page that shows the
+# new link once. Covered by crates/web/tests/cal_feed.rs.
 
 [[page]]
 path = "/cal/event"
@@ -514,40 +516,9 @@ as = [""]
 path = "/cal/a/b.ics"
 as = [""]
 
-[[page]]
-path = "/cal/me/{token}.ics"
-as = [""]
-normalize = ['DTSTAMP:\d+T\d+Z', 'UID:evt-[A-Za-z0-9_-]+@n3xu5.art']
-[[page.setup]]
-method = "POST"
-path = "/auth/grant"
-as = "root"
-json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
-[[page.setup]]
-method = "POST"
-path = "/cal/event"
-as = "root"
-form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
-[[page.setup]]
-method = "POST"
-path = "/cal/event"
-as = "root"
-form = { project = "savannah-underground", title = "Open house", starts_at = "2026-11-14T15:00", ends_at = "", location = "", descr = "", chat_url = "https://matrix.example/#/room", visibility = "public" }
-[[page.setup]]
-method = "POST"
-path = "/api/cal/event"
-as = "root"
-json = '{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-31T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}'
-[[page.setup]]
-method = "POST"
-path = "/api/cal/event"
-as = "root"
-json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-01","ends_at":"2030-03-02T12:00","descr":"line 1\nline 2"}'
-[[page.setup]]
-method = "GET"
-path = "/cal/?view=list"
-as = "alice"
-capture = { token = '/cal/me/([A-Za-z0-9_-]+)\.ics' }
+# GET /cal/me/<link>.ics: the personal feed's body can no longer be compared here, since getting a
+# link differs by design (above) and a setup step must answer alike on both servers. The feed's
+# contents are covered by crates/web/tests/cal_feed.rs; the project feeds above use the same writer.
 
 [[page]]
 path = "/cal/me/nope.ics"

@@ -12,6 +12,8 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 ## Ready
 
+Nova, 12-17: "Make it full." The week to 12-23 is a full week, not fix-only. Rows 7, 47, 67 and 68 were taken in that order and are in Done.
+
 | # | Task | Who | Reviewer | Brief | Notes |
 |---|---|---|---|---|---|
 | 1 | `just check` in `change-jar` and `sensitive-archive` | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | **Waits on Nova:** both hold another session's uncommitted work (and sensitive-archive the archive itself). Never run anything that needs root, a key, or the network |

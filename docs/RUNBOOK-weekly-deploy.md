@@ -62,7 +62,11 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 
 ---
 
-## This week: 12-23 (quiet, fixes only)
+## This week: 12-23 (a full week)
+
+Nova, 12-17: "Make it full." Drafted as a quiet, fix-only week; on 12-17 Nova made it a full
+week, so queue rows 7 (D-44 step 2), 47 (RS-129 prepared), 67 and 68 came forward. No migration
+ships this week. D-44 step 2 limits a rollback to `9fa86c4` or later.
 
 The list is `docs/deploys/2026-12-23.md`, kept by the agents through the week and re-checked
 against `main` on Tuesday 12-22; members' notes are `docs/deploys/2026-12-23-release-notes.md`.

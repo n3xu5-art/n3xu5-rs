@@ -8,7 +8,7 @@
       "kind": "decide",
       "where": "anywhere",
       "title": "Answer the confirmations for the 12-23 deploy",
-      "why": "Nothing goes out on Wednesday past an unanswered confirmation. A quiet week: fixes only. Claude re-checks the list against main on Tuesday 12-22.",
+      "why": "Nothing goes out on Wednesday past an unanswered confirmation. A full week, by your word of 12-17 (\"Make it full\"). Claude re-checks the list against main on Tuesday 12-22.",
       "due": "2026-12-22",
       "how": [
         {
@@ -20,7 +20,13 @@
           "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/deploys/2026-12-23-release-notes.md"
         },
         {
-          "text": "Answer the list in the chat with yes or not yet. One not yet holds the whole deploy."
+          "text": "Confirm that after this deploy a rollback goes no further back than 9fa86c4, because secrets are re-sealed in the new format at startup (D-44 step 2, #67)."
+        },
+        {
+          "text": "Run the read-only count in the list's hand test 2 and confirm it printed 0: nobody holds one of the four newly reserved handles (#71)."
+        },
+        {
+          "text": "Answer the list in the chat with yes or not yet. One not yet holds the whole deploy. Turning on GitHub, GitLab or Google sign-in is not part of it: each is its own step, with its own go."
         }
       ],
       "source": {

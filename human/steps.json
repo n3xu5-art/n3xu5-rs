@@ -324,6 +324,99 @@
       "status": "open",
       "added_on": "2026-12-14",
       "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-upstream-github",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Turn on signing in with GitHub",
+      "why": "The code is live since 12-16 but nothing shows until a provider is registered under n3xu5's own GitHub account and listed in the server's config. That needs your account, a client secret only you should see, and a production change, so it waits for a Wednesday window and your go.",
+      "how": [
+        {
+          "text": "Register the app. Callback: https://sso.n3xu5.art/upstream/github/callback. Settings, Developer settings, OAuth Apps, New OAuth App. Homepage https://n3xu5.art; no scopes.",
+          "link": "https://github.com/settings/applications/new"
+        },
+        {
+          "text": "Put the client secret on the box: the command asks for it without echo (runbook step 2, with <id> = github)."
+        },
+        {
+          "text": "Add the [[upstream]] entry to /opt/n3xu5d/config.toml as the runbook shows, then restart and read the last log lines (runbook step 3)."
+        },
+        {
+          "text": "With a throwaway account there: sign up through it, sign out, sign in again, then unlink. Tell Claude what happened."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/RUNBOOK-weekly-deploy.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-17",
+      "added_by": "Claude",
+      "note": "Provider page names checked against the providers' documentation as Claude knows it, not clicked through; if a menu has moved, the callback and scope are what matter."
+    },
+    {
+      "id": "n3xu5-upstream-gitlab",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Turn on signing in with GitLab",
+      "why": "The code is live since 12-16 but nothing shows until a provider is registered under n3xu5's own GitLab account and listed in the server's config. That needs your account, a client secret only you should see, and a production change, so it waits for a Wednesday window and your go.",
+      "how": [
+        {
+          "text": "Register the app. Callback: https://sso.n3xu5.art/upstream/gitlab/callback. Preferences, Applications, Add new application. Confidential on, scope openid only.",
+          "link": "https://gitlab.com/-/user_settings/applications"
+        },
+        {
+          "text": "Put the client secret on the box: the command asks for it without echo (runbook step 2, with <id> = gitlab)."
+        },
+        {
+          "text": "Add the [[upstream]] entry to /opt/n3xu5d/config.toml as the runbook shows, then restart and read the last log lines (runbook step 3)."
+        },
+        {
+          "text": "With a throwaway account there: sign up through it, sign out, sign in again, then unlink. Tell Claude what happened."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/RUNBOOK-weekly-deploy.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-17",
+      "added_by": "Claude",
+      "note": "Provider page names checked against the providers' documentation as Claude knows it, not clicked through; if a menu has moved, the callback and scope are what matter."
+    },
+    {
+      "id": "n3xu5-upstream-google",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Turn on signing in with Google",
+      "why": "The code is live since 12-16 but nothing shows until a provider is registered under n3xu5's own Google account and listed in the server's config. That needs your account, a client secret only you should see, and a production change, so it waits for a Wednesday window and your go.",
+      "how": [
+        {
+          "text": "Register the app. Callback: https://sso.n3xu5.art/upstream/google/callback. Google Cloud console: first the OAuth consent screen (External, scope openid only), then Credentials, OAuth client ID, Web application.",
+          "link": "https://console.cloud.google.com/apis/credentials"
+        },
+        {
+          "text": "Put the client secret on the box: the command asks for it without echo (runbook step 2, with <id> = google)."
+        },
+        {
+          "text": "Add the [[upstream]] entry to /opt/n3xu5d/config.toml as the runbook shows, then restart and read the last log lines (runbook step 3)."
+        },
+        {
+          "text": "With a throwaway account there: sign up through it, sign out, sign in again, then unlink. Tell Claude what happened."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/RUNBOOK-weekly-deploy.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-17",
+      "added_by": "Claude",
+      "note": "Provider page names checked against the providers' documentation as Claude knows it, not clicked through; if a menu has moved, the callback and scope are what matter."
     }
   ]
 }

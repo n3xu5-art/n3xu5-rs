@@ -252,12 +252,14 @@ answer for such an account is the made-up one a nonexistent handle gets (RS-127)
 
 ## 11. Production (Nova's steps, in a Wednesday window)
 
-For each provider, a numbered row on Nova's Steps page, written when RS-129 is prepared:
+For each provider, a numbered row on Nova's Steps page, written when RS-129 is prepared (done
+12-17: the commands are in `docs/RUNBOOK-weekly-deploy.md`, "Sign in through other providers"):
 
 1. **Register the app** at the provider (her account) with the callback
    `https://sso.n3xu5.art/upstream/<id>/callback` and only the `openid` scope (GitHub: no scope).
-2. **Put the client secret** in `/etc/n3xu5d/upstream-<id>.secret` (`0600`, owned by the service
-   user). `SECRETS-MAP.md` gets the line saying where it lives.
+2. **Put the client secret** in `/opt/n3xu5d/keys/upstream-<id>.secret` (`0600`, owned by the
+   container's service user, uid 10001), which the container reads as `/keys/upstream-<id>.secret`
+   (corrected 12-17: `/etc/n3xu5d` isn't mounted). `SECRETS-MAP.md` gets the line saying where it lives.
 3. **Add the `[[upstream]]` entry** to the server's config, then deploy through
    `deploy/redeploy.sh`.
 4. **Check by hand:** with a throwaway account, sign up through the provider, sign out, sign in

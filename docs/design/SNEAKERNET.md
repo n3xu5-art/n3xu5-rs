@@ -558,7 +558,7 @@ crate instead of copying it.
 - Typed words: right, wrong case, extra spaces, one wrong word refused by name.
 - The decoder refuses mixed kinds and mixed messages.
 - `sn` end to end:
-  - `sn send` → bundle → `sn qr write` → PNGs → `sn qr read --into` a folder → `sn take`. The same through `--typed` from `pages.txt`.
+  - `sn send` → bundle → `sn qr write` → PNG images → `sn qr read --into` a folder → `sn take`. The same through `--typed` from `pages.txt`.
   - A card by QR, then `contact add`.
 - The property test and the fuzz target `decode_part`, added to `just fuzz` and the CI fuzz job.
 

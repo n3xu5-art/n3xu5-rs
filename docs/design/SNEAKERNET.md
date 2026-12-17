@@ -615,13 +615,115 @@ that no bundle file holds Bob's mailbox text, which is in `bob-home/mailboxes`'s
 
 **Done when:** `just check` and `just trial` green locally, commits by topic on branch `sn-2c` from current `main`; C reviews before push.
 
+### SN-3 — WebCraft on the shared core · plan (C, 2026-12-17)
+
+Row 73 in three slices, each a WebCraft pull request of its own (WebCraft's rule 8: a move and a change of behaviour don't share one).
+SN-3a moves code and changes nothing a person sees; SN-3b changes what a parcel is; SN-3c adds QR. **None starts while another session
+has uncommitted work in WebCraft's `crates/offline`, `crates/parcel` or `apps/webcraft-offline`** (on 12-17, WC-37c `openTips` was being
+built there): wait for that to merge, then branch from WebCraft's `main`.
+
+Done on the Sneakernet side first (12-17, sneakernet `2d46085`): `sneakernet_folder::plain` (`read_file`, `write_new`, `real_folder`,
+`PlainError`; SPEC §3.3a), the parcel's hostile-folder reading, public so WebCraft can call it.
+
+### SN-3a — WebCraft on `sneakernet-seal` and `sneakernet-folder` · S writes · C reviews · brief (C, 2026-12-17)
+
+A move: WebCraft's own copies go, and it calls the shared crates. Nothing a person sees changes, except one example name in an error
+message ("Letters 2027" for "Tips 2027") and the wording of a few file errors, which tests may need to follow.
+
+**Read first:** this section and §7; sneakernet `SPEC.md` §3.3a and §4.5; WebCraft `AGENTS.md` (`## This repository` too),
+`crates/seal`, `crates/offline/src/{lib,import}.rs`, `crates/parcel/src/lib.rs`.
+
+1. WebCraft's root `Cargo.toml`: `sneakernet-seal` and `sneakernet-folder` as git dependencies on
+   `https://github.com/n3xu5-art/sneakernet` at one `rev` (the current `main`), `sneakernet-seal` with `features = ["secret"]` only where
+   the sidecar's core needs it (`webcraft-offline`; `serve` and `parcel` take it without). Both pin craft-libs `7c069a8` and rPGP
+   `=0.21.0`, as WebCraft does, so no second copy of either may appear in `Cargo.lock`: check with `cargo tree -d`.
+2. **`crates/seal` is deleted**; every `webcraft_seal::` becomes `sneakernet_seal::`. The API is the same, with more beside it.
+3. **`crates/offline`**: `make_key`, `read_secret`, `open`, `import_key`, `public_of`, `Made`, `Secret` come from
+   `sneakernet_seal::secret`; `OfflineError` stays for the sidecar's own steps, with `From<SecretError>`. Its `pgp` and `rand08`
+   dependencies go if nothing else uses them.
+4. **`crates/parcel`**: `read_file`, `write_new`, `real_folder` and `open_plain` go; it calls `sneakernet_folder::plain`, keeping its
+   own error sentences (the file's name, then what is wrong) and `Ok(None)` for "not there". `libc` goes from it if nothing else uses it.
+5. Licences: every crate new to WebCraft's lock must have its licence on craft-contrib `standards/licences.md` (WebCraft rule 26). Expect
+   `bp7` (fork; MIT OR Apache-2.0), `ciborium` and its two helpers (Apache-2.0), `crc` (MIT OR Apache-2.0), `zeroize`. If one isn't
+   there, stop and report.
+6. WebCraft's no-network check must still pass, and its `deny` configuration may need the new git source allowed.
+
+**The pull request says** that it departs from WebCraft rule 10 (git dependencies only from storytold) and why: design §7, the shared core
+lives in its own repository until `seal` is accepted into craft-libs beside `craft-openpgp`, when the dependency moves there.
+
+**Don't:** change any behaviour; touch `.github/workflows/`; edit the sneakernet repo (report what it lacks); push.
+
+**Done when:** WebCraft's `just check` is green locally, commits by topic on branch `sn-3a-shared-core`; C reviews before the PR.
+
+### SN-3b — parcels as `webcraft.errand` bundles · C designs (here) · S writes · C reviews · brief (C, 2026-12-17)
+
+**Decided (C, 2026-12-17):**
+
+- **An errand is a Sneakernet envelope** (SPEC §4) with app `webcraft.errand`, in a bundle, in a Sneakernet folder (SPEC §3). The parcel
+  folder becomes that folder plus one file of WebCraft's, `WEBCRAFT.txt`, saying in plain words what the errand is for and to run the
+  sidecar. A carrier sees a folder of bundles, not a list of needs, a site's name, or key tests.
+- **Each side has a Sneakernet identity of its own, kept apart from the tips keys.** The sidecar makes its identity the first time it
+  runs (the same `make_key`, its own passphrase, kept with its store); the online side's lives in the data folder (`errands/site.key`,
+  protected by a passphrase, which `webcraft-cli` reads from the terminal or `--passphrase-file`, as `sn` does). `serve` never reads it:
+  the rule that serve holds no secret key stands. What the online key protects is small (it signs errands and opens answers that carry
+  only public keys, check lines and tip ids), but it is protected like every other secret key (§28.4).
+- **Pairing, once:** the two exchange contact cards (SPEC §5.1) and compare the safety number on both screens.
+  `webcraft-cli errand pair <card>` on the online side and "Pair with a site" in the sidecar. The online card reaches the sidecar on the
+  first stick or by QR (SN-3c); the sidecar's card comes back the same way. Until a site and a sidecar are paired, version 1 parcels are
+  the way.
+- **What an errand carries:** body = canonical CBOR `{v: 1, site, needs, files}`, where `needs` is the parcel's list of needs (same kinds,
+  same caps) and `files` maps each `in/` name to its bytes. **An answer** is an envelope from the sidecar to the site, app
+  `webcraft.errand`, `re` = the errand's `id`, body `{v: 1, files}` holding exactly the `out/` files each need may return (§28.2's table,
+  unchanged).
+- **The online side still believes its own record.** The record is kept by errand `id` instead of the parcel's own nonce. The checks of
+  §28.2 all stay: needs as asked, one take at a time, settled once, keys put in place only with `--accept`, a parcel older than a list's
+  keys refused. The signature adds that only the paired sidecar can have written an answer; it replaces none of them.
+- **The sidecar treats an errand as hostile still:** signed by the paired site or refused; its needs judged as a manifest is today; every
+  text shown whole before it is signed.
+- **Size:** an envelope holds at most 15 MiB. An errand that would be larger (many sealed tips) is refused when made, with a sentence
+  saying to split it; `parcel make` takes `--most` tips per errand later if that turns out to matter.
+- **Version 1 parcels stay readable for one release:** `parcel take` and the sidecar read a `parcel.json` folder as today, and say once
+  that the next release reads errands only. `parcel make` writes errands once a site is paired, and version 1 when it isn't.
+
+**Where it may change:** `crates/parcel`, `crates/offline`, `apps/webcraft-offline`, `apps/webcraft-cli` (`parcel make`, `parcel take`,
+`errand pair`), `docs/design.md` §28 (a new §28.7 saying all this). **Read first:** design §28 whole, sneakernet `SPEC.md` §3–§6, this
+section.
+
+**Tests:** a paired round trip for each need through a folder; an errand signed by an unpaired key refused by the sidecar; an answer from
+an unpaired key refused online; an answer to an errand the record doesn't have refused; the bundle files hold neither the site's name nor
+any need's list name; a version 1 parcel still taken; the record's existing tests pass unchanged.
+
+**Don't:** change the seal, folder or bundle crates (report what they lack); add crates; push.
+
+### SN-3c — errands by QR, in the sidecar's window · S writes · C reviews · brief (C, 2026-12-17)
+
+What SN-2b was (the sidecar shows and reads QR), on top of SN-3b, through `sneakernet-qr` (no second QR code in WebCraft).
+
+- **Showing:** the sidecar shows an answer, or its card, as looping QR frames in its window (`sneakernet_qr`'s parts, drawn as egui
+  rectangles from the code's modules: no image crate), with the frame number said for a screen reader and a pause key. The online side
+  reads them with `sn qr read`'s code from photos, as `webcraft-cli errand read <photos>…`.
+- **Reading:** the online side writes an errand as QR images and pages (`webcraft-cli errand write --qr <dir>`, through
+  `sneakernet-qr`); the sidecar reads them **from image files the person chooses** (a phone's photos copied over, a webcam's stills).
+  Reading straight from a camera in the window needs a camera crate, so it is a later slice (SN-3d), after its licence and its network
+  check.
+- Only errands and answers of at most 64 KiB go by QR (SPEC §7); larger ones say to use a stick.
+
+**Done when (each slice):** WebCraft's `just check` green, its CI green on the head commit, C's review, then merged (WebCraft: merge only
+on green CI for the head sha).
+
+### The `craft-openpgp` offer (Nova's go, 12-16)
+
+`seal` offered to craft-libs beside `craft-openpgp`, by storytold's process: claim first (an issue in storytold/craft-libs saying what
+would move and why), then a pull request when the claim is acknowledged. Started after SN-3a, so what is offered is what WebCraft and
+Sneakernet both run.
+
 ### Queue rows (added to `tasks/QUEUE.md`)
 
 | Row | What | Who | Reviewer | After |
 |---|---|---|---|---|
 | 71 | **SN-1, the thin slice** (§8): 1a bundle and folder, 1b envelope, 1c `sn` and the trial | S, C (1b) | C | Now; 1a and 1b in parallel |
 | 72 | **SN-2, QR and paper**: Uniform Resources bearer, pages with Bytewords as PDF and text (no offline printer yet), contact cards by QR; the sidecar shows and reads QR | S | C | Row 71 |
-| 73 | **SN-3, WebCraft on the shared core**: seal and the folder reading moved out (§7), parcels as `webcraft.errand` bundles, errands by QR | C (seal moves), S | C | Rows 71, 72; a WebCraft PR |
+| 73 | **SN-3, WebCraft on the shared core**: seal and the folder reading moved out (§7), parcels as `webcraft.errand` bundles, errands by QR. *Planned 12-17 as SN-3a, 3b, 3c (§9); the folder's plain reading is public (sneakernet `2d46085`)* | C (seal moves), S | C | Rows 71, 72; a WebCraft PR each |
 | 74 | **SN-4, n3xu5d as a node**: mailboxes registered to an account, the Sneakernet inbox, member upload, requests across a gap and which are allowed (§5.4) | C | C | Row 71; migration and route ship on a Wednesday with Nova's go |
 | 75 | **SN-5, TCPCLv4** between nodes, over the internet, Tor, Yggdrasil, I2P; interop with one other BPv7 implementation | S | C | Row 74 |
 | 76 | **SN-6, Reticulum bearer** through a local `rnsd`; confirm the Reticulum License first | S | C | Row 71; virtual interface (§8.1) |

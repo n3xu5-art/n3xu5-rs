@@ -43,6 +43,7 @@ pub struct SealKey {
     aes: Aes256Gcm,
     legacy: XChaCha20Poly1305,
     label: [u8; 32],
+    fingerprint: [u8; 32],
 }
 
 impl std::fmt::Debug for SealKey {
@@ -79,6 +80,7 @@ impl SealKey {
             aes: Aes256Gcm::new(&aes_gcm::Key::<Aes256Gcm>::from(aes_key)),
             legacy: XChaCha20Poly1305::new(&chacha20poly1305::Key::from(*key)),
             label: derive(b"n3xu5 label key v1", key),
+            fingerprint: derive(b"n3xu5 key fingerprint v1", key),
         }
     }
 
@@ -86,6 +88,14 @@ impl SealKey {
     #[must_use]
     pub fn label_key(&self) -> &[u8; 32] {
         &self.label
+    }
+
+    /// Names this key without revealing it, so a server can tell that its key file is the one it
+    /// started with (`n3xu5_web::sealed_rows::check_key`). A one-way hash under its own label:
+    /// it opens nothing and derives nothing else.
+    #[must_use]
+    pub fn fingerprint(&self) -> &[u8; 32] {
+        &self.fingerprint
     }
 
     /// A fresh random key (test mode, or `n3x` key generation).

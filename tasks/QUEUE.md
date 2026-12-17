@@ -57,7 +57,7 @@ Each of these also has a step with links and commands in `human/steps.json`, sho
 
 | Task | Why |
 |---|---|
-| A wrong `secrets_key_file` with no sealed factors goes unseen (review of #67, 12-17): store a key fingerprint on first start and refuse on mismatch; and an `n3x` command that removes factor rows no key opens, counts only | Sealing, §3; found by the separate review, pre-existing |
+| An `n3x` command that removes factor rows no key opens, counts only (review of #67, 12-17); the runbook's "When the server won't start" points at it. The other half, the key fingerprint, is built (12-17, migration 0037) | Sealing, §3; found by the separate review |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |

@@ -62,6 +62,16 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 
 ---
 
+## When the server won't start: "none of the N sealed secrets opens"
+
+If it stops with "none of the N sealed secrets opens with secrets_key_file" (D-44, since 12-23),
+the key file in `/opt/n3xu5d/keys` isn't this server's. Nothing was changed.
+Fix the key, not the build: rolling back starts an image without the check, which comes up with
+every authenticator-app and email-code member locked out. Put the right key back and
+`docker restart n3xu5d`. If the key is truly lost, those factors can't be opened by anyone. There is no
+tool yet to remove their rows (a queue row), so ask the agent; members then fall back to their
+other ways in.
+
 ## This week: 12-23 (a full week)
 
 Nova, 12-17: "Make it full." Drafted as a quiet, fix-only week; on 12-17 Nova made it a full

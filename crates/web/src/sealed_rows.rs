@@ -17,6 +17,15 @@ pub struct Resealed {
     pub unopenable: u64,
 }
 
+impl Resealed {
+    /// Rows were sealed and not one of them opens: the key file is almost certainly another
+    /// server's or out of date, not every row damaged at once. Starting anyway would lock out
+    /// every member with an authenticator app or email codes without a word (review of #67).
+    pub fn wrong_key(&self) -> bool {
+        self.unopenable > 0 && self.rewritten == 0 && self.current == 0
+    }
+}
+
 fn aad(method: &str, user_id: i64, factor_id: i64) -> Option<Vec<u8>> {
     match method {
         "totp" => Some(crate::idp::totp_aad(user_id, factor_id)),
@@ -54,6 +63,9 @@ pub async fn reseal_all(db: &SqlitePool, seal: &SealKey) -> Result<Resealed, sql
             }
         }
     }
+    // At info, as before: the deploy canary fails on any warn line, and one stray row must not
+    // block every deploy. The hand test reads `unopenable` from this line; a wrong key stops the
+    // start instead (`wrong_key`).
     if done.rewritten > 0 || done.unopenable > 0 {
         tracing::info!(
             rewritten = done.rewritten,

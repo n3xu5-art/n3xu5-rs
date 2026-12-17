@@ -434,7 +434,18 @@ impl AppState {
         }
         // D-44 step 2: every sealed secret in the current format before the first request.
         if n3xu5_auth::sealed::WRITE_V2 {
-            crate::sealed_rows::reseal_all(&state.db().await, &state.0.seal).await?;
+            let done = crate::sealed_rows::reseal_all(&state.db().await, &state.0.seal).await?;
+            // Nothing was changed: unopenable rows are left as they were, so the right key file
+            // and a restart put everything back.
+            if done.wrong_key() {
+                return Err(StartError::Config(format!(
+                    "none of the {} sealed secrets opens with secrets_key_file: is it this \
+                     server's key? Nothing was changed. Put the right key file back and start again; if the key \
+                     is lost, those factors can't be opened by anyone, and removing their rows is \
+                     the only way to start (docs/RUNBOOK-weekly-deploy.md, D-44)",
+                    done.unopenable
+                )));
+            }
         }
         Ok(state)
     }

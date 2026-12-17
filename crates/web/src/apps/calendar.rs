@@ -35,7 +35,7 @@ use super::rows::{self, row_json, row_json_with, rows_json};
 use super::{App, esc};
 use crate::error::AppError;
 use crate::idp::origin_ok;
-use crate::session::Session;
+use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
 use crate::util::json;
 
@@ -205,22 +205,54 @@ fn fmt_when(secs: i64, clock_24h: bool) -> String {
     format!("<time data-unix=\"{secs}\">{text}</time>")
 }
 
-/// `getOrCreateCalToken`.
-async fn cal_token(db: &SqlitePool, user_id: i64) -> Result<String, AppError> {
-    let t: Option<Option<String>> = sqlx::query_scalar("SELECT cal_token FROM users WHERE id = ?")
-        .bind(user_id)
-        .fetch_optional(db)
-        .await?;
-    if let Some(t) = t.flatten().filter(|t| !t.is_empty()) {
-        return Ok(t);
-    }
+/// A new private feed link for the member, replacing any old one. Only its SHA-256 is kept
+/// (`users.cal_token`), as for sessions and draft links, so the link is shown this once and a
+/// copy of the database opens no one's feed (audit 2026-11-11, D-57 finding 2).
+async fn new_feed_token(db: &SqlitePool, user_id: i64) -> Result<String, AppError> {
     let token = crate::idp::new_token();
     sqlx::query("UPDATE users SET cal_token = ? WHERE id = ?")
-        .bind(&token)
+        .bind(sha256_hex(&token))
         .bind(user_id)
         .execute(db)
         .await?;
     Ok(token)
+}
+
+async fn has_feed(db: &SqlitePool, user_id: i64) -> Result<bool, AppError> {
+    let t: Option<String> = sqlx::query_scalar("SELECT cal_token FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?
+        .flatten();
+    Ok(t.is_some_and(|t| !t.is_empty()))
+}
+
+/// A stored feed value that is already a hash: 64 lowercase hex. A link itself is 43 characters
+/// of base64url (`idp::new_token`), so the two can't be mistaken for each other.
+fn is_feed_hash(v: &str) -> bool {
+    v.len() == 64 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Startup: replace every feed link still stored as it is with its SHA-256, so links already
+/// pasted into calendar apps keep working and none stays readable in the database. Runs before
+/// the first request and does nothing once every row is a hash.
+pub async fn hash_feed_tokens(db: &SqlitePool) -> Result<u64, sqlx::Error> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, cal_token FROM users WHERE cal_token IS NOT NULL AND cal_token != ''",
+    )
+    .fetch_all(db)
+    .await?;
+    let mut n = 0;
+    for (id, v) in rows.into_iter().filter(|(_, v)| !is_feed_hash(v)) {
+        sqlx::query("UPDATE users SET cal_token = ? WHERE id = ? AND cal_token = ?")
+            .bind(sha256_hex(&v))
+            .bind(id)
+            .bind(&v)
+            .execute(db)
+            .await?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 fn query_param(uri: &axum::http::Uri, key: &str) -> Option<String> {
@@ -369,17 +401,15 @@ async fn web(
                         None,
                     ));
                 }
-                sqlx::query("UPDATE users SET cal_token = NULL WHERE id = ?")
-                    .bind(sess.user_id.0)
-                    .execute(&db)
-                    .await?;
-                cal_token(&db, sess.user_id.0).await?;
-                return Ok(super::redirect(&format!(
-                    "/cal/?msg={}",
-                    super::encode_uri_component(
-                        "Feed link regenerated. Update your calendar subscription."
-                    )
-                )));
+                // The link is shown on this answer only (it's stored hashed), so the page is
+                // rendered here rather than after a redirect, and never cached.
+                let token = new_feed_token(&db, sess.user_id.0).await?;
+                let mut r = list(&db, &uri, sess, &origin, Some(&token)).await?;
+                r.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("no-store"),
+                );
+                return Ok(r);
             }
             _ => {}
         }
@@ -389,7 +419,8 @@ async fn web(
             "<h1>regenerate feed link?</h1>
 <p class=\"err\">Your current <code>/cal/me/&lt;token&gt;.ics</code> link stops working the instant you do this.</p>
 <p>Any calendar app already subscribed to it — phone, desktop, Obsidian — will quietly stop
-receiving updates until you paste the new link in. Only do this if the old one leaked.</p>
+receiving updates until you paste the new link in. Do this if the old one leaked, or if you've lost
+it: it was shown only once, so it can't be shown again.</p>
 <form method=\"post\" action=\"/cal/token?regen=1\"><input type=\"submit\" value=\"yes, regenerate →\"></form>
 <p class=\"hint\"><a href=\"/cal/?view=list\">← cancel, keep my current link</a></p>",
             StatusCode::OK,
@@ -397,7 +428,7 @@ receiving updates until you paste the new link in. Only do this if the old one l
         ));
     }
     if query_param(&uri, "view").as_deref() == Some("list") {
-        return list(&db, &uri, sess, &origin).await;
+        return list(&db, &uri, sess, &origin, None).await;
     }
     if query_param(&uri, "view").as_deref() == Some("radial") {
         return radial::page(&db, &uri, sess).await;
@@ -526,11 +557,13 @@ async fn month(
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
 }
 
+/// `new_feed`: a feed link just made, shown on this page only.
 async fn list(
     db: &SqlitePool,
     uri: &axum::http::Uri,
     sess: &Session,
     origin: &str,
+    new_feed: Option<&str>,
 ) -> Result<Response, AppError> {
     let mine = project_ids(db, sess.user_id.0, sess.role).await?;
     let grid_y = query_param(uri, "y").and_then(|v| jsdate::parse_int(&v));
@@ -664,8 +697,28 @@ async fn list(
             feeds.join(" · ")
         )
     };
-    let token = cal_token(db, sess.user_id.0).await?;
-    let my_feed = format!("{origin}/cal/me/{token}.ics");
+    let subscribe = "<strong>subscribe in Google/Apple Calendar (or any app):</strong> paste your private feed link in as
+a URL/\"from URL\" calendar subscription — it includes every crew event you can see, not just public ones,
+so it's the closest thing to \"replacing\" a normal calendar app right now.<br>";
+    let feed_note = match new_feed {
+        Some(token) => format!(
+            "{subscribe}
+<code>{}</code><br>
+<span class=\"err\">Copy it now: it's shown only this once. Treat it like a password — anyone who has it
+can read your crew events without logging in.</span>",
+            esc(&format!("{origin}/cal/me/{token}.ics"))
+        ),
+        None if has_feed(db, sess.user_id.0).await? => format!(
+            "{subscribe}
+Your private feed link is on. It was shown once, when it was made; we keep only a fingerprint of it,
+so nobody can read it back, us included. Lost it? Make a new one (the old one stops working).
+<a class=\"cta\" href=\"/cal/?view=list&amp;regen=confirm\">regenerate feed link</a>"
+        ),
+        None => format!(
+            "{subscribe}
+<form method=\"post\" action=\"/cal/token?regen=1\"><input type=\"submit\" value=\"make my private feed link →\"></form>"
+        ),
+    };
     let note = match query_param(uri, "msg").filter(|s| !s.is_empty()) {
         Some(msg) => format!("<p class=\"ok\">{}</p>", esc(&msg)),
         None => String::new(),
@@ -688,19 +741,12 @@ async fn list(
 {note}
 <a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a> <a href=\"/cal/?view=radial\">radial</a></div>
-<div class=\"note\"><strong>subscribe in Google/Apple Calendar (or any app):</strong> paste this link in as
-a URL/\"from URL\" calendar subscription — it includes every crew event you can see, not just public ones,
-so it's the closest thing to \"replacing\" a normal calendar app right now.<br>
-<code>{feed}</code><br>
-<span class=\"err\">Treat this link like a password — anyone who has it can read your crew events without
-logging in.</span>
-<a class=\"cta\" href=\"/cal/?view=list&amp;regen=confirm\">regenerate feed link</a></div>
+<div class=\"note\">{feed_note}</div>
 {feeds}
 {list}
 {create}
 {display}",
         handle = esc(&sess.handle),
-        feed = esc(&my_feed),
         display = display_form(sess),
     );
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
@@ -975,7 +1021,7 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
     };
     let user: Option<(i64, String, String)> =
         sqlx::query_as("SELECT id, handle, role FROM users WHERE cal_token = ? AND disabled = 0")
-            .bind(token)
+            .bind(sha256_hex(token))
             .fetch_optional(db)
             .await?;
     let Some((id, handle, role)) = user else {

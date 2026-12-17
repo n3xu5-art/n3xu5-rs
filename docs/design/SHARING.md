@@ -24,7 +24,7 @@ Each object type grew its own notion of audience. Seven mechanisms, four vocabul
 | Calendar events | `events.visibility`, `'public'` or `'crew'`, default `'crew'` | `crates/db/migrations/0001_baseline.sql:137` |
 | Calendar events, one person | `calendar_shares` (event, shared_by, shared_with): an owner adds a member by handle | `0001_baseline.sql:157`; `crates/web/src/apps/calendar.rs:1520-1545` (add), `:1588` (remove) |
 | Project calendars ("crew") | `grants` rows with scope `crew:<project>`; admins see every project | `0001_baseline.sql:19`; `calendar.rs:146-160` (`is_crew`), `:128-140` (`project_ids`) |
-| A member's calendar feed | `users.cal_token`, a secret in the URL `/cal/me/<token>.ics`, **stored as is** | `0001_baseline.sql:18`; `calendar.rs:209-220`, `:977` |
+| A member's calendar feed | `users.cal_token`, a secret in the URL `/cal/me/<token>.ics`, **stored as is** (since 12-16: its SHA-256, shown once) | `0001_baseline.sql:18`; `calendar.rs:209-220`, `:977` |
 | Member pages | `user_pages.published`, **default 1**: saving a page publishes it. The only gate is per member (pages by request, 11-06) | `0001_baseline.sql:253`; `crates/web/src/apps/account.rs:511-527` (`may_publish`), `:604`; `crates/web/src/user_pages.rs:180` |
 | Drive and group files | A share moves the item into a key group (`groups` kind `shared`); access is membership plus the group key wrapped to each member | `crates/db/migrations/0019_groups.sql`, `0020_drive_folders.sql`; `docs/design/DRIVE.md` §2, `GROUPS.md` §1 |
 | Member sites | `site_people` (owner, editor, with invites); live version public; drafts at `<secret>.drafts.n3xu5.art`, the secret's SHA-256 in `site_versions.secret_hash`, `expires_at`, relink and close | `crates/db/migrations/0033_sites.sql:25-34`, `:40-55`; `docs/design/MEMBER-SITES.md` §2, §5.1 (`link`, `close`), §7 (90-day links) |
@@ -41,7 +41,7 @@ out of scope (§9).
    see it and can't answer it or subscribe to it. The token feed (`:991`) leaves out events shared
    with the member and events they made in someone else's project; the dashboard list (`:1075-1100`)
    and the MCP list (`:1764-1769`) include both. Five checks, three answers.
-2. **`cal_token` is stored in the clear** (`calendar.rs:977` compares it directly), while draft-link
+2. **`cal_token` is stored in the clear** (fixed ahead of RS-145 on 12-16: it now holds the link's SHA-256, existing links hashed at startup) (`calendar.rs:977` compares it directly), while draft-link
    secrets are stored hashed (`0033_sites.sql:38-39`). A database leak leaks every feed.
 3. **Pages are public on save.** `user_pages.published` defaults to 1 and `save_page` never sets it
    (`account.rs:604`), so there is no private page and no way to show a draft page to one person.
@@ -234,7 +234,7 @@ The rules sites' drafts already follow (MEMBER-SITES §5.1, §7), made general:
 
 `users.cal_token` becomes a `link` share on the member's `feed` object with role `read`. The feed
 serves what its owner may read, through `can`, which fixes the token feed's missing events
-(finding 1). The migration stores `sha256(cal_token)` as the share's `secret_hash`, so every
+(finding 1). The migration copies `cal_token` (already the SHA-256 since 12-16) as the share's `secret_hash`, so every
 subscribed calendar app keeps working without the member doing anything, then drops the column.
 "Reset my feed link" (`calendar.rs:372-376`) becomes `relink`.
 
@@ -326,7 +326,7 @@ same people, except where §1's findings were bugs.
 | Events | `visibility = 'public'` → an `anyone` share; `'crew'` → nothing (private, inherits the calendar). `calendar_shares` rows → `person` shares, role `read` | drop `events.visibility` and `calendar_shares`. RSVP and the single `.ics` admit shared-with people (finding 1, fixed) |
 | Project calendars | `grants` rows `crew:<p>` → `person` shares on calendar `<p>`, role `write`. Admins: implicit, as §3.3 | delete those `grants` rows once nothing reads `crew:` scopes (the build greps first) |
 | Personal calendars | nothing: owner only, as today | — |
-| Calendar feed | each non-null `cal_token` → a `link` share on `feed` `<user id>`, `secret_hash = sha256(token)`, expiry one year from the migration | drop `users.cal_token` (finding 2, fixed) |
+| Calendar feed | each non-null `cal_token` → a `link` share on `feed` `<user id>`, `secret_hash = cal_token` (already the SHA-256 since 12-16), expiry one year from the migration | drop `users.cal_token` (finding 2, fixed) |
 | Member pages | `published = 1` → an `anyone` share; `0` → nothing | new pages start private; "Publish" adds the `anyone` share; drop `user_pages.published` (finding 3, fixed) |
 | Member sites | `site_people` → `person` shares on `site`, role `manage` (owner) or `write` (editor), `accepted_at` kept. A site with a `live_version` → an `anyone` share on the site | going live keeps its approval page (D-53) and adds the share in the same transaction; drop `site_people` |
 | Site drafts | each reachable `site_versions` row → a `link` share on `site_version`, role `comment`, `secret_hash` and `expires_at` copied | drop those two columns. MEMBER-SITES' `link` and `close` routes become `relink` and revoke |

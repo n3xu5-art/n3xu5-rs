@@ -9,8 +9,9 @@ use axum::http::header::AUTHORIZATION;
 use n3xu5_core::{Role, SessionStage, UserId};
 use sqlx::SqlitePool;
 
-/// The signed-in user as the handlers see it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The signed-in user as the handlers see it. Its `Debug` names the member and the stage only:
+/// the session's hash, wrapped key and public keys stay out of any log (audit 2026-12-02 §1.2).
+#[derive(Clone, PartialEq, Eq)]
 pub struct Session {
     pub user_id: UserId,
     pub handle: String,
@@ -45,6 +46,17 @@ pub struct Session {
     pub files_quota: Option<i64>,
     /// When this session's sign-in was proven at the IdP (unix seconds); `None` if unknown.
     pub auth_time: Option<i64>,
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("user_id", &self.user_id)
+            .field("handle", &self.handle)
+            .field("role", &self.role)
+            .field("stage", &self.stage)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Which stages a route accepts.
@@ -175,4 +187,47 @@ fn build(r: Row, token_hash: String, stage: Stage) -> Option<Session> {
         files_quota: r.files_quota,
         auth_time: r.auth_time,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_names_the_member_and_nothing_secret() {
+        let s = Session {
+            user_id: UserId(7),
+            handle: "alice".into(),
+            role: Role::User,
+            stage: SessionStage::Full,
+            token_hash: "hash-of-the-token".into(),
+            pgp_fpr: None,
+            pgp_pubkey: Some("public-key-armour".into()),
+            js_enabled: true,
+            week_start: 1,
+            clock_24h: true,
+            date_format: "auto".into(),
+            time_zone: String::new(),
+            calendar_system: "gregory".into(),
+            numerals: "latn".into(),
+            theme: crate::theme::Theme::Default,
+            text_size: crate::theme::TextSize::Normal,
+            udk_wrapped: Some("wrapped-data-key".into()),
+            udk_created_at: None,
+            data_pubkey: Some("data-public-key".into()),
+            forum: None,
+            files_quota: None,
+            auth_time: None,
+        };
+        let d = format!("{s:?}");
+        assert!(d.contains("alice") && d.contains("Full"), "{d}");
+        for secret in [
+            "hash-of-the-token",
+            "wrapped-data-key",
+            "data-public-key",
+            "public-key-armour",
+        ] {
+            assert!(!d.contains(secret), "{d}");
+        }
+    }
 }

@@ -93,13 +93,17 @@ pub enum StartError {
 }
 
 /// Handles a member can't take: each would be `<handle>.<coop domain>` for a member's page,
-/// and these are infrastructure, roles or other services' names (or would impersonate one).
+/// and these are infrastructure, roles or other services' names (or would impersonate one),
+/// including the hosts mail programs look up under a domain: `openpgpkey` (WKD), `autoconfig`,
+/// `autodiscover` and `mta-sts` (D-59, IS-0).
 const RESERVED_HANDLES: &[&str] = &[
     "abuse",
     "admin",
     "administrator",
     "api",
     "auth",
+    "autoconfig",
+    "autodiscover",
     "beta",
     "cal",
     "calendar",
@@ -123,9 +127,11 @@ const RESERVED_HANDLES: &[&str] = &[
     "management",
     "matrix",
     "moderator",
+    "mta-sts",
     "n3xu5",
     "no-reply",
     "noreply",
+    "openpgpkey",
     "operator",
     "pop",
     "portal",

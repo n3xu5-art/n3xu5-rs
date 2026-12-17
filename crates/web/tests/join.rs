@@ -219,7 +219,17 @@ async fn the_coop_site_sends_joins_to_the_idp_and_admins_get_the_link() {
 async fn reserved_handles_are_refused_at_join_and_on_rename() {
     let (mut idp, state) = Client::new().await;
     let code = code_of(&invite(&state, r#"{"role":"user"}"#).await);
-    for handle in ["admin", "WWW", "sso", "postmaster"] {
+    // The last four are names mail programs look up under a domain (D-59, IS-0).
+    for handle in [
+        "admin",
+        "WWW",
+        "sso",
+        "postmaster",
+        "openpgpkey",
+        "autoconfig",
+        "Autodiscover",
+        "mta-sts",
+    ] {
         let r = join(&mut idp, &code, handle, PASSWORD, "").await;
         assert!(
             r.body.contains("that handle is reserved"),

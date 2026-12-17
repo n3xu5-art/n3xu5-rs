@@ -58,17 +58,32 @@ impl<G: Play> Player<G> {
         })
     }
 
-    /// A seeded random legal action.
-    pub fn random(name: &str) -> Player<G> {
-        Player::optional(name, |game: &G, rng| {
-            let mut actions = game.legal();
-            if actions.is_empty() {
-                return None;
-            }
-            let pick = rng.below(actions.len() as u64) as usize;
-            Some(actions.swap_remove(pick))
+    /// The sampling player ([`crate::sample::choose`]) at `budget`, playing every future out with
+    /// random legal actions. Only for games that can be dealt from a seat's view.
+    pub fn sampler(name: &str, budget: crate::sample::Budget) -> Player<G>
+    where
+        G: crate::sample::Sample + Sync,
+        G::Action: PartialEq,
+    {
+        Player::optional(name, move |game: &G, rng| {
+            crate::sample::choose(game, budget, random_action, rng)
         })
     }
+
+    /// A seeded random legal action.
+    pub fn random(name: &str) -> Player<G> {
+        Player::optional(name, |game: &G, rng| random_action(game, rng))
+    }
+}
+
+/// A seeded random legal action of `game`, or `None` when it is over.
+fn random_action<G: Play>(game: &G, rng: &mut Rng) -> Option<G::Action> {
+    let mut actions = game.legal();
+    if actions.is_empty() {
+        return None;
+    }
+    let pick = rng.below(actions.len() as u64) as usize;
+    Some(actions.swap_remove(pick))
 }
 
 /// A game's result, as the report counts it.
@@ -696,5 +711,144 @@ mod tests {
         assert!(json.contains("\"key\": \"four/line\""));
         assert!(json.contains("\"pairs\": ["));
         assert!(json.trim_end().ends_with('}'));
+    }
+
+    /// The sampler's wins, draws and losses against `rival`, over both seat orders.
+    fn tally(report: &Report, me: &str) -> (usize, usize, usize) {
+        report.pairs.iter().fold((0, 0, 0), |(w, d, l), p| {
+            if p.first == me {
+                (w + p.wins, d + p.draws, l + p.losses)
+            } else {
+                (w + p.losses, d + p.draws, l + p.wins)
+            }
+        })
+    }
+
+    /// Flat sampling with random futures assumes the rival plays at random, so it can still walk
+    /// into a fork now and then; it wins nearly every game all the same.
+    #[test]
+    fn the_sampler_beats_random_at_tic_tac_toe() {
+        let budget = crate::sample::Budget {
+            playouts: 48,
+            max_moves: 20,
+        };
+        let players = vec![
+            Player::<place::PlaceGame>::sampler("sampler", budget),
+            Player::<place::PlaceGame>::random("random"),
+        ];
+        let report = Arena::new(players)
+            .games(20)
+            .seed(4)
+            .key("ttt/line")
+            .run(place::PlaceGame::new(PlaceRules::tic_tac_toe()));
+        let (w, d, l) = tally(&report, "sampler");
+        assert_eq!(w + d + l, 40);
+        assert!(w >= 35 && l <= 2, "won {w}, drew {d}, lost {l}");
+    }
+
+    /// MAP-GAMES step 3's proof: the sampler, which only plays futures out at random, against the
+    /// depth-search computers on the open games (ARENA.md, "The sampling player"). Prints a table:
+    /// `cargo test --release -p n3xu5-board sampler_against_search -- --ignored --nocapture`.
+    /// `SAMPLER_GAMES` (default 20) games per seat order; `SAMPLER_PLAYOUTS` (default 64).
+    #[test]
+    #[ignore = "prints the comparison"]
+    fn sampler_against_search_numbers() {
+        let env = |k: &str, d: u64| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let games = env("SAMPLER_GAMES", 20) as usize;
+        let budget = crate::sample::Budget {
+            playouts: env("SAMPLER_PLAYOUTS", 64) as u32,
+            max_moves: 400,
+        };
+        fn row<G>(
+            label: &str,
+            start: G,
+            rival: Player<G>,
+            games: usize,
+            budget: crate::sample::Budget,
+        ) where
+            G: crate::sample::Sample + Sync + 'static,
+            G::Action: PartialEq,
+        {
+            let rival_name = rival.name.clone();
+            let t = std::time::Instant::now();
+            let report = Arena::new(vec![Player::sampler("sampler", budget), rival])
+                .games(games)
+                .seed(17)
+                .max_moves(400)
+                .key(label)
+                .run(start);
+            let (w, d, l) = tally(&report, "sampler");
+            println!(
+                "| {label} | {rival_name} | {w} | {d} | {l} | {:.0} s |",
+                t.elapsed().as_secs_f64()
+            );
+        }
+        println!("| Game | Rival | W | D | L | Time |\n|---|---|---|---|---|---|");
+        let ttt = || place::PlaceGame::new(PlaceRules::tic_tac_toe());
+        row("ttt/line", ttt(), Player::random("random"), games, budget);
+        row(
+            "ttt/line",
+            ttt(),
+            Player::engine("depth 2", 2, 2_000_000),
+            games,
+            budget,
+        );
+        row(
+            "ttt/line",
+            ttt(),
+            Player::engine("depth 9", 9, 2_000_000),
+            games,
+            budget,
+        );
+        let four = || place::PlaceGame::new(PlaceRules::four());
+        row("four/line", four(), Player::random("random"), games, budget);
+        row(
+            "four/line",
+            four(),
+            Player::engine("depth 2", 2, 50_000),
+            games,
+            budget,
+        );
+        row(
+            "four/line",
+            four(),
+            Player::engine("depth 4", 4, 50_000),
+            games,
+            budget,
+        );
+        row(
+            "four/line",
+            four(),
+            Player::engine("depth 6", 6, 200_000),
+            games,
+            budget,
+        );
+        let ck = || Game::new(crate::Rules::checkers());
+        row(
+            "checkers/capture",
+            ck(),
+            Player::random("random"),
+            games,
+            budget,
+        );
+        row(
+            "checkers/capture",
+            ck(),
+            Player::engine("depth 2", 2, 50_000),
+            games,
+            budget,
+        );
+        row(
+            "checkers/capture",
+            ck(),
+            Player::engine("depth 4", 4, 50_000),
+            games,
+            budget,
+        );
     }
 }

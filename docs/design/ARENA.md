@@ -102,3 +102,39 @@ The 10k idea is cheap.
 
 Also `ttt 1000` on default players: `engine2` against `random` 978-22-0 moving first and 886-114-0
 moving second; 7,040 games/s on 1 thread.
+
+## 8. The sampling player against the depth-search computers (MAP-GAMES step 3, 2026-12-17)
+
+`Player::sampler` is `n3xu5_board::sample::choose` with random futures: for each legal action it
+plays the game out many times with random actions for every seat and takes the action that wins
+most often (flat Monte Carlo). The open games implement `Sample` by dealing the game itself, since
+nothing in them is hidden. Commons uses the same sampler with its §6 rule playing the futures
+(DECKBUILDER.md §10, round 4), where it beat that rule 389 to 8.
+
+Reproduce: `cargo test --release -p n3xu5-board sampler_against_search -- --ignored --nocapture`
+(about 7 minutes on one core). 64 futures per action, 20 games in each seat order (40 a row), seed 17.
+W/D/L are the sampler's.
+
+| Game | Rival | W | D | L |
+|---|---|---|---|---|
+| tic-tac-toe | random | 38 | 2 | 0 |
+| tic-tac-toe | depth 2 | 0 | 19 | 21 |
+| tic-tac-toe | depth 9 (perfect) | 0 | 37 | 3 |
+| four in a row | random | 40 | 0 | 0 |
+| four in a row | depth 2 | 10 | 3 | 27 |
+| four in a row | depth 4 | 8 | 0 | 32 |
+| four in a row | depth 6 | 1 | 2 | 37 |
+| checkers | random | 40 | 0 | 0 |
+| checkers | depth 2 | 27 | 12 | 1 |
+| checkers | depth 4 | 8 | 24 | 8 |
+
+- **Where both apply, search wins the sharp games.** Random futures assume the rival plays at random,
+  so the sampler walks into forks and threats a two-ply search sees at once: it loses tic-tac-toe
+  and four in a row to shallow search, and even loses 3 of 40 to perfect tic-tac-toe, where a draw
+  is always there.
+- **Checkers is different:** long games with few immediate traps, where the average of many random
+  futures says something. The sampler beats depth 2 (27 to 1) and is level with depth 4 (8 to 8).
+- **So the computers stay as they are:** depth search for the open games, the sampler for games
+  with hidden cards or chance, where search has nothing exact to look at (Commons, and Conquest if
+  its greedy computer ever needs help). A sampler whose futures are played by a rule rather than at
+  random is the stronger form, as Commons shows; `choose` already takes any rule.

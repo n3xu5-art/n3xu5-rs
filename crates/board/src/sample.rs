@@ -28,6 +28,21 @@ pub trait Sample: Play {
     fn deal(&self, seat: Seat, rng: &mut Rng) -> Self;
 }
 
+/// The open games: nothing is hidden and nothing is left to chance, so every deal is the game
+/// itself. The sampler then plays them as flat Monte Carlo search, which is what the arena
+/// measures against the depth-search computers (`docs/design/ARENA.md`, "The sampling player").
+impl Sample for crate::Game {
+    fn deal(&self, _seat: Seat, _rng: &mut Rng) -> Self {
+        self.clone()
+    }
+}
+
+impl Sample for crate::place::PlaceGame {
+    fn deal(&self, _seat: Seat, _rng: &mut Rng) -> Self {
+        self.clone()
+    }
+}
+
 /// How hard the sampler looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Budget {

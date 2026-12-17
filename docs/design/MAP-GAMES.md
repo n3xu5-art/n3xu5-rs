@@ -56,7 +56,7 @@ with computer seats).
 |---|---|---|
 | 1 | C | `Graph`, `Seat`, phases and views in `crates/board`, with every existing game moved onto them and its tests unchanged |
 | 2 | O, reviewed by C | Conquest against the computer, from a brief |
-| 3 | C | The sampling player, proven in the arena against the depth-search players where both apply |
+| 3 | C | The sampling player, proven in the arena against the depth-search players where both apply. **Done:** built 12-14 with Commons (DECKBUILDER.md §10, round 4); against search 12-17 (ARENA.md §8) |
 | 4 | O, reviewed by C | The deck-builder against the computer |
 | 5 | C, after the serious updates | People against people, with hidden hands, kept on the server |
 

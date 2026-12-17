@@ -1353,6 +1353,15 @@ pub async fn orphans(db: &sqlx::SqlitePool, provider: &str) -> Result<Vec<String
     .await
 }
 
+/// How many accounts have a link to `provider` at all. `n3x upstream orphans` says so when it
+/// finds no orphans, so a mistyped id isn't read as an all-clear (review of #68).
+pub async fn links(db: &sqlx::SqlitePool, provider: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(DISTINCT user_id) FROM upstream_links WHERE provider = ?")
+        .bind(provider)
+        .fetch_one(db)
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -259,9 +259,10 @@ For each provider, a numbered row on Nova's Steps page, written when RS-129 is p
    `https://sso.n3xu5.art/upstream/<id>/callback` and only the `openid` scope (GitHub: no scope).
 2. **Put the client secret** in `/opt/n3xu5d/keys/upstream-<id>.secret` (`0600`, owned by the
    container's service user, uid 10001), which the container reads as `/keys/upstream-<id>.secret`
-   (corrected 12-17: `/etc/n3xu5d` isn't mounted). `SECRETS-MAP.md` gets the line saying where it lives.
-3. **Add the `[[upstream]]` entry** to the server's config, then deploy through
-   `deploy/redeploy.sh`.
+   (corrected 12-17: `/etc/n3xu5d` isn't mounted). `~/DevOps/SECRETS-MAP.md` (the DevOps repo, not this one) gets the line saying where it lives.
+3. **Add the `[[upstream]]` entry** to the server's config and `docker restart n3xu5d`, as the
+   runbook's RS-129 section does (corrected 12-17: config goes in after a deploy, not through
+   `deploy/redeploy.sh`).
 4. **Check by hand:** with a throwaway account, sign up through the provider, sign out, sign in
    again, then unlink.
 

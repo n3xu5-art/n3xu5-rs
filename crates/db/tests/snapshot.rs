@@ -38,3 +38,31 @@ async fn a_snapshot_copies_a_live_database_without_touching_it() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Review of #68: a read-only open never creates a file, never migrates and can't write.
+#[tokio::test]
+async fn a_read_only_open_neither_creates_nor_writes() {
+    let dir = std::env::temp_dir().join(format!("n3xu5-ro-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let missing = dir.join("typo.db");
+    assert!(n3xu5_db::open_read_only(&missing).await.is_err());
+    assert!(!missing.exists(), "a mistyped path makes no database");
+
+    let src = dir.join("live.db");
+    let live = n3xu5_db::open_file(&src).await.unwrap();
+    sqlx::query("INSERT INTO users (handle, pass_hash, role) VALUES ('ro', 'x', 'user')")
+        .execute(&live)
+        .await
+        .unwrap();
+    let ro = n3xu5_db::open_read_only(&src).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE handle = 'ro'")
+        .fetch_one(&ro)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    assert!(
+        sqlx::query("DELETE FROM users").execute(&ro).await.is_err(),
+        "read-only"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

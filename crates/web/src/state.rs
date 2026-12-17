@@ -350,6 +350,7 @@ impl AppState {
             }
         };
         let modules = Modules::load(&config.static_dir)?;
+        let seal_persistent = config.secrets_key_file.is_some();
         let seal = load_seal_key(&config)?;
         let oidc = load_oidc_keys(&config)?;
         let mailer = crate::mailer::Mailer::from_config(config.mail.as_ref(), config.test_mode)
@@ -426,6 +427,20 @@ impl AppState {
             upload_bodies: tokio::sync::Semaphore::new(4),
             jmap_gates: std::sync::Mutex::new(std::collections::HashMap::new()),
         }));
+        // The sealing key must be the one this database has used, before anything else is written
+        // (review of #67). A test-mode key made up for this process is never recorded.
+        let db = state.db().await;
+        if seal_persistent
+            && crate::sealed_rows::check_key(&db, &state.0.seal).await?
+                == crate::sealed_rows::KeyCheck::Mismatch
+        {
+            return Err(StartError::Config(
+                "secrets_key_file isn't the key this database was first started with. Nothing was \
+                 changed. Put the right key file back and start again \
+                 (docs/RUNBOOK-weekly-deploy.md, \"When the server won't start\")"
+                    .into(),
+            ));
+        }
         // Calendar feed links stored as they are become their SHA-256 (12-16), before the first
         // request, so a link already in someone's calendar app keeps working.
         let hashed = crate::apps::calendar::hash_feed_tokens(&state.db().await).await?;
@@ -433,8 +448,10 @@ impl AppState {
             tracing::info!(hashed, "calendar feed links now stored hashed");
         }
         // D-44 step 2: every sealed secret in the current format before the first request.
+        let mut opened = false;
         if n3xu5_auth::sealed::WRITE_V2 {
             let done = crate::sealed_rows::reseal_all(&state.db().await, &state.0.seal).await?;
+            opened = done.current + done.rewritten > 0;
             // Nothing was changed: unopenable rows are left as they were, so the right key file
             // and a restart put everything back.
             if done.wrong_key() {
@@ -446,6 +463,9 @@ impl AppState {
                     done.unopenable
                 )));
             }
+        }
+        if seal_persistent {
+            crate::sealed_rows::record_key(&db, &state.0.seal, opened).await?;
         }
         Ok(state)
     }

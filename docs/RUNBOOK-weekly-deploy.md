@@ -62,21 +62,33 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 
 ---
 
-## When the server won't start: "none of the N sealed secrets opens"
+## When the server won't start: the sealing key
 
-If it stops with "none of the N sealed secrets opens with secrets_key_file" (D-44, since 12-23),
-the key file in `/opt/n3xu5d/keys` isn't this server's. Nothing was changed.
-Fix the key, not the build: rolling back starts an image without the check, which comes up with
+Either of two messages means the key file in `/opt/n3xu5d/keys` isn't this server's:
+"secrets_key_file isn't the key this database was first started with" (its fingerprint, recorded
+on the first good start, doesn't match) or "none of the N sealed secrets opens". No sealed secret
+was changed in either case (a new build's migrations may have run before the check). Once the
+fingerprint is recorded it is checked first, so a wrong key shows the first message even where
+sealed factors exist. With either message, a key that is truly lost means removing the factor rows
+no key opens and the fingerprint row, with the agent.
+
+If it stops with "none of the N sealed secrets opens with secrets_key_file" (D-44, since 12-23):
+fix the key, not the build: rolling back starts an image without the check, which comes up with
 every authenticator-app and email-code member locked out. Put the right key back and
 `docker restart n3xu5d`. If the key is truly lost, those factors can't be opened by anyone. There is no
 tool yet to remove their rows (a queue row), so ask the agent; members then fall back to their
-other ways in.
+other ways in. With the fingerprint message and nothing sealed, a lost key costs only the
+upstream sign-in links (members relink); a key that is lost, or changed on purpose (none is yet),
+also needs its fingerprint row removed: `DELETE FROM instance_keys WHERE purpose = 'seal'`, with
+the agent.
 
 ## This week: 12-23 (a full week)
 
 Nova, 12-17: "Make it full." Drafted as a quiet, fix-only week; on 12-17 Nova made it a full
-week, so queue rows 7 (D-44 step 2), 47 (RS-129 prepared), 67 and 68 came forward. No migration
-ships this week. D-44 step 2 limits a rollback to `9fa86c4` or later.
+week, so queue rows 7 (D-44 step 2), 47 (RS-129 prepared), 67 and 68 came forward. One migration
+may ship, 0037, only with Nova's yes (`docs/deploys/2026-12-23.md`). D-44 step 2 limits a rollback
+to `9fa86c4` or later, and with 0037 a rollback must restore the pre-deploy snapshot, as the
+command `redeploy.sh` prints does: the older build alone refuses a database that has 0037.
 
 The list is `docs/deploys/2026-12-23.md`, kept by the agents through the week and re-checked
 against `main` on Tuesday 12-22; members' notes are `docs/deploys/2026-12-23-release-notes.md`.

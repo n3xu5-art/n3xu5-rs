@@ -76,3 +76,61 @@ pub async fn reseal_all(db: &SqlitePool, seal: &SealKey) -> Result<Resealed, sql
     }
     Ok(done)
 }
+
+/// What [`check_key`] found for the instance sealing key.
+#[derive(Debug, PartialEq, Eq)]
+pub enum KeyCheck {
+    /// The fingerprint on record is this key's.
+    Matches,
+    /// Nothing on record yet: [`record_key`] stores it once the start has shown the key is good.
+    Unrecorded,
+    /// Another key's fingerprint is on record: the key file isn't the one this database has used.
+    Mismatch,
+}
+
+/// Compares the sealing key with the fingerprint on record. Reads only.
+pub async fn check_key(db: &SqlitePool, seal: &SealKey) -> Result<KeyCheck, sqlx::Error> {
+    let stored: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT fingerprint FROM instance_keys WHERE purpose = 'seal'")
+            .fetch_optional(db)
+            .await?;
+    Ok(match stored {
+        None => KeyCheck::Unrecorded,
+        Some(f) if f.as_slice() == seal.fingerprint().as_slice() => KeyCheck::Matches,
+        Some(_) => KeyCheck::Mismatch,
+    })
+}
+
+/// Records the key's fingerprint if none is, and only when the key has been shown to be this
+/// database's: a sealed row opened (`opened`), or nothing yet depends on the key. Rows keyed under
+/// its label key (upstream links, sign-ins in flight) can't be checked, since the subject they hash
+/// isn't stored, so with those and nothing sealed the key is left unrecorded, and the first start
+/// that opens a sealed row records it (second review of #67). Returns whether it recorded.
+pub async fn record_key(
+    db: &SqlitePool,
+    seal: &SealKey,
+    opened: bool,
+) -> Result<bool, sqlx::Error> {
+    if !opened {
+        let keyed: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM upstream_links) OR EXISTS (SELECT 1 FROM upstream_logins WHERE subject_key IS NOT NULL)",
+        )
+        .fetch_one(db)
+        .await?;
+        if keyed {
+            tracing::info!(
+                "sealing key not recorded yet: nothing sealed to check it against, and upstream \
+                 links depend on it"
+            );
+            return Ok(false);
+        }
+    }
+    let r = sqlx::query(
+        "INSERT INTO instance_keys (purpose, fingerprint, first_seen) VALUES ('seal', ?, unixepoch())
+         ON CONFLICT (purpose) DO NOTHING",
+    )
+    .bind(seal.fingerprint().as_slice())
+    .execute(db)
+    .await?;
+    Ok(r.rows_affected() > 0)
+}

@@ -205,7 +205,10 @@ flagged** in every place a key is shown (§6).
    reader tries their keys. If rPGP 0.21 can't write or read a wildcard key ID, SN-1b stops and
    reports, and an upstream change is the fix.
 4. The whole is **padded** to the next of WebCraft seal's size steps (1 KiB doubling to 64 KiB; then
-   by MiB to 16 MiB).
+   by MiB to 16 MiB). *Built in SN-1b (12-16):* doubling to 1 MiB, then by MiB to 15 MiB, so a bundle of
+   the largest fits a folder; and always nine session-key packets, the spare ones to throwaway keys, so the
+   number of recipients doesn't show either (the review found it did). The exact time is the signature's,
+   not a header field. The sneakernet repo's `SPEC.md` §4 is the envelope as built.
 5. A signature proves to the recipient who sent it, and would prove it to anyone the recipient shows
    it to. Said in the interface, in words, the first time a person sends.
 
@@ -394,13 +397,82 @@ exact; nothing in any error holds content or a User ID.
 
 **Done when:** `just check` green, the GnuPG trial run and recorded, and the review's findings mended.
 
-### SN-1c — `sn`, the tool two people use · S · C reviews · brief to write when 1a and 1b land
+### SN-1c — `sn`, the tool two people use · S writes · C reviews · brief (C, 2026-12-17)
 
-`sn id new`, `sn card` (writes a contact card file with a fresh mailbox), `sn contact add <card>`
-(shows the safety number), `sn send --to <name> --on <folder> <file>…`, `sn take <folder>`. Accessible
-the same way the sidecar is when it gets a window; in this slice a CLI with plain sentences. A
-trial between two network-less containers sharing a folder (§8.1), run in CI, then by Nova on a laptop
-with Tails offline, recorded.
+**Where it may change:** the `sneakernet` repository: a new crate `crates/sn` (package `sneakernet-cli`, binary `sn`), `scripts/trial.sh`,
+the `justfile` (a `trial` recipe), `.github/workflows/check.yml` (a `trial` job), `README.md`, and `SPEC.md` §5–§6 (new). The `bundle`,
+`folder` and `seal` crates only for a small additive getter if one is truly missing: say so in the report.
+
+**Read first:** `SPEC.md` (all), `crates/bundle/src/{bundle,mailbox}.rs`, `crates/folder/src/lib.rs`, `crates/seal/src/envelope.rs`
+(the module doc, `seal`, `open`, `Key`, `Header`, `Refused`, `SendFault`), `crates/seal/src/secret.rs`, and the design:
+`git -C ~/DevOps/Native/n3xu5-rs show github/main:docs/design/SNEAKERNET.md` §3.3, §5, §8.1.
+
+**Dependencies:** `clap` 4 (derive) and `etcetera`, which n3xu5-rs and WebCraft already use; `rustix`, already in the tree, with its
+`termios` feature, to turn echo off while a passphrase is typed. Nothing else. `unsafe` stays forbidden; no networking crate (the gate's
+`no-network.sh` must still pass).
+
+**The store:** a folder, `$SN_HOME` if set, else `etcetera`'s data folder plus `sneakernet`. Mode 0700, files 0600, written with a temporary
+file and a rename. Plain files:
+- `me.key`, the armoured secret key (`secret::make_key`), and `me.pub`, its public part. One identity in this slice.
+- `mailboxes`: one line per mailbox I gave out, `<mailbox> <contact name>`.
+- `contacts/<name>.sncard`: each contact's card as received. A contact name is 1 to 32 characters: lowercase letters, digits, `-`.
+- `seen`: one envelope `id` per line, in hexadecimal.
+- `received/<YYYY-MM-DD>-<contact>-<n>/`: what was taken.
+
+**The contact card** (`.sncard`): one CBOR map, in this order: `v` (1), `name` (what they call themselves: 1 to 64 printable characters,
+no control characters), `mailbox` (text, `dtn://sn/…`, never the blind one), `key` (bytes: their binary transferable public key). Nothing
+after it; written one way only, as the envelope's inner part is (re-encode and compare). At most 64 KiB.
+
+**The safety number:** SHA-256 over the two pairs (fingerprint bytes, then mailbox text as UTF-8), each pair length-prefixed, the two
+pairs sorted bytewise, so both people compute the same. It is shown as 6 groups of 5 digits, each group 5 bytes of the hash as a big-endian
+integer modulo 100000, zero-padded. Both cards go in, so a swapped key *or* a swapped mailbox changes the number.
+
+**Commands** (each answers in plain sentences, never colour alone, no emoji; errors say what to do next; exit 0 on success, 1 on a refusal,
+2 on a usage mistake):
+1. `sn id new <name>`: makes the key; refuses if `me.key` exists. Asks for the passphrase twice (at least `MIN_PASSPHRASE` characters),
+   with echo off. Prints the fingerprint grouped and says, every time a key is shown: "Not yet post-quantum."
+2. `sn card <contact> [-o <file>]`: makes a fresh mailbox for that contact, records it in `mailboxes`, and writes my card (default
+   `<my name>-for-<contact>.sncard` in the current folder). A second card for the same contact makes a new mailbox and says the old one
+   still works until `sn contact add` is run.
+3. `sn contact add <contact> <card>`: reads their card, finds the mailbox I gave `<contact>` (refuses if I have none: "Make your card for
+   them first: sn card <contact>"), shows their self-chosen name, their fingerprint grouped, "Not yet post-quantum.", and the safety
+   number, and asks "Is the same number on both screens? (yes or no)". Only "yes" saves it. `--yes` skips the question for scripts.
+   Refuses a key that can't be sealed to (`Recipients::parse`, then a trial `seal` would say why) in the seal crate's own words.
+4. `sn send --to <contact>… --on <folder> <file>…`: the files go in one body, a CBOR array of maps `{name, data}` (name: the file's
+   base name only); app `files`; `reply` the mailbox I gave that contact. **One envelope per recipient** (`to` = that contact alone, so
+   recipients don't learn of each other), each in a bundle to that contact's mailbox (30-day lifetime, dated by day), `folder::put`.
+   Says how many bundles went on the stick and their sizes. The first time anyone sends, it says once, in words, that a signature proves
+   to the recipient who sent it, and would to anyone they show it to (design §5.2 step 5); record that it was said in the store.
+5. `sn take <folder> [--keep]`: `folder::take(dir, FOLDER_CAP)`; for each bundle addressed to one of my mailboxes, or blind: `envelope::open`
+   with my key, all contacts, apps `["files"]`, the seen-set. On success: record the `id` in `seen` first, then write each file into a new
+   `received/…` folder. A received name is cleaned: base name only, no `/`, `\`, `..`, leading `.`, or control characters, at most 255
+   bytes, never overwriting (add ` (2)`). Then remove the bundle from the stick unless `--keep`. Bundles for other mailboxes are left
+   alone and counted ("12 bundles for other people were left on the stick"). Each refusal is one sentence (the `Refused` text, and which
+   file), never content. Skipped files from the folder crate are listed too. A bundle whose lifetime has run out is refused by name.
+6. `sn contacts`: lists contacts, their fingerprints and "Not yet post-quantum.".
+
+**Passphrase:** typed with echo off, from the terminal; `--passphrase-file <path>` (first line) for scripts and the trial. Never an
+environment variable, never an argument. Held in `Zeroizing<String>`.
+
+**The trial** (`scripts/trial.sh`, `just trial`, a CI job): two rootless Podman containers, `--network none`, from `debian:stable-slim`
+(pulled before, with the network; run without it), each with its own `$SN_HOME` volume and the same host folder mounted as the stick, and
+the `sn` binary built on the host (release) mounted read-only. Alice and Bob each `sn id new` and `sn card`; the cards cross by the shared
+folder (standing in for meeting); each `sn contact add --yes`, and **the script checks both printed the same safety number**. Alice sends
+two files; Bob takes them and the script compares bytes; Bob replies; Alice takes it. Then: a bundle copied back onto the stick is
+refused as seen; Carol (a third container, no card exchanged) takes and gets nothing and the bundles stay. The script prints each step in a
+sentence and exits non-zero on any mismatch. Podman is on GitHub's ubuntu runners; locally the script says plainly if Podman is missing.
+
+**Tests** (in Rust, running the built binary with `std::process::Command`, `tempfile` for folders): card round trip and every refusal
+(bad name, blind mailbox, trailing bytes, too big, non-canonical); the safety number is the same from both sides and changes if either
+key or either mailbox changes; send/take between two stores in one process tree; cleaned file names (`../x`, `.hidden`, control
+characters, a name twice); `--keep`; seen; a contact add without one's own card; no passphrase ever in output.
+
+**Stop and report** if `seal::envelope` or the folder crate lacks something `sn` needs: don't work around it inside `sn`.
+
+**Don't:** write cryptography (call `envelope::seal`/`open` and `secret::*` only; the safety number's SHA-256 is the one exception, as
+specified above); touch WebCraft or n3xu5-rs; push.
+
+**Done when:** `just check` and `just trial` are green locally, on a branch `sn-1c`, committed by topic; C reviews before it is pushed.
 
 ### Queue rows (added to `tasks/QUEUE.md`)
 

@@ -444,6 +444,27 @@
       "status": "open",
       "added_on": "2026-12-17",
       "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-n3x-libs-answers",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "anywhere",
+      "title": "Two answers for n3x-libs, the shared crates",
+      "why": "The structure is designed (D-61). Making a public repository is yours to allow, and what the Swarm is for first is a want only you can name.",
+      "how": [
+        {
+          "text": "Read §8 of the design and answer both in the chat: may Claude make the public n3x-libs repository, and what should the first Swarm node give, and to whom.",
+          "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/design/N3X-LIBS.md"
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/design/N3X-LIBS.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-17",
+      "added_by": "Claude"
     }
   ]
 }

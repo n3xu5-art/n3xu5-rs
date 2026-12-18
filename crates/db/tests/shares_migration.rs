@@ -310,3 +310,116 @@ async fn deleting_an_object_or_a_person_deletes_its_shares() {
         );
     }
 }
+
+type Grant = (
+    String,
+    String,
+    String,
+    Option<i64>,
+    String,
+    Option<String>,
+    Option<i64>,
+);
+
+/// What the backfill would make from the old columns as they are now.
+async fn from_old_columns(db: &SqlitePool) -> Vec<Grant> {
+    sqlx::query_as(
+        "SELECT * FROM (
+           SELECT 'event' k, CAST(id AS TEXT) o, 'anyone' g, NULL gi, 'read' r, NULL s, NULL a
+             FROM events WHERE visibility = 'public'
+           UNION ALL SELECT 'event', CAST(event_id AS TEXT), 'person', shared_with, 'read', NULL, NULL
+             FROM calendar_shares
+           UNION ALL SELECT 'calendar', p.id, 'person', g.user_id, 'write', NULL, NULL
+             FROM grants g JOIN projects p ON g.scope = 'crew:' || p.id
+           UNION ALL SELECT 'feed', CAST(id AS TEXT), 'link', NULL, 'read', cal_token, NULL
+             FROM users WHERE length(cal_token) = 64
+           UNION ALL SELECT 'page', CAST(user_id AS TEXT) || ':' || slug, 'anyone', NULL, 'read', NULL, NULL
+             FROM user_pages WHERE published = 1
+           UNION ALL SELECT 'site', CAST(site_id AS TEXT), 'person', user_id,
+                  CASE role WHEN 'owner' THEN 'manage' ELSE 'write' END, NULL, accepted_at
+             FROM site_people
+           UNION ALL SELECT 'site', CAST(id AS TEXT), 'anyone', NULL, 'read', NULL, NULL
+             FROM sites WHERE live_version IS NOT NULL
+           UNION ALL SELECT 'site_version', CAST(id AS TEXT), 'link', NULL, 'comment', secret_hash, NULL
+             FROM site_versions WHERE state = 'draft' AND secret_hash IS NOT NULL AND expires_at IS NOT NULL
+         ) ORDER BY 1, 2, 3, 4, 6",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+async fn in_shares(db: &SqlitePool) -> Vec<Grant> {
+    sqlx::query_as(
+        "SELECT object_kind, object_id, grantee, grantee_id, role, secret_hash, accepted_at
+           FROM shares ORDER BY 1, 2, 3, 4, 6",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+/// Until step 6, writes go to the old columns and the mirror triggers keep `shares` in step:
+/// after any run of writes, `shares` is what the backfill would make from the columns.
+#[tokio::test]
+async fn the_mirror_keeps_shares_in_step_with_the_old_columns() {
+    let db = at_0037().await;
+    fill(&db).await;
+    n3xu5_db::MIGRATOR.run(&db).await.unwrap();
+    assert_eq!(
+        in_shares(&db).await,
+        from_old_columns(&db).await,
+        "after the backfill"
+    );
+
+    let steps: &[&'static str] = &[
+        // Events: made public, made private, a new public one, shared and unshared.
+        "UPDATE events SET visibility = 'crew' WHERE id = 10",
+        "UPDATE events SET visibility = 'public' WHERE id = 11",
+        "INSERT INTO events (id, project, title, starts_at, uid, created_by, visibility)
+           VALUES (12, 'zines', 'New', 0, 'u12', 2, 'public')",
+        "INSERT INTO calendar_shares (event_id, shared_by, shared_with) VALUES (12, 2, 1)",
+        "DELETE FROM calendar_shares WHERE event_id = 11",
+        // Crew: added, removed, re-scoped; a grant before its project exists.
+        "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (3, 'crew:zines', 'write', 1)",
+        "DELETE FROM grants WHERE user_id = 2 AND scope = 'crew:zines'",
+        "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (1, 'crew:later', 'read', 1)",
+        "INSERT INTO projects (id, name) VALUES ('later', 'Later')",
+        "UPDATE grants SET scope = 'crew:zines' WHERE user_id = 1 AND scope = 'crew:later'",
+        // The feed: reset, set, cleared.
+        "UPDATE users SET cal_token = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' WHERE id = 1",
+        "UPDATE users SET cal_token = 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' WHERE id = 2",
+        "UPDATE users SET cal_token = NULL WHERE id = 2",
+        // Pages: published, unpublished, replaced while unpublished, upserted.
+        "UPDATE user_pages SET published = 1 WHERE slug = 'notes'",
+        "UPDATE user_pages SET published = 0 WHERE slug = ''",
+        "INSERT OR REPLACE INTO user_pages (user_id, slug, r2_key, published) VALUES (1, 'notes', 'k3', 0)",
+        "INSERT INTO user_pages (user_id, slug, r2_key, published) VALUES (2, '', 'k4', 1)
+           ON CONFLICT (user_id, slug) DO UPDATE SET published = excluded.published",
+        "INSERT INTO user_pages (user_id, slug, r2_key, published) VALUES (2, '', 'k4', 0)
+           ON CONFLICT (user_id, slug) DO UPDATE SET published = excluded.published",
+        // Sites: an invitation accepted, an editor removed, taken offline, a draft linked,
+        // relinked and closed.
+        "UPDATE site_people SET accepted_at = 5 WHERE site_id = 20 AND user_id = 2",
+        "INSERT INTO site_people (site_id, user_id, role, invited_by) VALUES (20, 3, 'editor', 1)",
+        "DELETE FROM site_people WHERE site_id = 20 AND user_id = 3",
+        "UPDATE sites SET live_version = NULL WHERE id = 20",
+        "UPDATE site_versions SET state = 'draft',
+           secret_hash = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+           expires_at = 9999999999 WHERE id = 30",
+        "UPDATE site_versions SET secret_hash = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'
+           WHERE id = 31",
+        "UPDATE site_versions SET state = 'closed', secret_hash = NULL WHERE id = 30",
+        "UPDATE sites SET live_version = 32 WHERE id = 20",
+        "INSERT INTO site_versions (id, site_id, state, secret_hash, expires_at) VALUES
+           (33, 21, 'draft', '0000000000000000000000000000000000000000000000000000000000000000', 9999999999)",
+    ];
+    for step in steps {
+        exec(&db, step).await;
+        assert_eq!(
+            in_shares(&db).await,
+            from_old_columns(&db).await,
+            "after: {step}"
+        );
+    }
+}

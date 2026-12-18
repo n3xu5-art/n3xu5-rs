@@ -202,6 +202,17 @@ const POST_BASELINE_TRIGGERS: &[(&str, &str)] = &[
     ("user_pages", "shares_gone_user_pages"),
     ("user_files", "shares_gone_user_files"),
     ("users", "shares_gone_users"),
+    ("events", "mirror_events_insert"),
+    ("events", "mirror_events_visibility"),
+    ("calendar_shares", "mirror_calendar_shares_insert"),
+    ("calendar_shares", "mirror_calendar_shares_delete"),
+    ("grants", "mirror_grants_insert"),
+    ("grants", "mirror_grants_delete"),
+    ("grants", "mirror_grants_scope"),
+    ("projects", "mirror_projects_insert"),
+    ("users", "mirror_users_cal_token"),
+    ("user_pages", "mirror_user_pages_insert"),
+    ("user_pages", "mirror_user_pages_published"),
 ];
 
 /// Indexes migrations 0002+ add to reference tables (0027: the expiry sweeps).

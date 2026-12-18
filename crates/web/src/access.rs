@@ -17,9 +17,15 @@
 
 use sqlx::SqlitePool;
 
-use crate::error::AppError;
 use crate::session::Session;
 use n3xu5_core::roles::Role as AccountRole;
+
+/// Now, in unix seconds, for callers that don't keep their own clock.
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
 
 /// What a share allows, weakest first (SHARING §2.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -116,6 +122,30 @@ impl<'a> Binds<'a> {
     }
 }
 
+impl Binds<'_> {
+    /// [`Binds::bind`] for a `query_as`.
+    pub fn bind_as<'q, O>(
+        &self,
+        q: sqlx::query::QueryAs<'q, sqlx::Sqlite, O, sqlx::sqlite::SqliteArguments>,
+    ) -> sqlx::query::QueryAs<'q, sqlx::Sqlite, O, sqlx::sqlite::SqliteArguments> {
+        q.bind(self.member)
+            .bind(self.link.map(str::to_owned))
+            .bind(self.now)
+            .bind(i64::from(self.admin))
+    }
+
+    /// [`Binds::bind`] for a plain `query`.
+    pub fn bind_q<'q>(
+        &self,
+        q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
+    ) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
+        q.bind(self.member)
+            .bind(self.link.map(str::to_owned))
+            .bind(self.now)
+            .bind(i64::from(self.admin))
+    }
+}
+
 /// The kinds of object, with the table each lives in and the alias [`role_sql`] expects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -201,7 +231,7 @@ pub async fn role(
     caller: Caller<'_>,
     obj: &ObjectRef,
     now: i64,
-) -> Result<Option<Role>, AppError> {
+) -> Result<Option<Role>, sqlx::Error> {
     let binds = Binds::new(caller, now);
     let n: Option<i64> = match obj {
         ObjectRef::Calendar(id) => {
@@ -265,6 +295,85 @@ pub async fn can(
     obj: &ObjectRef,
     need: Role,
     now: i64,
-) -> Result<bool, AppError> {
+) -> Result<bool, sqlx::Error> {
     Ok(role(db, caller, obj, now).await?.is_some_and(|r| r >= need))
+}
+
+// ── links and names ───────────────────────────────────────────────────────────────────────
+//
+// Until RS-145 step 6 the old columns (`events.visibility`, `calendar_shares`, `crew:` grants,
+// `users.cal_token`, `user_pages.published`, `site_people`, `sites.live_version`, the drafts'
+// secrets) are where writes go, and migration 0038's mirror triggers keep `shares` in step in
+// the same statement. Readers read only here.
+
+impl Kind {
+    /// The `object_kind` this kind is stored as.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Calendar => "calendar",
+            Kind::Event => "event",
+            Kind::Page => "page",
+            Kind::Site => "site",
+            Kind::SiteVersion => "site_version",
+            Kind::Feed => "feed",
+        }
+    }
+}
+
+/// A member page's object id (`<user id>:<slug>`; the homepage's slug is empty).
+pub fn page_id(user: i64, slug: &str) -> String {
+    format!("{user}:{slug}")
+}
+
+/// The object a live link of this kind opens, by the SHA-256 (hex) of the presented secret.
+pub async fn link_target(
+    db: &SqlitePool,
+    kind: Kind,
+    hash: &str,
+    now: i64,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT object_id FROM shares WHERE grantee = 'link' AND object_kind = ?
+           AND secret_hash = ? AND expires_at > ?",
+    )
+    .bind(kind.name())
+    .bind(hash)
+    .bind(now)
+    .fetch_optional(db)
+    .await
+}
+
+/// The object a link of this kind names, expired or not, while its row is kept: for reports
+/// about a link (moderation finds what was linked even after the link stopped working).
+pub async fn link_named(
+    db: &SqlitePool,
+    kind: Kind,
+    hash: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT object_id FROM shares WHERE grantee = 'link' AND object_kind = ? AND secret_hash = ?",
+    )
+    .bind(kind.name())
+    .bind(hash)
+    .fetch_optional(db)
+    .await
+}
+
+/// Whether the object has a live link.
+pub async fn has_link(
+    db: &SqlitePool,
+    kind: Kind,
+    id: &str,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    let n: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM shares WHERE grantee = 'link' AND object_kind = ? AND object_id = ?
+           AND expires_at > ? LIMIT 1",
+    )
+    .bind(kind.name())
+    .bind(id)
+    .bind(now)
+    .fetch_optional(db)
+    .await?;
+    Ok(n.is_some())
 }

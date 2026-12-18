@@ -132,7 +132,7 @@ async fn members_invitations_groups_and_links() {
     base(&db).await;
     exec(
         &db,
-        "INSERT INTO user_pages (user_id, slug, r2_key) VALUES (1, 'notes', 'k')",
+        "INSERT INTO user_pages (user_id, slug, r2_key, published) VALUES (1, 'notes', 'k', 0)",
     )
     .await;
     let page = ObjectRef::Page {

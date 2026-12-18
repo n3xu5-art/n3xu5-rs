@@ -1,7 +1,8 @@
 -- RS-145 step 1 (D-57, docs/design/SHARING.md §3 and §8): one `shares` table for who may see
--- what, its indexes, the delete triggers that keep it honest, and the backfill from the
--- columns it replaces. Drops nothing: the old columns stay until the readers have moved and
--- a later migration removes them (SHARING §8), so a rollback in between needs no data back.
+-- what, its indexes, the delete triggers that keep it honest, the backfill from the columns it
+-- replaces, and mirror triggers that keep it in step with those columns while they are still
+-- written. Drops nothing: the old columns stay until a later migration removes them (SHARING
+-- §8), so a rollback in between needs no data back.
 --
 -- object_id is the object's own key as text: a project id or 'me:<user id>' for a calendar,
 -- the row id for an event, site, site version, Drive folder or file, the user id for a feed,
@@ -108,3 +109,133 @@ INSERT INTO shares (object_kind, object_id, grantee, role, created_by, created_a
 INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, expires_at, created_by, created_at)
   SELECT 'site_version', CAST(id AS TEXT), 'link', 'comment', secret_hash, expires_at, made_by, made_at
   FROM site_versions WHERE state = 'draft' AND secret_hash IS NOT NULL AND expires_at IS NOT NULL;
+
+-- The mirror (until RS-145 step 6). Writes still go to the old columns, which the
+-- reference-shaped output shows; these triggers keep `shares` in step in the same statement,
+-- whoever writes (the routes, `n3x`, imports), so the two can't drift. Readers read `shares`
+-- only (`crates/web/src/access.rs`). Step 6 moves the writers to `shares`, then drops the old
+-- columns and these triggers together.
+
+-- events.visibility: 'public' is an `anyone` share on the event.
+CREATE TRIGGER mirror_events_insert AFTER INSERT ON events BEGIN
+  DELETE FROM shares WHERE object_kind = 'event' AND object_id = CAST(NEW.id AS TEXT)
+    AND grantee = 'anyone';
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, created_by)
+    SELECT 'event', CAST(NEW.id AS TEXT), 'anyone', 'read', NEW.created_by
+    WHERE NEW.visibility = 'public';
+END;
+CREATE TRIGGER mirror_events_visibility AFTER UPDATE OF visibility ON events BEGIN
+  DELETE FROM shares WHERE object_kind = 'event' AND object_id = CAST(NEW.id AS TEXT)
+    AND grantee = 'anyone';
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, created_by)
+    SELECT 'event', CAST(NEW.id AS TEXT), 'anyone', 'read', NEW.created_by
+    WHERE NEW.visibility = 'public';
+END;
+
+-- calendar_shares: an event shared with one person.
+CREATE TRIGGER mirror_calendar_shares_insert AFTER INSERT ON calendar_shares BEGIN
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by)
+    VALUES ('event', CAST(NEW.event_id AS TEXT), 'person', NEW.shared_with, 'read', NEW.shared_by);
+END;
+CREATE TRIGGER mirror_calendar_shares_delete AFTER DELETE ON calendar_shares BEGIN
+  DELETE FROM shares WHERE object_kind = 'event' AND object_id = CAST(OLD.event_id AS TEXT)
+    AND grantee = 'person' AND grantee_id = OLD.shared_with;
+END;
+
+-- `crew:<project>` grants: the crew may write to the project's calendar.
+CREATE TRIGGER mirror_grants_insert AFTER INSERT ON grants WHEN NEW.scope LIKE 'crew:%' BEGIN
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by)
+    SELECT 'calendar', p.id, 'person', NEW.user_id, 'write', NEW.granted_by
+    FROM projects p WHERE p.id = substr(NEW.scope, 6);
+END;
+CREATE TRIGGER mirror_grants_delete AFTER DELETE ON grants WHEN OLD.scope LIKE 'crew:%' BEGIN
+  DELETE FROM shares WHERE object_kind = 'calendar' AND object_id = substr(OLD.scope, 6)
+    AND grantee = 'person' AND grantee_id = OLD.user_id;
+END;
+CREATE TRIGGER mirror_grants_scope AFTER UPDATE OF scope, user_id ON grants BEGIN
+  DELETE FROM shares WHERE OLD.scope LIKE 'crew:%' AND object_kind = 'calendar'
+    AND object_id = substr(OLD.scope, 6) AND grantee = 'person' AND grantee_id = OLD.user_id;
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by)
+    SELECT 'calendar', p.id, 'person', NEW.user_id, 'write', NEW.granted_by
+    FROM projects p WHERE NEW.scope LIKE 'crew:%' AND p.id = substr(NEW.scope, 6);
+END;
+-- A project made after its crew were granted.
+CREATE TRIGGER mirror_projects_insert AFTER INSERT ON projects BEGIN
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by)
+    SELECT 'calendar', NEW.id, 'person', g.user_id, 'write', g.granted_by
+    FROM grants g WHERE g.scope = 'crew:' || NEW.id;
+END;
+
+-- users.cal_token: the feed's link. A new token kills the old link (relink); a link lives a year.
+CREATE TRIGGER mirror_users_cal_token AFTER UPDATE OF cal_token ON users BEGIN
+  DELETE FROM shares WHERE object_kind = 'feed' AND object_id = CAST(NEW.id AS TEXT)
+    AND grantee = 'link';
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, secret_hash, label, expires_at, created_by)
+    SELECT 'feed', CAST(NEW.id AS TEXT), 'link', 'read', NEW.cal_token, 'calendar feed',
+           unixepoch() + 365 * 86400, NEW.id
+    WHERE NEW.cal_token IS NOT NULL AND length(NEW.cal_token) = 64;
+END;
+
+-- user_pages.published: a published page is public. The insert trigger clears first, so an
+-- INSERT OR REPLACE of an unpublished page doesn't keep the old page's share.
+CREATE TRIGGER mirror_user_pages_insert AFTER INSERT ON user_pages BEGIN
+  DELETE FROM shares WHERE object_kind = 'page'
+    AND object_id = CAST(NEW.user_id AS TEXT) || ':' || NEW.slug AND grantee = 'anyone';
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, created_by)
+    SELECT 'page', CAST(NEW.user_id AS TEXT) || ':' || NEW.slug, 'anyone', 'read', NEW.user_id
+    WHERE NEW.published = 1;
+END;
+CREATE TRIGGER mirror_user_pages_published AFTER UPDATE OF published ON user_pages BEGIN
+  DELETE FROM shares WHERE object_kind = 'page'
+    AND object_id = CAST(NEW.user_id AS TEXT) || ':' || NEW.slug AND grantee = 'anyone';
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, created_by)
+    SELECT 'page', CAST(NEW.user_id AS TEXT) || ':' || NEW.slug, 'anyone', 'read', NEW.user_id
+    WHERE NEW.published = 1;
+END;
+
+-- site_people: owners manage, editors write; an editor's invitation until accepted.
+CREATE TRIGGER mirror_site_people_insert AFTER INSERT ON site_people BEGIN
+  DELETE FROM shares WHERE object_kind = 'site' AND object_id = CAST(NEW.site_id AS TEXT)
+    AND grantee = 'person' AND grantee_id = NEW.user_id;
+  INSERT INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by, created_at, accepted_at)
+    VALUES ('site', CAST(NEW.site_id AS TEXT), 'person', NEW.user_id,
+            CASE NEW.role WHEN 'owner' THEN 'manage' ELSE 'write' END,
+            NEW.invited_by, NEW.invited_at, NEW.accepted_at);
+END;
+CREATE TRIGGER mirror_site_people_update AFTER UPDATE ON site_people BEGIN
+  DELETE FROM shares WHERE object_kind = 'site' AND object_id = CAST(OLD.site_id AS TEXT)
+    AND grantee = 'person' AND grantee_id = OLD.user_id;
+  INSERT INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by, created_at, accepted_at)
+    VALUES ('site', CAST(NEW.site_id AS TEXT), 'person', NEW.user_id,
+            CASE NEW.role WHEN 'owner' THEN 'manage' ELSE 'write' END,
+            NEW.invited_by, NEW.invited_at, NEW.accepted_at);
+END;
+CREATE TRIGGER mirror_site_people_delete AFTER DELETE ON site_people BEGIN
+  DELETE FROM shares WHERE object_kind = 'site' AND object_id = CAST(OLD.site_id AS TEXT)
+    AND grantee = 'person' AND grantee_id = OLD.user_id;
+END;
+
+-- sites.live_version: a site with a live version is public.
+CREATE TRIGGER mirror_sites_live AFTER UPDATE OF live_version ON sites BEGIN
+  DELETE FROM shares WHERE object_kind = 'site' AND object_id = CAST(NEW.id AS TEXT)
+    AND grantee = 'anyone';
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, created_by)
+    SELECT 'site', CAST(NEW.id AS TEXT), 'anyone', 'read', NEW.host_user
+    WHERE NEW.live_version IS NOT NULL;
+END;
+
+-- site_versions: an open draft link is a link share that may comment.
+CREATE TRIGGER mirror_site_versions_insert AFTER INSERT ON site_versions BEGIN
+  INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, expires_at, created_by)
+    SELECT 'site_version', CAST(NEW.id AS TEXT), 'link', 'comment', NEW.secret_hash,
+           NEW.expires_at, NEW.made_by
+    WHERE NEW.state = 'draft' AND NEW.secret_hash IS NOT NULL AND NEW.expires_at IS NOT NULL;
+END;
+CREATE TRIGGER mirror_site_versions_link AFTER UPDATE OF state, secret_hash, expires_at ON site_versions BEGIN
+  DELETE FROM shares WHERE object_kind = 'site_version' AND object_id = CAST(NEW.id AS TEXT)
+    AND grantee = 'link';
+  INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, expires_at, created_by)
+    SELECT 'site_version', CAST(NEW.id AS TEXT), 'link', 'comment', NEW.secret_hash,
+           NEW.expires_at, NEW.made_by
+    WHERE NEW.state = 'draft' AND NEW.secret_hash IS NOT NULL AND NEW.expires_at IS NOT NULL;
+END;

@@ -83,21 +83,19 @@ pub async fn role_on(
     site_id: i64,
     user_id: i64,
 ) -> Result<Option<Role>, sqlx::Error> {
-    let role: Option<String> = sqlx::query_scalar(
-        "SELECT role FROM site_people
-          WHERE site_id = ? AND user_id = ? AND accepted_at IS NOT NULL",
-    )
-    .bind(site_id)
-    .bind(user_id)
-    .fetch_optional(db)
-    .await?;
-    Ok(role.map(|r| {
-        if r == "owner" {
-            Role::Owner
-        } else {
-            Role::Editor
-        }
-    }))
+    // `access` (RS-145): the host and accepted owners manage, accepted editors write; an
+    // invitation not yet accepted gives nothing.
+    let caller = crate::access::Caller::Member {
+        id: user_id,
+        admin: false,
+    };
+    let site = crate::access::ObjectRef::Site(site_id);
+    let role = crate::access::role(db, caller, &site, crate::access::now()).await?;
+    Ok(match role {
+        Some(crate::access::Role::Manage) => Some(Role::Owner),
+        Some(crate::access::Role::Write) => Some(Role::Editor),
+        _ => None,
+    })
 }
 
 /// A request that passed §4's checks for the site in its path.

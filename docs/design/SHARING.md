@@ -156,6 +156,11 @@ CREATE INDEX shares_grantee ON shares (grantee, grantee_id);   -- "shared with m
 CREATE INDEX shares_expiry  ON shares (expires_at) WHERE expires_at IS NOT NULL;
 ```
 
+*Built (RS-145 step 1, `0038_shares.sql`, 12-18), with two changes:* the one-grant index is on
+`COALESCE(grantee_id, 0)`, because SQLite treats NULLs in a unique index as distinct and would
+allow two `anyone` rows on one object; and a member page's `object_id` is `<user id>:<slug>`
+(its key is the pair; the homepage's slug is empty). A `link_key_wrapped` is allowed only on a link.
+
 Who owns an object stays on the object (`events.created_by`, `user_pages.user_id`,
 `sites.host_user`, `user_files.user_id`, `groups.owner_id`): ownership isn't a share, can't be
 revoked, and is what quotas count against (D-47).

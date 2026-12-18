@@ -7,7 +7,8 @@ nothing there: same bundle, same envelope, same folder bearer, same blind drop a
 reviewed by the strongest model (`~/DevOps/WORKFLOW.md` §3). The visual version, with animated diagrams, the
 handheld's screens and the simulation running live, is `sneakernet-drops/index.html` beside this file
 (also on Nova's claude.ai: https://claude.ai/artifact/D7gnC3v4GK8sWEHrDMSAx2). Rerun the numbers with
-`node docs/design/sneakernet-drops/run-sim.mjs`.
+`node docs/design/sneakernet-drops/run-sim.mjs` and the handheld's ease-of-use test with
+`node docs/design/sneakernet-drops/test-handheld.mjs`. The attacks and both tests are §8.2 to §8.4.
 
 **Nova's want (12-17):** *"Pretend it's a sorta apocalypse scenario where sneakernet and USB dead drops and some
 sorta towers you plug USBs into are the only way to do internet. Also a concept for a handheld device/Flipper app
@@ -25,7 +26,7 @@ carry onward, rarest first, within its room. Couriers need no keys to carry and 
 handed over in person), private (encrypted to one person, blind). Two new visible blocks make shared drops
 survivable: **postage** (a small proof of work that floods must pay) and a **delivery tag** (a hash whose preimage
 the recipient releases, so every holder can drop a delivered bundle). The simulation (§8) says what matters most:
-**link the towers by radio (+15 points of delivery), make floods pay (38% → 60%), carry rarest first (+4 points,
+**link the towers by radio (+14 points of delivery), make floods pay (39% → 61%), carry rarest first (+4 points,
 12 ticks sooner)**, and pay couriers in something physical, because free riders get their mail exactly as well as
 carriers do.
 
@@ -154,7 +155,7 @@ check as to make. That is a second job, not a second way of doing one (rule 5: A
 
 **What it buys:** a drop that is full keeps the bundles with the most postage per byte and lets the rest go. A
 flooder who wants to push out real mail has to pay more than the real mail paid, for every bundle. In §8, 10% of
-couriers dumping junk takes delivery from 64% to 38% without postage; with it, 60%.
+couriers dumping junk takes delivery from 65% to 39% without postage; with it, 61%.
 
 **How much:** the drop says in `DROP.txt` what it asks (`postage=20` is about a million hashes: a second on a phone,
 less on a laptop, too much on a Flipper, which carries stamps but doesn't make them). The sender's device stamps
@@ -167,12 +168,12 @@ cost a flooder more than it costs everyone else; at a tower, §7.2's per-session
 the recipient opens the bundle, their device later releases `r` as an empty file named by its hex in a drop's
 `tags/`. Any holder that sees `r` hashes it, finds the bundle with that tag, and deletes it.
 
-**What it buys:** delivered bundles stop taking room everywhere. In §8 it lowers evictions by 17% and adds 2 points of
+**What it buys:** delivered bundles stop taking room everywhere. In §8 it lowers evictions by 23% and adds 3 points of
 delivery; it matters more as drops fill.
 
 **What it costs:** a watcher at the drop where `r` appears learns that the recipient of that bundle passed by.
-So: the tag is optional per bundle; the recipient's device releases `r` at a random later stop among its next few,
-never at the drop where it opened the bundle; and a person who says their drops are watched turns tags off (the
+So: the tag is optional per bundle; the recipient's device releases `r` at a random later stop among its next few
+(three by default), never at the drop where it opened the bundle; and a person who says their drops are watched turns tags off (the
 "watched" profile, §6.5). Public bundles carry no tag: they are meant to stay.
 
 ## 5. Towers
@@ -189,7 +190,7 @@ A tower is n3xu5d's node mode (row 74) on a small computer in kiosk form:
   downloads bundles through the same `take` checks (SNEAKERNET §4.5).
 - **A disk** that keeps far more than a drop, with the same eviction rule.
 - **A radio**, where there is one: Reticulum over LoRa (row 76) between towers, carrying small bundles and every
-  delivery tag. In §8 this is the strongest single lever: +15 points of delivery.
+  delivery tag. In §8 this is the strongest single lever: +14 points of delivery.
 - **A screen**: "took 41, left 87, 3 delivery tags, 12 expired dropped". Nothing about content.
 - **Power**, and a charging port that pays couriers (§7.2).
 
@@ -264,6 +265,13 @@ Three, named by what the person fears, chosen once: **Everyday** (tags on, fair 
 (courier mode only on the handheld, post-quantum keys on the reading device, SNEAKERNET §6). Proton's ease and
 Signal's privacy (11-06): no choice to make until there is a reason.
 
+### 6.6 The state machine is the spec
+
+`sneakernet-drops/handheld.js` is the courier app's screens as a state machine: five keys plus "hold Back", every
+screen 20 characters by 5 lines. The page's working handheld runs it; `test-handheld.mjs` explores every reachable
+state (4,206 of them) and checks it, so row 83 ports a design that has been tested, not a picture. §8.4 has the
+results.
+
 ## 7. The game theory
 
 ### 7.1 The problem the simulation found
@@ -291,6 +299,9 @@ leaves `n` bundles the tower didn't have, each stamped, earns charging minutes f
 - **Shuttling bundles between two towers is exactly the job.** The only way to farm is to do the work.
 - **A tower can't tell who is a free rider** and doesn't need to: it pays for novelty, not for identity, and keeps
   no record past the charge.
+- **A session's intake is capped** (a share of the tower's free room, in the keeper's hands), and over the cap a tower
+  takes the best-stamped bundles first. A flooder who can afford postage (§8.2) then fills one session's share, not
+  the disk.
 
 Then carrying pays `c` per useful bundle, the matrix's top row gains `c`, and carrying is dominant whenever `c > k`.
 
@@ -298,12 +309,14 @@ Then carrying pays `c` per useful bundle, the matrix's top row gains `c`, and ca
 
 | Strategy | What stops it | Shown in §8 |
 |---|---|---|
-| Free ride | Towers pay carriers (§7.2); radio-linked towers make up much of the loss (52% → 68% with half free-riding) | yes |
-| Flood | Postage; full drops keep the best-paid bundles | yes: 38% → 60% |
+| Free ride | Towers pay carriers (§7.2); radio-linked towers make up much of the loss (54% → 69% with half free-riding) | yes |
+| Flood | Postage; full drops keep the best-paid bundles | yes: 39% → 61% |
+| Flood, and pay the postage | A tower's per-session intake cap (§7.2); postage still sets the order of eviction | yes: 57%, §8.2 |
 | Black hole | Rarest first; drops keep copies; nobody is the only path | partly (random carry is the closest test) |
-| Wipe a drop | The same copies elsewhere | not modelled |
-| Watch a drop | Blind bundles, padding, coarse dates (SNEAKERNET §3.2); delayed tag release (§4.2); the Watched profile | not modelled |
-| Seize a handheld | Courier mode holds no keys; ciphertext; post-quantum opt-in | n/a |
+| Wipe a drop | The same copies elsewhere; rarest first spreads them before a wipe | yes: −4 points, §8.2 |
+| Watch a drop | Blind bundles, padding, coarse dates (SNEAKERNET §3.2); delayed tag release (§4.2); the Watched profile | yes: §8.2 |
+| Seize a handheld | Courier mode holds no keys; ciphertext; post-quantum opt-in; hold Back 3 s forgets keys | §8.4 |
+| Hostile stick | Read-only, bounded reading of a folder that may lie (SNEAKERNET §4.1); the tower's class-08 rule | yes: §8.3 |
 | Sybil (many fake couriers) | Nothing to gain: no reputation to inflate, payment only for novel stamped bundles | n/a |
 | Tower lies about its room or evicts unfairly | It is one place among many; couriers see what it took and left | not modelled |
 
@@ -324,34 +337,110 @@ handheld of 20 slots, walking between their four nearest places and, one stop in
 tick between random people; a bundle lives 300 ticks; 2,000 ticks a run. Delivery is counted for messages more than
 150 ticks old, so recent ones don't drag the figure down. A crossing of the whole map takes 50 ticks.
 
-**Results (2026-12-17, five seeds each):**
+### 8.1 The rules, with no one attacking
+
+**Results (2026-12-18, five seeds each):**
 
 | Scenario | Delivered (range) | Median ticks | Junk in storage | Evictions | Free riders get / carriers get |
 |---|---|---|---|---|---|
-| Baseline: rarest-first carry, postage, delivery tags | 63.5% (59–68) | 56 | 0% | 27,796 | — |
-| Random carry instead of rarest-first | 59.5% (55–65) | 68 | 0% | 24,564 | — |
+| Baseline: rarest-first carry, postage, delivery tags | 64.8% (61–69) | 57 | 0% | 25,785 | — |
+| Random carry instead of rarest-first | 61.2% (55–67) | 69 | 0% | 23,809 | — |
 | No delivery tags | 61.8% (58–66) | 55 | 0% | 33,288 | — |
-| Half the couriers free-ride | 52.3% (50–56) | 63 | 0% | 17,039 | 54% / 51% |
-| 10% flooders, no postage | 38.3% (37–40) | 47 | 52.6% | 42,798 | — |
-| 10% flooders, postage | 60.0% (55–67) | 54 | 9.1% | 29,090 | — |
-| Small handhelds (10 slots) | 55.8% (53–58) | 53 | 0% | 20,318 | — |
-| Towers linked by radio (5 bundles a tick) | 78.1% (69–91) | 53 | 0% | 28,709 | — |
-| Half free-ride, towers linked | 67.8% (56–80) | 61 | 0% | 17,033 | 68% / 68% |
+| Half the couriers free-ride | 53.6% (51–57) | 64 | 0% | 15,502 | 55% / 52% |
+| 10% flooders, no postage | 38.8% (37–41) | 47 | 53.5% | 41,705 | — |
+| 10% flooders, postage | 61.1% (56–68) | 54 | 9.5% | 27,207 | — |
+| Small handhelds (10 slots) | 57.2% (55–59) | 54 | 0% | 18,283 | — |
+| Towers linked by radio (5 bundles a tick) | 79.1% (70–91) | 53 | 0% | 24,956 | — |
+| Half free-ride, towers linked | 69.0% (58–80) | 62 | 0% | 14,705 | 69% / 69% |
 
 **What it says, in order of size:**
 
-1. **Link the towers.** A radio between four towers lifts delivery by 15 points, more than any rule about carrying.
+1. **Link the towers.** A radio between four towers lifts delivery by 14 points, more than any rule about carrying.
    Row 76 (Reticulum) moves up in value; a tower without a radio is still useful.
 2. **Make floods pay.** Without postage, a tenth of couriers flooding fills half of all storage with junk and cuts
    delivery by 26 points. With it, delivery is within 4 points of no flood at all.
 3. **Free riders cost everyone and themselves nothing.** §7.1's matrix, measured. §7.2 is the answer.
 4. **Room on handhelds matters:** halving it to 10 slots costs 8 points.
 5. **Rarest first beats random** by 4 points and 12 ticks, for free.
-6. **Delivery tags** mostly save room (17% fewer evictions) and help a little with delivery.
+6. **Delivery tags** mostly save room (23% fewer evictions) and add 3 points of delivery.
 
-**What it doesn't model, yet:** bundle sizes (all one slot), watchers, wipers, a flooder who pays full postage, the
-tag's release delay, tower payment changing who carries. Each is a knob to add when its row is built; the page
-lets anyone try the knobs there are.
+### 8.2 Adversaries
+
+The simulation has three attackers beside the free rider and the flooder: a **wiper** erases a drop it visits (half
+the time; towers are kiosks and can't be erased), a **rich flooder** can afford postage on half its junk (ten times
+the default), and a **watcher** sits at a quarter of the drops and records every bundle and tag that appears. For a
+watcher two numbers count, both as a share of delivered bundles: **linked**, where the watcher saw both where a
+bundle first appeared and where its tag appeared (so it can pair a sending place with a receiving place), and
+**pinned**, where the tag appeared at the very drop the recipient took the bundle from (so the camera there saw the
+recipient).
+
+| Attack | Delivered (range) | Junk | Linked | Pinned |
+|---|---|---|---|---|
+| None (baseline) | 64.8% (61–69) | 0% | — | — |
+| 10% wipers, rarest-first carry | 61.3% (56–67) | 0% | — | — |
+| 10% wipers, random carry | 57.2% (54–62) | 0% | — | — |
+| 10% flooders who can afford postage | 56.9% (52–64) | 19.2% | — | — |
+| Watchers at 25% of drops, tag released where opened | 64.8% (61–69) | 0% | 8.3% | 21.0% |
+| Watchers at 25%, tag released 3 stops later | 62.9% (59–67) | 0% | 6.5% | 3.9% |
+| Watchers at 25%, no tags (the Watched profile) | 61.8% (58–66) | 0% | 0% | 0% |
+| A bad day: 20% free ride, 5% flood, 5% wipe, 25% watched, tags delayed | 55.0% (51–61) | 6.2% | 6.4% | 4.1% |
+| The same bad day, towers linked | 69.5% (60–81) | 6.9% | 5.9% | 3.2% |
+
+**What it says:**
+
+1. **Wiping is cheap to survive.** A tenth of couriers erasing drops costs 4 points. Copies are the defence, as §3.4
+   said; rarest first keeps its 4-point lead over random under wiping.
+2. **A rich flooder gets through postage.** Paying for half its junk puts a fifth of storage in junk and costs 8
+   points. Postage alone isn't enough against someone with money for hardware, which is why §7.2's per-session
+   intake cap at towers is part of the design and not an option; row 82 tests it.
+3. **Releasing the tag where the bundle was opened is a mistake**, and the simulation found it: a fifth of delivered
+   bundles were pinned to the recipient's own pickup. A delay of three stops cuts that to 4% for 2 points of
+   delivery, so it is the default (§4.2). Turning tags off removes both risks for 3 points; that is the Watched
+   profile.
+4. **A bad day of everything at once** costs 10 points, and linked towers more than win them back.
+
+### 8.3 A hostile stick, against the real `sn`
+
+The sync's first step is reading a folder a stranger may have prepared. `scripts/hostile-drop.sh` in the
+sneakernet repository (`just hostile`, run in CI after the trial) puts one good bundle on a stick beside 24 hostile
+ones and checks that `sn` never hangs, crashes, writes outside the stick, prints control characters to the terminal,
+or loses the good bundle. The cases include links out of the stick (to a file, a folder, `/dev/zero`, the good bundle
+itself, the stick itself), a FIFO that never ends, a file one byte over the cap, an 8 GiB sparse file, a folder named
+like a bundle, random bytes under a bundle's name, names carrying terminal escape codes, and a flood of 10,000 empty
+files.
+
+**It found one real bug.** The flood of empty files hid the good bundle: `take` read the first 10,000 files it was
+given and stopped, so whoever filled the folder chose what got read. Fixed in sneakernet `d4f438c`: a cheap check
+(a bundle's name, a plain file, a size within the cap) runs before a file counts toward the limit; when more files
+than the limit still pass it, the ones read are chosen at random and the rest are reported; and the list of
+skipped files names twenty of each kind and counts the rest. SPEC §3.3 says so. All 25 cases pass.
+
+### 8.4 Ease of use: every screen, every path
+
+`test-handheld.mjs` takes the state machine of §6.6, explores every state reachable with the five keys and the hold,
+and checks it. Each common task has a budget of presses, set by how often the task comes up: at every stop at most
+five, a setting chosen once seven, the duress gesture one.
+
+| Task | Fewest presses | Budget |
+|---|---|---|
+| Pick up your mail at a drop and read the note from Sam | 5 | 5 |
+| A drop feels wrong: leave without touching it | 1 | 1 |
+| Find the file Ana sent | 3 | 5 |
+| Carry only your own bundles | 5 | 7 |
+| Switch to the Watched profile | 5 | 7 |
+| Switch to Seized-risk (forgets keys, with a confirmation) | 7 | 7 |
+| Forget keys now, from any screen | 1 (hold Back 3 s) | 1 |
+
+And on every state: no line over 20 characters or 5 lines; Back reaches home in four presses or fewer; keys are
+forgotten only through a confirmation or the hold; no mail is shown without keys; only OK starts a sync; a
+confirmation defaults to Cancel; a revoked-key warning can't be skipped. All 15 checks pass.
+
+**It found one real bug:** pressing Left on the after-sync screen went home past a pending revoked-key warning,
+so a courier could miss that a key they carry for had been revoked. Left and Back now lead to the warning first.
+
+**What none of this models, yet:** bundle sizes (all one slot), a tower that lies about its room, tower payment
+changing who carries, and people. The press counts are a floor for a person who knows the app; row 83 still needs
+a person holding the device.
 
 ## 9. Bearers at the edge (D-50)
 

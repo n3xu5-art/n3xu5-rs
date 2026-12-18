@@ -1,0 +1,130 @@
+{
+ "tasks": [
+  {
+   "id": "pickup",
+   "name": "Pick up your mail at a drop and read the note from Sam",
+   "presses": 5,
+   "budget": 5,
+   "path": "ok ok left left right"
+  },
+  {
+   "id": "leave",
+   "name": "A drop feels wrong: leave without touching it",
+   "presses": 1,
+   "budget": 1,
+   "path": "left"
+  },
+  {
+   "id": "room",
+   "name": "Carry only your own bundles",
+   "presses": 5,
+   "budget": 7,
+   "path": "down right down ok left"
+  },
+  {
+   "id": "watched",
+   "name": "Switch to the Watched profile",
+   "presses": 5,
+   "budget": 7,
+   "path": "up up right down ok"
+  },
+  {
+   "id": "seized",
+   "name": "Switch to Seized-risk (forgets keys, with a confirmation)",
+   "presses": 7,
+   "budget": 7,
+   "path": "up up right up ok up ok"
+  },
+  {
+   "id": "duress",
+   "name": "Forget keys now, from any screen",
+   "presses": 1,
+   "budget": 1,
+   "path": "hold"
+  },
+  {
+   "id": "file",
+   "name": "Find the file Ana sent",
+   "presses": 3,
+   "budget": 5,
+   "path": "right up right"
+  }
+ ],
+ "checks": [
+  {
+   "name": "Task: Pick up your mail at a drop and read the note from Sam, in 5 presses or fewer",
+   "pass": true,
+   "detail": "5 (ok ok left left right)"
+  },
+  {
+   "name": "Task: A drop feels wrong: leave without touching it, in 1 presses or fewer",
+   "pass": true,
+   "detail": "1 (left)"
+  },
+  {
+   "name": "Task: Carry only your own bundles, in 7 presses or fewer",
+   "pass": true,
+   "detail": "5 (down right down ok left)"
+  },
+  {
+   "name": "Task: Switch to the Watched profile, in 7 presses or fewer",
+   "pass": true,
+   "detail": "5 (up up right down ok)"
+  },
+  {
+   "name": "Task: Switch to Seized-risk (forgets keys, with a confirmation), in 7 presses or fewer",
+   "pass": true,
+   "detail": "7 (up up right up ok up ok)"
+  },
+  {
+   "name": "Task: Forget keys now, from any screen, in 1 presses or fewer",
+   "pass": true,
+   "detail": "1 (hold)"
+  },
+  {
+   "name": "Task: Find the file Ana sent, in 5 presses or fewer",
+   "pass": true,
+   "detail": "3 (right up right)"
+  },
+  {
+   "name": "The state machine was explored whole",
+   "pass": true,
+   "detail": "4206 states"
+  },
+  {
+   "name": "Every line fits the 128 px screen (20 characters, 5 lines)",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "Back reaches home from every screen in 4 presses or fewer",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "Keys are only forgotten by a confirmation or by holding Back",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "With no keys, no screen shows anyone's mail",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "Only OK, twice, starts a sync: no other key touches a drop",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "A confirmation that forgets keys starts on Cancel",
+   "pass": true,
+   "detail": "confirm"
+  },
+  {
+   "name": "A revoked key seen at a drop is shown, whatever key leaves the sync",
+   "pass": true,
+   "detail": ""
+  }
+ ]
+}

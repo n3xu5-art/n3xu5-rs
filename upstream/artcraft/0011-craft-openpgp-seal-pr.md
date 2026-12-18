@@ -1,6 +1,6 @@
 # 0011: craft-openpgp `seal`, part 1 of storytold/craft-libs#9774 (pull request)
 
-**Not posted.** One post: a pull request to storytold/craft-libs `main` from `n3xu5-art/craft-libs` branch `openpgp-seal`
+**Posted 2026-12-18 ~13:35 ET** on Nova's okay ("Post the seal PR"): https://github.com/storytold/craft-libs/pull/9882, from `n3xu5-art:openpgp-seal` at `fbfd4e302` (rebased on storytold `main` `af81ae11a`). *Before posting:* one post: a pull request to storytold/craft-libs `main` from `n3xu5-art/craft-libs` branch `openpgp-seal`
 (built in `DevOps/OSS/forks/craft-libs`). Nova okays the post; Claude pushes the branch to her fork and opens it.
 
 Why: the claim in [0010](0010-seal-into-craft-openpgp.md) is live for 24 hours; this is its first pull request. It moves part 1

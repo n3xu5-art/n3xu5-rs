@@ -76,3 +76,4 @@ its own, or in `craft-file-formats`, so an app with no IPC (the sidecar must hav
 
 - **2026-12-18 01:49 UTC:** posted as storytold/craft-libs#9774. No reply yet.
 - **2026-12-18:** part 1 (sealing) built in `DevOps/OSS/forks/craft-libs`, branch `openpgp-seal`, as the `seal` module of craft-openpgp; checks pass locally; reviewed by a separate C agent (its one code finding, `parse_contacts` unable to reach its 1024, kept out of the move and noted for part 2 and Sneakernet). Pull request text: [0011](0011-craft-openpgp-seal-pr.md), waiting for Nova's okay to post.
+- **2026-12-18 ~13:35 ET:** part 1 posted as storytold/craft-libs#9882 ([0011](0011-craft-openpgp-seal-pr.md)), within the claim's 24 hours. No maintainer reply on #9774 yet.

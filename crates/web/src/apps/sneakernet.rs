@@ -368,12 +368,13 @@ async fn take_all(app: App, State(state): State<AppState>) -> Result<Response, A
     if app.session.is_none() {
         return Ok(super::sign_in(&app.site, "/sneakernet/drop"));
     }
+    let readme = readme(app.site.domain());
     let store = state.store().await;
     let here = held(&store, utc_day()).await?;
     let now = u64::try_from(utc_day()).unwrap_or(0) * 86_400;
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);
     tokio::spawn(async move {
-        let readme = super::export::tar_entry("README.txt", README.as_bytes(), now);
+        let readme = super::export::tar_entry("README.txt", readme.as_bytes(), now);
         if tx.send(Ok(Bytes::from(readme))).await.is_err() {
             return;
         }
@@ -407,11 +408,15 @@ async fn take_all(app: App, State(state): State<AppState>) -> Result<Response, A
 }
 
 /// The README a stick carries, so the unpacked folder explains itself the same way.
-const README: &str = "This folder holds Sneakernet bundles, taken from the n3xu5 drop.\n\
+fn readme(domain: &str) -> String {
+    format!(
+        "This folder holds Sneakernet bundles, taken from the drop at {domain}.\n\
 Each file under bundles/ is sealed for one person; nobody else can read it.\n\
 To open what is yours: sn take <this folder>\n\
 To carry the rest on: copy bundles/ onto a stick.\n\
-More: https://n3xu5.art/sneakernet\n";
+More: https://{domain}/sneakernet\n"
+    )
+}
 
 #[cfg(test)]
 mod tests {

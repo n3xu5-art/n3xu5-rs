@@ -2,7 +2,7 @@
 //!
 //! So far: `smoke` (RS-02), the bootstrap commands `user add`, `oidc client add`, `oidc client set` and
 //! `oidc keygen` (`docs/TEST-DEPLOY.md`), `db snapshot` for backups (`deploy/n3xu5d-backup.sh`), and
-//! `upstream orphans`. The rest land with their tasks (`tasks/TASKS.md`).
+//! `upstream orphans`, `seal prune`. The rest land with their tasks (`tasks/TASKS.md`).
 
 mod admin;
 mod import;
@@ -68,6 +68,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: UpstreamCmd,
     },
+    /// Sealed secrets (D-44): `seal prune`.
+    Seal {
+        #[command(subcommand)]
+        cmd: SealCmd,
+    },
     /// A member's own client: sign in, unlock, list and fetch files, read mail (RS-92).
     Me {
         #[command(subcommand)]
@@ -91,6 +96,37 @@ enum UpstreamCmd {
         /// The provider's config id (`[[upstream]] id`).
         #[arg(long)]
         provider: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SealCmd {
+    /// Count, and with --apply remove, the authenticator-app and email-code factors whose sealed
+    /// secret no key opens (D-44). Refuses while the key looks wrong rather than lost. Counts and
+    /// fingerprints only.
+    Prune {
+        #[arg(long)]
+        db: PathBuf,
+        /// The sealing key file the server uses (`secrets_key_file`).
+        #[arg(long)]
+        key_file: PathBuf,
+        /// The key these rows were sealed with is lost for good: give its fingerprint on record
+        /// (at least 8 hex characters), or `none` with --expect when none is recorded. Removes
+        /// every row it sealed and clears the fingerprint.
+        #[arg(long, value_name = "FINGERPRINT")]
+        key_lost: Option<String>,
+        /// With `--key-lost none`: the exact number of factors that would go.
+        #[arg(long)]
+        expect: Option<u64>,
+        /// Remove them. Without it, only count.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Print a sealing key file's fingerprint (16 hex characters), to compare with the one on
+    /// record. It's a one-way hash and opens nothing.
+    Fingerprint {
+        #[arg(long)]
+        key_file: PathBuf,
     },
 }
 
@@ -243,6 +279,19 @@ fn main() -> ExitCode {
         Cmd::Upstream {
             cmd: UpstreamCmd::Orphans { db, provider },
         } => admin::upstream_orphans(&db, &provider).map(|()| true),
+        Cmd::Seal {
+            cmd:
+                SealCmd::Prune {
+                    db,
+                    key_file,
+                    key_lost,
+                    expect,
+                    apply,
+                },
+        } => admin::seal_prune(&db, &key_file, key_lost, expect, apply).map(|()| true),
+        Cmd::Seal {
+            cmd: SealCmd::Fingerprint { key_file },
+        } => admin::seal_fingerprint(&key_file).map(|()| true),
         Cmd::Db {
             cmd: DbCmd::Snapshot { db, out },
         } => admin::db_snapshot(&db, &out).map(|()| true),

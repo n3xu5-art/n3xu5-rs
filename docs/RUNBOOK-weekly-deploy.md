@@ -69,18 +69,56 @@ Either of two messages means the key file in `/opt/n3xu5d/keys` isn't this serve
 on the first good start, doesn't match) or "none of the N sealed secrets opens". No sealed secret
 was changed in either case (a new build's migrations may have run before the check). Once the
 fingerprint is recorded it is checked first, so a wrong key shows the first message even where
-sealed factors exist. With either message, a key that is truly lost means removing the factor rows
-no key opens and the fingerprint row, with the agent.
+sealed factors exist.
 
-If it stops with "none of the N sealed secrets opens with secrets_key_file" (D-44, since 12-23):
-fix the key, not the build: rolling back starts an image without the check, which comes up with
-every authenticator-app and email-code member locked out. Put the right key back and
-`docker restart n3xu5d`. If the key is truly lost, those factors can't be opened by anyone. There is no
-tool yet to remove their rows (a queue row), so ask the agent; members then fall back to their
-other ways in. With the fingerprint message and nothing sealed, a lost key costs only the
-upstream sign-in links (members relink); a key that is lost, or changed on purpose (none is yet),
-also needs its fingerprint row removed: `DELETE FROM instance_keys WHERE purpose = 'seal'`, with
-the agent.
+**Fix the key, not the build.** Rolling back starts an image without the check, which comes up
+with every authenticator-app and email-code member locked out. Put the right key file back and
+`docker restart n3xu5d`.
+
+**Before calling it lost, look for it.** Every snapshot holds a copy of `keys/`
+(`/opt/n3xu5d/snapshots/*.tar` on the box, and the encrypted copy in B2). The fingerprint on record
+is in the server's refusal ("isn't the one on record (…)") and in `n3x seal prune`'s refusal or
+count (step 3 below). To try a snapshot's key, extract only `keys/seal.key` into a private
+temporary folder (`mktemp -d`, mode 700), `chown 10001:10001` it, compare, and delete the folder
+afterwards. Fingerprints are one-way hashes and safe to show:
+
+```bash
+ssh n3xu5-box 'docker run --rm --user 10001:10001 -v /path/to/candidate.key:/k:ro --entrypoint n3x "$(docker inspect -f "{{.Image}}" n3xu5d)" seal fingerprint --key-file /k'
+```
+
+A match is the key: put it back as `/opt/n3xu5d/keys/seal.key` and `docker start n3xu5d`.
+
+**Only if no copy matches** (those factors can't then be opened by anyone), remove what the lost
+key sealed with `n3x seal prune` (D-44, since 12-23), with the agent:
+
+1. Stop the server and take a snapshot, so a mistake can be undone:
+   `ssh n3xu5-box 'docker stop n3xu5d; /usr/local/sbin/n3xu5d-backup.sh --stopped'` (as root, as
+   every command here).
+2. Move the old key file aside (never overwrite it) and install a new one: 64 hex characters,
+   mode 600, owned by 10001:10001, as `/opt/n3xu5d/keys/seal.key`, made on the box with
+   `openssl rand -hex 32 | install -m 600 -o 10001 -g 10001 /dev/stdin /opt/n3xu5d/keys/seal.key`.
+3. Count, which changes nothing. It runs in a throwaway container from the live container's exact
+   image (by its ID), as the database's owner:
+
+   ```bash
+   ssh n3xu5-box 'docker run --rm --user 10001:10001 -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro --entrypoint n3x "$(docker inspect -f "{{.Image}}" n3xu5d)" seal prune --db /data/n3xu5.db --key-file /keys/seal.key'
+   ```
+
+   It refuses, and prints the fingerprint on record and the new key's. Declaring the old key lost
+   means naming it: add `--key-lost <the fingerprint on record>`, or with none on record,
+   `--key-lost none --expect <the count it gives>`. A key file grabbed by mistake can't pass for a
+   lost one this way, and a key that opens anything or matches the record is refused.
+4. If the count is what you expect, run the same with `--apply` at the end, then
+   `docker start n3xu5d`. The next start records the new key.
+
+Afterwards: members whose factors went fall back to their other ways in (password, passkey,
+recovery codes). Crew and admins are then password-only until they enrol again, so confirm or
+change their passwords and have them re-enrol at once. Members who lose an email-code factor lose
+email recovery with it until they add it again. With nothing sealed, a lost key costs only the
+upstream sign-in links (members relink).
+
+Without `--key-lost`, `n3x seal prune` counts (and with `--apply` removes) only stray rows that no
+key opens among ones that do, and refuses while the key looks wrong.
 
 ## This week: 12-23 (a full week)
 

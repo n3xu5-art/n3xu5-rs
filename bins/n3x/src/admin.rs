@@ -182,3 +182,63 @@ pub fn keygen(out: &Path) -> Result<()> {
     eprintln!("wrote {} (mode 600), kid {kid}", out.display());
     Ok(())
 }
+
+/// `n3x seal fingerprint`: a key file's short fingerprint, on stdout.
+pub fn seal_fingerprint(key_file: &Path) -> Result<()> {
+    let seal = n3xu5_web::sealed_rows::read_key_file(key_file).map_err(anyhow::Error::msg)?;
+    println!(
+        "{}",
+        n3xu5_web::sealed_rows::short_fingerprint(seal.fingerprint())
+    );
+    Ok(())
+}
+
+/// `n3x seal prune`: see `n3xu5_web::sealed_rows::prune`. Counts and fingerprints only, never an
+/// id or a value.
+pub fn seal_prune(
+    db: &Path,
+    key_file: &Path,
+    key_lost: Option<String>,
+    expect: Option<u64>,
+    apply: bool,
+) -> Result<()> {
+    let seal = n3xu5_web::sealed_rows::read_key_file(key_file).map_err(anyhow::Error::msg)?;
+    let lost = key_lost.map(|recorded| n3xu5_web::sealed_rows::KeyLost { recorded, expect });
+    runtime()?.block_on(async {
+        let pool = n3xu5_db::open_existing(db)
+            .await
+            .context("opening the database")?;
+        let result = n3xu5_web::sealed_rows::prune(&pool, &seal, lost.as_ref(), apply).await;
+        pool.close().await;
+        let found = result?;
+        eprintln!(
+            "key on record: {}; this key: {}",
+            found.recorded.as_deref().unwrap_or("none"),
+            found.this_key
+        );
+        eprintln!(
+            "{} sealed factor(s) open with this key; {} open with none",
+            found.opened, found.unopenable
+        );
+        if found.other > 0 {
+            eprintln!(
+                "{} sealed row(s) of another method, left alone",
+                found.other
+            );
+        }
+        if apply {
+            eprintln!("removed {} factor(s)", found.removed);
+            if found.fingerprint_removed {
+                eprintln!("the key's fingerprint was cleared: the next start records this key");
+            }
+        } else {
+            if found.unopenable > 0 {
+                eprintln!("nothing removed: run again with --apply to remove them");
+            }
+            if lost.is_some() {
+                eprintln!("with --apply, the fingerprint on record is cleared too");
+            }
+        }
+        Ok(())
+    })
+}

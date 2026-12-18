@@ -21,6 +21,7 @@ pub mod jmap;
 pub mod join;
 pub mod mail_bridge;
 pub mod mailer;
+pub mod map;
 pub mod mcp;
 pub mod modules;
 pub mod net;

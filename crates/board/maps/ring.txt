@@ -32,3 +32,17 @@ region north north-1 north-2 north-3
 region east east-1 east-2 east-3
 region south south-1 south-2 south-3
 region west west-1 west-2 west-3
+
+# Drawing positions (graph.rs: pos <node> <x> <y>, 0 to 1000, y down)
+pos north-1 520 200
+pos north-2 428 93
+pos north-3 577 50
+pos east-1 943 415
+pos east-2 918 567
+pos east-3 799 490
+pos south-1 507 950
+pos south-2 436 811
+pos south-3 580 826
+pos west-1 147 411
+pos west-2 211 544
+pos west-3 57 519

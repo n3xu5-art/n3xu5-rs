@@ -22,7 +22,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/.well-known/oauth-protected-resource` | `resource_metadata` | `crates/web/src/mcp.rs:64` | site |
 | GET | `/.well-known/oauth-protected-resource/mcp` | `resource_metadata` | `crates/web/src/mcp.rs:63` | site |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:65` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:94` | any |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:95` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |

@@ -150,3 +150,21 @@ table{table-layout:auto;width:100%}
   table.stack tr{border-bottom:1px solid var(--border);padding:.4rem 0}
   table.stack td{border:none;padding:.15rem 0}
 }
+/* map.rs: a drawn map. Tones are told apart by outline as well as colour. */
+.mp{margin:1rem 0}.mp svg{display:block;width:100%;max-width:44rem;height:auto}
+.mp-ground{fill:var(--glow);stroke:var(--border);stroke-width:2}
+.mp-group{fill:var(--dim);font-size:26px;text-anchor:middle;letter-spacing:.12em;text-transform:uppercase}
+.mp-link{stroke:var(--dim);stroke-width:4;stroke-linecap:round;opacity:.55}
+.mp-disc{stroke:var(--fg);stroke-width:5;fill:var(--bg2)}
+.mp-count{fill:#100d18;font-size:28px;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.mp-none .mp-count{fill:var(--fg)}
+.mp-name{fill:var(--fg);font-size:22px;text-anchor:middle}
+.mp-t0 .mp-disc{fill:#fb923c}.mp-t1 .mp-disc{fill:#38bdf8;stroke-dasharray:12 7}
+.mp-t2 .mp-disc{fill:#a3e635;stroke-dasharray:3 7;stroke-linecap:round}.mp-t3 .mp-disc{fill:#f472b6;stroke-width:11;stroke-dasharray:22 6}
+.mp-t4 .mp-disc{fill:#facc15;stroke-dasharray:18 5 3 5}.mp-t5 .mp-disc{fill:#2dd4bf;stroke-width:2}
+.mp-act{cursor:pointer}.mp-act .mp-disc{filter:drop-shadow(0 0 6px var(--accent))}
+.mp-act:hover .mp-disc,.mp-act:focus-visible .mp-disc{stroke:var(--accent);stroke-width:9;stroke-dasharray:none}
+.mp-act:focus-visible{outline:none}.mp-act:focus-visible .mp-name{fill:var(--accent);font-weight:700}
+.mp-chosen .mp-disc{stroke:var(--accent);stroke-width:10;stroke-dasharray:none}
+.mp-legend{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;list-style:none;padding:0;margin:.4rem 0;font-size:.8rem;color:var(--dim)}
+.mp-legend li{display:flex;align-items:center;gap:.4rem}.mp-legend svg{width:1.4rem;height:1.4rem}

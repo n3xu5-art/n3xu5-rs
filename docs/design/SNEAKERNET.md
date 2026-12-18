@@ -1,7 +1,7 @@
 # Sneakernet: n3xu5 over sticks, paper, radios and anything else that carries bytes (design, 2026-12-16)
 
 **Status:** designed by C on 2026-12-16; not built. Recorded as **D-58** in `tasks/00-RESTACK.md`;
-the work is queue rows 71 to 79 and the briefs in §9. Nova answered §10's questions the same day. Everything under §5 and §6 is cryptography:
+the work is queue rows 71 to 79 and the briefs in §9. Nova answered §10's questions the same day. Drops, towers, couriers and the handheld are the companion `SNEAKERNET-DROPS.md` (D-60, rows 80 to 85). Everything under §5 and §6 is cryptography:
 written or read line by line by the strongest model (`~/DevOps/WORKFLOW.md` §3).
 
 **Nova's want (12-16):** *"Eventually the goal is that n3xu5 as an environment works on everything

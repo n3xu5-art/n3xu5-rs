@@ -1,0 +1,128 @@
+[
+ {
+  "name": "Baseline: scarcity-first carry, stamps, tombstones",
+  "opts": {},
+  "delivered": 63.518918918918914,
+  "min": 59.21621621621622,
+  "max": 68.05405405405405,
+  "median": 56.4,
+  "junk": 0,
+  "evicted": 27796.2,
+  "freePct": null,
+  "carryPct": 63.44705882352942
+ },
+ {
+  "name": "Random carry instead of scarcity-first",
+  "opts": {
+   "policy": "random"
+  },
+  "delivered": 59.454054054054055,
+  "min": 54.513513513513516,
+  "max": 65.05405405405405,
+  "median": 67.8,
+  "junk": 0,
+  "evicted": 24563.6,
+  "freePct": null,
+  "carryPct": 59.9
+ },
+ {
+  "name": "No tombstones",
+  "opts": {
+   "tombstones": false
+  },
+  "delivered": 61.75135135135135,
+  "min": 57.5945945945946,
+  "max": 66.24324324324324,
+  "median": 55.4,
+  "junk": 0,
+  "evicted": 33288.2,
+  "freePct": null,
+  "carryPct": 61.65882352941177
+ },
+ {
+  "name": "Half the couriers free-ride",
+  "opts": {
+   "freeRiders": 0.5
+  },
+  "delivered": 52.30270270270271,
+  "min": 49.54054054054054,
+  "max": 56.027027027027025,
+  "median": 62.8,
+  "junk": 0,
+  "evicted": 17039.4,
+  "freePct": 53.69012149343264,
+  "carryPct": 50.97445085903104
+ },
+ {
+  "name": "10% flooders, no stamps",
+  "opts": {
+   "flooders": 0.1,
+   "stamps": false
+  },
+  "delivered": 38.27027027027027,
+  "min": 36.810810810810814,
+  "max": 40.486486486486484,
+  "median": 46.8,
+  "junk": 52.55485851774016,
+  "evicted": 42797.8,
+  "freePct": null,
+  "carryPct": 38.31689389914274
+ },
+ {
+  "name": "10% flooders, stamps",
+  "opts": {
+   "flooders": 0.1
+  },
+  "delivered": 60.04324324324324,
+  "min": 54.5945945945946,
+  "max": 66.91891891891892,
+  "median": 54,
+  "junk": 9.100574810015988,
+  "evicted": 29090.4,
+  "freePct": null,
+  "carryPct": 60.378311719210025
+ },
+ {
+  "name": "Small handhelds (10 slots)",
+  "opts": {
+   "deviceCap": 10
+  },
+  "delivered": 55.79459459459459,
+  "min": 53.351351351351354,
+  "max": 58,
+  "median": 53.4,
+  "junk": 0,
+  "evicted": 20318,
+  "freePct": null,
+  "carryPct": 55.82941176470588
+ },
+ {
+  "name": "Towers linked by radio (5/tick)",
+  "opts": {
+   "backhaul": 5
+  },
+  "delivered": 78.05405405405405,
+  "min": 68.89189189189189,
+  "max": 90.56756756756756,
+  "median": 52.8,
+  "junk": 0,
+  "evicted": 28708.8,
+  "freePct": null,
+  "carryPct": 78.1705882352941
+ },
+ {
+  "name": "Half free-ride, towers linked",
+  "opts": {
+   "freeRiders": 0.5,
+   "backhaul": 5
+  },
+  "delivered": 67.76756756756757,
+  "min": 56.2972972972973,
+  "max": 79.54054054054055,
+  "median": 61,
+  "junk": 0,
+  "evicted": 17033,
+  "freePct": 67.99508871514448,
+  "carryPct": 67.76648229585194
+ }
+]

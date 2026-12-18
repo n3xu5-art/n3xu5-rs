@@ -35,6 +35,12 @@ Nova, 12-17: "Make it full." The week to 12-23 is a full week, not fix-only. Row
 | 77 | Sneakernet SN-7: Meshtastic bearer for one-packet bundles | S | C | SNEAKERNET §4.3, §4.4 | After row 71; `meshtasticd`'s simulated radio (SNEAKERNET §8.1) |
 | 78 | Sneakernet SN-8: post-quantum opt-in: v6 keys, ML-KEM-768 + X25519 and ML-DSA-65 + Ed25519 via rPGP `pqc` (draft-ietf-openpgp-pqc) | C | C (separate agent) | SNEAKERNET §6 | After row 71; row 69 watches the trigger for making it the default |
 | 79 | Sneakernet SN-9: gateways at the edge: age files (with its post-quantum recipients), NNCP spools, LXMF messages; Briar if asked | S | C | SNEAKERNET §2, §6 | After row 71 |
+| 80 | Sneakernet SN-10: the drop blocks and tiers: postage and delivery-tag extension blocks in the bundle profile and SPEC §2; public (signed, not encrypted) and circle (circle key or a passphrase key handed over in person) tiers in the one envelope | C | C (separate agent) | SNEAKERNET-DROPS §3.5, §4 | After row 71 |
+| 81 | Sneakernet SN-11: `sneakernet-carry` (`no_std`): the sync, rarity ranking, shared-drop rules and `DROP.txt`; `sn courier sync`, `sn drop init`; fuzzed; the design's simulation rerun against the real ranking | S | C | SNEAKERNET-DROPS §3, §8 | After row 80 |
+| 82 | Sneakernet SN-12: tower mode in n3xu5d's node: USB ports for mass storage only (USBGuard), sandboxed read-only mounts, write-back, NFC, the local Wi-Fi page, pay in charge | C | C | SNEAKERNET-DROPS §5, §7.2 | After rows 74, 81; proved in a container with a loop-mounted image as the stick; nothing on `n3xu5-box` |
+| 83 | Sneakernet SN-13: the Flipper `courier` app, courier mode (no keys): mass storage at towers, NFC drops, the CH376 host module for USB drops, the screens | S | C | SNEAKERNET-DROPS §6 | After row 81; build tools and recorded exchanges first, hardware when Nova has one |
+| 84 | Sneakernet SN-14: reader mode on the handheld: keys under a PIN, trial decryption measured, "Forget keys" | C | C (separate agent) | SNEAKERNET-DROPS §6.1, §6.2 | After rows 80, 83 |
+| 85 | Sneakernet SN-15: the Scuttlebutt (public tier only) and NFC edges | S | C | SNEAKERNET-DROPS §9 | After row 81 |
 
 ## Waiting on Nova
 

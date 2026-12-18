@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sneakernet drops</title>
+<meta name="claude:search" content="A design explainer for carrying messages by hand when there is no internet: dead drops, powered towers and couriers with a handheld app. Animated diagrams show a courier syncing with a drop, who may read what, and the handheld's screens; a live simulation tests carry rules against free riders and floods. Also called delay-tolerant networking, store-carry-forward, or a dead-drop mesh.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=Big+Shoulders+Stencil+Display:wght@800&family=Silkscreen&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#e9e5dc,#15130f);--ink:light-dark(#1c1a17,#ece6da);--mute:light-dark(#5d574d,#a69d8d);
+--or:light-dark(#ff4d00,#ff6a2a);--orink:light-dark(#1c1a17,#15130f);--te:light-dark(#0f6b75,#41b9c3);
+--card:light-dark(#f6f3ec,#1f1c17);--line:light-dark(#c9c2b4,#3a352c);--seal:light-dark(#8b8478,#6c6559);
+--lcd:#ff8a1c;--px:#1d1206}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Big Shoulders Stencil Display",Impact,sans-serif;font-weight:800;line-height:1.05;margin:0 0 .4em}
+h1{font-size:clamp(44px,7vw,84px)}h2{font-size:clamp(32px,4.4vw,52px)}
+h3{font-size:19px;margin:1.2em 0 .3em}
+p{max-width:68ch}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.hero{background:var(--or);color:var(--orink)}
+.hero p{font-size:18px;max-width:60ch}
+.hero .note{font-size:14px;opacity:.85}
+nav.scroll{display:flex;gap:6px;white-space:nowrap;padding:10px max(5vw,16px);background:var(--ink);overflow-x:auto}
+nav.scroll a{flex:none;color:var(--bg);text-decoration:none;padding:8px 12px;border-radius:4px;font-weight:600;font-size:15px}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--or);color:var(--orink)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+svg{max-width:100%;height:auto;display:block}
+figure{margin:0}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px;max-width:80ch}
+.wide{overflow-x:auto}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(20px,3vw,40px);align-items:start}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:24px}
+.alt{background:var(--card)}
+.ink{background:var(--ink);color:var(--bg)}
+.ink figcaption,.ink .mute{color:color-mix(in srgb,var(--bg) 70%,transparent)}
+.mute{color:var(--mute)}
+.big{font:800 clamp(36px,5vw,56px)/1 Archivo,sans-serif}
+.k{font-size:14px;color:var(--mute)}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 16px;border-radius:6px;border:2px solid currentColor;background:transparent;color:inherit;cursor:pointer;font-weight:600}
+button.on,button:hover{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ink button.on,.ink button:hover{background:var(--bg);color:var(--ink);border-color:var(--bg)}
+:focus-visible{outline:3px solid var(--te);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+ol.steps{padding-left:1.4em}ol.steps li{padding:6px 8px;border-radius:6px;margin:2px 0}
+ol.steps li.now{background:var(--or);color:var(--orink)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px}
+/* sync diagram */
+.it rect{transition:none}
+.it{transition:transform .9s cubic-bezier(.5,0,.2,1),opacity .6s}
+@media(prefers-reduced-motion:reduce){.it{transition:none}}
+.lab{font:600 13px Archivo,sans-serif;fill:currentColor}
+.labs{font:12px Archivo,sans-serif;fill:currentColor;opacity:.75}
+/* handheld */
+.dev{max-width:620px}
+.dev .btn{cursor:pointer}
+.dev .btn:hover circle,.dev .btn:focus-visible circle{fill:var(--te)}
+.px{font-family:Silkscreen,monospace;font-size:8px;fill:var(--px)}
+.pxi{font-family:Silkscreen,monospace;font-size:8px;fill:var(--lcd)}
+.dots{display:flex;gap:6px;flex-wrap:wrap}
+.dots button{min-width:44px;padding:0}
+/* matrix */
+.mx{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px;font-size:15px}
+.mx div{padding:10px;background:var(--bg);border-radius:4px}
+.mx .h{background:transparent;font-weight:600;font-size:14px}
+.ink .mx div{background:color-mix(in srgb,var(--bg) 14%,transparent)}.ink .mx .h{background:transparent}
+.ink .mx .win,.mx .win{background:var(--or);color:var(--orink);font-weight:600}
+/* sim */
+.sim{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px}
+@media(max-width:860px){.sim{grid-template-columns:minmax(0,1fr)}}
+canvas{width:100%;aspect-ratio:1;display:block;background:var(--bg);border-radius:6px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px 18px;margin:14px 0}
+.ctl label{display:grid;gap:2px;font-size:14px}
+.ctl input[type=range]{width:100%;min-height:32px;accent-color:var(--or)}
+.ctl select{min-height:44px;border-radius:6px;padding:0 8px;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.ctl .chk{display:flex;gap:8px;align-items:center;min-height:44px}
+.ctl .chk input{width:22px;height:22px;accent-color:var(--or)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:12px;margin:12px 0}
+.bars .b{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.5em;gap:10px;align-items:center;padding:5px 0;font-size:15px}
+.bars .t{height:22px;background:var(--line);border-radius:3px;position:relative}
+.bars .f{position:absolute;inset:0 auto 0 0;background:var(--te);border-radius:3px}
+.bars .rg{position:absolute;top:-3px;bottom:-3px;border-left:2px solid var(--ink);border-right:2px solid var(--ink);opacity:.5}
+.bars .b.hi .f{background:var(--or)}
+@media(max-width:600px){.bars .b{grid-template-columns:minmax(0,1fr) 4em}.bars .b .t{grid-column:1/-1;grid-row:2}}
+.work li{margin:8px 0}
+.syncg{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;max-width:980px}
+#syncsvg .lab{font-size:17px}#syncsvg .labs{font-size:15px}
+#hero .lab{font-size:22px}#hero .labs{font-size:19px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+<div class="in">
+<h1>Sneakernet drops</h1>
+<p>No internet, no cell, power in patches. Messages still move: on sticks in walls, tags on lamp posts, posters on boards, and towers you plug into. Every byte travels because somebody walked past with a handheld that takes what is theirs, leaves what the place lacks, and carries the rarest of the rest onward.</p>
+<figure>
+<div class="wide">
+<svg id="hero" viewBox="0 0 1200 380" role="img" aria-label="A street at dusk: a stick in a wall, an NFC tag on a lamp post, a QR poster and a solar tower. A courier walks from the wall to the tower carrying bundles; two towers talk by radio.">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a2e"/><stop offset="1" stop-color="#ffb36b"/></linearGradient>
+<linearGradient id="panel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#29435a"/><stop offset="1" stop-color="#0f1e2b"/></linearGradient>
+<path id="walk" d="M180 318 C 360 318, 520 318, 700 318 S 900 318, 930 318"/>
+</defs>
+<rect width="1200" height="380" fill="url(#sky)"/>
+<circle cx="980" cy="110" r="54" fill="#ffd9a8" opacity=".8"/>
+<!-- far skyline -->
+<path d="M0 250 L0 190 L60 190 L60 160 L120 160 L120 205 L190 205 L190 150 L230 150 L230 130 L250 130 L250 205 L330 205 L330 175 L420 175 L420 215 L520 215 L520 165 L560 140 L600 165 L600 210 L700 210 L700 180 L780 180 L780 220 L860 220 L860 170 L900 170 L900 230 L1200 230 L1200 250 Z" fill="#d9632a" opacity=".55"/>
+<path d="M0 270 L0 225 L90 225 L90 205 L170 205 L170 240 L290 240 L290 215 L380 215 L380 250 L640 250 L640 228 L760 228 L760 255 L1200 255 L1200 270 Z" fill="#b4481c" opacity=".6"/>
+<!-- ground -->
+<rect y="300" width="1200" height="80" fill="#3a2a20"/>
+<rect y="300" width="1200" height="6" fill="#5b4334"/>
+<!-- wall with USB drop -->
+<g>
+<rect x="40" y="180" width="170" height="120" fill="#8f7a66"/>
+<rect x="40" y="180" width="170" height="10" fill="#a8927c"/>
+<g fill="#7c6856"><rect x="48" y="200" width="46" height="18"/><rect x="100" y="200" width="46" height="18"/><rect x="152" y="200" width="50" height="18"/><rect x="48" y="224" width="70" height="18"/><rect x="124" y="224" width="78" height="18"/><rect x="48" y="248" width="40" height="18"/><rect x="94" y="248" width="60" height="18"/><rect x="160" y="248" width="42" height="18"/></g>
+<rect x="150" y="268" width="22" height="10" rx="1" fill="#cfd3d6" stroke="#1c1a17" stroke-width="1.5"/>
+<rect x="155" y="271" width="12" height="4" fill="#1c1a17"/>
+<text x="125" y="172" text-anchor="middle" class="lab" fill="#1c1a17" style="fill:#1c1a17">USB drop in a wall</text>
+</g>
+<!-- lamp post with NFC -->
+<g>
+<rect x="330" y="120" width="8" height="180" fill="#2a2420"/>
+<path d="M334 122 q 0 -14 30 -14 h 14" fill="none" stroke="#2a2420" stroke-width="6"/>
+<rect x="370" y="104" width="26" height="12" rx="3" fill="#ffe8b8"/>
+<rect x="323" y="210" width="22" height="22" rx="3" fill="#f4f1ea" stroke="#1c1a17" stroke-width="1.5"/>
+<path d="M329 221 a5 5 0 0 1 10 0 M326 221 a8 8 0 0 1 16 0" fill="none" stroke="#1c1a17" stroke-width="1.5"/>
+<text x="334" y="248" text-anchor="middle" class="lab" style="fill:#1c1a17">NFC tag</text>
+</g>
+<!-- notice board with QR -->
+<g>
+<rect x="450" y="190" width="110" height="80" fill="#6b4a33"/>
+<rect x="458" y="198" width="94" height="64" fill="#e7dcc4"/>
+<rect x="486" y="204" width="40" height="40" fill="#f4f1ea" stroke="#1c1a17"/>
+<g fill="#1c1a17"><rect x="489" y="207" width="10" height="10"/><rect x="513" y="207" width="10" height="10"/><rect x="489" y="231" width="10" height="10"/><rect x="503" y="219" width="4" height="4"/><rect x="509" y="225" width="4" height="4"/><rect x="515" y="233" width="6" height="4"/><rect x="503" y="233" width="4" height="6"/></g>
+<rect x="482" y="250" width="48" height="4" fill="#1c1a17" opacity=".5"/>
+<rect x="470" y="270" width="6" height="30" fill="#4b3424"/><rect x="534" y="270" width="6" height="30" fill="#4b3424"/>
+<text x="505" y="182" text-anchor="middle" class="lab" style="fill:#1c1a17">QR poster</text>
+</g>
+<!-- tower -->
+<g>
+<path d="M880 300 L905 120 L935 120 L960 300 Z" fill="none" stroke="#2a2420" stroke-width="5"/>
+<path d="M890 230 L950 230 M897 175 L943 175 M886 260 L940 170 M954 260 L900 170" stroke="#2a2420" stroke-width="3"/>
+<rect x="870" y="88" width="100" height="34" fill="url(#panel)" transform="rotate(-12 920 105)"/>
+<line x1="920" y1="88" x2="920" y2="40" stroke="#2a2420" stroke-width="3"/>
+<circle cx="920" cy="38" r="4" fill="#2a2420"/>
+<rect x="893" y="240" width="54" height="44" rx="4" fill="#efe9dd" stroke="#1c1a17" stroke-width="2"/>
+<rect x="900" y="248" width="40" height="14" fill="#1c1a17"/>
+<rect x="903" y="251" width="14" height="8" fill="#41b9c3"><animate attributeName="width" values="4;34;4" dur="4s" repeatCount="indefinite"/></rect>
+<rect x="902" y="268" width="10" height="6" fill="#1c1a17"/><rect x="916" y="268" width="10" height="6" fill="#1c1a17"/><rect x="930" y="268" width="10" height="6" fill="#1c1a17"/>
+<text x="920" y="326" text-anchor="middle" class="lab" style="fill:#f4f1ea">Tower: ports, disk, radio, power</text>
+</g>
+<!-- far tower and radio -->
+<g opacity=".7">
+<path d="M1120 255 L1132 160 L1146 160 L1158 255 Z" fill="none" stroke="#2a2420" stroke-width="3"/>
+<line x1="1139" y1="160" x2="1139" y2="130" stroke="#2a2420" stroke-width="2"/>
+</g>
+<g fill="none" stroke="#1c1a17" stroke-width="2">
+<path d="M945 40 q 10 -10 0 -20" opacity="0"><animate attributeName="opacity" values="0;1;0" dur="2s" repeatCount="indefinite"/></path>
+<path d="M955 48 q 18 -18 0 -36" opacity="0"><animate attributeName="opacity" values="0;1;0" dur="2s" begin=".4s" repeatCount="indefinite"/></path>
+<path d="M1115 140 q -12 -12 0 -24" opacity="0"><animate attributeName="opacity" values="0;1;0" dur="2s" begin="1s" repeatCount="indefinite"/></path>
+</g>
+<text x="1040" y="70" text-anchor="middle" class="labs" style="fill:#1c1a17">LoRa, tower to tower</text>
+<!-- bundle hopping from wall into courier, courier to tower -->
+<g>
+<rect width="10" height="10" fill="#0f6b75" stroke="#f4f1ea" stroke-width="1.5">
+<animateMotion dur="9s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;.05;.12;1" calcMode="linear" path="M158 268 Q 170 230 190 286"/>
+<animate attributeName="opacity" values="1;1;0;0" keyTimes="0;.11;.12;1" dur="9s" repeatCount="indefinite"/>
+</rect>
+</g>
+<!-- courier -->
+<g>
+<animateMotion dur="9s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;.12;.85;1" calcMode="linear"><mpath href="#walk"/></animateMotion>
+<g transform="translate(0,-60)">
+<circle cx="0" cy="-8" r="9" fill="#1c1a17"/>
+<path d="M-8 2 h16 l3 30 h-22 z" fill="#1c1a17"/>
+<path d="M-6 32 l-6 26 M6 32 l6 26" stroke="#1c1a17" stroke-width="5" stroke-linecap="round"><animate attributeName="d" values="M-6 32 l-6 26 M6 32 l6 26;M-6 32 l4 26 M6 32 l-4 26;M-6 32 l-6 26 M6 32 l6 26" dur=".7s" repeatCount="indefinite"/></path>
+<rect x="8" y="10" width="14" height="22" rx="3" fill="#f4f1ea" stroke="#1c1a17" stroke-width="1.5"/>
+<rect x="10" y="13" width="10" height="6" fill="#ff8a1c"/>
+<g><rect x="-20" y="0" width="7" height="7" fill="#0f6b75"/><rect x="-20" y="9" width="7" height="7" fill="#8b8478"/><rect x="-20" y="18" width="7" height="7" fill="#8b8478"/></g>
+</g>
+</g>
+<text x="560" y="350" text-anchor="middle" class="lab" style="fill:#f4f1ea">A courier carries sealed bundles they can't read, rarest first</text>
+</svg>
+</div>
+<figcaption style="color:inherit;opacity:.85">The world of this design. Drops are dumb storage, towers are powered nodes, couriers are anyone walking past. Design: <code>docs/design/SNEAKERNET-DROPS.md</code> in n3xu5-rs, building on SNEAKERNET.md (D-58).</figcaption>
+</figure>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#sync">The sync</a><a href="#tiers">Who reads what</a><a href="#handheld">The handheld</a><a href="#game">Game theory</a><a href="#test">Test it</a><a href="#results">Results</a><a href="#work">The work</a>
+</nav>
+
+<section class="band" id="sync">
+<div class="in">
+<h2>One sync, five steps, at every stop</h2>
+<p>Whether the drop is a stick, a tag or a tower, the handheld runs the same rule. Filenames are hashes, so listing a drop tells the handheld what is there without reading a byte. Step through it.</p>
+<div class="syncg">
+<figure>
+<div class="wide">
+<svg id="syncsvg" viewBox="0 0 760 360" role="img" aria-label="A handheld on the left and a drop on the right, exchanging bundles in five steps: look, forget the dead, take yours, leave what is missing, carry the rarest.">
+<rect x="10" y="20" width="330" height="320" rx="14" fill="var(--card)" stroke="currentColor" stroke-width="2"/>
+<text x="26" y="46" class="lab">Handheld</text>
+<text x="26" y="78" class="labs">Inbox (opens for you)</text>
+<text x="26" y="168" class="labs">Carrying for others</text>
+<text x="26" y="300" class="labs">Delivery tags known</text>
+<rect x="420" y="20" width="330" height="320" rx="14" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="436" y="46" class="lab">Drop: sneakernet/bundles/</text>
+<text x="436" y="300" class="labs">tags/</text>
+<line id="scan" x1="430" x2="740" y1="70" y2="70" stroke="var(--te)" stroke-width="3" opacity="0"/>
+<g id="items"></g>
+<text id="synccap" x="380" y="354" text-anchor="middle" class="lab"></text>
+</svg>
+</div>
+<figcaption>Teal: opens for you. Orange outline: public. Grey: sealed for someone else, with the number of places this handheld has seen it. Hatched: expired. Solid orange: your own outgoing. Small circles: delivery tags.</figcaption>
+</figure>
+<div>
+<ol class="steps" id="steplist">
+<li><b>Look.</b> List the hashes; refuse anything that isn't a plain file of a safe size.</li>
+<li><b>Forget the dead.</b> Swap delivery tags, then drop what is expired or delivered, on both sides.</li>
+<li><b>Take yours.</b> What opens with your keys goes to your inbox; public bundles you want are copied. Courier mode skips this: no keys.</li>
+<li><b>Leave what the drop lacks.</b> Your outgoing first, then what you carry, while there's room or something worse to replace.</li>
+<li><b>Carry the rarest.</b> Keep the best for your room: revocations, then tags, then stamped, then seen in the fewest places, then youngest.</li>
+</ol>
+<div class="row">
+<button id="sPrev" aria-label="Previous step">Back</button>
+<button id="sPlay">Play</button>
+<button id="sNext" aria-label="Next step">Next</button>
+</div>
+<p class="mute" style="margin-top:14px">Rarest first is the rule that earned its place in the simulation: four points more delivery than carrying at random, and twelve ticks sooner, for nothing.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="tiers">
+<div class="in">
+<h2>Three tiers, decided by the envelope alone</h2>
+<p>The drop, the tower and the handheld never decide who may read. The envelope does. Circle and private bundles look identical from outside: same padded sizes, same hidden recipients. A courier can't tell a love letter from a newsletter.</p>
+<figure>
+<div class="wide">
+<svg viewBox="0 0 1000 330" role="img" aria-label="Public bundles are signed and readable by everyone. Circle bundles are encrypted to a shared circle key or a key handed over in person. Private bundles are encrypted to one person. To a courier, circle and private look the same.">
+<g transform="translate(20,20)">
+<text x="140" y="16" text-anchor="middle" class="lab" style="font-size:18px">Public</text>
+<rect x="70" y="40" width="140" height="92" rx="4" fill="var(--bg)" stroke="var(--or)" stroke-width="3"/>
+<path d="M70 40 L140 10 L210 40" fill="none" stroke="var(--or)" stroke-width="3"/>
+<g stroke="currentColor" stroke-width="3" opacity=".7"><line x1="90" y1="64" x2="190" y2="64"/><line x1="90" y1="80" x2="180" y2="80"/><line x1="90" y1="96" x2="170" y2="96"/></g>
+<path d="M150 112 q 10 -14 20 0 t 20 0" fill="none" stroke="var(--or)" stroke-width="3"/>
+<text x="140" y="160" text-anchor="middle" class="labs">signed, not encrypted</text>
+<g fill="currentColor" opacity=".85"><circle cx="80" cy="200" r="9"/><circle cx="110" cy="200" r="9"/><circle cx="140" cy="200" r="9"/><circle cx="170" cy="200" r="9"/><circle cx="200" cy="200" r="9"/></g>
+<text x="140" y="232" text-anchor="middle" class="labs">everyone reads</text>
+<text x="140" y="290" text-anchor="middle" class="lab">Courier sees: the content</text>
+</g>
+<g transform="translate(350,20)">
+<text x="140" y="16" text-anchor="middle" class="lab" style="font-size:18px">Circle</text>
+<rect x="70" y="40" width="140" height="92" rx="4" fill="var(--seal)"/>
+<path d="M70 40 L140 86 L210 40" fill="none" stroke="var(--bg)" stroke-width="3"/>
+<circle cx="140" cy="104" r="14" fill="var(--te)"/><rect x="134" y="100" width="12" height="10" fill="var(--bg)"/><path d="M136 100 v-4 a4 4 0 0 1 8 0 v4" fill="none" stroke="var(--bg)" stroke-width="2"/>
+<text x="140" y="160" text-anchor="middle" class="labs">to a circle key, or a key handed over by QR/NFC</text>
+<g fill="var(--te)"><circle cx="105" cy="200" r="9"/><circle cx="140" cy="200" r="9"/><circle cx="175" cy="200" r="9"/></g>
+<g fill="currentColor" opacity=".25"><circle cx="75" cy="200" r="9"/><circle cx="205" cy="200" r="9"/></g>
+<text x="140" y="232" text-anchor="middle" class="labs">the circle reads</text>
+<text x="140" y="290" text-anchor="middle" class="lab">Courier sees: a sealed bundle</text>
+</g>
+<g transform="translate(680,20)">
+<text x="140" y="16" text-anchor="middle" class="lab" style="font-size:18px">Private</text>
+<rect x="70" y="40" width="140" height="92" rx="4" fill="var(--seal)"/>
+<path d="M70 40 L140 86 L210 40" fill="none" stroke="var(--bg)" stroke-width="3"/>
+<circle cx="140" cy="104" r="14" fill="var(--te)"/><rect x="134" y="100" width="12" height="10" fill="var(--bg)"/><path d="M136 100 v-4 a4 4 0 0 1 8 0 v4" fill="none" stroke="var(--bg)" stroke-width="2"/>
+<text x="140" y="160" text-anchor="middle" class="labs">to one person, recipient hidden</text>
+<circle cx="140" cy="200" r="9" fill="var(--te)"/>
+<g fill="currentColor" opacity=".25"><circle cx="80" cy="200" r="9"/><circle cx="110" cy="200" r="9"/><circle cx="170" cy="200" r="9"/><circle cx="200" cy="200" r="9"/></g>
+<text x="140" y="232" text-anchor="middle" class="labs">one person reads</text>
+<text x="140" y="290" text-anchor="middle" class="lab">Courier sees: a sealed bundle</text>
+</g>
+<path d="M560 278 h220" stroke="currentColor" stroke-dasharray="4 4" opacity=".5"/>
+<text x="670" y="318" text-anchor="middle" class="labs">indistinguishable from outside</text>
+</svg>
+</div>
+<figcaption>All three are the one OpenPGP envelope sneakernet already builds; the words are row 70's sharing model (public, shared, private), so a member sees the same choices on the web and on a stick.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="handheld">
+<div class="in">
+<h2>The handheld: a courier you clip to any drop</h2>
+<div class="grid2">
+<div>
+<figure class="dev">
+<svg id="devsvg" viewBox="0 0 600 280" role="img" aria-label="A handheld with an orange 128 by 64 pixel screen showing the courier app, and a five-way pad to step through its screens.">
+<path d="M30 40 Q30 14 60 14 H470 Q560 14 576 90 Q590 160 560 230 Q545 266 500 266 H60 Q30 266 30 240 Z" fill="#f4f1ea" stroke="#1c1a17" stroke-width="3"/>
+<path d="M40 250 H520" stroke="#cfc8ba" stroke-width="3"/>
+<rect x="56" y="44" width="300" height="170" rx="10" fill="#2a2620"/>
+<svg x="70" y="58" width="272" height="136" viewBox="0 0 128 64" id="lcd" style="image-rendering:pixelated"></svg>
+<g class="btn" id="bUp" tabindex="0" role="button" aria-label="Up: previous screen"><circle cx="470" cy="80" r="20" fill="#1c1a17"/><path d="M462 84 l8 -9 l8 9" fill="none" stroke="#f4f1ea" stroke-width="3"/></g>
+<g class="btn" id="bLeft" tabindex="0" role="button" aria-label="Left: previous screen"><circle cx="425" cy="125" r="20" fill="#1c1a17"/><path d="M429 117 l-9 8 l9 8" fill="none" stroke="#f4f1ea" stroke-width="3"/></g>
+<g class="btn" id="bOk" tabindex="0" role="button" aria-label="OK: next screen"><circle cx="470" cy="125" r="22" fill="#ff4d00"/><text x="470" y="130" text-anchor="middle" style="font:700 13px Archivo,sans-serif;fill:#1c1a17">OK</text></g>
+<g class="btn" id="bRight" tabindex="0" role="button" aria-label="Right: next screen"><circle cx="515" cy="125" r="20" fill="#1c1a17"/><path d="M511 117 l9 8 l-9 8" fill="none" stroke="#f4f1ea" stroke-width="3"/></g>
+<g class="btn" id="bDown" tabindex="0" role="button" aria-label="Down: next screen"><circle cx="470" cy="170" r="20" fill="#1c1a17"/><path d="M462 166 l8 9 l8 -9" fill="none" stroke="#f4f1ea" stroke-width="3"/></g>
+<g class="btn" id="bBack" tabindex="0" role="button" aria-label="Back: previous screen"><circle cx="530" cy="200" r="14" fill="#1c1a17"/><path d="M536 195 h-9 a5 5 0 0 0 0 10 h4 M527 195 l3 -3 M527 195 l3 3" fill="none" stroke="#f4f1ea" stroke-width="2"/></g>
+<rect x="576" y="120" width="10" height="24" rx="2" fill="#1c1a17"/>
+<text x="206" y="240" text-anchor="middle" style="font:600 13px Archivo,sans-serif;fill:#5d574d">courier · 128 × 64</text>
+</svg>
+<figcaption id="scrcap"></figcaption>
+</figure>
+<div class="dots" id="dots" role="group" aria-label="Screens"></div>
+</div>
+<div>
+<h3>Two modes, no keys by default</h3>
+<p><b>Courier</b> holds bundles only. If it is seized there is nothing to coerce: ciphertext and public posts. <b>Reader</b> adds a key under a PIN and opens what is yours; holding Back for three seconds forgets the key and leaves a courier. The phone or laptop is the full reader; the handheld may read short notes.</p>
+<h3>Where it plugs in</h3>
+<figure>
+<svg viewBox="0 0 520 250" role="img" aria-label="The handheld acts as a USB stick when plugged into a tower; reads loose USB drops through a host-chip module; taps NFC tags directly; reaches Scuttlebutt and Wi-Fi islands through a phone.">
+<rect x="200" y="95" width="120" height="60" rx="10" fill="var(--card)" stroke="currentColor" stroke-width="2"/>
+<rect x="214" y="106" width="50" height="26" fill="var(--lcd)"/>
+<text x="260" y="148" text-anchor="middle" class="lab">handheld</text>
+<g><rect x="20" y="20" width="120" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="2"/><text x="80" y="47" text-anchor="middle" class="lab">Tower</text>
+<path d="M140 48 L205 100" stroke="var(--or)" stroke-width="3"/><text x="118" y="92" class="labs">it is the stick</text></g>
+<g><rect x="20" y="186" width="120" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="2"/><text x="80" y="213" text-anchor="middle" class="lab">USB drop</text>
+<path d="M140 206 L205 150" stroke="var(--or)" stroke-width="3"/><rect x="160" y="170" width="38" height="18" rx="3" fill="var(--or)"/><text x="179" y="183" text-anchor="middle" style="font:700 11px Archivo;fill:var(--orink)">CH376</text><text x="96" y="168" class="labs">airlock</text></g>
+<g><rect x="380" y="20" width="120" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="2"/><text x="440" y="47" text-anchor="middle" class="lab">NFC tag</text>
+<path d="M380 48 L318 100" stroke="var(--te)" stroke-width="3" stroke-dasharray="5 4"/><text x="352" y="92" class="labs">tap</text></g>
+<g><rect x="380" y="186" width="120" height="44" rx="6" fill="none" stroke="currentColor" stroke-width="2"/><text x="440" y="207" text-anchor="middle" class="lab">Phone</text><text x="440" y="222" text-anchor="middle" class="labs">SSB, Wi-Fi island</text>
+<path d="M380 206 L318 150" stroke="var(--te)" stroke-width="3" stroke-dasharray="5 4"/><text x="334" y="186" class="labs">BLE</text></g>
+</svg>
+<figcaption>A Flipper's USB port is a device, not a host (to confirm on hardware), so at a tower it presents its card as a stick, and at a loose drop a GPIO module with a WCH CH376 host chip reads the files. A drop's stick never touches the computer you care about.</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band ink" id="game">
+<div class="in">
+<h2>Carrying is a public good, so towers pay in joules</h2>
+<p>Blind bundles mean nobody can tell whose mail they carry, so nobody can be paid in faster mail. The simulation measured it: with half the couriers free-riding, <b>free riders got 54% of their mail and carriers 51%</b>. Free riding hurts the network and costs the free rider nothing.</p>
+<div class="grid2">
+<div>
+<h3>Without towers paying</h3>
+<div class="mx" role="table" aria-label="Payoffs without tower pay: free-riding wins in both columns">
+<div class="h"></div><div class="h">Others carry</div><div class="h">Others free-ride</div>
+<div class="h">I carry</div><div>works · I pay k</div><div>weak · I pay k</div>
+<div class="h">I free-ride</div><div class="win">works · free</div><div class="win">weak · free</div>
+</div>
+<p class="mute">Free-riding wins every column. The network decays.</p>
+</div>
+<div>
+<h3>With towers paying c per new stamped bundle</h3>
+<div class="mx" role="table" aria-label="Payoffs with tower pay: carrying wins when pay exceeds cost">
+<div class="h"></div><div class="h">Others carry</div><div class="h">Others free-ride</div>
+<div class="h">I carry</div><div class="win">works · c − k</div><div class="win">weak · c − k</div>
+<div class="h">I free-ride</div><div>works · 0</div><div>weak · 0</div>
+</div>
+<p class="mute">Carrying wins whenever c &gt; k: charging minutes for a session that left bundles the tower didn't have.</p>
+</div>
+</div>
+<h3>Why it can't be farmed</h3>
+<div class="grid3">
+<p><b>Copying the tower back to itself</b> earns nothing: it has those.</p>
+<p><b>Minting bundles</b> costs more energy in postage than the charge pays. You can't mint joules.</p>
+<p><b>Shuttling between towers</b> is the job. The only way to farm is to do the work.</p>
+</div>
+<div class="wide" style="margin-top:20px">
+<table class="stack">
+<thead><tr><th>Strategy</th><th>What stops it</th><th>Tested below</th></tr></thead>
+<tbody>
+<tr><td>Free ride</td><td>Towers pay carriers; radio-linked towers make up much of the loss</td><td>Yes</td></tr>
+<tr><td>Flood drops with junk</td><td>Postage: a full drop keeps the best-paid bundles</td><td>Yes</td></tr>
+<tr><td>Black hole (take, discard)</td><td>Rarest first; drops keep copies; nobody is the only path</td><td>Partly</td></tr>
+<tr><td>Watch a drop</td><td>Blind bundles, padding, coarse dates, delayed delivery tags, the Watched profile</td><td>No</td></tr>
+<tr><td>Seize a handheld</td><td>Courier mode holds no keys; post-quantum keys opt-in</td><td>n/a</td></tr>
+<tr><td>Many fake couriers</td><td>No reputation to inflate; pay only for novel stamped bundles</td><td>n/a</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="test">
+<div class="in">
+<h2>Test it: the simulation, live</h2>
+<p>The same seeded code as the batch run below. Pick a scenario or turn the knobs; it restarts on any change. Squares are drops, triangles towers (filled by how full they are), dots couriers: teal carriers, grey free riders, orange flooders.</p>
+<div class="row" id="presets" style="margin-bottom:12px"></div>
+<div class="sim">
+<div>
+<canvas id="map" width="720" height="720" aria-label="Map of drops, towers and moving couriers"></canvas>
+<div class="row" style="margin-top:10px">
+<button id="run" class="on">Pause</button><button id="reset">Restart</button>
+<label class="k" for="spd" style="display:flex;gap:8px;align-items:center">Speed <input id="spd" type="range" min="1" max="20" value="6" style="accent-color:var(--or)"></label>
+</div>
+</div>
+<div>
+<div class="kpis">
+<div><div class="big" id="kDel">0%</div><div class="k">delivered (older than half a lifetime)</div></div>
+<div><div class="big" id="kLat">0</div><div class="k">median ticks to deliver</div></div>
+<div><div class="big" id="kJunk">0%</div><div class="k">of storage is junk</div></div>
+<div><div class="big" id="kT">0</div><div class="k">tick of 2,000</div></div>
+</div>
+<svg id="chart" viewBox="0 0 400 180" role="img" aria-label="Delivered percent and junk percent over time"></svg>
+<p class="k" id="roles"></p>
+<div class="ctl">
+<label for="policy">Carry rule<select id="policy"><option value="scarcity">Rarest first</option><option value="random">Random</option></select></label>
+<label for="freeRiders">Free riders: <span id="vfreeRiders"></span><input id="freeRiders" type="range" min="0" max="0.9" step="0.1" value="0"></label>
+<label for="flooders">Flooders: <span id="vflooders"></span><input id="flooders" type="range" min="0" max="0.3" step="0.05" value="0"></label>
+<label for="deviceCap">Handheld room: <span id="vdeviceCap"></span><input id="deviceCap" type="range" min="5" max="60" step="5" value="20"></label>
+<label for="backhaul">Tower radio, bundles a tick: <span id="vbackhaul"></span><input id="backhaul" type="range" min="0" max="20" step="1" value="0"></label>
+<label for="couriers">Couriers: <span id="vcouriers"></span><input id="couriers" type="range" min="10" max="80" step="5" value="30"></label>
+<label class="chk" for="stamps"><input id="stamps" type="checkbox" checked> Postage</label>
+<label class="chk" for="tombstones"><input id="tombstones" type="checkbox" checked> Delivery tags</label>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="results">
+<div class="in">
+<h2>Link the towers, make floods pay, carry the rarest</h2>
+<p>Each scenario run over five seeds for 2,000 ticks (<code>run-sim.mjs</code>, 2026-12-17): 24 drops of 30 bundles, 4 towers of 200, 30 couriers with 20 slots, two new messages a tick, bundles live 300 ticks. Bar: mean delivery; whiskers: worst and best seed.</p>
+<div class="bars" id="bars"></div>
+<div class="grid3" style="margin-top:24px">
+<div><div class="big" style="color:var(--or)">+15 pts</div><p>A radio between four towers lifts delivery more than any carrying rule.</p></div>
+<div><div class="big" style="color:var(--or)">38 → 60%</div><p>Postage rescues delivery when a tenth of couriers flood.</p></div>
+<div><div class="big" style="color:var(--or)">54 vs 51%</div><p>Free riders get their mail as well as carriers do. Hence pay in power.</p></div>
+</div>
+<p class="mute">Not modelled yet: bundle sizes, watchers, wipers, flooders who pay full postage, the delay before a delivery tag is released.</p>
+</div>
+</section>
+
+<section class="band" id="work">
+<div class="in">
+<h2>What gets built, in order</h2>
+<ol class="work">
+<li><b>Row 80, SN-10:</b> postage and delivery-tag blocks; public and circle tiers in the one envelope. Strongest model writes, a separate agent reviews.</li>
+<li><b>Row 81, SN-11:</b> <code>sneakernet-carry</code>, no_std: the sync, rarity, shared-drop rules; <code>sn courier sync</code>, <code>sn drop init</code>; this simulation rerun against the real ranking.</li>
+<li><b>Row 82, SN-12:</b> tower mode in n3xu5d's node: storage-only USB ports, sandboxed read-only mounts, NFC, local Wi-Fi page, pay in charge. Proved in a container first.</li>
+<li><b>Row 83, SN-13:</b> the Flipper <code>courier</code> app, courier mode, with the CH376 module for USB drops.</li>
+<li><b>Row 84, SN-14:</b> reader mode on the handheld: keys under a PIN, trial decryption measured, forget keys.</li>
+<li><b>Row 85, SN-15:</b> Scuttlebutt (public tier only) and NFC edges.</li>
+</ol>
+</div>
+</section>
+
+<script src="sim.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduce) document.querySelectorAll('svg').forEach(s => s.pauseAnimations && s.pauseAnimations());
+
+/* ---------- sync diagram ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const S = 34, G = 8;
+const zones = {
+  inbox: (i) => [26 + i * (S + G), 88],
+  carry: (i) => [26 + (i % 7) * (S + G), 178 + Math.floor(i / 7) * (S + G)],
+  htag: (i) => [30 + i * 26, 312],
+  drop: (i) => [436 + (i % 7) * (S + G), 64 + Math.floor(i / 7) * (S + G)],
+  dtag: (i) => [480 + i * 26, 312],
+};
+// kind: y yours, p public, s sealed, x expired, d delivered-elsewhere (sealed), o own outgoing, c carried, t tag
+// states per step 0..5: [zone, slot, visible]
+const H = null;
+const items = [
+  ['s', '1', [['drop',0,1]], 4],['s','2',[['drop',1,1]],1],['y','',[['drop',2,1],H,H,['inbox',0,1]]],
+  ['s','3',[['drop',3,1]],2],['x','',[['drop',4,1],H,['drop',4,0]]],['p','',[['drop',5,1]]],
+  ['s','4',[['drop',6,1]],5],['d','',[['drop',7,1],H,['drop',7,0]]],['s','5',[['drop',8,1]],1],
+  ['y','',[['drop',9,1],H,H,['inbox',1,1]]],['x','',[['drop',10,1],H,['drop',10,0]]],['s','6',[['drop',11,1]],3],
+  ['p','',[['drop',12,1]]],['s','7',[['drop',13,1]],1],
+  // copies of public into inbox
+  ['p','',[['drop',5,0],H,H,['inbox',2,1]]],
+  // handheld side
+  ['o','',[['carry',0,1]]],['o','',[['carry',1,1]]],['c','',[['carry',2,1]]],['c','',[['carry',3,1]]],
+  ['c','',[['carry',4,1],H,['carry',4,0]]],
+  // copies left on the drop at step 4
+  ['o','',[['carry',0,0],H,H,H,['drop',4,1]]],['o','',[['carry',1,0],H,H,H,['drop',7,1]]],
+  ['c','',[['carry',2,0],H,H,H,['drop',10,1]]],['c','',[['carry',3,0],H,H,H,['drop',14,1]]],
+  // rarest copied onto the handheld at step 5
+  ['s','1',[['drop',1,0],H,H,H,H,['carry',4,1]],1],['s','1',[['drop',8,0],H,H,H,H,['carry',5,1]],1],
+  ['s','1',[['drop',13,0],H,H,H,H,['carry',6,1]],1],['s','2',[['drop',3,0],H,H,H,H,['carry',7,1]],2],
+  // tags
+  ['t','',[['htag',0,1],H,['dtag',1,1]]],['t','',[['htag',0,1]]],
+  ['t','',[['dtag',0,1]]],['t','',[['dtag',0,1],H,['htag',1,1]]],
+];
+const g = $('items');
+const els = items.map(([k, label, st, seen]) => {
+  const e = document.createElementNS(NS, 'g');
+  e.setAttribute('class', 'it');
+  let inner = '';
+  if (k === 't') inner = `<circle cx="10" cy="-4" r="9" fill="none" stroke="var(--te)" stroke-width="3"/>`;
+  else {
+    const fill = { y: 'var(--te)', p: 'var(--bg)', s: 'var(--seal)', d: 'var(--seal)', x: 'url(#hatch)', o: 'var(--or)', c: 'var(--seal)' }[k];
+    const stroke = k === 'p' ? 'var(--or)' : 'none';
+    inner = `<rect width="${S}" height="${S}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="3"/>`;
+    if (k === 's' && seen) inner += `<text x="${S / 2}" y="${S / 2 + 5}" text-anchor="middle" style="font:700 14px Archivo;fill:var(--bg)">${seen}</text>`;
+    if (k === 'd') inner += `<circle cx="${S - 8}" cy="8" r="5" fill="none" stroke="var(--te)" stroke-width="2"/>`;
+  }
+  e.innerHTML = inner;
+  g.appendChild(e);
+  // fill forward the states
+  const full = [];
+  let cur = st[0];
+  for (let i = 0; i < 6; i++) { if (st[i]) cur = st[i]; full.push(cur); }
+  return { e, full };
+});
+const defs = document.createElementNS(NS, 'defs');
+defs.innerHTML = '<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--bg)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--seal)" stroke-width="3"/></pattern>';
+$('syncsvg').prepend(defs);
+const caps = ['Before: a handheld meets a drop', 'Step 1: look at the hashes', 'Step 2: swap tags, forget the dead', 'Step 3: take what is yours', 'Step 4: leave what the drop lacks', 'Step 5: carry the rarest'];
+let step = 0, timer = null;
+function show(n) {
+  step = (n + 6) % 6;
+  els.forEach(({ e, full }) => {
+    const [z, i, v] = full[step];
+    const [x, y] = zones[z](i);
+    e.style.transform = `translate(${x}px, ${y}px)`;
+    e.style.opacity = v ? 1 : 0;
+  });
+  [...$('steplist').children].forEach((li, i) => li.classList.toggle('now', i === step - 1));
+  $('synccap').textContent = caps[step];
+  const sc = $('scan');
+  sc.setAttribute('opacity', step === 1 ? 1 : 0);
+  if (step === 1 && !reduce) sc.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(90px)' }], { duration: 1200, iterations: 2 });
+}
+$('sNext').onclick = () => { stopPlay(); show(step + 1); };
+$('sPrev').onclick = () => { stopPlay(); show(step - 1); };
+function stopPlay() { clearInterval(timer); timer = null; $('sPlay').textContent = 'Play'; $('sPlay').classList.remove('on'); }
+$('sPlay').onclick = () => {
+  if (timer) return stopPlay();
+  $('sPlay').textContent = 'Pause'; $('sPlay').classList.add('on');
+  show(step + 1);
+  timer = setInterval(() => show(step + 1), 2200);
+};
+show(0);
+if (!reduce) $('sPlay').onclick();
+
+/* ---------- handheld screens ---------- */
+const T = (x, y, s, inv) => `<text x="${x}" y="${y}" class="${inv ? 'pxi' : 'px'}">${s}</text>`;
+const bar = (s, right) => `<rect width="128" height="11" fill="var(--px)"/>${T(3, 8, s, 1)}${right ? `<text x="125" y="8" text-anchor="end" class="pxi">${right}</text>` : ''}`;
+const batt = '<rect x="108" y="2" width="15" height="7" fill="none" stroke="var(--lcd)"/><rect x="110" y="4" width="9" height="3" fill="var(--lcd)"/>';
+const screens = [
+  ['Home: what you carry, and what is yours.', `${bar('COURIER')}${batt}${T(3, 24, 'carrying 142')}${T(3, 34, '38 MB of 64 GB')}<rect x="3" y="38" width="122" height="4" fill="none" stroke="var(--px)"/><rect x="3" y="38" width="8" height="4" fill="var(--px)"/>${T(3, 52, '3 for you')}${T(3, 62, 'mode: reader')}`],
+  ['Found a drop. OK syncs; Back leaves without touching it.', `${bar('USB DROP')}${T(3, 24, '311 bundles')}${T(3, 34, 'asks postage 20')}${T(3, 44, 'tags 6')}<rect x="2" y="51" width="40" height="12" fill="var(--px)"/>${T(6, 60, 'OK sync', 1)}${T(70, 60, '< leave')}`],
+  ['Before the sync: what is here and what will move.', `${bar('SYNC')}${T(3, 22, 'yours 2')}${T(66, 22, 'public 14')}${T(3, 32, 'circle 3')}${T(66, 32, 'sealed 292')}<line x1="0" y1="37" x2="128" y2="37" stroke="var(--px)"/>${T(3, 49, 'take  41')}${T(66, 49, 'leave 87')}${T(3, 60, 'OK go')}`],
+  ['Working: one bar, and the one thing to do.', `${bar('SYNCING')}<rect x="6" y="22" width="116" height="10" fill="none" stroke="var(--px)"/><rect x="8" y="24" width="70" height="6" fill="var(--px)"/>${T(48, 44, '62%')}${T(6, 58, 'leave the stick in')}`],
+  ['After: what moved; the drop was full, so some stayed behind.', `${bar('DONE')}${T(3, 22, 'took 41  left 87')}${T(3, 32, 'dropped 12 expired')}${T(3, 42, 'tags  3 new')}${T(3, 54, 'drop full:')}${T(3, 63, '9 left behind')}`],
+  ['Read: yours, and the public and circle bundles you may read.', `${bar('READ', '4')}<rect x="0" y="13" width="128" height="11" fill="var(--px)"/>${T(3, 21, '> note  from Sam', 1)}${T(3, 33, '  pub   water map')}${T(3, 44, '  circ  school wk3')}${T(3, 55, '  file  plan.pdf 2M')}`],
+  ['Carry: how much room to give others. Fair share is the default.', `${bar('ROOM FOR OTHERS')}${T(3, 24, '( ) all')}${T(3, 34, '(o) fair share')}${T(3, 44, '( ) only mine')}${T(3, 59, 'only mine: -12 pts')}`],
+  ['A warning in plain words: a revoked key was seen on this drop.', `<rect x="4" y="6" width="20" height="20" fill="var(--px)"/>${T(11, 20, '!', 1)}${T(30, 14, 'REVOKED KEY')}${T(30, 24, 'SEEN')}${T(3, 42, 'stop writing to')}${T(3, 54, 'Sam (old key)')}`],
+];
+let scr = 0;
+const dots = $('dots');
+dots.innerHTML = screens.map((s, i) => `<button aria-label="Screen ${i + 1}">${i + 1}</button>`).join('');
+function showScr(n) {
+  scr = (n + screens.length) % screens.length;
+  $('lcd').innerHTML = `<rect width="128" height="64" fill="var(--lcd)"/>${screens[scr][1]}`;
+  $('scrcap').textContent = `Screen ${scr + 1} of ${screens.length}. ${screens[scr][0]}`;
+  [...dots.children].forEach((b, i) => b.classList.toggle('on', i === scr));
+}
+[...dots.children].forEach((b, i) => b.onclick = () => showScr(i));
+const nav = { bUp: -1, bLeft: -1, bBack: -1, bOk: 1, bRight: 1, bDown: 1 };
+for (const id in nav) {
+  const el = $(id);
+  el.addEventListener('click', () => showScr(scr + nav[id]));
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showScr(scr + nav[id]); } });
+}
+$('devsvg').addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') showScr(scr + 1);
+  if (e.key === 'ArrowLeft') showScr(scr - 1);
+});
+showScr(0);
+
+/* ---------- results bars ---------- */
+const results = [
+  ['Baseline: rarest first, postage, tags', 63.5, 59, 68, 1],
+  ['Random carry', 59.5, 55, 65],
+  ['No delivery tags', 61.8, 58, 66],
+  ['Half the couriers free-ride', 52.3, 50, 56],
+  ['10% flooders, no postage', 38.3, 37, 40],
+  ['10% flooders, postage', 60.0, 55, 67],
+  ['Small handhelds (10 slots)', 55.8, 53, 58],
+  ['Towers linked by radio', 78.1, 69, 91, 1],
+  ['Half free-ride, towers linked', 67.8, 56, 80],
+];
+$('bars').innerHTML = results.map(([n, m, lo, hi, h]) =>
+  `<div class="b${h ? ' hi' : ''}"><span>${n}</span><span class="t"><span class="f" style="width:${m}%"></span><span class="rg" style="left:${lo}%;width:${hi - lo}%"></span></span><b>${m.toFixed(1)}%</b></div>`).join('');
+addEventListener('claude:export', e => e.detail.setRows('#bars', results.map(([n, m, lo, hi]) => ({ Scenario: n, 'Delivered (mean)': m + '%', Worst: lo + '%', Best: hi + '%' }))));
+
+/* ---------- live sim ---------- */
+const Sim = window.SneakSim;
+const knobs = ['policy', 'freeRiders', 'flooders', 'deviceCap', 'backhaul', 'couriers', 'stamps', 'tombstones'];
+const presets = [
+  ['Baseline', {}],
+  ['Random carry', { policy: 'random' }],
+  ['Half free-ride', { freeRiders: 0.5 }],
+  ['Flood, no postage', { flooders: 0.1, stamps: false }],
+  ['Flood, postage', { flooders: 0.1 }],
+  ['Towers linked', { backhaul: 5 }],
+];
+$('presets').innerHTML = presets.map(([n], i) => `<button data-p="${i}">${n}</button>`).join('');
+const pct = v => Math.round(v * 100) + '%';
+function readOpts() {
+  const o = {};
+  for (const k of knobs) {
+    const el = $(k);
+    o[k] = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? el.value : +el.value;
+    const lab = $('v' + k);
+    if (lab) lab.textContent = (k === 'freeRiders' || k === 'flooders') ? pct(o[k]) : o[k];
+  }
+  return o;
+}
+function setOpts(p) {
+  const d = Sim.DEFAULTS;
+  for (const k of knobs) {
+    const v = k in p ? p[k] : d[k], el = $(k);
+    if (el.type === 'checkbox') el.checked = v; else el.value = v;
+  }
+}
+let st, running = !reduce, acc = 0, colors = {};
+function resolveColors() {
+  const cs = getComputedStyle(document.body);
+  const probe = document.createElement('span');
+  document.body.appendChild(probe);
+  const get = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
+  colors = { ink: get('--ink'), or: get('--or'), te: get('--te'), seal: get('--seal'), line: get('--line'), bg: get('--bg') };
+  probe.remove();
+}
+function reset() {
+  st = Sim.create(Object.assign(readOpts(), { seed: 7 }));
+  [...$('presets').children].forEach(b => b.classList.remove('on'));
+  draw(); chart();
+}
+document.querySelectorAll('.ctl input, .ctl select').forEach(el => el.addEventListener(el.type === 'range' ? 'input' : 'change', reset));
+$('presets').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  setOpts(presets[+b.dataset.p][1]); reset(); b.classList.add('on');
+});
+$('run').onclick = () => { running = !running; $('run').textContent = running ? 'Pause' : 'Run'; $('run').classList.toggle('on', running); };
+$('reset').onclick = reset;
+const cv = $('map'), cx = cv.getContext('2d');
+function draw() {
+  const W = cv.width, k = W / st.o.size;
+  cx.fillStyle = colors.bg; cx.fillRect(0, 0, W, W);
+  if (st.o.backhaul) {
+    const tw = st.sites.filter(s => s.tower);
+    cx.strokeStyle = colors.te; cx.setLineDash([6, 6]); cx.lineWidth = 2;
+    for (let i = 0; i < tw.length; i++) for (let j = i + 1; j < tw.length; j++) { cx.beginPath(); cx.moveTo(tw[i].x * k, tw[i].y * k); cx.lineTo(tw[j].x * k, tw[j].y * k); cx.stroke(); }
+    cx.setLineDash([]);
+  }
+  for (const s of st.sites) {
+    const x = s.x * k, y = s.y * k, f = s.has.size / s.cap;
+    cx.lineWidth = 2; cx.strokeStyle = colors.ink;
+    if (s.tower) {
+      const r = 16;
+      cx.beginPath(); cx.moveTo(x, y - r); cx.lineTo(x + r, y + r * .8); cx.lineTo(x - r, y + r * .8); cx.closePath();
+      cx.save(); cx.clip(); cx.fillStyle = colors.or; cx.fillRect(x - r, y + r * .8 - f * r * 1.8, 2 * r, f * r * 1.8); cx.restore(); cx.stroke();
+    } else {
+      const r = 9;
+      cx.fillStyle = colors.or; cx.fillRect(x - r, y + r - f * 2 * r, 2 * r, f * 2 * r);
+      cx.strokeRect(x - r, y - r, 2 * r, 2 * r);
+    }
+  }
+  for (const c of st.couriers) {
+    cx.beginPath(); cx.arc(c.x * k, c.y * k, 5, 0, 7);
+    cx.fillStyle = c.role === 'carry' ? colors.te : c.role === 'free' ? colors.seal : colors.or;
+    cx.fill();
+  }
+}
+function chart() {
+  const svg = $('chart'), s = st.series, W = 400, Hh = 180, P = 40;
+  const x = t => P + (W - P - 8) * t / st.o.ticks, y = v => Hh - 20 - (Hh - 34) * v / 100;
+  const line = (key, col) => s.length ? `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${s.map(p => x(p.t).toFixed(1) + ',' + y(p[key]).toFixed(1)).join(' ')}"/>` : '';
+  const last = s[s.length - 1];
+  svg.innerHTML = `<g stroke="var(--line)">${[0, 50, 100].map(v => `<line x1="${P}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}"/>`).join('')}</g>
+  ${[0, 50, 100].map(v => `<text x="${P - 4}" y="${y(v) + 4}" text-anchor="end" class="labs">${v}%</text>`).join('')}
+  <text x="${W - 8}" y="${Hh - 4}" text-anchor="end" class="labs">ticks →</text>
+  ${line('deliveredPct', 'var(--te)')}${line('junkPct', 'var(--or)')}
+  ${last ? `<text x="${Math.min(x(last.t) + 4, W - 70)}" y="${y(last.deliveredPct) - 6}" class="lab" style="fill:var(--te)">delivered</text><text x="${Math.min(x(last.t) + 4, W - 50)}" y="${y(last.junkPct) - 6}" class="lab" style="fill:var(--or)">junk</text>` : ''}`;
+  const p = last || { deliveredPct: 0, medianLat: 0, junkPct: 0 };
+  $('kDel').textContent = Math.round(p.deliveredPct) + '%';
+  $('kLat').textContent = p.medianLat;
+  $('kJunk').textContent = Math.round(p.junkPct) + '%';
+  $('kT').textContent = st.t;
+  if (st.o.freeRiders > 0 && st.t > st.o.life) {
+    const r = Sim.byRole(st);
+    $('roles').textContent = r.free && r.carry ? `Mail received: free riders ${Math.round(r.free.pct)}%, carriers ${Math.round(r.carry.pct)}%.` : '';
+  } else $('roles').textContent = '';
+}
+let lastChart = 0;
+function loop() {
+  if (running && st.t < st.o.ticks) {
+    const n = +$('spd').value;
+    for (let i = 0; i < n && st.t < st.o.ticks; i++) Sim.step(st);
+    draw();
+    if (st.t - lastChart >= 20 || st.t >= st.o.ticks) { chart(); lastChart = st.t; }
+  }
+  requestAnimationFrame(loop);
+}
+resolveColors();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { resolveColors(); draw(); });
+new MutationObserver(() => { resolveColors(); draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+if (reduce) { $('run').textContent = 'Run'; $('run').classList.remove('on'); }
+reset();
+$('presets').children[0].classList.add('on');
+loop();
+window.claude?.hot?.snapshot?.(() => ({ opts: readOpts(), scr, step }));
+const boot = d => { if (d && d.opts) { setOpts(d.opts); reset(); } if (d && typeof d.scr === 'number') showScr(d.scr); };
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>

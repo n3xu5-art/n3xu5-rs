@@ -323,6 +323,15 @@ waiting on Nova. This doc relates only to the `00-core` one and doesn't settle t
 
 ## 8. Migration path, per type
 
+*As built (RS-145 steps 1 to 3, 12-18):* the first migration also adds **mirror triggers** on
+the old columns. Writes keep going to them (the reference-shaped output still shows
+`visibility`, the share lists and `published`, and the parity scenarios compare it), and each
+write updates `shares` in the same statement, whoever makes it: the routes, `n3x`, the crew
+grants written in four places. Readers decide only through `access.rs`. So `shares` can't fall
+behind, and the migration could ship before every writer moved. Step 6 moves the writers onto
+`shares`, then drops the old columns and the mirror together. A test writes to every old column
+in turn and checks that `shares` is what the backfill would make from them.
+
 One migration adds `shares`, its indexes and triggers, and backfills; the old columns are read by
 nothing once the code moves to `can`, and a second migration a week later drops them (so a rollback
 in the first week needs no data back). Each step keeps every currently visible thing visible to the

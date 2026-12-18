@@ -56,6 +56,7 @@ Each of these also has a step with links and commands in `human/steps.json`, sho
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |
 | AutoCraft pilot: a read-only GitHub token in its own gh folder (go and Claude login done 11-25) | `~/DevOps/docs/AUTOCRAFT-PILOT.md` |
 | Which `information-classes` ladder wins: `00-core/information-classes.md` (public/walled/shared/private/sensitive/secret) or `40-reference/information-classes.md` (reference/business/personal/…). Same C0–C5 labels, different meanings; both are in use, so `[[information-classes]]` is ambiguous | Vault `00-core/reports/eightfold-audit-apparatus-2026-11-27.md`, finding 2 |
+| n3x-libs (D-61): may C make the public `n3x-libs` repository on GitHub and Gitea; and what is the Swarm for first (compute, bandwidth or telemetry, and for whom) | `docs/design/N3X-LIBS.md` §8 |
 | Identity services (D-59): which sites may sign in with n3xu5, who gets sealed forms into the inbox, who may publish a key by WKD | `docs/design/IDENTITY-SERVICES.md` §8 |
 | Post upstream drafts 0005–0008 (web gateway, `release.json`, open links, LightCraft/PhotoCraft bridges) where each says, or tell C which to drop. 0008 asks PhotoCraft to review open work, not duplicate it | `upstream/artcraft/0005`–`0008` |
 

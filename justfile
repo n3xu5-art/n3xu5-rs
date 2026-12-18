@@ -136,6 +136,11 @@ smoke base="http://127.0.0.1:8787" server="reference":
 smoke-rs:
     cargo run -q -p n3x -- smoke --base http://127.0.0.1:8080 --server n3xu5d scenarios/
 
+# Every route with hostile input, and every page against plain accessibility rules, against n3xu5d
+# in test mode (just serve-test); scripts/hostile-routes.mjs says what counts as a finding.
+hostile base="http://127.0.0.1:8080":
+    node scripts/hostile-routes.mjs {{base}} --site n3xu5.art
+
 # After every OpenCode run: guarded files unchanged vs HEAD, reference byte-identical to its manifest
 guard:
     #!/usr/bin/env bash

@@ -3,6 +3,20 @@
 Draft for Nova. These describe what ships on 12-23 if the window runs; cut any line whose change is
 held (see `docs/deploys/2026-12-23.md`). A quiet week: fixes only.
 
+## New: Sneakernet
+
+- **Sealed messages without the internet.** Sneakernet carries messages and files on a USB stick,
+  on paper, by QR code or by radio, sealed so whoever carries them can't tell who wrote them, who
+  they're for, or what they say. `/sneakernet` says how to start in five steps, and where to get
+  `sn`, the program.
+- **n3xu5 is a drop too.** Members can leave bundles at `/sneakernet/drop` and take everything
+  there, for when one end of the trip has the internet and the other doesn't. n3xu5 can't open
+  them and keeps no record of who left or took what.
+
+## Games
+
+- **Conquest has a map.** Click a territory to place troops, attack or move.
+
 ## Privacy
 
 - **Your new pages start private.** Saving a page no longer publishes it. Your account page shows

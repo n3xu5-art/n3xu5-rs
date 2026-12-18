@@ -450,6 +450,7 @@ a person holding the device.
 | **Scuttlebutt** | Public-tier bundles only, as blobs referenced from a message on the courier's own feed | SNEAKERNET §2 keeps SSB out as a format; as an edge for public bundles it matches what SSB is (public signed feeds) and reaches its users. Never private or circle bundles: an append-only public log is the wrong place for them |
 | **QR posters** | The QR bearer (SN-2a) printed large | A paper drop needs no power |
 | **Wi-Fi island page** | Phones upload and take bundles at a tower | The same `take` checks |
+| **n3xu5's online drop** (built 12-18) | Members leave bundle files at `/sneakernet/drop` and take everything as a `.tar` that `sn take` reads | The tower's page without the tower: `sn`'s own decoder on every file, no record of who left or took what, 512 MB in all, expired bundles go. Postage will decide who stays when row 80 builds it |
 | **LoRa between towers** | Small bundles and tags (row 76) | Licence-free bands only (SNEAKERNET §4.3) |
 
 ## 10. The work

@@ -146,6 +146,7 @@ publishing our own suite:
 **Server tree record** (read by `scripts/tree-check.sh`; the gate fails if `n3xu5d`'s tree is bigger than the last such line. To grow it, add a new line with the new count, the date and why):
 
 - Server tree: 393 · 2026-11-12 · the count when D-38 was decided
+- Server tree: 400 · 2026-12-18 · `sneakernet-bundle` (n3xu5-art/sneakernet) for the online drop: it brings `bp7` (n3xu5-art/bp7-rs) and `ciborium`, the one CBOR crate D-58 chose (SNEAKERNET §3), and their small helpers
 
 **Decided 2026-11-12, D-38:** no fixed ceiling, growth must be explained (the gate checks); "compatible" means interfaces for others' tools, Rust for ours.
 

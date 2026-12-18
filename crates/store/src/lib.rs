@@ -25,6 +25,8 @@ pub enum Namespace {
     Media,
     /// Member sites' blobs and readers' uploads (MEMBER-SITES.md §7).
     Sites,
+    /// Sneakernet bundles left at n3xu5's online drop: sealed, blind, never readable here.
+    Sneakernet,
 }
 
 impl Namespace {
@@ -35,16 +37,18 @@ impl Namespace {
             Namespace::Files => "files",
             Namespace::Media => "media",
             Namespace::Sites => "sites",
+            Namespace::Sneakernet => "sneakernet",
         }
     }
 
-    fn all() -> [Namespace; 5] {
+    fn all() -> [Namespace; 6] {
         [
             Namespace::Mail,
             Namespace::Pages,
             Namespace::Files,
             Namespace::Media,
             Namespace::Sites,
+            Namespace::Sneakernet,
         ]
     }
 }

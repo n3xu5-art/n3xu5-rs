@@ -63,7 +63,6 @@ Each of these also has a step with links and commands in `human/steps.json`, sho
 
 | Task | Why |
 |---|---|
-| An `n3x` command that removes factor rows no key opens, counts only (review of #67, 12-17); the runbook's "When the server won't start" points at it. The other half, the key fingerprint, is built (12-17, migration 0037) | Sealing, §3; found by the separate review |
 | Uploads are buffered before the quota check (audit 9) | Needs a streaming design |
 | Browser crypto onto Rust through WebAssembly (PLAN 4.1) | The largest piece; design first |
 | Federation ladder step 1: pinned, reproducible build and published hashes (`FEDERATION-TRUST.md`) | Changes the deploy build |
@@ -79,6 +78,8 @@ did meanwhile. The next stronger session answers and removes it.)*
 ## Done
 
 | Date | Task | Who | Commit |
+| 12-17 | `n3x seal prune`: counts, and with `--apply` removes, factor rows no key opens; refuses while the key looks wrong, `--key-lost` for a key gone for good (clears the fingerprint too). Closes the strongest-model row from the review of #67. Merged on Nova's word ("merge the n3x cleanup PR once it's green") | C, reviewed separately (C) | #78 |
+| 12-17 | The sealing key's fingerprint (migration 0037): another key file is refused even when nothing sealed shows it. From the review of #67; merged on Nova's word ("Merge it"), ships 12-23 with its own step | C, reviewed separately (C) | #76 |
 | 12-17 | Row 68: identity and cryptography as services designed (D-59, `docs/design/IDENTITY-SERVICES.md`): pairwise `sub`, WKD for members' keys, sealed forms into the inbox, how each fails. Three questions wait on Nova (§8); IS-0 (reserved handles) needs none | C (author) | #70 |
 | 12-17 | Row 67 closed: the sampling player (built 12-14 with Commons, #7; DECKBUILDER.md §10 round 4) proven against the depth-search computers on the open games (ARENA.md §8: search wins tic-tac-toe and four in a row, the sampler holds checkers). Still a proposal, Nova's call: Mutual aid's effect (DECKBUILDER.md §10) | C (author) | #69 |
 | 12-17 | RS-129 prepared: runbook section, a Nova's Steps row per provider, the SLIM line; the secret's path corrected to the mounted `/opt/n3xu5d/keys` | C | #68 |

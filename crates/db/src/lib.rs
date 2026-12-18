@@ -72,6 +72,20 @@ pub async fn open_read_only(path: &std::path::Path) -> sqlx::Result<SqlitePool> 
         .await
 }
 
+/// An existing database for an `n3x` command that changes rows: never created, never migrated
+/// (the command and the server come from one image, so the schema is already the server's),
+/// foreign keys on so deletes cascade as the server's do. Run it as the database's owner.
+pub async fn open_existing(path: &std::path::Path) -> sqlx::Result<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false)
+        .foreign_keys(true);
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+}
+
 /// A consistent copy of a live database for backups: `VACUUM INTO` while the server keeps
 /// running, then `PRAGMA integrity_check` on the copy. Never migrates (a backup taken by a newer
 /// `n3x` must not change the schema), never creates `src`, and refuses an existing `out`.

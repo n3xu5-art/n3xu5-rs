@@ -604,19 +604,7 @@ fn load_seal_key(config: &Config) -> Result<SealKey, StartError> {
             ))
         };
     };
-    let text = std::fs::read_to_string(path)?;
-    let hex = text.trim();
-    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(StartError::Config(format!(
-            "{}: expected 64 hex characters",
-            path.display()
-        )));
-    }
-    let mut key = [0u8; 32];
-    for (i, k) in key.iter_mut().enumerate() {
-        *k = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).expect("checked hex");
-    }
-    Ok(SealKey::from_bytes(&key))
+    crate::sealed_rows::read_key_file(path).map_err(StartError::Config)
 }
 
 /// The OIDC signing key from `oidc_signing_key_file` (+ the previous public key). A file that

@@ -465,6 +465,24 @@
       "status": "open",
       "added_on": "2026-12-17",
       "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-sneakernet-release-0-1-0",
+      "project": "n3xu5",
+      "kind": "post",
+      "where": "laptop",
+      "title": "Publish sn 0.1.0: push its release tag after the 12-23 deploy",
+      "why": "Your launch word of 12-18. A release is public publishing in the project's name, so it is yours. The tag starts the release workflow, which builds sn for Linux and macOS and publishes it with SHA256SUMS; /sneakernet's download link points there.",
+      "due": "2026-12-23",
+      "how": [
+        { "text": "After the deploy is live and /sneakernet opens, push the tag.", "command": "cd ~/DevOps/Native/sneakernet && git pull --ff-only origin main && git tag -a v0.1.0 -m 'sn 0.1.0' && git push origin v0.1.0" },
+        { "text": "Watch the release workflow finish; the release then shows on the releases page. If GitHub has no macOS runner free, the release ships Linux only; tell Claude and the macOS archives follow.", "link": "https://github.com/n3xu5-art/sneakernet/actions/workflows/release.yml" }
+      ],
+      "source": { "repo": "n3xu5-rs", "path": "docs/deploys/2026-12-23.md" },
+      "waits_on": ["n3xu5-deploy-12-23"],
+      "status": "open",
+      "added_on": "2026-12-18",
+      "added_by": "Claude"
     }
   ]
 }

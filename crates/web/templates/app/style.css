@@ -149,6 +149,7 @@ table{table-layout:auto;width:100%}
   table.stack th{display:none}
   table.stack tr{border-bottom:1px solid var(--border);padding:.4rem 0}
   table.stack td{border:none;padding:.15rem 0}
+  table.stack select,table.stack input,table.stack form{max-width:100%;min-width:0}
 }
 /* map.rs: a drawn map. Tones are told apart by outline as well as colour. */
 .mp{margin:1rem 0}.mp svg{display:block;width:100%;max-width:44rem;height:auto}

@@ -90,8 +90,9 @@ async fn account(
             return Ok(super::bad_origin("account", None));
         }
         if !is_form(&headers) {
-            return Err(AppError::Internal(
-                "account POST without a form body".into(),
+            return Err(AppError::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "send this as a form",
             ));
         }
         let f: BTreeMap<String, String> = crate::util::form_pairs(&body).into_iter().collect();
@@ -859,7 +860,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
 <h2>delete your account</h2>
 <p class=\"hint\">This deletes your account, files, mail, pages, calendar entries and crew-board posts, and retires your handle so nobody can take it. Your forum posts are emptied and marked deleted; threads you started stay for the others in them. It can't be undone. Copies in our encrypted backups disappear as those backups age out. Export your data first if you want to keep it.</p>
 <form method=\"post\" action=\"/account/delete\">
-  <label>type your handle, <code>{handle}</code>, to confirm</label><input name=\"confirm\" autocomplete=\"off\" required>
+  <label for=\"delete-confirm\">type your handle, <code>{handle}</code>, to confirm</label><input id=\"delete-confirm\" name=\"confirm\" autocomplete=\"off\" required>
   <input type=\"submit\" value=\"delete my account forever\"></form>
 <p class=\"hint\">It needs a recent sign-in: if it asks, sign in again and come back within 10 minutes.</p>",
         handle = esc(&sess.handle),

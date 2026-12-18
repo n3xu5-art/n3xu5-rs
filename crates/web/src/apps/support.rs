@@ -86,8 +86,9 @@ async fn submit(
         return Ok(ticket_form(&empty, "<p class=\"err\">slow down.</p>"));
     }
     if !is_form(&headers) {
-        return Err(AppError::Internal(
-            "support POST without a form body".into(),
+        return Err(AppError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "send this as a form",
         ));
     }
     let f = form(&body);
@@ -285,8 +286,9 @@ async fn thread(
             ));
         }
         if !is_form(&headers) {
-            return Err(AppError::Internal(
-                "ticket reply without a form body".into(),
+            return Err(AppError::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "send this as a form",
             ));
         }
         let f = form(&body);
@@ -345,8 +347,9 @@ async fn thread(
             ));
         }
         if !is_form(&headers) {
-            return Err(AppError::Internal(
-                "ticket status without a form body".into(),
+            return Err(AppError::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "send this as a form",
             ));
         }
         let f = form(&body);

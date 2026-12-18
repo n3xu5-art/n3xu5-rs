@@ -75,21 +75,27 @@ END;
 
 -- Events: public ones get an `anyone` share; 'crew' ones get nothing (they inherit the calendar).
 INSERT INTO shares (object_kind, object_id, grantee, role, created_by, created_at)
-  SELECT 'event', CAST(id AS TEXT), 'anyone', 'read', created_by, created_at
+  SELECT 'event', CAST(id AS TEXT), 'anyone', 'read', (SELECT u.id FROM users u WHERE u.id = created_by), created_at
   FROM events WHERE visibility = 'public';
 -- An event shared with one person.
 INSERT INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by, created_at)
-  SELECT 'event', CAST(event_id AS TEXT), 'person', shared_with, 'read', shared_by, created_at
+  SELECT 'event', CAST(event_id AS TEXT), 'person', shared_with, 'read',
+         (SELECT u.id FROM users u WHERE u.id = shared_by), created_at
   FROM calendar_shares;
--- Project calendars: a `crew:<project>` grant at any level is crew of that calendar.
+-- Project calendars: a `crew:<project>` grant at any level is crew of that calendar. Never a
+-- member's own calendar: `is_crew` never let a grant reach one.
 INSERT INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by, created_at)
-  SELECT 'calendar', p.id, 'person', g.user_id, 'write', g.granted_by, g.created_at
-  FROM grants g JOIN projects p ON g.scope = 'crew:' || p.id;
+  SELECT 'calendar', p.id, 'person', g.user_id, 'write',
+         (SELECT u.id FROM users u WHERE u.id = g.granted_by), g.created_at
+  FROM grants g JOIN projects p ON g.scope = 'crew:' || p.id
+  WHERE p.id NOT LIKE 'me:%';
 -- The calendar feed: the stored token is already the SHA-256 (since 12-16), so subscribed
--- calendar apps keep working. A year from today, as a new feed link would get.
+-- calendar apps keep working. Feed links never expired before, and nothing yet shows a member
+-- their link's expiry or renews it, so they get ten years, not SHARING §4.1's one, until the
+-- share sheet (RS-145 step 4) can.
 INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, label, expires_at, created_by)
   SELECT 'feed', CAST(id AS TEXT), 'link', 'read', cal_token, 'calendar feed',
-         unixepoch() + 365 * 86400, id
+         unixepoch() + 3650 * 86400, id
   FROM users WHERE cal_token IS NOT NULL AND length(cal_token) = 64;
 -- Member pages: published ones are public.
 INSERT INTO shares (object_kind, object_id, grantee, role, created_by)
@@ -99,7 +105,7 @@ INSERT INTO shares (object_kind, object_id, grantee, role, created_by)
 INSERT INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by, created_at, accepted_at)
   SELECT 'site', CAST(site_id AS TEXT), 'person', user_id,
          CASE role WHEN 'owner' THEN 'manage' ELSE 'write' END,
-         invited_by, invited_at, accepted_at
+         (SELECT u.id FROM users u WHERE u.id = invited_by), invited_at, accepted_at
   FROM site_people;
 -- A site with a live version is public.
 INSERT INTO shares (object_kind, object_id, grantee, role, created_by, created_at)
@@ -107,7 +113,8 @@ INSERT INTO shares (object_kind, object_id, grantee, role, created_by, created_a
   FROM sites WHERE live_version IS NOT NULL;
 -- Site drafts: each draft link becomes a link share that may comment, same secret, same expiry.
 INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, expires_at, created_by, created_at)
-  SELECT 'site_version', CAST(id AS TEXT), 'link', 'comment', secret_hash, expires_at, made_by, made_at
+  SELECT 'site_version', CAST(id AS TEXT), 'link', 'comment', secret_hash, expires_at,
+         (SELECT u.id FROM users u WHERE u.id = made_by), made_at
   FROM site_versions WHERE state = 'draft' AND secret_hash IS NOT NULL AND expires_at IS NOT NULL;
 
 -- The mirror (until RS-145 step 6). Writes still go to the old columns, which the
@@ -143,36 +150,44 @@ CREATE TRIGGER mirror_calendar_shares_delete AFTER DELETE ON calendar_shares BEG
 END;
 
 -- `crew:<project>` grants: the crew may write to the project's calendar.
-CREATE TRIGGER mirror_grants_insert AFTER INSERT ON grants WHEN NEW.scope LIKE 'crew:%' BEGIN
+CREATE TRIGGER mirror_grants_insert AFTER INSERT ON grants WHEN substr(NEW.scope, 1, 5) = 'crew:' BEGIN
   INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by)
     SELECT 'calendar', p.id, 'person', NEW.user_id, 'write', NEW.granted_by
-    FROM projects p WHERE p.id = substr(NEW.scope, 6);
+    FROM projects p WHERE p.id = substr(NEW.scope, 6) AND p.id NOT LIKE 'me:%';
 END;
-CREATE TRIGGER mirror_grants_delete AFTER DELETE ON grants WHEN OLD.scope LIKE 'crew:%' BEGIN
+CREATE TRIGGER mirror_grants_delete AFTER DELETE ON grants WHEN substr(OLD.scope, 1, 5) = 'crew:' BEGIN
   DELETE FROM shares WHERE object_kind = 'calendar' AND object_id = substr(OLD.scope, 6)
     AND grantee = 'person' AND grantee_id = OLD.user_id;
 END;
 CREATE TRIGGER mirror_grants_scope AFTER UPDATE OF scope, user_id ON grants BEGIN
-  DELETE FROM shares WHERE OLD.scope LIKE 'crew:%' AND object_kind = 'calendar'
+  DELETE FROM shares WHERE substr(OLD.scope, 1, 5) = 'crew:' AND object_kind = 'calendar'
     AND object_id = substr(OLD.scope, 6) AND grantee = 'person' AND grantee_id = OLD.user_id;
   INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by)
     SELECT 'calendar', p.id, 'person', NEW.user_id, 'write', NEW.granted_by
-    FROM projects p WHERE NEW.scope LIKE 'crew:%' AND p.id = substr(NEW.scope, 6);
+    FROM projects p WHERE substr(NEW.scope, 1, 5) = 'crew:' AND p.id = substr(NEW.scope, 6)
+      AND p.id NOT LIKE 'me:%';
 END;
 -- A project made after its crew were granted.
 CREATE TRIGGER mirror_projects_insert AFTER INSERT ON projects BEGIN
   INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, grantee_id, role, created_by)
     SELECT 'calendar', NEW.id, 'person', g.user_id, 'write', g.granted_by
-    FROM grants g WHERE g.scope = 'crew:' || NEW.id;
+    FROM grants g WHERE g.scope = 'crew:' || NEW.id AND NEW.id NOT LIKE 'me:%';
 END;
 
--- users.cal_token: the feed's link. A new token kills the old link (relink); a link lives a year.
+-- users.cal_token: the feed's link. A new token kills the old link (relink). Ten years, as the
+-- backfill gives, until the share sheet shows expiry and renews.
+CREATE TRIGGER mirror_users_insert AFTER INSERT ON users BEGIN
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, secret_hash, label, expires_at, created_by)
+    SELECT 'feed', CAST(NEW.id AS TEXT), 'link', 'read', NEW.cal_token, 'calendar feed',
+           unixepoch() + 3650 * 86400, NEW.id
+    WHERE NEW.cal_token IS NOT NULL AND length(NEW.cal_token) = 64;
+END;
 CREATE TRIGGER mirror_users_cal_token AFTER UPDATE OF cal_token ON users BEGIN
   DELETE FROM shares WHERE object_kind = 'feed' AND object_id = CAST(NEW.id AS TEXT)
     AND grantee = 'link';
   INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, secret_hash, label, expires_at, created_by)
     SELECT 'feed', CAST(NEW.id AS TEXT), 'link', 'read', NEW.cal_token, 'calendar feed',
-           unixepoch() + 365 * 86400, NEW.id
+           unixepoch() + 3650 * 86400, NEW.id
     WHERE NEW.cal_token IS NOT NULL AND length(NEW.cal_token) = 64;
 END;
 
@@ -215,7 +230,12 @@ CREATE TRIGGER mirror_site_people_delete AFTER DELETE ON site_people BEGIN
     AND grantee = 'person' AND grantee_id = OLD.user_id;
 END;
 
--- sites.live_version: a site with a live version is public.
+-- sites.live_version: a site with a live version is public (an import inserts it set).
+CREATE TRIGGER mirror_sites_insert AFTER INSERT ON sites BEGIN
+  INSERT OR IGNORE INTO shares (object_kind, object_id, grantee, role, created_by)
+    SELECT 'site', CAST(NEW.id AS TEXT), 'anyone', 'read', NEW.host_user
+    WHERE NEW.live_version IS NOT NULL;
+END;
 CREATE TRIGGER mirror_sites_live AFTER UPDATE OF live_version ON sites BEGIN
   DELETE FROM shares WHERE object_kind = 'site' AND object_id = CAST(NEW.id AS TEXT)
     AND grantee = 'anyone';

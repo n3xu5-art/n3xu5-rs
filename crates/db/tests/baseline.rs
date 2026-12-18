@@ -210,6 +210,7 @@ const POST_BASELINE_TRIGGERS: &[(&str, &str)] = &[
     ("grants", "mirror_grants_delete"),
     ("grants", "mirror_grants_scope"),
     ("projects", "mirror_projects_insert"),
+    ("users", "mirror_users_insert"),
     ("users", "mirror_users_cal_token"),
     ("user_pages", "mirror_user_pages_insert"),
     ("user_pages", "mirror_user_pages_published"),

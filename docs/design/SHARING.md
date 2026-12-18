@@ -331,6 +331,10 @@ grants written in four places. Readers decide only through `access.rs`. So `shar
 behind, and the migration could ship before every writer moved. Step 6 moves the writers onto
 `shares`, then drops the old columns and the mirror together. A test writes to every old column
 in turn and checks that `shares` is what the backfill would make from them.
+Two deliberate departures, from the independent review (12-18): feed links get **ten years**, not
+§4.1's one, until the share sheet shows a link's expiry and renews it (they never expired before,
+and a subscription dying unannounced would be a loss); and a `crew:` grant never reaches a member's
+own `me:` calendar, as `is_crew` never let it.
 
 One migration adds `shares`, its indexes and triggers, and backfills; the old columns are read by
 nothing once the code moves to `can`, and a second migration a week later drops them (so a rollback

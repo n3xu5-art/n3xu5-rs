@@ -330,7 +330,7 @@ async fn from_old_columns(db: &SqlitePool) -> Vec<Grant> {
            UNION ALL SELECT 'event', CAST(event_id AS TEXT), 'person', shared_with, 'read', NULL, NULL
              FROM calendar_shares
            UNION ALL SELECT 'calendar', p.id, 'person', g.user_id, 'write', NULL, NULL
-             FROM grants g JOIN projects p ON g.scope = 'crew:' || p.id
+             FROM grants g JOIN projects p ON g.scope = 'crew:' || p.id WHERE p.id NOT LIKE 'me:%'
            UNION ALL SELECT 'feed', CAST(id AS TEXT), 'link', NULL, 'read', cal_token, NULL
              FROM users WHERE length(cal_token) = 64
            UNION ALL SELECT 'page', CAST(user_id AS TEXT) || ':' || slug, 'anyone', NULL, 'read', NULL, NULL
@@ -386,6 +386,14 @@ async fn the_mirror_keeps_shares_in_step_with_the_old_columns() {
         "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (1, 'crew:later', 'read', 1)",
         "INSERT INTO projects (id, name) VALUES ('later', 'Later')",
         "UPDATE grants SET scope = 'crew:zines' WHERE user_id = 1 AND scope = 'crew:later'",
+        // A crew grant never reaches a member's own calendar; a scope that only looks like one
+        // (other case) is not a crew grant.
+        "INSERT INTO projects (id, name) VALUES ('me:2', 'bo')",
+        "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (3, 'crew:me:2', 'write', 1)",
+        "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (3, 'CREW:later', 'write', 1)",
+        // A member imported with a feed already hashed.
+        "INSERT INTO users (id, handle, pass_hash, role, cal_token) VALUES
+           (5, 'di', 'x', 'user', '1111111111111111111111111111111111111111111111111111111111111111')",
         // The feed: reset, set, cleared.
         "UPDATE users SET cal_token = 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' WHERE id = 1",
         "UPDATE users SET cal_token = 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' WHERE id = 2",

@@ -1,7 +1,9 @@
 # 0010: sealing in craft-openpgp  (project: storytold/craft-libs, shape: issue, then PRs if welcome)
 
 Drafted 2026-12-17 by C, from Nova's go (12-16: "go" for the `craft-openpgp` PR; 12-17: "yes, draft the craft-libs claim").
-**Not posted.** One post: a new issue in storytold/craft-libs. Nova posts it, or tells Claude to, explicitly. After it is posted,
+**Posted 2026-12-18 01:49 UTC** (12-17 evening US Eastern): https://github.com/storytold/craft-libs/issues/9774, from Nova's account on her word ("You post it"), the text below verbatim, after the search (nothing overlapping; #9741 is a separate `fsopen` security issue). No label shows on it. The claim is live until 2026-12-19 01:49 UTC unless a pull request or an update comment follows.
+
+*Before posting:* one post, a new issue in storytold/craft-libs. Nova posts it, or tells Claude to, explicitly. After it is posted,
 tell Claude: the claim is live for 24 hours (craft-contrib `standards/claims.md` §4), and the first pull request should follow within
 that time or an update comment should keep it live.
 
@@ -69,3 +71,9 @@ its own, or in `craft-file-formats`, so an app with no IPC (the sidecar must hav
 - If welcome: the pull requests are built in a clone under `DevOps/OSS/forks/craft-libs/` by craft-libs' own `AGENTS.md` and gate,
   from Sneakernet's `crates/seal` (which carries WebCraft's history), and reviewed by C before Nova posts them.
 - When merged and the rev is bumped in WebCraft: rebase `sn-3a-shared-core` onto craft-libs, and Sneakernet depends on craft-libs too.
+
+## State
+
+- **2026-12-18 01:49 UTC:** posted as storytold/craft-libs#9774. No reply yet.
+- **2026-12-18:** part 1 (sealing) built in `DevOps/OSS/forks/craft-libs`, branch `openpgp-seal`, as the `seal` module of craft-openpgp; checks pass locally; reviewed by a separate C agent (its one code finding, `parse_contacts` unable to reach its 1024, kept out of the move and noted for part 2 and Sneakernet). Pull request text: [0011](0011-craft-openpgp-seal-pr.md), waiting for Nova's okay to post.
+- **2026-12-18 ~13:35 ET:** part 1 posted as storytold/craft-libs#9882 ([0011](0011-craft-openpgp-seal-pr.md)), within the claim's 24 hours. No maintainer reply on #9774 yet.

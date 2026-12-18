@@ -156,6 +156,11 @@ CREATE INDEX shares_grantee ON shares (grantee, grantee_id);   -- "shared with m
 CREATE INDEX shares_expiry  ON shares (expires_at) WHERE expires_at IS NOT NULL;
 ```
 
+*Built (RS-145 step 1, `0038_shares.sql`, 12-18), with two changes:* the one-grant index is on
+`COALESCE(grantee_id, 0)`, because SQLite treats NULLs in a unique index as distinct and would
+allow two `anyone` rows on one object; and a member page's `object_id` is `<user id>:<slug>`
+(its key is the pair; the homepage's slug is empty). A `link_key_wrapped` is allowed only on a link.
+
 Who owns an object stays on the object (`events.created_by`, `user_pages.user_id`,
 `sites.host_user`, `user_files.user_id`, `groups.owner_id`): ownership isn't a share, can't be
 revoked, and is what quotas count against (D-47).
@@ -317,6 +322,19 @@ The Vault has two ladders with the same labels (`00-core/` and `40-reference/`),
 waiting on Nova. This doc relates only to the `00-core` one and doesn't settle the question.
 
 ## 8. Migration path, per type
+
+*As built (RS-145 steps 1 to 3, 12-18):* the first migration also adds **mirror triggers** on
+the old columns. Writes keep going to them (the reference-shaped output still shows
+`visibility`, the share lists and `published`, and the parity scenarios compare it), and each
+write updates `shares` in the same statement, whoever makes it: the routes, `n3x`, the crew
+grants written in four places. Readers decide only through `access.rs`. So `shares` can't fall
+behind, and the migration could ship before every writer moved. Step 6 moves the writers onto
+`shares`, then drops the old columns and the mirror together. A test writes to every old column
+in turn and checks that `shares` is what the backfill would make from them.
+Two deliberate departures, from the independent review (12-18): feed links get **ten years**, not
+§4.1's one, until the share sheet shows a link's expiry and renews it (they never expired before,
+and a subscription dying unannounced would be a loss); and a `crew:` grant never reaches a member's
+own `me:` calendar, as `is_crew` never let it.
 
 One migration adds `shares`, its indexes and triggers, and backfills; the old columns are read by
 nothing once the code moves to `can`, and a second migration a week later drops them (so a rollback

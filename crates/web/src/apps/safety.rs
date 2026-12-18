@@ -274,27 +274,39 @@ async fn site_addresses(
         let Ok(domain) = n3xu5_core::Domain::parse(&host) else {
             continue;
         };
-        let site: Option<(i64, i64)> =
-            match crate::apps::site_hosts::site_host(state, &domain) {
-                Some(crate::apps::site_hosts::SiteHost::Live { name, handle }) => {
-                    sqlx::query_as(
-                        "SELECT s.host_user, s.id FROM sites s JOIN users u ON u.id = s.host_user
+        let site: Option<(i64, i64)> = match crate::apps::site_hosts::site_host(state, &domain) {
+            Some(crate::apps::site_hosts::SiteHost::Live { name, handle }) => {
+                sqlx::query_as(
+                    "SELECT s.host_user, s.id FROM sites s JOIN users u ON u.id = s.host_user
                       WHERE u.handle = ? COLLATE NOCASE AND s.name = ?",
-                    )
-                    .bind(handle)
-                    .bind(name)
-                    .fetch_optional(db)
-                    .await?
-                }
-                Some(crate::apps::site_hosts::SiteHost::Draft { secret, .. }) => sqlx::query_as(
-                    "SELECT s.host_user, s.id FROM site_versions v JOIN sites s ON s.id = v.site_id
-                      WHERE v.secret_hash = ?",
                 )
-                .bind(crate::session::sha256_hex(&secret))
+                .bind(handle)
+                .bind(name)
                 .fetch_optional(db)
-                .await?,
-                None => None,
-            };
+                .await?
+            }
+            Some(crate::apps::site_hosts::SiteHost::Draft { secret, .. }) => {
+                let version = crate::access::link_named(
+                    db,
+                    crate::access::Kind::SiteVersion,
+                    &crate::session::sha256_hex(&secret),
+                )
+                .await?;
+                match version {
+                    Some(v) => {
+                        sqlx::query_as(
+                            "SELECT s.host_user, s.id FROM site_versions v
+                                   JOIN sites s ON s.id = v.site_id WHERE v.id = ?",
+                        )
+                        .bind(v)
+                        .fetch_optional(db)
+                        .await?
+                    }
+                    None => None,
+                }
+            }
+            None => None,
+        };
         if let Some(found) = site
             && !out.contains(&found)
         {

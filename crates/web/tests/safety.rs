@@ -290,7 +290,9 @@ async fn a_report_giving_a_site_or_draft_address_holds_that_site() {
     let other = site("other").await;
     let secret = "abcdefghijklmnopqrstuvwxyz";
     sqlx::query(
-        "INSERT INTO site_versions (site_id, state, secret_hash, expires_at) VALUES (?, 'closed', ?, 0)",
+        // An expired draft link: its address still names the site. (A closed draft has no secret
+        // left: closing clears it.)
+        "INSERT INTO site_versions (site_id, state, secret_hash, expires_at) VALUES (?, 'draft', ?, 0)",
     )
     .bind(blog)
     .bind(n3xu5_web::session::sha256_hex(secret))
@@ -309,7 +311,7 @@ async fn a_report_giving_a_site_or_draft_address_holds_that_site() {
     )
     .await;
     assert!(held(shop).await, "the live site's address");
-    assert!(held(blog).await, "a draft's address, even a closed one");
+    assert!(held(blog).await, "a draft's address, even an expired one");
     assert!(!held(other).await, "nothing else of bob's");
     let sent = state.0.alerts_sent.lock().unwrap().clone();
     assert!(sent[0].contains("2 item(s) held"), "{sent:?}");

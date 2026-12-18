@@ -24,7 +24,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use sqlx::SqlitePool;
 
-use super::{Ev, MONTHS, esc, expand, fmt_when, jsdate, project_ids, query_param, visible};
+use super::{Ev, MONTHS, esc, expand, fmt_when, jsdate, query_param, visible};
+use crate::access::Caller;
 use crate::error::AppError;
 use crate::session::Session;
 
@@ -759,9 +760,8 @@ pub(super) async fn page(
     let p = place(level, at, sess.week_start);
     let end = period_end(p);
 
-    let mine = project_ids(db, sess.user_id.0, sess.role).await?;
     let (from, to) = (p.start - off_s, end - off_s);
-    let rows = visible(db, &mine, sess.user_id.0, "AND starts_at < ?", &[to]).await?;
+    let rows = visible(db, Caller::of(Some(sess)), "AND starts_at < ?", &[to]).await?;
     let mut hits = Vec::new();
     for ev in &rows {
         let instances = if ev.recurrence.as_deref().is_some_and(|r| !r.is_empty()) {

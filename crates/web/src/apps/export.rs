@@ -27,7 +27,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// One 512-byte ustar header for a regular file.
-fn tar_header(name: &str, size: u64, mtime: u64) -> [u8; 512] {
+pub(super) fn tar_header(name: &str, size: u64, mtime: u64) -> [u8; 512] {
     let mut h = [0u8; 512];
     let put = |h: &mut [u8; 512], at: usize, bytes: &[u8]| {
         h[at..at + bytes.len()].copy_from_slice(bytes);
@@ -49,7 +49,7 @@ fn tar_header(name: &str, size: u64, mtime: u64) -> [u8; 512] {
 }
 
 /// A file entry: header, data, padding to a 512-byte boundary.
-fn tar_entry(name: &str, data: &[u8], mtime: u64) -> Vec<u8> {
+pub(super) fn tar_entry(name: &str, data: &[u8], mtime: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(512 + data.len() + 512);
     out.extend_from_slice(&tar_header(name, data.len() as u64, mtime));
     out.extend_from_slice(data);

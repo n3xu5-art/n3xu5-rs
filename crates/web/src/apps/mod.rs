@@ -64,6 +64,7 @@ pub mod settings;
 pub mod site_hosts;
 pub mod site_pages;
 pub mod sites;
+pub mod sneakernet;
 pub mod support;
 
 pub fn routes() -> Router<AppState> {
@@ -73,6 +74,7 @@ pub fn routes() -> Router<AppState> {
         .merge(drive::routes())
         .merge(group_drive::routes())
         .merge(games::routes())
+        .merge(sneakernet::routes())
         .merge(board::routes())
         .merge(support::routes())
         .merge(finances::routes())

@@ -412,9 +412,9 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 
 /// `multipart/form-data`: the text fields, and the files that were chosen (an empty file input
 /// sends a part with no filename, which is skipped). `None` if it can't be read.
-type Parts = (Vec<(String, String)>, Vec<Attachment>);
+pub(super) type Parts = (Vec<(String, String)>, Vec<Attachment>);
 
-fn multipart(body: &[u8], boundary: &str) -> Option<Parts> {
+pub(super) fn multipart(body: &[u8], boundary: &str) -> Option<Parts> {
     let delimiter = format!("--{boundary}").into_bytes();
     let mut fields = Vec::new();
     let mut files = Vec::new();

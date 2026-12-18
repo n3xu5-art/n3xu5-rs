@@ -73,3 +73,29 @@ region pines pines-1 pines-2 pines-3 pines-4
 region marsh marsh-1 marsh-2 marsh-3 marsh-4
 region cliffs cliffs-1 cliffs-2 cliffs-3 cliffs-4 cliffs-5
 region delta delta-1 delta-2 delta-3 delta-4 delta-5
+
+# Drawing positions (graph.rs: pos <node> <x> <y>, 0 to 1000, y down)
+pos reef-1 514 177
+pos reef-2 466 50
+pos reef-3 590 68
+pos dunes-1 913 323
+pos dunes-2 778 339
+pos dunes-3 844 223
+pos pines-1 925 688
+pos pines-2 841 777
+pos pines-3 779 663
+pos pines-4 872 581
+pos marsh-1 548 814
+pos marsh-2 604 935
+pos marsh-3 484 950
+pos marsh-4 423 848
+pos cliffs-1 96 632
+pos cliffs-2 195 602
+pos cliffs-3 259 685
+pos cliffs-4 190 791
+pos cliffs-5 88 729
+pos delta-1 75 328
+pos delta-2 97 217
+pos delta-3 210 232
+pos delta-4 301 331
+pos delta-5 178 345

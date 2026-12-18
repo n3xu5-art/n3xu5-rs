@@ -3,9 +3,11 @@
 //! actions (`?g=`), and the server replays them, the computers answering as they go
 //! (`n3xu5_board::conquest`).
 //!
-//! No drawn map yet: the regions are headed lists of territories, each with its owner, its
-//! troops and the territories it borders, and the legal actions of the phase are links, so the
-//! page works without JavaScript and reads in order with a screen reader.
+//! The map is drawn (`crate::map`) from the map file's positions, and each territory on it is a
+//! link to the most natural action of the phase: place a troop, choose where to attack or move
+//! from, attack with the most dice, move all but one. Under it the same game stays in words: the
+//! regions as headed lists of territories (owner, troops, borders) and every legal action as a
+//! link, so the page works without JavaScript and reads in order with a screen reader.
 
 use axum::extract::OriginalUri;
 use axum::http::StatusCode;
@@ -19,6 +21,7 @@ use n3xu5_board::seat::{MAX_SEATS, Seat};
 
 use super::App;
 use super::games::{self, Replayed, capital, fresh_seed, query, replayed, seat_name};
+use crate::map::{Group, Map, Place};
 
 const PATH: &str = "/games/conquest";
 
@@ -290,6 +293,155 @@ fn actions(game: &Conquest, g: &str, picked: Option<Node>) -> String {
     format!("<h2>Your move</h2>\n<ul>{list}</ul>")
 }
 
+/// The drawn map, each territory a link to the phase's most natural action for it.
+fn drawn(game: &Conquest, g: &str, picked: Option<Node>) -> String {
+    let graph = game.graph();
+    if !graph.drawable() {
+        return String::new();
+    }
+    let mine = game.to_act() == Some(Seat(0));
+    let legal = if mine { game.legal() } else { Vec::new() };
+    let act = |a: &Action| format!("{PATH}?g={g}&p={}", encode_action(a));
+    let pick = |n: Node| format!("{PATH}?g={g}&from={}", n.0);
+    let unpick = format!("{PATH}?g={g}");
+
+    let mut doing: std::collections::BTreeMap<Node, (String, String)> = Default::default();
+    match game.phase() {
+        Phase::Reinforce(_) => {
+            for a in &legal {
+                if let Action::Place(n) = a {
+                    doing.insert(*n, (act(a), "place a troop here".to_string()));
+                }
+            }
+        }
+        Phase::Attack => {
+            let sources: Vec<Node> = legal
+                .iter()
+                .filter_map(|a| match a {
+                    Action::Attack { from, .. } => Some(*from),
+                    _ => None,
+                })
+                .collect();
+            match picked.filter(|p| sources.contains(p)) {
+                Some(from) => {
+                    doing.insert(from, (unpick.clone(), "choose again".to_string()));
+                    for a in &legal {
+                        if let Action::Attack { from: f, to, dice } = a
+                            && *f == from
+                            && !legal.iter().any(|b| {
+                                matches!(b, Action::Attack { from: f2, to: t2, dice: d2 }
+                                    if *f2 == from && t2 == to && d2 > dice)
+                            })
+                        {
+                            let word = if *dice == 1 { "die" } else { "dice" };
+                            let what = format!(
+                                "attack here from {} with {dice} {word}",
+                                name_of(game, from)
+                            );
+                            doing.insert(*to, (act(a), what));
+                        }
+                    }
+                }
+                None => {
+                    for n in sources {
+                        doing.insert(n, (pick(n), "attack from here".to_string()));
+                    }
+                }
+            }
+        }
+        Phase::Move(false) => {
+            let sources: Vec<Node> = legal
+                .iter()
+                .filter_map(|a| match a {
+                    Action::Move { from, .. } => Some(*from),
+                    _ => None,
+                })
+                .collect();
+            match picked.filter(|p| sources.contains(p)) {
+                Some(from) => {
+                    doing.insert(from, (unpick.clone(), "choose again".to_string()));
+                    let n = u16::try_from(game.troops(from).saturating_sub(1))
+                        .unwrap_or(1)
+                        .max(1);
+                    for a in &legal {
+                        if let Action::Move { from: f, to, .. } = a
+                            && *f == from
+                        {
+                            let all = Action::Move { from, to: *to, n };
+                            doing.insert(
+                                *to,
+                                (
+                                    act(&all),
+                                    format!(
+                                        "move {} here from {}",
+                                        troops_word(u32::from(n)),
+                                        name_of(game, from)
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                }
+                None => {
+                    for n in sources {
+                        doing.insert(n, (pick(n), "move troops from here".to_string()));
+                    }
+                }
+            }
+        }
+        Phase::Move(true) => {}
+    }
+
+    let places: Vec<Place> = graph
+        .nodes()
+        .map(|n| {
+            let (x, y) = graph.position(n).unwrap_or_default();
+            let who = game.owner(n).map_or(String::new(), seat_name);
+            Place {
+                x,
+                y,
+                name: name_of(game, n),
+                count: Some(game.troops(n)),
+                tone: game.owner(n).map(|s| s.0),
+                state: format!("{who}, {}", troops_word(game.troops(n))),
+                action: doing.remove(&n),
+                chosen: picked == Some(n),
+            }
+        })
+        .collect();
+    let mut links = Vec::new();
+    for n in graph.nodes() {
+        for &m in graph.neighbours(n) {
+            if n < m {
+                links.push((n.0 as usize, m.0 as usize));
+            }
+        }
+    }
+    let groups = game
+        .regions()
+        .iter()
+        .map(|(name, nodes)| Group {
+            name: name.clone(),
+            places: nodes.iter().map(|n| n.0 as usize).collect(),
+        })
+        .collect();
+    let legend = (0..game.seats())
+        .map(|i| (Some(i), capital(&seat_name(Seat(i)))))
+        .collect();
+    let title = format!(
+        "The map of {}. Territories you can act on are links; the same moves are listed below.",
+        map_title(game.map_id())
+    );
+    Map {
+        title,
+        places,
+        links,
+        groups,
+        legend,
+    }
+    .svg()
+}
+
 fn regions(game: &Conquest) -> String {
     let mut out = String::from("<h2>The map</h2>\n");
     for (name, nodes) in game.regions() {
@@ -336,10 +488,11 @@ fn body(game: &Conquest, g: &str, picked: Option<Node>) -> String {
     format!(
         "<h1>Conquest</h1>
 <p class=\"hint\" role=\"status\">{status}</p>
-{actions}{result}{armies}
+{drawn}{actions}{result}{armies}
 {regions}<p class=\"hint\">You are playing on {map}, seat 1 of {seats}. Each turn you reinforce (place troops on your own territories), attack as often as you like, then move troops once between territories joined by a path of your own. Hold every territory to win, or the most when round {limit} ends. Holding a whole region gives bonus troops. Nothing is saved: the game lives in this page's link, so bookmark it to come back.</p>
 <p class=\"hint\"><a href=\"{PATH}?map={map_name}&amp;seats={seats}\">new game</a>{new} · <a href=\"/games\">all games</a></p>",
         status = super::esc(&status),
+        drawn = drawn(game, g, picked),
         actions = actions(game, g, picked),
         result = placings(game),
         armies = armies(game),

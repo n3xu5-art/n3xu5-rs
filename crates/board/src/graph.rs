@@ -12,7 +12,13 @@
 //! node kitchen
 //! edge hall kitchen
 //! region ground hall kitchen
+//! pos hall 100 400
+//! pos kitchen 300 400
 //! ```
+//!
+//! `pos <node> <x> <y>` places a node for drawing, `x` and `y` whole numbers from 0 to
+//! [`MAX_POS`], `y` growing downward. Positions are optional; a map is drawn only when every node
+//! has one ([`Graph::drawable`]). They change nothing about play.
 //!
 //! Nodes are declared before an edge or a region names them. A node may sit in several regions;
 //! [`Graph::region_of`] gives the first region (in file order) that holds it.
@@ -32,6 +38,8 @@ pub const MAX_REGIONS: usize = 64;
 pub const MAX_NAME: usize = 32;
 /// The longest map text [`Graph::parse`] reads, in bytes.
 pub const MAX_TEXT: usize = 2 * 1024 * 1024;
+/// The largest coordinate a `pos` line may give.
+pub const MAX_POS: u16 = 1_000;
 
 /// A place on a map: an index into the graph's nodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,6 +56,8 @@ pub struct Graph {
     adjacent: Vec<Vec<Node>>,
     /// Region names with their nodes, in file order.
     regions: Vec<(String, Vec<Node>)>,
+    /// Each node's drawing position, if its map gave one; empty for a grid.
+    positions: Vec<Option<(u16, u16)>>,
     shape: Option<Shape>,
 }
 
@@ -70,6 +80,8 @@ pub enum GraphError {
     Duplicate(usize),
     /// An edge from a node to itself.
     SelfEdge(usize),
+    /// A `pos` coordinate that isn't a whole number from 0 to [`MAX_POS`].
+    BadPosition(usize),
 }
 
 impl fmt::Display for GraphError {
@@ -79,12 +91,20 @@ impl fmt::Display for GraphError {
             GraphError::TooManyNodes => write!(f, "the map has more than {MAX_NODES} nodes"),
             GraphError::TooManyEdges => write!(f, "the map has more than {MAX_EDGES} edges"),
             GraphError::TooManyRegions => write!(f, "the map has more than {MAX_REGIONS} regions"),
-            GraphError::UnknownDirective(n) => write!(f, "line {n}: not node, edge or region"),
+            GraphError::UnknownDirective(n) => {
+                write!(f, "line {n}: not node, edge, region or pos")
+            }
             GraphError::WrongArguments(n) => write!(f, "line {n}: wrong number of words"),
             GraphError::BadName(n) => write!(f, "line {n}: names are 1-{MAX_NAME} of A-Za-z0-9_-"),
             GraphError::UnknownNode(n) => write!(f, "line {n}: that node isn't declared"),
             GraphError::Duplicate(n) => write!(f, "line {n}: already declared"),
             GraphError::SelfEdge(n) => write!(f, "line {n}: an edge needs two different nodes"),
+            GraphError::BadPosition(n) => {
+                write!(
+                    f,
+                    "line {n}: a position is two whole numbers from 0 to {MAX_POS}"
+                )
+            }
         }
     }
 }
@@ -107,6 +127,7 @@ impl Graph {
             count: shape.cells(),
             adjacent: Vec::new(),
             regions: Vec::new(),
+            positions: Vec::new(),
             shape: Some(shape),
         }
     }
@@ -121,6 +142,7 @@ impl Graph {
         let mut edges: BTreeSet<(u32, u32)> = BTreeSet::new();
         let mut regions: Vec<(String, Vec<Node>)> = Vec::new();
         let mut region_names: BTreeSet<String> = BTreeSet::new();
+        let mut positions: BTreeMap<u32, (u16, u16)> = BTreeMap::new();
 
         for (i, raw) in text.lines().enumerate() {
             let line = i + 1;
@@ -198,6 +220,28 @@ impl Graph {
                     }
                     regions.push((name.to_string(), nodes));
                 }
+                "pos" => {
+                    let [name, x, y] = args[..] else {
+                        return Err(GraphError::WrongArguments(line));
+                    };
+                    if !good_name(name) {
+                        return Err(GraphError::BadName(line));
+                    }
+                    let Some(&id) = index.get(name) else {
+                        return Err(GraphError::UnknownNode(line));
+                    };
+                    let coord = |v: &str| {
+                        v.parse::<u16>()
+                            .ok()
+                            .filter(|n| *n <= MAX_POS && v.bytes().all(|b| b.is_ascii_digit()))
+                    };
+                    let (Some(x), Some(y)) = (coord(x), coord(y)) else {
+                        return Err(GraphError::BadPosition(line));
+                    };
+                    if positions.insert(id, (x, y)).is_some() {
+                        return Err(GraphError::Duplicate(line));
+                    }
+                }
                 _ => return Err(GraphError::UnknownDirective(line)),
             }
         }
@@ -214,11 +258,19 @@ impl Graph {
         for list in &mut adjacent {
             list.sort();
         }
+        let positions = (0..names.len())
+            .map(|i| {
+                u32::try_from(i)
+                    .ok()
+                    .and_then(|id| positions.get(&id).copied())
+            })
+            .collect();
         Ok(Graph {
             count: names.len(),
             names,
             adjacent,
             regions,
+            positions,
             shape: None,
         })
     }
@@ -242,6 +294,18 @@ impl Graph {
         self.adjacent
             .get(node.0 as usize)
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// Where the map places `node` for drawing, if it does: `(x, y)`, each 0 to [`MAX_POS`].
+    pub fn position(&self, node: Node) -> Option<(u16, u16)> {
+        self.positions.get(node.0 as usize).copied().flatten()
+    }
+
+    /// Whether the map can be drawn: a parsed map whose every node has a position.
+    pub fn drawable(&self) -> bool {
+        self.count > 0
+            && self.positions.len() == self.count
+            && self.positions.iter().all(Option::is_some)
     }
 
     /// The node's name: its declared name, or its cell number on a grid.
@@ -431,5 +495,44 @@ region outside garden-1
         ] {
             let _ = Graph::parse(junk);
         }
+    }
+
+    #[test]
+    fn positions_read_and_make_a_map_drawable() {
+        let g = Graph::parse(GOOD).unwrap();
+        assert!(!g.drawable());
+        let text = format!("{GOOD}pos hall 0 0\npos kitchen 1000 20\n");
+        let g = Graph::parse(&text).unwrap();
+        assert_eq!(g.position(g.node("kitchen").unwrap()), Some((1000, 20)));
+        assert_eq!(g.position(g.node("garden-1").unwrap()), None);
+        assert!(!g.drawable());
+        let g = Graph::parse(&format!("{text}pos garden-1 5 5\n")).unwrap();
+        assert!(g.drawable());
+        assert!(!Graph::grid(crate::Shape::new(&[3, 3])).drawable());
+    }
+
+    #[test]
+    fn bad_positions_are_refused_with_their_line() {
+        let base = "node a\n";
+        for (line, want) in [
+            ("pos a 1001 0", GraphError::BadPosition(2)),
+            ("pos a -1 0", GraphError::BadPosition(2)),
+            ("pos a +1 0", GraphError::BadPosition(2)),
+            ("pos a 1.5 0", GraphError::BadPosition(2)),
+            ("pos a 99999999999 0", GraphError::BadPosition(2)),
+            ("pos a 1", GraphError::WrongArguments(2)),
+            ("pos b 1 1", GraphError::UnknownNode(2)),
+            ("pos a! 1 1", GraphError::BadName(2)),
+        ] {
+            assert_eq!(
+                Graph::parse(&format!("{base}{line}\n")),
+                Err(want),
+                "{line}"
+            );
+        }
+        assert_eq!(
+            Graph::parse("node a\npos a 1 1\npos a 2 2\n"),
+            Err(GraphError::Duplicate(3))
+        );
     }
 }

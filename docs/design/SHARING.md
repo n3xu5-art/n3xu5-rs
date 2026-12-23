@@ -384,6 +384,17 @@ checks that every object visible to every member before is visible after, except
 5. **Drive link shares** (C: it's cryptography): §4.3.
 6. **The drop migration** (C), a window after step 1 has been live a week.
 
+**The order after steps 1 to 3 (decided 12-23, C):** steps 4 and 6 go together, after #82
+has been live a week. Until the writers move onto `shares`, the old controls (a page's
+Publish in `/account`, an event's public/crew choice, a site's people) write the old columns
+and the mirror derives `shares` from them. A sheet beside them would be a second way to do one
+thing (AGENTS.md rule 5), and a sheet writing `shares` directly would fight the mirror. So one
+PR moves each type's writers onto `shares` and replaces its controls with the sheet. The next
+drops the old columns and the mirror. The hourly sweep of expired links (§3.4) comes with the
+drop: before it, deleting an expired draft's link would break the mirror's invariant. It keeps
+an expired link's row for 30 days, so a report about a dead link still finds its site
+(`safety.rs`).
+
 **Done when:** `scripts/gate.sh full` passes; the migration's before/after test passes; every
 `object_kind` has its delete trigger (tested); no query in `crates/` reads `events.visibility`,
 `calendar_shares`, `users.cal_token`, `user_pages.published`, `site_people` or

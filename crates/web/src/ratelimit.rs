@@ -27,6 +27,8 @@ pub struct Limiters {
     site_read: DefaultKeyedRateLimiter<String>,
     drop: DefaultKeyedRateLimiter<String>,
     game: DefaultKeyedRateLimiter<String>,
+    drop_kib: DefaultKeyedRateLimiter<String>,
+    take: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -134,6 +136,9 @@ pub enum Bucket {
     /// Keyed by client IP: game pages that replay a link or run a computer's search
     /// (`RL_GAME`, `apps::games::Computed`, audit 2026-12-23 §3.2).
     Game,
+    /// Keyed by member id: what a member may take from the Sneakernet drop as one archive
+    /// (`apps::sneakernet::TAKES_PER_HOUR`, audit 2026-12-23 §3.3). In memory only.
+    Take,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -163,6 +168,14 @@ impl Limiters {
                 period: 3600,
             }),
             game: limiter(limits.game),
+            drop_kib: limiter(Limit {
+                limit: crate::apps::sneakernet::DROP_KIB_PER_HOUR,
+                period: 3600,
+            }),
+            take: limiter(Limit {
+                limit: crate::apps::sneakernet::TAKES_PER_HOUR,
+                period: 3600,
+            }),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
         }
@@ -237,8 +250,24 @@ impl Limiters {
             Bucket::SiteRead => &self.site_read,
             Bucket::Drop => &self.drop,
             Bucket::Game => &self.game,
+            Bucket::Take => &self.take,
         };
         l.check_key(&bucket_key(client)).is_ok()
+    }
+
+    /// May this member leave `bytes` more at the Sneakernet drop this hour? Counted in KiB
+    /// against `apps::sneakernet::DROP_KIB_PER_HOUR` (audit 2026-12-23 §3.1). Like `Drop`, it is
+    /// in memory and keyed by member id, so no record of who left what outlives an hour. A
+    /// refused post spends nothing.
+    pub fn allow_drop_bytes(&self, member: i64, bytes: u64) -> bool {
+        let kib = u32::try_from(bytes.div_ceil(1024)).unwrap_or(u32::MAX);
+        let Some(n) = NonZeroU32::new(kib) else {
+            return true;
+        };
+        matches!(
+            self.drop_kib.check_key_n(&format!("m{member}"), n),
+            Ok(Ok(()))
+        )
     }
 
     /// Drop the keys nothing has touched since their last window and give their memory back
@@ -255,6 +284,8 @@ impl Limiters {
             &self.site_read,
             &self.drop,
             &self.game,
+            &self.drop_kib,
+            &self.take,
         ] {
             l.retain_recent();
             l.shrink_to_fit();

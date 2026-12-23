@@ -250,3 +250,54 @@ async fn one_post_keeps_at_most_sixty_four_files() {
         r.body
     );
 }
+
+/// One member leaves at most `DROP_KIB_PER_HOUR` an hour, whatever the number of posts, so no
+/// one fills the shared drop alone in a few minutes (audit 2026-12-23 §3.1). Another member's
+/// allowance is their own.
+#[tokio::test]
+async fn one_member_leaves_at_most_an_hours_allowance() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    let big: Vec<Vec<u8>> = (0u8..5)
+        .map(|i| bundle(&vec![i; 14 * 1024 * 1024]))
+        .collect();
+    let first: Vec<(&str, &[u8])> = big[..4]
+        .iter()
+        .map(|b| ("big.bundle", b.as_slice()))
+        .collect();
+    let r = leave(&mut alice, &first).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("Left 4 bundles."), "{}", r.body);
+
+    let r = leave(&mut alice, &[("more.bundle", &big[4])]).await;
+    assert_eq!(
+        r.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "past 64 MiB in the hour"
+    );
+    let mut bob = member(&state, "bob");
+    assert_eq!(
+        leave(&mut bob, &[("bob.bundle", &big[4])]).await.status,
+        StatusCode::OK
+    );
+}
+
+/// Taking the whole drop is limited per member per hour (audit 2026-12-23 §3.3).
+#[tokio::test]
+async fn taking_the_drop_is_limited_per_member_per_hour() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    for i in 0..n3xu5_web::apps::sneakernet::TAKES_PER_HOUR {
+        let (status, _, _) = alice.get_bytes("/sneakernet/drop.tar").await;
+        assert_eq!(status, StatusCode::OK, "take {i}");
+    }
+    let (status, _, _) = alice.get_bytes("/sneakernet/drop.tar").await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let mut bob = member(&state, "bob");
+    let (status, _, _) = bob.get_bytes("/sneakernet/drop.tar").await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "another member's takes are their own"
+    );
+}

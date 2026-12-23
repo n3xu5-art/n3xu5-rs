@@ -41,6 +41,32 @@ Items 10 and 12 are sign-in code, so they wait until after the 12-16 deploy, to 
 deploy's sign-in review to what is already on its list. After #27 and #28 a scan of `crates/*/src`
 (jscpd, 15 lines or more) finds 0.34% duplicated, and these are most of it.
 
+## The 12-23 scan
+
+Helpers defined under the same name in several places, and hand-written copies of one, in the
+code added since 12-14 (`crates/*/src`, `bins/*/src`). Each is small; together they are the
+"second way" this file exists to catch. They wait for queue row 88, because nearly every file
+involved is also changed by an open pull request (#82 touches `calendar.rs`, `radial.rs` and
+`site_hosts.rs`; #91 touches `account.rs` and `sneakernet.rs`), and cutting now would conflict
+with both.
+
+13. **"Now" as `i64` seconds: five private copies.** `account.rs:64`, `calendar.rs:177`,
+    `site_pages.rs:69`, `sites.rs:107`, `site_hosts.rs:170`, each wrapping `util::now_secs`
+    (four saturate, `calendar.rs` casts), and #82 adds a sixth (`access::now`). SLIM §4 counted
+    three wrappers on 11-12. One `util::now() -> i64`, saturating.
+14. **Lowercase hex: six ways in `crates/web`.** `sites::to_hex`, `session::sha256_hex`, and four
+    inline `.map(|b| format!("{b:02x}"))` (`sealed_rows.rs:160` and `:288`, `upstream.rs:189`,
+    `sneakernet.rs:299`). One `util::hex(&[u8])` beside `sha256_hex`. (`crates/auth` and
+    `crates/client` keep their own: they must not depend on `crates/web`, and `crates/client`
+    builds for WebAssembly.)
+15. **`plural`: three copies, two signatures.** `sneakernet.rs:124` and `commons.rs:24` are the
+    same (`n, one, many`); `radial.rs:329` adds an "s". One in `apps/mod.rs` with `one, many`.
+16. **`board.rs:66` `esc`** only calls `super::esc`. Call it directly.
+
+Items 10 and 12 (sign-in code) were held until after the 12-16 deploy, and that has passed. They
+stay sign-in code, so each needs a separate strongest-model review before it merges, and they
+go after the 12-30 window, not into it.
+
 ## Across n3xu5 and WebCraft
 
 Findings only: no code moves between the repositories. Both are MIT OR Apache-2.0 since #4, but

@@ -3,7 +3,8 @@
 *Written 2026-12-17 by C. Nova, 2026-12-11: n3xu5 will want to provide what WebCraft's new catalogue
 parts need (WebCraft `docs/gaps.md` WC-36). Status: designed. The engineering below is decided here
 (AGENTS.md rule 16); **what is offered, to whom, is Nova's** and is asked in §8. Nothing is built
-before she answers.*
+before she answers. Status (2026-12-23): only IS-0 is built, reserving the handles mail programs
+look up (#71), live since the 2026-12-23 deploy.*
 
 Read with: `docs/SSO.md` (sign-in as it runs), `docs/design/UPSTREAM-SIGNIN.md` (D-49: n3xu5 is one
 provider among many), `docs/design/KEYS.md` (members' keys), `docs/design/SHARING.md` (D-57),

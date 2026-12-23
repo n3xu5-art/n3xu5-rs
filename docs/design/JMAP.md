@@ -1,6 +1,6 @@
 # JMAP on n3xu5d, for MailCraft (D-51, step 2): design note
 
-**Status: proposed 2026-11-27; token, session, mail methods and downloads built 11-27; the office host script, relay, co-op page and CSP (§4, §6) built 12-16; none deployed. Still to do: the conformance test against `mailcraft-jmap` and the browser check (§7).** This is step 2 of `MAILCRAFT.md` §5: MailCraft's
+**Status: proposed 2026-11-27; token, session, mail methods and downloads built 11-27; the office host script, relay, co-op page and CSP (§4, §6) built 12-16 (#35). Deployed: the 11-27 parts on 2026-12-02 (`a624eb8`), #35 on 2026-12-16 (`9fa86c4`); was "none deployed". The browser check on live isn't recorded. Still to do: the conformance test against `mailcraft-jmap` and the browser check (§7).** This is step 2 of `MAILCRAFT.md` §5: MailCraft's
 browser build lists a member's n3xu5 mail. It can't open that mail yet, because opening needs the
 page key holder (step 3). The note covers three things:
 

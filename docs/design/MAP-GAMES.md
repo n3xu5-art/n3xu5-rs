@@ -4,7 +4,9 @@
 developing game types". These are **our own games in those genres**: game mechanics (area control
 with dice, deck-building) are free to use; names, maps, card sets and art belong to their owners,
 and we copy none of them (as with Collection Deck, §1 of its design). Status: designed. The
-engine work is for C; the games are briefed after it.*
+engine work is for C; the games are briefed after it. Status (2026-12-23): the engine (RS-141),
+Conquest (RS-143) and Commons (RS-144) are live since the 2026-12-16 deploy; Conquest's drawn
+maps (#83) since 2026-12-23.*
 
 ## 1. What the engine needs that it doesn't have
 

@@ -1,6 +1,8 @@
 # Sharing: one model for who can see what (design, 2026-12-16)
 
-**Status:** designed by C on 2026-12-16; not built. The build is RS-145 (queue row 70), and its
+**Status (2026-12-23):** designed by C on 2026-12-16. RS-145 steps 1 to 3 are built in pull
+request #82 (migration 0038), held unmerged for the 2026-12-30 window (`docs/deploys/2026-12-30.md`).
+Not live. (Was: not built.) The build is RS-145 (queue row 70), and its
 migration is strongest-model work (WORKFLOW.md §3). Recorded as **D-57** in `tasks/00-RESTACK.md`.
 
 **Nova's want (12-16):** every object a member owns is ruled by *public*, *private*, *shared by

@@ -1,6 +1,6 @@
 # Abuse reports slow a member down
 
-Status: built 2026-11-27 (`crates/web/src/abuse.rs`, migration 0032, `tests/abuse_slowdown.rs`), not deployed. This is queue row 39, which comes from D-52 (`tasks/00-RESTACK.md`).
+Status: built 2026-11-27 (`crates/web/src/abuse.rs`, migration 0032, `tests/abuse_slowdown.rs`); live since the 2026-12-02 deploy (`a624eb8`, migrations 0027 to 0035, `docs/TEST-DEPLOY.md`). Was: not deployed. This is queue row 39, which comes from D-52 (`tasks/00-RESTACK.md`).
 
 *As built:* mail addresses are read by `safety::addresses` and owned through `mail_bridge::resolve` (so crew addresses count too), rather than inside `safety::resolve`, which now skips addresses. The slowed bucket is `Bucket::Slowed` in the existing limiters. The "can still read over JMAP" test checks the webmail inbox instead; the send check sits only in the two send paths, so reads can't hit it.
 

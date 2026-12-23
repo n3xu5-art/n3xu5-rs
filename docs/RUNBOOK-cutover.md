@@ -1,5 +1,10 @@
 # Runbook: moving from beta to n3xu5.art
 
+> **Status (2026-12-23): done, kept as a record.** The cutover ran on 2026-11-06 (stamp
+> `20261106T232555Z`), and `n3xu5.art` has served n3xu5d since then (`tasks/TASKS.md` RS-64,
+> "What's been tested" below). The steps below are written as they were before it ran. Weekly
+> deploys now follow `docs/RUNBOOK-weekly-deploy.md`.
+
 **Who:** Nova, at the laptop. **When:** after the human test passes and these boxes are ticked.
 **Time:** about ten minutes. **The script:** `deploy/cutover.sh`.
 

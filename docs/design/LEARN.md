@@ -29,6 +29,7 @@ Built with the `codebase-to-course` skill, one per area, in this order (most-use
 | 4 | **The standards**: why n3xu5 competes on standards | `~/DevOps/STANDARDS.md`, Vault `00-core/charter.md`, `standards-system.md`, `docs/design/SLIM.md` |
 | 5 | **How the work gets done**: briefs, cheap models, the gate | `~/DevOps/WORKFLOW.md`, `AGENTS.md`, `scripts/gate.sh`, `tasks/` |
 | 6 | **The forum and Lemmy** | exists (`~/DevOps/_courses/lemmy`, Nov 5); check it and move it in |
+| 7 | **Sneakernet**: n3xu5 over sticks, paper and drops (added 2026-12-23) | `docs/design/SNEAKERNET.md`, `docs/design/SNEAKERNET-DROPS.md`, `crates/web/src/apps/sneakernet.rs`, the `n3xu5-art/sneakernet` repository |
 | later | one per other repo as it moves to Rust (D-33): forge, OpenCampus, S-IDE, LittleBrother | each repo |
 
 Each course is rebuilt when its sources change enough to make it wrong; its first page names the
@@ -63,5 +64,7 @@ about a project's code wait until it's live.
 ## 5. Open
 
 - **Answered 11-12:** OpenCampus gets its own charter (drafted, `docs/CHARTER.md` there), not one of n3xu5's.
-- Courses link to source on Gitea (private): readers without access see dead links. Either the
-  course embeds what it shows (the default here) or the repos become public (Nova's call, D-13).
+- **Answered 12-14:** `n3xu5-rs` is public on GitHub (`n3xu5-art/n3xu5-rs`, Nova's choice), so
+  links to its source work for anyone. Courses still embed what they show, since other repos they
+  draw on may not be public. (Was: courses link to source on private Gitea, so readers without
+  access see dead links.)

@@ -1,6 +1,8 @@
 # Sneakernet drops, towers and couriers: when walking is the network (design, 2026-12-17)
 
-**Status:** designed by C on 2026-12-17 from Nova's want of the same day; not built. Recorded as **D-60** in
+**Status (2026-12-23):** designed by C on 2026-12-17 from Nova's want of the same day. Rows 80 to 85
+are not built. What it stands on is: `sn send --drop` (SN-2c, sneakernet repo) and n3xu5's online drop
+(live 2026-12-23, #84). Recorded as **D-60** in
 `tasks/00-RESTACK.md`; the work is queue rows 80 to 85 (§10). It extends `SNEAKERNET.md` (D-58) and re-decides
 nothing there: same bundle, same envelope, same folder bearer, same blind drop address (`dtn://sn/~drop`, built as
 `sn send --drop`, SN-2c). §3.5 (tiers) and §4 (the two new visible blocks) touch cryptography and are written and

@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sneakernet</title>
+<meta name="description" content="How Sneakernet carries sealed messages and files without the internet: the bundle, the envelope, bearers, contact cards, the sn program, n3xu5 as a drop, what is planned, and the honest limits.">
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the course</a>
+<div class="progress" aria-hidden="true"></div>
+<header class="top">
+<p class="stamp">Describes Sneakernet as of 2026-12-23 (n3xu5-rs at f531a63, sneakernet at 866fbaf)</p>
+<h1>Sneakernet</h1>
+<p class="lede">How messages and files travel when there is no internet, or none you should trust: on a stick handed across a table, on paper, by QR code, and one day by radio. You will follow one sealed note from the person who writes it to the person who reads it, and see exactly what anyone who carries it can and cannot learn. No programming background needed.</p>
+<p>This course describes the n3xu5-rs repository at commit f531a63 and the sneakernet repository at commit 866fbaf, both as of 2026-12-23. Code shown is copied from those files, with the path above each piece; pieces from the sneakernet repository say <code>sneakernet:</code> first. Where the design documents and the code differ, the code is what runs, and the course says so. Anything marked planned is not built. Part of Learn on n3xu5.art, work in progress.</p>
+</header>
+<nav class="toc" aria-label="Modules"><h2 class="toch">In this course</h2><ol><li><a href="#what-it-is">1. What Sneakernet is, and why</a></li><li><a href="#bundle-and-envelope">2. The bundle and the envelope</a></li><li><a href="#bearers">3. Bearers: how bundles travel</a></li><li><a href="#cards">4. Meeting once: cards and safety numbers</a></li><li><a href="#one-note">5. One sealed note, start to finish</a></li><li><a href="#n3xu5-drop">6. n3xu5 as a drop</a></li><li><a href="#whats-next">7. What's next: drops, towers, couriers</a></li><li><a href="#limits">8. The honest limits</a></li><li><a href="#glossary">Glossary</a></li></ol></nav>
+<main id="main">
+
+<section class="module" id="what-it-is" aria-labelledby="h-what-it-is"><h2 id="h-what-it-is">1. What Sneakernet is, and why</h2>
+<p class="why">Why care: networks fail, get cut off, or get watched. People still need to pass on letters, files and keys. Sneakernet is how n3xu5 plans to keep working in those places.</p>
+<p>"Sneakernet" is old slang for moving data by walking it over in your sneakers. Here it names a suite: a format for sealed messages, a program called <code>sn</code>, and a few pages on n3xu5. A message is sealed for one person. Whoever carries it, a friend, a stranger, a stick left in a drawer, can't tell who wrote it, who it is for, or what it says.</p>
+<p>The design starts from a want Nova wrote down on 2026-12-16:</p>
+<blockquote><p>"Eventually the goal is that n3xu5 as an environment works on everything from sneakernet to neonets (like LoRa) to conventional internet and overlay protocols."</p></blockquote>
+<p>Sneakernet is the first step towards that: the part that works with no network at all.</p>
+<div class="diagram"><svg viewBox="0 0 700 170" role="img" aria-labelledby="t-m1 d-m1"><title id="t-m1">A sealed note carried by hand</title><desc id="d-m1">Left to right: the writer's machine seals a note onto a stick. Anyone may carry the stick. The reader's machine opens what is sealed for them. The carrier sees only sealed bundles.</desc><defs><marker id="ah-m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="arrow"/></marker></defs><rect class="hot" x="10" y="45" width="170" height="70" rx="6"/><text x="95" y="75" text-anchor="middle">Writer</text><text x="95" y="93" text-anchor="middle">seals with sn send</text><line class="line" x1="180" y1="80" x2="260" y2="80" marker-end="url(#ah-m1)"/><rect class="box" x="260" y="45" width="180" height="70" rx="6"/><text x="350" y="75" text-anchor="middle">A stick, any carrier</text><text x="350" y="93" text-anchor="middle">sees sealed bundles only</text><line class="line" x1="440" y1="80" x2="520" y2="80" marker-end="url(#ah-m1)"/><rect class="hot" x="520" y="45" width="170" height="70" rx="6"/><text x="605" y="75" text-anchor="middle">Reader</text><text x="605" y="93" text-anchor="middle">opens with sn take</text><text x="350" y="150" text-anchor="middle" style="font-size:12px">no network anywhere on the way</text></svg></div>
+<h3>Who it is for</h3>
+<p>The design (<code>docs/design/SNEAKERNET.md</code> §1 in n3xu5-rs) lists the people it serves:</p>
+<table class="crates"><thead><tr><th scope="col">Who</th><th scope="col">What they need</th></tr></thead><tbody>
+<tr><td>Two people who met once</td><td>Letters and files by stick or card, which the carrier can't read, link or swap</td></tr>
+<tr><td>Someone with a machine that never goes online</td><td>Small errands with no stick at all (QR codes), and everything that comes in treated as hostile</td></tr>
+<tr><td>A <span class="term" tabindex="0" title="Anyone who carries bundles for other people, by hand, from one place to another." data-def="Anyone who carries bundles for other people, by hand, from one place to another.">courier</span> carrying other people's bundles</td><td>To learn as little as possible about what they carry</td></tr>
+<tr><td>A <span class="term" tabindex="0" title="A place where bundles are left for anyone to pick up: a shared stick, a card, a folder. Nobody at a drop needs to know whom a bundle is for." data-def="A place where bundles are left for anyone to pick up: a shared stick, a card, a folder. Nobody at a drop needs to know whom a bundle is for.">dead drop</span></td><td>Bundles anyone can pick up, which say nothing about whom they are for</td></tr>
+<tr><td>A link that comes and goes (a village node online an hour a day)</td><td>Messages that wait, and that expire so old ones don't arrive after they matter</td></tr>
+<tr><td>A member of n3xu5 away from the internet</td><td>To keep using n3xu5 through whatever link there is, with nothing that signs them in ever travelling</td></tr>
+</tbody></table>
+<h3>Where it lives</h3>
+<p>The code is its own public repository, <a href="https://github.com/n3xu5-art/sneakernet">n3xu5-art/sneakernet</a>, under MIT OR Apache-2.0. It is separate because two projects need it, n3xu5 and WebCraft, and neither should have to carry the other. The reasons and the plan stay in n3xu5-rs, in <code>docs/design/SNEAKERNET.md</code> (decision D-58) and <code>docs/design/SNEAKERNET-DROPS.md</code> (D-60).</p>
+<p>Here is how the public page at <code>/sneakernet</code> opens. The page is written inside the server's Rust code as text:</p>
+<figure class="code"><figcaption>crates/web/src/apps/sneakernet.rs, lines 144–147</figcaption><pre tabindex="0"><code>        &quot;&lt;h1&gt;Sneakernet&lt;/h1&gt;
+&lt;p&gt;Messages and files that travel without the internet: on a USB stick handed across a table or left in a wall, on paper, by QR code, by radio. Each one is sealed for the one person it&#x27;s for. Whoever carries it can&#x27;t tell who wrote it, who it&#x27;s for, or what it says.&lt;/p&gt;
+&lt;h2&gt;Get &lt;code&gt;sn&lt;/code&gt;&lt;/h2&gt;
+&lt;p&gt;&lt;code&gt;sn&lt;/code&gt; is the program. It runs on Linux and macOS (on Windows, inside WSL) and never touches a network.&lt;/p&gt;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>The page says what Sneakernet is in one breath: sealed for one person, opaque to whoever carries it.</li><li><code>sn</code> runs on Linux and macOS, and inside WSL on Windows, and never touches a network.</li><li>The page also names radio. That is the plan, not today: the sneakernet repository has the folder bearer and the QR and paper bearer, and no radio bearer yet (module 3).</li></ul></div>
+<h3>What is built, and what isn't</h3>
+<ul><li><strong>Built</strong> (sneakernet at 866fbaf): the bundle, the folder bearer, the envelope, the <code>sn</code> program, QR codes and paper, and sending to a dead drop.</li><li><strong>Live on n3xu5</strong> since the 2026-12-23 deploy: the guide at <code>/sneakernet</code> and the online drop at <code>/sneakernet/drop</code> (module 6).</li><li><strong>Planned</strong>: radios, the internet bearer, n3xu5 as a full node with mailboxes, towers, couriers' handhelds, and a post-quantum option (module 7).</li></ul>
+<div class="quiz"><p class="t">Check yourself</p><p>A friend carries a stick with your sealed note across town. What can they learn from it, without breaking the encryption?</p><ol class="opts-static" type="A"><li>Who wrote it and who it is for, but not what it says.</li><li>That there is a bundle, roughly how big it is, and the day it was made, but not who wrote it, who it is for, or what it says.</li><li>Nothing at all, not even that it is there.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Neither the writer nor the reader is named outside the seal.">Who wrote it and who it is for, but not what it says.</button><button type="button" data-quiz-opt data-correct="true" data-why="That is the whole of what a carrier sees (module 2 lists it exactly).">That there is a bundle, roughly how big it is, and the day it was made, but not who wrote it, who it is for, or what it says.</button><button type="button" data-quiz-opt data-correct="false" data-why="A file on a stick is still a file anyone can see is there.">Nothing at all, not even that it is there.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> B. A carrier sees that a bundle exists, its padded size, the day it was made (or no date), how long it lives, and an address that means nothing to them.</p></div>
+</section>
+
+<section class="module" id="bundle-and-envelope" aria-labelledby="h-bundle-and-envelope"><h2 id="h-bundle-and-envelope">2. The bundle and the envelope</h2>
+<p class="why">Why care: what travels has two layers, each with one job. Know which layer shows what, and you know what a carrier learns.</p>
+<p>Think of a letter in a plain, sealed inner envelope, inside a shipping box with a label. The box is the <span class="term" tabindex="0" title="What travels: a Bundle Protocol version 7 bundle (RFC 9171) in Sneakernet's narrow profile. Its outside shows a mailbox, a day and a lifetime; its one payload is the envelope." data-def="What travels: a Bundle Protocol version 7 bundle (RFC 9171) in Sneakernet's narrow profile. Its outside shows a mailbox, a day and a lifetime; its one payload is the envelope.">bundle</span>: it has to say enough to be carried and thrown away when it is old. The inner envelope is the <span class="term" tabindex="0" title="The payload of every bundle: one OpenPGP message, signed inside, encrypted to hidden recipients, padded to a fixed size." data-def="The payload of every bundle: one OpenPGP message, signed inside, encrypted to hidden recipients, padded to a fixed size.">envelope</span>: only the reader can open it, and it says who really wrote it.</p>
+<div class="diagram"><svg viewBox="0 0 700 260" role="img" aria-labelledby="t-m2 d-m2"><title id="t-m2">The layers of one message</title><desc id="d-m2">Three nested boxes. The outer box is the bundle, showing a mailbox, a day, a lifetime and a hop count. Inside it is the envelope: nine locked packets and a padded, encrypted body. Inside that is the signed inner part: what it is for, an id, who it is to, a reply mailbox, and the body.</desc><rect class="box" x="10" y="10" width="680" height="240" rx="8"/><text x="30" y="34">Bundle (BPv7): mailbox or drop · day · lifetime · hop count 16</text><text x="30" y="52" style="font-size:12px">what any carrier can read</text><rect class="box" x="40" y="66" width="620" height="170" rx="8"/><text x="60" y="90">Envelope (OpenPGP): 9 locked key packets, no key IDs · padded to a step</text><text x="60" y="108" style="font-size:12px">only a recipient's key opens it</text><rect class="hot" x="70" y="122" width="560" height="100" rx="8"/><text x="350" y="150" text-anchor="middle">Signed inner part</text><text x="350" y="172" text-anchor="middle">app · id · to · reply · re · body · pad</text><text x="350" y="194" text-anchor="middle" style="font-size:12px">the sender's signature covers all of it</text></svg></div>
+<h3>The bundle: a standard made for links that come and go</h3>
+<p>A Sneakernet bundle is a <span class="term" tabindex="0" title="Bundle Protocol version 7, RFC 9171: the IETF's format for store-carry-forward networks, where a message waits at each hop until the next link appears." data-def="Bundle Protocol version 7, RFC 9171: the IETF's format for store-carry-forward networks, where a message waits at each hop until the next link appears.">BPv7</span> bundle. That is the IETF's format for <em>delay-tolerant</em> networks: networks where a message waits at each stop until the next link turns up. Using the standard means other software that speaks it can one day trade bundles with Sneakernet, and it brings lifetimes and hop limits for free.</p>
+<p>Sneakernet uses a narrow slice of it, chosen for privacy. The sender field is empty (<code>dtn:none</code>): who sent it is only inside the envelope. Nobody can ask for delivery reports. The time is the day, rounded down to midnight UTC, or no date at all. The address is a <span class="term" tabindex="0" title="A Sneakernet address: dtn://sn/ and 26 letters. Each person gives each contact a different one, so a carrier can't link two contacts' bundles." data-def="A Sneakernet address: dtn://sn/ and 26 letters. Each person gives each contact a different one, so a carrier can't link two contacts' bundles.">mailbox</span> that means nothing to anyone else, or the shared drop address <code>dtn://sn/~drop</code>, which names nobody.</p>
+<figure class="code"><figcaption>sneakernet: crates/bundle/src/bundle.rs, lines 13–22</figcaption><pre tabindex="0"><code>/// The most bytes of one bundle on a folder, the internet and overlays: the 16 MiB of one message.
+pub const FOLDER_CAP: usize = 16 * 1024 * 1024;
+/// The most bytes of one bundle on a radio.
+pub const RADIO_CAP: usize = 64 * 1024;
+/// How long a bundle lives when nobody says.
+pub const DEFAULT_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// The longest a bundle may live.
+pub const MAX_LIFETIME: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+/// The hop limit of every bundle.
+pub const HOP_LIMIT: u8 = 16;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>A bundle on a folder may be at most 16 MiB; on a radio, 64 KiB.</li><li>It lives 30 days unless the sender says otherwise, and never more than a year. Readers refuse what has expired, and drops let it go.</li><li>Every bundle carries a hop limit of 16, so nothing can circle a mesh forever.</li></ul></div>
+<p>Reading a bundle from a stranger's stick is the riskiest thing this suite does, so the reader is strict. It checks the size before it reads a single byte, and refuses the whole bundle at the first rule it breaks:</p>
+<figure class="code"><figcaption>sneakernet: crates/bundle/src/bundle.rs, lines 86–105</figcaption><pre tabindex="0"><code>    /// Reads a bundle, refusing whole anything that breaks a rule of `SPEC.md` §2.
+    ///
+    /// `cap` is the most bytes the bearer allows ([`FOLDER_CAP`], [`RADIO_CAP`]); it is checked **before** anything is parsed.
+    pub fn decode(bytes: &amp;[u8], cap: usize) -&gt; Result&lt;Bundle, Refused&gt; {
+        if bytes.len() &gt; cap {
+            return Err(Refused::TooBig);
+        }
+        let mut parsed = bp7::Bundle::try_from(bytes).map_err(|_| Refused::NotABundle)?;
+        let primary = &amp;parsed.primary;
+
+        let flags = primary.bundle_control_flags;
+        if flags &amp; BundleControlFlags::BUNDLE_IS_FRAGMENT.bits() != 0 {
+            return Err(Refused::IsFragment);
+        }
+        if primary.source != EndpointID::none() {
+            return Err(Refused::HasSource);
+        }
+        if primary.report_to != EndpointID::none() {
+            return Err(Refused::HasReportTo);
+        }</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Too big? Refused before parsing anything.</li><li>Then each rule in turn: no fragments, no sender, no report address, must-not-fragment set. Each refusal has a name, never any of the bundle's bytes.</li><li>The last check (further down the same function) writes the bundle again and compares. A bundle has exactly one correct spelling, so nothing can hide in the choices an encoder has.</li></ul></div>
+<p>One more choice: the library that reads BPv7, <code>bp7</code>, used a <span class="term" tabindex="0" title="Concise Binary Object Representation: a compact binary cousin of JSON. BPv7 bundles are written in it." data-def="Concise Binary Object Representation: a compact binary cousin of JSON. BPv7 bundles are written in it.">CBOR</span> crate that is no longer maintained. Sneakernet uses a copy of <code>bp7</code> moved to a maintained one (<code>ciborium</code>), and has offered that change back to the original project.</p>
+<h3>The envelope: OpenPGP, sealed so it says nothing</h3>
+<p>Inside the bundle is exactly one <span class="term" tabindex="0" title="The standard for signed and encrypted messages, RFC 9580. n3xu5 mail and WebCraft already use it, and GnuPG reads it." data-def="The standard for signed and encrypted messages, RFC 9580. n3xu5 mail and WebCraft already use it, and GnuPG reads it.">OpenPGP</span> message (RFC 9580). Why OpenPGP and not something newer? n3xu5 mail and WebCraft already use it, so there is one way to seal across the lineup, and GnuPG, which ships on Tails, can read it. A test in the repository has GnuPG open what Sneakernet seals, and Sneakernet open what GnuPG seals.</p>
+<p>Three things make the envelope quiet:</p>
+<ul><li><strong>Signed inside.</strong> The sender signs the content, then the whole is encrypted. Only the reader sees the signature.</li><li><strong>Hidden recipients.</strong> Each locked packet carries key ID 0, the "wildcard", instead of saying whose key opens it. There are always nine packets: one per recipient, one for the sender's own key (so a sent copy can be read back), and the rest to throwaway keys whose secrets are discarded at once.</li><li><strong>Padded.</strong> The whole message is padded to one of a fixed set of sizes, so the size only says which step it falls in.</li></ul>
+<figure class="code"><figcaption>sneakernet: crates/seal/src/envelope.rs, lines 203–225</figcaption><pre tabindex="0"><code>/// Seals `body` with `header`, signed by `from`, to everyone in `to` and to `from` itself. Every key in `to` must be usable at `now`: a
+/// person is never left out without being told.
+pub fn seal(body: &amp;[u8], header: &amp;Header, from: &amp;Key, to: &amp;Recipients, now: i64) -&gt; Result&lt;Vec&lt;u8&gt;, SendFault&gt; {
+    if to.keys().is_empty() || to.keys().len() &gt; crate::MAX_KEYS {
+        return Err(SendFault::Recipients);
+    }
+    if !good_app(&amp;header.app) || header.reply.as_deref().is_some_and(|r| !good_reply(r)) {
+        return Err(SendFault::Header);
+    }
+    let mut keys: Vec&lt;&amp;Recipient&gt; = to.keys().iter().collect();
+    if !keys.iter().any(|k| k.fingerprint == from.public.fingerprint) {
+        keys.push(&amp;from.public);
+    }
+    let mut parts: Vec&lt;Target&lt;&#x27;_&gt;&gt; = Vec::with_capacity(MAX_TO);
+    for key in &amp;keys {
+        parts.push(target(key, now)?);
+    }
+    // The packets nobody holds: throwaway keys of the same kind, so every packet looks alike and there are always MAX_TO.
+    while parts.len() &lt; MAX_TO {
+        parts.push(Target::Decoy(Box::new(decoy().ok_or(SendFault::Failed)?)));
+    }
+    parts.shuffle(&amp;mut OsRng);
+    let fingerprints: Vec&lt;Vec&lt;u8&gt;&gt; = keys.iter().map(|k| k.key.fingerprint().as_bytes().to_vec()).collect();</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>seal</code> takes the body, a header, the sender's key and the recipients.</li><li>The sender's own key is added if it isn't there already.</li><li>Then "decoy" packets to throwaway keys are added until there are exactly nine, and the order is shuffled. A carrier can't count recipients or tell which packet is real.</li></ul></div>
+<div class="aha"><strong>Where the code differs from the design</strong>The design padded by doubling from 1 KiB to 64 KiB, then by MiB to 16 MiB. The code doubles to 1 MiB, then goes a MiB at a time to 15 MiB, so the largest envelope still fits a 16 MiB bundle. The design put the exact time in a header field; the code uses the signature's own time. And the nine packets were added in review, after it was found that the number of recipients showed. The code is what runs; the sneakernet repository's <code>SPEC.md</code> §4 is the envelope as built.</div>
+<h3>Who sees what</h3>
+<table class="crates"><thead><tr><th scope="col">A carrier can see</th><th scope="col">A carrier can't see</th></tr></thead><tbody><tr><td>That there is a bundle; its padded size; the day it was made, or no date; its lifetime; its mailbox, or that it is for the drop; 64 random bits of sequence number</td><td>Who sent it; who it is for; what it is; how many it is for; the time of day; whether it answers another message</td></tr></tbody></table>
+<p>When it is opened, the checks run in a fixed order and the first failure is the answer: size; one of my keys opens it; it reads whole; exactly one proper signature; the signer is a contact; that contact's key may sign and isn't revoked; the inner part follows the rules; it was addressed to me; I haven't seen its id before; I know its kind (<code>files</code>, for <code>sn</code>). A failure says which, in a sentence, and shows none of the content.</p>
+<div class="quiz"><p class="t">Check yourself</p><p>Why does every envelope have exactly nine locked packets, even a note to one person?</p><ol class="opts-static" type="A"><li>So a carrier can't count how many people it is for.</li><li>Because OpenPGP requires nine.</li><li>So nine people can always read it.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="true" data-why="The spare ones go to throwaway keys, so every envelope looks the same.">So a carrier can't count how many people it is for.</button><button type="button" data-quiz-opt data-correct="false" data-why="OpenPGP allows any number; the nine is Sneakernet's choice.">Because OpenPGP requires nine.</button><button type="button" data-quiz-opt data-correct="false" data-why="The extra packets are locked to keys nobody holds.">So nine people can always read it.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> A. The real packets (recipients and the sender) are padded out with decoys to nine, then shuffled.</p></div>
+</section>
+
+<section class="module" id="bearers" aria-labelledby="h-bearers"><h2 id="h-bearers">3. Bearers: how bundles travel</h2>
+<p class="why">Why care: the bundle never changes; only the way it moves does. A new way to move bytes is one new bearer, not a new format.</p>
+<p>A <span class="term" tabindex="0" title="Anything that moves bundles from one place to another: a folder on a stick, QR codes, a radio, the internet. The DTN world calls these convergence layers." data-def="Anything that moves bundles from one place to another: a folder on a stick, QR codes, a radio, the internet. The DTN world calls these convergence layers.">bearer</span> does two things: <em>put</em> bundles somewhere, and <em>take</em> the bundles found there. Each says the largest bundle it carries whole. The person always chooses the bearer ("on this stick", "as QR codes"); it is never picked silently.</p>
+<table class="crates"><thead><tr><th scope="col">Bearer</th><th scope="col">Carries</th><th scope="col">State on 2026-12-23</th></tr></thead><tbody>
+<tr><td>A folder: USB stick, SD card, any disk, a synced folder</td><td>Up to 16 MiB a bundle</td><td><strong>Built</strong> (<code>sneakernet-folder</code>)</td></tr>
+<tr><td>QR codes on a screen, and paper</td><td>Up to 64 KiB, spread over many codes</td><td><strong>Built</strong> (<code>sneakernet-qr</code>, <code>sn qr</code>)</td></tr>
+<tr><td>n3xu5's online drop</td><td>A folder reached over the web</td><td><strong>Live</strong> since 2026-12-23 (module 6)</td></tr>
+<tr><td>TCPCLv4 (RFC 9174) over the internet, Tor, Yggdrasil, I2P</td><td>Up to 16 MiB</td><td>Planned (queue row 75)</td></tr>
+<tr><td>Reticulum (LoRa radios, serial, packet radio)</td><td>Up to 64 KiB</td><td>Planned (row 76), tested on virtual radios first</td></tr>
+<tr><td>Meshtastic (LoRa mesh)</td><td>Only bundles that fit one packet, about 230 bytes</td><td>Planned (row 77), on a simulated radio first</td></tr>
+</tbody></table>
+<h3>The folder: boring on purpose</h3>
+<p>A folder of bundles has nothing in it that needs reading to be safe. Each file is named by the SHA-256 hash of its own bytes, so names carry no dates and no people. The layout, from the repository's <code>SPEC.md</code>:</p>
+<figure class="code"><figcaption>sneakernet: SPEC.md, lines 148–151</figcaption><pre tabindex="0"><code>&lt;dir&gt;/
+  README.txt            what this is and how to open it, in plain words
+  bundles/
+    &lt;sha256&gt;.bundle     one file per bundle</code></pre></figure>
+<p>Putting a bundle there never overwrites anything:</p>
+<figure class="code"><figcaption>sneakernet: crates/folder/src/lib.rs, lines 87–105</figcaption><pre tabindex="0"><code>/// Puts `bundle` in the folder as `bundles/&lt;sha256 of its bytes&gt;.bundle`, making the folder, `bundles` and `README.txt` if they aren&#x27;t there.
+/// Returns the new file&#x27;s path. Never overwrites: an existing file of that name is [`FolderError::AlreadyThere`].
+pub fn put(dir: &amp;Path, bundle: &amp;Bundle) -&gt; Result&lt;PathBuf, FolderError&gt; {
+    let bundles = dir.join(&quot;bundles&quot;);
+    make_folder(dir)?;
+    make_folder(&amp;bundles)?;
+    match write_new(&amp;dir.join(&quot;README.txt&quot;), README.as_bytes()) {
+        Ok(()) =&gt; {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists =&gt; {}
+        Err(e) =&gt; return Err(io(&quot;write README.txt&quot;)(e)),
+    }
+    let bytes = bundle.encode();
+    let path = bundles.join(format!(&quot;{}{EXTENSION}&quot;, sha256_hex(&amp;bytes)));
+    match write_new(&amp;path, &amp;bytes) {
+        Ok(()) =&gt; Ok(path),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists =&gt; Err(FolderError::AlreadyThere),
+        Err(e) =&gt; Err(io(&quot;write the bundle&quot;)(e)),
+    }
+}</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>put</code> makes the folder, its <code>bundles</code> folder and a plain-words <code>README.txt</code> if they aren't there, and leaves an existing README alone.</li><li>The bundle's file is named after the hash of its bytes, and written only as a new file. If one of that name is already there, it says so and writes nothing.</li></ul></div>
+<p>Taking is the careful half, because the stick may be a stranger's. <code>take</code> reads only plain files (no links, no pipes, no folders) whose name is the hash of their content, no larger than the cap, and that decode as bundles. Everything else is named and left alone. It never deletes or changes a file: a drop is shared. When a stick is flooded, it reads at most 10,000 bundle files, and if there are more, which ones is chosen afresh at random each time, never by name or listing order. So a flood of junk can't hide the real bundles by sitting first in the list. A test, <code>just hostile</code>, fills a stick with links, pipes, an 8 GiB sparse file, names with escape codes and ten thousand empty files, and checks <code>sn</code> still finds the good bundle.</p>
+<h3>QR codes and paper</h3>
+<p>Why bother with QR codes when sticks exist? Because, as the design says, the stick <em>is</em> the attack against a machine that never goes online: plugging a stranger's stick in is how such machines are broken into. A QR code crosses the gap by camera and carries nothing that can run.</p>
+<p>Sneakernet uses <span class="term" tabindex="0" title="Blockchain Commons' Uniform Resources: a way to cut data into many QR codes, including 'fountain' codes, so a camera can read them in any order and miss some." data-def="Blockchain Commons' Uniform Resources: a way to cut data into many QR codes, including 'fountain' codes, so a camera can read them in any order and miss some.">Uniform Resources</span>, the scheme air-gapped wallets use. A message is cut into pieces. After the plain pieces come <em>fountain</em> parts, each mixing several pieces, so a camera that misses some codes can finish from others, in any order. Printed pages carry the same codes with <span class="term" tabindex="0" title="A list of 256 four-letter words, one per byte value, so binary data can be read aloud or typed by hand." data-def="A list of 256 four-letter words, one per byte value, so binary data can be read aloud or typed by hand.">Bytewords</span> under each, so a page can be typed in if a camera fails.</p>
+<figure class="code"><figcaption>sneakernet: crates/qr/src/parts.rs, lines 7–18</figcaption><pre tabindex="0"><code>/// The most a message may hold: 64 KiB (SNEAKERNET.md §4), the cap of a radio bearer.
+pub const MAX_MESSAGE: usize = 64 * 1024;
+/// The fragment size when none is asked for: small enough that a code stays readable on a phone screen.
+pub const DEFAULT_FRAGMENT: usize = 200;
+/// The smallest fragment an encoder makes. With the message cap, it bounds how many pieces a message can have.
+pub const MIN_FRAGMENT: usize = 16;
+/// The largest fragment an encoder makes: a part with it stays under [`MAX_PART`].
+pub const MAX_FRAGMENT: usize = 400;
+/// The longest part, as text, that a decoder reads: 1 KiB.
+pub const MAX_PART: usize = 1024;
+/// The most pieces a message may have: the message cap divided by the smallest fragment.
+pub const MAX_SEQ_LEN: usize = MAX_MESSAGE / MIN_FRAGMENT;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>A message sent by QR is at most 64 KiB, the same as a radio's cap. A small note or a contact card fits; a large file goes on a stick.</li><li>Each piece is 200 bytes by default, small enough for a code to stay readable on a phone screen.</li><li>The reader refuses any part over 1 KiB of text and any message claiming more pieces than 64 KiB could need, so a hostile code can't make it hold too much.</li></ul></div>
+<p>In <code>sn</code>, <code>sn qr write</code> makes the pictures (<code>frames/</code>), a printable <code>pages.pdf</code> with two codes a page, and <code>pages.txt</code> with the words for a screen reader or for typing. <code>sn qr show</code> plays the codes in a terminal, and <code>sn qr read</code> turns pictures, or typed words with <code>--typed</code>, back into a bundle or a card. There is no offline printer in the project yet; the design says a printer that is on a network leaks what it prints.</p>
+<h3>Radios, when they come</h3>
+<p>Planned, and with one firm rule already: radio bearers use licence-free bands only (915 MHz in the Americas, 868 MHz in Europe). Encryption is not allowed on amateur radio bands, so a Sneakernet radio never runs on one, whatever the hardware could do. The project owns no radios yet; both radio bearers are to be built and tested against virtual or simulated radios first.</p>
+<div class="quiz"><p class="t">Check yourself</p><p>You need to pass a 3 MB photo to someone, with no network. Which bearer works today?</p><ol class="opts-static" type="A"><li>QR codes, printed on paper.</li><li>A folder on a stick.</li><li>A Meshtastic radio.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="QR carries at most 64 KiB a message.">QR codes, printed on paper.</button><button type="button" data-quiz-opt data-correct="true" data-why="A folder carries up to 16 MiB a bundle, and it is built.">A folder on a stick.</button><button type="button" data-quiz-opt data-correct="false" data-why="Planned, not built, and about 230 bytes a bundle.">A Meshtastic radio.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> B, the folder. QR is for things of 64 KiB or less, and the radios aren't built.</p></div>
+</section>
+
+<section class="module" id="cards" aria-labelledby="h-cards"><h2 id="h-cards">4. Meeting once: cards and safety numbers</h2>
+<p class="why">Why care: encryption is only as good as knowing whose key you hold. A swapped key, and every "sealed" note goes to the wrong person. Meeting once and comparing a number is how Sneakernet makes sure.</p>
+<p>Before two people can write to each other, they trade <span class="term" tabindex="0" title="A small file (.sncard) holding the name a person chose, a mailbox made just for the person it is given to, and their public key." data-def="A small file (.sncard) holding the name a person chose, a mailbox made just for the person it is given to, and their public key.">contact cards</span>, in person, the way Briar and Signal do. A card holds three things: the name its maker chose for themselves, their public key, and a mailbox made fresh for the one person the card is for.</p>
+<div class="chat"><p class="t">Group chat: two people meet at a table</p><ul><li class="msg"><b>Alice</b>I made a card for you: <code>sn card bob</code>. Here it is, on my stick.</li><li class="msg right"><b>Bob</b>And mine for you: <code>sn card alice</code>. Now I read yours: <code>sn contact add alice Alice-for-bob.sncard</code>.</li><li class="msg"><b>Alice</b>Mine says the safety number starts 40213 88017. Yours?</li><li class="msg right"><b>Bob</b>40213 88017, and the rest match too. Typing yes.</li><li class="msg"><b>Alice</b>Same here. If anyone had swapped a card on the way, the numbers would differ.</li></ul><div class="controls"><button type="button" data-chat-next>Next message</button><button type="button" class="ghost" data-chat-reset>Start over</button></div></div>
+<p>(The numbers in that chat are made up. A real one is six groups of five digits.)</p>
+<h3>A fresh mailbox for every contact</h3>
+<p>Each person gives each contact a different mailbox. A carrier then can't tell that two bundles, to two different contacts, came from the same person's circle, and a mailbox that gets abused can simply be abandoned.</p>
+<figure class="code"><figcaption>sneakernet: crates/sn/src/commands.rs, lines 134–143</figcaption><pre tabindex="0"><code>    let earlier = ctx.store.mailbox_for(contact)?.is_some();
+    // The mailbox is made from a key kept here, so that this person, and nobody who has only seen the mailbox, can show a node it is theirs
+    // (SPEC §2.1).
+    let key = MailboxKey::random().map_err(|_| Refusal(&quot;The system gave no random numbers, so no mailbox could be made.&quot;.to_owned()))?;
+    let mailbox = key.mailbox();
+    let card = Card { name: me.name.clone(), mailbox, key: me.public.clone() };
+    // The key and the mailbox are kept before the card goes out, so no card ever names a mailbox whose key is lost. A card that then fails
+    // to be written leaves a mailbox nobody was given, which costs nothing.
+    ctx.store.append_line(&quot;mailbox-keys&quot;, &amp;key.to_string())?;
+    ctx.store.append_line(&quot;mailboxes&quot;, &amp;format!(&quot;{mailbox} {contact}&quot;))?;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>A new 32-byte <em>mailbox key</em> is made at random, and the mailbox is worked out from it.</li><li>The key and the mailbox are saved in your store <em>before</em> the card is written, so no card ever names a mailbox whose key was lost.</li><li>Why a key at all? So that later, only the person who made a mailbox can prove to a node, such as n3xu5, that it is theirs. Every bundle shows its mailbox, so the mailbox alone proves nothing.</li></ul></div>
+<div class="aha"><strong>Where the code differs from the design</strong>The design said a mailbox is a random token. The code makes it from a kept key instead: the first 16 bytes of a SHA-256 hash of that key. It still looks random to everyone else, but it can be claimed later. The key opens and signs nothing.</div>
+<h3>The safety number</h3>
+<p>The <span class="term" tabindex="0" title="Thirty digits worked out from both people's keys and the mailboxes they gave each other. If both screens show the same number, neither card was swapped on the way." data-def="Thirty digits worked out from both people's keys and the mailboxes they gave each other. If both screens show the same number, neither card was swapped on the way.">safety number</span> is made from both cards: each person's key fingerprint and the mailbox they gave the other. Both sides compute the same number. If anyone swapped a key or a mailbox in between, the numbers differ.</p>
+<figure class="code"><figcaption>sneakernet: crates/sn/src/card.rs, lines 156–169</figcaption><pre tabindex="0"><code>pub fn safety_number(mine: (&amp;[u8], &amp;str), theirs: (&amp;[u8], &amp;str)) -&gt; String {
+    let (a, b) = (pair(mine.0, mine.1), pair(theirs.0, theirs.1));
+    let (first, second) = if a &lt;= b { (a, b) } else { (b, a) };
+    let mut hash = Sha256::new();
+    hash.update(&amp;first);
+    hash.update(&amp;second);
+    let digest = hash.finalize();
+    digest
+        .chunks(5)
+        .take(6)
+        .map(|group| format!(&quot;{:05}&quot;, group.iter().fold(0_u64, |n, b| n * 256 + u64::from(*b)) % 100_000))
+        .collect::&lt;Vec&lt;_&gt;&gt;()
+        .join(&quot; &quot;)
+}</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Each person's fingerprint and mailbox are packed into a "pair".</li><li>The two pairs are put in a fixed order, so Alice and Bob get the same answer whichever side they are on.</li><li>Their SHA-256 hash is cut into six chunks of five bytes, each turned into five digits. That is the number you read aloud.</li></ul></div>
+<p><code>sn contact add</code> shows the name on the card, the fingerprint in groups of four, "Not yet post-quantum.", the safety number, and then asks: "Is the same number on both screens? (yes or no)". Only "yes" saves the contact. It also refuses your own key, a key you already keep under another name, and a key that can't be sealed to (an RSA key, for example, since every key must be Curve25519 so all nine packets look alike).</p>
+<p>Cards can already go by QR code instead of a stick: <code>sn card bob --qr &lt;folder&gt;</code> writes the codes, and <code>sn qr read</code> saves the card for <code>sn contact add</code>. <strong>Planned, not built:</strong> being introduced by a contact, marked "introduced by Sam, not met"; and finding a member's key from n3xu5, marked "not met" until compared.</p>
+<div class="quiz"><p class="t">Check yourself</p><p>You and a friend compare safety numbers and they differ. What should you do?</p><ol class="opts-static" type="A"><li>Say yes anyway: the keys are probably fine.</li><li>Say no, and trade new cards in person.</li><li>Delete your own key and start over.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="A difference means a card changed on the way.">Say yes anyway: the keys are probably fine.</button><button type="button" data-quiz-opt data-correct="true" data-why="That is what sn says: don't trust that card, ask for a new one in person.">Say no, and trade new cards in person.</button><button type="button" data-quiz-opt data-correct="false" data-why="Your key isn't the problem; the card you received is.">Delete your own key and start over.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> B. Nothing is saved unless you type yes, and <code>sn</code> tells you to ask for a new card in person.</p></div>
+</section>
+
+<section class="module" id="one-note" aria-labelledby="h-one-note"><h2 id="h-one-note">5. One sealed note, start to finish</h2>
+<p class="why">Why care: everything so far happens in a handful of commands. Following one note shows where each check sits, and what you would see if one failed.</p>
+<p><code>sn</code> is the program (package <code>sneakernet-cli</code>). It writes no cryptography of its own: it calls the envelope crate to seal and open, and the only hash it makes itself is the safety number's. It uses no network, and the repository's checks prove that. Every message is a plain sentence, with no colour and no emoji, and every error says what to do next.</p>
+<div class="flow"><p class="t">One note, from Alice to Bob</p><ol><li><strong>Keys.</strong> Each runs <code>sn id new "Name"</code> once. It asks for a passphrase twice (at least 12 characters), makes the key and says "Not yet post-quantum."</li><li><strong>Cards.</strong> They trade cards and check the safety number (module 4).</li><li><strong>Send.</strong> Alice runs <code>sn send --to bob --on /media/stick note.txt</code>. One envelope is sealed for Bob and put on the stick as one bundle.</li><li><strong>Carry.</strong> The stick goes by hand, by post, through any number of people. None of them can read it.</li><li><strong>Take.</strong> Bob runs <code>sn take /media/stick</code>. His bundle opens into a new folder; everything else stays on the stick.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<h3>Sending</h3>
+<p>The files go into one body, a CBOR list of <code>{name, data}</code>, with only each file's base name kept. Then, for each person:</p>
+<figure class="code"><figcaption>sneakernet: crates/sn/src/commands.rs, lines 299–312</figcaption><pre tabindex="0"><code>    let key = unlock(&amp;ctx.store, file)?;
+    let now = unix_now();
+    let mut bundles: Vec&lt;(String, Bundle)&gt; = Vec::with_capacity(people.len());
+    for person in &amp;people {
+        let their = Recipients::parse_binary(&amp;person.card.key).map_err(|f| Refusal(format!(&quot;The key of {} {f}.&quot;, person.name)))?;
+        let reply = ctx.store.mailbox_for(&amp;person.name)?;
+        let mut header = Header::new(&quot;files&quot;).ok_or_else(|| Refusal(&quot;The files couldn&#x27;t be labelled.&quot;.to_owned()))?;
+        header.reply = reply.map(|m| m.to_string());
+        let sealed = envelope::seal(&amp;body, &amp;header, &amp;key, &amp;their, now).map_err(|e| Refusal(format!(&quot;Nothing was sent to {}. {e}&quot;, person.name)))?;
+        let destination = if blind { Mailbox::BLIND } else { person.card.mailbox };
+        let bundle = Bundle::new(&amp;destination, sealed, DEFAULT_LIFETIME, true)
+            .map_err(|e| Refusal(format!(&quot;Nothing was sent to {}. The bundle couldn&#x27;t be made: {e}&quot;, person.name)))?;
+        bundles.push((person.name.clone(), bundle));
+    }</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Your key is unlocked with your passphrase, once.</li><li>For each person you named, one envelope is sealed to them alone (and to you), labelled <code>files</code>, with the mailbox you gave them as the reply address. Recipients never learn of each other.</li><li>The bundle goes to their mailbox, or with <code>--drop</code> to the shared drop address, so the stick doesn't name them at all. It lives 30 days and carries the day it was made.</li></ul></div>
+<p><code>sn</code> then says how many bundles went on the stick and how big each is. The first time you ever send, it says once, in words, that your signature proves to the person who receives it that you sent it, and would prove it to anyone they show it to.</p>
+<h3>Taking</h3>
+<p><code>sn take</code> reads the folder through the careful folder bearer, then keeps only bundles addressed to a mailbox you gave out, or to the drop. Each is opened against your key and all your contacts:</p>
+<figure class="code"><figcaption>sneakernet: crates/sn/src/commands.rs, lines 418–430</figcaption><pre tabindex="0"><code>            let opened = match envelope::open(bundle.payload(), std::slice::from_ref(&amp;key), contacts, &amp;[&quot;files&quot;], &amp;|id| seen.contains(id), now) {
+                Ok(opened) =&gt; opened,
+                // A blind bundle that doesn&#x27;t open for you was for someone else, which is what a shared drop is.
+                Err(Refused::NotForYou) if blind =&gt; {
+                    left += 1;
+                    continue;
+                }
+                Err(why) =&gt; {
+                    refused += 1;
+                    ctx.say(&amp;format!(&quot;{name}: refused. {why} It was left on the stick.&quot;));
+                    continue;
+                }
+            };</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li><code>envelope::open</code> gets the bundle's payload, your key, your contacts, the one kind this program reads (<code>files</code>), and a way to ask "have I seen this id?".</li><li>A drop bundle that isn't for you is simply someone else's: it is counted and left, with no error.</li><li>Any other failure is one sentence with the bundle's file name, and the bundle stays on the stick.</li></ul></div>
+<figure class="code"><figcaption>sneakernet: crates/sn/src/commands.rs, lines 439–441</figcaption><pre tabindex="0"><code>            // Recorded first, so that a failure after this can&#x27;t make it open twice.
+            ctx.store.append_line(&quot;seen&quot;, &amp;hex(&amp;opened.header.id))?;
+            seen.insert(opened.header.id);</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>The envelope's id is written to your <code>seen</code> list <em>before</em> the files are written out. If anything fails after this, a copy of the same bundle can't be opened a second time.</li></ul></div>
+<p>The files land in <code>received/&lt;date&gt;-&lt;contact&gt;-&lt;n&gt;/</code> in your store, under cleaned names: base name only, no control characters, no <code>..</code>, no leading dot, never over another file (a second <code>a.txt</code> becomes <code>a (2).txt</code>). The bundle is then removed from the stick unless you add <code>--keep</code>. A bundle whose lifetime has run out is refused by name.</p>
+<div class="aha"><strong>Aha</strong><em>Proved with no people and no hardware.</em> The repository's trial (<code>just trial</code>, also run in CI) starts Alice, Bob and Carol in three containers with no network at all, sharing one folder as the stick. It checks both sides see the same safety number, files come out byte for byte, a copied bundle is refused as seen, a drop bundle holds no trace of Bob's mailbox, and Carol, who traded no cards, takes nothing and leaves everything where it was.</div>
+<div class="quiz"><p class="t">Check yourself</p><p>Why does <code>sn take</code> record a note's id in <code>seen</code> before it writes the files?</p><ol class="opts-static" type="A"><li>To make taking faster.</li><li>So that if writing fails halfway, a copy of the same bundle can't be opened again later as if new.</li><li>So the sender learns it arrived.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Speed isn't the reason.">To make taking faster.</button><button type="button" data-quiz-opt data-correct="true" data-why="Replays are refused even after a failure.">So that if writing fails halfway, a copy of the same bundle can't be opened again later as if new.</button><button type="button" data-quiz-opt data-correct="false" data-why="Nothing goes back to the sender: there is no network.">So the sender learns it arrived.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> B. A replayed bundle is refused as seen; the cost is that a failed write means asking for the note again, which <code>sn</code> says in its error.</p></div>
+</section>
+
+<section class="module" id="n3xu5-drop" aria-labelledby="h-n3xu5-drop"><h2 id="h-n3xu5-drop">6. n3xu5 as a drop</h2>
+<p class="why">Why care: sometimes one end of the trip has the internet and the other doesn't. n3xu5 can hold bundles for that leg without being able to read any of them.</p>
+<p>Since the 2026-12-23 deploy, n3xu5 has two Sneakernet pages (code in <code>crates/web/src/apps/sneakernet.rs</code>):</p>
+<ul><li><strong><code>/sneakernet</code></strong>, open to anyone, no JavaScript: what it is, where to get <code>sn</code>, five steps, and what it doesn't protect.</li><li><strong><code>/sneakernet/drop</code></strong>, for signed-in members: leave bundle files, or take everything there as one file, <code>n3xu5-drop.tar</code>, that unpacks into a folder <code>sn take</code> reads (<code>mkdir drop &amp;&amp; tar -xf n3xu5-drop.tar -C drop &amp;&amp; sn take drop</code>).</li></ul>
+<p>Every file left there is checked with the same decoder <code>sn</code> uses, so nothing but a well-formed bundle is kept:</p>
+<figure class="code"><figcaption>crates/web/src/apps/sneakernet.rs, lines 309–315</figcaption><pre tabindex="0"><code>        let bundle = match Bundle::decode(&amp;file.bytes, FOLDER_CAP) {
+            Ok(b) =&gt; b,
+            Err(e) =&gt; {
+                out.refused.push((name, format!(&quot;not a bundle: {e}&quot;)));
+                continue;
+            }
+        };</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>Each uploaded file goes through <code>Bundle::decode</code> with the 16 MiB folder cap: the strict reader from module 2.</li><li>Anything that isn't a bundle is listed back as "not a bundle", with the reason, and not kept.</li><li>n3xu5 never tries to open what passes. It has no key to any of it.</li></ul></div>
+<p>It takes any well-formed bundle, whether addressed to a mailbox or to the drop. (The project's queue calls it a drop for blind bundles; the code doesn't check, and the code is what runs.)</p>
+<h3>What n3xu5 sees, keeps and can't</h3>
+<table class="crates"><thead><tr><th scope="col">&nbsp;</th><th scope="col">The drop's code</th></tr></thead><tbody>
+<tr><td>Sees</td><td>The sealed bundle files, so what any carrier sees: size, day, lifetime, mailbox or drop. And, while a request is running, which signed-in member is making it, as any member page does.</td></tr>
+<tr><td>Keeps</td><td>Each bundle under the SHA-256 of its bytes, beside the day it expires: <code>drop/&lt;expiry day&gt;/&lt;sha256&gt;.bundle</code>. Nothing else.</td></tr>
+<tr><td>Doesn't keep</td><td>Who left or took what. The only per-member state is a rate limit held in memory, which forgets within the hour.</td></tr>
+<tr><td>Can't</td><td>Open any bundle, or tell who it is from or for.</td></tr>
+</tbody></table>
+<p>This describes the drop's own code. Expired bundles are deleted the next time anyone opens the drop.</p>
+<h3>The limits</h3>
+<figure class="code"><figcaption>crates/web/src/apps/sneakernet.rs, lines 41–58</figcaption><pre tabindex="0"><code>/// Posts to the drop a member may make in an hour.
+pub const LEAVES_PER_HOUR: u32 = 30;
+/// The most the drop holds, all bundles together.
+pub const DROP_CAP: u64 = 512 * 1024 * 1024;
+/// What one member may leave in an hour, in KiB: one full post. Filling the drop alone takes
+/// most of a working day, and keeps no record of who left what past the hour (audit
+/// 2026-12-23 §3.1). Postage (row 80) is the design&#x27;s lasting answer (SNEAKERNET-DROPS §5).
+pub const DROP_KIB_PER_HOUR: u32 = 64 * 1024;
+/// The longest a bundle stays at the online drop, in days: the bundle format&#x27;s default
+/// lifetime. A bundle meant to live longer is still carried by whoever took it; the drop only
+/// stops holding it, as any drop may (audit 2026-12-23 §3.1).
+pub const DROP_STAY_DAYS: i64 = 30;
+/// How often a member may take the whole drop as one archive in an hour (audit 2026-12-23 §3.3).
+pub const TAKES_PER_HOUR: u32 = 6;
+/// The largest post: a few bundles at once.
+const MAX_POST: usize = 64 * 1024 * 1024;
+/// The most files one post may carry.
+const MAX_FILES: usize = 64;</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>A member may post to the drop 30 times an hour, and leave at most 64 MiB in an hour.</li><li>The drop holds 512 MiB in all ("512 MB" on the page). When it is full, new bundles are refused until old ones expire; nothing is pushed out.</li><li>A bundle stays at most 30 days; a member may take the whole drop 6 times an hour; one post is at most 64 MiB and 64 files.</li></ul></div>
+<figure class="code"><figcaption>crates/web/src/apps/sneakernet.rs, lines 86–95</figcaption><pre tabindex="0"><code>/// The day a bundle expires, as a Unix day: from the day it was made (or today, for a bundle
+/// with no date) plus its lifetime, and never more than [`DROP_STAY_DAYS`] from today.
+fn expires(bundle: &amp;Bundle, today: i64) -&gt; i64 {
+    let start = bundle
+        .created_day()
+        .and_then(|d| i64::try_from(d).ok())
+        .map_or(today, |d| d + DTN_EPOCH_DAY);
+    let days = i64::try_from(bundle.lifetime().as_secs().div_ceil(86_400)).unwrap_or(i64::MAX);
+    start.saturating_add(days).min(today + DROP_STAY_DAYS)
+}</code></pre></figure>
+<div class="plain"><p class="t">in plain English</p><ul><li>A bundle's expiry day is the day it was made (or today, if it has no date) plus its lifetime.</li><li>The <code>.min(...)</code> caps that at 30 days from today. A bundle meant to live a year is still carried by whoever took it; the drop just stops holding it, as any drop may.</li></ul></div>
+<div class="aha"><strong>Live, and merged after</strong>Some of those limits came after the deploy. The pull request "Sneakernet drop: an hour's allowance a member, 30 days' stay, a limit on taking" (#105) was merged to <code>main</code> later on 2026-12-23, and is on the list for the next window. Until that ships, the live drop has 30 posts an hour, 512 MiB in all, and bundles that stay until their own lifetime ends (up to a year).</div>
+<table class="crates"><thead><tr><th scope="col">Limit</th><th scope="col">Live since 2026-12-23</th><th scope="col">On <code>main</code> at f531a63 (#105, not yet deployed)</th></tr></thead><tbody>
+<tr><td>Posts a member may make in an hour</td><td>30</td><td>30</td></tr>
+<tr><td>What a member may leave in an hour</td><td>No limit beyond 30 posts of up to 64 MiB each</td><td>64 MiB</td></tr>
+<tr><td>The longest a bundle stays</td><td>Its own lifetime, up to a year</td><td>30 days</td></tr>
+<tr><td>Taking the whole drop</td><td>No limit of its own</td><td>6 times an hour</td></tr>
+<tr><td>A full disk</td><td>Only the 512 MiB ceiling</td><td>Also the server's disk guard, checked before any write</td></tr>
+</tbody></table>
+<p>The design's lasting answer to someone filling a shared drop with junk is postage (module 7). It isn't built, so for now the ceiling and the hourly allowance are what stop a flood.</p>
+<div class="quiz"><p class="t">Check yourself</p><p>After #105 ships, a member leaves a bundle that says it lives for a year. How long does n3xu5's drop keep it?</p><ol class="opts-static" type="A"><li>A year.</li><li>At most 30 days.</li><li>Until someone takes it.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="That was the live behaviour before #105.">A year.</button><button type="button" data-quiz-opt data-correct="true" data-why="DROP_STAY_DAYS caps the stay at 30 days.">At most 30 days.</button><button type="button" data-quiz-opt data-correct="false" data-why="Taking copies; it doesn't remove anything from the drop.">Until someone takes it.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> B. The drop keeps it 30 days at most; whoever took a copy may carry it on for the rest of its life.</p></div>
+</section>
+
+<section class="module" id="whats-next" aria-labelledby="h-whats-next"><h2 id="h-whats-next">7. What's next: drops, towers, couriers</h2>
+<p class="why">Why care: so you know which parts to rely on today and which are still drawings.</p>
+<div class="aha"><strong>Planned, not built</strong>Everything in this module is design. Some of it has been simulated; none of it runs in <code>sn</code> or on n3xu5 at the commits this course describes.</div>
+<h3>n3xu5 as a full node (queue row 74, the rest of it)</h3>
+<p>The online drop was the first slice. Still to do: members register mailboxes to their account, using the mailbox keys from module 4 (in review as pull request #91, with a database migration, for a later window); a Sneakernet inbox that the member's own device opens, since n3xu5 never holds the secret key; and signed requests across a gap ("publish this page") that n3xu5 checks against its own record of what the member allowed, never against what the bundle claims. Nothing that signs a person in ever travels: no session, no passkey, no password, no recovery phrase.</p>
+<h3>More bearers, and more</h3>
+<ul><li>WebCraft on the shared code (row 73): started, and waiting on an upstream change.</li><li>TCPCLv4 between nodes over the internet and overlays (row 75); Reticulum (row 76) and Meshtastic (row 77) radios.</li><li>A post-quantum option (row 78): OpenPGP version 6 keys mixing ML-KEM-768 with X25519, and ML-DSA-65 with Ed25519, from a draft standard, labelled as such.</li><li>Gateways at the edge (row 79): age files, NNCP spools, LXMF messages.</li></ul>
+<h3>Drops, towers and couriers (D-60)</h3>
+<p>Nova's want of 2026-12-17, quoted in <code>docs/design/SNEAKERNET-DROPS.md</code>:</p>
+<blockquote><p>"Pretend it's a sorta apocalypse scenario where sneakernet and USB dead drops and some sorta towers you plug USBs into are the only way to do internet."</p></blockquote>
+<p>The design answers with three kinds of place and one kind of person:</p>
+<ul><li>A <strong>drop</strong> is dumb storage left somewhere: a stick in a wall, a card under a bench, an NFC tag, a QR poster.</li><li>A <strong>tower</strong> is a powered box with ports that only speak storage, a disk, an NFC pad, a local Wi-Fi page with no internet behind it, and maybe a radio to other towers.</li><li>A <strong>courier</strong> is anyone walking past with a handheld: a Flipper Zero running a <code>courier</code> app, a phone, or a laptop. In courier mode the handheld holds no keys at all, so there is nothing to coerce out of the person carrying it.</li></ul>
+<div class="flow"><p class="t">The sync: the same five steps at every stop</p><ol><li><strong>Look.</strong> List the drop. Names are hashes, so nothing has to be read to know what is there.</li><li><strong>Forget the dead.</strong> Swap delivery tags; drop what has expired or been delivered.</li><li><strong>Take what is yours.</strong> In reader mode only: try each bundle against your keys.</li><li><strong>Leave what the place lacks.</strong> Your own outgoing bundles first, then what you carry for others.</li><li><strong>Choose what to carry.</strong> Rarest first, within your room.</li></ol><div class="controls"><button type="button" class="ghost" data-flow-back>Back</button><button type="button" class="ghost" data-flow-next>Next</button><button type="button" data-flow-play>Play from the start</button></div></div>
+<p>Two new things a carrier could see, both planned for row 80:</p>
+<ul><li><span class="term" tabindex="0" title="A small proof of work attached to a bundle. A full drop keeps the bundles that paid the most postage per byte, so a flood has to pay more than real mail did." data-def="A small proof of work attached to a bundle. A full drop keeps the bundles that paid the most postage per byte, so a flood has to pay more than real mail did.">Postage</span>: a small proof of work, cheap to check even on a Flipper. A full drop keeps the bundles that paid most per byte, so a flood of junk has to outpay real mail.</li><li>A <span class="term" tabindex="0" title="A hash on a bundle whose secret the recipient later releases at another drop, so every holder can delete the delivered bundle. Optional, because a watcher can learn the recipient passed by." data-def="A hash on a bundle whose secret the recipient later releases at another drop, so every holder can delete the delivered bundle. Optional, because a watcher can learn the recipient passed by.">delivery tag</span>: the recipient later releases a secret, at some other drop, that lets every holder delete a delivered bundle. Optional, because a watcher at that drop learns the recipient passed by.</li></ul>
+<p>And three tiers of who may read, decided by the envelope alone: <strong>public</strong> (signed, not encrypted), <strong>circle</strong> (encrypted to a group's key), and <strong>private</strong> (today's envelope). Circle and private bundles look identical from outside.</p>
+<p>A seeded simulation in the design (<code>docs/design/sneakernet-drops/</code>) tests these rules, not real code. What it found, in order of size: linking towers by radio added 14 points of delivery; postage held delivery at 61% under a flood that took it to 39% without; carrying rarest first added 4 points and arrived 12 ticks sooner. It also found that people who only carry their own mail get it as well as those who carry for others, which is why the design pays couriers in something physical, like charge at a tower.</p>
+<div class="quiz"><p class="t">Check yourself</p><p>Which of these can you use today?</p><ol class="opts-static" type="A"><li>Postage on bundles at a shared drop.</li><li>A Flipper Zero courier app.</li><li><code>sn send --drop</code> to leave a bundle that names nobody.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="Planned, row 80.">Postage on bundles at a shared drop.</button><button type="button" data-quiz-opt data-correct="false" data-why="Planned, row 83.">A Flipper Zero courier app.</button><button type="button" data-quiz-opt data-correct="true" data-why="Built in sn (SPEC §6.2).">sn send --drop to leave a bundle that names nobody.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> C. Sending to the drop is built; postage, the courier app and towers are planned.</p></div>
+</section>
+
+<section class="module" id="limits" aria-labelledby="h-limits"><h2 id="h-limits">8. The honest limits</h2>
+<p class="why">Why care: a tool that oversells its protection gets people hurt. These are the limits the design and the code state about themselves.</p>
+<ul>
+<li><strong>Not yet post-quantum.</strong> Keys are X25519 and Ed25519. A stick kept until quantum computers can break those could be opened then. Every key <code>sn</code> shows says "Not yet post-quantum."; the opt-in post-quantum mode is planned (row 78).</li>
+<li><strong>It can't hide the handover.</strong> Sneakernet can't hide that one person handed another a card. Someone watching a drop sees when bundles appear and roughly how big they are, and a camera sees who stands there.</li>
+<li><strong>A signature proves who sent it.</strong> There is no deniability: the reader can show anyone that you signed a note. <code>sn</code> says so the first time you send.</li>
+<li><strong>Mailboxes link bundles to one contact.</strong> Bundles to the same mailbox can be seen to go to the same place, though not whose it is. <code>--drop</code> avoids even that, at the cost of every reader trying every drop bundle.</li>
+<li><strong>Your machine and your passphrase.</strong> A lost stick holds only sealed bundles. A lost laptop with your key and a weak passphrase is a lost key. A tampered offline machine is out of scope.</li>
+<li><strong>Keys don't expire or travel as revocations yet.</strong> <code>sn</code> makes keys with no expiry, and sending a revocation as a blind bundle is designed, not built. And expiry, for keys that have one (GnuPG's, say), is judged at the time a signature claims, which the signer sets, so the holder of an expired key can date a signature back.</li>
+<li><strong>Not real-time.</strong> It is letters, not a conversation. Mail and chat are for when a network is there.</li>
+<li><strong>The online drop has no postage yet.</strong> It fills and then refuses until bundles expire; the hourly allowance is the only brake on one member filling it.</li>
+</ul>
+<div class="quiz"><p class="t">Check yourself</p><p>You hand a friend a stick in a café that has cameras. What does Sneakernet protect?</p><ol class="opts-static" type="A"><li>That you met at all.</li><li>What is on the stick, and whom each bundle is for.</li><li>Both.</li></ol><div class="opts"><button type="button" data-quiz-opt data-correct="false" data-why="The handover itself is out of scope.">That you met at all.</button><button type="button" data-quiz-opt data-correct="true" data-why="The content and the recipients are sealed.">What is on the stick, and whom each bundle is for.</button><button type="button" data-quiz-opt data-correct="false" data-why="A camera sees the handover; only your own care helps there.">Both.</button></div><p class="feedback" role="status" aria-live="polite"></p><p class="answer"><strong>Answer:</strong> B. The seal protects content and recipients. Being seen together is something only your own care can help with.</p></div>
+</section>
+
+<section class="module" id="glossary" aria-labelledby="h-glossary"><h2 id="h-glossary">Glossary</h2><dl class="glossary">
+<dt>Bundle</dt><dd>What travels: a BPv7 bundle in Sneakernet's narrow profile, with one envelope as its payload.</dd>
+<dt>BPv7</dt><dd>Bundle Protocol version 7 (RFC 9171), the IETF's format for networks where messages wait for the next link.</dd>
+<dt>Envelope</dt><dd>One OpenPGP message: signed inside, encrypted to hidden recipients with nine packets, padded to a fixed size.</dd>
+<dt>OpenPGP</dt><dd>The standard for signed and encrypted messages (RFC 9580), also used by n3xu5 mail, WebCraft and GnuPG.</dd>
+<dt>Mailbox</dt><dd>A Sneakernet address, <code>dtn://sn/</code> and 26 letters, made fresh for each contact from a kept mailbox key.</dd>
+<dt>The drop address</dt><dd><code>dtn://sn/~drop</code>: the address of a bundle that names nobody. Every reader tries it.</dd>
+<dt>Blind bundle</dt><dd>A bundle sent to the drop address, made with <code>sn send --drop</code>.</dd>
+<dt>Bearer</dt><dd>A way bundles move: a folder, QR codes and paper today; radios and the internet planned.</dd>
+<dt>Contact card</dt><dd>A <code>.sncard</code> file: a chosen name, a fresh mailbox, a public key.</dd>
+<dt>Safety number</dt><dd>Six groups of five digits from both cards. Matching numbers mean neither card was swapped.</dd>
+<dt>Seen-set</dt><dd>The list of envelope ids you have opened, so a copy is refused the second time.</dd>
+<dt>Uniform Resources</dt><dd>A scheme for spreading data over many QR codes, readable in any order with some missing.</dd>
+<dt>Bytewords</dt><dd>256 four-letter words, one per byte, printed under each code so a page can be typed in.</dd>
+<dt>Drop</dt><dd>A shared place where bundles are left for anyone to pick up. n3xu5's online drop is one.</dd>
+<dt>Tower</dt><dd>Planned: a powered box with storage-only ports that syncs with sticks and handhelds.</dd>
+<dt>Courier</dt><dd>Anyone carrying other people's bundles. In the planned courier mode, they hold no keys.</dd>
+<dt>Postage</dt><dd>Planned: a small proof of work on a bundle, so floods cost more than real mail.</dd>
+<dt>Delivery tag</dt><dd>Planned: a secret the recipient releases so holders can delete a delivered bundle.</dd>
+<dt>Post-quantum</dt><dd>Cryptography meant to hold against quantum computers. Sneakernet's keys aren't yet, and say so.</dd>
+</dl></section>
+</main>
+<footer class="end"><p>Describes Sneakernet as of 2026-12-23: n3xu5-rs at f531a63, sneakernet at 866fbaf. Part of Learn on n3xu5.art. Work in progress. The source is public at <a href="https://github.com/n3xu5-art/sneakernet">github.com/n3xu5-art/sneakernet</a>. For how n3xu5 keeps your own keys, see <a href="../your-keys/">Your keys</a>.</p></footer>
+</body>
+</html>

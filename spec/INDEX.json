@@ -23,7 +23,7 @@
     },
     {
       "id": "licences-and-advisories",
-      "title": "Dependencies carry GPL-3.0-compatible licences and no unreviewed advisories",
+      "title": "Dependencies carry allowed licences and no unreviewed advisories",
       "kind": "standard",
       "status": "active",
       "stage": "rubedo",

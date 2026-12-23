@@ -207,7 +207,7 @@ exit &quot;$rc&quot;</code></pre></figure>
       &quot;npm *&quot;: &quot;deny&quot;</code></pre></figure>
 <div class="plain"><p class="t">in plain English</p><ul><li><code>git push</code>, <code>git commit</code> and <code>git add</code>: the model cannot publish or record its own work.</li><li><code>cargo add</code>, <code>cargo install</code>, <code>npm</code>, <code>npx</code>: it cannot bring new code into the project.</li><li><code>just deploy*</code> and <code>wrangler*</code>: it cannot deploy.</li><li><code>find ... -exec</code> and <code>-delete</code>: the usual back doors for running or deleting things through an allowed command.</li></ul></div>
 <p>The rules file explains what the model sees when it hits a fence:</p>
-<figure class="code"><figcaption>AGENTS.md, lines 76–79</figcaption><pre tabindex="0"><code>- Bash is an allowlist: anything unlisted is **denied**. The call fails with an error naming
+<figure class="code"><figcaption>AGENTS.md, lines 78–81</figcaption><pre tabindex="0"><code>- Bash is an allowlist: anything unlisted is **denied**. The call fails with an error naming
   the rule, and you carry on with an allowed command or the read/edit tools. No `echo`,
   `printf`, `sed -i`, `cp` or `mv`; use the edit tool. When a task genuinely needs a command
   that isn&#x27;t allowed, report it at the end instead of working around it.</code></pre></figure>

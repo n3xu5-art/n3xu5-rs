@@ -579,6 +579,7 @@ async fn month(
 {note}
 <a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a> <a href=\"/cal/?view=radial&z=month&y={y}&m={m}\">radial</a></div>
+{FEED_HINT}
 <div class=\"cal-nav\">
   <a href=\"/cal/?view=month&y={prev_y}&m={prev_m}\">← {prev_name} {prev_y}</a>
   <span class=\"month-label\">{month_name} {y}</span>
@@ -598,6 +599,10 @@ async fn month(
     );
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
 }
+
+/// The line on the month and radial views that leads to the feed box. That box is only on the
+/// list view, which phones never land on by themselves (hand test, 12-23).
+const FEED_HINT: &str = "<p class=\"hint feed-hint\"><a href=\"/cal/?view=list#feed\">get these events in your phone or calendar app →</a></p>";
 
 /// `new_feed`: a feed link just made, shown on this page only.
 async fn list(
@@ -749,9 +754,17 @@ async fn list(
             feeds.join(" · ")
         )
     };
-    let subscribe = "<strong>subscribe in Google/Apple Calendar (or any app):</strong> paste your private feed link in as
-a URL/\"from URL\" calendar subscription — it includes every crew event you can see, not just public ones,
-so it's the closest thing to \"replacing\" a normal calendar app right now.<br>";
+    let subscribe = "<span id=\"feed\"></span><strong>see these events in your phone or calendar app:</strong>
+<ol class=\"feed-steps\">
+<li>Make your private feed link here, then copy it (it's shown only once).</li>
+<li><strong>Google Calendar</strong> (this covers Android): on a computer, open calendar.google.com, then
+<em>Other calendars</em> → <em>+</em> → <em>From URL</em>, and paste. It shows up on your phone after that.</li>
+<li><strong>iPhone</strong>: Settings → Calendar → Accounts → Add Account → Other → <em>Add Subscribed
+Calendar</em>, and paste. <strong>Mac</strong>: Calendar → File → <em>New Calendar Subscription</em>.</li>
+<li>Any other app: look for \"subscribe\" or \"add calendar from URL\".</li>
+</ol>
+The feed has every event you can see, not just public ones. Calendar apps refresh it on their own
+schedule, often every few hours.<br>";
     let feed_note = match new_feed {
         Some(token) => format!(
             "{subscribe}

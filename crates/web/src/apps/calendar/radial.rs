@@ -24,7 +24,9 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use sqlx::SqlitePool;
 
-use super::{Ev, MONTHS, esc, expand, fmt_when, jsdate, project_ids, query_param, visible};
+use super::{
+    Ev, FEED_HINT, MONTHS, esc, expand, fmt_when, jsdate, project_ids, query_param, visible,
+};
 use crate::error::AppError;
 use crate::session::Session;
 
@@ -871,6 +873,7 @@ pub(super) async fn page(
         "{STYLE}<h1>calendar — {handle}</h1>
 <a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month\">month</a> <a href=\"/cal/?view=list\">list</a> <a class=\"active\" href=\"{today_href}\">radial</a></div>
+{feed_hint}
 <div class=\"cal-nav\" data-rv-at=\"{mid}\">
   <a href=\"{prev}\" aria-label=\"previous {lname}\">← earlier</a>
   <span class=\"month-label\" id=\"rv-title\">{title_html}</span>
@@ -882,6 +885,7 @@ pub(super) async fn page(
 <h2>{events_heading}</h2>
 {events}",
         handle = esc(&sess.handle),
+        feed_hint = FEED_HINT,
         today_href = href(Level::Year, now, off),
         prev = href(p.level, prev_t, off),
         next = href(p.level, end, off),

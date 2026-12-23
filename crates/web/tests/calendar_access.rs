@@ -96,6 +96,28 @@ async fn an_event_shared_with_a_member_reads_the_same_everywhere() {
             .contains("Shared supper")
     );
 
+    // The month grid and the radial view show it too (#62 named all three; hand test 6, 12-23).
+    let (y, m): (i64, i64) = sqlx::query_as(
+        "SELECT CAST(strftime('%Y', starts_at, 'unixepoch') AS INTEGER),
+                CAST(strftime('%m', starts_at, 'unixepoch') AS INTEGER) FROM events WHERE id = ?",
+    )
+    .bind(ev)
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    for path in [
+        format!("/cal/?view=month&y={y}&m={m}"),
+        format!("/cal/?view=radial&z=month&y={y}&m={m}&d=1&off=0"),
+    ] {
+        let r = b.get(&path).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.body);
+        assert!(r.body.contains("Shared supper"), "{path}: {}", r.body);
+        assert!(
+            !c.get(&path).await.body.contains("Shared supper"),
+            "{path} shows alice an event that isn't hers"
+        );
+    }
+
     assert_eq!(
         b.get(&format!("/cal/event/{ev}.ics")).await.status,
         StatusCode::OK

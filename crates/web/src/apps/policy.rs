@@ -42,6 +42,72 @@ pub fn routes() -> Router<AppState> {
         .route("/canary", get(canary))
         .route("/canary.asc", get(canary_signed))
         .route("/canary/key.asc", get(canary_key))
+        .route("/.well-known/security.txt", get(security_txt))
+}
+
+/// RFC 9116 `security.txt`, from the operator's settings: `SECURITY_CONTACT` (one or more
+/// `mailto:`, `https:` or `tel:` URIs, comma-separated, required), and optionally
+/// `SECURITY_ENCRYPTION` and `SECURITY_POLICY` (each one `https:` URI). `404` until a valid
+/// contact is set, so no tenant publishes an address it didn't choose. `Expires` is always 180 days
+/// ahead, which RFC 9116 §2.5.5 allows (under a year).
+fn security_txt_body(get: impl Fn(&str) -> String, now: i64) -> Option<String> {
+    let uri_ok = |u: &str, schemes: &[&str]| {
+        (8..=300).contains(&u.len())
+            && schemes.iter().any(|s| u.starts_with(s))
+            && !u.chars().any(|c| c.is_whitespace() || c.is_control())
+    };
+    let contact = get("SECURITY_CONTACT");
+    let contacts: Vec<&str> = contact
+        .split(',')
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .collect();
+    if contacts.is_empty()
+        || !contacts
+            .iter()
+            .all(|c| uri_ok(c, &["mailto:", "https://", "tel:"]))
+    {
+        return None;
+    }
+    let mut out = String::new();
+    for c in contacts {
+        out.push_str(&format!("Contact: {c}\n"));
+    }
+    let p = super::jsdate::parts(now + 180 * 86_400);
+    out.push_str(&format!(
+        "Expires: {:04}-{:02}-{:02}T00:00:00Z\n",
+        p.year,
+        p.month0 + 1,
+        p.day
+    ));
+    for (key, field) in [
+        ("SECURITY_ENCRYPTION", "Encryption"),
+        ("SECURITY_POLICY", "Policy"),
+    ] {
+        let v = get(key);
+        let v = v.trim();
+        if uri_ok(v, &["https://"]) {
+            out.push_str(&format!("{field}: {v}\n"));
+        }
+    }
+    out.push_str("Preferred-Languages: en\n");
+    Some(out)
+}
+
+async fn security_txt(State(state): State<AppState>) -> Response {
+    let env = &state.0.env;
+    let get = |k: &str| env.get(k).cloned().unwrap_or_default();
+    match security_txt_body(get, crate::idp::now_secs() as i64) {
+        Some(body) => (
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "text/plain; charset=utf-8",
+            )],
+            body,
+        )
+            .into_response(),
+        None => AppError::not_found().into_response(),
+    }
 }
 
 /// What the canary page says, from the files and the clock. Every failure is shown, never hidden.
@@ -356,4 +422,62 @@ async fn report(
         ),
         StatusCode::OK,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::security_txt_body;
+
+    fn with(pairs: &[(&str, &str)]) -> impl Fn(&str) -> String {
+        let pairs: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        move |k| {
+            pairs
+                .iter()
+                .find(|(n, _)| n == k)
+                .map_or_else(String::new, |(_, v)| v.clone())
+        }
+    }
+
+    #[test]
+    fn security_txt_needs_a_valid_contact() {
+        assert!(security_txt_body(with(&[]), 0).is_none());
+        assert!(
+            security_txt_body(with(&[("SECURITY_CONTACT", "security@example.org")]), 0).is_none()
+        );
+        assert!(
+            security_txt_body(
+                with(&[("SECURITY_CONTACT", "mailto:a@example.org, javascript:x")]),
+                0
+            )
+            .is_none()
+        );
+        assert!(
+            security_txt_body(with(&[("SECURITY_CONTACT", "mailto:a b@example.org")]), 0).is_none()
+        );
+    }
+
+    #[test]
+    fn security_txt_lists_contacts_expiry_and_options() {
+        // 2026-12-23T00:00:00Z; 180 days on is 2027-06-21.
+        let now = 1_797_984_000;
+        let body = security_txt_body(
+            with(&[
+                (
+                    "SECURITY_CONTACT",
+                    "mailto:security@example.org, https://example.org/report",
+                ),
+                ("SECURITY_POLICY", "https://example.org/security"),
+                ("SECURITY_ENCRYPTION", "http://not-https.example.org/key"),
+            ]),
+            now,
+        )
+        .unwrap();
+        assert_eq!(
+            body,
+            "Contact: mailto:security@example.org\nContact: https://example.org/report\nExpires: 2027-06-21T00:00:00Z\nPolicy: https://example.org/security\nPreferred-Languages: en\n"
+        );
+    }
 }

@@ -267,6 +267,8 @@ const AUTH_ROUTES: &[&str] = &[
     "/apps",
     "/md.mjs",
     "/.well-known/matrix/*",
+    // n3xu5d's own (RFC 9116); on the apex it needs a Cloudflare route to n3xu5d like the rest.
+    "/.well-known/security.txt",
     "/argon2id.min.mjs",
     "/eff-wordlist.mjs",
     "/unlock.mjs",

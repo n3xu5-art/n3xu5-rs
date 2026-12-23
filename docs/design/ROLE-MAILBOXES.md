@@ -10,7 +10,7 @@ inbox inside n3xu5 over forwarding them to Gmail ("n3xu5 inbox", 2026-12-23).
 - Cloudflare Email Routing still hands every address to `workers/email-gate`. When n3xu5d's
   `/internal/mail/rcpt` answers `{"role": "<address>"}`, email-gate sends the message's text to
   `/internal/mail/role`, signed like every bridge request. Attachments are counted, never sent.
-- n3xu5d keeps it in `role_mail` (migration 0038) for `role_mail_days` (90 by default); the
+- n3xu5d keeps it in `role_mail` (migration 0040) for `role_mail_days` (90 by default); the
   hourly sweep deletes older rows. A replayed delivery is a duplicate, not a copy.
 - `/mcp` gains two read-only tools, `list_role_mail` and `get_role_mail`, for a token with the
   new `inbox` scope held by an **admin**. A member who isn't one gets nothing from the scope.

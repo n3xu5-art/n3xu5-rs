@@ -863,7 +863,8 @@ async fn inbox_post(
 }
 
 /// The member's inbox as one archive, as [`take_all`] gives the drop. Both count against the same
-/// [`TAKES_PER_HOUR`]: an archive of up to [`INBOX_CAP`] is as costly to send as the drop's.
+/// [`TAKES_PER_HOUR`]: one allowance for whole archives, so having an inbox doesn't double what a
+/// member may download in an hour.
 async fn take_inbox(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session else {
         return Ok(super::sign_in(&app.site, "/sneakernet/inbox"));

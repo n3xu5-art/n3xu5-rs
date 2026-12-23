@@ -1,0 +1,3 @@
+Reviewed-by: C
+
+Read 12-23 for the deploy: auth on all three drop routes, origin check on POST, per-member in-memory rate limit, 64 MB post cap and 512 MB drop cap, every file through sneakernet_bundle::Bundle::decode with FOLDER_CAP, keys hex-only (no path from user input), output escaped, no who-left-what record. Low, not blocking: concurrent posts can overshoot DROP_CAP by up to one post each (check then put); /sneakernet/drop.tar has no rate limit (members only).

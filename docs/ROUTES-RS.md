@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 314 (314 distinct method/path pairs)
+- **Registrations:** 315 (315 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -18,11 +18,11 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/.well-known/jmap` | `session` | `crates/web/src/jmap/session.rs:59` | site |
 | OPTIONS | `/.well-known/jmap` | `preflight` | `crates/web/src/jmap/session.rs:59` | site |
 | GET | `/.well-known/matrix/client` | `matrix_discovery` | `crates/web/src/apps/chat.rs:26` | site |
-| GET | `/.well-known/oauth-authorization-server` | `as_metadata` | `crates/web/src/oidc.rs:66` | idp |
+| GET | `/.well-known/oauth-authorization-server` | `as_metadata` | `crates/web/src/oidc.rs:69` | idp |
 | GET | `/.well-known/oauth-protected-resource` | `resource_metadata` | `crates/web/src/mcp.rs:64` | site |
 | GET | `/.well-known/oauth-protected-resource/mcp` | `resource_metadata` | `crates/web/src/mcp.rs:63` | site |
-| GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:65` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:95` | any |
+| GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:68` | idp |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:96` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |
@@ -212,8 +212,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/idp/passkey.mjs` | `script` | `crates/web/src/passkey.rs:48` | idp |
 | GET | `/idp/split.mjs` | `script` | `crates/web/src/split.rs:38` | idp |
 | ANY | `/index.html` | `root` | `crates/web/src/idp.rs:73` | idp |
-| POST | `/internal/mail` | `receive` | `crates/web/src/mail_bridge.rs:46` | site |
-| POST | `/internal/mail/rcpt` | `rcpt` | `crates/web/src/mail_bridge.rs:47` | site |
+| POST | `/internal/mail` | `receive` | `crates/web/src/mail_bridge.rs:48` | site |
+| POST | `/internal/mail/rcpt` | `rcpt` | `crates/web/src/mail_bridge.rs:49` | site |
+| POST | `/internal/mail/role` | `crate::role_mail::receive` | `crates/web/src/mail_bridge.rs:50` | site |
 | OPTIONS | `/jmap/api` | `session::preflight` | `crates/web/src/jmap/api.rs:36` | site |
 | POST | `/jmap/api` | `api` | `crates/web/src/jmap/api.rs:36` | site |
 | GET | `/jmap/download/{account}/{blob}/{name}` | `download` | `crates/web/src/jmap/api.rs:37` | site |
@@ -241,11 +242,11 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/mail/{*rest}` | `web` | `crates/web/src/apps/mail.rs:38` | site |
 | ANY | `/mcp` | `endpoint` | `crates/web/src/mcp.rs:62` | site |
 | GET | `/office.mjs` | `office_module` | `crates/web/src/apps/files.rs:49` | site |
-| GET | `/oidc/authorize` | `authorize_get` | `crates/web/src/oidc.rs:68` | idp |
-| POST | `/oidc/authorize` | `authorize_post` | `crates/web/src/oidc.rs:68` | idp |
-| GET | `/oidc/jwks.json` | `jwks` | `crates/web/src/oidc.rs:67` | idp |
-| POST | `/oidc/token` | `token` | `crates/web/src/oidc.rs:69` | idp |
-| GET | `/oidc/userinfo` | `userinfo` | `crates/web/src/oidc.rs:70` | idp |
+| GET | `/oidc/authorize` | `authorize_get` | `crates/web/src/oidc.rs:71` | idp |
+| POST | `/oidc/authorize` | `authorize_post` | `crates/web/src/oidc.rs:71` | idp |
+| GET | `/oidc/jwks.json` | `jwks` | `crates/web/src/oidc.rs:70` | idp |
+| POST | `/oidc/token` | `token` | `crates/web/src/oidc.rs:72` | idp |
+| GET | `/oidc/userinfo` | `userinfo` | `crates/web/src/oidc.rs:73` | idp |
 | GET | `/password` | `password_page` | `crates/web/src/idp.rs:76` | idp |
 | POST | `/password` | `password_change` | `crates/web/src/idp.rs:76` | idp |
 | GET | `/portal/login` | `login` | `crates/web/src/rp.rs:59` | site |

@@ -263,6 +263,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "upstream_logins",
     "oidc_refresh",  // 0036, connectors' refresh tokens
     "instance_keys", // 0037, the sealing key's fingerprint (review of #67)
+    "role_mail",     // 0038, mail to the co-op's role addresses
 ];
 
 #[tokio::test]

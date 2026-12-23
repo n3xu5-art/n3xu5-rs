@@ -235,7 +235,8 @@ enum ClientCmd {
         #[arg(long)]
         pkce_optional: bool,
         /// A scope beyond OIDC's this client may ask for (repeatable): `calendar` for the
-        /// Claude calendar connector (docs/CONNECTOR-CALENDAR.md).
+        /// Claude calendar connector (docs/CONNECTOR-CALENDAR.md), `inbox` for the role inbox
+        /// (docs/design/ROLE-MAILBOXES.md).
         #[arg(long = "scope")]
         extra_scopes: Vec<String>,
         /// Issue refresh tokens (30 days, single use), so a connector stays connected.

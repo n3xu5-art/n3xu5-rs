@@ -259,6 +259,10 @@ async fn leave(
         )
         .await;
     }
+    // The disk first: a post the disk refuses mustn't spend the member's hour.
+    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
+        return Ok(full);
+    }
     if !state
         .limiters()
         .await
@@ -269,9 +273,6 @@ async fn leave(
             StatusCode::TOO_MANY_REQUESTS,
         )
         .await;
-    }
-    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
-        return Ok(full);
     }
     let boundary = headers
         .get(header::CONTENT_TYPE)

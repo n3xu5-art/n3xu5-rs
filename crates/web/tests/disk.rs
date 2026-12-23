@@ -112,3 +112,26 @@ async fn open_sign_ups_get_the_smaller_quota() {
             .unwrap();
     assert_eq!(seeded, None, "existing members keep the default");
 }
+
+/// A Sneakernet post the disk refuses doesn't spend the member's hourly allowance (the
+/// allowance came in #105; the disk was checked after it, so a refusal blocked the member for
+/// up to an hour).
+#[tokio::test]
+async fn a_drop_post_the_disk_refuses_leaves_the_hours_allowance_whole() {
+    let s = state("min_free_bytes = 9223372036854775807").await;
+    let mut alice = member(&s, "alice");
+    let (ct, body) = multipart(
+        &[],
+        "bundle",
+        &[("big.bundle", &vec![7u8; 60 * 1024 * 1024])],
+    );
+    let r = alice
+        .send(
+            Request::post("/sneakernet/drop").header("content-type", ct),
+            Body::from(body),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::INSUFFICIENT_STORAGE, "{}", r.body);
+    // Alice is member 1 in the seed; the whole hour's 64 MiB is still hers.
+    assert!(s.limiters().await.allow_drop_bytes(1, 64 * 1024 * 1024));
+}

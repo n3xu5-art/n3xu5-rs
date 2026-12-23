@@ -461,3 +461,28 @@ too. Abuse reports, not caps, slow a member who sends badly (queue row 39).
   test event created, listed and deleted (hand test 9 passed). One small mismatch: the create reply
   names the visibility `crew` where the list says `private`. Hand tests 3 to 8 of
   `docs/deploys/2026-12-16.md` are Nova's. No config keys added (all take defaults).
+
+## 2026-12-23: `main` at `887fe0c` (sealed secrets step 2, Sneakernet on n3xu5, member pages private)
+
+- **Commit:** `887fe0c` (#88). `scripts/gate.sh full` passed on it at about 01:55 US Eastern: 927
+  tests, page parity, scenarios 30/30 on the reference and 67/67 on `n3xu5d`, review marks ok once
+  #84 (`498866e`) had its review note (read for the deploy; two low points recorded there, neither
+  blocking). Run from the laptop at about 02:12 US Eastern on Nova's go ("Ok if things look good
+  get started on this week's deploy and development", then for migration 0037: "Go ahead, no
+  stop"). Held an hour first while a registrar alert was checked: the read-only audit of
+  `n3xu5-box` found no sign of entry. Replaces `9fa86c4` (12-16).
+- **Before:** the reserved-handles count for #71 printed 0.
+- **Canary:** passed on a copy of live data (sso 303, site 200, `/terms` 200, `/api/files` 401,
+  `/join` 200). **Backup:** cold, `pre-deploy-n3xu5d-20261223T071240Z.tar` kept on the box (the
+  rollback copy; it predates 0037), uploaded to B2 and verified as
+  `daily/n3xu5d-20261223T071240Z.tar.age`.
+- **Migrations applied:** `0037_instance_keys`. Checked read-only afterwards: highest recorded
+  migration 37, `instance_keys` has 1 row.
+- **At start:** `sealed secrets moved to the current format rewritten=1 current=0 unopenable=0`
+  (#67) and `calendar feed links now stored hashed hashed=2` (#58). No warning or error in the log.
+- **Checked from outside:** site 200, `/sneakernet` 200, `/sneakernet/drop` 200 (the sign-in page
+  when signed out), sso 303, `/games/conquest` 303 signed out, Gitea 200.
+- **Rollback:** the command `redeploy.sh` prints restores the snapshot above and goes back to
+  `9fa86c4`, never older. Every member's calendar feed link would then need remaking (#58).
+- **Not done by the agent:** hand tests 3 to 10 of `docs/deploys/2026-12-23.md` are Nova's; the
+  `sn` `v0.1.0` tag and making the Gitea `sneakernet` repository public are her steps too.

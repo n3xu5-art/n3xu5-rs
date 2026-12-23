@@ -316,7 +316,7 @@ fn inbox_tools() -> Value {
             "title": "List the co-op's role mail",
             "description": "Mail to the co-op's role addresses (abuse@, security@, webmaster@, postmaster@), newest first: id, address, sender, subject, when it arrived, what sender checks said, and the first 300 characters, links defanged. Page with before.",
             "inputSchema": {"type": "object", "properties": {
-                "address": {"type": "string", "description": "Only this role address, e.g. abuse@n3xu5.art"},
+                "address": {"type": "string", "description": "Only this role address, as listed in the messages (abuse@ and the co-op's mail domain)"},
                 "before": {"type": "integer", "description": "Only messages older than this id, for the next page"},
                 "limit": {"type": "integer", "description": "How many, 1 to 100 (default 20)"},
             }},

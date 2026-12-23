@@ -120,22 +120,22 @@ upstream sign-in links (members relink).
 Without `--key-lost`, `n3x seal prune` counts (and with `--apply` removes) only stray rows that no
 key opens among ones that do, and refuses while the key looks wrong.
 
-## This week: 12-23 (a full week)
+## This week: 12-30
 
-Nova, 12-17: "Make it full." Drafted as a quiet, fix-only week; on 12-17 Nova made it a full
-week, so queue rows 7 (D-44 step 2), 47 (RS-129 prepared), 67 and 68 came forward. One migration
-may ship, 0037, only with Nova's yes (`docs/deploys/2026-12-23.md`). D-44 step 2 limits a rollback
-to `9fa86c4` or later, and with 0037 a rollback must restore the pre-deploy snapshot, as the
-command `redeploy.sh` prints does: the older build alone refuses a database that has 0037.
+Live is `887fe0c` (12-23), with migration 0037; the sealing key's fingerprint is on record, so
+another key file is refused at start (above). A rollback goes no further back than `9fa86c4`
+(D-44 step 2 re-sealed every secret) and, past 0037, only by restoring the pre-deploy snapshot,
+as the command `redeploy.sh` prints does.
 
-The list is `docs/deploys/2026-12-23.md`, kept by the agents through the week and re-checked
-against `main` on Tuesday 12-22; members' notes are `docs/deploys/2026-12-23-release-notes.md`.
-Live is `9fa86c4` (12-16). The 11-25 games branch and the 12-02 server list were cleared on 12-17:
-12-02 ran (`a624eb8`), 12-16 ran (`9fa86c4`), and both are recorded in `docs/TEST-DEPLOY.md`.
+The list is `docs/deploys/2026-12-30.md`, kept by the agents through the week and re-checked
+against `main` on Tuesday 12-29. Up to three migrations may ship, in this order and each its own
+yes: 0038 (one sharing model, #82, held for this window by Nova on 12-18), 0039 (Sneakernet
+mailboxes, #91), then role mail (#92). Before the window, run `PRAGMA foreign_key_check` on a
+copy of production with 0038 applied. Earlier windows are recorded in `docs/TEST-DEPLOY.md`.
 
 ## Separate steps: sign in through other providers (RS-129), each its own go
 
-The code is live since 12-16 (`9fa86c4`, RS-125 to RS-128); nothing shows until a provider is
+The code is live since 12-16 (RS-125 to RS-128, in `9fa86c4` and every deploy since); nothing shows until a provider is
 listed in the server's config. Design: `docs/design/UPSTREAM-SIGNIN.md` §11. One provider at a
 time, in the order Nova likes: GitHub, GitLab, Google. Each is a row on Nova's Steps
 (`n3xu5-upstream-github`, `-gitlab`, `-google`). Below, `<id>` is `github`, `gitlab` or

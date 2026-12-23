@@ -42,6 +42,16 @@ use crate::state::AppState;
 pub const LEAVES_PER_HOUR: u32 = 30;
 /// The most the drop holds, all bundles together.
 pub const DROP_CAP: u64 = 512 * 1024 * 1024;
+/// What one member may leave in an hour, in KiB: one full post. Filling the drop alone takes
+/// most of a working day, and keeps no record of who left what past the hour (audit
+/// 2026-12-23 §3.1). Postage (row 80) is the design's lasting answer (SNEAKERNET-DROPS §5).
+pub const DROP_KIB_PER_HOUR: u32 = 64 * 1024;
+/// The longest a bundle stays at the online drop, in days: the bundle format's default
+/// lifetime. A bundle meant to live longer is still carried by whoever took it; the drop only
+/// stops holding it, as any drop may (audit 2026-12-23 §3.1).
+pub const DROP_STAY_DAYS: i64 = 30;
+/// How often a member may take the whole drop as one archive in an hour (audit 2026-12-23 §3.3).
+pub const TAKES_PER_HOUR: u32 = 6;
 /// The largest post: a few bundles at once.
 const MAX_POST: usize = 64 * 1024 * 1024;
 /// The most files one post may carry.
@@ -74,14 +84,14 @@ struct Held {
 }
 
 /// The day a bundle expires, as a Unix day: from the day it was made (or today, for a bundle
-/// with no date) plus its lifetime, and never more than a year and a day from today.
+/// with no date) plus its lifetime, and never more than [`DROP_STAY_DAYS`] from today.
 fn expires(bundle: &Bundle, today: i64) -> i64 {
     let start = bundle
         .created_day()
         .and_then(|d| i64::try_from(d).ok())
         .map_or(today, |d| d + DTN_EPOCH_DAY);
     let days = i64::try_from(bundle.lifetime().as_secs().div_ceil(86_400)).unwrap_or(i64::MAX);
-    start.saturating_add(days).min(today + 366)
+    start.saturating_add(days).min(today + DROP_STAY_DAYS)
 }
 
 /// `drop/<day>/<sha>.bundle` → `(day, sha)`; `None` for anything else.
@@ -179,7 +189,7 @@ async fn drop_body(store: &Store, note: &str) -> Result<String, AppError> {
     };
     Ok(format!(
         "<h1>The n3xu5 drop</h1>
-{note}<p>A drop for <a href=\"/sneakernet\">Sneakernet</a> bundles, reached over the internet. n3xu5 can't open them and keeps no record of who left or took what. Bundles go when they expire.</p>
+{note}<p>A drop for <a href=\"/sneakernet\">Sneakernet</a> bundles, reached over the internet. n3xu5 can't open them and keeps no record of who left or took what. Bundles go when they expire, or after 30 days here, whichever comes first.</p>
 <h2>Take</h2>
 {take}
 <h2>Leave</h2>
@@ -248,6 +258,20 @@ async fn leave(
             StatusCode::TOO_MANY_REQUESTS,
         )
         .await;
+    }
+    if !state
+        .limiters()
+        .await
+        .allow_drop_bytes(sess.user_id.0, body.len() as u64)
+    {
+        return answer(&state, &sess,
+            "<p class=\"err\" role=\"alert\">That's a lot of leaving for one hour. Try again later.</p>".into(),
+            StatusCode::TOO_MANY_REQUESTS,
+        )
+        .await;
+    }
+    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
+        return Ok(full);
     }
     let boundary = headers
         .get(header::CONTENT_TYPE)
@@ -365,8 +389,15 @@ async fn answer(
 /// Everything at the drop as one ustar archive: `README.txt` and `bundles/<sha>.bundle`, the
 /// folder `sn take` reads. Streamed a bundle at a time.
 async fn take_all(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
-    if app.session.is_none() {
+    let Some(sess) = app.session else {
         return Ok(super::sign_in(&app.site, "/sneakernet/drop"));
+    };
+    if !state
+        .limiters()
+        .await
+        .allow(Bucket::Take, &format!("m{}", sess.user_id.0))
+    {
+        return Ok(AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response());
     }
     let readme = readme(app.site.domain());
     let store = state.store().await;
@@ -444,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bundle_expires_by_its_own_date_and_never_more_than_a_year_on() {
+    fn a_bundle_expires_by_its_own_date_and_stays_no_more_than_thirty_days() {
         let today = 20_500;
         let undated = Bundle::new(
             &Mailbox::BLIND,
@@ -460,5 +491,13 @@ mod tests {
             i64::try_from(dated.created_day().expect("dated")).expect("fits") + DTN_EPOCH_DAY;
         assert_eq!(expires(&dated, made + 5), made + 1);
         assert_eq!(expires(&undated, i64::MAX - 400), i64::MAX - 400 + 3);
+        let long = Bundle::new(
+            &Mailbox::BLIND,
+            vec![1],
+            Duration::from_secs(86_400 * 365),
+            false,
+        )
+        .expect("a bundle");
+        assert_eq!(expires(&long, today), today + DROP_STAY_DAYS);
     }
 }

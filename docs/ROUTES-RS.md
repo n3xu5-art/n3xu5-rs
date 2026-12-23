@@ -295,10 +295,10 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/sites/{id}/people` | `people` | `crates/web/src/apps/site_pages.rs:53` | site |
 | POST | `/sites/{id}/settings` | `settings` | `crates/web/src/apps/site_pages.rs:54` | site |
 | POST | `/sites/{id}/versions/{v}/delete` | `delete_version` | `crates/web/src/apps/site_pages.rs:56` | site |
-| GET | `/sneakernet` | `guide` | `crates/web/src/apps/sneakernet.rs:59` | site |
-| GET | `/sneakernet/drop` | `drop_page` | `crates/web/src/apps/sneakernet.rs:60` | site |
-| POST | `/sneakernet/drop` | `leave` | `crates/web/src/apps/sneakernet.rs:60` | site |
-| GET | `/sneakernet/drop.tar` | `take_all` | `crates/web/src/apps/sneakernet.rs:66` | site |
+| GET | `/sneakernet` | `guide` | `crates/web/src/apps/sneakernet.rs:69` | site |
+| GET | `/sneakernet/drop` | `drop_page` | `crates/web/src/apps/sneakernet.rs:70` | site |
+| POST | `/sneakernet/drop` | `leave` | `crates/web/src/apps/sneakernet.rs:70` | site |
+| GET | `/sneakernet/drop.tar` | `take_all` | `crates/web/src/apps/sneakernet.rs:76` | site |
 | GET | `/spaces` | `spaces_list` | `crates/web/src/apps/groups.rs:42` | site |
 | GET | `/spaces/` | `spaces_list` | `crates/web/src/apps/groups.rs:43` | site |
 | GET | `/spaces/{id}` | `space_page` | `crates/web/src/apps/groups.rs:44` | site |

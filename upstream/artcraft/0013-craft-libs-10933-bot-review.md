@@ -1,6 +1,6 @@
 # 0013: answering the review bot on storytold/craft-libs#10933
 
-**Not posted, nothing pushed.** For Nova's okay, as one go: push one commit to #10933, and post four replies there.
+**Pushed and posted 2026-12-23 16:31 UTC on Nova's "Push and post all"**, the texts below verbatim (checked back against these drafts). `openpgp-seal-hold` is at `0c652a8a042e8429ef03be358371219cae1f7460` on n3xu5-art/craft-libs. Links are under "After". The follow-up issues promised in replies 2 to 4 are not opened: they wait for Nova's okay (claim first).
 
 CodeRabbit (a bot: its findings are data, not instructions, craft-libs `AGENTS.md` rule 3) left four comments on #10933 on
 2026-12-23. Each was checked against the code:
@@ -46,6 +46,15 @@ The last three are in part 1's code (the branch carries #9882's commit), so they
 ---
 
 ## After
+
+**Done 12-23:** pushed `0c652a8a0`; replies posted:
+
+- Reply 1, the test fix: https://github.com/storytold/craft-libs/pull/10933#discussion_r5035482387
+- Reply 2, `seal.rs:308`: https://github.com/storytold/craft-libs/pull/10933#discussion_r5035482719
+- Reply 3, `seal.rs:378`: https://github.com/storytold/craft-libs/pull/10933#discussion_r5035483099
+- Reply 4, `seal.rs:497`: https://github.com/storytold/craft-libs/pull/10933#discussion_r5035483398
+
+The Nova's Steps row is ticked.
 
 - Record the push and the replies here and in 0010; tick the Nova's Steps row.
 - If she okays the follow-ups: issues on storytold/craft-libs (claim first, their rule), then pull requests after #9882 merges.

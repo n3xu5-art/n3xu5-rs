@@ -41,6 +41,7 @@ Nova, 12-17: "Make it full." The week to 12-23 is a full week, not fix-only. Row
 | 83 | Sneakernet SN-13: the Flipper `courier` app, courier mode (no keys): mass storage at towers, NFC drops, the CH376 host module for USB drops, the screens | S | C | SNEAKERNET-DROPS §6 | After row 81; build tools and recorded exchanges first, hardware when Nova has one |
 | 84 | Sneakernet SN-14: reader mode on the handheld: keys under a PIN, trial decryption measured, "Forget keys" | C | C (separate agent) | SNEAKERNET-DROPS §6.1, §6.2 | After rows 80, 83 |
 | 85 | Sneakernet SN-15: the Scuttlebutt (public tier only) and NFC edges | S | C | SNEAKERNET-DROPS §9 | After row 81 |
+| 86 | Audit 12-23 §3.1-3.3: a per-member daily allowance at the Sneakernet drop (bytes, counted in the limiter, nothing on disk), 30 days at most there, `disk::refuse` before `put`, a limit on `drop.tar`; game pages that compute run in `spawn_blocking` behind a per-IP bucket | C | C | `docs/audit-2026-12-23.md` §3 | For the 12-30 window. Not §3 (no sign-in, crypto, mail or DNS) |
 
 ## Waiting on Nova
 

@@ -79,8 +79,15 @@ fn page_now(app: App, uri: axum::http::Uri) -> Response {
     super::doc("conquest", &body, StatusCode::OK, app.session.as_ref(), "")
 }
 
+/// A territory's name as players read it: the map file's `reef-1` is "Reef 1".
 fn name_of(game: &Conquest, node: Node) -> String {
-    game.graph().name(node).unwrap_or_default()
+    capital(
+        &game
+            .graph()
+            .name(node)
+            .unwrap_or_default()
+            .replace('-', " "),
+    )
 }
 
 /// `name (owner, troops)`, as a link's words.
@@ -197,12 +204,12 @@ fn actions(game: &Conquest, g: &str, picked: Option<Node>) -> String {
                         if let Action::Attack { from: f, to, dice } = a
                             && *f == from
                         {
-                            let s = if *dice == 1 { "" } else { "s" };
+                            let word = if *dice == 1 { "die" } else { "dice" };
                             items.push(act_link(
                                 g,
                                 a,
                                 &format!(
-                                    "Attack {} from {} with {dice} die{s}",
+                                    "Attack {} from {} with {dice} {word}",
                                     describe(game, *to),
                                     name_of(game, from)
                                 ),
@@ -447,7 +454,9 @@ fn drawn(game: &Conquest, g: &str, picked: Option<Node>) -> String {
 }
 
 fn regions(game: &Conquest) -> String {
-    let mut out = String::from("<h2>The map</h2>\n");
+    let mut out = String::from(
+        "<details class=\"cq-words\"><summary>The map in words: every territory, its holder and its borders</summary>\n",
+    );
     for (name, nodes) in game.regions() {
         let first = nodes.first().and_then(|&n| game.owner(n));
         let whole = first.filter(|&s| nodes.iter().all(|&n| game.owner(n) == Some(s)));
@@ -455,7 +464,11 @@ fn regions(game: &Conquest) -> String {
             Some(s) => format!(", held whole by {}", seat_name(s)),
             None => String::new(),
         };
-        out.push_str(&format!("<h3>{}{}</h3>\n<ul>", super::esc(name), note));
+        out.push_str(&format!(
+            "<h3>{}{}</h3>\n<ul>",
+            super::esc(&capital(name)),
+            note
+        ));
         for &n in nodes {
             let who = game.owner(n).map_or(String::new(), seat_name);
             let near: Vec<String> = game
@@ -473,6 +486,7 @@ fn regions(game: &Conquest) -> String {
         }
         out.push_str("</ul>\n");
     }
+    out.push_str("</details>\n");
     out
 }
 

@@ -184,3 +184,69 @@ async fn leaving_is_limited_per_member_per_hour() {
         StatusCode::OK
     );
 }
+
+/// What the drop keeps: a bundle past its day goes the next time anyone looks, and so does
+/// anything in its folder that isn't a bundle it named; neither reaches the archive.
+#[tokio::test]
+async fn expired_bundles_and_strays_go_when_the_drop_is_next_read() {
+    use n3xu5_store::{Key, Namespace};
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    let fresh = bundle(b"still good");
+    assert_eq!(
+        leave(&mut alice, &[("fresh.bundle", &fresh)]).await.status,
+        StatusCode::OK
+    );
+
+    let store = state.store().await;
+    let yesterday = n3xu5_web::ratelimit::utc_day() - 1;
+    let old = Key::parse(&format!("drop/{yesterday}/{}.bundle", "a".repeat(64))).unwrap();
+    let stray = Key::parse("drop/notes.txt").unwrap();
+    for key in [&old, &stray] {
+        store
+            .put(Namespace::Sneakernet, key, bundle(b"old").into())
+            .await
+            .unwrap();
+    }
+
+    let (_, _, tar) = alice.get_bytes("/sneakernet/drop.tar").await;
+    let names: Vec<String> = untar(&tar).into_iter().map(|f| f.0).collect();
+    assert_eq!(
+        names.len(),
+        2,
+        "README and the fresh bundle only: {names:?}"
+    );
+    for key in [&old, &stray] {
+        assert!(
+            store
+                .get(Namespace::Sneakernet, key)
+                .await
+                .unwrap()
+                .is_none(),
+            "{} is removed",
+            key.as_str()
+        );
+    }
+}
+
+/// One post carries at most 64 files; the rest are named as not kept, and the first 64 are.
+#[tokio::test]
+async fn one_post_keeps_at_most_sixty_four_files() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    let bundles: Vec<Vec<u8>> = (0u32..65).map(|i| bundle(&i.to_be_bytes())).collect();
+    let names: Vec<String> = (0..65).map(|i| format!("b{i}.bundle")).collect();
+    let files: Vec<(&str, &[u8])> = names
+        .iter()
+        .zip(&bundles)
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    let r = leave(&mut alice, &files).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("Left 64 bundles."), "{}", r.body);
+    assert!(
+        r.body.contains("b64.bundle: only 64 files at a time"),
+        "{}",
+        r.body
+    );
+}

@@ -9,7 +9,7 @@ use n3xu5_board::place::{PlaceGame, PlaceMove, PlaceRules, encode_moves, replay}
 use n3xu5_board::{DISC, Outcome, Side};
 
 use super::App;
-use super::games::{disc, query};
+use super::games::{Computed, disc, off_thread, query};
 
 /// Longer than any real game (64 moves is 128 characters); refused before replaying.
 const MAX_M: usize = 300;
@@ -64,20 +64,20 @@ impl Kind {
     }
 }
 
-pub async fn four(app: App, OriginalUri(uri): OriginalUri) -> Response {
-    page(app, &uri, Kind::Four)
+pub async fn four(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
+    off_thread(move || page(app, &uri, Kind::Four)).await
 }
 
-pub async fn reversi(app: App, OriginalUri(uri): OriginalUri) -> Response {
-    page(app, &uri, Kind::Reversi)
+pub async fn reversi(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
+    off_thread(move || page(app, &uri, Kind::Reversi)).await
 }
 
-pub async fn tictactoe(app: App, OriginalUri(uri): OriginalUri) -> Response {
-    page(app, &uri, Kind::TicTacToe)
+pub async fn tictactoe(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
+    off_thread(move || page(app, &uri, Kind::TicTacToe)).await
 }
 
-pub async fn gomoku(app: App, OriginalUri(uri): OriginalUri) -> Response {
-    page(app, &uri, Kind::Gomoku)
+pub async fn gomoku(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
+    off_thread(move || page(app, &uri, Kind::Gomoku)).await
 }
 
 fn link(kind: Kind, moves: &[PlaceMove], two: bool) -> String {

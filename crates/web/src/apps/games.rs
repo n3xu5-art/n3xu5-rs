@@ -5,15 +5,46 @@
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::{OriginalUri, State};
+use axum::extract::{FromRequestParts, OriginalUri, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use n3xu5_board::deck::Illegal;
 use n3xu5_board::{CROWNED_DISC, DISC, Game, Move, Outcome, Profile, Rules, Side};
 
 use super::App;
+use crate::ratelimit::Bucket;
 use crate::state::AppState;
+use crate::{AppError, ClientIp};
+
+/// The gate on a game page that computes: replaying a link and the computers' moves are CPU
+/// work for anyone, signed in or not, so each address gets `RL_GAME` (120 a minute by default; audit
+/// 2026-12-23 §3.2). A handler that takes it runs its work through [`off_thread`].
+pub struct Computed;
+
+impl FromRequestParts<AppState> for Computed {
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        let ip = parts
+            .extensions
+            .get::<ClientIp>()
+            .map_or("", |c| c.0.as_str());
+        if state.limiters().await.allow(Bucket::Game, ip) {
+            Ok(Computed)
+        } else {
+            Err(AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response())
+        }
+    }
+}
+
+/// Run a game page's work on the blocking pool, not on the async workers, so a burst of game
+/// requests can't stall sign-in and mail on the same server (audit 2026-12-23 §3.2).
+pub(super) async fn off_thread(work: impl FnOnce() -> Response + Send + 'static) -> Response {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| {
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "the game page failed").into_response()
+    })
+}
 
 /// How far ahead the computer looks, and how many positions one request may examine.
 const DEPTH: u32 = 6;
@@ -282,7 +313,11 @@ fn side_name(side: Side) -> &'static str {
     if side == Side::First { "Red" } else { "White" }
 }
 
-async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
+async fn checkers(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
+    off_thread(move || checkers_now(app, uri)).await
+}
+
+fn checkers_now(app: App, uri: axum::http::Uri) -> Response {
     let two = query(&uri, "two").is_some();
     let mut game = match query(&uri, "s") {
         None => Game::new(Rules::checkers()),

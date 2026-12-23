@@ -12,13 +12,13 @@ for anything under "Always the strongest model" in `WORKFLOW.md`.
 
 ## Ready
 
-Nova, 12-17: "Make it full." The week to 12-23 is a full week, not fix-only. Rows 7, 47, 67 and 68 were taken in that order and are in Done.
+Nova, 12-23: "Keep work moving forward … Run the audits and improvements that are due … then build planned or obviously needed additions, aiming at the Dec 30 deploy." The 12-23 audits are rows 86 and 87 and `docs/*-2026-12-23.md`; the window's list is `docs/deploys/2026-12-30.md`.
 
 | # | Task | Who | Reviewer | Brief | Notes |
 |---|---|---|---|---|---|
 | 1 | `just check` in `change-jar` and `sensitive-archive` | H | S | Do what `Native/littlebrother/justfile` and its `AGENTS.md` did: a gate that passes today, nothing in the app changed | **Waits on Nova:** both hold another session's uncommitted work (and sensitive-archive the archive itself). Never run anything that needs root, a key, or the network |
 | 3 | Stale pointers to `WebDev/n3xu5` | O or H | S | `docs/ARCHIVE-JS.md` step 4 | **Waits on step 3 (the archive itself, Nova's decision 4).** Checked 11-12: n3xu5-rs's 24 pointers are all still true while the repo is the live reference source. One repo per run; docs only |
-| 7 | D-44 step 3: drop the legacy branch and `chacha20poly1305` (root `Cargo.toml`, `deny.toml`) | C | C | `tasks/00-RESTACK.md` D-44 | **A week after step 2 is live** (step 2 merged 12-17, #67, ships 12-23; so 12-30 at the earliest). Check the 12-23 log's re-seal counts first: `unopenable` must be 0 or explained |
+| 7 | D-44 step 3: drop the legacy branch and `chacha20poly1305` (root `Cargo.toml`, `deny.toml`) | C | C | `tasks/00-RESTACK.md` D-44 | **A week after step 2 is live** (step 2 merged 12-17, #67, live 12-23 in `887fe0c`; so 12-30 at the earliest). Check the 12-23 log's re-seal counts first: `unopenable` must be 0 or explained |
 | 30 | AutoCraft pilot phase 1, first run: track `storytold/artcraft` and `storytold/figcraft`, sync, embed, then pipeline on and `runner serve` watched, through `~/DevOps/bin/autocraft-pilot.sh` | C | C | `~/DevOps/docs/AUTOCRAFT-PILOT.md` "Set up" | **Nova 12-02: update first.** Token and login done 11-25; paused 11-26. Before restarting: bring `OSS/staging/autocraft` to upstream's current main (726 commits behind; server Claude accounts removed upstream 11-25), C re-reads its write paths as on 11-25, then restart with the pipeline off |
 | 42 | RS-124: member sites in production (reserve `drafts`, Caddy certificates, DNS, register `webcraft`) | N | C | `tasks/TASKS.md` RS-124 | **RS-118–123 done 12-01; addresses decided 12-01 (MEMBER-SITES §2).** **Prepared 12-01; the 12-02 window didn't run (live still `31d80fc`), nor did 12-09, so it's 12-16:** runbook section "12-09" (renamed at row 50) and `deploy/member-sites.sh sites`. Her go per step |
 | 47 | RS-129: upstream sign-in in production, one provider at a time (GitHub, GitLab, Google) | N runs | C | runbook "Sign in through other providers"; Nova's Steps `n3xu5-upstream-github`, `-gitlab`, `-google` | **Prepared 12-17** (runbook section, three steps, SLIM line). The `SECRETS-MAP.md` line waits: that file holds another session's uncommitted work. Waits on Nova: her accounts, the secrets, a window. Done when each provider signs a throwaway account up, in and out on the box |
@@ -52,7 +52,7 @@ Each of these also has a step with links and commands in `human/steps.json`, sho
 |---|---|
 | Archiving the JS site, D-37: your go for the D1/R2 export, then deleting the dormant Workers and p0rkch0p-intake's (D-45) in the 11-25 window; archiving the GitHub repo in its settings | `docs/ARCHIVE-JS.md` |
 | Restore a backup downloaded from B2 | `docs/RUNBOOK-b2-restore.md` |
-| The weekly deploy, **Wednesday 12-23 01:00 ET** (a quiet week, fixes only; 12-16 ran, live `9fa86c4`) | `docs/deploys/2026-12-23.md`, the running list, re-checked against `main` on Tuesday 12-22 |
+| The weekly deploy, **Wednesday 12-30 01:00 ET** (12-23 ran, live `887fe0c` with 0037) | `docs/deploys/2026-12-30.md`, the running list, re-checked against `main` on Tuesday 12-29 |
 | Media library to B2 (12-01): plug in the Lexar; one `sudo` block (`/srv/media`, `user_allow_other`); crypt password into `Passwords.kdbx`; add the library in Jellyfin. Still open: the VPS's bandwidth, for members' Jellyfins later | `docs/design/MEDIA.md` top; Nova's Steps page |
 | Governance path | Vault `00-core/governance/governance-options.md` |
 | Review OpenCampus's charter draft before it's published | `WebDev/opencampus/docs/CHARTER.md` |

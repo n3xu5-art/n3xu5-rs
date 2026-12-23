@@ -3,6 +3,69 @@
   "version": 1,
   "steps": [
     {
+      "id": "n3xu5-deploy-12-30-signoff",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "anywhere",
+      "title": "Answer the confirmations for the 12-30 deploy",
+      "why": "Nothing goes out on Wednesday past an unanswered confirmation. Up to three migrations may ship this time, each its own yes. Claude re-checks the list against main on Tuesday 12-29.",
+      "due": "2026-12-29",
+      "how": [
+        {
+          "text": "Read the running list: every change since the 12-23 deploy, each with its Deploy review line and a flag where it touches sign-in, crypto, migrations, mail or DNS.",
+          "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/deploys/2026-12-30.md"
+        },
+        {
+          "text": "Answer each migration on its own: 0038 (one sharing model, #82), then 0039 (Sneakernet mailboxes, #91) if it has merged, then role mail (#92) if it has merged."
+        },
+        {
+          "text": "Answer the list in the chat with yes or not yet. A not yet on a migration holds it and every migration after it."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/deploys/2026-12-30.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-deploy-12-30",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Run the weekly deploy, Wednesday 12-30 at 01:00 Eastern",
+      "why": "Production changes only go out in the weekly window and only when you run them. 12-23 is live (887fe0c).",
+      "due": "2026-12-30",
+      "how": [
+        {
+          "text": "Deploy the server. It runs a canary on a copy of live data and takes a backup before it swaps; if either fails nothing changes.",
+          "command": "cd ~/DevOps/Native/n3xu5-rs && deploy/redeploy.sh"
+        },
+        {
+          "text": "Check it from outside. Both lines must say 200.",
+          "command": "curl -s -o /dev/null -w \"site %{http_code}\\n\" https://n3xu5.art/ && curl -s -o /dev/null -w \"sso %{http_code}\\n\" https://sso.n3xu5.art/.well-known/openid-configuration"
+        },
+        {
+          "text": "Sign in as yourself and open mail, files and settings."
+        },
+        {
+          "text": "If it didn't come up, run the one rollback command the deploy printed, then tell Claude what it said. Don't try a second deploy the same night."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/RUNBOOK-weekly-deploy.md"
+      },
+      "waits_on": [
+        "n3xu5-deploy-12-30-signoff"
+      ],
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
+    },
+    {
       "id": "n3xu5-deploy-12-23-signoff",
       "project": "n3xu5",
       "kind": "decide",
@@ -33,7 +96,8 @@
         "repo": "n3xu5-rs",
         "path": "docs/deploys/2026-12-23.md"
       },
-      "status": "open",
+      "status": "done",
+      "done_on": "2026-12-23",
       "added_on": "2026-12-17",
       "added_by": "Claude"
     },
@@ -68,7 +132,8 @@
       "waits_on": [
         "n3xu5-deploy-12-23-signoff"
       ],
-      "status": "open",
+      "status": "done",
+      "done_on": "2026-12-23",
       "added_on": "2026-12-17",
       "added_by": "Claude"
     },

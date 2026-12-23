@@ -14,6 +14,7 @@ use n3xu5_board::deck::{
     aspect_names, decode, encode, slot_letter,
 };
 
+use super::games::{Computed, off_thread};
 use super::{App, esc};
 
 /// The longest `g` read at all: a full game is about 200 characters.
@@ -204,7 +205,11 @@ fn status(game: &Game) -> String {
     )
 }
 
-pub async fn page(app: App, OriginalUri(uri): OriginalUri) -> Response {
+pub async fn page(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
+    off_thread(move || page_now(app, uri)).await
+}
+
+fn page_now(app: App, uri: axum::http::Uri) -> Response {
     let g = crate::util::query_pairs(&uri)
         .into_iter()
         .find(|(k, _)| k == "g")

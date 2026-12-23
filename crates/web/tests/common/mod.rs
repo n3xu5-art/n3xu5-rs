@@ -289,6 +289,9 @@ pub fn unix_now() -> u64 {
         .as_secs()
 }
 
+/// `RL_GAME` in the flow tests' seed: room for a whole game played through links.
+pub const GAME_LIMIT: u32 = 10_000;
+
 /// The shared seed with different auth and (optionally) token limits, in a temp file.
 pub fn relaxed_seed_with(limit: u32, token: Option<u32>) -> std::path::PathBuf {
     let mut seed: serde_json::Value = serde_json::from_str(
@@ -296,6 +299,8 @@ pub fn relaxed_seed_with(limit: u32, token: Option<u32>) -> std::path::PathBuf {
     )
     .unwrap();
     seed["rate_limits"]["RL_AUTH"]["limit"] = limit.into();
+    // Every request comes from one client IP, and some tests play whole games through links.
+    seed["rate_limits"]["RL_GAME"] = serde_json::json!({ "limit": GAME_LIMIT, "period": 60 });
     if let Some(token) = token {
         seed["rate_limits"]["RL_TOKEN"] = serde_json::json!({ "limit": token, "period": 60 });
     }

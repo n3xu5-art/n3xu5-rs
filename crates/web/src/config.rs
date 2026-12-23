@@ -568,6 +568,19 @@ pub struct RateLimits {
     /// load fetches many files; this only stops one client making the server work for ever.
     #[serde(rename = "RL_SITE_READ", default = "default_site_read_limit")]
     pub site_read: Limit,
+    /// Game pages that replay a link or run a computer's move, per client IP (IPv6 by /64)
+    /// (audit 2026-12-23 §3.2). A person playing clicks a move every few seconds; this only
+    /// stops one client keeping the server's CPU busy.
+    #[serde(rename = "RL_GAME", default = "default_game_limit")]
+    pub game: Limit,
+}
+
+/// 120 game pages a minute per client.
+fn default_game_limit() -> Limit {
+    Limit {
+        limit: 120,
+        period: 60,
+    }
 }
 
 /// 600 a minute per client.
@@ -620,6 +633,7 @@ impl Default for RateLimits {
             retired_send_min_age: None,
             doorbell: default_doorbell_limit(),
             site_read: default_site_read_limit(),
+            game: default_game_limit(),
         }
     }
 }

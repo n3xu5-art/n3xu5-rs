@@ -17,7 +17,7 @@ use n3xu5_board::play::Play;
 use n3xu5_board::seat::Seat;
 
 use super::App;
-use super::games::{self, Replayed, capital, fresh_seed, query, replayed, seat_name};
+use super::games::{self, Computed, Replayed, capital, fresh_seed, query, replayed, seat_name};
 
 const PATH: &str = "/games/commons";
 
@@ -41,7 +41,11 @@ fn refused(app: &App, why: &str) -> Response {
     games::refused(app, "Commons", "commons", PATH, why)
 }
 
-pub async fn page(app: App, OriginalUri(uri): OriginalUri) -> Response {
+pub async fn page(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
+    games::off_thread(move || page_now(app, uri)).await
+}
+
+fn page_now(app: App, uri: axum::http::Uri) -> Response {
     let Some(g) = query(&uri, "g") else {
         let seats = match query(&uri, "seats") {
             None => 2,

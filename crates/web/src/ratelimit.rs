@@ -26,6 +26,7 @@ pub struct Limiters {
     doorbell: DefaultKeyedRateLimiter<String>,
     site_read: DefaultKeyedRateLimiter<String>,
     drop: DefaultKeyedRateLimiter<String>,
+    game: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -130,6 +131,9 @@ pub enum Bucket {
     /// Keyed by member id: posts to n3xu5's Sneakernet drop (`apps::sneakernet`). Not
     /// configurable; in memory only, so no record of who left what outlives an hour.
     Drop,
+    /// Keyed by client IP: game pages that replay a link or run a computer's search
+    /// (`RL_GAME`, `apps::games::Computed`, audit 2026-12-23 §3.2).
+    Game,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -158,6 +162,7 @@ impl Limiters {
                 limit: crate::apps::sneakernet::LEAVES_PER_HOUR,
                 period: 3600,
             }),
+            game: limiter(limits.game),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
         }
@@ -231,6 +236,7 @@ impl Limiters {
             Bucket::Doorbell => &self.doorbell,
             Bucket::SiteRead => &self.site_read,
             Bucket::Drop => &self.drop,
+            Bucket::Game => &self.game,
         };
         l.check_key(&bucket_key(client)).is_ok()
     }
@@ -248,6 +254,7 @@ impl Limiters {
             &self.doorbell,
             &self.site_read,
             &self.drop,
+            &self.game,
         ] {
             l.retain_recent();
             l.shrink_to_fit();

@@ -1,7 +1,7 @@
 # 0014: three follow-up issues on craft-openpgp's `seal`  (project: storytold/craft-libs, shape: three issues, then a pull request each)
 
 Drafted 2026-12-23 by C, from Nova's "Yes" (relayed by the Remote control session, 12-23) to opening the three issues promised in
-replies 2 to 4 of [0013](0013-craft-libs-10933-bot-review.md). **Not posted.** Nova sees the exact text below before anything goes public.
+replies 2 to 4 of [0013](0013-craft-libs-10933-bot-review.md). **Posted 2026-12-23 17:10 UTC** on Nova's "Yes go ahead", by the Remote control session, titles and bodies verbatim (checked back): issue 1 [storytold/craft-libs#11056](https://github.com/storytold/craft-libs/issues/11056), issue 2 [#11057](https://github.com/storytold/craft-libs/issues/11057), issue 3 [#11058](https://github.com/storytold/craft-libs/issues/11058). Labels weren't set: the account can't set labels there. No claim comments yet.
 
 **Why three issues.** Each is a behaviour change to code that #9882 moves, so none can go into that move or into #10933
 (craft-contrib `standards/pull-requests.md` §2). They change different things and can each be reviewed alone, so one issue and one
@@ -147,6 +147,8 @@ Posted on an issue on the day its pull request's code starts, not before (`stand
 ---
 
 ## After it is posted
+
+**Done 12-23:** posted as #11056, #11057 and #11058 (links at the top); recorded in 0010.
 
 - Record each issue's link here and in 0010; one line in `STATE.md`.
 - Reply under the matching CodeRabbit thread only if Nova okays that separately (not part of this go).

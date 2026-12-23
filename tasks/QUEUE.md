@@ -42,6 +42,7 @@ Nova, 12-17: "Make it full." The week to 12-23 is a full week, not fix-only. Row
 | 84 | Sneakernet SN-14: reader mode on the handheld: keys under a PIN, trial decryption measured, "Forget keys" | C | C (separate agent) | SNEAKERNET-DROPS §6.1, §6.2 | After rows 80, 83 |
 | 85 | Sneakernet SN-15: the Scuttlebutt (public tier only) and NFC edges | S | C | SNEAKERNET-DROPS §9 | After row 81 |
 | 86 | Audit 12-23 §3.1-3.3: a per-member daily allowance at the Sneakernet drop (bytes, counted in the limiter, nothing on disk), 30 days at most there, `disk::refuse` before `put`, a limit on `drop.tar`; game pages that compute run in `spawn_blocking` behind a per-IP bucket | C | C | `docs/audit-2026-12-23.md` §3 | For the 12-30 window. Not §3 (no sign-in, crypto, mail or DNS) |
+| 87 | rPGP 0.21 to 0.23 with `aes-gcm` 0.11, `p256` 0.14, `rand` 0.10 and `getrandom` 0.4, as one change: the RustCrypto generation move that removes about 25 doubled crates | C | C (separate agent) | `docs/deps-2026-12-23.md` §3, §4 | **After row 7** (D-44 step 3), so the sealing code changes once. Crypto: `crates/pgp` re-verified line by line. Done when `cargo tree -d` is under 30 and the vectors and parity scenarios pass unchanged |
 
 ## Waiting on Nova
 

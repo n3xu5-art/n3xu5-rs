@@ -261,8 +261,9 @@ const POST_BASELINE_TABLES: &[&str] = &[
     // 0035: upstream sign-in (RS-125).
     "upstream_links",
     "upstream_logins",
-    "oidc_refresh",  // 0036, connectors' refresh tokens
-    "instance_keys", // 0037, the sealing key's fingerprint (review of #67)
+    "oidc_refresh",         // 0036, connectors' refresh tokens
+    "instance_keys",        // 0037, the sealing key's fingerprint (review of #67)
+    "sneakernet_mailboxes", // 0039, SN-4b: mailboxes registered to a member
 ];
 
 #[tokio::test]

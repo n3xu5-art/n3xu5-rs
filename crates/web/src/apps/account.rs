@@ -358,6 +358,13 @@ async fn delete_account(
         .await?;
     tx.commit().await?;
     let store = state.store().await;
+    // SN-4b: the member's Sneakernet inbox. No rows point at it, so it is listed after the rows
+    // are gone: a bundle a post was storing as the account went is caught too.
+    for k in super::sneakernet::inbox_keys(&store, uid).await? {
+        if let Err(e) = store.delete(Namespace::Sneakernet, &k).await {
+            tracing::warn!(error = %e, "account deletion: a stored object stays (unreachable)");
+        }
+    }
     for (ns, key) in objects {
         if let Ok(k) = Key::parse(&key)
             && let Err(e) = store.delete(ns, &k).await

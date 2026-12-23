@@ -57,6 +57,9 @@ helpers (§4), and doing the same cryptography in Rust and in JavaScript (§5).
 
 ## 3. The same crate in several versions (43)
 
+**12-23:** 54, and the release this section waits for is out: rPGP 0.23 is on the 0.11 line
+(`docs/deps-2026-12-23.md` §3). The move is queue row 87, after D-44 step 3.
+
 Almost all of it comes from the dependencies, not from us:
 
 | Family | Versions | Who pulls the old one | Verdict |

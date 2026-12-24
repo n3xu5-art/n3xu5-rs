@@ -119,7 +119,13 @@ impl RpSite {
     }
 }
 
-fn cookie(name: &str, value: &str, max_age: i64, path: &str, same_site: &str) -> HeaderValue {
+pub(crate) fn cookie(
+    name: &str,
+    value: &str,
+    max_age: i64,
+    path: &str,
+    same_site: &str,
+) -> HeaderValue {
     HeaderValue::from_str(&format!(
         "{name}={value}; Max-Age={max_age}; Path={path}; Secure; HttpOnly; SameSite={same_site}"
     ))

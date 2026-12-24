@@ -20,8 +20,8 @@ passes through n3xu5's server on its way to them and isn't kept. Share only what
    It says `Connected to n3xu5.art.` Leave it running. If Jellyfin isn't on this computer's port
    8096, say where it is: `--jellyfin 192.168.1.20:8096`.
 3. Open the Watch page again and press **Connect it**. It shows six digits. Enter them in your
-   Jellyfin, signed in as its administrator: tap your picture at the top right, then **Quick Connect** in
-   the menu that opens (it isn't under Settings).
+   Jellyfin, signed in as its administrator: tap your picture at the top right, then **Quick Connect**. On
+   a page of settings that doesn't list it, tap the picture again there.
 
 To take it all back: **Take n3xu5's key back** on the Watch page, and stop the program.
 

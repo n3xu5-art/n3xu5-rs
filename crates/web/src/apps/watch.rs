@@ -18,7 +18,7 @@ use axum::routing::{get, post};
 use n3xu5_core::{Domain, Role};
 use sqlx::SqlitePool;
 
-use super::{App, esc};
+use super::{App, Watcher, esc};
 use crate::ClientIp;
 use crate::error::AppError;
 use crate::idp::{new_token, origin_ok};
@@ -34,7 +34,6 @@ pub fn routes() -> Router<AppState> {
         .route("/watch", get(main).post(typed_code))
         .route("/watch/in/{handle}/{code}", get(sign_in))
         .route("/watch/code/{handle}/{code}", get(code_get).post(code_post))
-        .route("/watch/join/{token}", get(join_get).post(join_post))
         .route("/watch/link", get(tunnel::call_in))
         .route("/watch/server", post(server))
         .route("/watch/people", post(people))
@@ -43,11 +42,13 @@ pub fn routes() -> Router<AppState> {
 
 // ── shared ───────────────────────────────────────────────────────────────────────────────
 
-fn html(sess: &Session, body: &str, status: StatusCode) -> Response {
-    super::doc("watch", body, status, Some(sess), "")
+pub(super) fn html(sess: &Session, body: &str, status: StatusCode) -> Response {
+    // The menu leads to pages an unfinished account can't open.
+    let menu = (!sess.unfinished).then_some(sess);
+    super::doc("watch", body, status, menu, "")
 }
 
-fn note(sess: &Session, title: &str, words: &str, status: StatusCode) -> Response {
+pub(super) fn note(sess: &Session, title: &str, words: &str, status: StatusCode) -> Response {
     html(
         sess,
         &format!(
@@ -59,7 +60,7 @@ fn note(sess: &Session, title: &str, words: &str, status: StatusCode) -> Respons
     )
 }
 
-fn on(state: &AppState) -> Result<&Media, AppError> {
+pub(super) fn on(state: &AppState) -> Result<&Media, AppError> {
     state.0.media.as_ref().ok_or_else(AppError::not_found)
 }
 
@@ -76,7 +77,7 @@ fn signed_in(app: App, path: &str) -> Result<(Session, String), Box<Response>> {
     }
 }
 
-fn form(
+pub(super) fn form(
     sess: &Session,
     headers: &HeaderMap,
     body: &[u8],
@@ -93,7 +94,7 @@ fn form(
 }
 
 /// What went wrong with someone's Jellyfin, in words.
-fn trouble(e: &JfError) -> &'static str {
+pub(super) fn trouble(e: &JfError) -> &'static str {
     match e {
         JfError::Unreachable => {
             "That Jellyfin isn't answering. The computer it runs on may be off or offline."
@@ -161,7 +162,7 @@ fn spaced(code: &str) -> String {
 
 // ── /watch ───────────────────────────────────────────────────────────────────────────────
 
-async fn main(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+async fn main(Watcher(app): Watcher, State(state): State<AppState>) -> Result<Response, AppError> {
     on(&state)?;
     let (sess, coop) = match signed_in(app, "/watch") {
         Ok(s) => s,
@@ -171,7 +172,7 @@ async fn main(app: App, State(state): State<AppState>) -> Result<Response, AppEr
 }
 
 /// What the last form did, said at the top of the page.
-enum Said<'a> {
+pub(super) enum Said<'a> {
     Nothing,
     Good(&'a str),
     Bad(&'a str),
@@ -179,7 +180,7 @@ enum Said<'a> {
     Html(String),
 }
 
-async fn front(
+pub(super) async fn front(
     state: &AppState,
     sess: &Session,
     coop: &str,
@@ -211,7 +212,11 @@ async fn front(
     .fetch_all(&db)
     .await?;
     if open.is_empty() {
-        b.push_str("<p>Members can put their own Jellyfin at a n3xu5 address and share it. When someone adds you to theirs, it shows up here.</p>");
+        b.push_str(if sess.unfinished {
+            "<p>There's nothing here for you to watch right now. Ask whoever invited you.</p>"
+        } else {
+            "<p>Members can put their own Jellyfin at a n3xu5 address and share it. When someone adds you to theirs, it shows up here.</p>"
+        });
     } else {
         let mut options = String::new();
         for (handle, name) in &open {
@@ -257,6 +262,10 @@ async fn front(
              <input type=\"submit\" value=\"Next\"></form>"
         ));
     }
+    if sess.unfinished {
+        super::invite::unfinished(sess, &mut b);
+        return Ok(html(sess, &b, status));
+    }
     yours(state, media, &db, sess, coop, &mut b).await?;
     if sess.role == Role::Admin {
         operator_view(&db, media, coop, &mut b).await?;
@@ -298,10 +307,10 @@ async fn yours(
     if link.api_key_sealed.is_none() || media.connecting(link.id).is_some() {
         if let Some((_, code)) = media.connecting(link.id) {
             b.push_str(&format!(
-                "<form method=\"post\" action=\"/watch/server\"><p>In your own Jellyfin, signed in as an administrator, tap your picture at the top right. <b>Quick Connect</b> is in the menu that opens, just above <b>Sign Out</b>. (It isn't under Settings.) Enter:</p>\
+                "<form method=\"post\" action=\"/watch/server\"><p>In your own Jellyfin, signed in as an administrator, tap your picture at the top right and choose <b>Quick Connect</b>. Enter:</p>\
                  <h1>{}</h1><button name=\"do\" value=\"connected\">I've entered it</button> \
                  <button name=\"do\" value=\"connect\">Show a new code</button>\
-                 <p class=\"hint\">No such menu? In a browser, open your Jellyfin's address with <code>/web/#/quickconnect</code> after it. If it asks which user, choose yourself.</p></form>",
+                 <p class=\"hint\">On a page of settings that doesn't list it? Tap your picture again there: it's in the menu, just above Sign Out. Or, in a browser, open your Jellyfin's address with <code>/web/#/quickconnect</code> after it. If it asks which user, choose yourself.</p></form>",
                 spaced(&code)
             ));
         } else {
@@ -326,23 +335,32 @@ async fn yours(
         },
         traffic(sent_this_month(db, link.id).await?)
     ));
-    let on: Vec<(i64, String, i64)> = sqlx::query_as(
-        "SELECT u.id, u.handle, p.made_here FROM media_people p JOIN users u ON u.id = p.user_id
-          WHERE p.link_id = ? ORDER BY u.id != ?, u.handle",
+    let on: Vec<(i64, String, i64, i64)> = sqlx::query_as(
+        "SELECT u.id, u.handle, p.made_here, u.unfinished = 1 AND u.invited_by IS ?2
+           FROM media_people p JOIN users u ON u.id = p.user_id
+          WHERE p.link_id = ?1 ORDER BY u.id != ?2, u.handle",
     )
     .bind(link.id)
     .bind(link.user_id)
     .fetch_all(db)
     .await?;
     b.push_str("<h2>Who can watch</h2><table>");
-    for (id, handle, made_here) in &on {
+    for (id, handle, made_here, guest) in &on {
         let act = if *id == link.user_id {
             "you".to_string()
         } else {
             format!(
                 "<form class=\"bare\" method=\"post\" action=\"/watch/people\"><input type=\"hidden\" name=\"user\" value=\"{id}\">\
-                 <button name=\"do\" value=\"remove\" aria-label=\"Remove {0}\">Remove</button>{1}</form>",
+                 <button name=\"do\" value=\"remove\" aria-label=\"Remove {0}\">Remove</button>{1}{2}</form>",
                 esc(handle),
+                if *guest == 1 {
+                    format!(
+                        " <button name=\"do\" value=\"again\" aria-label=\"Send {} a new link\">Send a new link</button>",
+                        esc(handle)
+                    )
+                } else {
+                    String::new()
+                },
                 if *made_here == 1 {
                     " <span class=\"hint\">their watch history goes too</span>"
                 } else {
@@ -381,7 +399,7 @@ async fn yours(
          <input id=\"who\" name=\"handle\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"32\" required>{}\
          <p><button name=\"do\" value=\"add\">Add</button></p></form>\
          <form method=\"post\" action=\"/watch/people\"><p>Someone with no n3xu5 account yet? Send them a link. It works once, for {} days.</p>\
-         <label for=\"note\">Who it's for, to remind you</label><input id=\"note\" name=\"note\" maxlength=\"80\">\
+         <label for=\"note\">Their first name (they'll see it)</label><input id=\"note\" name=\"note\" maxlength=\"40\">\
          <p><button name=\"do\" value=\"invite\">Make a link</button></p></form>",
         if existing.is_empty() {
             String::new()
@@ -390,9 +408,13 @@ async fn yours(
         },
         state.0.config.limits.media.invite_days
     ));
+    // A used one is kept for a few minutes (`invite`), and isn't the owner's to cancel.
     let invites: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT token_hash, note, expires_at FROM media_invites
-          WHERE link_id = ? AND expires_at > unixepoch() ORDER BY expires_at",
+        "SELECT i.token_hash, COALESCE(u.handle || ', a new link', i.note), i.expires_at
+           FROM media_invites i LEFT JOIN users u ON u.id = i.user_id
+          WHERE i.link_id = ? AND i.expires_at > unixepoch()
+            AND (i.once_hash IS NULL OR i.user_id IS NULL)
+          ORDER BY i.expires_at",
     )
     .bind(link.id)
     .fetch_all(db)
@@ -466,7 +488,7 @@ fn program(media: &Media, link: &Link, b: &mut String) {
 
 /// The form on `/watch`: on to the page that asks before it approves.
 async fn typed_code(
-    app: App,
+    Watcher(app): Watcher,
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Bytes,
@@ -514,7 +536,7 @@ fn too_fast(sess: &Session) -> Response {
 /// Where a browser signing in on the link's host comes to say who it is. It changes nothing: it
 /// goes back with a grant only the tab that asked can use (`media::signin`).
 async fn sign_in(
-    app: App,
+    Watcher(app): Watcher,
     State(state): State<AppState>,
     axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     Path((handle, code)): Path<(String, String)>,
@@ -540,7 +562,7 @@ async fn sign_in(
 }
 
 async fn code_get(
-    app: App,
+    Watcher(app): Watcher,
     State(state): State<AppState>,
     axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     Path((handle, code)): Path<(String, String)>,
@@ -597,7 +619,7 @@ async fn code_get(
 }
 
 async fn code_post(
-    app: App,
+    Watcher(app): Watcher,
     State(state): State<AppState>,
     axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     Path((handle, code)): Path<(String, String)>,
@@ -648,7 +670,7 @@ async fn code_post(
 
 /// Put a member on a link, with `existing` as their Jellyfin account or a new one made for them.
 /// `Err` is what to tell whoever asked.
-async fn put_on(
+pub(super) async fn put_on(
     state: &AppState,
     media: &Media,
     db: &SqlitePool,
@@ -659,6 +681,21 @@ async fn put_on(
 ) -> Result<Result<(), &'static str>, AppError> {
     if account_on(db, link.id, user).await?.is_some() {
         return Ok(Ok(()));
+    }
+    // Whoever invited an unfinished account can still sign in to it, so it goes nowhere but
+    // their own Jellyfin.
+    let theirs: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM users u WHERE u.id = ?1 AND (u.unfinished = 0 OR u.invited_by IS ?2
+            AND NOT EXISTS (SELECT 1 FROM media_people p WHERE p.user_id = ?1))",
+    )
+    .bind(user)
+    .bind(link.user_id)
+    .fetch_optional(db)
+    .await?;
+    if theirs.is_none() {
+        return Ok(Err(
+            "That account came with an invitation to someone else's Jellyfin and isn't finished yet. Until it is, it only opens that one.",
+        ));
     }
     let cap = state.0.config.limits.media.people_per_link;
     if cap > 0 {
@@ -724,6 +761,13 @@ async fn put_on(
         }
     }
     Ok(Ok(()))
+}
+
+fn shown_once(url: &str) -> String {
+    format!(
+        "<div class=\"panel\" role=\"status\"><p>Send them this. It's shown only now, and works once, for whoever opens it first:</p><p><code>{}</code></p></div>",
+        esc(url)
+    )
 }
 
 async fn people(
@@ -807,6 +851,11 @@ async fn people(
             .bind(user)
             .fetch_optional(&db)
             .await?;
+            sqlx::query("DELETE FROM media_invites WHERE link_id = ? AND user_id = ?")
+                .bind(link.id)
+                .bind(user)
+                .execute(&db)
+                .await?;
             // Their account in the Jellyfin: gone, was there before n3xu5, or couldn't be deleted.
             let mut kept = false;
             let mut left = false;
@@ -842,23 +891,36 @@ async fn people(
             front(&state, &sess, &coop, Said::Good(s)).await
         }
         "invite" => {
-            let token = new_token();
-            let words: String = field("note").chars().take(80).collect();
-            sqlx::query(
-                "INSERT INTO media_invites (token_hash, link_id, note, expires_at)
-                 VALUES (?, ?, ?, unixepoch() + ? * 86400)",
+            let name: String = field("note")
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(40)
+                .collect();
+            let url = super::invite::make(&state, &db, &coop, link.id, name.trim(), None).await?;
+            front(&state, &sess, &coop, Said::Html(shown_once(&url))).await
+        }
+        "again" => {
+            // Only while the account is theirs to let in: made by their invitation, not finished.
+            let who: Option<(i64, String)> = sqlx::query_as(
+                "SELECT u.id, u.handle FROM users u JOIN media_people p ON p.user_id = u.id
+                  WHERE p.link_id = ? AND u.id = ? AND u.unfinished = 1 AND u.invited_by = ?",
             )
-            .bind(sha256_hex(&token))
             .bind(link.id)
-            .bind(words)
-            .bind(state.0.config.limits.media.invite_days)
-            .execute(&db)
+            .bind(field("user").parse::<i64>().unwrap_or(0))
+            .bind(link.user_id)
+            .fetch_optional(&db)
             .await?;
-            let s = format!(
-                "<div class=\"panel\" role=\"status\"><p>Send them this. It's shown only now:</p><p><code>{}/watch/join/{token}</code></p></div>",
-                esc(&state.origin(&coop))
-            );
-            front(&state, &sess, &coop, Said::Html(s)).await
+            let Some((user, handle)) = who else {
+                return front(
+                    &state,
+                    &sess,
+                    &coop,
+                    Said::Bad("They've finished their account, so only they can sign in to it."),
+                )
+                .await;
+            };
+            let url = super::invite::make(&state, &db, &coop, link.id, &handle, Some(user)).await?;
+            front(&state, &sess, &coop, Said::Html(shown_once(&url))).await
         }
         "uninvite" => {
             sqlx::query("DELETE FROM media_invites WHERE token_hash = ? AND link_id = ?")
@@ -870,123 +932,6 @@ async fn people(
         }
         _ => Err(AppError::new(StatusCode::BAD_REQUEST, "unknown action")),
     }
-}
-
-/// The link an invitation is for, while both still work.
-async fn invited(db: &SqlitePool, token: &str) -> Result<Option<Link>, AppError> {
-    let id: Option<i64> = sqlx::query_scalar(
-        "SELECT link_id FROM media_invites WHERE token_hash = ? AND expires_at > unixepoch()",
-    )
-    .bind(sha256_hex(token))
-    .fetch_optional(db)
-    .await?;
-    let Some(id) = id else { return Ok(None) };
-    match Link::by_id(db, id).await? {
-        Some(l) if l.open() && !held(db, l.user_id).await? => Ok(Some(l)),
-        _ => Ok(None),
-    }
-}
-
-fn no_invite(sess: &Session) -> Response {
-    note(
-        sess,
-        "That link doesn't work",
-        "It was used, cancelled or ran out. Ask whoever sent it for a new one.",
-        StatusCode::NOT_FOUND,
-    )
-}
-
-async fn join_get(
-    app: App,
-    State(state): State<AppState>,
-    Path(token): Path<String>,
-) -> Result<Response, AppError> {
-    on(&state)?;
-    let db = state.db().await;
-    if app.session.is_none() {
-        // Whoever it was sent to may have no account yet, so say what this is before asking.
-        let Some(link) = invited(&db, &token).await? else {
-            return Ok(super::redirect("/watch"));
-        };
-        let q = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("return", &format!("/watch/join/{token}"))
-            .finish();
-        let body = format!(
-            "<h1>{0} is sharing their Jellyfin with you</h1>\
-             <p>You sign in to it with a n3xu5 account.</p>\
-             <p><a class=\"cta\" href=\"/watch/login?{q}\">I have one: sign in</a></p>\
-             <p><a class=\"cta\" href=\"{1}/join\">Make one</a> <span class=\"hint\">then open this link again</span></p>",
-            esc(&link.handle),
-            esc(&state.origin(app.site.idp_domain())),
-        );
-        return Ok(super::doc("watch", &body, StatusCode::OK, None, ""));
-    }
-    let (sess, _) = match signed_in(app, "/watch") {
-        Ok(s) => s,
-        Err(r) => return Ok(*r),
-    };
-    let Some(link) = invited(&db, &token).await? else {
-        return Ok(no_invite(&sess));
-    };
-    Ok(html(
-        &sess,
-        &format!(
-            "<h1>{0} is sharing their Jellyfin with you</h1><form method=\"post\">\
-             <p>You'd sign in to it as {1}. It runs on {0}'s own computer, so {0} can see what's played on it.</p>\
-             <input type=\"submit\" value=\"Join\"></form><p><a href=\"/watch\">Not now</a></p>",
-            esc(&link.handle),
-            esc(&sess.handle)
-        ),
-        StatusCode::OK,
-    ))
-}
-
-async fn join_post(
-    app: App,
-    State(state): State<AppState>,
-    Path(token): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, AppError> {
-    let media = on(&state)?;
-    let (sess, coop) = match signed_in(app, &format!("/watch/join/{token}")) {
-        Ok(s) => s,
-        Err(r) => return Ok(*r),
-    };
-    try_r!(form(&sess, &headers, &body));
-    let db = state.db().await;
-    let Some(link) = invited(&db, &token).await? else {
-        return Ok(no_invite(&sess));
-    };
-    let me = sess.user_id.0;
-    if account_on(&db, link.id, me).await?.is_none() {
-        // Spent before the account is made, so two people opening it at once can't both get in;
-        // put back if the Jellyfin couldn't make one.
-        let spent: Option<(String, i64)> = sqlx::query_as(
-            "DELETE FROM media_invites WHERE token_hash = ? AND expires_at > unixepoch()
-             RETURNING note, expires_at",
-        )
-        .bind(sha256_hex(&token))
-        .fetch_optional(&db)
-        .await?;
-        let Some((words, until)) = spent else {
-            return Ok(no_invite(&sess));
-        };
-        if let Err(s) = put_on(&state, media, &db, &link, me, &sess.handle, None).await? {
-            sqlx::query(
-                "INSERT INTO media_invites (token_hash, link_id, note, expires_at) VALUES (?, ?, ?, ?)",
-            )
-            .bind(sha256_hex(&token))
-            .bind(link.id)
-            .bind(words)
-            .bind(until)
-            .execute(&db)
-            .await?;
-            return Ok(note(&sess, "Not this time", s, StatusCode::BAD_GATEWAY));
-        }
-    }
-    let s = format!("You're on {}'s Jellyfin.", link.handle);
-    front(&state, &sess, &coop, Said::Good(&s)).await
 }
 
 // ── the owner's server ───────────────────────────────────────────────────────────────────
@@ -1329,7 +1274,7 @@ async fn operator(
     let said = match field("do") {
         "add" => {
             let user: Option<i64> = sqlx::query_scalar(
-                "SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0",
+                "SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0 AND unfinished = 0",
             )
             .bind(field("handle"))
             .fetch_optional(&db)

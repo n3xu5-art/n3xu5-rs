@@ -223,6 +223,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "udk_login_for"),        // 0023
     ("users", "joined_open"),          // 0016, open sign-up
     ("user_files", "folder_id"),       // 0020, Drive
+    ("users", "unfinished"),           // 0043, accounts an invitation made
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).
@@ -267,6 +268,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "media_people",
     "media_invites",
     "media_usage",
+    "account_finishes", // 0043, finishing an account an invitation made
 ];
 
 #[tokio::test]

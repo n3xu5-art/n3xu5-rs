@@ -34,7 +34,7 @@ function fieldsOf(form) {
   if (path === '/password' && has('current')) return { old: 'current', fresh: ['next', 'confirm'] };
   // A first password, for an account made through a provider: nothing old to send.
   if (path === '/password' && has('next')) return { fresh: ['next', 'confirm'] };
-  if (path.startsWith('/recover') && has('next')) return { fresh: ['next', 'confirm'] };
+  if ((path === '/join/finish' || path.startsWith('/recover')) && has('next')) return { fresh: ['next', 'confirm'] };
   return null;
 }
 

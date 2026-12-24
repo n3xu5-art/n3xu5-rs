@@ -21,14 +21,16 @@ use axum::routing::any;
 
 use crate::config::TenantKind;
 use crate::error::AppError;
-use crate::idp::{now_secs, origin_ok, page};
+use crate::idp::{IdpHost, now_secs, origin_ok, page};
 use crate::ratelimit::Bucket;
 use crate::session::sha256_hex;
 use crate::state::AppState;
 use crate::{ClientIp, Tenant};
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/join", any(join))
+    Router::new()
+        .route("/join", any(join))
+        .route("/join/finish", axum::routing::get(finish_page).post(finish))
 }
 
 struct Welcome {
@@ -379,4 +381,181 @@ async fn open_register(
         handle: f.handle.clone(),
         role: "user".into(),
     }))
+}
+
+// ── finishing an account an invitation made (MEDIA-LINKS.md §10) ─────────────────────────
+
+#[derive(Template)]
+#[template(path = "idp/finish.html")]
+struct FinishPage<'a> {
+    host: &'a str,
+    handle: &'a str,
+    token: &'a str,
+    error: Option<&'a str>,
+    /// Done: where to sign in next.
+    next: Option<&'a str>,
+}
+
+/// The unfinished account a token from `/watch` is for, while both are good.
+async fn finishing(db: &sqlx::SqlitePool, token: &str) -> Result<Option<(i64, String)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT u.id, u.handle FROM account_finishes f JOIN users u ON u.id = f.user_id
+          WHERE f.token_hash = ? AND f.expires_at > unixepoch()
+            AND u.unfinished = 1 AND u.disabled = 0",
+    )
+    .bind(sha256_hex(token))
+    .fetch_optional(db)
+    .await?)
+}
+
+fn finish_gone(host: &str) -> Response {
+    crate::idp::message(
+        host,
+        StatusCode::NOT_FOUND,
+        "That page ran out",
+        "It works once, for 15 minutes. Go back to your films and shows and choose “Choose a password” again.",
+        "/",
+    )
+}
+
+async fn finish_page(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    uri: axum::http::Uri,
+) -> Result<Response, AppError> {
+    let host = t.domain.as_str();
+    let token = crate::util::query_pairs(&uri)
+        .into_iter()
+        .find(|(k, _)| k == "t")
+        .map(|(_, v)| v)
+        .unwrap_or_default();
+    let Some((_, handle)) = finishing(&state.db().await, &token).await? else {
+        return Ok(finish_gone(host));
+    };
+    Ok(page(
+        StatusCode::OK,
+        FinishPage {
+            host,
+            handle: &handle,
+            token: &token,
+            error: None,
+            next: None,
+        }
+        .render(),
+    ))
+}
+
+#[derive(serde::Deserialize)]
+struct FinishForm {
+    #[serde(default)]
+    t: String,
+    #[serde(default)]
+    handle: String,
+    #[serde(default)]
+    next: String,
+    #[serde(default)]
+    confirm: String,
+    #[serde(default)]
+    auth_salt: String,
+}
+
+/// Give the account its password. From here on it is like any other: the invitation's sessions
+/// and links stop, and it signs in the ordinary way.
+async fn finish(
+    IdpHost(t): IdpHost,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Form(f): axum::extract::Form<FinishForm>,
+) -> Result<Response, AppError> {
+    let host = t.domain.as_str();
+    if !origin_ok(&headers) {
+        return Err(AppError::new(StatusCode::FORBIDDEN, "bad origin"));
+    }
+    let handle = f.handle.trim();
+    let show = |status: StatusCode, error: Option<&str>, next: Option<&str>| {
+        page(
+            status,
+            FinishPage {
+                host,
+                handle,
+                token: &f.t,
+                error,
+                next,
+            }
+            .render(),
+        )
+    };
+    let fail = |status: StatusCode, e: &str| Ok(show(status, Some(e), None));
+    if !state.limiters().await.allow(Bucket::Auth, &ip) {
+        return fail(StatusCode::TOO_MANY_REQUESTS, "slow down");
+    }
+    let db = state.db().await;
+    let Some((user, old)) = finishing(&db, &f.t).await? else {
+        return Ok(finish_gone(host));
+    };
+    if handle != old
+        && let Some(problem) = handle_problem(&state, handle).await?
+    {
+        return fail(StatusCode::OK, problem);
+    }
+    if f.next.chars().count() < 12 {
+        return fail(StatusCode::OK, "password: 12+ chars");
+    }
+    if f.next != f.confirm {
+        return fail(StatusCode::OK, "the two passwords do not match");
+    }
+    let Some(enrolled) = crate::split::enroll(&state, &f.next, &f.auth_salt) else {
+        return fail(StatusCode::OK, "could not save that password");
+    };
+    let mut tx = db.begin().await?;
+    let spent = sqlx::query("DELETE FROM account_finishes WHERE token_hash = ? AND user_id = ?")
+        .bind(sha256_hex(&f.t))
+        .bind(user)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if spent == 0 {
+        return Ok(finish_gone(host));
+    }
+    let set = sqlx::query(
+        "UPDATE users SET pass_hash = ?, auth_salt = ?, auth_v = ?, handle = ?, unfinished = 0
+          WHERE id = ? AND unfinished = 1",
+    )
+    .bind(&enrolled.pass_hash)
+    .bind(&enrolled.salt)
+    .bind(enrolled.v)
+    .bind(handle)
+    .bind(user)
+    .execute(&mut *tx)
+    .await;
+    match set {
+        Ok(r) if r.rows_affected() == 1 => {}
+        Ok(_) => return Ok(finish_gone(host)),
+        Err(e) if e.to_string().contains("UNIQUE") => {
+            return fail(StatusCode::OK, "handle taken");
+        }
+        Err(e) => return Err(e.into()),
+    }
+    for sql in [
+        "DELETE FROM account_finishes WHERE user_id = ?",
+        // Every way in that whoever invited them could have used.
+        "DELETE FROM media_invites WHERE user_id = ?",
+        "DELETE FROM sessions WHERE user_id = ?",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(user)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    let site = state
+        .0
+        .config
+        .tenants
+        .iter()
+        .find(|c| c.kind == TenantKind::Coop && c.idp.as_deref() == Some(host))
+        .map(|c| format!("{}/watch", state.origin(c.domain.as_str())))
+        .unwrap_or_else(|| "/login".into());
+    Ok(show(StatusCode::OK, None, Some(&site)))
 }

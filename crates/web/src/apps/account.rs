@@ -268,7 +268,7 @@ struct Ctx<'a> {
 /// threads they started stay for the other people in them, credited to "deleted". Support
 /// tickets stay, detached. The handle is retired (`deleted_handles`). The last admin can't
 /// delete themselves.
-async fn delete_account(
+pub(super) async fn delete_account(
     state: &AppState,
     db: &SqlitePool,
     sess: &Session,

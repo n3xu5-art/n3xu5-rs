@@ -151,7 +151,8 @@ flow controls to tune against one line, and one more crate, for what a few conne
 
 ## 7. What is kept
 
-`media_links`, `media_people`, `media_invites` (a hash), `media_usage` (bytes by link and month).
+`media_links`, `media_people`, `media_invites` (a hash, and the first name its owner typed, until it is used
+or runs out), `account_finishes` (a hash, for minutes), `media_usage` (bytes by link and month).
 Never who watched or what, on disk or in a log. In memory, for at most an hour: which addresses have
 used which link. The export has a member's own side (`watch.json`). A computer that calls in is known by the hash of its key. Deleting an account deletes its
 link, takes n3xu5's key out of their Jellyfin and deletes the accounts n3xu5 made for them in others',
@@ -171,45 +172,40 @@ test mode with `[media] networks = ["127.0.0.0/8"]`, then: connect it with a cod
 the address in a browser as them and play something; ask for a code with the app and approve it; open
 `/Videos/<id>/stream?static=true` from another address and get 401; remove them and get 401.
 
-## 10. Proposed: an invitation in one tap (2026-12-24, not built)
+## 10. An invitation in one tap (`apps::invite`, `join::finish`)
 
 Nova, 12-23: people who are sent a link mostly want the shows to work, not another account, but each
-login should still be a n3xu5 account they can use later.
+login should still be a n3xu5 account they can use later. Before, someone with no account met seven
+screens and six fields, a PGP key among them, between the link and Jellyfin.
 
-**Today,** walked in Chromium at a phone's size, from an invitation to a film's page, with no account:
-the invitation; the sign-up form (four fields, a PGP key among them); a welcome page; *back to the
-message to open the invitation again*; the invitation again; sign-in (handle and password again); Join;
-the Watch page; Jellyfin. Seven screens before Jellyfin, six fields shown, seven taps. A TV adds
-Jellyfin's address, Quick Connect, and two more screens on the phone.
+**Now** the link opens one page: *"n0v4 shared their films and shows with you, Sam"* and **Start
+watching**, which opens Jellyfin. The page says, above the button, that pressing it makes them a n3xu5
+account and what it is called, that they agree to the terms and are 16 or older, and that the owner can
+see what's played. Whoever watches is the one who presses, so nobody has an account they weren't told
+of, and nobody agrees for them. For a TV or an app the same page has the address to type and a box for
+the six digits. If the device asked from the same network it is let in at once; otherwise the page of §4
+that says what asked comes first.
 
-**Proposed.**
+**The account is unfinished** (`users.unfinished`): real, with no password.
 
-1. Nova types who it is for ("Sam") and makes the link.
-2. Sam opens it. One screen: *"Nova shared their films with you, Sam."* One button: **Start watching**.
-   Under it, in plain sight and not in small print: *this also makes you a n3xu5 account called sam,
-   which only watches until you finish it. Tapping agrees to the terms; you need to be 16.* A
-   **change** link for the name.
-3. Jellyfin opens.
+- **It opens `/watch` and nothing else.** `session::lookup` gives an unfinished account's session only to
+  callers that ask for `Stage::Watch`, and only `/watch` does. Everywhere else it is signed out, so a new
+  page is closed to it without having to know. Whatever role its row says, it is a plain member.
+- **Whoever invited it can let it in again** with **Send a new link**, and so could open it themselves.
+  That is why it goes on nobody else's Jellyfin, and why it holds nothing else.
+- **It stays signed in** for `[limits.media] guest_days` in that browser. Jellyfin's own apps stay signed
+  in by themselves.
+- **Finishing it** is choosing a password (and another handle, if they like) at the IdP, where passwords
+  are typed. A token good once and for 15 minutes gets them there from `/watch`. Every session, link and
+  token from before stops, and from then on it is like any member's.
+- **Or it can be deleted,** from `/watch`, with its place in the Jellyfin.
 
-For a TV, the same screen has a second way, **On a TV**: the address to type, and a box for the six
-digits. No Watch page, no second approval, because Sam started both ends a moment ago.
+**The invitation** is spent by the button, not by opening the page, which chat apps do by themselves. One
+`UPDATE` decides who was first. The page that won may press again for ten minutes, for a phone that lost
+the answer; it proves itself with a value only that page was sent. If the Jellyfin can't make the account
+there is no n3xu5 account either, and the invitation works again.
 
-**The account** is a real one with no password (`split::NO_PASSWORD`, as accounts made through a
-provider have), marked unfinished:
+**Limits.** Where sign-up is closed (`[join] open`), an invitation can't make accounts, and says to sign in.
+Where it's open, these accounts count toward `open_per_hour` and have open sign-up's quota.
 
-- It can open `/watch` and nothing else: no mail, forum, files, pages or sign-in to other sites. So it
-  is worth nothing to a spammer, and what a lost link gives away is Nova's films.
-- **Way back in:** Jellyfin's own session doesn't run out, so mostly none is needed. If it is, Nova
-  presses **Send a new link** beside Sam's name. That works only until Sam finishes the account, after
-  which nobody but Sam can.
-- **Finishing it** is one page: choose a password or a passkey, keep or change the handle, see the ways
-  to recover it. Everything else opens then. A quiet line on `/watch` offers it, never before a film.
-
-**What can't be skipped.** Sam has to be told there is an account and agree to the terms themselves:
-Nova can't agree for them, which is why it is Sam's tap and not Nova's that makes it. The terms say 16.
-Nobody checks, so Nova shouldn't send links to children: a child watches on a parent's sign-in.
-
-**What it changes in the sign-in** (so it needs the separate review): a session opened by an invitation
-in place of a password; the unfinished mark, refused everywhere but `/watch`; Nova's new links for
-unfinished accounts. An invitation then *is* a way in, so it stays one use, is shown once, runs out,
-and is spent by the button and not by opening it, or a chat app's preview would use it up.
+**Children.** The terms say 16. A child watches on a parent's sign-in until there are profiles for them.

@@ -666,36 +666,28 @@ async fn op_ledger(
 
 // ── the admin ticket API (C2-Panel) ─────────────────────────────────────────────────────
 
-#[derive(sqlx::FromRow)]
-struct TicketRow {
-    id: i64,
-    token: String,
-    subject: String,
-    status: String,
-    contact: String,
-    updated_at: i64,
-}
-
+/// The panel's list. Shaped as it always was, with no one's words in it: a ticket's kind for its
+/// subject, no contact, and its number where its private link was (`admin_tickets`).
 async fn api_tickets(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     if admin_of(&app).is_none() {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "admin only").into_response());
     }
-    let rows: Vec<TicketRow> = sqlx::query_as(
-        "SELECT id, token, subject, status, contact, updated_at FROM tickets
+    let rows: Vec<(i64, String, String, i64)> = sqlx::query_as(
+        "SELECT id, subject, status, updated_at FROM tickets
           WHERE status != 'closed' ORDER BY (status = 'open') DESC, updated_at DESC LIMIT 50",
     )
     .fetch_all(&state.db().await)
     .await?;
     let items: Vec<String> = rows
         .iter()
-        .map(|t| {
+        .map(|(id, subject, status, updated_at)| {
             obj(&[
-                ("id", J::Int(t.id)),
-                ("token", J::Str(&t.token)),
-                ("subject", J::Str(&t.subject)),
-                ("status", J::Str(&t.status)),
-                ("contact", J::Str(&t.contact)),
-                ("updated_at", J::Int(t.updated_at)),
+                ("id", J::Int(*id)),
+                ("token", J::Str(&id.to_string())),
+                ("subject", J::Str(super::admin_tickets::kind(subject))),
+                ("status", J::Str(status)),
+                ("contact", J::Str("")),
+                ("updated_at", J::Int(*updated_at)),
             ])
         })
         .collect();
@@ -708,38 +700,7 @@ async fn api_ticket_reply(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    if let Some(refused) = super::json_only(&headers) {
-        return Ok(refused);
-    }
-    if admin_of(&app).is_none() {
-        return Ok(AppError::new(StatusCode::FORBIDDEN, "admin only").into_response());
-    }
-    let b: Fields = serde_json::from_slice(&body).unwrap_or_default();
-    if !truthy(field(&b, "token")) || !truthy(field(&b, "body")) {
-        return Ok(
-            AppError::new(StatusCode::BAD_REQUEST, "token and body required").into_response(),
-        );
-    }
-    let db = state.db().await;
-    let id: Option<i64> = sqlx::query_scalar("SELECT id FROM tickets WHERE token = ?")
-        .bind(text(field(&b, "token")))
-        .fetch_optional(&db)
-        .await?;
-    let Some(id) = id else {
-        return Ok(AppError::new(StatusCode::NOT_FOUND, "ticket not found").into_response());
-    };
-    sqlx::query("INSERT INTO ticket_messages (ticket_id, author, body) VALUES (?, 'admin', ?)")
-        .bind(id)
-        .bind(text(field(&b, "body")))
-        .execute(&db)
-        .await?;
-    sqlx::query(
-        "UPDATE tickets SET updated_at = unixepoch(), status = CASE WHEN status = 'resolved' THEN 'open' ELSE status END WHERE id = ?",
-    )
-    .bind(id)
-    .execute(&db)
-    .await?;
-    Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
+    api_ticket(app, state, headers, body, "body").await
 }
 
 async fn api_ticket_status(
@@ -748,68 +709,55 @@ async fn api_ticket_status(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
+    api_ticket(app, state, headers, body, "status").await
+}
+
+/// `field_name` is `body` (a reply) or `status`. `token` may be the number the list gives.
+async fn api_ticket(
+    app: App,
+    state: AppState,
+    headers: HeaderMap,
+    body: Bytes,
+    field_name: &'static str,
+) -> Result<Response, AppError> {
     if let Some(refused) = super::json_only(&headers) {
         return Ok(refused);
     }
     if admin_of(&app).is_none() {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "admin only").into_response());
     }
+    let replying = field_name == "body";
     let b: Fields = serde_json::from_slice(&body).unwrap_or_default();
-    if !truthy(field(&b, "token")) || !truthy(field(&b, "status")) {
-        return Ok(
-            AppError::new(StatusCode::BAD_REQUEST, "token and status required").into_response(),
-        );
+    if !truthy(field(&b, "token")) || !truthy(field(&b, field_name)) {
+        let missing = if replying {
+            "token and body required"
+        } else {
+            "token and status required"
+        };
+        return Ok(AppError::new(StatusCode::BAD_REQUEST, missing).into_response());
     }
-    let status = text(field(&b, "status"));
-    if !matches!(
-        status.as_str(),
-        "open" | "in_progress" | "resolved" | "closed"
-    ) {
+    let value = text(field(&b, field_name));
+    if !replying && !super::admin_tickets::is_status(&value) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "invalid status").into_response());
     }
     let db = state.db().await;
-    let id: Option<i64> = sqlx::query_scalar("SELECT id FROM tickets WHERE token = ?")
-        .bind(text(field(&b, "token")))
-        .fetch_optional(&db)
-        .await?;
+    let id: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM tickets WHERE token = ?1 OR CAST(id AS TEXT) = ?1")
+            .bind(text(field(&b, "token")))
+            .fetch_optional(&db)
+            .await?;
     let Some(id) = id else {
         return Ok(AppError::new(StatusCode::NOT_FOUND, "ticket not found").into_response());
     };
-    sqlx::query("UPDATE tickets SET status = ?, updated_at = unixepoch() WHERE id = ?")
-        .bind(&status)
-        .bind(id)
-        .execute(&db)
-        .await?;
+    if replying {
+        super::admin_tickets::add_reply(&db, id, &value).await?;
+    } else {
+        super::admin_tickets::set_status(&db, id, &value).await?;
+    }
     Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
 }
 
 // ── the page ─────────────────────────────────────────────────────────────────────────────
-
-/// `adminTicketsList(env)`.
-async fn tickets_html(db: &sqlx::SqlitePool) -> Result<String, AppError> {
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT token, subject, status FROM tickets
-          WHERE status != 'closed' ORDER BY (status = 'open') DESC, updated_at DESC LIMIT 30",
-    )
-    .fetch_all(db)
-    .await?;
-    if rows.is_empty() {
-        return Ok("<p class=\"hint\">no open tickets.</p>".into());
-    }
-    let list: String = rows
-        .iter()
-        .map(|(token, subject, status)| {
-            format!(
-                "<tr><td><a href=\"/support/t/{token}\">{}</a></td><td>{}</td></tr>",
-                esc(subject),
-                esc(status)
-            )
-        })
-        .collect();
-    Ok(format!(
-        "<table><tr><th>subject</th><th>status</th></tr>{list}</table>"
-    ))
-}
 
 async fn page(
     app: App,
@@ -880,7 +828,7 @@ async fn page(
         "<h1>admin — {handle}</h1>
 {note}
 <p class=\"hint\">the C2-Panel desktop app is the full operator suite.</p>
-<p class=\"hint\"><a href=\"/admin/members\">members</a> · <a href=\"/admin/invites\">invites</a></p>
+<p class=\"hint\"><a href=\"/admin/members\">members</a> · <a href=\"/admin/invites\">invites</a> · <a href=\"/admin/log\">what admins did</a></p>
 <h2>support tickets</h2>
 {tickets}
 <h2>onboard crew</h2>
@@ -917,7 +865,7 @@ async fn page(
 <form method=\"post\" action=\"/auth/project\"><label>id (lowercase)</label><input aria-label=\"id (lowercase)\" name=\"id\" placeholder=\"savannah-underground\" required><label>name</label><input aria-label=\"name\" name=\"name\" placeholder=\"Savannah Underground\"><input type=\"submit\" value=\"create project →\"></form>
 <p class=\"hint\">Make someone <strong>crew on a project</strong> with a grant: handle + scope <code>crew:&lt;project-id&gt;</code> (using the grant form above). Per-project — crew on one project isn't crew on another.</p>",
         handle = esc(&sess.handle),
-        tickets = tickets_html(&db).await?,
+        tickets = super::admin_tickets::queue(&db).await?,
     );
     Ok(super::doc("admin", &body, StatusCode::OK, Some(sess), ""))
 }

@@ -404,3 +404,126 @@ async fn a_second_report_of_something_held_adds_to_the_record_not_a_second_hold(
     .unwrap();
     assert_eq!(items, vec![format!("page:{bob}:"), format!("page:{bob}:")]);
 }
+
+/// A report that isn't about child abuse holds nothing by itself. An admin can take down exactly
+/// what it gives the address of, and nothing of it is shown to them on the way.
+#[tokio::test]
+async fn a_reported_page_is_hidden_without_anyone_looking() {
+    let state = instance().await;
+    published(&state).await;
+    let r = save_page(
+        &state,
+        r#"{"publish":true,"slug":"zine","content":"a zine"}"#,
+    )
+    .await;
+    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    report(&state, "harassment", &format!("https://bob.{COOP}/ @alice")).await;
+    assert_eq!(
+        visit(&state, "/").await.status,
+        StatusCode::OK,
+        "a report alone hides nothing"
+    );
+
+    let mut root = as_member(&state, "root");
+    let ticket = root.get("/admin/ticket/1").await.body;
+    assert!(
+        ticket.contains("<strong>bob</strong>: their front page")
+            && ticket.contains("<strong>alice</strong>: the member, not one page"),
+        "{ticket}"
+    );
+    let bob = cap(&ticket, r#"value="(\d+):">hide it, without looking"#);
+    // Only what the report names, and a member as a whole can't be hidden from here.
+    for what in [format!("{bob}:zine"), "1:*".into(), String::new()] {
+        let r = root.post("/admin/ticket/1/hide", &[("what", &what)]).await;
+        assert!(
+            r.body.contains("this report doesn't name that"),
+            "{what}: {}",
+            r.body
+        );
+    }
+    let r = as_member(&state, "alice")
+        .post("/admin/ticket/1/hide", &[("what", &format!("{bob}:"))])
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(visit(&state, "/").await.status, StatusCode::OK);
+
+    let r = root
+        .post("/admin/ticket/1/hide", &[("what", &format!("{bob}:"))])
+        .await;
+    assert!(r.body.contains("Hidden: nobody sees it"), "{}", r.body);
+    for leak in [SECRET_CONTENT, REPORTER_WORDS] {
+        assert!(!r.body.contains(leak), "{}", r.body);
+    }
+    let v = visit(&state, "/").await;
+    assert_eq!(v.status, StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS);
+    assert!(!v.body.contains(SECRET_CONTENT));
+    assert_eq!(
+        visit(&state, "/p/zine").await.status,
+        StatusCode::OK,
+        "nothing else of theirs"
+    );
+
+    // Its owner is told, and unlike a held page it is still theirs to change. That doesn't bring
+    // it back.
+    let account = as_member(&state, "bob").get("/account").await;
+    assert!(account.body.contains("an admin hid it after a report"));
+    let edit = save_page(&state, r#"{"publish":true,"content":"changed"}"#).await;
+    assert!(edit.body.contains("\"ok\":true"), "{}", edit.body);
+    assert_eq!(
+        visit(&state, "/").await.status,
+        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS
+    );
+
+    let safety = root.get("/admin/safety").await;
+    assert!(
+        safety.body.contains("hidden after a report") && !safety.body.contains("changed"),
+        "{}",
+        safety.body
+    );
+    root.post("/admin/safety", &[("show", &format!("{bob}:"))])
+        .await;
+    assert!(visit(&state, "/").await.body.contains("changed"));
+
+    let did: Vec<String> = sqlx::query_scalar("SELECT did FROM admin_log ORDER BY id")
+        .fetch_all(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(
+        did,
+        [
+            format!("hide \"\" of member {bob}"),
+            format!("show \"\" of member {bob} again")
+        ]
+    );
+}
+
+/// What `/support` is sent can look like a report. It is still nobody's to read uninvited, and
+/// hides nothing by itself.
+#[tokio::test]
+async fn a_ticket_dressed_as_a_report_shows_no_words() {
+    let state = instance().await;
+    published(&state).await;
+    let mut g = Client::on(&state);
+    g.host = COOP.into();
+    for subject in ["abuse report: spam", "abuse report: spam dressed-up"] {
+        g.post(
+            "/support",
+            &[
+                ("subject", subject),
+                (
+                    "body",
+                    &format!("where: bob.{COOP} <b>sneaked</b>\n\n{REPORTER_WORDS}"),
+                ),
+            ],
+        )
+        .await;
+    }
+    let mut root = as_member(&state, "root");
+    for id in [1, 2] {
+        let t = root.get(&format!("/admin/ticket/{id}")).await;
+        for leak in ["sneaked", "dressed-up", REPORTER_WORDS] {
+            assert!(!t.body.contains(leak), "{id} {leak}: {}", t.body);
+        }
+    }
+    assert_eq!(visit(&state, "/").await.status, StatusCode::OK);
+}

@@ -228,7 +228,9 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
 
 /// Tables created by migrations 0002+ (not part of the reference schema).
 const POST_BASELINE_TABLES: &[&str] = &[
-    "upgrades", // 0024
+    "upgrades",  // 0024
+    "admin_log", // 0047
+    "hidden_pages",
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

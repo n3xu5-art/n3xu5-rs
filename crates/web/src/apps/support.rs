@@ -11,7 +11,6 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
-use n3xu5_core::Role;
 use n3xu5_core::policy::js_len;
 use sqlx::SqlitePool;
 
@@ -153,14 +152,14 @@ struct Ticket {
 }
 
 #[derive(sqlx::FromRow)]
-struct Message {
-    author: String,
-    body: String,
-    created_at: i64,
+pub(super) struct Message {
+    pub author: String,
+    pub body: String,
+    pub created_at: i64,
 }
 
 /// `new Date(t * 1000).toISOString().slice(0, 16).replace('T', ' ')`.
-fn minute(t: i64) -> String {
+pub(super) fn minute(t: i64) -> String {
     let days = t.div_euclid(86_400);
     let secs = t.rem_euclid(86_400);
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
@@ -180,7 +179,7 @@ fn minute(t: i64) -> String {
     )
 }
 
-async fn messages(db: &SqlitePool, ticket_id: i64) -> sqlx::Result<Vec<Message>> {
+pub(super) async fn messages(db: &SqlitePool, ticket_id: i64) -> sqlx::Result<Vec<Message>> {
     sqlx::query_as(
         "SELECT author, body, created_at FROM ticket_messages WHERE ticket_id = ? ORDER BY created_at",
     )
@@ -189,8 +188,8 @@ async fn messages(db: &SqlitePool, ticket_id: i64) -> sqlx::Result<Vec<Message>>
     .await
 }
 
-/// `ticketThreadPage(ticket, messages, isAdmin, note)`.
-fn thread_page(ticket: &Ticket, msgs: &[Message], is_admin: bool, note: &str) -> Response {
+/// `ticketThreadPage`, for whoever has the ticket's link. An admin's view is `admin_tickets`.
+fn thread_page(ticket: &Ticket, msgs: &[Message], note: &str) -> Response {
     let list: String = msgs
         .iter()
         .map(|m| {
@@ -202,32 +201,6 @@ fn thread_page(ticket: &Ticket, msgs: &[Message], is_admin: bool, note: &str) ->
             )
         })
         .collect();
-    let admin = if is_admin {
-        let opt = |s: &str| {
-            format!(
-                "<option{}>{s}</option>",
-                if ticket.status == s { " selected" } else { "" }
-            )
-        };
-        format!(
-            "<h2>admin</h2>
-<form method=\"post\" action=\"/support/t/{}/status\">
-  <label>set status</label><select aria-label=\"set status\" name=\"status\">
-    {}
-    {}
-    {}
-    {}
-  </select>
-  <input type=\"submit\" value=\"update →\"></form>",
-            ticket.token,
-            opt("open"),
-            opt("in_progress"),
-            opt("resolved"),
-            opt("closed")
-        )
-    } else {
-        String::new()
-    };
     doc(
         &format!("support — {}", ticket.subject),
         &format!(
@@ -237,8 +210,7 @@ fn thread_page(ticket: &Ticket, msgs: &[Message], is_admin: bool, note: &str) ->
 {list}
 <form method=\"post\" action=\"/support/t/{}/reply\">
   <label>reply</label><textarea aria-label=\"reply\" name=\"body\" required></textarea>
-  <input type=\"submit\" value=\"send reply →\"></form>
-{admin}",
+  <input type=\"submit\" value=\"send reply →\"></form>",
             esc(&ticket.subject),
             esc(&ticket.status),
             ticket.token
@@ -272,7 +244,6 @@ async fn thread(
             StatusCode::NOT_FOUND,
         ));
     };
-    let is_admin = app.session.as_ref().is_some_and(|s| s.role == Role::Admin);
     if method == Method::POST && path.ends_with("/reply") {
         if !origin_ok(&headers) {
             return Ok(doc(
@@ -286,7 +257,6 @@ async fn thread(
             return Ok(thread_page(
                 &ticket,
                 &msgs,
-                is_admin,
                 "<p class=\"err\">slow down.</p>",
             ));
         }
@@ -303,24 +273,14 @@ async fn thread(
             return Ok(thread_page(
                 &ticket,
                 &msgs,
-                is_admin,
                 "<p class=\"err\">reply required</p>",
             ));
         }
         if js_len(text) > state.0.config.limits.mail.guest_message_max_chars {
             let msgs = messages(&db, ticket.id).await?;
-            return Ok(thread_page(
-                &ticket,
-                &msgs,
-                is_admin,
-                &too_long_note(&state),
-            ));
+            return Ok(thread_page(&ticket, &msgs, &too_long_note(&state)));
         }
-        let author = if is_admin {
-            "admin"
-        } else {
-            app.session.as_ref().map_or("guest", |s| s.handle.as_str())
-        };
+        let author = app.session.as_ref().map_or("guest", |s| s.handle.as_str());
         sqlx::query("INSERT INTO ticket_messages (ticket_id, author, body) VALUES (?, ?, ?)")
             .bind(ticket.id)
             .bind(author)
@@ -337,35 +297,12 @@ async fn thread(
         .await?;
     }
     if method == Method::POST && path.ends_with("/status") {
-        if !is_admin {
-            return Ok(doc(
-                "support",
-                "<p class=\"err\">admin only</p>",
-                StatusCode::FORBIDDEN,
-            ));
-        }
-        if !origin_ok(&headers) {
-            return Ok(doc(
-                "support",
-                "<p class=\"err\">bad origin</p>",
-                StatusCode::FORBIDDEN,
-            ));
-        }
-        if !is_form(&headers) {
-            return Err(AppError::new(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "send this as a form",
-            ));
-        }
-        let f = form(&body);
-        let status = f.get("status").map_or("", String::as_str);
-        if matches!(status, "open" | "in_progress" | "resolved" | "closed") {
-            sqlx::query("UPDATE tickets SET status = ?, updated_at = unixepoch() WHERE id = ?")
-                .bind(status)
-                .bind(ticket.id)
-                .execute(&db)
-                .await?;
-        }
+        // Admins set it from their own pages (`admin_tickets`).
+        return Ok(doc(
+            "support",
+            "<p class=\"err\">admin only</p>",
+            StatusCode::FORBIDDEN,
+        ));
     }
     let fresh: Ticket =
         sqlx::query_as("SELECT id, token, subject, status FROM tickets WHERE id = ?")
@@ -373,7 +310,17 @@ async fn thread(
             .fetch_one(&db)
             .await?;
     let msgs = messages(&db, ticket.id).await?;
-    Ok(thread_page(&fresh, &msgs, is_admin, ""))
+    let opened = super::admin_tickets::opened_on(&db, ticket.id).await?;
+    let note = format!(
+        "<p class=\"hint\">{} Once this is closed or resolved, it's deleted after {} days without a reply.</p>",
+        if opened.is_empty() {
+            "No admin has opened this yet.".to_string()
+        } else {
+            format!("An admin opened this on {}.", opened.join(", "))
+        },
+        state.0.config.limits.retention.closed_ticket_days,
+    );
+    Ok(thread_page(&fresh, &msgs, &note))
 }
 
 #[cfg(test)]

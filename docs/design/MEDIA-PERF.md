@@ -13,7 +13,7 @@ line out → the tunnel → n3xu5's box → the viewer.
 
 | Part | Kept already | Missing |
 |---|---|---|
-| Jellyfin 12.4 | who played what and when (its activity log, 30 days); a log per conversion, 3 days, with file names and the conversion's speed; answers slower than 500 ms | whether the film kept moving for the viewer |
+| Jellyfin 12.4 | who played what and when (its activity log; kept for good unless its clean-up task has a time, `OPERATOR-BLIND.md` §5); a log per conversion, 3 days, with file names and the conversion's speed; answers slower than 500 ms | whether the film kept moving for the viewer |
 | The mount (rclone) | errors, in the journal | how fast it read |
 | The tunnel | that it is up; the kernel's own counts, while it lasts | those over time |
 | Caddy | nothing per request | (left so: `docs/LOGGING.md`) |

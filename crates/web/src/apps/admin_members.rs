@@ -38,7 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/admin/invites/revoke", post(invite_revoke))
 }
 
-fn date(t: Option<i64>) -> String {
+pub(super) fn date(t: Option<i64>) -> String {
     t.filter(|&t| t > 0)
         .map(|t| super::mail::minute(t)[..10].to_string())
         .unwrap_or_else(|| "—".into())
@@ -53,7 +53,7 @@ fn flash(uri: &axum::http::Uri) -> String {
 }
 
 /// The admin, or the response to give anyone else.
-fn admin(app: &App) -> Result<&Session, Box<Response>> {
+pub(super) fn admin(app: &App) -> Result<&Session, Box<Response>> {
     match app.session.as_ref() {
         None => Err(Box::new(super::sign_in(&app.site, "/admin"))),
         Some(s) if s.role != Role::Admin => Err(Box::new(super::doc(
@@ -71,8 +71,8 @@ fn back(path: &str, msg: &str) -> Response {
     super::redirect(&format!("{path}?msg={}", super::encode_uri_component(msg)))
 }
 
-fn nav() -> &'static str {
-    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/upgrades\">upgrades</a> · <a href=\"/admin/invites\">invites</a></p>"
+pub(super) fn nav() -> &'static str {
+    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/upgrades\">upgrades</a> · <a href=\"/admin/invites\">invites</a> · <a href=\"/admin/log\">what admins did</a></p>"
 }
 
 // ── the member directory ────────────────────────────────────────────────────────────────
@@ -115,7 +115,7 @@ async fn members(
     .await?;
     let enabled = rows.iter().filter(|m| m.disabled == 0).count();
     let db = state.db().await;
-    let mut reports: Vec<(i64, i64, Vec<String>)> = Vec::new();
+    let mut reports: Vec<(i64, i64, Vec<i64>)> = Vec::new();
     let abuse = &state.0.config.limits.abuse;
     for (uid, n) in crate::abuse::all_reporters(&db, abuse).await? {
         reports.push((uid, n, crate::abuse::tickets(&db, abuse, uid).await?));
@@ -150,8 +150,7 @@ async fn members(
                 .map(|(_, n, tickets)| {
                     let links: String = tickets
                         .iter()
-                        .enumerate()
-                        .map(|(i, t)| format!(" <a href=\"/support/t/{}\">#{}</a>", esc(t), i + 1))
+                        .map(|t| format!(" <a href=\"/admin/ticket/{t}\">#{t}</a>"))
                         .collect();
                     let act = |action: &str, label: &str| {
                         format!(
@@ -263,6 +262,13 @@ async fn member_act(
     let Some((id, handle, disabled)) = target else {
         return Ok(back("/admin/members", "error: no such member"));
     };
+    if let action @ ("signout" | "role" | "disable" | "enable" | "resetlink" | "reports-clear"
+    | "reports-uphold") = get("action")
+    {
+        let to = if action == "role" { get("role") } else { "" };
+        let did = format!("{action} member {id} {to}");
+        super::admin_tickets::record(&db, me, did.trim_end()).await?;
+    }
     let msg = match get("action") {
         "signout" => {
             let n = sign_out_everywhere(&db, id).await?;

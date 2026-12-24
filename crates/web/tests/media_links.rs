@@ -2577,7 +2577,7 @@ async fn profiles_for_children_are_the_operators_to_allow() {
 }
 
 #[tokio::test]
-async fn a_childs_profile_is_a_jellyfin_account_with_limits_and_nothing_more() {
+async fn a_child_s_profile_is_a_jellyfin_account_with_limits_and_nothing_more() {
     let (state, jf, _, account) = robin("", &[("name", " Robin <b>")]).await;
     {
         let j = jf.lock().unwrap();
@@ -2658,7 +2658,7 @@ async fn a_profile_needs_an_adults_ok_and_limits_that_make_sense() {
 }
 
 #[tokio::test]
-async fn a_childs_device_is_let_in_by_their_adult_who_says_whose_it_is() {
+async fn a_child_s_device_is_let_in_by_their_adult_who_says_whose_it_is() {
     let (state, jf, id, account) = robin("", &[]).await;
     let ask = async || {
         let r = at_link(&state, HOME_IP, "POST", "/QuickConnect/Initiate", &[], None).await;
@@ -3111,7 +3111,7 @@ async fn a_child_lets_nobody_in() {
 
 /// Android TV's player asks with no session. Where only a child is, it's the child asking.
 #[tokio::test]
-async fn an_address_only_a_child_is_at_has_the_childs_limits() {
+async fn an_address_only_a_child_is_at_has_the_child_s_limits() {
     let (state, jf, _, account) = robin("", &[]).await;
     let t = session_of(&jf, &account);
     let bobs = session_by_code(&state, "bob").await;

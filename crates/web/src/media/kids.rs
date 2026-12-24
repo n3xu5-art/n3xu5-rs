@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn hours_are_the_childs_own_clock() {
+    fn hours_are_the_child_s_own_clock() {
         assert_eq!(DAY % 86_400, 0);
         let (open, closed) = (None, Some(Resting::Closed));
         for (opens, closes, ahead, at, want) in [
@@ -276,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn the_day_turns_at_the_childs_midnight() {
+    fn the_day_turns_at_the_child_s_midnight() {
         let midnight = DAY + 5 * 60 * MIN;
         let mut k = kid(0, 0, 60, -300);
         (k.day, k.used) = (k.clock(midnight - 1).0, 60);

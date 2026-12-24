@@ -26,8 +26,8 @@ if it plays. The logger takes that off again (`mark` in `deploy/media-perf.py`).
 
 Every minute it looks at Jellyfin's sessions five times, ten seconds apart, and writes one line per
 stream: the app, the way it is sent and why, the source (`hevc-10bit 1080p 2.4M ac3-6 subrip`), what
-is sent, the conversion's speed, **seconds watched and seconds held up**, load, GPU, what the tunnel
-sent, what the whole computer sent, delay, data sent twice, mount errors, and how long the public
+is sent, the conversion's speed, **seconds watched and seconds held up**, load, GPU, what
+films sent (through the tunnel, and to viewers at home), what the whole computer sent, the tunnel's delay and data sent twice, mount errors, and how long the public
 address took to answer. With nothing on, one line every quarter of an hour.
 
 **No title, account, device name or address is kept.** The source's shape takes the title's place: it is
@@ -104,3 +104,4 @@ with no Jellyfin key.
 | 6 | The help under "Failed login tries before user is locked out" says that 0 means five tries for administrators; the server makes it three for everyone, and saves it as 3 | upstream: jellyfin-web (words) or jellyfin | facts in `upstream/jellyfin/0001-lockout-help.md` |
 | 7 | "The default lockout never locks an account": true, and documented. New accounts get -1, which means off; 3 locked one after three tries on 12.4 | none | set a number per account |
 | 8 | `api_key=` in an address is refused on 12: on purpose, old sign-in ways are off since 12.0 (`ApiKey=` works) | none | known upstream (jellyfin-tizen#441, jellyfin-plugin-reports#117) |
+| 9 | The logger's first day (12-24) read the wrong connection while a film was on: ssh's own to Jellyfin, inside the computer, not the tunnel's. So `out_mbps` said 0, the film itself was taken for another upload, and `rtt_ms`, `cwnd` and `resent_pct` were no use. It happened before and after the link moved to n3xu5 sign-in: both ways use the same tunnel | ours | fixed. Lines with a film from before the fix have those four columns wrong |

@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -97,8 +98,10 @@ def described(s):
         kind(video, video.get("BitRate") or 0) if video else "", kind(audio, 0) if audio else "", sub.get("Codec", "")]))
     sent = speed = ""
     if t:
-        how = "copy" if t.get("IsVideoDirect") else f"{t.get('VideoCodec') or '-'} {t.get('Height') or '?'}p"
-        sent = f"{how} {(t.get('Bitrate') or 0) / 1e6:.1f}M {'copy' if t.get('IsAudioDirect') else t.get('AudioCodec') or '-'}"
+        # For a picture passed on as it is, Jellyfin gives the most it was allowed, not what it is.
+        how, rate = (("copy", video.get("BitRate")) if t.get("IsVideoDirect") else
+                     (f"{t.get('VideoCodec') or '-'} {t.get('Height') or '?'}p", t.get("Bitrate")))
+        sent = f"{how} {(rate or 0) / 1e6:.1f}M {'copy' if t.get('IsAudioDirect') else t.get('AudioCodec') or '-'}"
         fps = video.get("RealFrameRate") or video.get("AverageFrameRate")
         if t.get("Framerate") and fps and not t.get("IsVideoDirect"):
             speed = round(t["Framerate"] / fps, 1)
@@ -109,16 +112,35 @@ def described(s):
             "source": source, "sent": sent, "hw": t.get("HardwareAccelerationType") or "", "speed": speed}
 
 
-def tunnel(pid, txt):
-    """What the kernel says of the tunnel's connection, out of `ss -tipn`."""
+def host(address):
+    """The address out of `ss`'s address and port."""
+    return address.rpartition(":")[0].strip("[]").removeprefix("::ffff:")
+
+
+def films(pid, txt, port="8096"):
+    """What the kernel says of the connections films leave by, out of `ss -tipn`: the tunnel's to the
+    server, and Jellyfin's own to viewers at home.
+
+    ssh also holds a connection to Jellyfin for everyone watching. It never leaves the computer, and
+    it came first in the list, so until 2026-12-24 it was read for the tunnel while a film was on."""
+    t, sent = {}, {}
     for block in re.split(r"\n(?=\S)", txt):
-        if f"pid={pid}," in block:
-            def of(name):
-                m = re.search(rf"(?<![\w]){name}:([\d.]+)", block)
-                return float(m[1]) if m else 0.0
-            return {"rtt": of("rtt"), "cwnd": int(of("cwnd")), "sent": of("bytes_sent") or of("bytes_acked"),
-                    "resent": of("bytes_retrans")}
-    return {}
+        head = block.split("\n")[0].split()
+        if len(head) < 5 or head[0] != "ESTAB":
+            continue
+        ours, theirs = host(head[3]), host(head[4])
+        if theirs in ("::1", ours) or theirs.startswith("127."):
+            continue
+
+        def of(name):
+            m = re.search(rf"(?<![\w]){name}:([\d.]+)", block)
+            return float(m[1]) if m else 0.0
+        tunnel = f"pid={pid}," in block
+        if tunnel:
+            t = {"rtt": of("rtt"), "cwnd": int(of("cwnd")), "resent": of("bytes_retrans"), "tunnel": head[3] + head[4]}
+        if tunnel or head[3].endswith(f":{port}"):
+            sent[head[3] + head[4]] = of("bytes_sent") or of("bytes_acked")
+    return {**t, "sent": sent}
 
 
 def counters():
@@ -133,7 +155,7 @@ def counters():
         if iface and name.strip() == iface:
             net = [int(rest.split()[0]), int(rest.split()[8])]
     pid = sh("systemctl", "--user", "show", ENV("TUNNEL_UNIT", "media-tunnel.service"), "-p", "MainPID", "--value").strip()
-    t = tunnel(pid, sh("ss", "-tipn")) if pid not in ("", "0") else {}
+    t = films(pid or "0", sh("ss", "-tipn"), JELLYFIN.rpartition(":")[2].strip("/"))
     return {"at": time.time(), "cpu": sum(cpu), "idle": cpu[3] + cpu[4], "down": net[0], "up": net[1], **t}
 
 
@@ -141,13 +163,17 @@ def line_out(a, b):
     """The laptop and its line between two readings of `counters`."""
     took = max(1e-3, b["at"] - a["at"])
 
-    def mbps(k):
-        return round((b[k] - a[k]) * 8e-6 / took, 1) if k in a and k in b and b[k] >= a[k] else ""
-    sent, again = b.get("sent", 0) - a.get("sent", 0), b.get("resent", 0) - a.get("resent", 0)
+    def mbps(more):
+        return round(more * 8e-6 / took, 1) if more >= 0 else ""
+    # A connection that wasn't there before has sent all it has since.
+    went = {k: n - a["sent"].get(k, 0) for k, n in b["sent"].items()}
+    same = b.get("tunnel") == a.get("tunnel")
+    sent, again = went.get(b.get("tunnel"), 0), b.get("resent", 0) - a.get("resent", 0)
     return {"cpu": round(100 * (1 - (b["idle"] - a["idle"]) / max(1, b["cpu"] - a["cpu"]))),
-            "out_mbps": mbps("sent"), "up_mbps": mbps("up"), "down_mbps": mbps("down"),
+            "out_mbps": mbps(sum(went.values())) if went else "",
+            "up_mbps": mbps(b["up"] - a["up"]), "down_mbps": mbps(b["down"] - a["down"]),
             "rtt_ms": round(b["rtt"]) if "rtt" in b else "", "cwnd": b.get("cwnd", ""),
-            "resent_pct": round(100 * again / sent, 1) if sent > 0 and again >= 0 else ""}
+            "resent_pct": round(100 * again / sent, 1) if same and sent > 0 else ""}
 
 
 def link_ms():
@@ -159,6 +185,9 @@ def link_ms():
     try:
         with urllib.request.urlopen(f"{url.rstrip('/')}/System/Ping", timeout=10):
             return round(1000 * (time.monotonic() - start))
+    except urllib.error.HTTPError as e:
+        # It answered, if only to say no.
+        return "down" if e.code >= 500 else round(1000 * (time.monotonic() - start))
     except (OSError, ValueError):
         return "down"
 
@@ -168,7 +197,7 @@ def write(rows, now):
     out = DIR / f"perf-{time.strftime('%Y-%m', time.localtime(now))}.tsv"
     new = not out.exists()
     with out.open("a", newline="") as f:
-        w = csv.DictWriter(f, FIELDS, delimiter="\t", restval="")
+        w = csv.DictWriter(f, FIELDS, delimiter="\t", restval="", lineterminator="\n")
         if new:
             w.writeheader()
         w.writerows(rows)
@@ -234,7 +263,9 @@ def cause(r):
         return "reading the files from B2 failed"
     if "Transcode" in r["method"] and 0 < num(r, "speed") < 1.1:
         return "converting was slower than playing"
-    if num(r, "up_mbps") - num(r, "out_mbps") > max(1, num(r, "out_mbps") / 2):
+    # Fetching sends a little back too: about 3% of what comes in, as receipts.
+    others = num(r, "up_mbps") - num(r, "out_mbps") - 0.03 * num(r, "down_mbps")
+    if r["out_mbps"] != "" and others > max(1, num(r, "out_mbps") / 2):
         return "something else was uploading from this computer"
     if num(r, "resent_pct") >= 1:
         return "the line to the server was losing data"

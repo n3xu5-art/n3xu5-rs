@@ -430,6 +430,7 @@ mbit_total = 0                    # and all of them together
 people_per_link = 0               # 0 is no cap
 requests_per_link = 1000          # open at once, streams included; 0 is no cap
 invite_days = 14
+guest_days = 365                  # a browser stays signed in with an unfinished account
 
 [limits.board]
 posts_per_day = 200

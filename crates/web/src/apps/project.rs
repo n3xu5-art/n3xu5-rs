@@ -85,10 +85,12 @@ async fn managed_ids(db: &SqlitePool, sess: &Session) -> Result<Vec<String>, App
 }
 
 async fn user_id(db: &SqlitePool, handle: &str) -> Result<Option<i64>, AppError> {
-    Ok(sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
-        .bind(handle)
-        .fetch_optional(db)
-        .await?)
+    Ok(
+        sqlx::query_scalar("SELECT id FROM users WHERE handle = ? AND unfinished = 0")
+            .bind(handle)
+            .fetch_optional(db)
+            .await?,
+    )
 }
 
 async fn group_id(db: &SqlitePool, name: &str) -> Result<Option<i64>, AppError> {
@@ -217,7 +219,7 @@ async fn group_member(
         return Ok(Err("no such group".into()));
     };
     let user: Option<(i64, Option<String>)> =
-        sqlx::query_as("SELECT id, pgp_pubkey FROM users WHERE handle = ?")
+        sqlx::query_as("SELECT id, pgp_pubkey FROM users WHERE handle = ? AND unfinished = 0")
             .bind(handle)
             .fetch_optional(db)
             .await?;

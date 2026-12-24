@@ -50,6 +50,7 @@ pub mod games;
 pub mod group_drive;
 pub mod groups;
 pub mod hub;
+pub mod invite;
 pub mod js;
 pub mod jsdate;
 pub mod learn;
@@ -96,6 +97,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(sites::routes(limits))
         .merge(site_pages::routes())
         .merge(watch::routes())
+        .merge(invite::routes())
         .merge(export::routes())
 }
 
@@ -339,12 +341,29 @@ pub struct App {
 impl FromRequestParts<AppState> for App {
     type Rejection = AppError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<App, AppError> {
+        App::at(parts, state, Stage::Full).await
+    }
+}
+
+/// [`App`] for the pages under `/watch`, which are also open to an account an invitation made and
+/// nobody has finished ([`Stage::Watch`]). No other page may take it.
+pub struct Watcher(pub App);
+
+impl FromRequestParts<AppState> for Watcher {
+    type Rejection = AppError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Watcher, AppError> {
+        Ok(Watcher(App::at(parts, state, Stage::Watch).await?))
+    }
+}
+
+impl App {
+    async fn at(parts: &mut Parts, state: &AppState, stage: Stage) -> Result<App, AppError> {
         let site = RpSite::from_request_parts(parts, state).await?;
         let mut session = lookup(
             &state.db().await,
             &parts.headers,
             &state.0.cookie_name,
-            Stage::Full,
+            stage,
         )
         .await
         .map_err(AppError::from)?;
@@ -359,9 +378,7 @@ impl FromRequestParts<AppState> for App {
         }
         Ok(App { site, session })
     }
-}
 
-impl App {
     /// A sentence pointing at this site's forum, or nothing if it has none.
     pub fn site_forum(&self) -> String {
         self.session

@@ -129,7 +129,7 @@ async fn sent_this_month(db: &SqlitePool, link: i64) -> Result<i64, AppError> {
 }
 
 /// The link `handle` names, if it is open and this member is on it, and their account there.
-async fn mine(
+pub(super) async fn mine(
     db: &SqlitePool,
     sess: &Session,
     handle: &str,
@@ -417,12 +417,13 @@ async fn yours(
         },
         state.0.config.limits.media.invite_days
     ));
-    // A used one is kept for a few minutes (`invite`).
+    // One in use, with no account to it yet, is listed; a used one is only kept for a few minutes
+    // (`invite`).
     let invites: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT i.token_hash, COALESCE(u.handle || ', a new link', i.note), i.expires_at
            FROM media_invites i LEFT JOIN users u ON u.id = i.user_id
           WHERE i.link_id = ? AND i.expires_at > unixepoch()
-            AND i.once_hash IS NULL
+            AND (i.once_hash IS NULL OR i.user_id IS NULL)
           ORDER BY i.expires_at",
     )
     .bind(link.id)
@@ -956,7 +957,7 @@ async fn people(
             let said = if gone == 1 {
                 Said::Good("That link is dead now.")
             } else {
-                Said::Bad("That link was already used. Whoever used it is on the list above.")
+                Said::Bad("Someone is using that link now, or just did. Look again in a minute.")
             };
             front(&state, &sess, &coop, said).await
         }

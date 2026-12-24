@@ -23,7 +23,7 @@ use axum::routing::{get, post};
 use n3xu5_core::UserId;
 use sqlx::SqlitePool;
 
-use super::watch::{Said, form, front, html, let_in, note, on, put_on};
+use super::watch::{Said, form, front, html, let_in, mine, note, on, put_on};
 use super::{Watcher, esc};
 use crate::ClientIp;
 use crate::error::AppError;
@@ -156,7 +156,7 @@ async fn used_by(db: &SqlitePool, token: &str, user: i64) -> Result<(), AppError
 fn plain(body: &str, status: StatusCode) -> Response {
     let mut r = super::doc("watch", body, status, None, "");
     r.headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
     r
 }
 
@@ -229,6 +229,7 @@ async fn join_get(
     if let Some(sess) = &app.session {
         return Ok(match for_another(sess, &inv) {
             Some(r) => r,
+            None if inv.row.user_id.is_some() => super::redirect("/watch"),
             None => yes_or_no(sess, &inv.link),
         });
     }
@@ -270,9 +271,6 @@ fn for_another(sess: &Session, inv: &Invitation) -> Option<Response> {
             ),
             StatusCode::CONFLICT,
         ));
-    }
-    if theirs.is_some() {
-        return Some(super::redirect("/watch"));
     }
     None
 }
@@ -412,10 +410,18 @@ async fn join_post(
     let db = state.db().await;
     let field = |k: &str| f.get(k).map_or("", |v| v.trim());
     let code = jellyfin::code(field("code")).filter(|_| field("do") == "tv");
-    if let Some(sess) = app.session {
+    if let Some(was) = app.session {
+        // Read again: whoever invited a guest may have begun this before the guest finished the
+        // account, and sent the rest after.
+        let Some(sess) = member(&db, was.user_id, Stage::Watch)
+            .await?
+            .filter(|s| s.unfinished == was.unfinished)
+        else {
+            return Ok(super::redirect("/watch"));
+        };
         // Their cookie doesn't come along from a message, so they may have been shown the page for
         // someone with no account, TV and all.
-        return join_as(&state, media, &db, &sess, &coop, &token, code, &ip).await;
+        return join_as(&state, media, &sess, &coop, &token, code, &ip).await;
     }
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
         return Ok(plain(
@@ -478,24 +484,20 @@ async fn join_post(
         used_by(&db, &token, u).await?;
         u
     } else {
-        let (state, link, token) = (state.clone(), inv.link.clone(), token.clone());
-        let (handle, offered) = (field("handle").to_string(), field("offered").to_string());
-        // On its own, so a phone that hangs up halfway doesn't leave half an account.
-        let task =
-            tokio::spawn(async move { begin(&state, &link, &token, &handle, &offered).await });
-        match task
-            .await
-            .map_err(|e| AppError::Internal(format!("invitation: {e}")))??
-        {
+        let who = Who::New {
+            handle: field("handle").to_string(),
+            offered: field("offered").to_string(),
+        };
+        match begin(&state, &inv.link, &token, who).await? {
             Ok(u) => u,
             Err(why) => return Ok(ask(why, StatusCode::BAD_REQUEST)),
         }
     };
     let ttl = state.0.config.limits.media.guest_days.max(1) * 86_400;
-    let (Some(session), Some(account)) = (
-        sign_in(&db, user, ttl).await?,
-        account_on(&db, inv.link.id, user).await?,
-    ) else {
+    let Some(account) = account_on(&db, inv.link.id, user).await? else {
+        return Ok(used_up());
+    };
+    let Some(session) = sign_in(&db, user, ttl).await? else {
         return Ok(used_up());
     };
     let Some(sess) = member(&db, UserId(user), Stage::Watch).await? else {
@@ -572,23 +574,45 @@ async fn made(db: &SqlitePool, token: &str, once: &str) -> Result<Made, AppError
     Ok(Made::NotYet)
 }
 
-/// Make the account an invitation just used is for: a n3xu5 one with no password, and one in the
-/// Jellyfin. If either can't be, there is neither, and the invitation works again.
+/// Who an invitation just used is for.
+enum Who {
+    Member(i64, String),
+    /// Nobody yet: the handle they chose, and the one the page offered.
+    New {
+        handle: String,
+        offered: String,
+    },
+}
+
+/// Put them on the Jellyfin, with a n3xu5 account first if they have none. If anything can't be
+/// done nothing is, and the invitation works again. On its own, so a phone that hangs up halfway
+/// doesn't leave half an account.
 async fn begin(
     state: &AppState,
     link: &Link,
     token: &str,
-    handle: &str,
-    offered: &str,
+    who: Who,
 ) -> Result<Result<i64, &'static str>, AppError> {
-    let media = on(state)?;
-    let db = state.db().await;
-    let done = make_account(state, media, &db, link, handle, offered).await;
-    match &done {
-        Ok(Ok(user)) => used_by(&db, token, *user).await?,
-        _ => put_back(&db, token).await?,
-    }
-    done
+    let (state, link, token) = (state.clone(), link.clone(), token.to_string());
+    let task = tokio::spawn(async move {
+        let media = on(&state)?;
+        let db = state.db().await;
+        let done = match who {
+            Who::Member(id, handle) => put_on(&state, media, &db, &link, id, &handle, None)
+                .await
+                .map(|r| r.map(|()| id)),
+            Who::New { handle, offered } => {
+                make_account(&state, media, &db, &link, &handle, &offered).await
+            }
+        };
+        match &done {
+            Ok(Ok(user)) => used_by(&db, &token, *user).await?,
+            _ => put_back(&db, &token).await?,
+        }
+        done
+    });
+    task.await
+        .map_err(|e| AppError::Internal(format!("invitation: {e}")))?
 }
 
 async fn make_account(
@@ -668,19 +692,18 @@ async fn tv(
 }
 
 /// Someone signed in uses an invitation.
-#[allow(clippy::too_many_arguments)]
 async fn join_as(
     state: &AppState,
     media: &Media,
-    db: &SqlitePool,
     sess: &Session,
     coop: &str,
     token: &str,
     code: Option<String>,
     ip: &str,
 ) -> Result<Response, AppError> {
+    let db = state.db().await;
     let me = sess.user_id.0;
-    let Some(inv) = invited(db, token)
+    let Some(inv) = invited(&db, token)
         .await?
         .filter(|i| i.row.once_hash.is_none() || i.row.user_id == Some(me))
     else {
@@ -690,26 +713,17 @@ async fn join_as(
         return Ok(r);
     }
     let link = &inv.link;
-    if account_on(db, link.id, me).await?.is_none() {
-        // Spent before the account is made, so two people opening it at once can't both get in;
-        // put back if the Jellyfin couldn't make one.
-        if !take(db, token, &new_token()).await? {
+    if account_on(&db, link.id, me).await?.is_none() {
+        if !take(&db, token, &new_token()).await? {
             return Ok(used_up());
         }
-        match put_on(state, media, db, link, me, &sess.handle, None).await {
-            Ok(Ok(())) => used_by(db, token, me).await?,
-            Ok(Err(s)) => {
-                put_back(db, token).await?;
-                return Ok(note(sess, "Not this time", s, StatusCode::BAD_GATEWAY));
-            }
-            Err(e) => {
-                put_back(db, token).await?;
-                return Err(e);
-            }
+        let who = Who::Member(me, sess.handle.clone());
+        if let Err(why) = begin(state, link, token, who).await? {
+            return Ok(note(sess, "Not this time", why, StatusCode::BAD_GATEWAY));
         }
     }
-    if let (Some(code), Some(account)) = (code, account_on(db, link.id, me).await?) {
-        return tv(state, media, sess, link, &account, &code, ip).await;
+    if let (Some(code), Some((link, account))) = (code, mine(&db, sess, &link.handle).await?) {
+        return tv(state, media, sess, &link, &account, &code, ip).await;
     }
     let s = format!("You're on {}'s Jellyfin.", link.handle);
     front(state, sess, coop, Said::Good(&s)).await

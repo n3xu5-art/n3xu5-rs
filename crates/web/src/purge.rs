@@ -38,9 +38,10 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
     tx.commit().await?;
     // Accounts an invitation made that nobody can open any more: no password, no session, and on
     // nobody's Jellyfin, from where a new link would come (MEDIA-LINKS.md §10). An hour old, so
-    // not one being made.
+    // not one being made. Not a banned or held one: those records are for people to end.
     gone += sqlx::query(
-        "DELETE FROM users WHERE unfinished = 1 AND created_at < unixepoch() - 3600
+        "DELETE FROM users WHERE unfinished = 1 AND disabled = 0 AND created_at < unixepoch() - 3600
+            AND NOT EXISTS (SELECT 1 FROM content_holds h WHERE h.user_id = users.id)
             AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = users.id)
             AND NOT EXISTS (SELECT 1 FROM media_people p WHERE p.user_id = users.id)",
     )

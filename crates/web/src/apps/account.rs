@@ -335,7 +335,7 @@ pub(super) async fn delete_account(
             .rows_affected();
     if same == 0 {
         return Ok(Err(
-            "this account has a password now: sign in with it first",
+            "this account has changed since you opened that page: sign in again",
         ));
     }
     for sql in [

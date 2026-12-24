@@ -1949,6 +1949,17 @@ async fn whoever_invited_them_can_let_them_back_in_until_they_finish() {
             .contains("<strong>sam</strong>")
     );
     assert_eq!(count(&state, SAMS).await, 1);
+    // Shown that page with a session it couldn't see (a link from a message), the TV still gets in.
+    let asked = at_link(&state, HOME_IP, "POST", "/QuickConnect/Initiate", &[], None).await;
+    let v: Value = serde_json::from_str(&asked.body).unwrap();
+    let code = v["Code"].as_str().unwrap();
+    let r = c
+        .post(
+            &link(&again("bob", &id).await),
+            &[("do", "tv"), ("code", code)],
+        )
+        .await;
+    assert!(r.location.unwrap().ends_with(code));
     // Nobody is let in to an account that has an owner of its own.
     let alice = count(&state, "SELECT id FROM users WHERE handle = 'alice'")
         .await
@@ -2179,8 +2190,21 @@ async fn a_request_begun_before_an_account_was_finished_cant_touch_it() {
         .execute(&db)
         .await
         .unwrap();
+    // Nor put it on another Jellyfin, or let a device in there.
+    let elsewhere = invite(&state, "Kim").await;
+    let r = held(&mut c, &elsewhere, "do=tv&code=100001", finish()).await;
+    assert_eq!(r.location.as_deref(), Some("/watch"), "{}", r.body);
+    assert_eq!(
+        stranger(&state).get(&elsewhere).await.status,
+        StatusCode::OK,
+        "unspent"
+    );
+    sqlx::query("UPDATE users SET unfinished = 1 WHERE handle = 'sam'")
+        .execute(&db)
+        .await
+        .unwrap();
     let r = held(&mut c, "/watch/finish", "do=delete-it", finish()).await;
-    assert!(r.body.contains("has a password now"), "{}", r.body);
+    assert!(r.body.contains("has changed since"), "{}", r.body);
     assert_eq!(count(&state, SAMS).await, 1);
     assert!(jf.lock().unwrap().users.values().any(|u| u.0 == "sam"));
 }
@@ -2307,7 +2331,47 @@ async fn a_full_jellyfin_and_a_used_link_say_so() {
     let r = member(&state, "bob")
         .post("/watch/people", &[("do", "uninvite"), ("invite", &hash)])
         .await;
-    assert!(r.body.contains("already used"), "{}", r.body);
+    assert!(r.body.contains("or just did"), "{}", r.body);
+}
+
+/// A phone that hangs up halfway through leaves no invitation stuck and nobody half in.
+#[tokio::test]
+async fn hanging_up_halfway_changes_nothing() {
+    let (state, _) = connected(OPEN).await;
+    let (for_sam, for_alice) = (invite(&state, "Sam").await, invite(&state, "Al").await);
+    let mut c = stranger(&state);
+    let f = pressed(&c.get(&for_sam).await);
+    let mut alice = member(&state, "alice");
+    let taken = "SELECT COUNT(*) FROM media_invites WHERE once_hash IS NOT NULL";
+    // Dropped as soon as the invitation is taken, with the Jellyfin still being asked.
+    for n in 1..=2 {
+        let hung_up = async {
+            while count(&state, taken).await < n {
+                tokio::task::yield_now().await;
+            }
+        };
+        let pressing = async {
+            if n == 1 {
+                press(&mut c, &for_sam, &f, &[]).await
+            } else {
+                alice.post(&for_alice, &[]).await
+            }
+        };
+        tokio::select! { biased; () = hung_up => {}, _ = pressing => {} }
+    }
+    until("both are used by someone", async || {
+        count(
+            &state,
+            "SELECT COUNT(*) FROM media_invites WHERE once_hash IS NOT NULL AND user_id IS NOT NULL",
+        )
+        .await
+            == 2
+    })
+    .await;
+    let r = press(&mut c, &for_sam, &f, &[]).await;
+    assert!(r.next().is_some(), "{}", r.body);
+    let r = alice.post(&for_alice, &[]).await;
+    assert!(r.body.contains("You're on bob's Jellyfin"), "{}", r.body);
 }
 
 /// Nobody can give a guest anything by handle: whoever invited them could open it.
@@ -2360,8 +2424,8 @@ async fn accounts_nobody_can_open_are_swept_and_others_stay() {
         1,
         "finished"
     );
-    assert_eq!(
-        left("UPDATE users SET unfinished = 1 WHERE handle = 'sam'").await,
-        0
-    );
+    let banned = "UPDATE users SET unfinished = 1, disabled = 1 WHERE handle = 'sam'";
+    assert_eq!(left(banned).await, 1, "the record of a ban stays");
+    let guest = "UPDATE users SET disabled = 0 WHERE handle = 'sam'";
+    assert_eq!(left(guest).await, 0);
 }

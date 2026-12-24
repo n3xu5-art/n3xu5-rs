@@ -65,6 +65,9 @@ still running, so run it again rather than stopping the task.
   laptop pushes to (Nova, 2026-11-11; the repository moved to public GitHub 2026-12-14).
   Deploys (`deploy/redeploy.sh`, the `email-gate` Worker) wait for the weekly window, Wednesdays
   01:00 US Eastern, and for Nova's go each time.
+- **Code skinny, tests fat** (Nova, 2026-12-24). Write the least code that does the job, and test
+  its behaviour thoroughly, including the ways it can fail. Fat means more behaviour covered, not
+  more lines or the same test again.
 - **Never print or log key material, passwords, session tokens or decrypted user data**, in
   tests or otherwise. Test keys are generated inside the test.
 - `unsafe` is forbidden workspace-wide.

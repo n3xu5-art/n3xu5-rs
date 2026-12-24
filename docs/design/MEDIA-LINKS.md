@@ -1,0 +1,133 @@
+# Members' own Jellyfin at a normal link, with n3xu5 logins (design and as built, 2026-12-24)
+
+**Status:** built, off until `[media]` is in the server's config. Replaces problem B of `MEDIA.md`.
+
+**Nova, 2026-12-24:** "The whole point of this was me accessing my Jellyfin instance thru n3xu5 from
+any device (using n3xu5 logins), being able to add accounts for friends and family that access my
+library, and (hopefully) other users being able to forward their own Jellyfin instance thru the same
+link (they can figure out library/instance hosting themselves but the annoying part is trying to have
+a normal link to log into)".
+
+## 1. The shape
+
+```
+a phone, TV or browser ──https──▶ Caddy ──▶ n3xu5d ──private network──▶ the member's Jellyfin
+        media.<handle>.n3xu5.art              the gate (§3)               at home, their files
+```
+
+- **The address** is `media.<handle>.<co-op>` (D-41). It is a host under the member-sites catch-all, so
+  Caddy needs no new block: `/tls/ask` says yes to it while the link is on, and n3xu5d answers it.
+- **The films stay at home.** n3xu5 streams what a viewer asks for and keeps none of it. It does carry
+  it: every byte watched away from home comes in to the box and goes out again.
+- **Nothing is installed on the Jellyfin,** and nothing on the devices that watch but a Jellyfin app,
+  if they want one.
+
+### What it costs, plainly
+
+- **Bandwidth.** A 10 Mbit/s film is about 4.5 GB an hour in and 4.5 out. The home line's upload is
+  the first limit (Nova's laptop measured 18 to 24 Mbit/s: two or three films at once). The box's own
+  monthly allowance isn't written down anywhere yet. `/watch` shows each link's month to its owner and
+  to the operator, and `[limits.media]` caps speed; there is no cap unless the operator sets one
+  (Nova, 12-23: the only limits should be hardware capacity; abuse limits are the operator's).
+- **Copyright.** Films someone else is allowed to watch at home become copies n3xu5 carries. For Nova
+  watching their own library that is one person's question. When friends watch, or members share
+  theirs, the co-op is passing along copies it may have no right to, and it is the co-op's address a
+  rightsholder would write to. The operator can turn any link off at once, and a hold (CP-11) on
+  everything of a member's takes it down. Whether to open it to members is Nova's to decide.
+
+## 2. Who is who
+
+- The **owner** is a member. They connect their Jellyfin by typing a code n3xu5 shows into it, signed
+  in as its administrator (Jellyfin's Quick Connect). n3xu5 trades that for a session, makes itself an
+  API key with it, ends the session, and seals the key (`auth::sealed`, bound to the row). No key or
+  password is ever typed or shown. That same step proves the Jellyfin is theirs.
+- **People** are added by handle, or by a link that works once for whoever opens it (for friends who
+  have no n3xu5 account yet). n3xu5 makes each an ordinary Jellyfin account with a password nobody
+  knows, hidden from the sign-in screen, locked after ten wrong passwords; or the owner picks one that
+  is already there. What each may see is set where it always was, in Jellyfin's dashboard.
+- Removing someone shuts them out of the address at once and deletes the account n3xu5 made.
+
+**What the owner trusts n3xu5 with:** a Jellyfin API key manages the whole Jellyfin (Jellyfin has no
+smaller one), so whoever runs n3xu5's server could use it. `/watch` says so before connecting.
+**What people trust the owner with:** the owner's machine sees what they play, and the page at the
+address is the owner's. It never sees their n3xu5 password or session (§4).
+
+## 3. The gate (`media::proxy`)
+
+Jellyfin was not built to stand on the open internet by itself. Measured on 12.4: it serves a film's
+whole file to anyone who knows its id, with no sign-in (`GET /Videos/<id>/stream`), and it takes
+password guesses from anywhere. So nothing passes unless:
+
+| The request | Passes when |
+|---|---|
+| finding the server and starting to sign in (`/web/…`, `/System/Info/Public`, Quick Connect's own steps, a short list) | always, at a limited rate |
+| anything with a session | Jellyfin says the session is live (asked at most once a minute) **and** its account belongs to someone on the link |
+| a stream or picture with no session | the same address made a signed-in request within the hour. Android TV's player and every `<img>` need this |
+| a password, unless the owner allows them | never. Then also at a limited rate |
+| the setup wizard, a password reset, an API key | never |
+
+Paths are read the way Jellyfin's router reads them (decoded once, any case, old prefixes), and one
+that could mean something else there than here is refused. A request with two different sessions is
+refused. Cookies pass in neither direction. Where requests go is an address the operator typed, inside
+the operator's networks (`[media] networks`, the tailnet by default), so the link can't be turned on
+anything else on the box. Moving an address drops the key: it goes only to the machine it came from.
+
+## 4. Signing in (`media::signin`, `apps::watch`)
+
+Jellyfin has no OpenID Connect of its own, and its apps can't show another site's sign-in. What every
+current app has is **Quick Connect**: the app shows six digits, and someone already signed in approves
+them. n3xu5 does the approving.
+
+- **In a browser,** `media.<handle>…` asks Jellyfin for a code itself, goes to `/watch/in/…` on the
+  co-op site (which signs the member in at the IdP if it must), comes back with a grant, and lands in
+  Jellyfin. No code is seen. The grant works once, for two minutes, and only with the secret of the very
+  code it was made for, which never left that tab: a code someone else started, sent as a link, signs
+  nobody in.
+- **In an app,** Jellyfin's sign-in screen has a "Sign in with n3xu5" button. It shows a code and opens
+  the phone's own browser to approve it (the member's session, password manager and passkeys are
+  there), then signs itself in. RFC 8252's shape: no n3xu5 password in an app's window.
+- **On a TV,** pick Quick Connect and enter the six digits at `n3xu5.art/watch` on a phone.
+
+Approving by hand can be abused by getting someone to approve a stranger's code (RFC 8628 §5.4), so the
+page says which app and device asked, how long ago, and whether from the same network, and asks.
+
+**Ways not taken.** *LDAP:* members' n3xu5 passwords would be typed into, and pass through, other
+people's home servers, and skip the second factor. *The SSO plugin:* archived 2026-05-12, its forks
+kept by single people, web only. *A sign-in wall in front of everything:* no Jellyfin app can pass one.
+
+### Which apps (read in their source 2026-12-24, and what was run)
+
+| App | Way in | Checked |
+|---|---|---|
+| Browser | the button, or nothing at all | run: Chromium against Jellyfin 12.4, to a playing film |
+| Android | button on the sign-in screen, or Quick Connect | the same web view flow run in Chromium; **not on a phone yet** |
+| Android TV, Roku | Quick Connect | source read; **not run** |
+| iPhone and others | Quick Connect | **not checked** |
+
+## 5. The operator
+
+`[media]` in `n3xu5d.toml` turns it on; without it `/watch` and the addresses are 404. `networks` is
+where members' Jellyfins may be. An admin gives a member an address on `/watch`, sees every link and
+its month, and can turn one off, which its owner can't undo.
+
+## 6. What is kept
+
+`media_links`, `media_people`, `media_invites` (a hash), `media_usage` (bytes by link and month).
+Never who watched or what, on disk or in a log. In memory, for at most an hour: which addresses have
+used which link. The export has a member's own side (`watch.json`). Deleting an account deletes its
+link and takes it off everyone else's; Jellyfin accounts n3xu5 made stay in those Jellyfins.
+
+## 7. Left to do
+
+1. **Members without an operator's help:** a small program beside the Jellyfin that calls out to n3xu5
+   and holds a tunnel open, so nobody opens a port, joins a private network or needs an address typed
+   in. Next pull request.
+2. A film's own address is cached by nobody on purpose; if posters over a slow line hurt, cache those.
+3. When Jellyfin gets OpenID Connect of its own (jellyfin discussion 16470), use it.
+
+## 8. Checking it by hand
+
+Against a real Jellyfin, since the tests use a stand-in: `docker run jellyfin/jellyfin`, an n3xu5d in
+test mode with `[media] networks = ["127.0.0.0/8"]`, then: connect it with a code; add a member; open
+the address in a browser as them and play something; ask for a code with the app and approve it; open
+`/Videos/<id>/stream?static=true` from another address and get 401; remove them and get 401.

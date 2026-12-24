@@ -29,6 +29,11 @@ bucket-scoped read-only B2 key yet (that is a console step, later). The Lexar's 
 after `media-b2.sh check` reports 0 differences **and** the crypt password is in
 `Passwords.kdbx`. Problem B (members reaching their own Jellyfin) is unchanged below.
 
+**Problem B was decided again on 2026-12-24** (Nova: a normal link, n3xu5 logins, no app to install
+on the devices that watch): **`MEDIA-LINKS.md` replaces section 2, 2.5 and the "B" half of section 3.**
+"No video through our box" is given up knowingly: behind a home router, a normal link means the box
+carries it.
+
 **Nova's goal:** media encrypted and name-obfuscated in B2, served by a Jellyfin she controls;
 and members reaching their own home Jellyfin through `<handle>.n3xu5.art` with the least video
 crossing our box.

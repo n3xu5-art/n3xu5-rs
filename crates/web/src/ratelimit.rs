@@ -29,6 +29,7 @@ pub struct Limiters {
     game: DefaultKeyedRateLimiter<String>,
     drop_kib: DefaultKeyedRateLimiter<String>,
     take: DefaultKeyedRateLimiter<String>,
+    media_sign_in: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -138,6 +139,9 @@ pub enum Bucket {
     /// Keyed by member id: what a member may take from the Sneakernet drop as one archive
     /// (`RL_DROP_TAKE`, audit 2026-12-23 §3.3). In memory only.
     Take,
+    /// Keyed by client IP: sign-ins started at a member's Jellyfin link (`RL_MEDIA_SIGN_IN`,
+    /// `crate::media`).
+    MediaSignIn,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -163,6 +167,7 @@ impl Limiters {
             game: limiter(limits.game),
             drop_kib: limiter(limits.drop_kib),
             take: limiter(limits.drop_take),
+            media_sign_in: limiter(limits.media_sign_in),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
             share_per_member: crate::limits::MailLimits::default().share_per_member,
@@ -249,6 +254,7 @@ impl Limiters {
             Bucket::Drop => &self.drop,
             Bucket::Game => &self.game,
             Bucket::Take => &self.take,
+            Bucket::MediaSignIn => &self.media_sign_in,
         };
         l.check_key(&bucket_key(client)).is_ok()
     }
@@ -284,6 +290,7 @@ impl Limiters {
             &self.game,
             &self.drop_kib,
             &self.take,
+            &self.media_sign_in,
         ] {
             l.retain_recent();
             l.shrink_to_fit();
@@ -295,7 +302,7 @@ impl Limiters {
 /// can claim 2⁶⁴ addresses, so without this the limiter would never forget a key (audit
 /// 2026-11-11 §7.8). Everything else is one client already and passes through unchanged: a
 /// plain IPv4, a mapped IPv4 (`::ffff:a.b.c.d`), an OIDC `client_id`, a member id, `"site"`.
-fn bucket_key(client: &str) -> String {
+pub(crate) fn bucket_key(client: &str) -> String {
     match client.parse::<Ipv6Addr>() {
         Ok(ip) if ip.to_ipv4_mapped().is_none() => {
             let s = ip.segments();

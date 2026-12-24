@@ -982,6 +982,11 @@ pub async fn tls_ask(state: &AppState, headers: &HeaderMap, uri: &Uri) -> Respon
     let Some(SiteHost::Live { name, handle }) = domain.and_then(|d| site_host(state, &d)) else {
         return not_found();
     };
+    match crate::media::asks_for(state, &name, &handle).await {
+        Ok(true) => return text(StatusCode::OK, "ok"),
+        Ok(false) => {}
+        Err(e) => return e.into_response(),
+    }
     match live_and_free(state, &name, &handle).await {
         Ok(true) => text(StatusCode::OK, "ok"),
         Ok(false) => not_found(),

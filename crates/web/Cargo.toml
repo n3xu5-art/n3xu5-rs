@@ -23,6 +23,8 @@ n3xu5-site = { workspace = true }
 n3xu5-pgp = { workspace = true }
 n3xu5-store = { workspace = true }
 axum = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
 askama = { workspace = true }
 base64 = { workspace = true }
 getrandom = { workspace = true }

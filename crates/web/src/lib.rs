@@ -24,6 +24,7 @@ pub mod mail_bridge;
 pub mod mailer;
 pub mod map;
 pub mod mcp;
+pub mod media;
 pub mod modules;
 pub mod net;
 pub mod office;
@@ -161,6 +162,13 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
                 req.headers(),
                 req.extensions().get::<ConnectInfo<SocketAddr>>(),
             );
+            if let apps::site_hosts::SiteHost::Live { name, handle } = &site
+                && name == media::LABEL
+                && state.0.media.is_some()
+            {
+                let coop = d.as_str().splitn(3, '.').nth(2).unwrap_or("").to_string();
+                return media::proxy::serve(&state, handle, &coop, &ip, req).await;
+            }
             return apps::site_hosts::serve(&state, site, d, &ip, req).await;
         }
         return AppError::new(StatusCode::MISDIRECTED_REQUEST, "unknown host").into_response();
@@ -278,6 +286,8 @@ const AUTH_ROUTES: &[&str] = &[
     "/drive.mjs",
     "/files",
     "/files/*",
+    "/watch",
+    "/watch/*",
 ];
 
 fn auth_routed(path: &str) -> bool {

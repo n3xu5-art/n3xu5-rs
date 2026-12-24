@@ -33,7 +33,7 @@ use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use tokio::time::Sleep;
 
-use super::{For, Link, Load, Media, Sending, Waiting, jellyfin, kids, signin};
+use super::{For, Link, Load, Media, Sending, Waiting, jellyfin, kids, perf, signin};
 use crate::error::AppError;
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::sha256_hex;
@@ -479,8 +479,9 @@ async fn answer(
     {
         return Ok(unauthorized());
     }
+    let mut timing = media.perf.start(link.id, perf::kind(&path));
     let res = tokio::select! {
-        r = pass_on(media, &link, req, host, ip, look) => r?,
+        r = pass_on(media, &link, req, host, ip, look) => r.inspect_err(|_| timing.failed())?,
         // A child's time ran out while it waited: they are still signed in.
         _ = &mut sending.cut => return Ok(if over {
             text(StatusCode::FORBIDDEN, "No films now.")
@@ -489,8 +490,9 @@ async fn answer(
         }),
     };
     let res = match res {
-        Passed::Answer(r) => counted(media, r, sending),
+        Passed::Answer(r) => counted(media, r, sending, timing),
         Passed::Socket(r, near, far) => {
+            timing.never_mind();
             tokio::spawn(join(near, far, sending));
             return Ok(r);
         }
@@ -587,13 +589,17 @@ async fn join(near: OnUpgrade, far: OnUpgrade, mut sending: Sending) {
     }
 }
 
-fn counted(media: &Media, res: Response, sending: Sending) -> Response {
+fn counted(media: &Media, res: Response, sending: Sending, mut timing: perf::Timing) -> Response {
     let (parts, inner) = res.into_parts();
+    if parts.status.is_server_error() {
+        timing.failed();
+    }
     Response::from_parts(
         parts,
         Body::new(Counted {
             inner,
             sending,
+            timing,
             total: media.total.clone(),
             per_link: media.mbit_per_link,
             in_all: media.mbit_total,
@@ -688,6 +694,7 @@ async fn pass_on(
 struct Counted {
     inner: Body,
     sending: Sending,
+    timing: perf::Timing,
     total: Arc<Load>,
     per_link: u32,
     in_all: u32,
@@ -722,9 +729,14 @@ impl HttpBody for Counted {
                     .fetch_add(u64::try_from(b.len()).unwrap_or(0), Ordering::Relaxed);
                 return Poll::Ready(Some(Ok(hyper::body::Frame::data(b))));
             }
-            let frame = match Pin::new(&mut me.inner).poll_frame(cx) {
-                Poll::Ready(Some(Ok(f))) => f,
-                other => return other,
+            let next = Pin::new(&mut me.inner).poll_frame(cx);
+            match &next {
+                Poll::Pending => me.timing.waits(),
+                Poll::Ready(Some(Err(_))) => me.timing.failed(),
+                Poll::Ready(_) => me.timing.came(),
+            }
+            let Poll::Ready(Some(Ok(frame))) = next else {
+                return next;
             };
             match frame.into_data() {
                 Ok(b) => {

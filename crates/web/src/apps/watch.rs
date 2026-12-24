@@ -24,7 +24,7 @@ use crate::error::AppError;
 use crate::idp::{new_token, origin_ok};
 use crate::media::jellyfin::{self, Account, JfError};
 use crate::media::{
-    Link, Media, account_on, held, host_of, key_aad, shut_out, tunnel, upstream_of,
+    Link, Media, account_on, held, host_of, key_aad, perf, shut_out, tunnel, upstream_of,
 };
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::{Session, sha256_hex};
@@ -348,6 +348,7 @@ async fn yours(
         },
         traffic(sent_this_month(db, link.id).await?)
     ));
+    b.push_str(&perf::table(db, link.id).await?);
     let on: Vec<(i64, String, i64, i64, String)> = sqlx::query_as(
         "SELECT u.id, u.handle, p.made_here, u.unfinished = 1 AND u.invited_by IS ?2,
                 COALESCE((SELECT ', with ' || group_concat(name, ', ') FROM media_kids k

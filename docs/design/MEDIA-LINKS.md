@@ -152,7 +152,8 @@ flow controls to tune against one line, and one more crate, for what a few conne
 ## 7. What is kept
 
 `media_links`, `media_people`, `media_invites` (a hash, and the first name its owner typed, until it is used
-or runs out), `account_finishes` (a hash, for minutes), `media_usage` (bytes by link and month), `media_kids`
+or runs out), `account_finishes` (a hash, for minutes), `media_usage` (bytes by link and month),
+`media_perf` (how fast the member's machine answered, by link and week: `MEDIA-PERF.md`), `media_kids`
 (a child's nickname, their limits, and how many minutes of the latest day are used).
 Never what anyone watched, on disk or in a log, nor, a child's minutes aside, that they did. In memory, for at most an hour: which addresses have
 used which link. The export has a member's own side (`watch.json`). A computer that calls in is known by the hash of its key. Deleting an account deletes its

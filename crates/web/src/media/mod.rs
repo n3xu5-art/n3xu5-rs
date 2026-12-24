@@ -15,6 +15,7 @@
 
 pub mod jellyfin;
 pub mod kids;
+pub mod perf;
 pub mod proxy;
 pub mod signin;
 pub mod tunnel;
@@ -404,6 +405,7 @@ pub struct Media {
     connecting: Mutex<HashMap<i64, (Instant, String, String)>>,
     loads: Mutex<HashMap<i64, Arc<Load>>>,
     total: Arc<Load>,
+    perf: perf::Perf,
     /// How many times access has been taken away ([`Media::cut`]).
     cuts: AtomicU64,
     flushed: Mutex<Option<Instant>>,
@@ -472,6 +474,7 @@ impl Media {
             connecting: Mutex::default(),
             loads: Mutex::default(),
             total: Arc::default(),
+            perf: perf::Perf::default(),
             cuts: AtomicU64::new(0),
             flushed: Mutex::default(),
             requests_per_link: limits.requests_per_link,
@@ -676,7 +679,7 @@ impl Media {
         lock(&self.loads).entry(link).or_default().clone()
     }
 
-    /// Write what each link has sent to `media_usage`, at most once a minute unless `now`.
+    /// Write what each link has sent to `media_usage`, and how it went to `media_perf`, at most once a minute unless `now`.
     pub async fn flush(&self, db: &SqlitePool, now: bool) -> Result<(), sqlx::Error> {
         {
             let mut f = lock(&self.flushed);
@@ -703,7 +706,7 @@ impl Media {
             .execute(db)
             .await?;
         }
-        Ok(())
+        self.perf.flush(db).await
     }
 }
 

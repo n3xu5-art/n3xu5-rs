@@ -105,6 +105,10 @@ pub struct MediaConfig {
     /// tailnet, `100.64.0.0/10`. Nothing else on the server's networks can be reached.
     #[serde(default = "default_media_networks")]
     pub networks: Vec<String>,
+    /// Addresses by name that may be used too, exactly as written here (`caddy:8097`): for one
+    /// that something beside n3xu5d passes on, like a tunnel's end in the web server.
+    #[serde(default)]
+    pub hosts: Vec<String>,
 }
 
 fn default_media_networks() -> Vec<String> {

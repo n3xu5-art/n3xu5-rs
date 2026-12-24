@@ -113,7 +113,8 @@ kept by single people, web only. *A sign-in wall in front of everything:* no Jel
 ## 5. The operator
 
 `[media]` in `n3xu5d.toml` turns it on; without it `/watch` and the addresses are 404. `networks` is
-where members' Jellyfins may be. An admin gives a member an address on `/watch`, sees every link and
+where members' Jellyfins may be; `hosts` names single addresses that may be used too, for a tunnel
+that ends somewhere else on the box (`caddy:8097`). An admin gives a member an address on `/watch`, sees every link and
 its month, and can turn one off, which its owner can't undo.
 
 ## 6. What is kept

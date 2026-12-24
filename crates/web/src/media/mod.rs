@@ -314,6 +314,7 @@ impl Load {
 pub struct Media {
     pub(crate) client: Client<HttpConnector, Body>,
     networks: Vec<(Ipv4Addr, u8)>,
+    hosts: Vec<String>,
     /// By link and the SHA-256 of a token.
     tokens: Mutex<HashMap<(i64, String), Vouched>>,
     /// By link and address: until when tokenless media requests pass.
@@ -350,6 +351,18 @@ impl Media {
             });
             networks.push(parsed.ok_or_else(|| format!("networks: {n:?} isn't <ip>/<bits>"))?);
         }
+        for h in &cfg.hosts {
+            let ok = h.split_once(':').is_some_and(|(name, port)| {
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+                    && port.parse::<u16>().is_ok_and(|p| p != 0)
+            });
+            if !ok {
+                return Err(format!("hosts: {h:?} isn't <name>:<port>"));
+            }
+        }
         let mut http = HttpConnector::new();
         http.set_nodelay(true);
         http.set_connect_timeout(Some(Duration::from_secs(5)));
@@ -364,6 +377,7 @@ impl Media {
                 .pool_idle_timeout(Duration::from_secs(30))
                 .build(http),
             networks,
+            hosts: cfg.hosts.clone(),
             tokens: Mutex::default(),
             nearby: Mutex::default(),
             waiting: Mutex::default(),
@@ -379,11 +393,15 @@ impl Media {
     }
 
     /// `http://<ip>:<port>` with the address inside the operator's networks, or why not. A bare
-    /// `<ip>` gets Jellyfin's port. Names are refused: what one resolves to can change.
+    /// `<ip>` gets Jellyfin's port. A name passes only if the operator's config has it: what one
+    /// resolves to can change.
     pub fn upstream(&self, typed: &str) -> Result<String, &'static str> {
         const SHAPE: &str = "Give its address on the private network, like 100.64.0.1:8096.";
         let rest = typed.trim().trim_end_matches('/');
         let rest = rest.strip_prefix("http://").unwrap_or(rest);
+        if self.hosts.iter().any(|h| h == rest) {
+            return Ok(format!("http://{rest}"));
+        }
         let (ip, port) = rest.split_once(':').unwrap_or((rest, "8096"));
         let ip: Ipv4Addr = ip.parse().map_err(|_| SHAPE)?;
         let port: u16 = port.parse().ok().filter(|p| *p != 0).ok_or(SHAPE)?;
@@ -585,6 +603,7 @@ mod tests {
         Media::new(
             &MediaConfig {
                 networks: vec!["100.64.0.0/10".into()],
+                hosts: vec!["caddy:8097".into()],
             },
             &MediaLimits::default(),
         )
@@ -604,8 +623,12 @@ mod tests {
         ] {
             assert_eq!(m.upstream(typed).unwrap(), want);
         }
+        assert_eq!(m.upstream("caddy:8097").unwrap(), "http://caddy:8097");
         for bad in [
             "",
+            "caddy",
+            "caddy:2019",
+            "Caddy:8097@evil.example",
             "127.0.0.1:8080",
             "172.18.0.5:8080",
             "100.128.0.1:8096",

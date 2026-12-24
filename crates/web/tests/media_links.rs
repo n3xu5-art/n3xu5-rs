@@ -3332,3 +3332,17 @@ async fn a_jellyfin_that_hangs_holds_up_no_ones_minute() {
     assert!(at.elapsed() < std::time::Duration::from_secs(40));
     assert!(!still(&mut film).await);
 }
+
+/// The terms ask for 16, so they and the privacy page say what is true of a child's profile.
+#[tokio::test]
+async fn the_terms_and_the_privacy_page_speak_of_children() {
+    let state = instance("").await;
+    let mut c = stranger(&state);
+    for (path, says) in [
+        ("/terms", "parent or\nguardian, or have that person's OK"),
+        ("/privacy", "Children's Watch profiles:"),
+    ] {
+        let r = c.get(path).await;
+        assert!(r.body.contains(says), "{path}: {}", r.body);
+    }
+}

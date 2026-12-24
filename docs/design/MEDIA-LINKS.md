@@ -263,5 +263,6 @@ account, as with anyone removed, and the page says so. Where Jellyfin's own acco
 **Remove** waits until it is on, so no child's account is left there without its limits. The owner of the Jellyfin sees each name beside its
 adult's, and in Jellyfin what is played.
 
-**Before this is turned on,** the terms and the privacy page have to say what is true of it: the terms ask
-everyone to be 16, and neither page mentions a child's profile. The wording is the operator's to decide.
+**What the site says of it** Nova approved (12-24): the terms let an adult make a profile for a younger
+child, and the privacy page says what is kept. The terms promise a dated line on the front page when they
+change, so that goes up with the deploy that carries them.

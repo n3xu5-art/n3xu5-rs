@@ -140,9 +140,18 @@ async fn mine(
     if !link.open() || held(db, link.user_id).await? {
         return Ok(None);
     }
-    Ok(account_on(db, link.id, sess.user_id.0)
-        .await?
-        .map(|a| (link, a)))
+    // As the account is now: a guest's session (`Stage::Watch`) ends when they finish it, however
+    // long ago this request began.
+    let account: Option<String> = sqlx::query_scalar(
+        "SELECT p.jf_user FROM media_people p JOIN users u ON u.id = p.user_id
+          WHERE p.link_id = ? AND u.id = ? AND u.disabled = 0 AND u.unfinished = ?",
+    )
+    .bind(link.id)
+    .bind(sess.user_id.0)
+    .bind(sess.unfinished)
+    .fetch_optional(db)
+    .await?;
+    Ok(account.map(|a| (link, a)))
 }
 
 fn not_on(sess: &Session) -> Response {
@@ -408,12 +417,12 @@ async fn yours(
         },
         state.0.config.limits.media.invite_days
     ));
-    // A used one is kept for a few minutes (`invite`), and isn't the owner's to cancel.
+    // A used one is kept for a few minutes (`invite`).
     let invites: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT i.token_hash, COALESCE(u.handle || ', a new link', i.note), i.expires_at
            FROM media_invites i LEFT JOIN users u ON u.id = i.user_id
           WHERE i.link_id = ? AND i.expires_at > unixepoch()
-            AND (i.once_hash IS NULL OR i.user_id IS NULL)
+            AND i.once_hash IS NULL
           ORDER BY i.expires_at",
     )
     .bind(link.id)
@@ -638,30 +647,43 @@ async fn code_post(
     else {
         return Ok(not_on(&sess));
     };
-    if !state.limiters().await.allow(Bucket::MediaSignIn, &ip) {
-        return Ok(too_fast(&sess));
+    let_in(&state, media, &sess, &link, &account, &code, &ip).await
+}
+
+/// Approve a code for `sess`, whose account on `link` is `account`.
+pub(super) async fn let_in(
+    state: &AppState,
+    media: &Media,
+    sess: &Session,
+    link: &Link,
+    account: &str,
+    code: &str,
+    ip: &str,
+) -> Result<Response, AppError> {
+    if !state.limiters().await.allow(Bucket::MediaSignIn, ip) {
+        return Ok(too_fast(sess));
     }
-    let Some(key) = link.api_key(&state) else {
+    let Some(key) = link.api_key(state) else {
         return Err(AppError::Internal("media: the API key doesn't open".into()));
     };
     Ok(
-        match media.approve(&link.upstream, &key, &code, &account).await {
+        match media.approve(&link.upstream, &key, code, account).await {
             Ok(()) => {
-                media.done_waiting(link.id, &code);
+                media.done_waiting(link.id, code);
                 note(
-                    &sess,
+                    sess,
                     "It's in",
                     "Your device signs itself in within a few seconds.",
                     StatusCode::OK,
                 )
             }
             Err(JfError::Refused(404)) => note(
-                &sess,
+                sess,
                 "That code didn't work",
                 "It may have run out, or a digit is wrong. Ask the app for a new one.",
                 StatusCode::NOT_FOUND,
             ),
-            Err(e) => note(&sess, "Not this time", trouble(&e), StatusCode::BAD_GATEWAY),
+            Err(e) => note(sess, "Not this time", trouble(&e), StatusCode::BAD_GATEWAY),
         },
     )
 }
@@ -685,8 +707,7 @@ pub(super) async fn put_on(
     // Whoever invited an unfinished account can still sign in to it, so it goes nowhere but
     // their own Jellyfin.
     let theirs: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM users u WHERE u.id = ?1 AND (u.unfinished = 0 OR u.invited_by IS ?2
-            AND NOT EXISTS (SELECT 1 FROM media_people p WHERE p.user_id = ?1))",
+        "SELECT 1 FROM users WHERE id = ? AND (unfinished = 0 OR invited_by IS ?)",
     )
     .bind(user)
     .bind(link.user_id)
@@ -923,12 +944,21 @@ async fn people(
             front(&state, &sess, &coop, Said::Html(shown_once(&url))).await
         }
         "uninvite" => {
-            sqlx::query("DELETE FROM media_invites WHERE token_hash = ? AND link_id = ?")
-                .bind(field("invite"))
-                .bind(link.id)
-                .execute(&db)
-                .await?;
-            front(&state, &sess, &coop, Said::Good("That link is dead now.")).await
+            let gone = sqlx::query(
+                "DELETE FROM media_invites
+                  WHERE token_hash = ? AND link_id = ? AND once_hash IS NULL",
+            )
+            .bind(field("invite"))
+            .bind(link.id)
+            .execute(&db)
+            .await?
+            .rows_affected();
+            let said = if gone == 1 {
+                Said::Good("That link is dead now.")
+            } else {
+                Said::Bad("That link was already used. Whoever used it is on the list above.")
+            };
+            front(&state, &sess, &coop, said).await
         }
         _ => Err(AppError::new(StatusCode::BAD_REQUEST, "unknown action")),
     }

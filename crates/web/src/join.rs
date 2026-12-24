@@ -509,15 +509,8 @@ async fn finish(
         return fail(StatusCode::OK, "could not save that password");
     };
     let mut tx = db.begin().await?;
-    let spent = sqlx::query("DELETE FROM account_finishes WHERE token_hash = ? AND user_id = ?")
-        .bind(sha256_hex(&f.t))
-        .bind(user)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    if spent == 0 {
-        return Ok(finish_gone(host));
-    }
+    // Once: whichever request does this is the one whose password it is. The handle they had was
+    // never anyone's address or page, so it isn't retired as a member's would be.
     let set = sqlx::query(
         "UPDATE users SET pass_hash = ?, auth_salt = ?, auth_v = ?, handle = ?, unfinished = 0
           WHERE id = ? AND unfinished = 1",

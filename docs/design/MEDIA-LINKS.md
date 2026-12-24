@@ -192,13 +192,17 @@ that says what asked comes first.
   callers that ask for `Stage::Watch`, and only `/watch` does. Everywhere else it is signed out, so a new
   page is closed to it without having to know. Whatever role its row says, it is a plain member.
 - **Whoever invited it can let it in again** with **Send a new link**, and so could open it themselves.
-  That is why it goes on nobody else's Jellyfin, and why it holds nothing else.
+  That is why it goes on nobody else's Jellyfin and holds nothing else: members who share a calendar
+  entry, a site or a project by handle don't find it, and it gets no mail.
 - **It stays signed in** for `[limits.media] guest_days` in that browser. Jellyfin's own apps stay signed
   in by themselves.
 - **Finishing it** is choosing a password (and another handle, if they like) at the IdP, where passwords
   are typed. A token good once and for 15 minutes gets them there from `/watch`. Every session, link and
   token from before stops, and from then on it is like any member's.
+  What a guest's session writes says in the same statement that the account is still unfinished, so a
+  request begun before can't land after.
 - **Or it can be deleted,** from `/watch`, with its place in the Jellyfin.
+- **One nobody can open** (signed out everywhere, and taken off the Jellyfin) is swept within the hour.
 
 **The invitation** is spent by the button, not by opening the page, which chat apps do by themselves. One
 `UPDATE` decides who was first. The page that won may press again for ten minutes, for a phone that lost

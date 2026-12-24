@@ -16,20 +16,20 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::header::SET_COOKIE;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::header::{CACHE_CONTROL, SET_COOKIE};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use n3xu5_core::UserId;
 use sqlx::SqlitePool;
 
-use super::watch::{Said, form, front, html, note, on, put_on, trouble};
+use super::watch::{Said, form, front, html, let_in, note, on, put_on};
 use super::{Watcher, esc};
 use crate::ClientIp;
 use crate::error::AppError;
 use crate::idp::{new_token, origin_ok};
 use crate::join::OpenMember;
-use crate::media::jellyfin::{self, JfError};
+use crate::media::jellyfin;
 use crate::media::{Link, Media, account_on, held, host_of};
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::{Session, Stage, member, sha256_hex};
@@ -154,7 +154,10 @@ async fn used_by(db: &SqlitePool, token: &str, user: i64) -> Result<(), AppError
 
 /// A page for someone who may not be signed in.
 fn plain(body: &str, status: StatusCode) -> Response {
-    super::doc("watch", body, status, None, "")
+    let mut r = super::doc("watch", body, status, None, "");
+    r.headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
 }
 
 /// For a link that is used up, cancelled or old. Whoever used it may well open it again to get
@@ -407,8 +410,12 @@ async fn join_post(
     }
     let f: BTreeMap<String, String> = form_pairs(&body).into_iter().collect();
     let db = state.db().await;
+    let field = |k: &str| f.get(k).map_or("", |v| v.trim());
+    let code = jellyfin::code(field("code")).filter(|_| field("do") == "tv");
     if let Some(sess) = app.session {
-        return join_as(&state, media, &db, &sess, &coop, &token).await;
+        // Their cookie doesn't come along from a message, so they may have been shown the page for
+        // someone with no account, TV and all.
+        return join_as(&state, media, &db, &sess, &coop, &token, code, &ip).await;
     }
     if !state.limiters().await.allow(Bucket::Auth, &ip) {
         return Ok(plain(
@@ -416,7 +423,6 @@ async fn join_post(
             StatusCode::TOO_MANY_REQUESTS,
         ));
     }
-    let field = |k: &str| f.get(k).map_or("", |v| v.trim());
     let once = field("once");
     let Some(inv) = invited(&db, &token).await? else {
         return Ok(used_up());
@@ -429,6 +435,7 @@ async fn join_post(
             &token,
         ));
     }
+    let fresh = new_token();
     let ask = |problem: &str, status: StatusCode| {
         let page = Ask {
             state: &state,
@@ -438,7 +445,8 @@ async fn join_post(
             inv: &inv,
             handle: field("handle"),
             offered: field("offered"),
-            once: &new_token(),
+            // The same again: if this press gets through after all, the next one finds it.
+            once: if once.len() < 32 { &fresh } else { once },
             code: field("code"),
             problem: Some(problem),
         };
@@ -448,23 +456,19 @@ async fn join_post(
     if once.len() < 32 {
         return Ok(ask("Press the button again.", StatusCode::BAD_REQUEST));
     }
-    let code = match (field("do"), jellyfin::code(field("code"))) {
-        ("tv", None) => {
-            return Ok(ask(
-                "A code is six digits, like 123 456.",
-                StatusCode::BAD_REQUEST,
-            ));
-        }
-        ("tv", c) => c,
-        _ => None,
-    };
+    if field("do") == "tv" && code.is_none() {
+        return Ok(ask(
+            "A code is six digits, like 123 456.",
+            StatusCode::BAD_REQUEST,
+        ));
+    }
     let user = if !take(&db, &token, once).await? {
         // Used, then: by this same page's button, pressed twice, or by someone else.
         match made(&db, &token, once).await? {
             Made::By(u) => u,
-            Made::PutBack => {
+            Made::NotYet => {
                 return Ok(ask(
-                    "That didn't finish. Press the button again.",
+                    "That hasn't finished yet. Press the button again.",
                     StatusCode::CONFLICT,
                 ));
             }
@@ -487,26 +491,18 @@ async fn join_post(
             Err(why) => return Ok(ask(why, StatusCode::BAD_REQUEST)),
         }
     };
-    // Whatever led here, only an account still unfinished and on this link is signed in this way.
-    let sess = member(&db, UserId(user), Stage::Watch)
-        .await?
-        .filter(|s| s.unfinished);
-    let (Some(sess), Some(account)) = (sess, account_on(&db, inv.link.id, user).await?) else {
+    let ttl = state.0.config.limits.media.guest_days.max(1) * 86_400;
+    let (Some(session), Some(account)) = (
+        sign_in(&db, user, ttl).await?,
+        account_on(&db, inv.link.id, user).await?,
+    ) else {
         return Ok(used_up());
     };
-    let session = new_token();
-    let ttl = state.0.config.limits.media.guest_days.max(1) * 86_400;
-    sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, stage, expires_at)
-         VALUES (?, ?, 'full', unixepoch() + ?)",
-    )
-    .bind(sha256_hex(&session))
-    .bind(user)
-    .bind(ttl)
-    .execute(&db)
-    .await?;
+    let Some(sess) = member(&db, UserId(user), Stage::Watch).await? else {
+        return Ok(used_up());
+    };
     let mut res = match code {
-        Some(code) => let_in(&state, media, &sess, &inv.link, &account, &code, &ip).await?,
+        Some(code) => tv(&state, media, &sess, &inv.link, &account, &code, &ip).await?,
         // A page and not a redirect: `form-action 'self'` covers where a form's redirects lead.
         None => crate::rp::continue_page(
             "You're in.",
@@ -520,10 +516,37 @@ async fn join_post(
     Ok(res)
 }
 
+/// A session for an account that is unfinished as the session is written: one statement, because
+/// it may be finished at this very moment, and from then on nobody signs in to it this way.
+async fn sign_in(db: &SqlitePool, user: i64, ttl: i64) -> Result<Option<String>, AppError> {
+    let token = new_token();
+    let made = sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, stage, expires_at)
+         SELECT ?, id, 'full', unixepoch() + ? FROM users
+          WHERE id = ? AND unfinished = 1 AND disabled = 0",
+    )
+    .bind(sha256_hex(&token))
+    .bind(ttl)
+    .bind(user)
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok((made == 1).then_some(token))
+}
+
+/// After a restart: whoever's account was being made pressed for nothing, so their invitation
+/// works again.
+pub async fn after_a_restart(db: &SqlitePool) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE media_invites SET once_hash = NULL WHERE user_id IS NULL")
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 enum Made {
     By(i64),
-    /// What it was used for failed, and it can be used again.
-    PutBack,
+    /// It is still being made, or that failed and the invitation works again.
+    NotYet,
     /// Not by the page that knows `once`.
     Elsewhere,
 }
@@ -538,7 +561,7 @@ async fn made(db: &SqlitePool, token: &str, once: &str) -> Result<Made, AppError
                 .fetch_optional(db)
                 .await?;
         match row {
-            Some((_, None)) => return Ok(Made::PutBack),
+            Some((_, None)) => return Ok(Made::NotYet),
             Some((user, Some(h))) if h == sha256_hex(once) => match user {
                 Some(u) => return Ok(Made::By(u)),
                 None => tokio::time::sleep(Duration::from_millis(250)).await,
@@ -546,7 +569,7 @@ async fn made(db: &SqlitePool, token: &str, once: &str) -> Result<Made, AppError
             _ => return Ok(Made::Elsewhere),
         }
     }
-    Ok(Made::PutBack)
+    Ok(Made::NotYet)
 }
 
 /// Make the account an invitation just used is for: a n3xu5 one with no password, and one in the
@@ -623,7 +646,7 @@ async fn make_account(
 /// Let the TV or app that shows `code` in, as part of using an invitation. When it asked from
 /// this same network that's the one in front of them; otherwise the page that says what asked
 /// has them look first.
-async fn let_in(
+async fn tv(
     state: &AppState,
     media: &Media,
     sess: &Session,
@@ -635,41 +658,17 @@ async fn let_in(
     let near = media
         .waiting(link.id, code)
         .is_some_and(|w| w.from == bucket_key(ip));
-    if !near {
-        return Ok(super::redirect(&format!(
-            "/watch/code/{}/{code}",
-            link.handle
-        )));
+    if near {
+        return let_in(state, media, sess, link, account, code, ip).await;
     }
-    if !state.limiters().await.allow(Bucket::MediaSignIn, ip) {
-        return Ok(super::redirect("/watch"));
-    }
-    let Some(key) = link.api_key(state) else {
-        return Err(AppError::Internal("media: the API key doesn't open".into()));
-    };
-    Ok(
-        match media.approve(&link.upstream, &key, code, account).await {
-            Ok(()) => {
-                media.done_waiting(link.id, code);
-                note(
-                    sess,
-                    "It's in",
-                    "Your device signs itself in within a few seconds. This page is where you let in another one, or watch here.",
-                    StatusCode::OK,
-                )
-            }
-            Err(JfError::Refused(404)) => note(
-                sess,
-                "You're in, but that code ran out",
-                "Ask the device for a new code, and enter it on the page below.",
-                StatusCode::OK,
-            ),
-            Err(e) => note(sess, "Not this time", trouble(&e), StatusCode::BAD_GATEWAY),
-        },
-    )
+    Ok(super::redirect(&format!(
+        "/watch/code/{}/{code}",
+        link.handle
+    )))
 }
 
 /// Someone signed in uses an invitation.
+#[allow(clippy::too_many_arguments)]
 async fn join_as(
     state: &AppState,
     media: &Media,
@@ -677,6 +676,8 @@ async fn join_as(
     sess: &Session,
     coop: &str,
     token: &str,
+    code: Option<String>,
+    ip: &str,
 ) -> Result<Response, AppError> {
     let me = sess.user_id.0;
     let Some(inv) = invited(db, token)
@@ -706,6 +707,9 @@ async fn join_as(
                 return Err(e);
             }
         }
+    }
+    if let (Some(code), Some(account)) = (code, account_on(db, link.id, me).await?) {
+        return tv(state, media, sess, link, &account, &code, ip).await;
     }
     let s = format!("You're on {}'s Jellyfin.", link.handle);
     front(state, sess, coop, Said::Good(&s)).await
@@ -786,6 +790,28 @@ async fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The check and the session are one statement: a finished account gets none, even from a
+    /// request that read it a moment before.
+    #[tokio::test]
+    async fn only_an_unfinished_account_is_signed_in() {
+        let db = n3xu5_db::open_memory().await.unwrap();
+        for (id, unfinished, disabled, want) in
+            [(1, 1, 0, true), (2, 0, 0, false), (3, 1, 1, false)]
+        {
+            sqlx::query("INSERT INTO users (id, handle, pass_hash, role, unfinished, disabled) VALUES (?1, 'u' || ?1, '!', 'user', ?2, ?3)")
+                .bind(id).bind(unfinished).bind(disabled)
+                .execute(&db)
+                .await
+                .unwrap();
+            assert_eq!(sign_in(&db, id, 60).await.unwrap().is_some(), want, "{id}");
+        }
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+    }
 
     #[test]
     fn a_name_becomes_a_handle_to_offer() {

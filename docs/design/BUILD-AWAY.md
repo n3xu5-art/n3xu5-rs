@@ -2,8 +2,8 @@
 
 **Nova, 2026-12-24:** "U find another place or gentler way to run those builds?"
 
-**Status:** built. Nova chose route A of §2 on 2026-12-24 ("Set up public builds"). It works once the package
-has been made public, which GitHub leaves to its owner (§3).
+**Status:** built. Nova chose route A of §2 on 2026-12-24 ("Set up public builds"). The first image was
+published that day, from `7109567`: 51 MB, and anyone can fetch it. No deploy has used one yet.
 
 ## 1. The gate: what really needs the laptop
 
@@ -56,9 +56,3 @@ while something is playing.
 **What it trusts:** GitHub's machines, to build what the commit says. A signed statement of which run made
 which digest (GitHub's artifact attestation) would let anyone check that, at the price of a permanent public
 record of every build. Not set up: that is a choice of its own.
-
-## 3. Once, by Nova: make the package public
-
-A new package is private, and GitHub has no way for a script to change that. After the first build, signed in to GitHub: the
-package `n3xu5d` under the account, **Package settings**, **Change visibility**, **Public**. It can't be
-made private again. Until then the box's fetch is refused, and a deploy stops before it changes anything.

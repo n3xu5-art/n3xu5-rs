@@ -198,6 +198,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         "server": rows_json(&db, "SELECT server_name, local_accounts, paused, created_at FROM media_links WHERE user_id = ?", uid).await?,
         "people_on_it": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = p.user_id WHERE l.user_id = ? ORDER BY u.handle", uid).await?,
         "servers_you_use": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = l.user_id WHERE p.user_id = ? ORDER BY u.handle", uid).await?,
+        "children": rows_json(&db, "SELECT u.handle AS on_the_jellyfin_of, k.name, k.rating, k.opens, k.closes, k.minutes, k.ahead, k.day, k.used FROM media_kids k JOIN media_links l ON l.id = k.link_id JOIN users u ON u.id = l.user_id WHERE k.user_id = ? ORDER BY k.id", uid).await?,
     });
     let objects: Vec<(Namespace, String, String)> = {
         let mut v = Vec::new();

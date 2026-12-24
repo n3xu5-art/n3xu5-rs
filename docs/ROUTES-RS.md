@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 332 (332 distinct method/path pairs)
+- **Registrations:** 333 (333 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -330,22 +330,23 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/verify/pgp` | `verify_pgp` | `crates/web/src/idp.rs:78` | idp |
 | POST | `/verify/pgp/challenge` | `verify_pgp_challenge` | `crates/web/src/idp.rs:79` | idp |
 | POST | `/verify/recovery` | `verify_recovery` | `crates/web/src/idp.rs:76` | idp |
-| GET | `/watch` | `main` | `crates/web/src/apps/watch.rs:34` | site |
-| POST | `/watch` | `typed_code` | `crates/web/src/apps/watch.rs:34` | site |
-| GET | `/watch/code/{handle}/{code}` | `code_get` | `crates/web/src/apps/watch.rs:36` | site |
-| POST | `/watch/code/{handle}/{code}` | `code_post` | `crates/web/src/apps/watch.rs:36` | site |
+| GET | `/watch` | `main` | `crates/web/src/apps/watch.rs:36` | site |
+| POST | `/watch` | `typed_code` | `crates/web/src/apps/watch.rs:36` | site |
+| GET | `/watch/code/{handle}/{code}` | `code_get` | `crates/web/src/apps/watch.rs:38` | site |
+| POST | `/watch/code/{handle}/{code}` | `code_post` | `crates/web/src/apps/watch.rs:38` | site |
 | POST | `/watch/finish` | `finish` | `crates/web/src/apps/invite.rs:47` | site |
-| GET | `/watch/in/{handle}/{code}` | `sign_in` | `crates/web/src/apps/watch.rs:35` | site |
+| GET | `/watch/in/{handle}/{code}` | `sign_in` | `crates/web/src/apps/watch.rs:37` | site |
 | GET | `/watch/join/{token}` | `join_get` | `crates/web/src/apps/invite.rs:46` | site |
 | POST | `/watch/join/{token}` | `join_post` | `crates/web/src/apps/invite.rs:46` | site |
-| GET | `/watch/link` | `tunnel::call_in` | `crates/web/src/apps/watch.rs:37` | site |
+| POST | `/watch/kids` | `change` | `crates/web/src/apps/kids.rs:26` | site |
+| GET | `/watch/link` | `tunnel::call_in` | `crates/web/src/apps/watch.rs:39` | site |
 | GET | `/watch/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | POST | `/watch/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/watch/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/watch/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
-| POST | `/watch/operator` | `operator` | `crates/web/src/apps/watch.rs:40` | site |
-| POST | `/watch/people` | `people` | `crates/web/src/apps/watch.rs:39` | site |
-| POST | `/watch/server` | `server` | `crates/web/src/apps/watch.rs:38` | site |
+| POST | `/watch/operator` | `operator` | `crates/web/src/apps/watch.rs:42` | site |
+| POST | `/watch/people` | `people` | `crates/web/src/apps/watch.rs:41` | site |
+| POST | `/watch/server` | `server` | `crates/web/src/apps/watch.rs:40` | site |
 
 ## Listed for porting, not found here
 

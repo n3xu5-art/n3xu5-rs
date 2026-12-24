@@ -23,7 +23,9 @@ use crate::ClientIp;
 use crate::error::AppError;
 use crate::idp::{new_token, origin_ok};
 use crate::media::jellyfin::{self, Account, JfError};
-use crate::media::{Link, Media, account_on, held, host_of, key_aad, tunnel, upstream_of};
+use crate::media::{
+    Link, Media, account_on, held, host_of, key_aad, shut_out, tunnel, upstream_of,
+};
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
@@ -64,7 +66,7 @@ pub(super) fn on(state: &AppState) -> Result<&Media, AppError> {
     state.0.media.as_ref().ok_or_else(AppError::not_found)
 }
 
-fn signed_in(app: App, path: &str) -> Result<(Session, String), Box<Response>> {
+pub(super) fn signed_in(app: App, path: &str) -> Result<(Session, String), Box<Response>> {
     let coop = app.site.domain().to_string();
     match app.session {
         Some(s) => Ok((s, coop)),
@@ -271,6 +273,8 @@ pub(super) async fn front(
              <input type=\"submit\" value=\"Next\"></form>"
         ));
     }
+    let on: Vec<String> = open.into_iter().map(|(handle, _)| handle).collect();
+    super::kids::section(&db, media, sess, &on, &mut b).await?;
     if sess.unfinished {
         super::invite::unfinished(sess, &mut b);
         return Ok(html(sess, &b, status));
@@ -344,8 +348,10 @@ async fn yours(
         },
         traffic(sent_this_month(db, link.id).await?)
     ));
-    let on: Vec<(i64, String, i64, i64)> = sqlx::query_as(
-        "SELECT u.id, u.handle, p.made_here, u.unfinished = 1 AND u.invited_by IS ?2
+    let on: Vec<(i64, String, i64, i64, String)> = sqlx::query_as(
+        "SELECT u.id, u.handle, p.made_here, u.unfinished = 1 AND u.invited_by IS ?2,
+                COALESCE((SELECT ', with ' || group_concat(name, ', ') FROM media_kids k
+                           WHERE k.link_id = p.link_id AND k.user_id = p.user_id), '')
            FROM media_people p JOIN users u ON u.id = p.user_id
           WHERE p.link_id = ?1 ORDER BY u.id != ?2, u.handle",
     )
@@ -354,7 +360,7 @@ async fn yours(
     .fetch_all(db)
     .await?;
     b.push_str("<h2>Who can watch</h2><table>");
-    for (id, handle, made_here, guest) in &on {
+    for (id, handle, made_here, guest, with) in &on {
         let act = if *id == link.user_id {
             "you".to_string()
         } else {
@@ -377,18 +383,18 @@ async fn yours(
                 }
             )
         };
-        b.push_str(&format!("<tr><td>{}</td><td>{act}</td></tr>", esc(handle)));
+        b.push_str(&format!(
+            "<tr><td>{}{}</td><td>{act}</td></tr>",
+            esc(handle),
+            esc(with)
+        ));
     }
     b.push_str("</table>");
     let mut existing = String::new();
     if let Some(key) = link.api_key(state) {
         match media.accounts(&link.upstream, &key).await {
             Ok(all) => {
-                let taken: Vec<String> =
-                    sqlx::query_scalar("SELECT jf_user FROM media_people WHERE link_id = ?")
-                        .bind(link.id)
-                        .fetch_all(db)
-                        .await?;
+                let taken = taken(db, link.id).await?;
                 for a in all.iter().filter(|a| !taken.contains(&a.id)) {
                     existing.push_str(&format!(
                         "<option value=\"{}\">{}{}</option>",
@@ -614,15 +620,27 @@ async fn code_get(
             "<p>n3xu5 didn't see which device asked for this code. That's normal for one on the server's own home network.</p>".into()
         }
     };
+    let kids = super::kids::whose_device(&db, media, &sess, &link).await?;
+    let whose = if kids.is_empty() {
+        format!(" It will be signed in as you, {}.</p>", esc(&sess.handle))
+    } else {
+        let kids: String = kids
+            .iter()
+            .map(|k| format!("<option value=\"{}\">{}</option>", k.id, esc(&k.name)))
+            .collect();
+        format!(
+            "</p><label for=\"as\">Who is it for?</label><select id=\"as\" name=\"as\" required><option value=\"\">Choose</option>{kids}<option value=\"me\">Me, {}</option></select>",
+            esc(&sess.handle)
+        )
+    };
     Ok(html(
         &sess,
         &format!(
             "<h1>Let this device in?</h1><form method=\"post\"><p>The code is <strong>{}</strong>, for {}'s Jellyfin.</p>{what}\
-             <p>Say yes only if you started this yourself and your device shows the same code. It will be signed in as you, {}.</p>\
+             <p>Say yes only if you started this yourself and your device shows the same code.{whose}\
              <input type=\"submit\" value=\"Yes, let it in\"></form><p><a href=\"/watch\">No, go back</a></p>",
             spaced(&code),
-            esc(&link.handle),
-            esc(&sess.handle)
+            esc(&link.handle)
         ),
         StatusCode::OK,
     ))
@@ -641,13 +659,15 @@ async fn code_post(
         Ok(s) => s,
         Err(r) => return Ok(*r),
     };
-    try_r!(form(&sess, &headers, &body));
+    let f = try_r!(form(&sess, &headers, &body));
     let db = state.db().await;
     let (Some((link, account)), Some(code)) =
         (mine(&db, &sess, &handle).await?, jellyfin::code(&code))
     else {
         return Ok(not_on(&sess));
     };
+    let kids = super::kids::whose_device(&db, media, &sess, &link).await?;
+    let account = try_r!(super::kids::signing_in(&sess, &kids, account, &f));
     let_in(&state, media, &sess, &link, &account, &code, &ip).await
 }
 
@@ -691,6 +711,38 @@ pub(super) async fn let_in(
 
 // ── people ───────────────────────────────────────────────────────────────────────────────
 
+/// The Jellyfin accounts that are someone's on this link, a child's too.
+async fn taken(db: &SqlitePool, link: i64) -> Result<Vec<String>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT jf_user FROM media_people WHERE link_id = ?1
+         UNION ALL SELECT jf_user FROM media_kids WHERE link_id = ?1",
+    )
+    .bind(link)
+    .fetch_all(db)
+    .await?)
+}
+
+/// What to say when a link has as many people as the operator allows, children counted.
+pub(super) async fn full(
+    state: &AppState,
+    db: &SqlitePool,
+    link: i64,
+) -> Result<Option<&'static str>, AppError> {
+    let cap = state.0.config.limits.media.people_per_link;
+    let full = cap > 0 && taken(db, link).await?.len().cast_signed() as i64 >= cap;
+    Ok(full.then_some("That Jellyfin has as many people as n3xu5's operator allows."))
+}
+
+/// A name nobody has in a Jellyfin. Never one that is there: that account is someone else's until
+/// the owner says otherwise.
+pub(super) fn free_name(all: &[Account], name: &str, more: &str) -> String {
+    std::iter::once(name.to_string())
+        .chain(std::iter::once(format!("{name}.{more}")))
+        .chain((2..100).map(|n| format!("{name}.{more}.{n}")))
+        .find(|n| !all.iter().any(|a| a.name.eq_ignore_ascii_case(n)))
+        .unwrap_or_else(|| name.to_string())
+}
+
 /// Put a member on a link, with `existing` as their Jellyfin account or a new one made for them.
 /// `Err` is what to tell whoever asked.
 pub(super) async fn put_on(
@@ -719,17 +771,8 @@ pub(super) async fn put_on(
             "That account came with an invitation to someone else's Jellyfin and isn't finished yet. Until it is, it only opens that one.",
         ));
     }
-    let cap = state.0.config.limits.media.people_per_link;
-    if cap > 0 {
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media_people WHERE link_id = ?")
-            .bind(link.id)
-            .fetch_one(db)
-            .await?;
-        if n >= cap {
-            return Ok(Err(
-                "That Jellyfin has as many people as n3xu5's operator allows.",
-            ));
-        }
+    if let Some(s) = full(state, db, link.id).await? {
+        return Ok(Err(s));
     }
     let Some(key) = link.api_key(state) else {
         return Ok(Err(trouble(&JfError::Refused(401))));
@@ -739,19 +782,17 @@ pub(super) async fn put_on(
         Err(e) => return Ok(Err(trouble(&e))),
     };
     let (account, made_here) = match existing {
+        Some(id) if taken(db, link.id).await?.iter().any(|t| t == id) => {
+            return Ok(Err(
+                "That Jellyfin account already belongs to someone here.",
+            ));
+        }
         Some(id) => match all.into_iter().find(|a| a.id == id) {
             Some(a) => (a, false),
             None => return Ok(Err("That Jellyfin account isn't there any more.")),
         },
         None => {
-            // Never the account that already has the name: it is someone else's until the owner
-            // says otherwise.
-            let free = |n: &str| !all.iter().any(|a: &Account| a.name.eq_ignore_ascii_case(n));
-            let name = std::iter::once(handle.to_string())
-                .chain(std::iter::once(format!("{handle}.n3xu5")))
-                .chain((2..100).map(|n| format!("{handle}.n3xu5.{n}")))
-                .find(|n| free(n))
-                .unwrap_or_else(|| handle.to_string());
+            let name = free_name(&all, handle, "n3xu5");
             match media.new_account(&link.upstream, &key, &name).await {
                 Ok(a) => (a, true),
                 Err(e) => return Ok(Err(trouble(&e))),
@@ -866,51 +907,61 @@ async fn people(
             else {
                 return front(&state, &sess, &coop, Said::Bad("Pick someone to remove.")).await;
             };
+            // Their children's profiles are read and gone in the same step, so one made meanwhile
+            // isn't left in the Jellyfin.
+            let mut tx = db.begin().await?;
+            let kids: Vec<String> = sqlx::query_scalar(
+                "DELETE FROM media_kids WHERE link_id = ? AND user_id = ? RETURNING jf_user",
+            )
+            .bind(link.id)
+            .bind(user)
+            .fetch_all(&mut *tx)
+            .await?;
+            let has_kids = !kids.is_empty();
             let gone: Option<(String, i64)> = sqlx::query_as(
                 "DELETE FROM media_people WHERE link_id = ? AND user_id = ? RETURNING jf_user, made_here",
             )
             .bind(link.id)
             .bind(user)
-            .fetch_optional(&db)
+            .fetch_optional(&mut *tx)
             .await?;
             sqlx::query("DELETE FROM media_invites WHERE link_id = ? AND user_id = ?")
                 .bind(link.id)
                 .bind(user)
-                .execute(&db)
+                .execute(&mut *tx)
                 .await?;
+            tx.commit().await?;
             // Their account in the Jellyfin: gone, was there before n3xu5, or couldn't be deleted.
             let mut kept = false;
             let mut left = false;
             if let Some((account, made_here)) = gone {
                 media.cut(link.id, Some(&account));
                 kept = made_here == 0;
-                if !kept {
-                    left = match link.api_key(&state) {
-                        Some(key) => media
-                            .delete_account(&link.upstream, &key, &account)
-                            .await
-                            .is_err(),
-                        None => true,
-                    };
-                    // Where Jellyfin's own accounts may sign in, it still could until now.
-                    media.cut(link.id, Some(&account));
-                }
+                let theirs = (!kept).then_some(account);
+                left = !shut_out(&state, &link, theirs.into_iter().chain(kids).collect()).await;
             }
             let s = match (left, kept, link.local_accounts) {
                 (false, false, _) | (_, true, false) => {
                     "Removed: they can't use this address any more."
                 }
-                (false, true, true) => {
+                (_, true, true) => {
                     "Removed from the list, but not shut out: Jellyfin's own accounts can sign in here, and theirs is one. Delete or disable it in Jellyfin's dashboard."
                 }
-                (true, _, false) => {
+                (true, false, false) => {
                     "Removed: they can't use this address any more. Your Jellyfin wasn't answering, so their account is still in it; delete it in Jellyfin's dashboard."
                 }
-                (true, _, true) => {
+                (true, false, true) => {
                     "Removed from the list, but not shut out yet: your Jellyfin wasn't answering, so their account is still in it, and Jellyfin's own accounts can sign in here. Delete it in Jellyfin's dashboard."
                 }
             };
-            front(&state, &sess, &coop, Said::Good(s)).await
+            let s = if left && has_kids {
+                format!(
+                    "{s} Their children's accounts may still be in it too: delete those in Jellyfin's dashboard."
+                )
+            } else {
+                s.to_string()
+            };
+            front(&state, &sess, &coop, Said::Good(&s)).await
         }
         "invite" => {
             let name: String = field("note")
@@ -1214,18 +1265,22 @@ async fn connect(
         return Ok(Err("Its address was just changed. Start again."));
     }
     // The account that entered the code is the owner's, whoever had it before.
-    sqlx::query("DELETE FROM media_people WHERE link_id = ? AND (user_id = ? OR jf_user = ?)")
+    sqlx::query("DELETE FROM media_people WHERE link_id = ? AND user_id != ? AND jf_user = ?")
         .bind(link.id)
         .bind(link.user_id)
         .bind(&who.id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO media_people (link_id, user_id, jf_user) VALUES (?, ?, ?)")
-        .bind(link.id)
-        .bind(link.user_id)
-        .bind(&who.id)
-        .execute(&mut *tx)
-        .await?;
+    // Changed in place: their children's profiles hang on this row.
+    sqlx::query(
+        "INSERT INTO media_people (link_id, user_id, jf_user) VALUES (?, ?, ?)
+         ON CONFLICT (link_id, user_id) DO UPDATE SET jf_user = excluded.jf_user, made_here = 0",
+    )
+    .bind(link.id)
+    .bind(link.user_id)
+    .bind(&who.id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     media.cut(link.id, None);
     if let Some(old) = old.filter(|o| *o != key) {

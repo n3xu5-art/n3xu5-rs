@@ -113,6 +113,10 @@ pub struct MediaConfig {
     /// film watched through one crosses this server (MEDIA-LINKS.md §1). Default: no.
     #[serde(default)]
     pub members: bool,
+    /// Adults on a link may make profiles for children, with limits (MEDIA-LINKS.md §11). Off,
+    /// profiles made before open nothing. Default: no.
+    #[serde(default)]
+    pub kids: bool,
     /// Where members get the `n3xu5-link` program.
     #[serde(default = "default_media_program")]
     pub program: String,

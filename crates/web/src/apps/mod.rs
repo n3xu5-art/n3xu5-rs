@@ -53,6 +53,7 @@ pub mod hub;
 pub mod invite;
 pub mod js;
 pub mod jsdate;
+mod kids;
 pub mod learn;
 pub mod mail;
 pub mod mail_send;
@@ -98,6 +99,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(site_pages::routes())
         .merge(watch::routes())
         .merge(invite::routes())
+        .merge(kids::routes())
         .merge(export::routes())
 }
 

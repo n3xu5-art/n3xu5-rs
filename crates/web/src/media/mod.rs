@@ -14,6 +14,7 @@
 //! No n3xu5 password or session ever reaches a member's Jellyfin.
 
 pub mod jellyfin;
+pub mod kids;
 pub mod proxy;
 pub mod signin;
 pub mod tunnel;
@@ -138,6 +139,33 @@ pub async fn held(db: &SqlitePool, user: i64) -> Result<bool, AppError> {
     Ok(n.is_some())
 }
 
+/// Take accounts n3xu5 made out of a Jellyfin, once the database no longer has them. Nobody waits
+/// for the slowest to be shut out, and all of it is done even if whoever asked hangs up. `false`:
+/// one is still there.
+pub async fn shut_out(state: &AppState, link: &Link, accounts: Vec<String>) -> bool {
+    let (state, link) = (state.clone(), link.clone());
+    let gone = async move {
+        let Some(media) = &state.0.media else {
+            return false;
+        };
+        for a in &accounts {
+            media.cut(link.id, Some(a));
+        }
+        let key = link.api_key(&state);
+        let mut all = true;
+        for a in &accounts {
+            all &= match &key {
+                Some(key) => media.delete_account(&link.upstream, key, a).await.is_ok(),
+                None => false,
+            };
+            // Where Jellyfin's own accounts may sign in, it still could until now.
+            media.cut(link.id, Some(a));
+        }
+        all
+    };
+    tokio::spawn(gone).await.unwrap_or(false)
+}
+
 /// The Jellyfin account that is this member's on this link.
 pub async fn account_on(db: &SqlitePool, link: i64, user: i64) -> Result<Option<String>, AppError> {
     Ok(
@@ -165,7 +193,8 @@ impl Leaving {
             .await?
             .map(|l| (l.upstream.clone(), l.api_key(state)));
         let made: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT link_id, jf_user FROM media_people WHERE user_id = ? AND made_here = 1",
+            "SELECT link_id, jf_user FROM media_people WHERE user_id = ?1 AND made_here = 1
+             UNION ALL SELECT link_id, jf_user FROM media_kids WHERE user_id = ?1",
         )
         .bind(user)
         .fetch_all(db)
@@ -212,11 +241,13 @@ impl Leaving {
     }
 }
 
-/// Where a member has access, for [`Media::cut`]: everyone on their own link, them on others'.
+/// Where a member has access, for [`Media::cut`]: everyone on their own link, them and their
+/// children on others'.
 async fn places_of(db: &SqlitePool, user: i64) -> Result<Vec<(i64, Option<String>)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, NULL FROM media_links WHERE user_id = ?1
-         UNION ALL SELECT link_id, jf_user FROM media_people WHERE user_id = ?1",
+         UNION ALL SELECT link_id, jf_user FROM media_people WHERE user_id = ?1
+         UNION ALL SELECT link_id, jf_user FROM media_kids WHERE user_id = ?1",
     )
     .bind(user)
     .fetch_all(db)
@@ -282,8 +313,18 @@ enum For {
     Anyone,
 }
 
-/// A request being answered: whom it is for, and what ends it when dropped.
-type Open = (For, oneshot::Sender<()>);
+/// A request being answered.
+struct Open {
+    who: For,
+    /// Whether it is for something played, rather than looked at.
+    film: bool,
+    /// Ends it when dropped.
+    _cut: oneshot::Sender<()>,
+}
+
+/// Until when an address may ask for media without a session, and the child who was there, when
+/// nobody else was.
+type Nearby = (Instant, Option<String>);
 
 /// A link's traffic: what it has sent since the last write, when it may send more, and what is
 /// being sent now.
@@ -304,10 +345,10 @@ struct Sending {
 }
 
 impl Sending {
-    fn new(load: Arc<Load>, who: For) -> Sending {
+    fn new(load: Arc<Load>, who: For, film: bool) -> Sending {
         let n = load.opened.fetch_add(1, Ordering::Relaxed);
-        let (tx, cut) = oneshot::channel();
-        lock(&load.open).insert(n, (who, tx));
+        let (_cut, cut) = oneshot::channel();
+        lock(&load.open).insert(n, Open { who, film, _cut });
         Sending { load, n, cut }
     }
 }
@@ -345,14 +386,16 @@ pub struct Media {
     pub computers: Arc<tunnel::Computers>,
     /// Whether any member may put a Jellyfin here without asking the operator.
     pub open_to_members: bool,
+    /// Whether adults may make profiles for children, and those profiles open anything.
+    pub kids: bool,
     /// Where to get `n3xu5-link`.
     pub program: String,
     networks: Vec<(Ipv4Addr, u8)>,
     hosts: Vec<String>,
     /// By link and the SHA-256 of a token.
     tokens: Mutex<HashMap<(i64, String), Vouched>>,
-    /// By link and address: until when tokenless media requests pass.
-    nearby: Mutex<HashMap<(i64, String), Instant>>,
+    /// By link and address: tokenless media requests that pass.
+    nearby: Mutex<HashMap<(i64, String), Nearby>>,
     /// By link and code.
     waiting: Mutex<HashMap<(i64, String), Waiting>>,
     /// By the SHA-256 of the grant.
@@ -418,6 +461,7 @@ impl Media {
                 }),
             computers,
             open_to_members: cfg.members,
+            kids: cfg.kids,
             program: cfg.program.clone(),
             networks,
             hosts: cfg.hosts.clone(),
@@ -493,26 +537,32 @@ impl Media {
     }
 
     /// `cuts` is the count from before the request was let in: if access has been taken away
-    /// since, this address may be the one that lost it.
-    fn mark_nearby(&self, link: i64, from: &str, cuts: u64) {
+    /// since, this address may be the one that lost it. A child marks an address as theirs only
+    /// where nobody else has: with two people there it can't be told who asks.
+    fn mark_nearby(&self, link: i64, from: &str, cuts: u64, child: Option<&str>) {
         let now = Instant::now();
         let mut n = lock(&self.nearby);
         if self.cuts.load(Ordering::SeqCst) != cuts {
             return;
         }
         if n.len() >= MAP_MAX {
-            n.retain(|_, until| *until > now);
+            n.retain(|_, (until, _)| *until > now);
             if n.len() >= MAP_MAX {
                 n.clear();
             }
         }
-        n.insert((link, from.to_string()), now + NEARBY);
+        let at = (link, from.to_string());
+        let others = |(until, who): &Nearby| *until > now && who.as_deref() != child;
+        let child = child.filter(|_| !n.get(&at).is_some_and(others));
+        n.insert(at, (now + NEARBY, child.map(str::to_string)));
     }
 
-    fn is_nearby(&self, link: i64, from: &str) -> bool {
+    /// For whom a tokenless request from here is.
+    fn nearby(&self, link: i64, from: &str) -> Option<For> {
         lock(&self.nearby)
             .get(&(link, from.to_string()))
-            .is_some_and(|until| *until > Instant::now())
+            .filter(|(until, _)| *until > Instant::now())
+            .map(|(_, child)| child.clone().map_or(For::Near, For::Account))
     }
 
     /// Take access away now, after the database says so: forget what is known about the link's
@@ -524,11 +574,18 @@ impl Media {
         lock(&self.tokens).retain(|(l, _), _| *l != link);
         lock(&self.nearby).retain(|(l, _), _| *l != link);
         let load = self.load(link);
-        lock(&load.open).retain(|_, (w, _)| match (who, w) {
+        lock(&load.open).retain(|_, o| match (who, &o.who) {
             (None, _) | (_, For::Near) => false,
             (Some(gone), For::Account(w)) => w != gone,
             (Some(_), For::Anyone) => true,
         });
+    }
+
+    /// End the films one account is being sent. It keeps its access: what it asks for next, the
+    /// proxy answers.
+    fn end_films(&self, link: i64, account: &str) {
+        lock(&self.load(link).open)
+            .retain(|_, o| !o.film || !matches!(&o.who, For::Account(w) if w == account));
     }
 
     /// Take away everything `user` has here: their own link's traffic, and theirs on others'.
@@ -660,6 +717,7 @@ mod tests {
                 networks: vec!["100.64.0.0/10".into()],
                 hosts: vec!["caddy:8097".into()],
                 members: false,
+                kids: false,
                 program: String::new(),
             },
             &MediaLimits::default(),

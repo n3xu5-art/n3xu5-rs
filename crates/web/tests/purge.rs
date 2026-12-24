@@ -331,6 +331,50 @@ async fn invites_and_who_asked_whom_are_forgotten() {
     assert_eq!(known, ["bob"], "only a guest who hasn't finished joining");
 }
 
+/// Every share, as text.
+async fn shares(db: &SqlitePool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT object_kind || ' ' || object_id || ' ' || grantee || ' ' || coalesce(grantee_id, '')
+                || ' ' || role FROM shares ORDER BY 1",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+/// What is shared (0038) follows the sweeps: a guest nobody can open takes the shares made to them,
+/// and forgetting who asked whom, or when someone signed in, shares and unshares nothing.
+#[tokio::test]
+async fn sweeps_leave_shares_right() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    run(
+        &db,
+        "INSERT INTO projects (id, name) VALUES ('zines', 'Zines');
+         UPDATE users SET cal_token = '1111111111111111111111111111111111111111111111111111111111111111',
+                invited_by = (SELECT id FROM users WHERE handle = 'root'), last_sign_in = 1798152784
+          WHERE handle = 'alice';
+         INSERT INTO sites (id, host_user, name) SELECT 20, id, 'shop' FROM users WHERE handle = 'alice';
+         INSERT INTO grants (user_id, scope) SELECT id, 'crew:zines' FROM users WHERE handle = 'bob';",
+    )
+    .await;
+    let before = shares(&db).await;
+    assert!(before.len() >= 2, "{before:?}");
+    // A guest given things by hand (no page offers it).
+    run(
+        &db,
+        "INSERT INTO users (id, handle, pass_hash, role, unfinished, created_at) VALUES (900, 'sam', '!', 'user', 1, 1);
+         INSERT INTO grants (user_id, scope) VALUES (900, 'crew:zines');
+         INSERT INTO site_people (site_id, user_id, role) VALUES (20, 900, 'editor');",
+    )
+    .await;
+    assert_eq!(shares(&db).await.len(), before.len() + 2);
+    assert!(keep_less(&db).await >= 2);
+    assert_eq!(shares(&db).await.len(), before.len() + 2);
+    n3xu5_web::purge::purge_expired(&db).await.unwrap();
+    assert_eq!(shares(&db).await, before);
+}
+
 #[tokio::test]
 async fn a_sign_in_is_kept_as_its_week() {
     let (_, state) = Client::new().await;

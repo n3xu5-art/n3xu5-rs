@@ -269,7 +269,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "media_invites",
     "media_usage",
     "account_finishes", // 0043, finishing an account an invitation made
-    "media_perf",       // 0044, how well the links run (MEDIA-PERF.md)
+    "media_perf",       // 0045, how well the links run (MEDIA-PERF.md)
 ];
 
 #[tokio::test]

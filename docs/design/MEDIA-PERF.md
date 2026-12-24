@@ -51,7 +51,7 @@ n3xu5d counts, by link, **week** and kind of request (converted film, film as it
 page): how many, how long to the first byte, how many took over a second, how often the member's machine
 went quiet for two seconds or more halfway and for how long, and how many failed. Only time spent waiting
 for the member's machine counts, so a slow phone doesn't look like a slow Jellyfin. The link's owner sees
-four weeks of it on `/watch`, under **How it's running**; a year is kept (`media_perf`, migration 0044).
+four weeks of it on `/watch`, under **How it's running**; a year is kept (`media_perf`, migration 0045).
 
 A week rather than a day, because a link can have one viewer: which evenings someone watches isn't
 n3xu5's to keep.
@@ -83,7 +83,7 @@ with no Jellyfin key.
    and add `Environment=MEDIA_LINK=https://media.<handle>.n3xu5.art` to its service (a run takes 50 seconds;
    the minute timer waits for it). It writes `perf-YYYY-MM.tsv`. The first logger's `perf.tsv` holds titles:
    delete it, or keep it.
-2. **The box:** ships with a deploy, like anything on `main`. Migration 0044 is one new table.
+2. **The box:** ships with a deploy, like anything on `main`. Migration 0045 is one new table.
 3. **BBR,** on the Jellyfin computer (§6, row 1):
    ```
    printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' | sudo tee /etc/sysctl.d/60-bbr.conf

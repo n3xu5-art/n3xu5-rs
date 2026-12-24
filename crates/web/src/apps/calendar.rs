@@ -1609,7 +1609,7 @@ async fn api_share(
         );
     }
     let target = rows::bind(
-        sqlx::query("SELECT id FROM users WHERE handle = ?"),
+        sqlx::query("SELECT id FROM users WHERE handle = ? AND unfinished = 0"),
         b.get("handle"),
     )
     .map_err(AppError::Internal)?

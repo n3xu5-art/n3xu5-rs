@@ -1279,3 +1279,920 @@ async fn a_service_worker_comes_only_from_jellyfins_own_pages() {
     let r = at_link(&state, HOME_IP, "GET", "/web/index.html", &h, None).await;
     assert_eq!(r.status, StatusCode::OK);
 }
+
+async fn until(what: &str, mut is: impl AsyncFnMut() -> bool) {
+    for _ in 0..200 {
+        if is().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("never: {what}");
+}
+
+// ── one-tap invitations (MEDIA-LINKS.md §10) ─────────────────────────────────────────────
+
+const OPEN: &str = "[join]\nopen = true";
+
+/// A browser on the co-op site, signed in as nobody.
+fn stranger(state: &AppState) -> Client {
+    let mut c = Client::on(state);
+    c.host = COOP.into();
+    c
+}
+
+/// An invitation from bob: its path.
+async fn invite(state: &AppState, name: &str) -> String {
+    let r = member(state, "bob")
+        .post("/watch/people", &[("do", "invite"), ("note", name)])
+        .await;
+    cap(&r.body, r"https://n3xu5\.art(/watch/join/[A-Za-z0-9_-]+)")
+}
+
+/// What the page's form sends when its button is pressed.
+fn pressed(page: &Res) -> Vec<(String, String)> {
+    let value = |n: &str| cap(&page.body, &format!(r#"name="{n}" value="([^"]*)""#));
+    let mut f = vec![("do".into(), "here".into()), ("once".into(), value("once"))];
+    if page.body.contains("name=\"offered\"") {
+        f.push(("offered".into(), value("offered")));
+        f.push(("handle".into(), value("offered")));
+    }
+    f
+}
+
+async fn press(
+    c: &mut Client,
+    path: &str,
+    form: &[(String, String)],
+    with: &[(&str, &str)],
+) -> Res {
+    let mut f: Vec<(&str, &str)> = form
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .filter(|(k, _)| !with.iter().any(|(w, _)| w == k))
+        .collect();
+    f.extend_from_slice(with);
+    c.post(path, &f).await
+}
+
+/// Sam, with no account a moment ago, one press later.
+async fn sam(state: &AppState) -> Client {
+    let path = invite(state, "Sam").await;
+    let mut c = stranger(state);
+    let page = c.get(&path).await;
+    let r = press(&mut c, &path, &pressed(&page), &[]).await;
+    assert_eq!(
+        r.next().as_deref(),
+        Some("https://media.bob.n3xu5.art/"),
+        "{}",
+        r.body
+    );
+    c
+}
+
+async fn count(state: &AppState, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+const SAMS: &str = "SELECT COUNT(*) FROM users WHERE handle LIKE 'sam%'";
+
+#[tokio::test]
+async fn one_press_makes_an_account_that_opens_the_jellyfin() {
+    let (state, jf) = connected(OPEN).await;
+    let path = invite(&state, "Sam").await;
+    let mut c = stranger(&state);
+    // A chat app's preview, and any number of looks, spend nothing.
+    for _ in 0..3 {
+        c.get(&path).await;
+    }
+    let page = c.get(&path).await;
+    for told in [
+        "bob shared their films and shows with you, Sam",
+        "have a n3xu5 account called <strong>sam</strong>",
+        "say you're 16 or older",
+        "https://sso.n3xu5.art/terms",
+        "can see what's played",
+        "Start watching",
+    ] {
+        assert!(page.body.contains(told), "{told}: {}", page.body);
+    }
+    assert_eq!(count(&state, SAMS).await, 0, "nothing is made by looking");
+    let r = press(&mut c, &path, &pressed(&page), &[]).await;
+    assert_eq!(r.next().as_deref(), Some("https://media.bob.n3xu5.art/"));
+    let cookie = r.headers["set-cookie"].to_str().unwrap();
+    for part in ["Secure", "HttpOnly", "SameSite=Strict", "Max-Age=31536000"] {
+        assert!(cookie.contains(part), "{cookie}");
+    }
+    assert!(jf.lock().unwrap().users.values().any(|u| u.0 == "sam"));
+    // The media host's own sign-in now knows who this is.
+    let r = c.get("/watch/in/bob/123456").await;
+    assert!(
+        r.location
+            .unwrap()
+            .starts_with("https://media.bob.n3xu5.art/n3xu5/finish#")
+    );
+    let r = c.get("/watch").await;
+    assert!(r.body.contains("bob's Jellyfin") && r.body.contains("Choose a password"));
+    for not_theirs in ["/mail", "Set it up", "Operator"] {
+        assert!(!r.body.contains(not_theirs), "{not_theirs}");
+    }
+}
+
+#[tokio::test]
+async fn an_unfinished_account_opens_watch_and_nothing_else() {
+    let (state, _) = connected(OPEN).await;
+    let mut c = sam(&state).await;
+    // Even made an administrator by mistake.
+    sqlx::query("UPDATE users SET role = 'admin' WHERE handle = 'sam'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let mut full = member(&state, "alice");
+    for path in [
+        "/hub",
+        "/mail",
+        "/drive",
+        "/cal",
+        "/chat",
+        "/account",
+        "/account/export",
+        "/groups",
+        "/games",
+        "/admin",
+        "/admin/members",
+        "/support",
+        "/settings",
+        "/files",
+    ] {
+        let (theirs, nobodys, members) = (
+            c.get(path).await,
+            stranger(&state).get(path).await,
+            full.get(path).await,
+        );
+        assert_eq!(theirs.status, nobodys.status, "{path}");
+        assert_eq!(theirs.body, nobodys.body, "{path}");
+        assert!(
+            members.status != StatusCode::INTERNAL_SERVER_ERROR,
+            "{path}"
+        );
+    }
+    let r = c.get("/auth/session").await;
+    assert!(!r.body.contains("sam"), "{}", r.body);
+    // Nor the parts of /watch for people with a Jellyfin, or for operators.
+    for (path, form) in [
+        ("/watch/server", vec![("do", "start")]),
+        ("/watch/people", vec![("do", "invite"), ("note", "x")]),
+        (
+            "/watch/operator",
+            vec![("do", "add"), ("handle", "sam"), ("at", "127.0.0.1:1")],
+        ),
+    ] {
+        c.post(path, &form).await;
+    }
+    assert_eq!(count(&state, "SELECT COUNT(*) FROM media_links").await, 1);
+    assert_eq!(
+        count(
+            &state,
+            "SELECT COUNT(*) FROM media_invites WHERE once_hash IS NULL"
+        )
+        .await,
+        0
+    );
+    assert!(!c.get("/watch").await.body.contains("Operator"));
+    // And no password opens it.
+    let mut idp = Client::on(&state);
+    for guess in ["!", "", "a-long-enough-guess"] {
+        let r = idp.login("sam", guess).await;
+        assert_eq!(r.location, None, "{guess}");
+    }
+}
+
+#[tokio::test]
+async fn an_invitation_is_one_persons_however_it_is_pressed() {
+    let (state, _) = connected(OPEN).await;
+    let path = invite(&state, "Sam").await;
+    let (mut a, mut b) = (stranger(&state), stranger(&state));
+    let (page_a, page_b) = (a.get(&path).await, b.get(&path).await);
+    let (fa, fb) = (pressed(&page_a), pressed(&page_b));
+    // Two people at once, and one of them twice.
+    let (r1, r2) = tokio::join!(
+        press(&mut a, &path, &fa, &[]),
+        press(&mut b, &path, &fb, &[])
+    );
+    let won = [r1.status, r2.status]
+        .iter()
+        .filter(|s| **s == StatusCode::OK)
+        .count();
+    assert_eq!(won, 1);
+    assert_eq!(count(&state, SAMS).await, 1);
+    let (mut winner, f, mut loser, lf) = if r1.status == StatusCode::OK {
+        (a, fa, b, fb)
+    } else {
+        (b, fb, a, fa)
+    };
+    // The first answer was lost on the way: the same page's button gives it again.
+    winner.jar.clear();
+    let r = press(&mut winner, &path, &f, &[]).await;
+    assert_eq!(r.next().as_deref(), Some("https://media.bob.n3xu5.art/"));
+    assert!(winner.get("/watch").await.body.contains("bob's Jellyfin"));
+    assert_eq!(count(&state, SAMS).await, 1, "and no second account");
+    let r = press(&mut loser, &path, &lf, &[]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(loser.jar.values().all(String::is_empty));
+    // Opened again from the message, it says how to get back in.
+    let r = stranger(&state).get(&path).await;
+    assert!(r.body.contains("has been used") && r.body.contains("href=\"/watch\""));
+    // Minutes later not even that page can.
+    sqlx::query("UPDATE media_invites SET expires_at = unixepoch() - 1")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    winner.jar.clear();
+    let r = press(&mut winner, &path, &f, &[]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_double_press_waits_for_the_first() {
+    let (state, _) = connected(OPEN).await;
+    let path = invite(&state, "Sam").await;
+    let mut a = stranger(&state);
+    let page = a.get(&path).await;
+    let mut b = stranger(&state);
+    let f = pressed(&page);
+    let (r1, r2) = tokio::join!(press(&mut a, &path, &f, &[]), press(&mut b, &path, &f, &[]));
+    for r in [r1, r2] {
+        assert_eq!(
+            r.next().as_deref(),
+            Some("https://media.bob.n3xu5.art/"),
+            "{}",
+            r.body
+        );
+    }
+    assert_eq!(count(&state, SAMS).await, 1);
+}
+
+#[tokio::test]
+async fn an_invitation_that_cant_be_kept_costs_nothing() {
+    let (state, jf) = connected(OPEN).await;
+    let path = invite(&state, "Sam").await;
+    let mut c = stranger(&state);
+    let page = c.get(&path).await;
+    let f = pressed(&page);
+    // The Jellyfin can't make the account; a name is taken, reserved or no name; no code typed.
+    jf.lock().unwrap().stuck = true;
+    let r = press(&mut c, &path, &f, &[]).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    jf.lock().unwrap().stuck = false;
+    for (with, says) in [
+        (("handle", "Alice"), "Someone has that name"),
+        (("handle", "admin"), "reserved"),
+        (("handle", "no spaces"), "2-32 chars"),
+        (("do", "tv"), "six digits, like"),
+        (("once", "short"), "Press the button again"),
+    ] {
+        let r = press(&mut c, &path, &f, &[with]).await;
+        assert!(r.body.contains(says), "{with:?}: {}", r.body);
+        assert!(r.body.contains("Start watching"), "still here to press");
+    }
+    let mut crossed = Request::post(&path)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("origin", "https://evil.example");
+    crossed = crossed.header("sec-fetch-site", "cross-site");
+    let r = c.send(crossed, Body::from("do=here")).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(count(&state, SAMS).await, 0, "no account is left behind");
+    assert!(c.jar.values().all(String::is_empty), "nor anyone signed in");
+    let r = press(&mut c, &path, &f, &[("handle", "sammy")]).await;
+    assert!(r.next().is_some(), "{}", r.body);
+    assert!(
+        c.get("/watch")
+            .await
+            .body
+            .contains("<strong>sammy</strong>")
+    );
+}
+
+#[tokio::test]
+async fn a_name_someone_has_is_never_offered() {
+    let (state, _) = connected(OPEN).await;
+    let path = invite(&state, "Alice &").await;
+    let page = stranger(&state).get(&path).await;
+    assert!(page.body.contains("with you, Alice &"));
+    assert!(
+        page.body.contains("called <strong>alice2</strong>"),
+        "{}",
+        page.body
+    );
+    // Gone since the page was opened: the next one, without asking again.
+    sqlx::query("UPDATE users SET handle = 'alice2' WHERE handle = 'alice'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let mut c = stranger(&state);
+    let r = press(&mut c, &path, &pressed(&page), &[]).await;
+    assert!(r.next().is_some(), "{}", r.body);
+    assert_eq!(
+        count(
+            &state,
+            "SELECT COUNT(*) FROM users WHERE handle LIKE 'alice2_'"
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn invitations_are_no_way_round_closed_or_capped_sign_up() {
+    let (state, _) = connected("").await;
+    let path = invite(&state, "Sam").await;
+    let mut c = stranger(&state);
+    let page = c.get(&path).await;
+    assert!(page.body.contains("I have one: sign in") && !page.body.contains("Start watching"));
+    let once = "x".repeat(43);
+    c.post(
+        &path,
+        &[("do", "here"), ("once", &once), ("offered", "sam")],
+    )
+    .await;
+    assert_eq!(count(&state, SAMS).await, 0);
+
+    let (state, _) = connected("[join]\nopen = true\nopen_per_hour = 1").await;
+    sam(&state).await;
+    let path = invite(&state, "Samir").await;
+    let mut c = stranger(&state);
+    let page = c.get(&path).await;
+    let r = press(&mut c, &path, &pressed(&page), &[]).await;
+    assert!(r.body.contains("try again in an hour"), "{}", r.body);
+    assert_eq!(count(&state, SAMS).await, 1);
+}
+
+#[tokio::test]
+async fn a_tv_is_let_in_from_the_same_page() {
+    let (state, jf) = connected(OPEN).await;
+    for (from, near) in [(HOME_IP, true), (AWAY_IP, false)] {
+        let asked = at_link(&state, from, "POST", "/QuickConnect/Initiate", &[], None).await;
+        let v: Value = serde_json::from_str(&asked.body).unwrap();
+        let code = v["Code"].as_str().unwrap().to_string();
+        let path = invite(&state, "Sam").await;
+        let mut c = stranger(&state);
+        let page = c.get(&path).await;
+        assert!(page.body.contains("<code>media.bob.n3xu5.art</code>"));
+        let form: Vec<String> = pressed(&page)
+            .iter()
+            .filter(|(k, _)| k != "do")
+            .map(|(k, v)| format!("{k}={v}"))
+            .chain([format!("do=tv&code={}", code.replace(' ', "+"))])
+            .collect();
+        let r = c
+            .send(
+                Request::post(&path)
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .header("x-forwarded-for", HOME_IP),
+                Body::from(form.join("&")),
+            )
+            .await;
+        let let_in = |jf: &Shared| {
+            let j = jf.lock().unwrap();
+            j.codes.values().any(|(c, who)| *c == code && who.is_some())
+        };
+        assert_eq!(let_in(&jf), near, "{}", r.body);
+        if near {
+            assert!(r.body.contains("It's in"), "{}", r.body);
+        } else {
+            // Somewhere else asked for it: say so first.
+            let next = r.next().unwrap();
+            let r = c.get(&next).await;
+            assert!(r.body.contains("a different network"), "{}", r.body);
+            assert!(c.post(&next, &[]).await.body.contains("It's in"));
+            assert!(let_in(&jf));
+        }
+    }
+}
+
+#[tokio::test]
+async fn whoever_invited_them_can_let_them_back_in_until_they_finish() {
+    let (state, _) = connected(OPEN).await;
+    let mut c = sam(&state).await;
+    let id = count(&state, "SELECT id FROM users WHERE handle = 'sam'")
+        .await
+        .to_string();
+    let again = async |who: &str, user: &str| {
+        member(&state, who)
+            .post("/watch/people", &[("do", "again"), ("user", user)])
+            .await
+    };
+    assert!(
+        member(&state, "bob")
+            .get("/watch")
+            .await
+            .body
+            .contains("Send a new link")
+    );
+    let link = |r: &Res| cap(&r.body, r"https://n3xu5\.art(/watch/join/[A-Za-z0-9_-]+)");
+    let old = link(&again("bob", &id).await);
+    let new = link(&again("bob", &id).await);
+    assert_eq!(
+        stranger(&state).get(&old).await.status,
+        StatusCode::NOT_FOUND,
+        "one at a time"
+    );
+    // It is for sam: someone else's browser is told so, and spends nothing.
+    let r = member(&state, "alice").post(&new, &[]).await;
+    assert!(r.body.contains("for someone else"), "{}", r.body);
+    let mut phone = stranger(&state);
+    let page = phone.get(&new).await;
+    assert!(page.body.contains("Welcome back, sam") && !page.body.contains("16 or older"));
+    let r = press(&mut phone, &new, &pressed(&page), &[]).await;
+    assert!(r.next().is_some());
+    assert!(
+        phone
+            .get("/watch")
+            .await
+            .body
+            .contains("<strong>sam</strong>")
+    );
+    assert_eq!(count(&state, SAMS).await, 1);
+    // Shown that page with a session it couldn't see (a link from a message), the TV still gets in.
+    let asked = at_link(&state, HOME_IP, "POST", "/QuickConnect/Initiate", &[], None).await;
+    let v: Value = serde_json::from_str(&asked.body).unwrap();
+    let code = v["Code"].as_str().unwrap();
+    let r = c
+        .post(
+            &link(&again("bob", &id).await),
+            &[("do", "tv"), ("code", code)],
+        )
+        .await;
+    assert!(r.location.unwrap().ends_with(code));
+    // Nobody is let in to an account that has an owner of its own.
+    let alice = count(&state, "SELECT id FROM users WHERE handle = 'alice'")
+        .await
+        .to_string();
+    add(&state, "alice").await;
+    assert!(
+        again("bob", &alice)
+            .await
+            .body
+            .contains("only they can sign in")
+    );
+    let r = again("alice", &id).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Finished: every link and browser from before is out, and only the password opens it.
+    let waiting = link(&again("bob", &id).await);
+    let to = c
+        .post("/watch/finish", &[("do", "finish")])
+        .await
+        .next()
+        .unwrap();
+    let to = to
+        .strip_prefix("https://sso.n3xu5.art")
+        .unwrap()
+        .to_string();
+    let t = to.split_once("?t=").unwrap().1.to_string();
+    let mut idp = Client::on(&state);
+    assert!(idp.get(&to).await.body.contains("value=\"sam\""));
+    let pw = "correct horse battery";
+    for (h, p, q, says) in [
+        ("sam", "short", "short", "12+"),
+        ("sam", pw, "something else", "do not match"),
+        ("alice", pw, pw, "handle taken"),
+        ("admin", pw, pw, "reserved"),
+    ] {
+        let r = idp
+            .post(
+                "/join/finish",
+                &[("t", &t), ("handle", h), ("next", p), ("confirm", q)],
+            )
+            .await;
+        assert!(r.body.contains(says), "{says}: {}", r.body);
+    }
+    let form = [
+        ("t", t.as_str()),
+        ("handle", "sammy"),
+        ("next", pw),
+        ("confirm", pw),
+    ];
+    let r = idp.post("/join/finish", &form).await;
+    assert!(r.body.contains("https://n3xu5.art/watch"), "{}", r.body);
+    assert_eq!(
+        idp.post("/join/finish", &form).await.status,
+        StatusCode::NOT_FOUND,
+        "once"
+    );
+    for c in [&mut c, &mut phone] {
+        assert!(
+            c.get("/watch")
+                .await
+                .location
+                .unwrap()
+                .starts_with("/watch/login")
+        );
+    }
+    assert_eq!(
+        stranger(&state).get(&waiting).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(
+        again("bob", &id)
+            .await
+            .body
+            .contains("only they can sign in")
+    );
+    let r = idp.login("sammy", pw).await;
+    assert!(r.location.is_some(), "{}", r.body);
+    assert_eq!(
+        count(&state, "SELECT COUNT(*) FROM media_people p JOIN users u ON u.id = p.user_id WHERE u.handle = 'sammy' AND u.unfinished = 0").await,
+        1,
+        "and it keeps its films"
+    );
+}
+
+/// Whoever invited an unfinished account can still open it, so it must not be on anyone else's.
+#[tokio::test]
+async fn an_unfinished_account_belongs_to_one_jellyfin() {
+    let (state, _) = connected(OPEN).await;
+    let mut c = sam(&state).await;
+    let (_, at, boss) = {
+        let (jf, at, boss) = jellyfin().await;
+        (jf, at, boss)
+    };
+    let _ = boss;
+    member(&state, "root")
+        .post(
+            "/watch/operator",
+            &[("do", "add"), ("handle", "alice"), ("at", &at)],
+        )
+        .await;
+    // Alice's is connected by hand here: what matters is who may be put on it.
+    sqlx::query("UPDATE media_links SET api_key_sealed = x'00' WHERE api_key_sealed IS NULL")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let r = member(&state, "alice")
+        .post(
+            "/watch/people",
+            &[("do", "add"), ("handle", "sam"), ("as", "")],
+        )
+        .await;
+    assert!(r.body.contains("isn't finished yet"), "{}", r.body);
+    let r = member(&state, "alice")
+        .post("/watch/people", &[("do", "invite"), ("note", "Sam")])
+        .await;
+    let path = cap(&r.body, r"https://n3xu5\.art(/watch/join/[A-Za-z0-9_-]+)");
+    let r = c.post(&path, &[]).await;
+    assert!(r.body.contains("isn't finished yet"), "{}", r.body);
+    assert_eq!(
+        stranger(&state).get(&path).await.status,
+        StatusCode::OK,
+        "not spent"
+    );
+}
+
+#[tokio::test]
+async fn removing_a_guest_ends_their_links_and_they_can_come_back() {
+    let (state, jf) = connected(OPEN).await;
+    let mut c = sam(&state).await;
+    let id = count(&state, "SELECT id FROM users WHERE handle = 'sam'")
+        .await
+        .to_string();
+    let mut bob = member(&state, "bob");
+    let r = bob
+        .post("/watch/people", &[("do", "again"), ("user", &id)])
+        .await;
+    let link = cap(&r.body, r"https://n3xu5\.art(/watch/join/[A-Za-z0-9_-]+)");
+    bob.post("/watch/people", &[("do", "remove"), ("user", &id)])
+        .await;
+    assert!(!jf.lock().unwrap().users.values().any(|u| u.0 == "sam"));
+    assert_eq!(
+        stranger(&state).get(&link).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(c.get("/watch").await.body.contains("nothing here for you"));
+    assert_eq!(
+        c.get("/watch/in/bob/123456").await.status,
+        StatusCode::NOT_FOUND
+    );
+    add(&state, "sam").await;
+    assert!(c.get("/watch").await.body.contains("bob's Jellyfin"));
+}
+
+#[tokio::test]
+async fn a_guest_can_delete_what_was_made_for_them() {
+    let (state, jf) = connected(OPEN).await;
+    let mut c = sam(&state).await;
+    let r = c.post("/watch/finish", &[("do", "delete")]).await;
+    assert!(r.body.contains("Delete sam?"));
+    assert_eq!(count(&state, SAMS).await, 1, "asked first");
+    let r = c.post("/watch/finish", &[("do", "delete-it")]).await;
+    assert!(r.body.contains("Account deleted"), "{}", r.body);
+    assert_eq!(count(&state, SAMS).await, 0);
+    until("the Jellyfin account goes", async || {
+        !jf.lock().unwrap().users.values().any(|u| u.0 == "sam")
+    })
+    .await;
+    // Only a guest's: a member's account has its own page, with its own checks.
+    let r = member(&state, "alice")
+        .post("/watch/finish", &[("do", "delete-it")])
+        .await;
+    assert_eq!(r.location.as_deref(), Some("/watch"));
+    assert_eq!(
+        count(&state, "SELECT COUNT(*) FROM users WHERE handle = 'alice'").await,
+        1
+    );
+}
+
+/// A form whose last byte waits for `go`: how someone holds on to a session that has ended since.
+async fn held(
+    c: &mut Client,
+    path: &str,
+    body: &'static str,
+    meanwhile: impl Future<Output = ()>,
+) -> Res {
+    let (go, wait) = tokio::sync::oneshot::channel::<()>();
+    let late = futures_util::stream::once(async move {
+        wait.await.unwrap();
+        Ok::<_, std::convert::Infallible>(body)
+    });
+    let sent = c.send(
+        Request::post(path).header("content-type", "application/x-www-form-urlencoded"),
+        Body::from_stream(late),
+    );
+    let (r, ()) = tokio::join!(sent, async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        meanwhile.await;
+        go.send(()).unwrap();
+    });
+    r
+}
+
+const FINISH_SAM: &str = "UPDATE users SET unfinished = 0, pass_hash = 'x' WHERE handle = 'sam'";
+
+/// Whoever invited a guest can hold a session of theirs. Once the guest has finished the account,
+/// a request begun before does nothing to it.
+#[tokio::test]
+async fn a_request_begun_before_an_account_was_finished_cant_touch_it() {
+    let (state, jf) = connected(OPEN).await;
+    let mut c = sam(&state).await;
+    let db = state.db().await;
+    let finish = async || {
+        sqlx::query(FINISH_SAM).execute(&db).await.unwrap();
+    };
+    let asked = at_link(&state, HOME_IP, "POST", "/QuickConnect/Initiate", &[], None).await;
+    let v: Value = serde_json::from_str(&asked.body).unwrap();
+    let path = format!("/watch/code/bob/{}", v["Code"].as_str().unwrap());
+    let r = held(&mut c, &path, "x=y", finish()).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    assert!(
+        jf.lock()
+            .unwrap()
+            .codes
+            .values()
+            .all(|(_, who)| who.is_none())
+    );
+    sqlx::query("UPDATE users SET unfinished = 1 WHERE handle = 'sam'")
+        .execute(&db)
+        .await
+        .unwrap();
+    // Nor put it on another Jellyfin, or let a device in there.
+    let elsewhere = invite(&state, "Kim").await;
+    let r = held(&mut c, &elsewhere, "do=tv&code=100001", finish()).await;
+    assert_eq!(r.location.as_deref(), Some("/watch"), "{}", r.body);
+    assert_eq!(
+        stranger(&state).get(&elsewhere).await.status,
+        StatusCode::OK,
+        "unspent"
+    );
+    sqlx::query("UPDATE users SET unfinished = 1 WHERE handle = 'sam'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = held(&mut c, "/watch/finish", "do=delete-it", finish()).await;
+    assert!(r.body.contains("has changed since"), "{}", r.body);
+    assert_eq!(count(&state, SAMS).await, 1);
+    assert!(jf.lock().unwrap().users.values().any(|u| u.0 == "sam"));
+}
+
+#[tokio::test]
+async fn a_login_link_opens_nothing_for_a_disabled_guest_or_a_closed_jellyfin() {
+    let (state, _) = connected(OPEN).await;
+    sam(&state).await;
+    let id = count(&state, "SELECT id FROM users WHERE handle = 'sam'")
+        .await
+        .to_string();
+    let db = state.db().await;
+    for (shut, open) in [
+        (
+            "UPDATE users SET disabled = 1 WHERE handle = 'sam'",
+            "UPDATE users SET disabled = 0",
+        ),
+        (
+            "UPDATE users SET disabled = 1 WHERE handle = 'bob'",
+            "UPDATE users SET disabled = 0",
+        ),
+        (
+            "UPDATE media_links SET paused = 1",
+            "UPDATE media_links SET paused = 0",
+        ),
+        (
+            "UPDATE media_links SET stopped = 1",
+            "UPDATE media_links SET stopped = 0",
+        ),
+        (
+            FINISH_SAM,
+            "UPDATE users SET unfinished = 1 WHERE handle = 'sam'",
+        ),
+    ] {
+        let r = member(&state, "bob")
+            .post("/watch/people", &[("do", "again"), ("user", &id)])
+            .await;
+        let link = cap(&r.body, r"https://n3xu5\.art(/watch/join/[A-Za-z0-9_-]+)");
+        let mut c = stranger(&state);
+        let f = pressed(&c.get(&link).await);
+        sqlx::query(shut).execute(&db).await.unwrap();
+        let r = press(&mut c, &link, &f, &[]).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{shut}: {}", r.body);
+        assert!(c.jar.values().all(String::is_empty), "{shut}");
+        sqlx::query(open).execute(&db).await.unwrap();
+    }
+}
+
+/// The page that failed can press on with what it has, however often.
+#[tokio::test]
+async fn a_page_that_failed_keeps_its_place() {
+    let (state, jf) = connected(OPEN).await;
+    let path = invite(&state, "Sam").await;
+    let mut c = stranger(&state);
+    let first = pressed(&c.get(&path).await);
+    jf.lock().unwrap().stuck = true;
+    let again = pressed(&press(&mut c, &path, &first, &[]).await);
+    assert_eq!(first, again);
+    // Stopped halfway, by a restart: whoever comes next finds it as it was.
+    sqlx::query("UPDATE media_invites SET once_hash = 'someone'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    assert!(c.get(&path).await.body.contains("has been used"));
+    n3xu5_web::apps::invite::after_a_restart(&state.db().await)
+        .await
+        .unwrap();
+    jf.lock().unwrap().stuck = false;
+    let r = press(&mut c, &path, &again, &[]).await;
+    assert!(r.next().is_some(), "{}", r.body);
+    // A used one stays used.
+    n3xu5_web::apps::invite::after_a_restart(&state.db().await)
+        .await
+        .unwrap();
+    assert!(
+        stranger(&state)
+            .get(&path)
+            .await
+            .body
+            .contains("has been used")
+    );
+}
+
+/// A link followed from a message arrives without the cookie, so a member is shown the page for
+/// someone new. The button does carry it.
+#[tokio::test]
+async fn a_member_shown_the_page_for_someone_new_joins_as_themselves() {
+    let (state, jf) = connected(OPEN).await;
+    let asked = at_link(&state, HOME_IP, "POST", "/QuickConnect/Initiate", &[], None).await;
+    let v: Value = serde_json::from_str(&asked.body).unwrap();
+    let code = v["Code"].as_str().unwrap();
+    let path = invite(&state, "Al").await;
+    let f = pressed(&stranger(&state).get(&path).await);
+    let mut alice = member(&state, "alice");
+    let r = press(&mut alice, &path, &f, &[("do", "tv"), ("code", code)]).await;
+    let next = r.next().expect("on to the page that says what asked");
+    assert!(alice.post(&next, &[]).await.body.contains("It's in"));
+    assert!(jf.lock().unwrap().users.values().any(|u| u.0 == "alice"));
+    assert_eq!(
+        count(&state, "SELECT COUNT(*) FROM users WHERE unfinished = 1").await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_full_jellyfin_and_a_used_link_say_so() {
+    let (state, _) = connected(&format!("{OPEN}\n[limits.media]\npeople_per_link = 2")).await;
+    let spare = invite(&state, "Kim").await;
+    sam(&state).await;
+    let mut c = stranger(&state);
+    let f = pressed(&c.get(&spare).await);
+    let r = press(&mut c, &spare, &f, &[]).await;
+    assert!(r.body.contains("as many people as"), "{}", r.body);
+    assert_eq!(
+        count(&state, "SELECT COUNT(*) FROM users WHERE handle = 'kim'").await,
+        0
+    );
+    // Cancelling one that someone used a moment ago doesn't pretend to have worked.
+    let hash: String =
+        sqlx::query_scalar("SELECT token_hash FROM media_invites WHERE user_id IS NOT NULL")
+            .fetch_one(&state.db().await)
+            .await
+            .unwrap();
+    let r = member(&state, "bob")
+        .post("/watch/people", &[("do", "uninvite"), ("invite", &hash)])
+        .await;
+    assert!(r.body.contains("or just did"), "{}", r.body);
+}
+
+/// A phone that hangs up halfway through leaves no invitation stuck and nobody half in.
+#[tokio::test]
+async fn hanging_up_halfway_changes_nothing() {
+    let (state, _) = connected(OPEN).await;
+    let (for_sam, for_alice) = (invite(&state, "Sam").await, invite(&state, "Al").await);
+    let mut c = stranger(&state);
+    let f = pressed(&c.get(&for_sam).await);
+    let mut alice = member(&state, "alice");
+    let taken = "SELECT COUNT(*) FROM media_invites WHERE once_hash IS NOT NULL";
+    // Dropped as soon as the invitation is taken, with the Jellyfin still being asked.
+    for n in 1..=2 {
+        let hung_up = async {
+            while count(&state, taken).await < n {
+                tokio::task::yield_now().await;
+            }
+        };
+        let pressing = async {
+            if n == 1 {
+                press(&mut c, &for_sam, &f, &[]).await
+            } else {
+                alice.post(&for_alice, &[]).await
+            }
+        };
+        tokio::select! { biased; () = hung_up => {}, _ = pressing => {} }
+    }
+    until("both are used by someone", async || {
+        count(
+            &state,
+            "SELECT COUNT(*) FROM media_invites WHERE once_hash IS NOT NULL AND user_id IS NOT NULL",
+        )
+        .await
+            == 2
+    })
+    .await;
+    let r = press(&mut c, &for_sam, &f, &[]).await;
+    assert!(r.next().is_some(), "{}", r.body);
+    let r = alice.post(&for_alice, &[]).await;
+    assert!(r.body.contains("You're on bob's Jellyfin"), "{}", r.body);
+}
+
+/// Nobody can give a guest anything by handle: whoever invited them could open it.
+#[tokio::test]
+async fn a_guest_isnt_there_for_other_members() {
+    let (state, _) = connected(OPEN).await;
+    sam(&state).await;
+    let mut alice = member(&state, "alice");
+    let event: i64 = sqlx::query_scalar(
+        "INSERT INTO events (project, title, starts_at, uid, created_by)
+         SELECT (SELECT id FROM projects LIMIT 1), 't', 1, 'e1', id FROM users WHERE handle = 'alice'
+         RETURNING id",
+    )
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    let share = async |c: &mut Client| {
+        c.send(
+            Request::post("/api/cal/share").header("content-type", "application/json"),
+            Body::from(json!({ "event_id": event, "handle": "sam" }).to_string()),
+        )
+        .await
+    };
+    assert_eq!(share(&mut alice).await.status, StatusCode::NOT_FOUND);
+    sqlx::query(FINISH_SAM)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(share(&mut alice).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn accounts_nobody_can_open_are_swept_and_others_stay() {
+    let (state, _) = connected(OPEN).await;
+    sam(&state).await;
+    let db = state.db().await;
+    let left = async |what: &'static str| {
+        sqlx::query(what).execute(&db).await.unwrap();
+        n3xu5_web::purge::purge_expired(&db).await.unwrap();
+        count(&state, SAMS).await
+    };
+    assert_eq!(
+        left("DELETE FROM media_people WHERE made_here = 1").await,
+        1,
+        "signed in still"
+    );
+    assert_eq!(left("DELETE FROM sessions").await, 1, "a minute old");
+    assert_eq!(
+        left("UPDATE users SET unfinished = 0, created_at = 1").await,
+        1,
+        "finished"
+    );
+    let banned = "UPDATE users SET unfinished = 1, disabled = 1 WHERE handle = 'sam'";
+    assert_eq!(left(banned).await, 1, "the record of a ban stays");
+    let guest = "UPDATE users SET disabled = 0 WHERE handle = 'sam'";
+    assert_eq!(left(guest).await, 0);
+}

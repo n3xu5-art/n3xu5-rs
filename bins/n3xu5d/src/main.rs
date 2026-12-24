@@ -48,6 +48,9 @@ async fn main() -> anyhow::Result<()> {
             Ok(n) => tracing::debug!("purged {n} expired rows"),
             Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
         }
+        if let Err(e) = n3xu5_web::apps::invite::after_a_restart(&db).await {
+            tracing::warn!(error = %e, "invitations cut off by the restart stay used");
+        }
         let state = state.clone();
         tokio::spawn(async move {
             loop {

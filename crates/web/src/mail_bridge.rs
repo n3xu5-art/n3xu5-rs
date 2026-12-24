@@ -113,7 +113,7 @@ pub(crate) async fn resolve(
     }
     Ok(sqlx::query_as(
         "SELECT id, pgp_pubkey, data_pubkey, NULL FROM users
-          WHERE handle = ? COLLATE NOCASE AND disabled = 0",
+          WHERE handle = ? COLLATE NOCASE AND disabled = 0 AND unfinished = 0",
     )
     .bind(handle)
     .fetch_optional(db)

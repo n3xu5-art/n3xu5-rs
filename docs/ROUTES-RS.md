@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 328 (328 distinct method/path pairs)
+- **Registrations:** 331 (331 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -221,7 +221,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/jmap/session` | `session` | `crates/web/src/jmap/session.rs:58` | site |
 | OPTIONS | `/jmap/session` | `preflight` | `crates/web/src/jmap/session.rs:58` | site |
 | OPTIONS | `/jmap/{*rest}` | `preflight` | `crates/web/src/jmap/session.rs:60` | site |
-| ANY | `/join` | `join` | `crates/web/src/join.rs:31` | idp |
+| ANY | `/join` | `join` | `crates/web/src/join.rs:32` | idp |
+| GET | `/join/finish` | `finish_page` | `crates/web/src/join.rs:33` | idp |
+| POST | `/join/finish` | `finish` | `crates/web/src/join.rs:33` | idp |
 | GET | `/learn` | `index` | `crates/web/src/apps/learn.rs:28` | site |
 | GET | `/learn/` | `\|\| async { Redirect::permanent("/learn") }` | `crates/web/src/apps/learn.rs:29` | site |
 | GET | `/learn/opencampus` | `charter` | `crates/web/src/apps/learn.rs:30` | site |
@@ -332,16 +334,17 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/watch` | `typed_code` | `crates/web/src/apps/watch.rs:34` | site |
 | GET | `/watch/code/{handle}/{code}` | `code_get` | `crates/web/src/apps/watch.rs:36` | site |
 | POST | `/watch/code/{handle}/{code}` | `code_post` | `crates/web/src/apps/watch.rs:36` | site |
+| POST | `/watch/finish` | `finish` | `crates/web/src/apps/invite.rs:47` | site |
 | GET | `/watch/in/{handle}/{code}` | `sign_in` | `crates/web/src/apps/watch.rs:35` | site |
-| GET | `/watch/join/{token}` | `join_get` | `crates/web/src/apps/watch.rs:37` | site |
-| POST | `/watch/join/{token}` | `join_post` | `crates/web/src/apps/watch.rs:37` | site |
+| GET | `/watch/join/{token}` | `join_get` | `crates/web/src/apps/invite.rs:46` | site |
+| POST | `/watch/join/{token}` | `join_post` | `crates/web/src/apps/invite.rs:46` | site |
 | GET | `/watch/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | POST | `/watch/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/watch/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/watch/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
-| POST | `/watch/operator` | `operator` | `crates/web/src/apps/watch.rs:40` | site |
-| POST | `/watch/people` | `people` | `crates/web/src/apps/watch.rs:39` | site |
-| POST | `/watch/server` | `server` | `crates/web/src/apps/watch.rs:38` | site |
+| POST | `/watch/operator` | `operator` | `crates/web/src/apps/watch.rs:39` | site |
+| POST | `/watch/people` | `people` | `crates/web/src/apps/watch.rs:38` | site |
+| POST | `/watch/server` | `server` | `crates/web/src/apps/watch.rs:37` | site |
 
 ## Listed for porting, not found here
 

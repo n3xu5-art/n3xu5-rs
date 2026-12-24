@@ -600,11 +600,12 @@ async fn people(
         return Ok(not_found(&sess));
     };
     let handle = f.get("handle").map_or("", |h| h.trim());
-    let who: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0")
-            .bind(handle)
-            .fetch_optional(&db)
-            .await?;
+    let who: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0 AND unfinished = 0",
+    )
+    .bind(handle)
+    .fetch_optional(&db)
+    .await?;
     let said = match (f.get("action").map(String::as_str), who) {
         (_, None) => "There's no member with that handle.".to_string(),
         (Some("add"), Some(uid)) if role == Role::Owner => {

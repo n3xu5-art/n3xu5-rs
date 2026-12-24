@@ -22,6 +22,9 @@ pub struct MediaLimits {
     pub people_per_link: i64,
     /// Days an invitation works.
     pub invite_days: i64,
+    /// Days a browser stays signed in to `/watch` with an account an invitation made, until it is
+    /// finished. Browsers keep a cookie at most 400.
+    pub guest_days: i64,
 }
 
 impl Default for MediaLimits {
@@ -31,6 +34,7 @@ impl Default for MediaLimits {
             mbit_total: 0,
             people_per_link: 0,
             invite_days: 14,
+            guest_days: 365,
         }
     }
 }

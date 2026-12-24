@@ -46,6 +46,9 @@ pub struct Session {
     pub files_quota: Option<i64>,
     /// When this session's sign-in was proven at the IdP (unix seconds); `None` if unknown.
     pub auth_time: Option<i64>,
+    /// An account nobody has finished: only [`Stage::Watch`] lets one through, and its role is
+    /// always [`Role::User`].
+    pub unfinished: bool,
 }
 
 impl std::fmt::Debug for Session {
@@ -66,6 +69,10 @@ pub enum Stage {
     Full,
     /// Also a password-accepted, PGP-challenge-outstanding session (`/auth/verify`).
     AllowPgp,
+    /// Completed logins, and the sessions of accounts an invitation made that nobody has finished
+    /// (`users.unfinished`, MEDIA-LINKS.md §10). `/watch` asks for this and nothing else may: every
+    /// other route sees such a visitor as signed out.
+    Watch,
 }
 
 pub use n3xu5_site::sha256_hex;
@@ -104,6 +111,7 @@ struct Row {
     data_pubkey: Option<String>,
     files_quota: Option<i64>,
     auth_time: Option<i64>,
+    unfinished: i64,
 }
 
 /// `getSession`: `None` when there's no token, it's unknown or expired, the user is
@@ -121,7 +129,8 @@ pub async fn lookup(
     let row: Option<Row> = sqlx::query_as(
         "SELECT s.user_id, s.stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey, u.disabled, u.js_enabled,
                 u.week_start, u.clock_24h, u.date_format, u.time_zone, u.calendar_system, u.numerals,
-                u.theme, u.text_size, u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota, s.auth_time
+                u.theme, u.text_size, u.udk_wrapped, u.udk_created_at, u.data_pubkey, u.files_quota, s.auth_time,
+                u.unfinished
            FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > unixepoch()",
     )
@@ -137,17 +146,27 @@ pub async fn lookup(
 /// (`crate::mcp`). `token_hash` is empty, so nothing keyed on the session row matches it.
 /// `None` for a disabled or unknown member.
 pub async fn for_user(db: &SqlitePool, user_id: UserId) -> sqlx::Result<Option<Session>> {
+    member(db, user_id, Stage::Full).await
+}
+
+/// [`for_user`] at `stage`.
+pub async fn member(
+    db: &SqlitePool,
+    user_id: UserId,
+    stage: Stage,
+) -> sqlx::Result<Option<Session>> {
     let row: Option<Row> = sqlx::query_as(
         "SELECT u.id AS user_id, 'full' AS stage, u.handle, u.role, u.pgp_fpr, u.pgp_pubkey,
                 u.disabled, u.js_enabled, u.week_start, u.clock_24h, u.date_format, u.time_zone,
                 u.calendar_system, u.numerals, u.theme, u.text_size, u.udk_wrapped,
-                u.udk_created_at, u.data_pubkey, u.files_quota, NULL AS auth_time
+                u.udk_created_at, u.data_pubkey, u.files_quota, NULL AS auth_time,
+                u.unfinished
            FROM users u WHERE u.id = ?",
     )
     .bind(user_id.0)
     .fetch_optional(db)
     .await?;
-    Ok(row.and_then(|r| build(r, String::new(), Stage::Full)))
+    Ok(row.and_then(|r| build(r, String::new(), stage)))
 }
 
 fn build(r: Row, token_hash: String, stage: Stage) -> Option<Session> {
@@ -157,12 +176,18 @@ fn build(r: Row, token_hash: String, stage: Stage) -> Option<Session> {
     let Ok(session_stage) = r.stage.parse::<SessionStage>() else {
         return None;
     };
-    if stage == Stage::Full && session_stage != SessionStage::Full {
+    if stage != Stage::AllowPgp && session_stage != SessionStage::Full {
+        return None;
+    }
+    let unfinished = r.unfinished != 0;
+    if unfinished && stage != Stage::Watch {
         return None;
     }
     let Ok(role) = r.role.parse::<Role>() else {
         return None;
     };
+    // Whoever invited it can open it, so whatever its row says it is nobody's crew.
+    let role = if unfinished { Role::User } else { role };
     Some(Session {
         forum: None,
         user_id: UserId(r.user_id),
@@ -186,6 +211,7 @@ fn build(r: Row, token_hash: String, stage: Stage) -> Option<Session> {
         data_pubkey: r.data_pubkey,
         files_quota: r.files_quota,
         auth_time: r.auth_time,
+        unfinished,
     })
 }
 
@@ -218,6 +244,7 @@ mod tests {
             forum: None,
             files_quota: None,
             auth_time: None,
+            unfinished: false,
         };
         let d = format!("{s:?}");
         assert!(d.contains("alice") && d.contains("Full"), "{d}");

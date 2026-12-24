@@ -139,3 +139,45 @@ Against a real Jellyfin, since the tests use a stand-in: `docker run jellyfin/je
 test mode with `[media] networks = ["127.0.0.0/8"]`, then: connect it with a code; add a member; open
 the address in a browser as them and play something; ask for a code with the app and approve it; open
 `/Videos/<id>/stream?static=true` from another address and get 401; remove them and get 401.
+
+## 10. An invitation in one tap (`apps::invite`, `join::finish`)
+
+Nova, 12-23: people who are sent a link mostly want the shows to work, not another account, but each
+login should still be a n3xu5 account they can use later. Before, someone with no account met seven
+screens and six fields, a PGP key among them, between the link and Jellyfin.
+
+**Now** the link opens one page: *"n0v4 shared their films and shows with you, Sam"* and **Start
+watching**, which opens Jellyfin. The page says, above the button, that pressing it makes them a n3xu5
+account and what it is called, that they agree to the terms and are 16 or older, and that the owner can
+see what's played. Whoever watches is the one who presses, so nobody has an account they weren't told
+of, and nobody agrees for them. For a TV or an app the same page has the address to type and a box for
+the six digits. If the device asked from the same network it is let in at once; otherwise the page of §4
+that says what asked comes first.
+
+**The account is unfinished** (`users.unfinished`): real, with no password.
+
+- **It opens `/watch` and nothing else.** `session::lookup` gives an unfinished account's session only to
+  callers that ask for `Stage::Watch`, and only `/watch` does. Everywhere else it is signed out, so a new
+  page is closed to it without having to know. Whatever role its row says, it is a plain member.
+- **Whoever invited it can let it in again** with **Send a new link**, and so could open it themselves.
+  That is why it goes on nobody else's Jellyfin and holds nothing else: members who share a calendar
+  entry, a site or a project by handle don't find it, and it gets no mail.
+- **It stays signed in** for `[limits.media] guest_days` in that browser. Jellyfin's own apps stay signed
+  in by themselves.
+- **Finishing it** is choosing a password (and another handle, if they like) at the IdP, where passwords
+  are typed. A token good once and for 15 minutes gets them there from `/watch`. Every session, link and
+  token from before stops, and from then on it is like any member's.
+  What a guest's session writes says in the same statement that the account is still unfinished, so a
+  request begun before can't land after.
+- **Or it can be deleted,** from `/watch`, with its place in the Jellyfin.
+- **One nobody can open** (signed out everywhere, and taken off the Jellyfin) is swept within the hour.
+
+**The invitation** is spent by the button, not by opening the page, which chat apps do by themselves. One
+`UPDATE` decides who was first. The page that won may press again for ten minutes, for a phone that lost
+the answer; it proves itself with a value only that page was sent. If the Jellyfin can't make the account
+there is no n3xu5 account either, and the invitation works again.
+
+**Limits.** Where sign-up is closed (`[join] open`), an invitation can't make accounts, and says to sign in.
+Where it's open, these accounts count toward `open_per_hour` and have open sign-up's quota.
+
+**Children.** The terms say 16. A child watches on a parent's sign-in until there are profiles for them.

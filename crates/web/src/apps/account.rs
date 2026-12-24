@@ -268,7 +268,7 @@ struct Ctx<'a> {
 /// threads they started stay for the other people in them, credited to "deleted". Support
 /// tickets stay, detached. The handle is retired (`deleted_handles`). The last admin can't
 /// delete themselves.
-async fn delete_account(
+pub(super) async fn delete_account(
     state: &AppState,
     db: &SqlitePool,
     sess: &Session,
@@ -323,6 +323,21 @@ async fn delete_account(
         None => None,
     };
     let mut tx = db.begin().await?;
+    // A guest's session (`Stage::Watch`) may delete a guest's account and no other. Whoever invited
+    // them can hold one, and may have sent this before the account was finished. As the first thing
+    // written it also takes the lock, so nothing finishes it from here on.
+    let same =
+        sqlx::query("UPDATE users SET unfinished = unfinished WHERE id = ? AND unfinished = ?")
+            .bind(uid)
+            .bind(sess.unfinished)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if same == 0 {
+        return Ok(Err(
+            "this account has changed since you opened that page: sign in again",
+        ));
+    }
     for sql in [
         // Rows that point at the member without a delete rule of their own.
         "DELETE FROM board_posts WHERE author_id = ?",

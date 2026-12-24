@@ -9,8 +9,9 @@ doesn't change when n3xu5's ordinary domain does, so it can go in first and carr
 
 ## When
 
-1. **2027-01-06, or any later quiet window:** steps 1 to 3. The address works, and only Nova knows it.
-   Not 2026-12-30: that window already has migrations and the Gitea and tailnet work.
+1. **The window of Wednesday 2027-01-06** (Nova, 2026-12-24): steps 1 to 3. The address works, and only
+   Nova knows it. It isn't 2026-12-30 because that window is busy with other server changes. Going live
+   still waits for Nova's yes on the day.
 2. **The window of Wednesday 2027-06-30:** step 4, ready for n3xu5's birthday on July 1, together with
    the domain move (Nova, 2026-12-24).
 

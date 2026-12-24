@@ -243,11 +243,17 @@ class Perf(WithJellyfin):
         kept = "".join(f.name + f.read_text() for f in (self.dir / "perf").iterdir()).lower()
         for secret in ("secret", "sam", "203.0.113.9", "k3y", "s1", "i1"):
             self.assertNotIn(secret, kept)
+        self.assertNotIn("\r", kept)
         self.assertEqual((self.dir / "perf").stat().st_mode & 0o777, 0o700)
 
     def test_a_device_named_by_its_owner_is_not_named(self):
         d = self.p.described(session(0, 0, DeviceName="Sam's Pixel", Client="Jellyfin Android"))
         self.assertEqual(d["app"], "Jellyfin Android")
+
+    def test_a_picture_passed_on_is_as_big_as_it_was(self):
+        s = session(0, 0)
+        s["TranscodingInfo"] |= {"IsVideoDirect": True, "Bitrate": 12137135}
+        self.assertEqual(self.p.described(s)["sent"], "copy 2.4M aac")
 
     def test_direct_play_with_little_said_about_it(self):
         s = session(0, 0)
@@ -274,24 +280,55 @@ class Perf(WithJellyfin):
             self.p.watch(1)
         self.assertEqual(self.lines()[0][self.p.FIELDS.index("method")], "Jellyfin didn't answer")
 
-    def test_the_tunnel_is_told_from_other_connections(self):
-        txt = ('ESTAB 0 0 10.0.0.2:5 203.0.113.9:22 users:(("ssh",pid=77,fd=3))\n'
-               "\t cubic rtt:999/1 cwnd:1 bytes_sent:5 bytes_retrans:5\n"
-               'ESTAB 0 0 10.0.0.2:6 203.0.113.9:22 users:(("ssh",pid=7,fd=3))\n'
-               "\t cubic rtt:129.26/1.9 mss:1448 cwnd:220 bytes_sent:1024 bytes_retrans:52 bytes_acked:900 rcv_rtt:1341.73 minrtt:122\n")
-        self.assertEqual(self.p.tunnel("7", txt), {"rtt": 129.26, "cwnd": 220, "sent": 1024, "resent": 52})
-        self.assertEqual(self.p.tunnel("8", txt), {})
+    SS = """State Recv-Q Send-Q Local Address:Port Peer Address:Port Process
+ESTAB 0 0 127.0.0.1:41000 127.0.0.1:8096 users:(("ssh",pid=7,fd=9))
+\t cubic rtt:10/5 cwnd:10 bytes_sent:700 bytes_retrans:0
+ESTAB 0 0 [::1]:41002 [::1]:8096 users:(("ssh",pid=7,fd=10))
+\t cubic rtt:1/5 cwnd:10 bytes_sent:900
+ESTAB 0 0 10.0.0.2:5 203.0.113.9:22 users:(("ssh",pid=77,fd=3))
+\t cubic rtt:999/1 cwnd:1 bytes_sent:5 bytes_retrans:5
+ESTAB 0 0 10.0.0.2:6 203.0.113.9:22 users:(("ssh",pid=7,fd=3))
+\t cubic rtt:129.26/1.9 mss:1448 cwnd:220 bytes_sent:1024 bytes_retrans:52 bytes_acked:900 rcv_rtt:1341.73 minrtt:122
+ESTAB 0 0 127.0.0.1:8096 127.0.0.1:41000
+\t cubic rtt:1/1 cwnd:10 bytes_sent:44000
+ESTAB 0 0 10.0.0.2:8096 10.0.0.2:41004
+\t cubic rtt:1/1 cwnd:10 bytes_sent:55000
+ESTAB 0 0 [::ffff:10.0.0.2]:8096 [::ffff:10.0.0.30]:5000
+\t cubic rtt:3/1 cwnd:10 bytes_sent:300
+ESTAB 0 0 10.0.0.2:50000 198.51.100.4:443
+\t cubic rtt:30/1 cwnd:10 bytes_sent:66000
+"""
+    TUNNEL, HOME = "10.0.0.2:6203.0.113.9:22", "[::ffff:10.0.0.2]:8096[::ffff:10.0.0.30]:5000"
+
+    def test_the_way_films_leave_is_told_from_the_rest(self):
+        # While a film is on, ssh's own connection to Jellyfin is the first of its list.
+        self.assertEqual(self.p.films("7", self.SS), {"rtt": 129.26, "cwnd": 220, "resent": 52, "tunnel": self.TUNNEL,
+                                                      "sent": {self.TUNNEL: 1024, self.HOME: 300}})
+        self.assertEqual(self.p.films("0", self.SS), {"sent": {self.HOME: 300}}, "no tunnel")
+        self.assertEqual(self.p.films("7", ""), {"sent": {}})
 
     def test_the_line_out_is_what_changed(self):
-        a = {"at": 0, "cpu": 0, "idle": 0, "down": 0, "up": 0, "sent": 0, "resent": 0, "rtt": 1, "cwnd": 1}
-        b = {"at": 60, "cpu": 100, "idle": 75, "down": 7_500_000, "up": 30_000_000, "sent": 15_000_000, "resent": 300_000, "rtt": 129.3, "cwnd": 9}
-        self.assertEqual(self.p.line_out(a, b), {"cpu": 25, "out_mbps": 2.0, "up_mbps": 4.0, "down_mbps": 1.0, "rtt_ms": 129, "cwnd": 9, "resent_pct": 2.0})
-        fresh = self.p.line_out(b, {**a, "at": 120, "cpu": 200, "idle": 100})
-        self.assertEqual((fresh["out_mbps"], fresh["resent_pct"]), ("", ""), "the tunnel started again")
+        t, home = self.TUNNEL, self.HOME
+        a = {"at": 0, "cpu": 0, "idle": 0, "down": 0, "up": 0, "sent": {t: 0}, "tunnel": t, "resent": 0, "rtt": 1, "cwnd": 1}
+        b = {"at": 60, "cpu": 100, "idle": 75, "down": 7_500_000, "up": 30_000_000, "sent": {t: 15_000_000, home: 3_750_000},
+             "tunnel": t, "resent": 300_000, "rtt": 129.3, "cwnd": 9}
+        self.assertEqual(self.p.line_out(a, b), {"cpu": 25, "out_mbps": 2.5, "up_mbps": 4.0, "down_mbps": 1.0, "rtt_ms": 129, "cwnd": 9, "resent_pct": 2.0})
+        again = self.p.line_out(b, {**b, "at": 120, "up": 0, "sent": {"new": 7_500_000}, "tunnel": "new", "resent": 9, "cpu": 200})
+        self.assertEqual((again["out_mbps"], again["up_mbps"], again["resent_pct"]), (1.0, "", ""), "the tunnel started again")
+        self.assertEqual(self.p.line_out(a, {**b, "sent": {}})["out_mbps"], "", "nothing to count isn't nothing sent")
+
+    def test_the_address_answers_even_when_it_says_no(self):
+        with mock.patch.dict(os.environ, {"MEDIA_LINK": self.env["JELLYFIN_URL"]}):
+            self.assertIsInstance(self.p.link_ms(), int, "401")
+            (self.dir / "key").write_text("k3y")
+            self.server.RequestHandlerClass = type("Broken", (Jellyfin,), {"do_GET": lambda s: s.send_error(502)})
+            self.assertEqual(self.p.link_ms(), "down")
 
     def test_each_cause_is_told_apart(self):
         for over, want in (({"mount_errors": 2}, "B2 failed"), ({"speed": 0.8}, "converting was slower"), ({"up_mbps": 9}, "something else was uploading"),
                            ({"resent_pct": 3}, "losing data"), ({"link_ms": "down"}, "didn't answer"), ({}, "nothing here"),
+                           # The film alone, whatever is known of it; and the receipts for a fast fetch from B2.
+                           ({"up_mbps": 2.4, "out_mbps": ""}, "nothing here"), ({"up_mbps": 5.9, "down_mbps": 155.8}, "nothing here"),
                            ({"method": "DirectPlay", "speed": ""}, "nothing here"), ({"speed": ""}, "nothing here")):
             self.assertIn(want, self.p.cause({k: str(v) for k, v in self.row(**over).items()}))
 

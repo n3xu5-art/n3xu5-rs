@@ -739,7 +739,7 @@ async fn delete(
         .bind(s.id)
         .execute(&db)
         .await?;
-    tracing::info!(site_id = s.id, by = sess.user_id.0, "site deleted");
+    tracing::info!(site_id = s.id, "site deleted");
     list_page(&state, &sess, &format!("Deleted {}.", s.name)).await
 }
 
@@ -840,12 +840,7 @@ async fn delete_version(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    tracing::info!(
-        site_id = s.id,
-        version,
-        by = sess.user_id.0,
-        "site version deleted"
-    );
+    tracing::info!(site_id = s.id, version, "site version deleted");
     site_page(
         &state,
         &sess,
@@ -1340,7 +1335,6 @@ async fn make_live(
         site_id = s.id,
         version,
         request = record,
-        by = sess.user_id.0,
         "site version made live"
     );
     tell_owners(state, db, sess, s, version, live, coop).await;

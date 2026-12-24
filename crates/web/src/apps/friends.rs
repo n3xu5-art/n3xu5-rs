@@ -43,6 +43,11 @@ pub(super) trait Hosted: Play<Action: PartialEq> + 'static {
     fn reseed(&mut self, seed: u64);
     fn write(a: &Self::Action) -> String;
     fn read(s: &str) -> Result<Vec<Self::Action>, Illegal>;
+    /// Whether taking it rolls a die, draws a card, or shows anything else the player couldn't
+    /// know before.
+    fn reveals(&self, a: &Self::Action) -> bool;
+    /// Whether the seat can still play.
+    fn alive(&self, seat: Seat) -> bool;
     /// Whose turn it is and what they do now, or who won.
     fn status(&self, eyes: &Eyes) -> String;
     /// The game as `eyes.me` may see it, with their actions if it's their turn.
@@ -80,7 +85,7 @@ struct Table {
     ended_at: Option<i64>,
 }
 
-/// Somebody at a table. A seat nobody has, or whose account is suspended, is the computer's.
+/// Somebody at a table, in the order they came until it starts. A seat nobody has, or whose account is suspended, is the computer's.
 #[derive(Clone, sqlx::FromRow)]
 struct Player {
     seat: u8,
@@ -95,6 +100,9 @@ struct Move {
     action: String,
     roll: i64,
 }
+
+/// Seats people have, each with whether they're here to play it. The rest are computers.
+type People = Vec<(u8, bool)>;
 
 struct Room {
     table: Table,
@@ -116,7 +124,7 @@ impl Room {
         let players = sqlx::query_as(
             "SELECT s.seat, s.user_id, u.handle, s.away FROM game_seats s
                JOIN users u ON u.id = s.user_id AND u.disabled = 0
-              WHERE s.table_id = ? ORDER BY s.seat",
+              WHERE s.table_id = ? ORDER BY s.rowid",
         )
         .bind(id)
         .fetch_all(&mut *tx)
@@ -142,10 +150,9 @@ impl Room {
         self.table.started_at.is_some() && self.table.ended_at.is_none()
     }
 
-    /// Seats whose player is here to play them.
-    fn present(&self) -> Vec<u8> {
-        let here = self.players.iter().filter(|p| !p.away);
-        here.map(|p| p.seat).collect()
+    /// The seats people have, and whether each is here to play it.
+    fn people(&self) -> People {
+        self.players.iter().map(|p| (p.seat, !p.away)).collect()
     }
 
     /// The player the game waits for.
@@ -230,14 +237,26 @@ struct Step {
     to_act: Option<u8>,
 }
 
-/// Play `mine` (a seat and its actions as text), then every computer's turn until somebody
-/// `present` is to act. The inner error is the player's: why their move is refused.
+/// Why a change wasn't made.
+enum No {
+    /// Somebody else's change got in first. Look again and try again.
+    Raced,
+    /// What to tell them.
+    Because(&'static str),
+}
+
+/// A change made, or why not; the outer error is the server's own.
+type Done<T = ()> = Result<Result<T, No>, AppError>;
+
+/// Play `mine` (a seat and its actions as text), then every computer's turn until somebody who is
+/// here is to act.
 fn step<G: Hosted>(
     table: &Table,
     moves: &[Move],
-    present: &[u8],
+    people: &People,
     mine: Option<(u8, &str)>,
-) -> Result<Result<Step, &'static str>, AppError> {
+) -> Done<Step> {
+    let no = |why| Ok(Err(No::Because(why)));
     let mut game: G = rebuild(table, moves, |_, _, _| {})?;
     let mut new = Vec::new();
     let mut play = |game: &mut G, seat: Seat, a: &G::Action| {
@@ -254,20 +273,31 @@ fn step<G: Hosted>(
     if let Some((seat, text)) = mine {
         let actions = match G::read(text) {
             Ok(a) if !a.is_empty() => a,
-            _ => return Ok(Err("that isn't a move")),
+            _ => return no("that isn't a move"),
         };
         for a in &actions {
             if game.to_act() != Some(Seat(seat)) {
-                return Ok(Err("it isn't your turn"));
+                return no("it isn't your turn");
+            }
+            // A form is stored whole or not at all. One that rolled dice and then asked for what only
+            // a good roll allows could be sent again until it was: a roll must stand alone.
+            if actions.len() > 1 && game.reveals(a) {
+                return no("one roll at a time");
             }
             if let Err(why) = play(&mut game, Seat(seat), a)? {
-                return Ok(Err(why));
+                return no(why);
             }
         }
     }
-    while let Some(seat) = game.to_act().filter(|s| !present.contains(&s.0)) {
-        // With everybody away the game waits for them.
-        if present.is_empty() {
+    while let Some(seat) = game.to_act() {
+        let mut living = people
+            .iter()
+            .filter(|(s, _)| game.alive(Seat(*s)))
+            .peekable();
+        // With everybody who's still in the game away, it waits for them.
+        if people.contains(&(seat.0, true))
+            || (living.peek().is_some() && living.all(|(_, here)| !here))
+        {
             break;
         }
         let stuck = || AppError::Internal("the computer has no move".into());
@@ -281,15 +311,11 @@ fn step<G: Hosted>(
 }
 
 /// [`step`] for the stored game, off the async workers.
-async fn stepped(
-    room: &Room,
-    present: Vec<u8>,
-    mine: Option<(u8, String)>,
-) -> Result<Result<Step, &'static str>, AppError> {
+async fn stepped(room: &Room, people: People, mine: Option<(u8, String)>) -> Done<Step> {
     let (table, moves) = (room.table.clone(), room.moves.clone());
     blocking(move || {
         let mine = mine.as_ref().map(|(s, t)| (*s, t.as_str()));
-        of_kind!(table.kind.as_str(), step(&table, &moves, &present, mine))
+        of_kind!(table.kind.as_str(), step(&table, &moves, &people, mine))
     })
     .await
 }
@@ -329,13 +355,16 @@ async fn save(tx: &mut sqlx::SqliteConnection, room: &Room, step: &Step) -> Resu
         .execute(&mut *tx)
         .await?;
     }
+    // The turn passed: to somebody else, or round the computers and back.
+    let passed = step.to_act != room.table.to_act
+        || step.new.windows(2).any(|pair| pair[0].seat != pair[1].seat);
     sqlx::query(
         "UPDATE game_tables SET to_act = ?1, ended_at = CASE WHEN ?1 IS NULL THEN ?2 END,
                 moved_at = CASE WHEN ?3 THEN ?2 ELSE moved_at END WHERE id = ?4",
     )
     .bind(step.to_act)
     .bind(now())
-    .bind(!step.new.is_empty())
+    .bind(passed)
     .bind(&room.table.id)
     .execute(tx)
     .await?;
@@ -343,24 +372,21 @@ async fn save(tx: &mut sqlx::SqliteConnection, room: &Room, step: &Step) -> Resu
 }
 
 /// Give a player's seat to the computer (`away`) or back to them, and play on.
-async fn switch(
-    db: &SqlitePool,
-    room: &Room,
-    player: &Player,
-    away: bool,
-) -> Result<Result<(), &'static str>, AppError> {
-    let mut present = room.present();
-    present.retain(|s| *s != player.seat);
-    if !away {
-        present.push(player.seat);
+async fn switch(db: &SqlitePool, room: &Room, player: &Player, away: bool) -> Done {
+    if player.away == away {
+        return Ok(Ok(()));
     }
-    let step = match stepped(room, present, None).await? {
+    let mut people = room.people();
+    for p in people.iter_mut().filter(|p| p.0 == player.seat) {
+        p.1 = !away;
+    }
+    let step = match stepped(room, people, None).await? {
         Ok(s) => s,
-        Err(why) => return Ok(Err(why)),
+        Err(no) => return Ok(Err(no)),
     };
     let mut tx = db.begin().await?;
     if !bump(&mut tx, &room.table).await? {
-        return Ok(Err(LATE));
+        return Ok(Err(No::Raced));
     }
     sqlx::query("UPDATE game_seats SET away = ? WHERE table_id = ? AND seat = ?")
         .bind(away)
@@ -386,7 +412,7 @@ const NOT_YOURS: &str = "That isn't yours to do here.";
 
 /// Start the game: shuffle who sits where, deal, and let any computers ahead of the first person
 /// play.
-async fn start(db: &SqlitePool, room: &Room) -> Result<Result<(), &'static str>, AppError> {
+async fn start(db: &SqlitePool, room: &Room) -> Done {
     let mut seats: Vec<u8> = (0..room.table.seats).collect();
     Rng::new(roll()?).shuffle(&mut seats);
     let mut players = room.players.clone();
@@ -400,13 +426,13 @@ async fn start(db: &SqlitePool, room: &Room) -> Result<Result<(), &'static str>,
         players,
         moves: Vec::new(),
     };
-    let step = match stepped(&dealt, dealt.present(), None).await? {
+    let step = match stepped(&dealt, dealt.people(), None).await? {
         Ok(s) => s,
-        Err(why) => return Ok(Err(why)),
+        Err(no) => return Ok(Err(no)),
     };
     let mut tx = db.begin().await?;
     if !bump(&mut tx, &room.table).await? {
-        return Ok(Err(LATE));
+        return Ok(Err(No::Raced));
     }
     sqlx::query("DELETE FROM game_seats WHERE table_id = ?")
         .bind(&dealt.table.id)
@@ -431,58 +457,58 @@ async fn start(db: &SqlitePool, room: &Room) -> Result<Result<(), &'static str>,
     Ok(Ok(()))
 }
 
-async fn play(
-    db: &SqlitePool,
-    room: &Room,
-    me: &Player,
-    actions: &str,
-) -> Result<Result<(), &'static str>, AppError> {
+async fn play(db: &SqlitePool, room: &Room, me: &Player, actions: &str) -> Done {
     let mine = Some((me.seat, actions.to_string()));
-    let step = match stepped(room, room.present(), mine).await? {
+    let step = match stepped(room, room.people(), mine).await? {
         Ok(s) => s,
-        Err(why) => return Ok(Err(why)),
+        Err(no) => return Ok(Err(no)),
     };
     let mut tx = db.begin().await?;
     if !bump(&mut tx, &room.table).await? {
-        return Ok(Err(LATE));
+        return Ok(Err(No::Raced));
     }
     save(&mut tx, room, &step).await?;
     tx.commit().await?;
     Ok(Ok(()))
 }
 
-/// Whether this member may be in one more game.
-async fn has_room(db: &SqlitePool, user: i64, l: &GameLimits) -> Result<bool, AppError> {
-    let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM game_seats s JOIN game_tables t ON t.id = s.table_id
-          WHERE s.user_id = ? AND t.ended_at IS NULL",
-    )
-    .bind(user)
-    .fetch_one(db)
-    .await?;
-    Ok(n < l.friend_games)
-}
-
-const ENOUGH: &str = "You're in as many games as this site allows at once. Finish one first.";
-
-async fn join(
-    db: &SqlitePool,
-    room: &Room,
+/// Whether this member is within the operator's limit: on games going on, and ten times that on
+/// games still kept. Asked inside the transaction that adds one, so two at once can't both pass.
+async fn within(
+    tx: &mut sqlx::SqliteConnection,
     user: i64,
     l: &GameLimits,
-) -> Result<Result<(), &'static str>, AppError> {
-    if !has_room(db, user, l).await? {
-        return Ok(Err(ENOUGH));
-    }
+) -> Result<bool, AppError> {
+    let (going, kept): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(t.ended_at IS NULL), 0), COUNT(*)
+           FROM game_seats s JOIN game_tables t ON t.id = s.table_id WHERE s.user_id = ?",
+    )
+    .bind(user)
+    .fetch_one(tx)
+    .await?;
+    Ok(going <= l.friend_games && kept <= l.friend_games.saturating_mul(10))
+}
+
+const ENOUGH: &str = "You're in as many games as this site allows at once. Wait for one to end.";
+
+async fn join(db: &SqlitePool, room: &Room, user: i64, l: &GameLimits) -> Done {
     let mut tx = db.begin().await?;
     if !bump(&mut tx, &room.table).await? {
-        return Ok(Err(LATE));
+        return Ok(Err(No::Raced));
     }
-    // After everybody here, a suspended account's seat included.
+    // An account suspended while it waited here has no use for its seat.
+    sqlx::query(
+        "DELETE FROM game_seats WHERE table_id = ?
+            AND user_id IN (SELECT id FROM users WHERE disabled = 1)",
+    )
+    .bind(&room.table.id)
+    .execute(&mut *tx)
+    .await?;
     let seated = sqlx::query(
         "INSERT INTO game_seats (table_id, seat, user_id)
-         SELECT ?1, COALESCE(MAX(seat) + 1, 0), ?2 FROM game_seats WHERE table_id = ?1
-         HAVING COALESCE(MAX(seat) + 1, 0) < ?3",
+         SELECT ?1, MIN(n), ?2 FROM (SELECT 0 AS n UNION SELECT seat + 1 FROM game_seats WHERE table_id = ?1)
+          WHERE n < ?3 AND n NOT IN (SELECT seat FROM game_seats WHERE table_id = ?1)
+         HAVING MIN(n) IS NOT NULL",
     )
     .bind(&room.table.id)
     .bind(user)
@@ -490,35 +516,26 @@ async fn join(
     .execute(&mut *tx)
     .await?;
     if seated.rows_affected() == 0 {
-        return Ok(Err("Every seat is taken."));
+        return Ok(Err(No::Because("Every seat is taken.")));
+    }
+    if !within(&mut tx, user, l).await? {
+        return Ok(Err(No::Because(ENOUGH)));
     }
     tx.commit().await?;
     Ok(Ok(()))
 }
 
 /// Leave a game that hasn't started. The last one out takes it with them.
-async fn leave(
-    db: &SqlitePool,
-    room: &Room,
-    me: &Player,
-) -> Result<Result<(), &'static str>, AppError> {
+async fn leave(db: &SqlitePool, room: &Room, me: &Player) -> Done {
     let mut tx = db.begin().await?;
     if !bump(&mut tx, &room.table).await? {
-        return Ok(Err(LATE));
+        return Ok(Err(No::Raced));
     }
     sqlx::query("DELETE FROM game_seats WHERE table_id = ? AND user_id = ?")
         .bind(&room.table.id)
         .bind(me.user_id)
         .execute(&mut *tx)
         .await?;
-    // Close the gap, lowest first so no two share a seat on the way.
-    for p in room.players.iter().filter(|p| p.seat > me.seat) {
-        sqlx::query("UPDATE game_seats SET seat = seat - 1 WHERE table_id = ? AND user_id = ?")
-            .bind(&room.table.id)
-            .bind(p.user_id)
-            .execute(&mut *tx)
-            .await?;
-    }
     sqlx::query(
         "DELETE FROM game_tables WHERE id = ?1
             AND NOT EXISTS (SELECT 1 FROM game_seats WHERE table_id = ?1)",
@@ -528,6 +545,22 @@ async fn leave(
     .await?;
     tx.commit().await?;
     Ok(Ok(()))
+}
+
+/// Play on for a seat that lost its player since the last change: an account deleted or suspended.
+async fn settle(db: &SqlitePool, room: &Room) -> Result<(), AppError> {
+    if room.running()
+        && room.waits_for().is_none()
+        && let Ok(step) = stepped(room, room.people(), None).await?
+        && !step.new.is_empty()
+    {
+        let mut tx = db.begin().await?;
+        if bump(&mut tx, &room.table).await? {
+            save(&mut tx, room, &step).await?;
+            tx.commit().await?;
+        }
+    }
+    Ok(())
 }
 
 /// Delete every game that has had its time (`limits.games`), and those with nobody left in them.
@@ -620,7 +653,7 @@ async fn list_page(state: &AppState, sess: &Session, note: &str) -> Result<Respo
     let games: Vec<Row> = sqlx::query_as(
         "SELECT t.id, t.kind, t.setup, t.to_act IS s.seat AS mine, s.away, t.started_at, t.ended_at,
                 (SELECT group_concat('@' || u.handle, ', ') FROM game_seats o
-                   JOIN users u ON u.id = o.user_id
+                   JOIN users u ON u.id = o.user_id AND u.disabled = 0
                   WHERE o.table_id = t.id AND o.user_id != s.user_id) AS others
            FROM game_seats s JOIN game_tables t ON t.id = s.table_id
           WHERE s.user_id = ?
@@ -735,9 +768,6 @@ pub async fn create(
         return Err(AppError::new(StatusCode::BAD_REQUEST, "no such game"));
     }
     let db = state.db().await;
-    if !has_room(&db, sess.user_id.0, &l).await? {
-        return list_page(&state, &sess, ENOUGH).await;
-    }
     let mut id = [0u8; 16];
     getrandom::getrandom(&mut id).map_err(|e| AppError::Internal(format!("OS RNG: {e}")))?;
     let id = b64u(&id);
@@ -754,6 +784,10 @@ pub async fn create(
         .bind(sess.user_id.0)
         .execute(&mut *tx)
         .await?;
+    if !within(&mut tx, sess.user_id.0, &l).await? {
+        tx.rollback().await?;
+        return list_page(&state, &sess, ENOUGH).await;
+    }
     tx.commit().await?;
     Ok(super::redirect(&format!("{PATH}/{id}")))
 }
@@ -782,26 +816,14 @@ async fn show(
     note: &str,
 ) -> Result<Response, AppError> {
     let db = state.db().await;
-    let Some(mut room) = Room::load(&db, id).await? else {
+    if let Some(room) = Room::load(&db, id).await?
+        && room.of(sess.user_id.0).is_some()
+    {
+        settle(&db, &room).await?;
+    }
+    let Some(room) = Room::load(&db, id).await? else {
         return Ok(no_such(sess));
     };
-    // The seat to act may have lost its player since: an account deleted or suspended.
-    if room.running()
-        && room.waits_for().is_none()
-        && room.of(sess.user_id.0).is_some()
-        && let Ok(step) = stepped(&room, room.present(), None).await?
-        && !step.new.is_empty()
-    {
-        let mut tx = db.begin().await?;
-        if bump(&mut tx, &room.table).await? {
-            save(&mut tx, &room, &step).await?;
-            tx.commit().await?;
-        }
-        room = match Room::load(&db, id).await? {
-            Some(r) => r,
-            None => return Ok(no_such(sess)),
-        };
-    }
     let Some(me) = room.of(sess.user_id.0).cloned() else {
         return Ok(if room.table.started_at.is_some() {
             no_such(sess)
@@ -900,7 +922,7 @@ fn lobby(room: &Room, sess: &Session, me: &Player, link: &str, note: &str) -> Re
     let body = format!(
         "<h1>Play with friends</h1>
 <p class=\"hint\" role=\"status\" id=\"said\">Not started yet. {n} of {seats} seats taken.</p>
-<div id=\"game\" data-rev=\"{rev}\">{note}<p>{title}. Here so far: {who}. {fill}</p>
+<div id=\"game\" tabindex=\"-1\" data-rev=\"{rev}\">{note}<p>{title}. Here so far: {who}. {fill}</p>
 <p>Send this link to whoever you want to play. Anyone who has it can take a seat until the start.</p>
 <label for=\"link\">The link</label><input id=\"link\" readonly value=\"{link}\">
 <form method=\"post\" action=\"{path}\"><input type=\"hidden\" name=\"rev\" value=\"{rev}\">{start}<p><button name=\"do\" value=\"leave\">Leave</button></p></form>
@@ -996,14 +1018,15 @@ fn board<G: Hosted>(
     Ok(format!(
         "<h1>{title} with friends</h1>
 <p class=\"hint\" role=\"status\" id=\"said\">{status}</p>
-<div id=\"game\" data-rev=\"{rev}\">{note}<form id=\"mv\" hidden method=\"post\" action=\"{path}\"><input type=\"hidden\" name=\"rev\" value=\"{rev}\"></form>
+<div id=\"game\" tabindex=\"-1\" data-rev=\"{rev}\">{note}<form id=\"mv\" hidden method=\"post\" action=\"{path}\"><input type=\"hidden\" name=\"n\" value=\"{n}\"></form>
 {asked}{happened}{board}
 <h2>Players, in turn order</h2>
 <ol>{players}</ol>
-<form method=\"post\" action=\"{path}\"{idle}><input type=\"hidden\" name=\"rev\" value=\"{rev}\">{switches}</form>
+<form method=\"post\" action=\"{path}\"{idle}>{switches}</form>
 <p class=\"hint\">{rules} Only the players can see this game.</p>
 <p class=\"hint\"><a href=\"{path}\">look again</a> · <a href=\"{PATH}\">your games with friends</a> · <a href=\"{alone}\">play the computer</a></p></div>",
         title = G::TITLE,
+        n = room.moves.len(),
         status = esc(&game.status(&eyes)),
         note = said(note),
         asked = asked.unwrap_or_default(),
@@ -1029,52 +1052,78 @@ pub async fn act(
     };
     let (sess, form) = try_r!(posted(app, uri.path(), &headers, &body));
     let db = state.db().await;
-    let Some(room) = Room::load(&db, &id).await? else {
-        return Ok(no_such(&sess));
-    };
-    let me = room.of(sess.user_id.0);
-    let open = room.table.started_at.is_none();
-    if me.is_none() && !open {
-        return Ok(no_such(&sess));
-    }
-    // What was on the page they pressed; joining and coming back stand whatever happened since.
-    let current = field(&form, "rev") == room.table.rev.to_string();
-    let first = room.players.first().map(|p| p.user_id) == Some(sess.user_id.0);
-    let done = match (field(&form, "do"), me) {
-        ("join", None) if open => join(&db, &room, sess.user_id.0, &l).await?,
-        ("join", Some(_)) => Ok(()),
-        ("back", Some(me)) if room.running() => switch(&db, &room, me, false).await?,
-        (_, Some(_)) if !current => Err(LATE),
-        ("start", Some(_)) if open && first => start(&db, &room).await?,
-        ("leave", Some(me)) if open => match leave(&db, &room, me).await? {
-            Ok(()) => return Ok(super::redirect(PATH)),
-            late => late,
-        },
-        ("away", Some(me)) if room.running() => switch(&db, &room, me, true).await?,
-        ("standin", Some(_)) if room.overdue(&l) => match room.waits_for() {
-            Some(p) => switch(&db, &room, p, true).await?,
-            None => Err(LATE),
-        },
-        ("", Some(me)) if room.running() && !me.away => {
-            play(&db, &room, me, field(&form, "p")).await?
+    let mut done = Err(No::Raced);
+    // A few goes, so somebody else stepping away or back meanwhile doesn't cost anyone their move.
+    for _ in 0..RACES {
+        let Some(room) = Room::load(&db, &id).await? else {
+            return Ok(no_such(&sess));
+        };
+        if room.of(sess.user_id.0).is_none() && room.table.started_at.is_some() {
+            return Ok(no_such(&sess));
         }
-        _ => Err(NOT_YOURS),
+        done = press(&db, &room, sess.user_id.0, &form, &l).await?;
+        if !matches!(done, Err(No::Raced)) {
+            break;
+        }
+    }
+    let why = match done {
+        Ok(()) if field(&form, "do") == "leave" => return Ok(super::redirect(PATH)),
+        Ok(()) => return Ok(super::redirect(uri.path())),
+        Err(No::Raced) => LATE,
+        Err(No::Because(why)) => why,
     };
-    match done {
-        Ok(()) => Ok(super::redirect(&room.path())),
-        Err(why) => show(&state, &site, &sess, &id, &uri, &l, why).await,
+    show(&state, &site, &sess, &id, &uri, &l, why).await
+}
+
+const RACES: u32 = 8;
+
+/// Do what a button asks, if it's this member's to ask.
+async fn press(db: &SqlitePool, room: &Room, user: i64, form: &Form, l: &GameLimits) -> Done {
+    let no = |why| Ok(Err(No::Because(why)));
+    let me = room.of(user);
+    let open = room.table.started_at.is_none();
+    let running = room.running();
+    match (field(form, "do"), me) {
+        ("join", None) if open => join(db, room, user, l).await,
+        ("join", Some(_)) => Ok(Ok(())),
+        ("start", Some(me)) if open && room.players.first().is_some_and(|p| p.seat == me.seat) => {
+            // Whoever joined or left since the page was made changes what this starts.
+            if field(form, "rev") != room.table.rev.to_string() {
+                return no(LATE);
+            }
+            start(db, room).await
+        }
+        ("leave", Some(me)) if open => leave(db, room, me).await,
+        ("away", Some(me)) if running => switch(db, room, me, true).await,
+        ("back", Some(me)) if running => switch(db, room, me, false).await,
+        ("standin", Some(me)) if room.overdue(l) => match room.waits_for() {
+            Some(p) if p.seat != me.seat => switch(db, room, p, true).await,
+            _ => no(NOT_YOURS),
+        },
+        ("", Some(me)) if running && !me.away => {
+            // How many moves they had seen: the same page twice, or an old one, plays nothing.
+            if field(form, "n") != room.moves.len().to_string() {
+                return no(LATE);
+            }
+            play(db, room, me, field(form, "p")).await
+        }
+        _ => no(NOT_YOURS),
     }
 }
 
-/// The table's `rev`, for the script to see whether anything changed.
+/// The table's `rev`, for the script to see whether anything changed. With `+` when it's the turn of
+/// a seat whose account has gone, so the page is asked for and plays on.
 pub async fn rev(
     app: App,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
     let user = app.session.ok_or_else(AppError::not_found)?.user_id.0;
-    let rev: Option<i64> = sqlx::query_scalar(
-        "SELECT t.rev FROM game_tables t JOIN game_seats s ON s.table_id = t.id
+    let rev: Option<String> = sqlx::query_scalar(
+        "SELECT t.rev || CASE WHEN t.to_act IS NULL OR EXISTS (
+                    SELECT 1 FROM game_seats o JOIN users u ON u.id = o.user_id AND u.disabled = 0
+                     WHERE o.table_id = t.id AND o.seat = t.to_act) THEN '' ELSE '+' END
+           FROM game_tables t JOIN game_seats s ON s.table_id = t.id
           WHERE t.id = ? AND s.user_id = ?",
     )
     .bind(id)
@@ -1082,7 +1131,7 @@ pub async fn rev(
     .fetch_optional(&state.db().await)
     .await?;
     let rev = rev.ok_or_else(AppError::not_found)?;
-    Ok(([(header::CACHE_CONTROL, "no-store")], rev.to_string()).into_response())
+    Ok(([(header::CACHE_CONTROL, "no-store")], rev).into_response())
 }
 
 pub async fn script() -> Response {

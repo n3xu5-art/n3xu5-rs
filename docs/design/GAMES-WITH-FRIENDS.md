@@ -35,7 +35,7 @@ in this version: that is a choice for later, off unless a member asks for it.
 **When someone stops playing.** "Let the computer play for me" hands over your seat, and "take my seat
 back" returns it, whenever you like. If someone's turn has lasted `turn_hours` (72), any other player can
 let the computer play for them; that is the same switch, so they take the seat back when they return.
-Computers never play a game on with nobody there: with every player away it waits. An account that is
+Computers never play a game on with nobody there: with everyone who is still in it away, it waits. An account that is
 deleted or suspended leaves its seat to the computer.
 
 ## 3. What is stored (migration 0046)
@@ -64,7 +64,9 @@ needs a line saying so (Nova's yes to the words, before the deploy).
 |---|---|
 | Moving out of turn, or for someone else | The seat comes from the session, never from the form, and must be the one to act |
 | An illegal move | The engine refuses it, as in the link games, and nothing is stored |
-| Playing twice from two tabs, or an old page | The form carries `rev`; a change is written only if it still matches |
+| Rolling again until the dice are kind | A form may hold several actions (a whole army placed at once), but one that rolls or draws must be alone in it: a form is stored whole or refused whole, and a refusal that depended on the dice would be a second try |
+| Playing twice from two tabs, or an old page | The form says how many moves it had seen; a change is written only if `rev` still matches |
+| Holding everyone up | Only the turn passing starts its time again, and stepping away and back never costs the others a move |
 | Reading the dice or the shuffle ahead | §1: they don't exist yet |
 | Reading another hand | Pages are built from the seat's own view; the open games have nothing to hide |
 | Another site playing for you | Moves are `POST`s that pass `origin_ok` |
@@ -72,7 +74,7 @@ needs a line saying so (Nova's yes to the words, before the deploy).
 
 ## 5. Limits
 
-`[limits.games]`, all the operator's: `friend_games` (games one member may be in at once, 50), `turn_hours`,
+`[limits.games]`, all the operator's: `friend_games` (games one member may be in at once, 50, and ten times that counting those over but not deleted yet), `turn_hours`,
 `open_days`, `kept_days`, `idle_days`. Pages that rebuild a game share `RL_GAME` with the link games.
 The question "has anything changed?" reads one row, needs a session and isn't counted.
 

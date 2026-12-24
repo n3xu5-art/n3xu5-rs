@@ -174,5 +174,5 @@ table{table-layout:auto;width:100%}
 .mp-legend li{display:flex;align-items:center;gap:.4rem}.mp-legend svg{width:1.4rem;height:1.4rem}
 .cq-words{margin:1.2rem 0}.cq-words>summary{cursor:pointer;color:var(--dim);font-size:.85rem}.cq-words h3{font-size:.95rem;margin:.8rem 0 .2rem}
 /* friends.rs: a game's moves as buttons, one under the other. */
-#game{margin-top:.8rem}#move:focus{outline:none}
+#game{margin-top:.8rem}#game:focus,#move:focus{outline:none}
 .moves{list-style:none;margin:.4rem 0;padding:0;display:grid;gap:.35rem}.moves button{margin:0;padding:.35rem .7rem;text-align:left}

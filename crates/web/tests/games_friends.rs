@@ -6,7 +6,7 @@ mod common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
-use n3xu5_board::conquest::{Conquest, MapId, Phase, decode_actions};
+use n3xu5_board::conquest::{Action, Conquest, MapId, Phase, decode_actions, encode_action};
 use n3xu5_board::play::Play;
 use n3xu5_board::seat::Seat;
 use n3xu5_web::limits::GameLimits;
@@ -40,11 +40,20 @@ fn rev(body: &str) -> String {
     cap(body, r#"data-rev="(\d+)""#)
 }
 
+/// The moves the page's form says it has seen.
+fn seen(body: &str) -> String {
+    cap(body, r#"name="n" value="(\d+)""#)
+}
+
 /// Press a button on the page as it stands, and get the page after it.
 async fn press(c: &mut Client, path: &str, key: &str, value: &str) -> Res {
     let page = c.get(path).await;
-    let rev = rev(&page.body);
-    let r = c.post(path, &[("rev", &rev), (key, value)]).await;
+    let stamp = if page.body.contains("name=\"n\"") {
+        ("n", seen(&page.body))
+    } else {
+        ("rev", rev(&page.body))
+    };
+    let r = c.post(path, &[(stamp.0, &stamp.1), (key, value)]).await;
     match r.location {
         Some(to) => c.get(&to).await,
         None => r,
@@ -242,23 +251,21 @@ async fn nobody_moves_out_of_turn_or_for_somebody_else() {
     let (mover, other) = by_turn(&mut alice, &mut bob, &path).await;
     let page = mover.get(&path).await;
     let good = moves(&page.body)[0].clone();
-    let rev = rev(&page.body);
+    let n = seen(&page.body);
     let kept = one::<i64>(&db, "SELECT COUNT(*) FROM game_moves");
 
     // The very move the other player could make, with everything a form can carry.
     for extra in [("x", ""), ("seat", "0"), ("seat", "1"), ("user_id", "1")] {
-        let r = other
-            .post(&path, &[("rev", &rev), ("p", &good), extra])
-            .await;
+        let r = other.post(&path, &[("n", &n), ("p", &good), extra]).await;
         assert_eq!(r.status, StatusCode::OK);
         assert!(r.body.contains("it isn't your turn"), "{}", r.body);
     }
     // Somebody who isn't playing can't, and can't tell there's a game.
     for r in [
         carol.get(&path).await,
-        carol.post(&path, &[("rev", &rev), ("p", &good)]).await,
-        carol.post(&path, &[("rev", &rev), ("do", "join")]).await,
-        carol.post(&path, &[("rev", &rev), ("do", "back")]).await,
+        carol.post(&path, &[("n", &n), ("p", &good)]).await,
+        carol.post(&path, &[("n", &n), ("do", "join")]).await,
+        carol.post(&path, &[("n", &n), ("do", "back")]).await,
         carol.get("/games/friends/AAAAAAAAAAAAAAAAAAAAAA").await,
     ] {
         assert_eq!(r.status, StatusCode::NOT_FOUND);
@@ -273,24 +280,22 @@ async fn nobody_moves_out_of_turn_or_for_somebody_else() {
 
     // An end-of-turn smuggled in behind one's own last action doesn't play the next seat's.
     let game = replayed(&db).await;
-    let Phase::Reinforce(n) = game.phase() else {
+    let Phase::Reinforce(troops) = game.phase() else {
         panic!("a turn starts with troops to place")
     };
     let whole_turn = format!(
         "{}ee",
-        good.chars().take(2).collect::<String>().repeat(n as usize)
+        good.chars()
+            .take(2)
+            .collect::<String>()
+            .repeat(troops as usize)
     );
     let r = mover
-        .post(
-            &path,
-            &[("rev", &rev), ("p", &format!("{whole_turn}{good}"))],
-        )
+        .post(&path, &[("n", &n), ("p", &format!("{whole_turn}{good}"))])
         .await;
     assert!(r.body.contains("it isn't your turn"), "{}", r.body);
     assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM game_moves").await, 0);
-    let r = mover
-        .post(&path, &[("rev", &rev), ("p", &whole_turn)])
-        .await;
+    let r = mover.post(&path, &[("n", &n), ("p", &whole_turn)]).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
     assert!(my_turn(&other.get(&path).await.body));
 }
@@ -303,7 +308,7 @@ async fn an_illegal_move_is_refused_whole() {
     let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
     let page = mover.get(&path).await;
     let good = moves(&page.body)[0].clone();
-    let rev = rev(&page.body);
+    let n = seen(&page.body);
     let long = good.repeat(50_000);
     for bad in [
         "",
@@ -316,7 +321,7 @@ async fn an_illegal_move_is_refused_whole() {
         &format!("{good}e"),
         &long,
     ] {
-        let r = mover.post(&path, &[("rev", &rev), ("p", bad)]).await;
+        let r = mover.post(&path, &[("n", &n), ("p", bad)]).await;
         assert_eq!(r.status, StatusCode::OK, "{bad:.20}");
         assert!(r.body.contains("class=\"err\""), "{bad:.20}: {}", r.body);
     }
@@ -331,11 +336,11 @@ async fn an_old_page_or_a_second_tab_plays_nothing_twice() {
     let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
     let page = mover.get(&path).await;
     let good = moves(&page.body)[0].clone();
-    let old = rev(&page.body);
-    let form = [("rev", old.as_str()), ("p", good.as_str())];
+    let old = seen(&page.body);
+    let form = [("n", old.as_str()), ("p", good.as_str())];
     assert_eq!(mover.post(&path, &form).await.status, StatusCode::SEE_OTHER);
     for stale in [&old, "", "-1", "999999"] {
-        let again = mover.post(&path, &[("rev", stale), ("p", &good)]).await;
+        let again = mover.post(&path, &[("n", stale), ("p", &good)]).await;
         assert!(again.body.contains("already moved on"), "{}", again.body);
     }
     assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM game_moves").await, 1);
@@ -349,12 +354,12 @@ async fn two_tabs_at_the_same_moment_play_once() {
     let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
     let page = mover.get(&path).await;
     let good = moves(&page.body)[0].clone();
-    let rev = rev(&page.body);
+    let n = seen(&page.body);
     let cookie = mover.jar["n3xu5_session"].clone();
     let tabs = (0..8).map(|_| {
         let (mut tab, path) = (member(&state, &cookie), path.clone());
-        let (rev, good) = (rev.clone(), good.clone());
-        tokio::spawn(async move { tab.post(&path, &[("rev", &rev), ("p", &good)]).await.status })
+        let (n, good) = (n.clone(), good.clone());
+        tokio::spawn(async move { tab.post(&path, &[("n", &n), ("p", &good)]).await.status })
     });
     let mut played = 0;
     for tab in tabs.collect::<Vec<_>>() {
@@ -436,6 +441,125 @@ async fn the_dice_to_come_are_nowhere_to_be_read() {
         .await;
     }
     assert!(seen.len() > 3, "{seen:?}");
+}
+
+#[tokio::test]
+async fn a_bad_roll_cannot_be_taken_back() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let (mut alice, mut bob, path) = started(&state, "2").await;
+    let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
+    let all = moves(&mover.get(&path).await.body);
+    let all = all.iter().max_by_key(|m| m.len()).unwrap();
+    press(mover, &path, "p", all).await;
+    let game = replayed(&db).await;
+    let attack = game
+        .legal()
+        .into_iter()
+        .find(|a| matches!(a, Action::Attack { dice: 3, .. }));
+    let attack = encode_action(&attack.unwrap());
+    let kept: i64 = one(&db, "SELECT COUNT(*) FROM game_moves").await;
+    // Rolls with anything after them, whose refusal would say how the dice fell: refused for being
+    // together, before anything is rolled.
+    for after in [attack.as_str(), "e", "ee", "a001"] {
+        let r = press(mover, &path, "p", &format!("{attack}{after}")).await;
+        assert!(r.body.contains("one roll at a time"), "{}", r.body);
+    }
+    let r = press(mover, &path, "p", &format!("e{attack}")).await;
+    assert!(r.body.contains("one roll at a time"), "{}", r.body);
+    assert_eq!(
+        one::<i64>(&db, "SELECT COUNT(*) FROM game_moves").await,
+        kept
+    );
+    // Alone, it counts whatever it rolls.
+    press(mover, &path, "p", &attack).await;
+    assert_eq!(
+        one::<i64>(&db, "SELECT COUNT(*) FROM game_moves").await,
+        kept + 1
+    );
+}
+
+#[tokio::test]
+async fn nobody_can_hold_the_game_up_by_pressing_buttons() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let (mut alice, mut bob, path) = started(&state, "2").await;
+    let (mover, other) = by_turn(&mut alice, &mut bob, &path).await;
+
+    // Coming back without having left doesn't start the turn's time again, nor change anything.
+    run(&db, "UPDATE game_tables SET moved_at = 1000").await;
+    let before = one::<i64>(&db, "SELECT rev FROM game_tables").await;
+    press(mover, &path, "do", "back").await;
+    assert_eq!(
+        one::<i64>(&db, "SELECT moved_at FROM game_tables").await,
+        1000
+    );
+    assert_eq!(one::<i64>(&db, "SELECT rev FROM game_tables").await, before);
+    // Nor does each move of a long turn: the time is the turn's.
+    let page = mover.get(&path).await;
+    let one_move = moves(&page.body)[0].clone();
+    press(mover, &path, "p", &one_move).await;
+    assert_eq!(
+        one::<i64>(&db, "SELECT moved_at FROM game_tables").await,
+        1000
+    );
+
+    // Stepping away and back over and over doesn't spoil a page the other player has open.
+    let page = mover.get(&path).await;
+    for go in ["away", "back", "away", "back"] {
+        press(other, &path, "do", go).await;
+    }
+    let r = mover
+        .post(
+            &path,
+            &[("n", &seen(&page.body)), ("p", &moves(&page.body)[0])],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_player_who_is_out_does_not_play_on_for_those_who_stepped_away() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    // Play until one of the two people is out and the other isn't, with a computer still in it.
+    for _ in 0..40 {
+        run(&db, "DELETE FROM game_tables").await;
+        let (mut alice, mut bob, path) = started(&state, "3").await;
+        press(&mut alice, &path, "do", "away").await;
+        for _ in 0..200 {
+            let game = replayed(&db).await;
+            let seat: u8 = one(&db, "SELECT seat FROM game_seats WHERE away = 1").await;
+            if !game.alive(Seat(seat)) || game.placing().is_some() {
+                break;
+            }
+            // bob ends every phase as soon as he may.
+            let page = bob.get(&path).await;
+            let all = moves(&page.body);
+            let next = all
+                .iter()
+                .find(|m| *m == "e")
+                .or(all.iter().max_by_key(|m| m.len()));
+            press(&mut bob, &path, "p", next.expect("bob's turn")).await;
+        }
+        let game = replayed(&db).await;
+        let bobs: u8 = one(&db, "SELECT seat FROM game_seats WHERE away = 0").await;
+        if game.placing().is_some() || !game.alive(Seat(bobs)) {
+            continue;
+        }
+        // alice, out of the game, is back to watch; then bob steps away.
+        press(&mut alice, &path, "do", "back").await;
+        let kept: i64 = one(&db, "SELECT COUNT(*) FROM game_moves").await;
+        press(&mut bob, &path, "do", "away").await;
+        assert_eq!(
+            one::<i64>(&db, "SELECT COUNT(*) FROM game_moves").await,
+            kept
+        );
+        let back = press(&mut bob, &path, "do", "back").await;
+        assert!(my_turn(&back.body), "{}", back.body);
+        return;
+    }
+    panic!("no game of 40 knocked out just the one player");
 }
 
 #[tokio::test]
@@ -681,7 +805,7 @@ async fn a_form_from_another_site_does_nothing() {
     let (mut alice, mut bob, path) = started(&state, "2").await;
     let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
     let page = mover.get(&path).await;
-    let body = format!("rev={}&p={}", rev(&page.body), moves(&page.body)[0]);
+    let body = format!("n={}&p={}", seen(&page.body), moves(&page.body)[0]);
     for (to, body) in [
         (path.as_str(), body.as_str()),
         (path.as_str(), "do=away"),
@@ -717,13 +841,8 @@ async fn the_lobby_fills_empties_and_goes() {
     assert!(r.body.contains("Every seat is taken"), "{}", r.body);
     assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM game_seats").await, 3);
 
-    // The first leaves: the next in line starts the game now, and the free seat is the last.
+    // The first leaves: the next to have come starts the game now, and the seat is free again.
     press(&mut all[0], &path, "do", "leave").await;
-    let seats: Vec<i64> = sqlx::query_scalar("SELECT seat FROM game_seats ORDER BY seat")
-        .fetch_all(&db)
-        .await
-        .unwrap();
-    assert_eq!(seats, [0, 1]);
     assert!(all[1].get(&path).await.body.contains("value=\"start\""));
     all[3].post(&path, &[("do", "join")]).await;
     assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM game_seats").await, 3);
@@ -732,6 +851,80 @@ async fn the_lobby_fills_empties_and_goes() {
     }
     assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM game_tables").await, 0);
     assert_eq!(all[0].get(&path).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_account_suspended_or_deleted_in_the_lobby_frees_its_seat() {
+    for gone in ["UPDATE users SET disabled = 1", "DELETE FROM users"] {
+        for who in ["ada", "eve"] {
+            let (_, state) = Client::new().await;
+            let db = state.db().await;
+            run(&db, "INSERT INTO users (handle, pass_hash) VALUES ('ada', 'x'), ('eve', 'x'), ('zed', 'x'), ('ivy', 'x')").await;
+            let (mut ada, mut eve) = (player(&state, "ada").await, player(&state, "eve").await);
+            let (mut zed, mut ivy) = (player(&state, "zed").await, player(&state, "ivy").await);
+            let path = set_up(&mut ada, "conquest.ring", "3").await;
+            eve.post(&path, &[("do", "join")]).await;
+            zed.post(&path, &[("do", "join")]).await;
+            run(&db, &format!("{gone} WHERE handle = '{who}'")).await;
+            let door = ivy.get(&path).await;
+            assert!(door.body.contains("Take a seat"), "{}", door.body);
+            let r = ivy.post(&path, &[("do", "join")]).await;
+            assert_eq!(r.status, StatusCode::SEE_OTHER, "{gone} {who}: {}", r.body);
+            let page = zed.get(&path).await;
+            assert!(
+                !page.body.contains(&format!("@{who}")) && page.body.contains("3 of 3"),
+                "{}",
+                page.body
+            );
+            // Whoever has now been there longest can leave, and the next can start.
+            let (first, next) = if who == "ada" {
+                (&mut eve, &mut zed)
+            } else {
+                (&mut ada, &mut zed)
+            };
+            let r = press(first, &path, "do", "leave").await;
+            assert_eq!(r.status, StatusCode::OK, "{gone} {who}: {}", r.body);
+            let r = press(next, &path, "do", "start").await;
+            assert!(r.body.contains("Round 1"), "{gone} {who}: {}", r.body);
+        }
+    }
+}
+
+#[tokio::test]
+async fn many_looking_at_once_while_a_seat_empties_all_get_the_page() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    run(
+        &db,
+        "INSERT INTO users (handle, pass_hash) VALUES ('ada', 'x'), ('eve', 'x')",
+    )
+    .await;
+    let (mut a, mut b) = (player(&state, "ada").await, player(&state, "eve").await);
+    let path = set_up(&mut a, "conquest.ring", "2").await;
+    b.post(&path, &[("do", "join")]).await;
+    press(&mut a, &path, "do", "start").await;
+    let (mover, other) = by_turn(&mut a, &mut b, &path).await;
+    let gone = mover.jar["n3xu5_session"].clone();
+    run(
+        &db,
+        &format!("UPDATE users SET disabled = 1 WHERE handle = '{gone}'"),
+    )
+    .await;
+    let page = other.get(&path).await;
+    assert!(my_turn(&page.body));
+    run(&db, "DELETE FROM game_moves").await;
+    run(&db, "UPDATE game_tables SET to_act = 0").await;
+    run(&db, "UPDATE game_seats SET seat = 5 WHERE away = 0 AND seat = 0 AND user_id IN (SELECT id FROM users WHERE disabled = 0)").await;
+    let asked = other.get(&format!("{path}/rev")).await.body;
+    let looks = (0..12).map(|_| {
+        let (mut tab, path) = (member(&state, &other.jar["n3xu5_session"]), path.clone());
+        tokio::spawn(async move { tab.get(&path).await.status })
+    });
+    for look in looks.collect::<Vec<_>>() {
+        assert_eq!(look.await.unwrap(), StatusCode::OK);
+    }
+    // The script is told to look when the turn belongs to nobody.
+    assert!(asked.ends_with('+'), "{asked}");
 }
 
 #[tokio::test]
@@ -782,6 +975,23 @@ async fn a_member_is_in_only_so_many_games_at_once() {
     run(&db, "UPDATE game_tables SET ended_at = 1 WHERE id = (SELECT table_id FROM game_seats WHERE user_id = (SELECT id FROM users WHERE handle = 'alice') LIMIT 1)").await;
     let r = alice.post(&theirs, &[("do", "join")]).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    // Those over still take up room until they're deleted: ten times as many, and no more.
+    for _ in 0..most * 9 - 1 {
+        run(
+            &db,
+            "UPDATE game_tables SET ended_at = 1 WHERE ended_at IS NULL",
+        )
+        .await;
+        set_up(&mut alice, "conquest.ring", "2").await;
+    }
+    run(&db, "UPDATE game_tables SET ended_at = 1").await;
+    let r = alice
+        .post(
+            "/games/friends",
+            &[("game", "conquest.ring"), ("seats", "2")],
+        )
+        .await;
+    assert!(r.body.contains("as many games as"), "{}", r.body);
 }
 
 #[tokio::test]

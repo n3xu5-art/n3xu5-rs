@@ -164,7 +164,7 @@ fn armies(game: &Conquest, eyes: &Eyes) -> String {
         let out_note = if game.alive(seat) { "" } else { ", out" };
         out.push_str(&format!(
             "<li>{}: {held} territories, {}{out_note}</li>",
-            capital(eyes.name(seat)),
+            super::esc(&capital(eyes.name(seat))),
             troops_word(game.army(seat))
         ));
     }
@@ -179,7 +179,7 @@ fn placings(game: &Conquest, eyes: &Eyes) -> String {
     let mut out = String::from("<h2>Result</h2>\n<ol>");
     for group in placing.groups() {
         let names: Vec<String> = group.iter().map(|&s| capital(eyes.name(s))).collect();
-        out.push_str(&format!("<li>{}</li>", names.join(", ")));
+        out.push_str(&format!("<li>{}</li>", super::esc(&names.join(", "))));
     }
     out.push_str("</ol>");
     out
@@ -394,7 +394,7 @@ fn regions(game: &Conquest, eyes: &Eyes) -> String {
         let first = nodes.first().and_then(|&n| game.owner(n));
         let whole = first.filter(|&s| nodes.iter().all(|&n| game.owner(n) == Some(s)));
         let note = match whole {
-            Some(s) => format!(", held whole by {}", eyes.name(s)),
+            Some(s) => format!(", held whole by {}", super::esc(eyes.name(s))),
             None => String::new(),
         };
         out.push_str(&format!(
@@ -411,8 +411,9 @@ fn regions(game: &Conquest, eyes: &Eyes) -> String {
                 .map(|&m| name_of(game, m))
                 .collect();
             out.push_str(&format!(
-                "<li>{}: {who}, {}; borders {}</li>",
+                "<li>{}: {}, {}; borders {}</li>",
                 super::esc(&name_of(game, n)),
+                super::esc(who),
                 troops_word(game.troops(n)),
                 super::esc(&near.join(", "))
             ));
@@ -498,6 +499,14 @@ impl Hosted for Conquest {
 
     fn read(s: &str) -> Result<Vec<Action>, Illegal> {
         decode_actions(s)
+    }
+
+    fn reveals(&self, a: &Action) -> bool {
+        matches!(a, Action::Attack { .. })
+    }
+
+    fn alive(&self, seat: Seat) -> bool {
+        Conquest::alive(self, seat)
     }
 
     fn status(&self, eyes: &Eyes) -> String {

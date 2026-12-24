@@ -570,3 +570,97 @@ async fn the_mailboxes_and_the_inbox_are_for_members_and_refuse_a_foreign_origin
     let (_, _, inbox) = alice.get_bytes("/sneakernet/inbox.tar").await;
     assert_eq!(shas(&inbox), vec![mine]);
 }
+
+/// The operator's `limits.sneakernet` rule an inbox as they do the drop, and neither's room is
+/// the other's.
+#[tokio::test]
+async fn an_inbox_keeps_to_the_operators_limits_and_its_own_room() {
+    let k = key(4);
+    let mine = bundle_to(&k.mailbox(), b"first for alice");
+    let more = bundle_to(&k.mailbox(), b"again for alice");
+    let (one, two) = (bundle(b"first for all."), bundle(b"again for all."));
+    // Room for one bundle in each place.
+    let (_, state) = Client::with_settings(&format!(
+        "[limits.sneakernet]\ndrop_cap_bytes = {}\ninbox_cap_bytes = {}\ndrop_stay_days = 2\nmax_mailboxes = 1\nmax_files_per_post = 4",
+        one.len() + 1,
+        mine.len() + 1,
+    ))
+    .await;
+    let mut alice = member(&state, "alice");
+    let mut bob = member(&state, "bob");
+    let r = alice
+        .post(
+            "/sneakernet/mailboxes",
+            &[("add", &format!("{k}\n{}", key(5)))],
+        )
+        .await;
+    assert!(
+        r.body.contains("Registered 1 mailbox.")
+            && r.body.contains("1 mailbox would be more than 1")
+            && r.body.contains("Registered (1 of 1)"),
+        "{}",
+        r.body
+    );
+
+    let r = leave(
+        &mut bob,
+        &[
+            ("one", &one),
+            ("mine", &mine),
+            ("two", &two),
+            ("more", &more),
+            ("fifth", &one),
+        ],
+    )
+    .await;
+    assert!(r.body.contains("Left 2 bundles."), "{}", r.body);
+    // The same words for a full drop and a full inbox: they don't say which it was.
+    for refused in ["two", "more"] {
+        let said = format!("<li>{refused}: there's no room for it until some bundles expire");
+        assert!(r.body.contains(&said), "{said}: {}", r.body);
+    }
+    assert!(r.body.contains("only 4 files at a time"), "{}", r.body);
+    let (_, _, inbox) = alice.get_bytes("/sneakernet/inbox.tar").await;
+    assert_eq!(shas(&inbox), vec![mine]);
+    let (_, _, drop) = bob.get_bytes("/sneakernet/drop.tar").await;
+    assert_eq!(shas(&drop), vec![one]);
+
+    // A bundle good for a week stays two days in either.
+    let page = alice.get("/sneakernet/inbox").await.body;
+    assert!(page.contains("after 2 days here"), "{page}");
+    let kept = state
+        .store()
+        .await
+        .list(n3xu5_store::Namespace::Sneakernet, "")
+        .await
+        .unwrap();
+    let until = format!("/{}/", unix_now() / 86_400 + 2);
+    assert_eq!(kept.len(), 2);
+    for (k, _) in kept {
+        assert!(k.as_str().contains(&until), "{k:?}");
+    }
+}
+
+/// Bundles for a member count toward whoever leaves them, as the drop's do.
+#[tokio::test]
+async fn what_goes_to_an_inbox_is_in_the_same_hours_allowance() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    let k = key(6);
+    alice
+        .post("/sneakernet/mailboxes", &[("add", &k.to_string())])
+        .await;
+    let mut bob = member(&state, "bob");
+    let bob_id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let mine = bundle_to(&k.mailbox(), &[7; 4096]);
+    assert_eq!(
+        leave(&mut bob, &[("a", &mine)]).await.status,
+        StatusCode::OK
+    );
+    let limiters = state.limiters().await;
+    assert!(!limiters.allow_drop_bytes(bob_id, 64 * 1024 * 1024));
+    assert!(limiters.allow_drop_bytes(bob_id + 1000, 64 * 1024 * 1024));
+}

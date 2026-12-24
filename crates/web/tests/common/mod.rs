@@ -64,6 +64,11 @@ impl Client {
         Client::with_top(rate_limit, token, "", "").await
     }
 
+    /// As `new`, with more of the server's settings: whole tables, `[limits.sneakernet]` say.
+    pub async fn with_settings(tables: &str) -> (Client, AppState) {
+        Client::with_top(1000, None, "", tables).await
+    }
+
     /// With the password split switched on.
     pub async fn split() -> (Client, AppState) {
         Client::split_with_limit(1000).await

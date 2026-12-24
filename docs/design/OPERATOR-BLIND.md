@@ -38,6 +38,7 @@ share with) has the key.
 | **Matrix** | — | encrypted rooms: who, where and when. Unencrypted rooms: everything | the server's own setting | — |
 | **Gitea** | **a Gitea admin can open every private repository** | plain | until deleted | say so on the page that offers it; no setting hides it |
 | **Sneakernet drop** | no | bundles nobody here can open, and not who left them | 30 days at most | — |
+| **Sneakernet mailboxes and inboxes** | no | which member each registered mailbox is, and how many bundles wait for them, how big and until when. Not what they say or who left them | mailboxes until removed; a bundle 30 days at most, then until the inbox is next opened or left something | sweep every inbox hourly |
 | **Accounts** | handle, role, day joined, last sign-in, which kinds of second factor, crew address | password hashes; the same dates | last sign-in was to the second. Now its week | — |
 | **Outside email address, authenticator seed** | no | sealed with the server's own key, **which is on the box and in the same backup** | until removed | §4.5 |
 | **Who invited whom** | used invites, both names | the same, and on every account | was: for good. Now 30 days | — |

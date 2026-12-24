@@ -85,6 +85,12 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
                 "checkers and more, no account needed",
                 false,
             ),
+            (
+                "/watch",
+                "watch",
+                "films and shows from members' own Jellyfins",
+                false,
+            ),
             ("/project", "projects", "the projects you crew on", false),
             (
                 "/credits",
@@ -106,7 +112,11 @@ const MORE: [(&str, &str, bool, bool); 6] = [
     ("/admin", "admin", false, true),
 ];
 
-async fn hub(app: App, OriginalUri(uri): OriginalUri) -> Response {
+async fn hub(
+    app: App,
+    axum::extract::State(state): axum::extract::State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Response {
     let Some(s) = app.session else {
         let signed_out = crate::util::query_pairs(&uri)
             .iter()
@@ -125,6 +135,7 @@ async fn hub(app: App, OriginalUri(uri): OriginalUri) -> Response {
                     tiles
                         .iter()
                         .filter(|t| !t.3 || crew)
+                        .filter(|t| t.0 != "/watch" || state.0.media.is_some())
                         .map(|t| (t.0.to_string(), t.1, t.2)),
                 )
                 .collect();

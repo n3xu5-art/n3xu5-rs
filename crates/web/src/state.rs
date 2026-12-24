@@ -68,6 +68,8 @@ pub struct Inner {
     pub upstreams: Vec<crate::upstream::Upstream>,
     /// How n3xu5 reaches upstream providers (RS-126); test mode can swap in a stand-in.
     pub upstream_client: std::sync::RwLock<crate::upstream::Client>,
+    /// Links to members' Jellyfin servers (`[media]`); `None` when they're off.
+    pub media: Option<crate::media::Media>,
     /// Members or group owners with an upload in flight (RS-111, D-47).
     pub upload_slots: std::sync::Mutex<std::collections::HashSet<i64>>,
     /// At most four uploads streaming in at once (RS-111, D-47); each holds a few store parts.
@@ -389,6 +391,12 @@ impl AppState {
             )
         };
 
+        let media = config
+            .media
+            .as_ref()
+            .map(|m| crate::media::Media::new(m, &config.limits.media))
+            .transpose()
+            .map_err(|e| StartError::Config(format!("[media] {e}")))?;
         let live = fresh_live(&config, seed.as_ref(), rate_limits).await?;
         // RS-140: restore the days the mail share came into force, so the 3-of-7 relay-plan
         // alert survives a restart. Test mode starts empty and writes nothing.
@@ -423,6 +431,7 @@ impl AppState {
                 crate::upstream::Reqwest::new(),
             ))),
             origins,
+            media,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(4),
             jmap_gates: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -551,7 +560,8 @@ impl AppState {
             .entry(user)
             .or_insert_with(|| {
                 Arc::new(tokio::sync::Semaphore::new(
-                    crate::jmap::session::MAX_CONCURRENT_REQUESTS as usize,
+                    usize::try_from(self.0.config.limits.jmap.max_concurrent_requests)
+                        .unwrap_or(usize::MAX),
                 ))
             })
             .clone();
@@ -574,7 +584,7 @@ async fn fresh_live(
 ) -> Result<Live, StartError> {
     let (db, store) = if config.test_mode {
         let db = n3xu5_db::open_memory().await?;
-        let store = Store::memory();
+        let store = Store::memory().with_parts_in_flight(config.limits.store.parts_in_flight);
         if let Some(seed) = seed {
             seed.apply(&db, &store).await?;
         }
@@ -582,13 +592,20 @@ async fn fresh_live(
     } else {
         std::fs::create_dir_all(&config.data_dir)?;
         let db = n3xu5_db::open_file(&config.data_dir.join("n3xu5.db")).await?;
-        (db, Store::local(&config.data_dir.join("objects"))?)
+        (
+            db,
+            Store::local(&config.data_dir.join("objects"))?
+                .with_parts_in_flight(config.limits.store.parts_in_flight),
+        )
     };
     Ok(Live {
         db,
         store,
-        limiters: Arc::new(Limiters::new(limits)),
-        site_cache: Arc::default(),
+        limiters: Arc::new(Limiters::new(limits).with_mail(&config.limits.mail)),
+        site_cache: Arc::new(crate::apps::site_hosts::SiteCache::new(
+            config.limits.sites.cache_entries,
+            config.limits.sites.cache_files,
+        )),
     })
 }
 

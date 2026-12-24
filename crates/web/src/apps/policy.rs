@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 
-use n3xu5_core::policy::{GUEST_MESSAGE_MAX, js_len};
+use n3xu5_core::policy::js_len;
 
 use super::{App, esc};
 use crate::config::TenantKind;
@@ -223,6 +223,23 @@ const KINDS: [(&str, &str); 8] = [
     ("other", "something else"),
 ];
 
+/// The subject of the ticket a report becomes.
+fn report_subject(kind: &str, label: &str) -> String {
+    let urgent = matches!(kind, "child-abuse" | "trafficking");
+    format!(
+        "abuse report{}: {label}",
+        if urgent { " (URGENT)" } else { "" }
+    )
+}
+
+/// Whether a ticket's subject is exactly one that `/report` writes, so none of it is a person's
+/// words.
+pub(super) fn is_report(subject: &str) -> bool {
+    KINDS
+        .iter()
+        .any(|(kind, label)| report_subject(kind, label) == subject)
+}
+
 fn report_form(app: &App, f: &BTreeMap<String, String>, note: &str) -> Response {
     let v = |k: &str| esc(f.get(k).map_or("", String::as_str));
     let chosen = f.get("kind").map_or("", String::as_str);
@@ -293,19 +310,16 @@ async fn report(
     }
     if ["where", "details", "contact"]
         .iter()
-        .any(|k| js_len(field(k)) > GUEST_MESSAGE_MAX)
+        .any(|k| js_len(field(k)) > state.0.config.limits.mail.guest_message_max_chars)
     {
         return Ok(report_form(
             &app,
             &f,
-            "<p class=\"err\">that message is too long (10,000 characters at most)</p>",
+            &super::support::too_long_note(&state),
         ));
     }
     let urgent = matches!(*kind, "child-abuse" | "trafficking");
-    let subject = format!(
-        "abuse report{}: {label}",
-        if urgent { " (URGENT)" } else { "" }
-    );
+    let subject = report_subject(kind, label);
     let message = format!(
         "kind: {kind}\nwhere: {}\n\n{}",
         field("where"),
@@ -344,6 +358,7 @@ async fn report(
             ),
         );
     }
+    super::admin_tickets::keep_names(&state, &db, ticket_id, field("where")).await?;
     Ok(doc(
         &app,
         "report sent",

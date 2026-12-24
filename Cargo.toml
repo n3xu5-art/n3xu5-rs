@@ -37,9 +37,17 @@ n3xu5-auth = { path = "crates/auth" }
 n3xu5-oidc-rp = { path = "crates/oidc-rp" }
 n3xu5-site = { path = "crates/site" }
 n3xu5-web = { path = "crates/web" }
+n3xu5-link = { path = "bins/n3xu5-link" }
 # web
 axum = "0.8.9"
 tower = "0.5.3"
+# The link to members' Jellyfin servers (docs/design/MEDIA-LINKS.md) streams requests and upgrades
+# WebSockets, which reqwest hides. Both are already in the tree through axum and reqwest.
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
+# n3xu5-link (a member's own computer) speaks TLS itself; both are in the tree through reqwest.
+native-tls = "0.2.18"
+tokio-native-tls = "0.3.1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "fs"] }
 # no `config` feature: it only reads an askama.toml (we use the default templates/ dir) and
 # pulls in basic-toml, which is unmaintained (RUSTSEC-2026-0374).

@@ -36,14 +36,11 @@ use crate::ratelimit::Bucket;
 use crate::session::sha256_hex;
 use crate::state::AppState;
 
-/// Review-note snapshots one draft takes (§8).
-const MAX_NOTES_PER_DRAFT: i64 = 500;
-/// Bytes of reviewers' uploads one draft takes (§8). They also count against the host's quota.
-const MAX_UPLOAD_BYTES_PER_DRAFT: i64 = 1 << 30;
+// Review-note snapshots one draft takes, and bytes of reviewers' uploads (which also count
+// against the host's quota), are the operator's: `limits.sites.notes_per_draft` and
+// `upload_bytes_per_draft` (§8 gave the defaults).
 /// The longest `name` of an upload, as `site_uploads.name` allows.
 const MAX_UPLOAD_NAME: usize = 255;
-/// The longest `note` of an upload, in characters (§5.2).
-const MAX_UPLOAD_NOTE: usize = 300;
 /// The one version of the review-notes format this server knows (`n3xu5_core::sites`).
 const KNOWN_NOTE_VERSIONS: &[u64] = &[1];
 
@@ -216,7 +213,9 @@ async fn serve_live(
     let Some((site_id, live, live_from, files, bytes)) = site else {
         return Ok(not_found());
     };
-    if super::safety::site_held(&db, site_id).await? {
+    if super::safety::site_held(&db, site_id).await?
+        || super::safety::site_hidden(&db, site_id).await?
+    {
         return Ok(held());
     }
     let Some(version) = live else {
@@ -254,15 +253,25 @@ async fn draft_of(db: &SqlitePool, secret: &str) -> Result<Option<Draft>, AppErr
     {
         return Ok(None);
     }
+    // The draft's link share (RS-145): live only while the draft is open and unexpired.
+    let target = crate::access::link_target(
+        db,
+        crate::access::Kind::SiteVersion,
+        &sha256_hex(secret),
+        now(),
+    )
+    .await?;
+    let Some(version) = target.and_then(|v| v.parse::<i64>().ok()) else {
+        return Ok(None);
+    };
     let row: Option<(i64, i64, i64, String, String)> = sqlx::query_as(
         "SELECT v.id, v.site_id, s.host_user, v.label, s.name
            FROM site_versions v
            JOIN sites s ON s.id = v.site_id
            JOIN users u ON u.id = s.host_user
-          WHERE v.secret_hash = ? AND v.state = 'draft' AND v.expires_at > ? AND u.disabled = 0",
+          WHERE v.id = ? AND u.disabled = 0",
     )
-    .bind(sha256_hex(secret))
-    .bind(now())
+    .bind(version)
     .fetch_optional(db)
     .await?;
     Ok(
@@ -288,7 +297,9 @@ async fn serve_draft(
     let Some(draft) = draft_of(&db, secret).await? else {
         return Ok(not_found());
     };
-    if super::safety::site_held(&db, draft.site_id).await? {
+    if super::safety::site_held(&db, draft.site_id).await?
+        || super::safety::site_hidden(&db, draft.site_id).await?
+    {
         return Ok(held());
     }
     let path = req.uri().path().to_string();
@@ -337,10 +348,9 @@ pub struct CacheKey {
     bytes: i64,
 }
 
-/// At most this many versions' manifests in memory (RS-136).
-pub const CACHE_ENTRIES: usize = 256;
-/// ...and at most this many file entries in all of them, so 256 big sites can't hold gigabytes.
-pub const CACHE_FILES: usize = 250_000;
+// How many versions' manifests, and file entries in all of them, the cache holds is the
+// operator's (`limits.sites.cache_entries` and `cache_files`; RS-136), so many big sites can't
+// hold gigabytes.
 
 /// Live sites' manifests by version: bounded, least recently used out first.
 pub struct SiteCache {
@@ -358,7 +368,8 @@ struct CacheInner {
 
 impl Default for SiteCache {
     fn default() -> Self {
-        SiteCache::new(CACHE_ENTRIES, CACHE_FILES)
+        let l = crate::limits::SiteLimits::default();
+        SiteCache::new(l.cache_entries, l.cache_files)
     }
 }
 
@@ -697,10 +708,13 @@ async fn intake_upload(
     }
     // `site_uploads` has no column for the note: the snapshot that names the key carries the
     // reviewer's words. It is checked here and not kept.
-    if note.is_some_and(|n| n.chars().count() > MAX_UPLOAD_NOTE) {
+    if note.is_some_and(|n| n.chars().count() > state.0.config.limits.sites.max_upload_note_chars) {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
-            "note must be 300 characters at most.",
+            &format!(
+                "note must be {} characters at most.",
+                state.0.config.limits.sites.max_upload_note_chars
+            ),
         ));
     }
     // Refuse on the declared length, before reading the body (RS-111, D-47).
@@ -732,7 +746,7 @@ async fn intake_upload(
             .bind(draft.version)
             .fetch_one(db)
             .await?;
-    if held.saturating_add(size) > MAX_UPLOAD_BYTES_PER_DRAFT {
+    if held.saturating_add(size) > state.0.config.limits.sites.upload_bytes_per_draft {
         return Err(refuse(
             StatusCode::PAYLOAD_TOO_LARGE,
             "this draft can't take more files",
@@ -846,7 +860,7 @@ async fn intake_note(
     .bind(draft.site_id)
     .bind(draft.version)
     .bind(&text)
-    .bind(MAX_NOTES_PER_DRAFT)
+    .bind(state.0.config.limits.sites.notes_per_draft)
     .execute(&mut *tx)
     .await?;
     if inserted.rows_affected() != 1 {
@@ -982,6 +996,11 @@ pub async fn tls_ask(state: &AppState, headers: &HeaderMap, uri: &Uri) -> Respon
     let Some(SiteHost::Live { name, handle }) = domain.and_then(|d| site_host(state, &d)) else {
         return not_found();
     };
+    match crate::media::asks_for(state, &name, &handle).await {
+        Ok(true) => return text(StatusCode::OK, "ok"),
+        Ok(false) => {}
+        Err(e) => return e.into_response(),
+    }
     match live_and_free(state, &name, &handle).await {
         Ok(true) => text(StatusCode::OK, "ok"),
         Ok(false) => not_found(),

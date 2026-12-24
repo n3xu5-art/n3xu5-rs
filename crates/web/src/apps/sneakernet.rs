@@ -14,8 +14,8 @@
 //!   one. Each is stored under the SHA-256 of its bytes, as a stick names it, beside the day it
 //!   expires; nothing else.
 //! - **No record of who left or took what.** The only per-member state is an in-memory rate
-//!   limit ([`LEAVES_PER_HOUR`] posts an hour) that forgets within the hour.
-//! - **A ceiling** ([`DROP_CAP`] in all): when full, new bundles are refused until old ones expire.
+//!   limit (`rate_limits.RL_DROP_LEAVE`, 30 posts an hour by default) that forgets within the hour.
+//! - **A ceiling** (`limits.sneakernet.drop_cap_bytes` in all): when full, new bundles are refused until old ones expire.
 //!   Postage (D-60 §4.1) will decide who stays when it is built; until then nothing is evicted.
 //! - **Expired bundles go** the next time anyone opens the drop.
 //!
@@ -46,36 +46,22 @@ use tokio::sync::mpsc;
 use super::{App, esc};
 use crate::error::AppError;
 use crate::idp::origin_ok;
+use crate::limits::SneakernetLimits;
 use crate::ratelimit::{Bucket, utc_day};
 use crate::state::AppState;
 
-/// Posts to the drop a member may make in an hour.
-pub const LEAVES_PER_HOUR: u32 = 30;
-/// The most the drop holds, all bundles together.
-pub const DROP_CAP: u64 = 512 * 1024 * 1024;
-/// What one member may leave in an hour, in KiB: one full post. Filling the drop alone takes
-/// most of a working day, and keeps no record of who left what past the hour (audit
-/// 2026-12-23 §3.1). Postage (row 80) is the design's lasting answer (SNEAKERNET-DROPS §5).
-pub const DROP_KIB_PER_HOUR: u32 = 64 * 1024;
-/// The longest a bundle stays at the online drop, in days: the bundle format's default
-/// lifetime. A bundle meant to live longer is still carried by whoever took it; the drop only
-/// stops holding it, as any drop may (audit 2026-12-23 §3.1).
-pub const DROP_STAY_DAYS: i64 = 30;
-/// How often a member may take the whole drop, or their inbox, as one archive in an hour, both
-/// together (audit 2026-12-23 §3.3).
-pub const TAKES_PER_HOUR: u32 = 6;
-/// The largest post: a few bundles at once.
-const MAX_POST: usize = 64 * 1024 * 1024;
-/// The most files one post may carry.
-const MAX_FILES: usize = 64;
+// The drop's limits are the operator's (`limits.sneakernet` and `rate_limits.RL_DROP_*`):
+// posts and KiB left an hour per member (one full post an hour by default, so filling the drop
+// alone takes most of a working day, audit 2026-12-23 §3.1; postage is the design's lasting
+// answer, SNEAKERNET-DROPS §5), whole archives taken an hour, the drop's and an inbox's together
+// (§3.3), what the drop holds in all, what one inbox holds and how many mailboxes a member may
+// register, the longest a bundle stays in either (by default the bundle format's default
+// lifetime: a bundle meant to live longer is still carried by whoever took it), and one post's
+// size and file count.
 /// 2000-01-01, the day bundles count from, as a Unix day.
 const DTN_EPOCH_DAY: i64 = 10_957;
 /// Where the bundles sit in the store: `drop/<expiry day>/<sha256>.bundle`.
 const PREFIX: &str = "drop/";
-/// What one member's inbox holds, all bundles together.
-pub const INBOX_CAP: u64 = 128 * 1024 * 1024;
-/// The most mailboxes one member may register.
-pub const MAX_MAILBOXES: i64 = 256;
 /// Where a member's bundles sit: `inbox/<member>/<expiry day>/<sha256>.bundle`.
 const INBOX: &str = "inbox/";
 /// What a post is told when a bundle has nowhere to go, whether that is the drop or an inbox, so
@@ -85,14 +71,14 @@ const FULL: &str = "there's no room for it until some bundles expire";
 const RELEASES: &str = "https://github.com/n3xu5-art/sneakernet/releases";
 const SOURCE: &str = "https://github.com/n3xu5-art/sneakernet";
 
-pub fn routes() -> Router<AppState> {
+pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
     Router::new()
         .route("/sneakernet", get(guide))
         .route(
             "/sneakernet/drop",
             get(drop_page)
                 .post(leave)
-                .layer(DefaultBodyLimit::max(MAX_POST)),
+                .layer(DefaultBodyLimit::max(limits.sneakernet.max_post_bytes)),
         )
         .route("/sneakernet/drop.tar", get(take_all))
         .route(
@@ -104,7 +90,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Where a member's inbox starts in the store.
-fn inbox_prefix(member: i64) -> String {
+pub(super) fn inbox_prefix(member: i64) -> String {
     format!("{INBOX}{member}/")
 }
 
@@ -116,14 +102,16 @@ struct Held {
 }
 
 /// The day a bundle expires, as a Unix day: from the day it was made (or today, for a bundle
-/// with no date) plus its lifetime, and never more than [`DROP_STAY_DAYS`] from today.
-fn expires(bundle: &Bundle, today: i64) -> i64 {
+/// with no date) plus its lifetime, and never more than `stay_days` from today.
+fn expires(bundle: &Bundle, today: i64, stay_days: i64) -> i64 {
     let start = bundle
         .created_day()
         .and_then(|d| i64::try_from(d).ok())
         .map_or(today, |d| d + DTN_EPOCH_DAY);
     let days = i64::try_from(bundle.lifetime().as_secs().div_ceil(86_400)).unwrap_or(i64::MAX);
-    start.saturating_add(days).min(today + DROP_STAY_DAYS)
+    start
+        .saturating_add(days)
+        .min(today.saturating_add(stay_days))
 }
 
 /// `<prefix><day>/<sha>.bundle` → `(day, sha)`; `None` for anything else.
@@ -207,7 +195,11 @@ async fn guide(app: App) -> Response {
 }
 
 /// The drop page, with what a post just did (`note`) above it.
-async fn drop_body(store: &Store, note: &str) -> Result<String, AppError> {
+async fn drop_body(
+    store: &Store,
+    limits: &SneakernetLimits,
+    note: &str,
+) -> Result<String, AppError> {
     let here = held(store, PREFIX, utc_day()).await?;
     let total: u64 = here.iter().map(|h| h.size).sum();
     let take = if here.is_empty() {
@@ -222,7 +214,7 @@ async fn drop_body(store: &Store, note: &str) -> Result<String, AppError> {
     };
     Ok(format!(
         "<h1>The n3xu5 drop</h1>
-{note}<p>A drop for <a href=\"/sneakernet\">Sneakernet</a> bundles, reached over the internet. n3xu5 can't open them and keeps no record of who left or took what. Bundles go when they expire, or after 30 days here, whichever comes first.</p>
+{note}<p>A drop for <a href=\"/sneakernet\">Sneakernet</a> bundles, reached over the internet. n3xu5 can't open them and keeps no record of who left or took what. Bundles go when they expire, or after {stay} days here, whichever comes first.</p>
 <h2>Take</h2>
 {take}
 <h2>Leave</h2>
@@ -234,8 +226,9 @@ async fn drop_body(store: &Store, note: &str) -> Result<String, AppError> {
 <p class=\"hint\">Up to {max} files of up to 16 MB each at a time. Only well-formed bundles are kept. The drop holds {cap} in all; {used}.</p>
 <h2>Your own</h2>
 <p>Bundles for <a href=\"/sneakernet/mailboxes\">mailboxes you register</a> wait in <a href=\"/sneakernet/inbox\">your inbox</a> instead of here.</p>",
-        max = MAX_FILES,
-        cap = size_words(DROP_CAP),
+        max = limits.max_files_per_post,
+        cap = size_words(limits.drop_cap_bytes),
+        stay = limits.drop_stay_days,
         used = if total == 0 {
             "it's empty".to_string()
         } else {
@@ -248,7 +241,7 @@ async fn drop_page(app: App, State(state): State<AppState>) -> Result<Response, 
     let Some(sess) = app.session else {
         return Ok(super::sign_in(&app.site, "/sneakernet/drop"));
     };
-    let body = drop_body(&state.store().await, "").await?;
+    let body = drop_body(&state.store().await, &state.0.config.limits.sneakernet, "").await?;
     Ok(super::doc(
         "sneakernet",
         &body,
@@ -336,11 +329,14 @@ async fn leave(
     let mut places: HashMap<Option<i64>, Place> = HashMap::new();
     let mut owners: HashMap<String, Option<i64>> = HashMap::new();
     let mut out = Outcome::default();
+    let limits = &state.0.config.limits.sneakernet;
     for (i, file) in files.iter().enumerate() {
         let name = shown_name(&file.filename);
-        if i >= MAX_FILES {
-            out.refused
-                .push((name, format!("only {MAX_FILES} files at a time")));
+        if i >= limits.max_files_per_post {
+            out.refused.push((
+                name,
+                format!("only {} files at a time", limits.max_files_per_post),
+            ));
             continue;
         }
         let bundle = match Bundle::decode(&file.bytes, FOLDER_CAP) {
@@ -350,7 +346,7 @@ async fn leave(
                 continue;
             }
         };
-        let day = expires(&bundle, today);
+        let day = expires(&bundle, today, limits.drop_stay_days);
         if day < today {
             out.refused.push((name, "already expired".into()));
             continue;
@@ -376,7 +372,7 @@ async fn leave(
         let place = match places.entry(owner) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => {
-                e.insert(Place::open(&store, owner, today).await?)
+                e.insert(Place::open(&store, limits, owner, today).await?)
             }
         };
         let sha: String = Sha256::digest(&file.bytes)
@@ -442,7 +438,12 @@ async fn answer(
     note: String,
     status: StatusCode,
 ) -> Result<Response, AppError> {
-    let body = drop_body(&state.store().await, &note).await?;
+    let body = drop_body(
+        &state.store().await,
+        &state.0.config.limits.sneakernet,
+        &note,
+    )
+    .await?;
     Ok(super::doc("sneakernet", &body, status, Some(sess), ""))
 }
 
@@ -513,10 +514,15 @@ struct Place {
 }
 
 impl Place {
-    async fn open(store: &Store, owner: Option<i64>, today: i64) -> Result<Place, AppError> {
+    async fn open(
+        store: &Store,
+        limits: &SneakernetLimits,
+        owner: Option<i64>,
+        today: i64,
+    ) -> Result<Place, AppError> {
         let (prefix, cap) = match owner {
-            None => (PREFIX.to_string(), DROP_CAP),
-            Some(member) => (inbox_prefix(member), INBOX_CAP),
+            None => (PREFIX.to_string(), limits.drop_cap_bytes),
+            Some(member) => (inbox_prefix(member), limits.inbox_cap_bytes),
         };
         let here = held(store, &prefix, today).await?;
         Ok(Place {
@@ -596,7 +602,7 @@ async fn mailboxes_body(state: &AppState, member: i64, note: &str) -> Result<Str
 </form>
 <p class=\"hint\">They are in the file <code>mailbox-keys</code> in <code>sn</code>'s folder, one for each card you made, beginning <code>snkey:</code>. Paste the file, or the lines for the mailboxes you want here. A mailbox alone (<code>dtn://sn/…</code>) isn't enough: anyone who has seen a bundle to it knows it.</p>",
         n = mine.len(),
-        max = MAX_MAILBOXES,
+        max = state.0.config.limits.sneakernet.max_mailboxes,
     ))
 }
 
@@ -645,6 +651,7 @@ async fn mailboxes_post(
     }
     let form = crate::util::form_pairs(&body);
     let db = state.db().await;
+    let most = state.0.config.limits.sneakernet.max_mailboxes;
     let mut note = String::from("<div role=\"status\">");
     if let Some((_, m)) = form.iter().find(|(k, _)| k == "remove") {
         let gone =
@@ -664,17 +671,13 @@ async fn mailboxes_post(
             .iter()
             .find(|(k, _)| k == "add")
             .map_or("", |(_, v)| v.as_str());
-        let mut have: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM sneakernet_mailboxes WHERE user_id = ?")
-                .bind(member)
-                .fetch_one(&db)
-                .await?;
+        let mut have = registered(&state, member).await?.len();
         let (mut added, mut already, mut unread, mut bare, mut taken, mut over) =
             (0, 0, 0, 0, 0, 0);
         for line in text
             .lines()
             .filter(|l| !l.trim().is_empty())
-            .take(MAX_MAILBOXES as usize + 1)
+            .take(most.saturating_add(1))
         {
             let m = match line_of(line) {
                 Line::Key(m) => m,
@@ -695,7 +698,7 @@ async fn mailboxes_post(
             match owner {
                 Some(o) if o == member => already += 1,
                 Some(_) => taken += 1,
-                None if have >= MAX_MAILBOXES => over += 1,
+                None if have >= most => over += 1,
                 None => {
                     let n = sqlx::query(
                         "INSERT INTO sneakernet_mailboxes (mailbox, user_id, added_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
@@ -750,7 +753,7 @@ async fn mailboxes_post(
         }
         if over > 0 {
             not.push(format!(
-                "{} would be more than {MAX_MAILBOXES}",
+                "{} would be more than {most}",
                 plural(over, "mailbox", "mailboxes")
             ));
         }
@@ -776,7 +779,12 @@ async fn mailboxes_post(
     ))
 }
 
-async fn inbox_body(store: &Store, member: i64, note: &str) -> Result<String, AppError> {
+async fn inbox_body(
+    store: &Store,
+    limits: &SneakernetLimits,
+    member: i64,
+    note: &str,
+) -> Result<String, AppError> {
     let here = held(store, &inbox_prefix(member), utc_day()).await?;
     let total: u64 = here.iter().map(|h| h.size).sum();
     let take = if here.is_empty() {
@@ -801,10 +809,11 @@ async fn inbox_body(store: &Store, member: i64, note: &str) -> Result<String, Ap
     };
     Ok(format!(
         "<h1>Your Sneakernet inbox</h1>
-{note}<p>Bundles left at <a href=\"/sneakernet/drop\">the drop</a> for <a href=\"/sneakernet/mailboxes\">your mailboxes</a>. n3xu5 can't open them. They go when they expire, or when you empty them.</p>
+{note}<p>Bundles left at <a href=\"/sneakernet/drop\">the drop</a> for <a href=\"/sneakernet/mailboxes\">your mailboxes</a>. n3xu5 can't open them. They go when they expire, after {stay} days here, or when you empty them, whichever comes first.</p>
 {take}
 <p class=\"hint\">Your inbox holds {cap}.</p>",
-        cap = size_words(INBOX_CAP),
+        cap = size_words(limits.inbox_cap_bytes),
+        stay = limits.drop_stay_days,
     ))
 }
 
@@ -812,7 +821,13 @@ async fn inbox_page(app: App, State(state): State<AppState>) -> Result<Response,
     let Some(sess) = app.session else {
         return Ok(super::sign_in(&app.site, "/sneakernet/inbox"));
     };
-    let body = inbox_body(&state.store().await, sess.user_id.0, "").await?;
+    let body = inbox_body(
+        &state.store().await,
+        &state.0.config.limits.sneakernet,
+        sess.user_id.0,
+        "",
+    )
+    .await?;
     Ok(super::doc(
         "sneakernet",
         &body,
@@ -852,7 +867,13 @@ async fn inbox_post(
         "<div role=\"status\"><p class=\"ok\">Emptied {}.</p></div>",
         plural(gone, "bundle", "bundles")
     );
-    let body = inbox_body(&store, sess.user_id.0, &note).await?;
+    let body = inbox_body(
+        &store,
+        &state.0.config.limits.sneakernet,
+        sess.user_id.0,
+        &note,
+    )
+    .await?;
     Ok(super::doc(
         "sneakernet",
         &body,
@@ -863,7 +884,7 @@ async fn inbox_post(
 }
 
 /// The member's inbox as one archive, as [`take_all`] gives the drop. Both count against the same
-/// [`TAKES_PER_HOUR`]: one allowance for whole archives, so having an inbox doesn't double what a
+/// `RL_DROP_TAKE`: one allowance for whole archives, so having an inbox doesn't double what a
 /// member may download in an hour.
 async fn take_inbox(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session else {
@@ -880,16 +901,6 @@ async fn take_inbox(app: App, State(state): State<AppState>) -> Result<Response,
     let store = state.store().await;
     let here = held(&store, &inbox_prefix(sess.user_id.0), utc_day()).await?;
     Ok(tar(store, here, readme, "n3xu5-inbox.tar"))
-}
-
-/// Every stored object of a member's inbox, expired or not, for deleting their account.
-pub async fn inbox_keys(store: &Store, member: i64) -> Result<Vec<Key>, AppError> {
-    Ok(store
-        .list(Namespace::Sneakernet, &inbox_prefix(member))
-        .await?
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect())
 }
 
 /// What waits in a member's inbox, once each, for their export: `(store key, sha256)`.
@@ -948,13 +959,13 @@ mod tests {
             false,
         )
         .expect("a bundle");
-        assert_eq!(expires(&undated, today), today + 3);
+        assert_eq!(expires(&undated, today, 30), today + 3);
         let dated =
             Bundle::new(&Mailbox::BLIND, vec![1], Duration::from_secs(10), true).expect("a bundle");
         let made =
             i64::try_from(dated.created_day().expect("dated")).expect("fits") + DTN_EPOCH_DAY;
-        assert_eq!(expires(&dated, made + 5), made + 1);
-        assert_eq!(expires(&undated, i64::MAX - 400), i64::MAX - 400 + 3);
+        assert_eq!(expires(&dated, made + 5, 30), made + 1);
+        assert_eq!(expires(&undated, i64::MAX - 400, 30), i64::MAX - 400 + 3);
         let long = Bundle::new(
             &Mailbox::BLIND,
             vec![1],
@@ -962,6 +973,6 @@ mod tests {
             false,
         )
         .expect("a bundle");
-        assert_eq!(expires(&long, today), today + DROP_STAY_DAYS);
+        assert_eq!(expires(&long, today, 30), today + 30);
     }
 }

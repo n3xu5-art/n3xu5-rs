@@ -380,14 +380,19 @@ pub struct Suggestion {
     pub reason: String,
 }
 
-/// Members at which requiring a second factor is suggested.
+/// Members at which requiring a second factor is suggested, unless the operator sets another.
 pub const MANY_MEMBERS: u32 = 10;
 
 /// Context suggestions for a project's policy, skipping anything `current` already does.
-pub fn suggestions(facts: &ProjectFacts, current: &Requirements) -> Vec<Suggestion> {
+/// `many_members` is where a second factor starts being suggested ([`MANY_MEMBERS`] by default).
+pub fn suggestions(
+    facts: &ProjectFacts,
+    current: &Requirements,
+    many_members: u32,
+) -> Vec<Suggestion> {
     let mut out = Vec::new();
     let no_2fa = current.second_factor == SecondFactor::Optional;
-    if no_2fa && facts.members >= MANY_MEMBERS {
+    if no_2fa && facts.members >= many_members {
         out.push(Suggestion {
             id: "require-2fa-many-members",
             advice: "Require a second factor",
@@ -622,7 +627,10 @@ mod tests {
             oidc_clients: 1,
             encrypted_space: true,
         };
-        let ids: Vec<_> = suggestions(&facts, &floor()).iter().map(|s| s.id).collect();
+        let ids: Vec<_> = suggestions(&facts, &floor(), MANY_MEMBERS)
+            .iter()
+            .map(|s| s.id)
+            .collect();
         assert_eq!(
             ids,
             [
@@ -639,9 +647,9 @@ mod tests {
             DAY,
             Some(900),
         );
-        assert!(suggestions(&facts, &done).is_empty());
+        assert!(suggestions(&facts, &done, MANY_MEMBERS).is_empty());
         assert!(
-            suggestions(&ProjectFacts::default(), &floor()).is_empty(),
+            suggestions(&ProjectFacts::default(), &floor(), MANY_MEMBERS).is_empty(),
             "a tiny, quiet project gets no nagging"
         );
     }

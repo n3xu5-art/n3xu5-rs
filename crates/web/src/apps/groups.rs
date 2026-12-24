@@ -37,7 +37,8 @@ use crate::session::Session;
 use crate::state::AppState;
 use crate::util::json;
 
-pub fn routes() -> Router<AppState> {
+pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
+    let upload = usize::try_from(limits.files.max_upload_bytes).unwrap_or(usize::MAX);
     Router::new()
         .route("/spaces", get(spaces_list))
         .route("/spaces/", get(spaces_list))
@@ -57,13 +58,13 @@ pub fn routes() -> Router<AppState> {
             "/api/groups/{id}/files",
             get(api_files)
                 .post(api_files_upload)
-                .layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
+                .layer(axum::extract::DefaultBodyLimit::max(upload)),
         )
         .route(
             "/api/groups/{id}/files/{file}",
             get(api_file_get)
                 .post(api_file_put)
-                .layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
+                .layer(axum::extract::DefaultBodyLimit::max(upload)),
         )
         .route(
             "/api/groups/{id}/posts",
@@ -90,14 +91,12 @@ type ThreadRow = (
 /// A topic: id, key_version, author_id, author_handle, body_ct, created_at, reply_count.
 type TopicRow = (i64, i64, Option<i64>, Option<String>, String, i64, i64);
 
-/// `name_ct` / `body_ct`: ciphertext text, up to 256 KiB.
-const MAX_CT: usize = 256 * 1024;
+// `name_ct` / `body_ct`: ciphertext text, up to `limits.groups.max_message_bytes`.
+
 /// `wrapped`: one armored OpenPGP message (one key version for one member), up to 64 KiB.
 const MAX_WRAPPED: usize = 64 * 1024;
-/// Like [`super::files`]: a file body is `IV || ciphertext`, up to 100 MB.
-const MAX_UPLOAD: usize = 100 * 1024 * 1024;
-/// Groups one member may own (D-48).
-const GROUPS_OWNED_MAX: i64 = 50;
+// Like [`super::files`]: a file body is `IV || ciphertext`, up to `limits.files.max_upload_bytes`.
+// Groups one member may own (D-48): `limits.groups.owned_max`.
 
 // ── the page ─────────────────────────────────────────────────────────────────
 
@@ -259,12 +258,17 @@ pub(super) async fn kind_ok(
     }
 }
 
-const CT_MSG: &str = "name_ct: non-empty, up to 256 KiB";
+fn ct_msg(field: &str, l: &crate::limits::GroupLimits) -> String {
+    format!(
+        "{field}: non-empty, up to {}",
+        crate::util::binary_size(l.max_message_bytes as u64)
+    )
+}
 const WRAPPED_MSG: &str = "wrapped: non-empty, up to 64 KiB";
 
-/// `name_ct` / `body_ct` shape: non-empty, at most [`MAX_CT`].
-fn ct_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= MAX_CT
+/// `name_ct` / `body_ct` shape: non-empty, at most `limits.groups.max_message_bytes`.
+fn ct_ok(s: &str, l: &crate::limits::GroupLimits) -> bool {
+    !s.is_empty() && s.len() <= l.max_message_bytes
 }
 
 /// `wrapped` shape: non-empty, at most [`MAX_WRAPPED`].
@@ -346,10 +350,18 @@ async fn api_create(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "kind: shared or board").into_response());
     }
     let Some(name_ct) = b.get("name_ct").and_then(Value::as_str) else {
-        return Ok(AppError::new(StatusCode::BAD_REQUEST, CT_MSG).into_response());
+        return Ok(AppError::new(
+            StatusCode::BAD_REQUEST,
+            ct_msg("name_ct", &state.0.config.limits.groups),
+        )
+        .into_response());
     };
-    if !ct_ok(name_ct) {
-        return Ok(AppError::new(StatusCode::BAD_REQUEST, CT_MSG).into_response());
+    if !ct_ok(name_ct, &state.0.config.limits.groups) {
+        return Ok(AppError::new(
+            StatusCode::BAD_REQUEST,
+            ct_msg("name_ct", &state.0.config.limits.groups),
+        )
+        .into_response());
     }
     let Some(wrapped) = b.get("wrapped").and_then(Value::as_str) else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, WRAPPED_MSG).into_response());
@@ -374,10 +386,11 @@ async fn api_create(
         .bind(uid)
         .fetch_one(&db)
         .await?;
-    if owned >= GROUPS_OWNED_MAX {
+    let most = state.0.config.limits.groups.owned_max;
+    if owned >= most {
         return Ok(AppError::new(
             StatusCode::FORBIDDEN,
-            "you own 50 groups, the most one member can; delete one first",
+            format!("you own {most} groups, the most one member can; delete one first"),
         )
         .into_response());
     }
@@ -556,10 +569,18 @@ async fn api_name(
         }
     }
     let Some(name_ct) = b.get("name_ct").and_then(Value::as_str) else {
-        return Ok(AppError::new(StatusCode::BAD_REQUEST, CT_MSG).into_response());
+        return Ok(AppError::new(
+            StatusCode::BAD_REQUEST,
+            ct_msg("name_ct", &state.0.config.limits.groups),
+        )
+        .into_response());
     };
-    if !ct_ok(name_ct) {
-        return Ok(AppError::new(StatusCode::BAD_REQUEST, CT_MSG).into_response());
+    if !ct_ok(name_ct, &state.0.config.limits.groups) {
+        return Ok(AppError::new(
+            StatusCode::BAD_REQUEST,
+            ct_msg("name_ct", &state.0.config.limits.groups),
+        )
+        .into_response());
     }
     let Some(name_version) = num(&b, "name_version") else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "name_version required").into_response());
@@ -996,7 +1017,9 @@ async fn api_files_upload(
     };
     // Refuse on the declared length and the quota before reading the inner body
     // (RS-111, D-47).
-    let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= MAX_UPLOAD) else {
+    let max_upload =
+        usize::try_from(state.0.config.limits.files.max_upload_bytes).unwrap_or(usize::MAX);
+    let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= max_upload) else {
         return Ok(too_big());
     };
     let used = super::files::used(&db, g.owner_id).await?;
@@ -1013,11 +1036,13 @@ async fn api_files_upload(
     .bind(gid)
     .fetch_one(&db)
     .await?;
-    if live >= super::files::MAX_FILES {
-        return Ok(
-            AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "file limit reached (10,000)")
-                .into_response(),
-        );
+    let most = state.0.config.limits.files.max_files;
+    if live >= most {
+        return Ok(AppError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("file limit reached ({})", crate::util::thousands(most)),
+        )
+        .into_response());
     }
     // One upload at a time per group owner, and at most four uploads streaming in at once (RS-111, D-47).
     let Some(_slot) = super::files::UploadSlot::take(&state, g.owner_id) else {
@@ -1174,7 +1199,9 @@ async fn api_file_put(
     };
     // Refuse on the declared length and the quota before reading the inner body
     // (RS-111, D-47).
-    let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= MAX_UPLOAD) else {
+    let max_upload =
+        usize::try_from(state.0.config.limits.files.max_upload_bytes).unwrap_or(usize::MAX);
+    let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= max_upload) else {
         return Ok(too_big());
     };
     let used = super::files::used(&db, g.owner_id).await?;
@@ -1288,11 +1315,12 @@ async fn api_post_create(
                 .into_response(),
         );
     };
-    if !ct_ok(body_ct) {
-        return Ok(
-            AppError::new(StatusCode::BAD_REQUEST, "body_ct: non-empty, up to 256 KiB")
-                .into_response(),
-        );
+    if !ct_ok(body_ct, &state.0.config.limits.groups) {
+        return Ok(AppError::new(
+            StatusCode::BAD_REQUEST,
+            ct_msg("body_ct", &state.0.config.limits.groups),
+        )
+        .into_response());
     }
     let Some(key_version) = num(&b, "key_version") else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "key_version required").into_response());
@@ -1327,10 +1355,11 @@ async fn api_post_create(
             }
         }
     };
-    if super::board::posts_today(&db, sess.user_id.0).await? >= super::board::POSTS_PER_DAY {
+    let board = &state.0.config.limits.board;
+    if super::board::posts_today(&db, sess.user_id.0).await? >= board.posts_per_day {
         return Ok(AppError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            super::board::POSTS_PER_DAY_MSG,
+            super::board::posts_per_day_msg(board),
         )
         .into_response());
     }

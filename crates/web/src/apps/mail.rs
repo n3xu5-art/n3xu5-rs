@@ -30,15 +30,15 @@ use crate::session::Session;
 use crate::state::AppState;
 use crate::util::json;
 
-pub fn routes() -> Router<AppState> {
+pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
     Router::new()
         .route("/mail", any(web))
         .route("/mail/", any(web))
-        // Compose takes attachments (`mail_send::MAX_ATTACHMENTS`) plus the form around them.
+        // Compose takes attachments (`limits.mail.max_attachment_bytes`) plus the form around them.
         .route(
             "/mail/{*rest}",
             any(web).layer(axum::extract::DefaultBodyLimit::max(
-                super::mail_send::MAX_ATTACHMENTS + 1024 * 1024,
+                limits.mail.max_attachment_bytes.saturating_add(1024 * 1024),
             )),
         )
         .route("/api/mail/list", get(api_list))

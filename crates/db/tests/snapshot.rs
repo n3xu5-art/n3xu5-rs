@@ -66,3 +66,39 @@ async fn a_read_only_open_neither_creates_nor_writes() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What a member deletes is overwritten in the file, not only unlinked: a cold copy of the
+/// database (the pre-deploy backup) would carry it otherwise.
+#[tokio::test]
+async fn deleted_rows_are_not_left_in_the_file() {
+    let dir = std::env::temp_dir().join(format!("n3xu5-gone-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("n3xu5.db");
+    let words = "words-only-this-test-writes-".repeat(40);
+    let holds = |path: &std::path::Path| {
+        let bytes = std::fs::read(path).unwrap();
+        bytes
+            .windows(28)
+            .any(|w| w == b"words-only-this-test-writes-")
+    };
+    let db = n3xu5_db::open_file(&path).await.unwrap();
+    for i in 0..50 {
+        sqlx::query("INSERT INTO tickets (id, token, subject) VALUES (?1, ?1, ?2)")
+            .bind(i + 1000)
+            .bind(&words)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    db.close().await;
+    assert!(holds(&path), "the check sees a row that is there");
+
+    let db = n3xu5_db::open_file(&path).await.unwrap();
+    sqlx::query("DELETE FROM tickets WHERE id >= 1000")
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+    assert!(!holds(&path));
+    let _ = std::fs::remove_dir_all(&dir);
+}

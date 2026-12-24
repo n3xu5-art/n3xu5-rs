@@ -44,11 +44,11 @@ fn refused(app: &App, why: &str) -> Response {
     games::refused(app, "Conquest", "conquest", PATH, why)
 }
 
-pub async fn page(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
-    games::off_thread(move || page_now(app, uri)).await
+pub async fn page(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    games::off_thread(move || page_now(app, uri, &l)).await
 }
 
-fn page_now(app: App, uri: axum::http::Uri) -> Response {
+fn page_now(app: App, uri: axum::http::Uri, l: &crate::limits::GameLimits) -> Response {
     let Some(g) = query(&uri, "g") else {
         let map = match query(&uri, "map") {
             None => MapId::Isles,
@@ -67,7 +67,7 @@ fn page_now(app: App, uri: axum::http::Uri) -> Response {
         let to = format!("{PATH}?g={}", encode(fresh_seed(), map, seats, &[]));
         return Redirect::to(&to).into_response();
     };
-    let game = match replayed(PATH, &g, query(&uri, "p"), decode_actions, replay) {
+    let game = match replayed(l, PATH, &g, query(&uri, "p"), decode_actions, replay) {
         Ok(Replayed::Game(game)) => game,
         Ok(Replayed::Moved(to)) => return to,
         Err(why) => return refused(&app, why),

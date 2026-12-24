@@ -97,7 +97,7 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
     `config.toml.bak-20261104072001-signup`).
   - **Backups:** `/usr/local/sbin/n3xu5d-backup.sh`, nightly via `n3xu5d-backup.timer` (03:45 UTC),
     age-encrypted to the Gitea backup recipient, to B2 `daily/` (`weekly/`, `monthly/`), verified;
-    failures alert through ntfy. Pre-deploy copies stay in `/opt/n3xu5d/snapshots/` (newest five).
+    failures alert through ntfy. Pre-deploy copies stay in `/opt/n3xu5d/snapshots/` for two weeks.
   - **Restore test passed** 2026-11-04 (`n3xu5d-restore.sh test` on the pre-deploy copy, upgraded
     from 12 to 16 migrations): `/opt/n3xu5d/.restore-test-pass`. **Not yet done:** a restore of a
     copy downloaded from B2, which needs Nova's age identity.
@@ -393,6 +393,135 @@ n3xu5d and the forum. Each kept its data and keys, and each hostname stayed the 
 - **RustDesk checked by Nova:** closing the session and connecting afresh worked, on the new box.
 - **Open:** the laptop's Tailscale client didn't rejoin after Headscale moved. Headscale itself is healthy;
   `sudo systemctl restart tailscaled` on the laptop is the next thing to try.
+
+## Operator limits (2026-12-23)
+
+Every limit that exists to stop abuse or to fit the hardware is the operator's to set (Nova,
+2026-12-23: "the only limits should be hardware capacity"; "abuse limits are by operator"). Each one
+is optional: leave a key out and today's value stands, so an older config starts unchanged. A
+misspelt key stops the server at start, as every other config key does. Limits that are part of a
+format, a protocol or the cryptography stay fixed in the code (`docs/limits-n3xu5-rs-2026-12-23.md`
+in DevOps lists both kinds).
+
+Rate limits stay under `[rate_limits]` as `RL_*` keys (`{ limit = N, period = seconds }`). New
+on 12-23:
+
+| Key | Default | What it does |
+|---|---|---|
+| `RL_DROP_LEAVE` | 30 per 3600 s | Sneakernet bundles one client may leave. |
+| `RL_DROP_KIB` | 65536 per 3600 s | KiB one client may leave in drops (64 MiB an hour). |
+| `RL_DROP_TAKE` | 6 per 3600 s | Bundles one client may take. |
+| `RL_MEDIA_SIGN_IN` | 20 per 60 s | Sign-ins one address may start at members' Jellyfin links (MEDIA-LINKS.md). |
+| `RL_SLOWED` | 1 per 60 s | Sends for a member slowed by abuse reports; the note they see quotes this. |
+
+Everything else is under `[limits.<part>]`. The meaning of each key is its doc comment in
+`crates/web/src/limits.rs`; the defaults:
+
+```toml
+[limits.sneakernet]
+drop_cap_bytes = 536870912        # 512 MiB held in drops in all
+drop_stay_days = 30
+max_post_bytes = 67108864         # 64 MiB per bundle
+max_files_per_post = 64
+inbox_cap_bytes = 134217728       # 128 MiB held in one member's inbox
+max_mailboxes = 256               # registered by one member
+
+[limits.media]                    # members' Jellyfin links, with [media] on
+mbit_per_link = 0                 # megabits a second one link may send; 0 is no cap
+mbit_total = 0                    # and all of them together
+people_per_link = 0               # 0 is no cap
+requests_per_link = 1000          # open at once, streams included; 0 is no cap
+invite_days = 14
+guest_days = 365                  # a browser stays signed in with an unfinished account
+
+[limits.board]
+posts_per_day = 200
+max_title_chars = 120
+max_post_chars = 20000
+
+[limits.groups]
+owned_max = 50
+max_message_bytes = 262144
+
+[limits.sites]
+max_versions = 200
+golive_cooldown_secs = 600
+notes_per_draft = 500
+upload_bytes_per_draft = 1073741824
+max_upload_note_chars = 300
+max_manifest_bytes = 8388608
+cache_files = 250000
+cache_entries = 256
+golive_expires_days = 14          # also how long a publishing request can be approved
+open_draft_hours = 24
+
+[limits.mail]
+stash_per_member = 2
+stash_total_bytes = 268435456
+max_attachment_bytes = 20971520   # Resend takes 40 MB with base64; stay under it
+max_subject_chars = 300
+guest_message_max_chars = 10000   # support, reports, event descriptions
+bridge_max_body_bytes = 41943040
+share_per_member = 10             # the D-54 fair share
+short_alert_days = 3
+short_alert_window_days = 7
+
+[limits.abuse]                    # review on deploy day before changing
+reporters = 3
+window_days = 30
+reporter_min_age_days = 7
+max_auto_holds = 5
+
+[limits.sign_in]                  # review on deploy day before changing
+email_code_tries = 5
+email_code_resend_secs = 60
+recover_attempts = 5
+second_factor_attempts = 5
+
+[limits.jmap]                     # advertised in the JMAP session object
+max_concurrent_uploads = 1
+max_concurrent_requests = 4
+max_size_request = 1000000
+max_calls_in_request = 16
+max_objects_in_get = 500
+max_objects_in_set = 500
+max_body_values_bytes = 16777216
+max_live_tokens = 20
+
+[limits.files]
+max_upload_bytes = 104857600      # 100 MiB; the n3x and app clients check this default first
+max_files = 10000
+max_folders = 20000
+
+[limits.games]
+computer_depth = 6
+computer_budget = 40000
+max_replay_chars = 24000
+max_collection_chars = 600
+max_place_chars = 300
+
+[limits.retention]
+unclaimed_upload_hours = 24
+site_blob_grace_secs = 3600
+group_trash_days = 30
+closed_ticket_days = 30
+used_invite_days = 30
+
+[limits.calendar]
+max_range_days = 366
+max_occurrences = 500
+max_event_text_chars = 200
+
+[limits.store]
+parts_in_flight = 2               # 5 MiB parts per upload held at once
+
+[limits.security]
+suggest_second_factor_at = 10     # members at which the policy page suggests a second factor
+```
+
+Uploads are still read whole into memory before they are stored; raising `max_upload_bytes`,
+`max_post_bytes` or `max_attachment_bytes` raises memory use per request to match. Streaming them to
+disk is its own queue row.
 
 ## Outbound mail limits (2026-11-11)
 

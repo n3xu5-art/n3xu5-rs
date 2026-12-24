@@ -164,6 +164,17 @@ async fn anything(
                 .into_response()
         }
         "/web/index.html" => "web app".into_response(),
+        // A film whose machine goes quiet halfway.
+        "/Audio/halting/stream" => {
+            Body::from_stream(futures_util::stream::unfold(0, |n| async move {
+                if n == 1 {
+                    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+                }
+                (n < 2).then_some((Ok::<_, std::io::Error>("more"), n + 1))
+            }))
+            .into_response()
+        }
+        "/broken" => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         // A film with no end.
         "/Audio/long/stream" => Body::from_stream(futures_util::stream::unfold((), |()| async {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -964,6 +975,91 @@ async fn traffic_is_counted_and_an_operators_cap_slows_it() {
         .await
         .unwrap();
     assert!(sent >= 30, "{sent}");
+}
+
+#[tokio::test]
+async fn how_a_link_runs_is_kept_without_who_or_what() {
+    let (state, _) = connected("").await;
+    let t = session_by_code(&state, "bob").await;
+    let mut bob = member(&state, "bob");
+    // Signing in was counted; start from nothing.
+    bob.get("/watch").await;
+    let db = state.db().await;
+    sqlx::query("DELETE FROM media_perf")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(!bob.get("/watch").await.body.contains("How it's running"));
+
+    let get = async |path: &str| {
+        at_link(
+            &state,
+            HOME_IP,
+            "GET",
+            path,
+            &[("authorization", &auth(&t))],
+            None,
+        )
+        .await
+    };
+    get("/Audio/halting/stream").await;
+    get(FILM).await;
+    get("/Videos/a/hls1/main/0.ts").await;
+    get("/broken").await;
+    let page = bob.get("/watch").await.body;
+
+    let rows: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT kind, requests, stalls, stalled_ms, failed FROM media_perf ORDER BY kind",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let quiet = rows[0].3;
+    assert!((2000..4000).contains(&quiet), "{quiet}");
+    assert_eq!(
+        rows,
+        [
+            ("file".into(), 2, 1, quiet, 0),
+            ("page".into(), 1, 0, 0, 1),
+            ("segment".into(), 1, 0, 0, 0)
+        ]
+    );
+    assert!(
+        page.contains("<td>Films, as they are</td><td>2</td>"),
+        "{page}"
+    );
+    assert!(page.contains("<td>1 (2 s)</td>"), "{page}");
+    // The week starts on its Monday, whatever day it is.
+    let monday: bool = sqlx::query_scalar(
+        "SELECT min(strftime('%w', week) = '1' AND week <= date('now') AND week > date('now', '-7 days')) FROM media_perf",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(monday);
+
+    // More of the same week adds up, a year-old one goes, and the table goes with its link.
+    sqlx::query("UPDATE media_perf SET week = '2020-01-06' WHERE kind = 'page'")
+        .execute(&db)
+        .await
+        .unwrap();
+    get(FILM).await;
+    bob.get("/watch").await;
+    let kept: Vec<(String, i64)> =
+        sqlx::query_as("SELECT kind, requests FROM media_perf ORDER BY kind")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(kept, [("file".into(), 3), ("segment".into(), 1)]);
+    sqlx::query("DELETE FROM media_links")
+        .execute(&db)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM media_perf")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[tokio::test]

@@ -10,6 +10,9 @@
 #      container starts again and nothing changes;
 #   4. tags the old image :prev, starts the new one (which applies any new migrations), and
 #      waits for both sites to answer.
+# While something is playing from this computer's Jellyfin, uploads go slowly and step 3 waits for
+# the end (scripts/watching.py; WATCHING=ignore goes ahead). Step 3 stops n3xu5d for a while, and
+# films on the media links with it.
 # If the new one doesn't come up, it prints the one rollback command; it doesn't restore data
 # on its own.
 #
@@ -23,9 +26,9 @@ VPS=${VPS:-n3xu5-box}
 rev=$(git rev-parse --short HEAD)
 
 echo "── building $rev"
-just image
+nice -n 19 just image
 echo "── shipping"
-podman save localhost/n3xu5d:test | gzip | ssh "$VPS" 'gunzip | docker load' | tail -1
+podman save localhost/n3xu5d:test | gzip | scripts/watching.py pipe | ssh "$VPS" 'gunzip | docker load' | tail -1
 
 echo "── the Craft apps (mounted at /office, only new versions travel)"
 ssh "$VPS" mkdir -p /opt/n3xu5d/office
@@ -33,7 +36,7 @@ python3 -I -c 'import json; [print(a, v["version"]) for a, v in json.load(open("
   while read -r app version; do
     if ! ssh -n "$VPS" test -e "/opt/n3xu5d/office/$app/$version/index.html"; then
       echo "   $app $version"
-      tar -C static/office -cz "$app/$version" | ssh "$VPS" tar -xz -C /opt/n3xu5d/office
+      tar -C static/office -cz "$app/$version" | scripts/watching.py pipe | ssh "$VPS" tar -xz -C /opt/n3xu5d/office
     fi
   done
 scp -q static/office/MANIFEST.json "$VPS:/opt/n3xu5d/office/MANIFEST.json"
@@ -42,6 +45,7 @@ echo "── canary: the new build on a fresh copy of live data (nothing live is
 ssh "$VPS" /usr/local/sbin/n3xu5d-restore.sh canary localhost/n3xu5d:test \
   || { echo "CANARY FAILED: the live server and data are untouched; fix the build first" >&2; exit 1; }
 
+scripts/watching.py wait || { echo "NOT SWAPPED: the live server and data are untouched" >&2; exit 1; }
 echo "── backing up, then swapping"
 ssh "$VPS" bash -s -- "$rev" <<'REMOTE'
 set -euo pipefail

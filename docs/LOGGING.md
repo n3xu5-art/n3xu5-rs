@@ -7,6 +7,7 @@ touched**: RustDesk is the remote lifeline, and a Docker-wide log setting would 
 | Service | Before | Now | Survives a recreate? |
 |---|---|---|---|
 | n3xu5d | no IPs, no access log; Docker log uncapped | same; log capped at 2 × 5 MB | yes (`deploy/redeploy.sh`, `n3xu5d-restore.sh` pass `--log-opt`) |
+| n3xu5d's media links | bytes by link and month | plus timings by link and week, no viewer or title (`design/MEDIA-PERF.md`) | yes (database) |
 | Element (`element`) | nginx access log with visitors' forwarded IPs (~8.9k public) | `access_log off;` in `/etc/nginx/nginx.conf` | **no**: re-apply after any recreate or image update (below) |
 | Gitea (`gitea`) | level `info` (router lines), and its SSH server logging every connection (~39k public IPs, mostly scanners) | `[log] LEVEL = Warn` in `/data/gitea/conf/app.ini`; SSH `LogLevel ERROR` | app.ini **yes**; SSH level **no**: the image rewrites `sshd_config` from `SSH_LOG_LEVEL` at start, so a recreate should pass `-e SSH_LOG_LEVEL=ERROR` |
 | tuwunel (Matrix) | no public IPs | unchanged | — |

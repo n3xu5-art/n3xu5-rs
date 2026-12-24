@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check cycle
+check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check media-perf cycle
 
 # The weekly cycle's ledger and week records (docs/CYCLE.md)
 cycle:
@@ -45,6 +45,11 @@ test:
 check-full:
     PARITY=1 just check
 
+# Only what needs `reference/`, which only the laptop has; GitHub runs the rest (docs/design/BUILD-AWAY.md).
+laptop:
+    cargo nextest run -p n3xu5-web -E 'binary(parity) or test(the_patched_reference_email_gate_delivers_end_to_end)'
+    scripts/smoke-both.sh
+
 deny:
     cargo deny check
 
@@ -67,6 +72,10 @@ web-client:
 # Nova's steps (human/steps.json): the schema plus ids, waits_on, links and no secrets
 steps-check:
     node scripts/steps-check.mjs
+
+# The stream logger, and the helper that keeps heavy work out of a film's way (docs/design/MEDIA-PERF.md)
+media-perf:
+    python3 -I scripts/media-perf-test.py
 
 # The steps portal on http://127.0.0.1:8787/ (human/ only, local file, unpushed steps included)
 steps-serve:

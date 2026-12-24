@@ -302,7 +302,7 @@ async fn invites_and_who_asked_whom_are_forgotten() {
         &db,
         "DELETE FROM invites;
          INSERT INTO invites (code_hash, created_by, used_by, created_at, expires_at)
-           SELECT v.column1, a.id, IIF(v.column2, b.id, NULL), unixepoch() - v.column3 * 86400,
+           SELECT v.column1, a.id, CASE WHEN v.column2 THEN b.id END, unixepoch() - v.column3 * 86400,
                   unixepoch() - v.column4 * 86400
              FROM (VALUES ('used-old', 1, 31, 24), ('used-lately', 1, 29, 22),
                           ('expired-old', 0, 60, 31), ('expired-lately', 0, 60, 29),

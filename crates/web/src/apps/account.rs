@@ -318,6 +318,10 @@ async fn delete_account(
             .await?;
         objects.extend(keys.into_iter().map(|k| (ns, k)));
     }
+    let leaving = match &state.0.media {
+        Some(_) => Some(crate::media::Leaving::of(state, db, uid).await?),
+        None => None,
+    };
     let mut tx = db.begin().await?;
     for sql in [
         // Rows that point at the member without a delete rule of their own.
@@ -357,6 +361,15 @@ async fn delete_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    if let Some(leaving) = leaving {
+        // Not waited for: a Jellyfin that is off takes a while to say so.
+        let state = state.clone();
+        tokio::spawn(async move {
+            if let Some(media) = &state.0.media {
+                leaving.go(&state, media).await;
+            }
+        });
+    }
     let store = state.store().await;
     for (ns, key) in objects {
         if let Ok(k) = Key::parse(&key)

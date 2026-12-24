@@ -26,6 +26,7 @@ pub struct Limiters {
     doorbell: DefaultKeyedRateLimiter<String>,
     site_read: DefaultKeyedRateLimiter<String>,
     drop: DefaultKeyedRateLimiter<String>,
+    media_sign_in: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -130,6 +131,9 @@ pub enum Bucket {
     /// Keyed by member id: posts to n3xu5's Sneakernet drop (`apps::sneakernet`). Not
     /// configurable; in memory only, so no record of who left what outlives an hour.
     Drop,
+    /// Keyed by client IP: sign-ins started at a member's Jellyfin link (`RL_MEDIA_SIGN_IN`,
+    /// `crate::media`).
+    MediaSignIn,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -158,6 +162,7 @@ impl Limiters {
                 limit: crate::apps::sneakernet::LEAVES_PER_HOUR,
                 period: 3600,
             }),
+            media_sign_in: limiter(limits.media_sign_in),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
         }
@@ -231,6 +236,7 @@ impl Limiters {
             Bucket::Doorbell => &self.doorbell,
             Bucket::SiteRead => &self.site_read,
             Bucket::Drop => &self.drop,
+            Bucket::MediaSignIn => &self.media_sign_in,
         };
         l.check_key(&bucket_key(client)).is_ok()
     }
@@ -248,6 +254,7 @@ impl Limiters {
             &self.doorbell,
             &self.site_read,
             &self.drop,
+            &self.media_sign_in,
         ] {
             l.retain_recent();
             l.shrink_to_fit();
@@ -259,7 +266,7 @@ impl Limiters {
 /// can claim 2⁶⁴ addresses, so without this the limiter would never forget a key (audit
 /// 2026-11-11 §7.8). Everything else is one client already and passes through unchanged: a
 /// plain IPv4, a mapped IPv4 (`::ffff:a.b.c.d`), an OIDC `client_id`, a member id, `"site"`.
-fn bucket_key(client: &str) -> String {
+pub(crate) fn bucket_key(client: &str) -> String {
     match client.parse::<Ipv6Addr>() {
         Ok(ip) if ip.to_ipv4_mapped().is_none() => {
             let s = ip.segments();

@@ -66,6 +66,7 @@ pub mod site_pages;
 pub mod sites;
 pub mod sneakernet;
 pub mod support;
+pub mod watch;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -94,6 +95,7 @@ pub fn routes() -> Router<AppState> {
         .merge(safety::routes())
         .merge(sites::routes())
         .merge(site_pages::routes())
+        .merge(watch::routes())
         .merge(export::routes())
 }
 

@@ -305,6 +305,9 @@ async fn member_act(
                 .execute(&db)
                 .await?;
             sign_out_everywhere(&db, id).await?;
+            if let Some(media) = &state.0.media {
+                media.cut_member(&db, id).await?;
+            }
             format!("{handle} disabled and signed out everywhere")
         }
         "resetlink" => {

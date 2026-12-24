@@ -44,9 +44,9 @@ use crate::{ClientIp, Tenant, oidc};
 /// signed-out member to sign in and back to the hub, and `portal` for private portals
 /// (`crate::portal`). `/auth/login` (JSON) isn't here: it's
 /// retired with the rest of in-app password handling.
-pub const APPS: [&str; 11] = [
+pub const APPS: [&str; 12] = [
     "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso", "portal",
-    "sites",
+    "sites", "watch",
 ];
 const PENDING_TTL: i64 = 600;
 

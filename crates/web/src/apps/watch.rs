@@ -1,0 +1,1274 @@
+//! `/watch`: members' own Jellyfin servers, reached at `media.<handle>.<co-op>` with n3xu5
+//! accounts (`docs/design/MEDIA-LINKS.md`). Opening one, letting an app or a TV in by its code,
+//! and, for a server's owner, connecting it and saying who may use it.
+//!
+//! Every page takes the co-op session (`App`) and works without JavaScript; every `POST` passes
+//! `origin_ok` and is a form. A member not on a link gets the same answer as for one that doesn't
+//! exist. The Jellyfin API key is made by a code its owner types into their own Jellyfin, is
+//! sealed at once, and is never shown.
+
+use std::collections::BTreeMap;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::routing::{get, post};
+use n3xu5_core::{Domain, Role};
+use sqlx::SqlitePool;
+
+use super::{App, esc};
+use crate::ClientIp;
+use crate::error::AppError;
+use crate::idp::{new_token, origin_ok};
+use crate::media::jellyfin::{self, Account, JfError};
+use crate::media::{Link, Media, account_on, held, host_of, key_aad};
+use crate::ratelimit::{Bucket, bucket_key};
+use crate::session::{Session, sha256_hex};
+use crate::state::AppState;
+use crate::util::{form_pairs, is_form};
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/watch", get(main).post(typed_code))
+        .route("/watch/in/{handle}/{code}", get(sign_in))
+        .route("/watch/code/{handle}/{code}", get(code_get).post(code_post))
+        .route("/watch/join/{token}", get(join_get).post(join_post))
+        .route("/watch/server", post(server))
+        .route("/watch/people", post(people))
+        .route("/watch/operator", post(operator))
+}
+
+// ── shared ───────────────────────────────────────────────────────────────────────────────
+
+fn html(sess: &Session, body: &str, status: StatusCode) -> Response {
+    super::doc("watch", body, status, Some(sess), "")
+}
+
+fn note(sess: &Session, title: &str, words: &str, status: StatusCode) -> Response {
+    html(
+        sess,
+        &format!(
+            "<h1>{}</h1><p>{}</p><p><a href=\"/watch\">Back to watch</a></p>",
+            esc(title),
+            esc(words)
+        ),
+        status,
+    )
+}
+
+fn on(state: &AppState) -> Result<&Media, AppError> {
+    state.0.media.as_ref().ok_or_else(AppError::not_found)
+}
+
+fn signed_in(app: App, path: &str) -> Result<(Session, String), Box<Response>> {
+    let coop = app.site.domain().to_string();
+    match app.session {
+        Some(s) => Ok((s, coop)),
+        None => {
+            let q = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("return", path)
+                .finish();
+            Err(Box::new(super::redirect(&format!("/watch/login?{q}"))))
+        }
+    }
+}
+
+fn form(
+    sess: &Session,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<BTreeMap<String, String>, Box<Response>> {
+    if !origin_ok(headers) || !is_form(headers) {
+        return Err(Box::new(note(
+            sess,
+            "Not sent",
+            "That form didn't come from this site.",
+            StatusCode::FORBIDDEN,
+        )));
+    }
+    Ok(form_pairs(body).into_iter().collect())
+}
+
+/// What went wrong with someone's Jellyfin, in words.
+fn trouble(e: &JfError) -> &'static str {
+    match e {
+        JfError::Unreachable => {
+            "That Jellyfin isn't answering. The computer it runs on may be off or offline."
+        }
+        JfError::Refused(401 | 403) => {
+            "That Jellyfin no longer accepts n3xu5's key. Its owner can connect it again."
+        }
+        JfError::Refused(_) | JfError::Odd => "That Jellyfin refused, and didn't say why.",
+    }
+}
+
+/// `1.4 TB`: bytes as people meet them on a hosting bill.
+fn traffic(bytes: i64) -> String {
+    let b = bytes as f64;
+    if b >= 1e12 {
+        format!("{:.1} TB", b / 1e12)
+    } else if b >= 1e9 {
+        format!("{:.1} GB", b / 1e9)
+    } else {
+        format!("{:.0} MB", (b / 1e6).ceil())
+    }
+}
+
+async fn sent_this_month(db: &SqlitePool, link: i64) -> Result<i64, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT bytes FROM media_usage WHERE link_id = ? AND month = strftime('%Y-%m', 'now')",
+    )
+    .bind(link)
+    .fetch_optional(db)
+    .await?
+    .unwrap_or(0))
+}
+
+/// The link `handle` names, if it is open and this member is on it, and their account there.
+async fn mine(
+    db: &SqlitePool,
+    sess: &Session,
+    handle: &str,
+) -> Result<Option<(Link, String)>, AppError> {
+    let Some(link) = Link::by_handle(db, handle).await? else {
+        return Ok(None);
+    };
+    if !link.open() || held(db, link.user_id).await? {
+        return Ok(None);
+    }
+    Ok(account_on(db, link.id, sess.user_id.0)
+        .await?
+        .map(|a| (link, a)))
+}
+
+fn not_on(sess: &Session) -> Response {
+    note(
+        sess,
+        "Not on that one",
+        "There's no such Jellyfin for you to open. If someone shares theirs with you, ask them to add your handle.",
+        StatusCode::NOT_FOUND,
+    )
+}
+
+/// `123456` → `123 456`.
+fn spaced(code: &str) -> String {
+    let (a, b) = code.split_at(3);
+    format!("{a} {b}")
+}
+
+// ── /watch ───────────────────────────────────────────────────────────────────────────────
+
+async fn main(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    on(&state)?;
+    let (sess, coop) = match signed_in(app, "/watch") {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    front(&state, &sess, &coop, Said::Nothing).await
+}
+
+/// What the last form did, said at the top of the page.
+enum Said<'a> {
+    Nothing,
+    Good(&'a str),
+    Bad(&'a str),
+    /// Already HTML: an invitation's address, shown once.
+    Html(String),
+}
+
+async fn front(
+    state: &AppState,
+    sess: &Session,
+    coop: &str,
+    said: Said<'_>,
+) -> Result<Response, AppError> {
+    let media = on(state)?;
+    let db = state.db().await;
+    media.flush(&db, true).await?;
+    let mut b = String::from("<h1>Watch</h1>");
+    let status = match &said {
+        Said::Bad(_) => StatusCode::BAD_REQUEST,
+        _ => StatusCode::OK,
+    };
+    match said {
+        Said::Nothing => {}
+        Said::Good(s) => b.push_str(&format!("<p class=\"ok\" role=\"status\">{}</p>", esc(s))),
+        Said::Bad(s) => b.push_str(&format!("<p class=\"err\" role=\"alert\">{}</p>", esc(s))),
+        Said::Html(s) => b.push_str(&s),
+    }
+
+    let open: Vec<(String, String)> = sqlx::query_as(
+        "SELECT u.handle, l.server_name FROM media_people p
+           JOIN media_links l ON l.id = p.link_id AND l.paused = 0 AND l.stopped = 0
+                              AND l.api_key_sealed IS NOT NULL
+           JOIN users u ON u.id = l.user_id AND u.disabled = 0
+          WHERE p.user_id = ?1 ORDER BY l.user_id != ?1, u.handle",
+    )
+    .bind(sess.user_id.0)
+    .fetch_all(&db)
+    .await?;
+    if open.is_empty() {
+        b.push_str("<p>Members can put their own Jellyfin at a n3xu5 address and share it. When someone adds you to theirs, it shows up here.</p>");
+    } else {
+        let mut options = String::new();
+        for (handle, name) in &open {
+            let host = host_of(handle, coop);
+            let whose = if *handle == sess.handle {
+                "Your Jellyfin".to_string()
+            } else {
+                format!("{handle}'s Jellyfin")
+            };
+            b.push_str(&format!(
+                "<div class=\"panel\"><h2>{}</h2><p><a class=\"cta\" href=\"{}/\">Open it here</a></p>\
+                 <p class=\"hint\">In a Jellyfin app or on a TV, the server address is <code>{}</code></p></div>",
+                esc(&whose),
+                esc(&state.own_origin(&host)),
+                esc(&host)
+            ));
+            options.push_str(&format!(
+                "<option value=\"{0}\">{1}{2}</option>",
+                esc(handle),
+                esc(&whose),
+                if name.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", esc(name))
+                }
+            ));
+        }
+        let which = if let [(only, _)] = open.as_slice() {
+            format!(
+                "<input type=\"hidden\" name=\"handle\" value=\"{}\">",
+                esc(only)
+            )
+        } else {
+            format!(
+                "<label for=\"handle\">Which Jellyfin</label><select id=\"handle\" name=\"handle\">{options}</select>"
+            )
+        };
+        b.push_str(&format!(
+            "<h2>Let an app or a TV in</h2><form method=\"post\" action=\"/watch\">\
+             <p>In the app, choose Quick Connect. It shows six digits.</p>{which}\
+             <label for=\"code\">The six digits</label>\
+             <input id=\"code\" name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"9\" required>\
+             <input type=\"submit\" value=\"Next\"></form>"
+        ));
+    }
+    yours(state, media, &db, sess, coop, &mut b).await?;
+    if sess.role == Role::Admin {
+        operator_view(&db, coop, &mut b).await?;
+    }
+    Ok(html(sess, &b, status))
+}
+
+/// The owner's half: connecting their Jellyfin, and who is on it.
+async fn yours(
+    state: &AppState,
+    media: &Media,
+    db: &SqlitePool,
+    sess: &Session,
+    coop: &str,
+    b: &mut String,
+) -> Result<(), AppError> {
+    let Some(link) = Link::of_member(db, sess.user_id.0).await? else {
+        return Ok(());
+    };
+    b.push_str("<h2>Your own server</h2>");
+    if link.stopped {
+        b.push_str("<p class=\"err\">The operator has turned this address off.</p>");
+    }
+    let host = host_of(&link.handle, coop);
+    if link.api_key_sealed.is_none() || media.connecting(link.id).is_some() {
+        if let Some((_, code)) = media.connecting(link.id) {
+            b.push_str(&format!(
+                "<form method=\"post\" action=\"/watch/server\"><p>In your own Jellyfin, signed in as an administrator, open your user menu, choose <b>Quick Connect</b> and enter:</p>\
+                 <h1>{}</h1><button name=\"do\" value=\"connected\">I've entered it</button> \
+                 <button name=\"do\" value=\"connect\">Show a new code</button></form>",
+                spaced(&code)
+            ));
+        } else {
+            b.push_str("<form method=\"post\" action=\"/watch/server\"><p>n3xu5 can reach your Jellyfin's computer. Connect the two so your people can sign in with their n3xu5 accounts.</p>\
+                 <button name=\"do\" value=\"connect\">Connect it</button>\
+                 <p class=\"hint\">n3xu5 gets a key that manages your Jellyfin. It uses it to make accounts for the people you add and to sign them in. It's stored sealed, and you can take it back here or in Jellyfin's dashboard.</p></form>");
+        }
+        return Ok(());
+    }
+    b.push_str(&format!(
+        "<p>{} is at <code>{}</code>{}. It has sent {} through n3xu5 this month.</p>",
+        if link.server_name.is_empty() {
+            "It".to_string()
+        } else {
+            format!("<b>{}</b>", esc(&link.server_name))
+        },
+        esc(&host),
+        if link.paused {
+            ", turned off by you"
+        } else {
+            ""
+        },
+        traffic(sent_this_month(db, link.id).await?)
+    ));
+    let on: Vec<(i64, String, i64)> = sqlx::query_as(
+        "SELECT u.id, u.handle, p.made_here FROM media_people p JOIN users u ON u.id = p.user_id
+          WHERE p.link_id = ? ORDER BY u.id != ?, u.handle",
+    )
+    .bind(link.id)
+    .bind(link.user_id)
+    .fetch_all(db)
+    .await?;
+    b.push_str("<h2>Who can watch</h2><table>");
+    for (id, handle, made_here) in &on {
+        let act = if *id == link.user_id {
+            "you".to_string()
+        } else {
+            format!(
+                "<form class=\"bare\" method=\"post\" action=\"/watch/people\"><input type=\"hidden\" name=\"user\" value=\"{id}\">\
+                 <button name=\"do\" value=\"remove\" aria-label=\"Remove {0}\">Remove</button>{1}</form>",
+                esc(handle),
+                if *made_here == 1 {
+                    " <span class=\"hint\">their watch history goes too</span>"
+                } else {
+                    ""
+                }
+            )
+        };
+        b.push_str(&format!("<tr><td>{}</td><td>{act}</td></tr>", esc(handle)));
+    }
+    b.push_str("</table>");
+    let mut existing = String::new();
+    if let Some(key) = link.api_key(state) {
+        match media.accounts(&link.upstream, &key).await {
+            Ok(all) => {
+                let taken: Vec<String> =
+                    sqlx::query_scalar("SELECT jf_user FROM media_people WHERE link_id = ?")
+                        .bind(link.id)
+                        .fetch_all(db)
+                        .await?;
+                for a in all.iter().filter(|a| !taken.contains(&a.id)) {
+                    existing.push_str(&format!(
+                        "<option value=\"{}\">{}{}</option>",
+                        esc(&a.id),
+                        esc(&a.name),
+                        if a.admin { " (administrator)" } else { "" }
+                    ));
+                }
+            }
+            Err(e) => b.push_str(&format!("<p class=\"err\">{}</p>", trouble(&e))),
+        }
+    } else {
+        b.push_str("<p class=\"err\">n3xu5's key to your Jellyfin doesn't open any more. Connect it again below.</p>");
+    }
+    b.push_str(&format!(
+        "<form method=\"post\" action=\"/watch/people\"><label for=\"who\">Add a member by handle</label>\
+         <input id=\"who\" name=\"handle\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"32\" required>{}\
+         <p><button name=\"do\" value=\"add\">Add</button></p></form>\
+         <form method=\"post\" action=\"/watch/people\"><p>Someone with no n3xu5 account yet? Send them a link. It works once, for {} days.</p>\
+         <label for=\"note\">Who it's for, to remind you</label><input id=\"note\" name=\"note\" maxlength=\"80\">\
+         <p><button name=\"do\" value=\"invite\">Make a link</button></p></form>",
+        if existing.is_empty() {
+            String::new()
+        } else {
+            format!("<label for=\"as\">Their Jellyfin account</label><select id=\"as\" name=\"as\"><option value=\"\">Make a new one</option>{existing}</select>")
+        },
+        state.0.config.limits.media.invite_days
+    ));
+    let invites: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT token_hash, note, expires_at FROM media_invites
+          WHERE link_id = ? AND expires_at > unixepoch() ORDER BY expires_at",
+    )
+    .bind(link.id)
+    .fetch_all(db)
+    .await?;
+    if !invites.is_empty() {
+        b.push_str("<h2>Links not used yet</h2><table>");
+        for (hash, words, until) in invites {
+            b.push_str(&format!(
+                "<tr><td>{}</td><td>until {} UTC</td><td><form class=\"bare\" method=\"post\" action=\"/watch/people\"><input type=\"hidden\" name=\"invite\" value=\"{}\"><button name=\"do\" value=\"uninvite\">Cancel</button></form></td></tr>",
+                if words.is_empty() { "a link".into() } else { esc(&words) },
+                super::mail::minute(until),
+                esc(&hash)
+            ));
+        }
+        b.push_str("</table>");
+    }
+    b.push_str(&format!(
+        "<h2>Settings</h2><form method=\"post\" action=\"/watch/server\">\
+         <button name=\"do\" value=\"{0}\">{1}</button> \
+         <button name=\"do\" value=\"{2}\">{3}</button> \
+         <button name=\"do\" value=\"connect\">Connect it again</button> \
+         <button name=\"do\" value=\"disconnect\">Take n3xu5's key back</button>\
+         <p class=\"hint\">{4}</p></form>",
+        if link.paused { "resume" } else { "pause" },
+        if link.paused {
+            "Turn the address on"
+        } else {
+            "Turn the address off"
+        },
+        if link.local_accounts {
+            "members-only"
+        } else {
+            "passwords"
+        },
+        if link.local_accounts {
+            "Only let the people above in"
+        } else {
+            "Also allow Jellyfin passwords"
+        },
+        if link.local_accounts {
+            "Anyone with an account on your Jellyfin can sign in here with its password. Use strong ones: the whole internet can try."
+        } else {
+            "Only the people above get in, with their n3xu5 accounts. Jellyfin's own passwords don't work at this address."
+        }
+    ));
+    Ok(())
+}
+
+// ── codes ────────────────────────────────────────────────────────────────────────────────
+
+/// The form on `/watch`: on to the page that asks before it approves.
+async fn typed_code(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    on(&state)?;
+    let (sess, coop) = match signed_in(app, "/watch") {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let f = try_r!(form(&sess, &headers, &body));
+    let db = state.db().await;
+    let handle = f.get("handle").map_or("", String::as_str);
+    let Some((link, _)) = mine(&db, &sess, handle).await? else {
+        return Ok(not_on(&sess));
+    };
+    match f.get("code").and_then(|c| jellyfin::code(c)) {
+        Some(code) => Ok(super::redirect(&format!(
+            "/watch/code/{}/{code}",
+            link.handle
+        ))),
+        None => {
+            front(
+                &state,
+                &sess,
+                &coop,
+                Said::Bad("A code is six digits, like 123 456."),
+            )
+            .await
+        }
+    }
+}
+
+fn too_fast(sess: &Session) -> Response {
+    note(
+        sess,
+        "Too many tries",
+        "Wait a minute, then ask the app for a new code.",
+        StatusCode::TOO_MANY_REQUESTS,
+    )
+}
+
+/// Where a browser signing in on the link's host comes to say who it is. It changes nothing: it
+/// goes back with a grant only the tab that asked can use (`media::signin`).
+async fn sign_in(
+    app: App,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    Path((handle, code)): Path<(String, String)>,
+) -> Result<Response, AppError> {
+    let media = on(&state)?;
+    let (sess, coop) = match signed_in(app, &format!("/watch/in/{handle}/{code}")) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let db = state.db().await;
+    let (Some((link, _)), Some(code)) = (mine(&db, &sess, &handle).await?, jellyfin::code(&code))
+    else {
+        return Ok(not_on(&sess));
+    };
+    if !state.limiters().await.allow(Bucket::MediaSignIn, &ip) {
+        return Ok(too_fast(&sess));
+    }
+    let grant = media.grant(link.id, sess.user_id.0, &code);
+    Ok(super::redirect(&format!(
+        "{}/n3xu5/finish#{grant}",
+        state.own_origin(&host_of(&link.handle, &coop))
+    )))
+}
+
+async fn code_get(
+    app: App,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    Path((handle, code)): Path<(String, String)>,
+) -> Result<Response, AppError> {
+    let media = on(&state)?;
+    let (sess, _) = match signed_in(app, &format!("/watch/code/{handle}/{code}")) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let db = state.db().await;
+    let (Some((link, _)), Some(code)) = (mine(&db, &sess, &handle).await?, jellyfin::code(&code))
+    else {
+        return Ok(not_on(&sess));
+    };
+    let what = match media.waiting(link.id, &code) {
+        Some(w) => {
+            let name = match (w.app.is_empty(), w.device.is_empty()) {
+                (false, false) => format!("{} on {}", w.app, w.device),
+                (false, true) => w.app.clone(),
+                _ => "An app".into(),
+            };
+            let minutes = w.at.elapsed().as_secs() / 60;
+            let place = if w.from == bucket_key(&ip) {
+                "from the same network as you"
+            } else {
+                "from a different network than yours"
+            };
+            format!(
+                "<p><b>{}</b> asked for this {}, {place}.</p>",
+                esc(&name),
+                match minutes {
+                    0 => "just now".to_string(),
+                    1 => "a minute ago".to_string(),
+                    n => format!("{n} minutes ago"),
+                }
+            )
+        }
+        None => {
+            "<p>n3xu5 didn't see which device asked for this code. That's normal for one on the server's own home network.</p>".into()
+        }
+    };
+    Ok(html(
+        &sess,
+        &format!(
+            "<h1>Let this device in?</h1><form method=\"post\"><p>The code is <strong>{}</strong>, for {}'s Jellyfin.</p>{what}\
+             <p>Say yes only if you started this yourself and your device shows the same code. It will be signed in as you, {}.</p>\
+             <input type=\"submit\" value=\"Yes, let it in\"></form><p><a href=\"/watch\">No, go back</a></p>",
+            spaced(&code),
+            esc(&link.handle),
+            esc(&sess.handle)
+        ),
+        StatusCode::OK,
+    ))
+}
+
+async fn code_post(
+    app: App,
+    State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
+    Path((handle, code)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let media = on(&state)?;
+    let (sess, _) = match signed_in(app, &format!("/watch/code/{handle}/{code}")) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    try_r!(form(&sess, &headers, &body));
+    let db = state.db().await;
+    let (Some((link, account)), Some(code)) =
+        (mine(&db, &sess, &handle).await?, jellyfin::code(&code))
+    else {
+        return Ok(not_on(&sess));
+    };
+    if !state.limiters().await.allow(Bucket::MediaSignIn, &ip) {
+        return Ok(too_fast(&sess));
+    }
+    let Some(key) = link.api_key(&state) else {
+        return Err(AppError::Internal("media: the API key doesn't open".into()));
+    };
+    Ok(
+        match media.approve(&link.upstream, &key, &code, &account).await {
+            Ok(()) => {
+                media.done_waiting(link.id, &code);
+                note(
+                    &sess,
+                    "It's in",
+                    "Your device signs itself in within a few seconds.",
+                    StatusCode::OK,
+                )
+            }
+            Err(JfError::Refused(404)) => note(
+                &sess,
+                "That code didn't work",
+                "It may have run out, or a digit is wrong. Ask the app for a new one.",
+                StatusCode::NOT_FOUND,
+            ),
+            Err(e) => note(&sess, "Not this time", trouble(&e), StatusCode::BAD_GATEWAY),
+        },
+    )
+}
+
+// ── people ───────────────────────────────────────────────────────────────────────────────
+
+/// Put a member on a link, with `existing` as their Jellyfin account or a new one made for them.
+/// `Err` is what to tell whoever asked.
+async fn put_on(
+    state: &AppState,
+    media: &Media,
+    db: &SqlitePool,
+    link: &Link,
+    user: i64,
+    handle: &str,
+    existing: Option<&str>,
+) -> Result<Result<(), &'static str>, AppError> {
+    if account_on(db, link.id, user).await?.is_some() {
+        return Ok(Ok(()));
+    }
+    let cap = state.0.config.limits.media.people_per_link;
+    if cap > 0 {
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media_people WHERE link_id = ?")
+            .bind(link.id)
+            .fetch_one(db)
+            .await?;
+        if n >= cap {
+            return Ok(Err(
+                "That Jellyfin has as many people as n3xu5's operator allows.",
+            ));
+        }
+    }
+    let Some(key) = link.api_key(state) else {
+        return Ok(Err(trouble(&JfError::Refused(401))));
+    };
+    let all = match media.accounts(&link.upstream, &key).await {
+        Ok(a) => a,
+        Err(e) => return Ok(Err(trouble(&e))),
+    };
+    let (account, made_here) = match existing {
+        Some(id) => match all.into_iter().find(|a| a.id == id) {
+            Some(a) => (a, false),
+            None => return Ok(Err("That Jellyfin account isn't there any more.")),
+        },
+        None => {
+            // Never the account that already has the name: it is someone else's until the owner
+            // says otherwise.
+            let free = |n: &str| !all.iter().any(|a: &Account| a.name.eq_ignore_ascii_case(n));
+            let name = std::iter::once(handle.to_string())
+                .chain(std::iter::once(format!("{handle}.n3xu5")))
+                .chain((2..100).map(|n| format!("{handle}.n3xu5.{n}")))
+                .find(|n| free(n))
+                .unwrap_or_else(|| handle.to_string());
+            match media.new_account(&link.upstream, &key, &name).await {
+                Ok(a) => (a, true),
+                Err(e) => return Ok(Err(trouble(&e))),
+            }
+        }
+    };
+    let added = sqlx::query(
+        "INSERT INTO media_people (link_id, user_id, jf_user, made_here) VALUES (?, ?, ?, ?)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(link.id)
+    .bind(user)
+    .bind(&account.id)
+    .bind(made_here)
+    .execute(db)
+    .await?
+    .rows_affected();
+    if added == 0 {
+        // Added twice at once, or that account is someone else's here. Leave no spare behind.
+        if made_here {
+            let _ = media
+                .delete_account(&link.upstream, &key, &account.id)
+                .await;
+        }
+        if account_on(db, link.id, user).await?.is_none() {
+            return Ok(Err(
+                "That Jellyfin account already belongs to someone here.",
+            ));
+        }
+    }
+    Ok(Ok(()))
+}
+
+async fn people(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let media = on(&state)?;
+    let (sess, coop) = match signed_in(app, "/watch") {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let f = try_r!(form(&sess, &headers, &body));
+    let db = state.db().await;
+    let Some(link) = Link::of_member(&db, sess.user_id.0)
+        .await?
+        .filter(|l| l.api_key_sealed.is_some())
+    else {
+        return Ok(not_on(&sess));
+    };
+    let field = |k: &str| f.get(k).map_or("", |s| s.trim());
+    let host = host_of(&link.handle, &coop);
+    match field("do") {
+        "add" => {
+            let who: Option<(i64, String)> = sqlx::query_as(
+                "SELECT id, handle FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0",
+            )
+            .bind(field("handle"))
+            .fetch_optional(&db)
+            .await?;
+            let Some((user, handle)) = who else {
+                return front(
+                    &state,
+                    &sess,
+                    &coop,
+                    Said::Bad("No member has that handle. Make them a link instead?"),
+                )
+                .await;
+            };
+            let existing = jellyfin::id(field("as"));
+            if existing.is_none() && !field("as").is_empty() {
+                return front(
+                    &state,
+                    &sess,
+                    &coop,
+                    Said::Bad("Pick an account from the list."),
+                )
+                .await;
+            }
+            match put_on(
+                &state,
+                media,
+                &db,
+                &link,
+                user,
+                &handle,
+                existing.as_deref(),
+            )
+            .await?
+            {
+                Ok(()) => {
+                    let s = format!("{handle} can watch now, at {host}.");
+                    front(&state, &sess, &coop, Said::Good(&s)).await
+                }
+                Err(s) => front(&state, &sess, &coop, Said::Bad(s)).await,
+            }
+        }
+        "remove" => {
+            let Some(user) = field("user")
+                .parse::<i64>()
+                .ok()
+                .filter(|u| *u != link.user_id)
+            else {
+                return front(&state, &sess, &coop, Said::Bad("Pick someone to remove.")).await;
+            };
+            let gone: Option<(String, i64)> = sqlx::query_as(
+                "DELETE FROM media_people WHERE link_id = ? AND user_id = ? RETURNING jf_user, made_here",
+            )
+            .bind(link.id)
+            .bind(user)
+            .fetch_optional(&db)
+            .await?;
+            // Their account in the Jellyfin: gone, was there before n3xu5, or couldn't be deleted.
+            let mut kept = false;
+            let mut left = false;
+            if let Some((account, made_here)) = gone {
+                media.cut(link.id, Some(&account));
+                kept = made_here == 0;
+                if !kept {
+                    left = match link.api_key(&state) {
+                        Some(key) => media
+                            .delete_account(&link.upstream, &key, &account)
+                            .await
+                            .is_err(),
+                        None => true,
+                    };
+                    // Where Jellyfin's own accounts may sign in, it still could until now.
+                    media.cut(link.id, Some(&account));
+                }
+            }
+            let s = match (left, kept, link.local_accounts) {
+                (false, false, _) | (_, true, false) => {
+                    "Removed: they can't use this address any more."
+                }
+                (false, true, true) => {
+                    "Removed from the list, but not shut out: Jellyfin's own accounts can sign in here, and theirs is one. Delete or disable it in Jellyfin's dashboard."
+                }
+                (true, _, false) => {
+                    "Removed: they can't use this address any more. Your Jellyfin wasn't answering, so their account is still in it; delete it in Jellyfin's dashboard."
+                }
+                (true, _, true) => {
+                    "Removed from the list, but not shut out yet: your Jellyfin wasn't answering, so their account is still in it, and Jellyfin's own accounts can sign in here. Delete it in Jellyfin's dashboard."
+                }
+            };
+            front(&state, &sess, &coop, Said::Good(s)).await
+        }
+        "invite" => {
+            let token = new_token();
+            let words: String = field("note").chars().take(80).collect();
+            sqlx::query(
+                "INSERT INTO media_invites (token_hash, link_id, note, expires_at)
+                 VALUES (?, ?, ?, unixepoch() + ? * 86400)",
+            )
+            .bind(sha256_hex(&token))
+            .bind(link.id)
+            .bind(words)
+            .bind(state.0.config.limits.media.invite_days)
+            .execute(&db)
+            .await?;
+            let s = format!(
+                "<div class=\"panel\" role=\"status\"><p>Send them this. It's shown only now:</p><p><code>{}/watch/join/{token}</code></p></div>",
+                esc(&state.origin(&coop))
+            );
+            front(&state, &sess, &coop, Said::Html(s)).await
+        }
+        "uninvite" => {
+            sqlx::query("DELETE FROM media_invites WHERE token_hash = ? AND link_id = ?")
+                .bind(field("invite"))
+                .bind(link.id)
+                .execute(&db)
+                .await?;
+            front(&state, &sess, &coop, Said::Good("That link is dead now.")).await
+        }
+        _ => Err(AppError::new(StatusCode::BAD_REQUEST, "unknown action")),
+    }
+}
+
+/// The link an invitation is for, while both still work.
+async fn invited(db: &SqlitePool, token: &str) -> Result<Option<Link>, AppError> {
+    let id: Option<i64> = sqlx::query_scalar(
+        "SELECT link_id FROM media_invites WHERE token_hash = ? AND expires_at > unixepoch()",
+    )
+    .bind(sha256_hex(token))
+    .fetch_optional(db)
+    .await?;
+    let Some(id) = id else { return Ok(None) };
+    match Link::by_id(db, id).await? {
+        Some(l) if l.open() && !held(db, l.user_id).await? => Ok(Some(l)),
+        _ => Ok(None),
+    }
+}
+
+fn no_invite(sess: &Session) -> Response {
+    note(
+        sess,
+        "That link doesn't work",
+        "It was used, cancelled or ran out. Ask whoever sent it for a new one.",
+        StatusCode::NOT_FOUND,
+    )
+}
+
+async fn join_get(
+    app: App,
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<Response, AppError> {
+    on(&state)?;
+    let db = state.db().await;
+    if app.session.is_none() {
+        // Whoever it was sent to may have no account yet, so say what this is before asking.
+        let Some(link) = invited(&db, &token).await? else {
+            return Ok(super::redirect("/watch"));
+        };
+        let q = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("return", &format!("/watch/join/{token}"))
+            .finish();
+        let body = format!(
+            "<h1>{0} is sharing their Jellyfin with you</h1>\
+             <p>You sign in to it with a n3xu5 account.</p>\
+             <p><a class=\"cta\" href=\"/watch/login?{q}\">I have one: sign in</a></p>\
+             <p><a class=\"cta\" href=\"{1}/join\">Make one</a> <span class=\"hint\">then open this link again</span></p>",
+            esc(&link.handle),
+            esc(&state.origin(app.site.idp_domain())),
+        );
+        return Ok(super::doc("watch", &body, StatusCode::OK, None, ""));
+    }
+    let (sess, _) = match signed_in(app, "/watch") {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let Some(link) = invited(&db, &token).await? else {
+        return Ok(no_invite(&sess));
+    };
+    Ok(html(
+        &sess,
+        &format!(
+            "<h1>{0} is sharing their Jellyfin with you</h1><form method=\"post\">\
+             <p>You'd sign in to it as {1}. It runs on {0}'s own computer, so {0} can see what's played on it.</p>\
+             <input type=\"submit\" value=\"Join\"></form><p><a href=\"/watch\">Not now</a></p>",
+            esc(&link.handle),
+            esc(&sess.handle)
+        ),
+        StatusCode::OK,
+    ))
+}
+
+async fn join_post(
+    app: App,
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let media = on(&state)?;
+    let (sess, coop) = match signed_in(app, &format!("/watch/join/{token}")) {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    try_r!(form(&sess, &headers, &body));
+    let db = state.db().await;
+    let Some(link) = invited(&db, &token).await? else {
+        return Ok(no_invite(&sess));
+    };
+    let me = sess.user_id.0;
+    if account_on(&db, link.id, me).await?.is_none() {
+        // Spent before the account is made, so two people opening it at once can't both get in;
+        // put back if the Jellyfin couldn't make one.
+        let spent: Option<(String, i64)> = sqlx::query_as(
+            "DELETE FROM media_invites WHERE token_hash = ? AND expires_at > unixepoch()
+             RETURNING note, expires_at",
+        )
+        .bind(sha256_hex(&token))
+        .fetch_optional(&db)
+        .await?;
+        let Some((words, until)) = spent else {
+            return Ok(no_invite(&sess));
+        };
+        if let Err(s) = put_on(&state, media, &db, &link, me, &sess.handle, None).await? {
+            sqlx::query(
+                "INSERT INTO media_invites (token_hash, link_id, note, expires_at) VALUES (?, ?, ?, ?)",
+            )
+            .bind(sha256_hex(&token))
+            .bind(link.id)
+            .bind(words)
+            .bind(until)
+            .execute(&db)
+            .await?;
+            return Ok(note(&sess, "Not this time", s, StatusCode::BAD_GATEWAY));
+        }
+    }
+    let s = format!("You're on {}'s Jellyfin.", link.handle);
+    front(&state, &sess, &coop, Said::Good(&s)).await
+}
+
+// ── the owner's server ───────────────────────────────────────────────────────────────────
+
+/// Jellyfin 10.10 and later can approve a code for a named account.
+fn new_enough(version: &str) -> bool {
+    let mut n = version.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    let (major, minor) = (n.next().unwrap_or(0), n.next().unwrap_or(0));
+    major > 10 || (major == 10 && minor >= 10)
+}
+
+async fn server(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let media = on(&state)?;
+    let (sess, coop) = match signed_in(app, "/watch") {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    let f = try_r!(form(&sess, &headers, &body));
+    let db = state.db().await;
+    let Some(link) = Link::of_member(&db, sess.user_id.0).await? else {
+        return Ok(not_on(&sess));
+    };
+    let set = |column: &'static str, v: i64| {
+        let sql = match column {
+            "paused" => "UPDATE media_links SET paused = ? WHERE id = ?",
+            _ => "UPDATE media_links SET local_accounts = ? WHERE id = ?",
+        };
+        sqlx::query(sql).bind(v).bind(link.id)
+    };
+    let said = match f.get("do").map_or("", String::as_str) {
+        "connect" => match start_connecting(media, &link).await {
+            Ok(()) => Said::Nothing,
+            Err(s) => Said::Bad(s),
+        },
+        "connected" => match connect(&state, media, &db, &link).await? {
+            Ok(()) => Said::Good("Connected. Your Jellyfin has its n3xu5 address now."),
+            Err(s) => Said::Bad(s),
+        },
+        "pause" => {
+            set("paused", 1).execute(&db).await?;
+            media.cut(link.id, None);
+            Said::Good("The address is off. Your Jellyfin still works at home.")
+        }
+        "resume" => {
+            set("paused", 0).execute(&db).await?;
+            Said::Good("The address is on.")
+        }
+        "passwords" => {
+            set("local_accounts", 1).execute(&db).await?;
+            Said::Good("Jellyfin's own accounts can sign in here with their passwords.")
+        }
+        "members-only" => {
+            set("local_accounts", 0).execute(&db).await?;
+            media.cut(link.id, None);
+            Said::Good("Only the people on your list get in.")
+        }
+        "disconnect" => {
+            if let Some(key) = link.api_key(&state) {
+                // If it doesn't answer, the key is still forgotten here.
+                let _ = media.drop_key(&link.upstream, &key).await;
+            }
+            sqlx::query("UPDATE media_links SET api_key_sealed = NULL WHERE id = ?")
+                .bind(link.id)
+                .execute(&db)
+                .await?;
+            media.cut(link.id, None);
+            media.stop_connecting(link.id);
+            Said::Good(
+                "n3xu5 has no key to your Jellyfin any more, and the address is off. Accounts it made are still in your Jellyfin.",
+            )
+        }
+        _ => return Err(AppError::new(StatusCode::BAD_REQUEST, "unknown action")),
+    };
+    front(&state, &sess, &coop, said).await
+}
+
+async fn start_connecting(media: &Media, link: &Link) -> Result<(), &'static str> {
+    let (_, _, version) = media.info(&link.upstream).await.map_err(|e| trouble(&e))?;
+    if !new_enough(&version) {
+        return Err("That Jellyfin is too old for this. Update it to 10.10 or later.");
+    }
+    let (secret, code) = media.ask_code(&link.upstream).await.map_err(|e| match e {
+        JfError::Refused(401) => {
+            "Quick Connect is off in your Jellyfin. Turn it on in its dashboard, under General."
+        }
+        e => trouble(&e),
+    })?;
+    media.start_connecting(link.id, secret, code);
+    Ok(())
+}
+
+/// The owner entered the code: trade it for a session, that for a key, and end the session.
+async fn connect(
+    state: &AppState,
+    media: &Media,
+    db: &SqlitePool,
+    link: &Link,
+) -> Result<Result<(), &'static str>, AppError> {
+    let up = &link.upstream;
+    let Some((secret, _)) = media.connecting(link.id) else {
+        return Ok(Err("That code ran out. Start again."));
+    };
+    match media.code_state(up, &secret).await {
+        Ok((true, _)) => {}
+        Ok((false, _)) => {
+            return Ok(Err(
+                "Your Jellyfin hasn't had that code yet. Enter it there, then press the button again.",
+            ));
+        }
+        Err(JfError::Refused(_)) => {
+            media.stop_connecting(link.id);
+            return Ok(Err("That code ran out. Start again."));
+        }
+        Err(e) => return Ok(Err(trouble(&e))),
+    }
+    media.stop_connecting(link.id);
+    let (session, who) = match media.session_for(up, &secret).await {
+        Ok(s) => s,
+        Err(e) => return Ok(Err(trouble(&e))),
+    };
+    let done = async {
+        if !who.admin {
+            return Err("That Jellyfin account isn't an administrator. Start again, and enter the code signed in as one.");
+        }
+        let (server_id, name, _) = media.info(up).await.map_err(|e| trouble(&e))?;
+        let label = format!("n3xu5-{}", &sha256_hex(&new_token())[..8]);
+        let key = media
+            .new_key(up, &session, &label)
+            .await
+            .map_err(|e| trouble(&e))?;
+        Ok((server_id, name, key))
+    }
+    .await;
+    let _ = media.end_session(up, &session).await;
+    let (server_id, name, key) = match done {
+        Ok(d) => d,
+        Err(s) => return Ok(Err(s)),
+    };
+    let old = link.api_key(state);
+    let name: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
+    let mut tx = db.begin().await?;
+    // Another server than last time: the accounts on the list aren't in it.
+    sqlx::query(
+        "DELETE FROM media_people WHERE link_id = ?1
+            AND EXISTS (SELECT 1 FROM media_links WHERE id = ?1 AND server_id IS NOT NULL AND server_id != ?2)",
+    )
+    .bind(link.id)
+    .bind(&server_id)
+    .execute(&mut *tx)
+    .await?;
+    let set = sqlx::query(
+        "UPDATE media_links SET api_key_sealed = ?, server_id = ?, server_name = ?
+          WHERE id = ? AND upstream = ?",
+    )
+    .bind(
+        state
+            .0
+            .seal
+            .seal(key.as_bytes(), &key_aad(link.user_id, link.id)),
+    )
+    .bind(&server_id)
+    .bind(name)
+    .bind(link.id)
+    .bind(up)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if set == 0 {
+        // The operator moved the address meanwhile. This key is the old machine's.
+        drop(tx);
+        let _ = media.drop_key(up, &key).await;
+        return Ok(Err("Its address was just changed. Start again."));
+    }
+    // The account that entered the code is the owner's, whoever had it before.
+    sqlx::query("DELETE FROM media_people WHERE link_id = ? AND (user_id = ? OR jf_user = ?)")
+        .bind(link.id)
+        .bind(link.user_id)
+        .bind(&who.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO media_people (link_id, user_id, jf_user) VALUES (?, ?, ?)")
+        .bind(link.id)
+        .bind(link.user_id)
+        .bind(&who.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    media.cut(link.id, None);
+    if let Some(old) = old.filter(|o| *o != key) {
+        let _ = media.drop_key(up, &old).await;
+    }
+    Ok(Ok(()))
+}
+
+// ── the operator ─────────────────────────────────────────────────────────────────────────
+
+async fn operator_view(db: &SqlitePool, coop: &str, b: &mut String) -> Result<(), AppError> {
+    let links: Vec<(i64, String, String, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT l.id, u.handle, l.upstream, l.api_key_sealed IS NOT NULL, l.stopped,
+                (SELECT COUNT(*) FROM media_people p WHERE p.link_id = l.id),
+                COALESCE((SELECT bytes FROM media_usage g
+                           WHERE g.link_id = l.id AND g.month = strftime('%Y-%m', 'now')), 0)
+           FROM media_links l JOIN users u ON u.id = l.user_id ORDER BY u.handle",
+    )
+    .fetch_all(db)
+    .await?;
+    b.push_str("<h2>Operator: every server</h2>");
+    if !links.is_empty() {
+        b.push_str("<table><tr><th>address</th><th>reached at</th><th>people</th><th>this month</th><th></th></tr>");
+        for (id, handle, upstream, connected, stopped, people, bytes) in links {
+            b.push_str(&format!(
+                "<tr><td>{}{}</td><td>{}</td><td>{people}</td><td>{}</td><td><form class=\"bare\" method=\"post\" action=\"/watch/operator\"><input type=\"hidden\" name=\"link\" value=\"{id}\"><button name=\"do\" value=\"{}\">{}</button></form></td></tr>",
+                esc(&host_of(&handle, coop)),
+                if connected == 1 { "" } else { " (not connected)" },
+                esc(upstream.trim_start_matches("http://")),
+                traffic(bytes),
+                if stopped == 1 { "start" } else { "stop" },
+                if stopped == 1 { "Turn on" } else { "Turn off" },
+            ));
+        }
+        b.push_str("</table>");
+    }
+    b.push_str("<form method=\"post\" action=\"/watch/operator\"><label for=\"op-handle\">Member</label>\
+         <input id=\"op-handle\" name=\"handle\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"32\" required>\
+         <label for=\"op-at\">Their Jellyfin's address on the private network</label>\
+         <input id=\"op-at\" name=\"at\" placeholder=\"100.64.0.1:8096\" maxlength=\"60\" required>\
+         <p><button name=\"do\" value=\"add\">Give them an address</button></p>\
+         <p class=\"hint\">For someone who has one already, this moves it, and they connect it again.</p></form>");
+    Ok(())
+}
+
+async fn operator(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, AppError> {
+    let media = on(&state)?;
+    let (sess, coop) = match signed_in(app, "/watch") {
+        Ok(s) => s,
+        Err(r) => return Ok(*r),
+    };
+    if sess.role != Role::Admin {
+        return Err(AppError::not_found());
+    }
+    let f = try_r!(form(&sess, &headers, &body));
+    let db = state.db().await;
+    let field = |k: &str| f.get(k).map_or("", |s| s.trim());
+    let said = match field("do") {
+        "add" => {
+            let user: Option<i64> = sqlx::query_scalar(
+                "SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0",
+            )
+            .bind(field("handle"))
+            .fetch_optional(&db)
+            .await?;
+            // A handle can hold what a host name can't (`a_b`).
+            let named = Domain::parse(&host_of(field("handle"), &coop)).is_ok();
+            match (user, media.upstream(field("at"))) {
+                (None, _) => Said::Bad("No member has that handle."),
+                _ if !named => Said::Bad(
+                    "That handle can't be part of a web address, so this can't work for them until they change it.",
+                ),
+                (_, Err(s)) => Said::Bad(s),
+                (Some(user), Ok(upstream)) => {
+                    // A key goes only to the machine it came from: at a new address, whose machine
+                    // that is hasn't been shown yet, so its owner connects it again.
+                    let id: i64 = sqlx::query_scalar(
+                        "INSERT INTO media_links (user_id, upstream) VALUES (?, ?)
+                         ON CONFLICT (user_id) DO UPDATE SET upstream = excluded.upstream,
+                           api_key_sealed = CASE WHEN upstream = excluded.upstream
+                                                 THEN api_key_sealed END
+                         RETURNING id",
+                    )
+                    .bind(user)
+                    .bind(upstream)
+                    .fetch_one(&db)
+                    .await?;
+                    media.cut(id, None);
+                    media.stop_connecting(id);
+                    Said::Good("Done. They connect their Jellyfin on this page.")
+                }
+            }
+        }
+        what @ ("stop" | "start") => {
+            let id = field("link").parse::<i64>().unwrap_or(0);
+            sqlx::query("UPDATE media_links SET stopped = ? WHERE id = ?")
+                .bind(what == "stop")
+                .bind(id)
+                .execute(&db)
+                .await?;
+            media.cut(id, None);
+            Said::Good(if what == "stop" {
+                "Turned off."
+            } else {
+                "Turned on."
+            })
+        }
+        _ => return Err(AppError::new(StatusCode::BAD_REQUEST, "unknown action")),
+    };
+    front(&state, &sess, &coop, said).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_and_words() {
+        for ok in ["10.10.0", "10.11.6", "12.4.0"] {
+            assert!(new_enough(ok), "{ok}");
+        }
+        for old in ["10.9.11", "10.8", "", "x"] {
+            assert!(!new_enough(old), "{old}");
+        }
+        assert_eq!(traffic(0), "0 MB");
+        assert_eq!(traffic(1_400_000_000_000), "1.4 TB");
+        assert_eq!(spaced("123456"), "123 456");
+    }
+}

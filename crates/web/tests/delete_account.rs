@@ -89,6 +89,18 @@ async fn deleting_removes_the_data_keeps_threads_and_retires_the_handle() {
     .await
     .unwrap();
 
+    // A game with a friend: bob's seat goes with him, and the game stays for the friend.
+    let game = bob
+        .post(
+            "/games/friends",
+            &[("game", "conquest.ring"), ("seats", "2")],
+        )
+        .await
+        .location
+        .unwrap();
+    let mut alice = common::member(&state, "alice");
+    alice.post(&game, &[("do", "join")]).await;
+
     // The wrong confirmation changes nothing.
     let r = bob.post("/account/delete", &[("confirm", "Bob")]).await;
     assert!(r.body.contains("type your handle exactly"), "{}", r.body);
@@ -104,6 +116,9 @@ async fn deleting_removes_the_data_keeps_threads_and_retires_the_handle() {
         count(&state, "SELECT COUNT(*) FROM users WHERE handle = 'bob'").await,
         0
     );
+    assert_eq!(count(&state, "SELECT COUNT(*) FROM game_seats").await, 1);
+    let page = alice.get(&game).await;
+    assert!(!page.body.contains("bob"), "{}", page.body);
     for t in ["user_files", "user_pages", "sessions", "board_posts"] {
         assert_eq!(
             count(

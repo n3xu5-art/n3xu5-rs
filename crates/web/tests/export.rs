@@ -121,6 +121,7 @@ async fn the_export_holds_my_data_and_only_mine() {
         "board.json",
         "tickets.json",
         "watch.json",
+        "games.json",
     ] {
         assert!(
             tar.contains_key(name),
@@ -166,6 +167,33 @@ async fn the_export_holds_my_data_and_only_mine() {
             !tar.contains_key(&format!("mail/{id}.pgp")),
             "alice's mail {id}"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_game_with_a_friend_exports_my_moves_and_not_who_i_played() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    for sql in [
+        "INSERT INTO game_tables (id, kind, setup, seats, seed)
+         VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'conquest', 'ring', 2, 77)",
+        "INSERT INTO game_seats (table_id, seat, user_id)
+         SELECT 'AAAAAAAAAAAAAAAAAAAAAA', handle = 'bob', id FROM users
+          WHERE handle IN ('alice', 'bob')",
+        "INSERT INTO game_moves (table_id, n, seat, action, roll)
+         VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 0, 0, 'p2', 88), ('AAAAAAAAAAAAAAAAAAAAAA', 1, 1, 'p1', 88)",
+    ] {
+        sqlx::query(sql).execute(&db).await.unwrap();
+    }
+    set_fresh(&state, "bob", true).await;
+    let (_, _, body) = get_raw(&state, Some("bob")).await;
+    let games = String::from_utf8(untar(&body)["games.json"].clone()).unwrap();
+    assert!(
+        games.contains("\"p1\"") && games.contains("AAAAAAAAAAAAAAAAAAAAAA"),
+        "{games}"
+    );
+    for theirs in ["p2", "alice", "seed", "roll", "77", "88"] {
+        assert!(!games.contains(theirs), "{theirs}: {games}");
     }
 }
 

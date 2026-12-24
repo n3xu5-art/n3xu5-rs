@@ -271,6 +271,10 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "media_kids",       // 0044, children's profiles
     "account_finishes", // 0043, finishing an account an invitation made
     "media_perf",       // 0045, how well the links run (MEDIA-PERF.md)
+    // 0046: games between people (GAMES-WITH-FRIENDS.md).
+    "game_tables",
+    "game_seats",
+    "game_moves",
 ];
 
 #[tokio::test]

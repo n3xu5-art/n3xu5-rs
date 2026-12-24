@@ -71,6 +71,10 @@ async fn main() -> anyhow::Result<()> {
                     Ok(n) => tracing::debug!("swept {n} site objects"),
                     Err(e) => tracing::warn!(error = %e, "sweeping site objects failed"),
                 }
+                match n3xu5_web::apps::friends::sweep(&db, &state.0.config.limits.games).await {
+                    Ok(n) => tracing::debug!("swept {n} games with friends"),
+                    Err(e) => tracing::warn!(error = %e, "sweeping games with friends failed"),
+                }
                 state.limiters().await.shrink();
             }
         });

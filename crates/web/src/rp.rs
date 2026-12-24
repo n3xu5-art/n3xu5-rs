@@ -44,9 +44,9 @@ use crate::{ClientIp, Tenant, oidc};
 /// signed-out member to sign in and back to the hub, and `portal` for private portals
 /// (`crate::portal`). `/auth/login` (JSON) isn't here: it's
 /// retired with the rest of in-app password handling.
-pub const APPS: [&str; 12] = [
+pub const APPS: [&str; 13] = [
     "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso", "portal",
-    "sites", "watch",
+    "sites", "watch", "games",
 ];
 const PENDING_TTL: i64 = 600;
 
@@ -63,6 +63,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// A site that signs in through an IdP: its tenant, the IdP tenant, and its client id.
+#[derive(Clone)]
 pub struct RpSite {
     tenant: Tenant,
     idp: Tenant,

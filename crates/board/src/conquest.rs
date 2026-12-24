@@ -134,6 +134,15 @@ pub struct Conquest {
     /// Seats knocked out, in the order they went.
     knocked: Vec<u8>,
     placing: Option<Placing>,
+    /// The dice of the last action, if it was an attack.
+    rolled: Option<Rolled>,
+}
+
+/// One attack's dice, highest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rolled {
+    pub attack: Vec<u32>,
+    pub defence: Vec<u32>,
 }
 
 /// The troops each seat spreads at setup (§3).
@@ -198,6 +207,7 @@ impl Conquest {
             round: 1,
             knocked: Vec::new(),
             placing: None,
+            rolled: None,
         };
         let mut left = vec![starting(seats); usize::from(seats)];
         loop {
@@ -249,6 +259,16 @@ impl Conquest {
 
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// The dice of the last action, if it was an attack.
+    pub fn rolled(&self) -> Option<&Rolled> {
+        self.rolled.as_ref()
+    }
+
+    /// Every die from here on comes from `seed`, whatever was rolled before.
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = Rng::new(seed);
     }
 
     pub fn owner(&self, node: Node) -> Option<Seat> {
@@ -386,10 +406,13 @@ impl Conquest {
         if dice == 0 || dice > MAX_DICE || u32::from(dice) > have - 1 {
             return Err(Illegal("not that many dice"));
         }
-        let attack: Vec<u32> = (0..dice).map(|_| self.rng.die(6)).collect();
+        let mut attack: Vec<u32> = (0..dice).map(|_| self.rng.die(6)).collect();
         let defending = self.troops(to).min(2);
-        let defence: Vec<u32> = (0..defending).map(|_| self.rng.die(6)).collect();
+        let mut defence: Vec<u32> = (0..defending).map(|_| self.rng.die(6)).collect();
         let (lost_a, lost_d) = compare(&attack, &defence);
+        attack.sort_unstable_by(|x, y| y.cmp(x));
+        defence.sort_unstable_by(|x, y| y.cmp(x));
+        self.rolled = Some(Rolled { attack, defence });
         self.set_troops(from, have.saturating_sub(lost_a).max(1));
         let left = self.troops(to).saturating_sub(lost_d);
         self.set_troops(to, left);
@@ -632,6 +655,7 @@ impl Play for Conquest {
         if self.placing.is_some() {
             return Err(Illegal("the game is over"));
         }
+        self.rolled = None;
         match (self.phase, *a) {
             (Phase::Reinforce(left), Action::Place(node)) => {
                 if !self.mine(node) {
@@ -851,6 +875,33 @@ mod tests {
             all.owner.fill(0);
             assert_eq!(all.reachable(0, Node(0)).len(), nodes);
         }
+    }
+
+    #[test]
+    fn after_a_reseed_nothing_earlier_decides_the_dice() {
+        let mut game = Conquest::new(5, MapId::Ring, 2).expect("a game");
+        while let Phase::Reinforce(_) = game.phase() {
+            let a = game.legal()[0];
+            game.apply(&a).expect("legal");
+        }
+        let attack = game
+            .legal()
+            .into_iter()
+            .find(|a| matches!(a, Action::Attack { dice: 3, .. }));
+        let attack = attack.expect("an attack");
+        let roll = |history: u64, seed: u64| {
+            let mut g = game.clone();
+            g.reseed(history);
+            g.reseed(seed);
+            g.apply(&attack).expect("legal");
+            let rolled = g.rolled().expect("dice were rolled").clone();
+            assert!(rolled.attack.is_sorted_by(|a, b| a >= b), "highest first");
+            g.apply(&Action::EndPhase).expect("legal");
+            assert_eq!(g.rolled(), None, "only the last action's dice");
+            rolled
+        };
+        assert_eq!(roll(1, 9), roll(2, 9));
+        assert!((0..20).any(|s| roll(1, s) != roll(1, 9)));
     }
 
     #[test]

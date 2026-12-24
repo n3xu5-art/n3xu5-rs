@@ -36,7 +36,7 @@ async fn a_new_game_redirects_to_a_link_and_the_page_lists_every_territory() {
         let region = shown(region);
         assert!(page.body.contains(&format!("<h3>{region}")), "{region}");
     }
-    assert!(page.body.contains("<h2>Your move</h2>"));
+    assert!(page.body.contains(">Your move</h2>"));
     assert!(!links(&page.body).is_empty());
 }
 

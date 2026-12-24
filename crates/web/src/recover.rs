@@ -575,7 +575,7 @@ async fn reset(
             .await?;
     }
     tx.commit().await?;
-    tracing::info!(user_id, method = via.name(), "password reset by recovery");
+    tracing::info!(method = via.name(), "password reset by recovery");
     if let Some(to) = outside_address(state, db, user_id).await? {
         let _ = state
             .0

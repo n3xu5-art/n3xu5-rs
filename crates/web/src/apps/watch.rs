@@ -648,11 +648,11 @@ async fn put_on(
             // Never the account that already has the name: it is someone else's until the owner
             // says otherwise.
             let free = |n: &str| !all.iter().any(|a: &Account| a.name.eq_ignore_ascii_case(n));
-            let name = if free(handle) {
-                handle.to_string()
-            } else {
-                format!("{handle}.n3xu5")
-            };
+            let name = std::iter::once(handle.to_string())
+                .chain(std::iter::once(format!("{handle}.n3xu5")))
+                .chain((2..100).map(|n| format!("{handle}.n3xu5.{n}")))
+                .find(|n| free(n))
+                .unwrap_or_else(|| handle.to_string());
             match media.new_account(&link.upstream, &key, &name).await {
                 Ok(a) => (a, true),
                 Err(e) => return Ok(Err(trouble(&e))),

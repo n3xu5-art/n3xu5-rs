@@ -781,6 +781,8 @@ async fn people(
                             .is_err(),
                         None => true,
                     };
+                    // Where Jellyfin's own accounts may sign in, it still could until now.
+                    media.cut(link.id, Some(&account));
                 }
             }
             let s = match (left, kept, link.local_accounts) {

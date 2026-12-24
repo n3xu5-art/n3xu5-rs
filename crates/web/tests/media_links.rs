@@ -183,6 +183,10 @@ async fn jellyfin() -> (Shared, String, String) {
             Json(json!({ "Id": "f".repeat(32), "ServerName": "attic", "Version": "12.4.0" }))
         }))
         .route("/Branding/Configuration", get(|| async { Json(json!({ "LoginDisclaimer": "Be kind." })) }))
+        .route("/slow", get(|| async {
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            "at last"
+        }))
         .route("/QuickConnect/Initiate", post(initiate))
         .route("/QuickConnect/Connect", get(connect))
         .route("/QuickConnect/Authorize", post(authorize))
@@ -1136,7 +1140,7 @@ async fn a_deleted_account_takes_its_key_and_accounts_out_of_jellyfins() {
         let leaving = n3xu5_web::media::Leaving::of(&state, &db, id)
             .await
             .unwrap();
-        leaving.go(state.0.media.as_ref().unwrap()).await;
+        leaving.go(&state, state.0.media.as_ref().unwrap()).await;
         let j = jf.lock().unwrap();
         assert_eq!((j.users.len(), j.keys.len()), (users, keys), "{handle}");
     }
@@ -1237,4 +1241,41 @@ async fn a_handle_no_host_name_can_hold_gets_no_address() {
         )
         .await;
     assert!(r.body.contains("part of a web address"), "{}", r.body);
+}
+
+/// Someone losing access refuses what was on its way to them, and nothing of anyone else's.
+#[tokio::test]
+async fn an_answer_on_its_way_is_checked_again() {
+    let (state, _) = connected("").await;
+    add(&state, "alice").await;
+    let (a, b) = (
+        session_by_code(&state, "alice").await,
+        session_by_code(&state, "bob").await,
+    );
+    let mut bob = member(&state, "bob");
+    let page = bob.get("/watch").await;
+    let alice = cap(&page.body, r#"name="user" value="(\d+)""#);
+    let (ha, hb) = (auth(&a), auth(&b));
+    let (ha, hb) = ([("authorization", &*ha)], [("authorization", &*hb)]);
+    let (hers, his, _) = tokio::join!(
+        at_link(&state, AWAY_IP, "GET", "/slow", &ha, None),
+        at_link(&state, HOME_IP, "GET", "/slow", &hb, None),
+        async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            bob.post("/watch/people", &[("do", "remove"), ("user", &alice)])
+                .await
+        },
+    );
+    assert_eq!(hers.status, StatusCode::UNAUTHORIZED);
+    assert_eq!((his.status, &*his.body), (StatusCode::OK, "at last"));
+}
+
+#[tokio::test]
+async fn a_service_worker_comes_only_from_jellyfins_own_pages() {
+    let (state, _) = connected("").await;
+    let h = [("service-worker", "script")];
+    let r = at_link(&state, HOME_IP, "GET", "/robots.txt", &h, None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = at_link(&state, HOME_IP, "GET", "/web/index.html", &h, None).await;
+    assert_eq!(r.status, StatusCode::OK);
 }

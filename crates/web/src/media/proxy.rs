@@ -66,9 +66,10 @@ const NOT_THEIRS: [HeaderName; 4] = [
     HeaderName::from_static("clear-site-data"),
     HeaderName::from_static("service-worker-allowed"),
 ];
-/// How long the member's machine may take to start an answer. Starting to convert a film takes
-/// seconds; a computer that went to sleep mid-connection never answers at all.
-const START: Duration = Duration::from_secs(120);
+/// How long the member's machine may take to start an answer. Jellyfin gives itself half an hour
+/// to pull the subtitles out of a film; a machine that is gone is noticed sooner, by its silence
+/// (`Media::new`).
+const START: Duration = Duration::from_secs(1800);
 /// The most of an answer that is read when it has to be looked at.
 const MAX_LOOK: usize = 1024 * 1024;
 
@@ -233,8 +234,11 @@ async fn may_use(
     let who = match media.token(link.id, &hash) {
         Some(known) => known,
         None => {
-            // Asking costs the member's machine a request, so made-up sessions run out.
-            if !state.limiters().await.allow(Bucket::SiteRead, ip) {
+            // Asking costs the member's machine a request, so made-up sessions run out. One it has
+            // vouched for before isn't made up.
+            if !media.has_known(link.id, &hash)
+                && !state.limiters().await.allow(Bucket::SiteRead, ip)
+            {
                 return Err(slow_down().into());
             }
             let who = media
@@ -246,21 +250,51 @@ async fn may_use(
         }
     };
     let Some(who) = who else { return Ok(None) };
+    let may = on_link(state, link, &who).await?;
+    Ok(may.then_some(who))
+}
+
+/// Whether this Jellyfin account may use the link.
+async fn on_link(state: &AppState, link: &Link, who: &str) -> Result<bool, Stop> {
     let disabled: Option<bool> = sqlx::query_scalar(
         "SELECT u.disabled != 0 FROM media_people p JOIN users u ON u.id = p.user_id
           WHERE p.link_id = ? AND p.jf_user = ?",
     )
     .bind(link.id)
-    .bind(&who)
+    .bind(who)
     .fetch_optional(&state.db().await)
     .await
     .map_err(|e| Stop::from(AppError::from(e).into_response()))?;
-    let may = match disabled {
+    Ok(match disabled {
         Some(disabled) => !disabled,
         // On nobody's list: one of Jellyfin's own, if the owner lets those in.
         None => link.local_accounts,
+    })
+}
+
+/// Whether what passed the gate still would, asked once more because someone lost access while it
+/// was on its way. `who` is the account it is for; with none it was a media file for `from`, or
+/// something anyone may have.
+async fn still_may(
+    state: &AppState,
+    media: &Media,
+    link: i64,
+    who: Option<&str>,
+    near: Option<&str>,
+) -> Result<bool, Stop> {
+    let internal = |e: AppError| Stop::from(e.into_response());
+    let db = state.db().await;
+    let Some(link) = Link::by_id(&db, link).await.map_err(internal)? else {
+        return Ok(false);
     };
-    Ok(may.then_some(who))
+    if !link.open() || super::held(&db, link.user_id).await.map_err(internal)? {
+        return Ok(false);
+    }
+    match (who, near) {
+        (Some(who), _) => on_link(state, &link, who).await,
+        (None, Some(from)) => Ok(media.is_nearby(link.id, from)),
+        (None, None) => Ok(true),
+    }
 }
 
 /// The member's machine didn't answer.
@@ -329,7 +363,10 @@ async fn answer(
     if path == "/" || path == "/n3xu5" || path.starts_with("/n3xu5/") {
         return Ok(signin::serve(state, media, &link, coop, &path, ip, req).await);
     }
-    if never(&path) || (path == BY_PASSWORD && !link.local_accounts) {
+    // A page's script may keep answering for part of this host from then on (a service worker).
+    // Jellyfin's own lives under `/web/`; one from anywhere else could stand in for `/n3xu5/`.
+    let worker = req.headers().contains_key("service-worker") && !path.starts_with("/web/");
+    if worker || never(&path) || (path == BY_PASSWORD && !link.local_accounts) {
         return Ok(text(
             StatusCode::FORBIDDEN,
             "That isn't open through this link.",
@@ -347,15 +384,15 @@ async fn answer(
         Some(s) => may_use(state, media, &link, s, ip).await?,
         None => None,
     };
+    let mut near = false;
     if who.is_some() {
-        media.mark_nearby(link.id, &from);
+        media.mark_nearby(link.id, &from, cuts);
     } else {
-        if !limiters.allow(Bucket::SiteRead, ip) {
+        near = session.is_none() && media_file(&method, &path) && media.is_nearby(link.id, &from);
+        if !near && !limiters.allow(Bucket::SiteRead, ip) {
             return Ok(slow_down());
         }
         let open = for_strangers(&method, &path) || (path == BY_PASSWORD && link.local_accounts);
-        let near =
-            session.is_none() && media_file(&method, &path) && media.is_nearby(link.id, &from);
         // Jellyfin opens its event socket on any path that asks for one, `/system/ping` too.
         if (!open && !near) || upgrades(req.headers()) {
             return Ok(unauthorized());
@@ -373,13 +410,19 @@ async fn answer(
         .and_then(|v| v.to_str().ok())
         .is_some_and(|u| u.contains("Mozilla/"));
     let res = pass_on(media, &link, req, host, ip, look).await?;
-    let sending = Sending::new(media.load(link.id), who);
-    if media.cuts.load(Ordering::SeqCst) != cuts {
-        // Someone lost access while this was on its way. It may not be this one: ask again.
-        let mut r = text(StatusCode::SERVICE_UNAVAILABLE, "Try again.");
-        r.headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
-        return Ok(r);
+    let sending = Sending::new(media.load(link.id), who.clone());
+    // From here a cut finds it on the list. One that came while it was on its way didn't.
+    if media.cuts.load(Ordering::SeqCst) != cuts
+        && !still_may(
+            state,
+            media,
+            link.id,
+            who.as_deref(),
+            near.then_some(from.as_str()),
+        )
+        .await?
+    {
+        return Ok(unauthorized());
     }
     let res = match res {
         Passed::Answer(r) => counted(media, r, sending),

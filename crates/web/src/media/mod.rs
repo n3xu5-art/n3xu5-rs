@@ -148,8 +148,8 @@ pub struct Leaving {
     cuts: Vec<(i64, Option<String>)>,
     /// Their own Jellyfin's address and key.
     key: Option<(String, String)>,
-    /// Accounts n3xu5 made for them in others': address, key, account.
-    accounts: Vec<(String, String, String)>,
+    /// Accounts n3xu5 made for them in others': whose link, and the account.
+    accounts: Vec<(Link, String)>,
 }
 
 impl Leaving {
@@ -165,11 +165,15 @@ impl Leaving {
         .await?;
         let mut accounts = Vec::new();
         for (link, account) in made {
-            if let Some(l) = Link::by_id(db, link).await?
-                && let Some(key) = l.api_key(state)
-            {
-                accounts.push((l.upstream, key, account));
-            }
+            // Its owner may be disabled; the account is there all the same.
+            let l: Option<Link> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "{} WHERE l.id = ?",
+                LINK.replace(" AND u.disabled = 0", "")
+            )))
+            .bind(link)
+            .fetch_optional(db)
+            .await?;
+            accounts.extend(l.map(|l| (l, account)));
         }
         Ok(Leaving {
             cuts: places_of(db, user).await?,
@@ -180,15 +184,20 @@ impl Leaving {
 
     /// End what they were watching, give their Jellyfin its key back and delete the accounts
     /// made for them. A Jellyfin that is off keeps its own, as `/watch` says of removing someone.
-    pub async fn go(self, media: &Media) {
+    pub async fn go(self, state: &AppState, media: &Media) {
         for (link, who) in &self.cuts {
             media.cut(*link, who.as_deref());
         }
         if let Some((up, key)) = self.key {
             let _ = media.drop_key(&up, &key).await;
         }
-        for (up, key, account) in self.accounts {
-            let _ = media.delete_account(&up, &key, &account).await;
+        for (link, account) in self.accounts {
+            if let Some(key) = link.api_key(state) {
+                let _ = media.delete_account(&link.upstream, &key, &account).await;
+            }
+            // Until then Jellyfin still knew it, and where Jellyfin's own accounts may sign in
+            // that was enough.
+            media.cut(link.id, Some(&account));
         }
     }
 }
@@ -344,6 +353,12 @@ impl Media {
         let mut http = HttpConnector::new();
         http.set_nodelay(true);
         http.set_connect_timeout(Some(Duration::from_secs(5)));
+        // A computer that went to sleep says nothing, so ask whether it is still there.
+        http.set_keepalive(Some(Duration::from_secs(30)));
+        http.set_keepalive_interval(Some(Duration::from_secs(10)));
+        http.set_keepalive_retries(Some(3));
+        #[cfg(target_os = "linux")]
+        http.set_tcp_user_timeout(Some(Duration::from_secs(60)));
         Ok(Media {
             client: Client::builder(TokioExecutor::new())
                 .pool_idle_timeout(Duration::from_secs(30))
@@ -390,6 +405,13 @@ impl Media {
         (*until > Instant::now()).then(|| who.clone())
     }
 
+    /// Whether Jellyfin has vouched for this session before, if not lately.
+    fn has_known(&self, link: i64, hash: &str) -> bool {
+        lock(&self.tokens)
+            .get(&(link, hash.to_string()))
+            .is_some_and(|(_, who)| who.is_some())
+    }
+
     fn remember_token(&self, link: i64, hash: String, who: Option<String>) {
         let now = Instant::now();
         let life = if who.is_some() { TOKEN_GOOD } else { TOKEN_BAD };
@@ -403,9 +425,14 @@ impl Media {
         t.insert((link, hash), (now + life, who));
     }
 
-    fn mark_nearby(&self, link: i64, from: &str) {
+    /// `cuts` is the count from before the request was let in: if access has been taken away
+    /// since, this address may be the one that lost it.
+    fn mark_nearby(&self, link: i64, from: &str, cuts: u64) {
         let now = Instant::now();
         let mut n = lock(&self.nearby);
+        if self.cuts.load(Ordering::SeqCst) != cuts {
+            return;
+        }
         if n.len() >= MAP_MAX {
             n.retain(|_, until| *until > now);
             if n.len() >= MAP_MAX {
@@ -425,7 +452,7 @@ impl Media {
     /// sessions, and end what is being sent. `who` is the one Jellyfin account that lost it;
     /// `None` is everyone.
     pub fn cut(&self, link: i64, who: Option<&str>) {
-        // Counted first, so an answer that passed the gate just before sees it (`proxy::pass_on`).
+        // Counted first, so an answer that passed the gate just before sees it (`proxy::answer`).
         self.cuts.fetch_add(1, Ordering::SeqCst);
         lock(&self.tokens).retain(|(l, _), _| *l != link);
         lock(&self.nearby).retain(|(l, _), _| *l != link);

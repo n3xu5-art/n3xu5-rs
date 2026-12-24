@@ -73,7 +73,8 @@ Paths are read the way Jellyfin's router reads them (decoded once, any case, old
 that could mean something else there than here is refused. A request with two different sessions is
 refused. Cookies pass in neither direction, and a member's machine can't clear n3xu5's either
 (`Clear-Site-Data`). A film can take two hours to send, so taking access away also ends what is being
-sent: removing someone, turning a link off, a hold, closing an account. Where requests go is an address the operator typed, inside
+sent: removing someone, turning a link off, a hold, closing an account. Streams with no session are
+ended too, whoever they are for, so someone else's television may have to press play again. Where requests go is an address the operator typed, inside
 the operator's networks (`[media] networks`, the tailnet by default), so the link can't be turned on
 anything else on the box. Moving an address drops the key: it goes only to the machine it came from.
 

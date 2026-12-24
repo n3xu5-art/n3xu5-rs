@@ -1,9 +1,11 @@
 //! RS-145 step 1: 0038 (`shares`) applies to a database at 0037 that holds data, backfills from
 //! the columns it replaces as SHARING §8 says, and deletes shares with their object (§3.4).
 
+use std::borrow::Cow;
 use std::str::FromStr;
 
 use sqlx::SqlitePool;
+use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 async fn at_0037() -> SqlitePool {
@@ -429,5 +431,115 @@ async fn the_mirror_keeps_shares_in_step_with_the_old_columns() {
             from_old_columns(&db).await,
             "after: {step}"
         );
+    }
+}
+
+async fn schema(db: &SqlitePool) -> Vec<(String, Option<String>)> {
+    sqlx::query_as("SELECT name, sql FROM sqlite_master ORDER BY type, name")
+        .fetch_all(db)
+        .await
+        .unwrap()
+}
+
+/// The rows of the tables 0041 on added, as text.
+async fn media(db: &SqlitePool) -> Vec<String> {
+    let mut out = Vec::new();
+    for sql in [
+        "SELECT id || upstream || user_id FROM media_links",
+        "SELECT link_id || ':' || user_id || jf_user FROM media_people ORDER BY 1",
+        "SELECT token_hash || user_id || expires_at FROM media_invites",
+        "SELECT link_id || month || bytes FROM media_usage",
+        "SELECT token_hash || user_id FROM account_finishes",
+        "SELECT id || handle || unfinished || coalesce(invited_by, '-') FROM users ORDER BY id",
+    ] {
+        out.extend(
+            sqlx::query_scalar::<_, String>(sql)
+                .fetch_all(db)
+                .await
+                .unwrap(),
+        );
+    }
+    out
+}
+
+/// The live server has had 0041 to 0043 since 12-24, with rows in them, and takes 0038 after them.
+/// The shares and the schema come out as in order, and nothing of the later tables' changes.
+#[tokio::test]
+async fn a_database_already_ahead_gets_the_same_shares() {
+    // Gil, crew by an administrator's hand, will be a guest where 0043 is in.
+    let gil = "INSERT INTO users (id, handle, pass_hash, role, invited_by) VALUES (4, 'gil', '!', 'user', 1);
+               INSERT INTO grants (user_id, scope, level, granted_by) VALUES (4, 'crew:zines', 'read', 1);";
+    let in_order = at_0037().await;
+    fill(&in_order).await;
+    sqlx::raw_sql(gil).execute(&in_order).await.unwrap();
+    n3xu5_db::MIGRATOR.run(&in_order).await.unwrap();
+    let want = in_shares(&in_order).await;
+    assert!(want.iter().any(|s| s.0 == "calendar" && s.3 == Some(4)));
+
+    for ahead in [43, 45] {
+        let db = at_0037().await;
+        fill(&db).await;
+        sqlx::raw_sql(gil).execute(&db).await.unwrap();
+        let early = Migrator {
+            migrations: Cow::Owned(
+                n3xu5_db::MIGRATOR
+                    .iter()
+                    .filter(|m| m.version <= ahead && !(38..=40).contains(&m.version))
+                    .cloned()
+                    .collect(),
+            ),
+            ..Migrator::DEFAULT
+        };
+        early.run(&db).await.unwrap();
+        let there = schema(&db).await.iter().any(|(name, _)| name == "shares");
+        assert!(!there, "0038 comes last");
+        sqlx::raw_sql(
+            "UPDATE users SET unfinished = 1 WHERE id = 4;
+             INSERT INTO media_links (id, user_id, upstream, link_key) VALUES (1, 1, 'http://100.64.0.1:8096', 'k');
+             INSERT INTO media_people (link_id, user_id, jf_user, made_here) VALUES
+               (1, 1, '11111111111111111111111111111111', 0), (1, 4, '44444444444444444444444444444444', 1);
+             INSERT INTO media_invites (token_hash, link_id, expires_at, user_id) VALUES
+               ('6666666666666666666666666666666666666666666666666666666666666666', 1, 9999999999, 4);
+             INSERT INTO media_usage (link_id, month, bytes) VALUES (1, '2026-12', 5);
+             INSERT INTO account_finishes (token_hash, user_id, expires_at) VALUES
+               ('7777777777777777777777777777777777777777777777777777777777777777', 4, 9999999999);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        if ahead >= 45 {
+            sqlx::raw_sql(
+                "INSERT INTO media_kids (link_id, user_id, jf_user, name, rating, opens, closes, minutes, ahead)
+                   VALUES (1, 4, '55555555555555555555555555555555', 'Robin', 7, 0, 0, 60, 0);
+                 INSERT INTO media_perf VALUES (1, '2026-12-21', 'page', 1, 1, 0, 0, 0, 0);",
+            )
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        let before = media(&db).await;
+
+        n3xu5_db::MIGRATOR.run(&db).await.unwrap();
+        assert_eq!(in_shares(&db).await, want, "ahead at {ahead}");
+        assert_eq!(from_old_columns(&db).await, want, "ahead at {ahead}");
+        assert_eq!(media(&db).await, before, "ahead at {ahead}");
+        assert_eq!(schema(&db).await, schema(&in_order).await);
+        let broken = sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        assert!(broken.is_empty(), "ahead at {ahead}");
+
+        // The mirror works there too, and a guest takes their shares and their children along.
+        exec(&db, "UPDATE events SET visibility = 'public' WHERE id = 11").await;
+        exec(&db, "DELETE FROM users WHERE id = 4").await;
+        let now = in_shares(&db).await;
+        assert_eq!(now, from_old_columns(&db).await, "ahead at {ahead}");
+        assert!(!now.iter().any(|s| s.3 == Some(4)));
+        let kids: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media_kids")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(kids, 0);
     }
 }

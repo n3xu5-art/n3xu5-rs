@@ -49,14 +49,15 @@ pub enum Caller<'a> {
 }
 
 impl<'a> Caller<'a> {
-    /// The caller for a request: a member when signed in, else anonymous.
+    /// The caller for a request: a member when signed in, else anonymous. A guest who hasn't
+    /// finished joining (`Stage::Watch`) is no member: whoever invited them can sign in as them.
     pub fn of(session: Option<&Session>) -> Caller<'a> {
         match session {
-            Some(s) => Caller::Member {
+            Some(s) if !s.unfinished => Caller::Member {
                 id: s.user_id.0,
                 admin: s.role == AccountRole::Admin,
             },
-            None => Caller::Anonymous,
+            _ => Caller::Anonymous,
         }
     }
 }

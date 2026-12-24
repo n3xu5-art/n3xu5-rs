@@ -180,6 +180,64 @@ async fn deleting_removes_the_data_keeps_threads_and_retires_the_handle() {
     assert!(r.body.contains("that handle is reserved"), "{}", r.body);
 }
 
+/// Everything bob shared, and everything shared with bob, goes with him (0038); what others share
+/// between themselves stays.
+#[tokio::test]
+async fn no_share_outlives_the_account() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let bob = count(&state, "SELECT id FROM users WHERE handle = 'bob'").await;
+    let alice = count(&state, "SELECT id FROM users WHERE handle = 'alice'").await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO projects (id, name) VALUES ('zines', 'Zines'), ('me:{bob}', 'bob');
+         INSERT INTO events (id, project, title, starts_at, uid, created_by, visibility) VALUES
+           (900, 'me:{bob}', 'his', 0, 'u900', {bob}, 'public'),
+           (901, 'zines', 'hers', 0, 'u901', {alice}, 'public');
+         INSERT INTO calendar_shares (event_id, shared_by, shared_with) VALUES
+           (900, {bob}, {alice}), (901, {alice}, {bob});
+         INSERT INTO grants (user_id, scope, granted_by) VALUES
+           ({bob}, 'crew:zines', {alice}), ({alice}, 'crew:zines', {bob});
+         UPDATE users SET cal_token = '1111111111111111111111111111111111111111111111111111111111111111'
+          WHERE id = {bob};
+         INSERT INTO user_pages (user_id, slug, r2_key, published) VALUES ({bob}, 'notes', 'k', 1);
+         INSERT INTO sites (id, host_user, name) VALUES (20, {bob}, 'his'), (21, {alice}, 'hers');
+         INSERT INTO site_versions (id, site_id, state, secret_hash, expires_at, made_by) VALUES
+           (30, 20, 'draft', '2222222222222222222222222222222222222222222222222222222222222222', 9999999999, {bob}),
+           (31, 21, 'draft', '3333333333333333333333333333333333333333333333333333333333333333', 9999999999, {bob});
+         INSERT INTO site_people (site_id, user_id, role, invited_by) VALUES
+           (20, {bob}, 'owner', NULL), (20, {alice}, 'editor', {bob}),
+           (21, {alice}, 'owner', {bob}), (21, {bob}, 'editor', {alice});"
+    )))
+    .execute(&db)
+    .await
+    .unwrap();
+    assert!(count(&state, "SELECT COUNT(*) FROM shares").await >= 14);
+
+    let r = member(&state, "bob", true)
+        .await
+        .post("/account/delete", &[("confirm", "bob")])
+        .await;
+    assert!(r.body.contains("account deleted"), "{}", r.body);
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT object_kind || ' ' || object_id || ' ' || grantee || ' ' || role FROM shares
+          WHERE created_by IS NOT ?1 AND grantee_id IS NOT ?1 ORDER BY 1",
+    )
+    .bind(bob)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        [
+            "calendar zines person write",
+            "event 901 anyone read",
+            "site 21 person manage",
+            "site_version 31 link comment",
+        ]
+    );
+    assert_eq!(count(&state, "SELECT COUNT(*) FROM shares").await, 4);
+}
+
 #[tokio::test]
 async fn it_needs_a_fresh_sign_in_and_the_last_admin_cannot() {
     let (_, state) = Client::new().await;

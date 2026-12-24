@@ -36,12 +36,10 @@ async fn instance_limits(msg: u32, extra: &str, limits: &[(&str, Value)]) -> App
     for (k, v) in limits {
         seed["rate_limits"][*k] = v.clone();
     }
-    let path = std::env::temp_dir().join(format!(
-        "{SEED_LIMITS}-{}-{}-{msg}-{}.json",
-        env!("CARGO_CRATE_NAME"),
-        std::process::id(),
-        limits.len()
-    ));
+    // A file for each call: tests run as threads under `cargo test`, and each removes its own.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("{SEED_LIMITS}-{}-{n}.json", std::process::id()));
     std::fs::write(&path, seed.to_string()).unwrap();
     let config = Config::from_toml(&format!(
         r#"

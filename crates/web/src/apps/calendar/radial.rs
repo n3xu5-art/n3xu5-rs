@@ -24,9 +24,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use sqlx::SqlitePool;
 
-use super::{
-    Ev, FEED_HINT, MONTHS, esc, expand, fmt_when, jsdate, project_ids, query_param, visible,
-};
+use super::{Ev, FEED_HINT, MONTHS, esc, expand, fmt_when, jsdate, query_param, visible};
 use crate::access::Caller;
 use crate::error::AppError;
 use crate::session::Session;

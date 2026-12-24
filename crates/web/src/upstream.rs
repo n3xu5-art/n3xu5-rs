@@ -755,7 +755,7 @@ async fn callback(
             )
         }
         Some(l) if l.disabled != 0 => {
-            tracing::info!(provider = %up.id, user_id = l.user_id, "upstream sign-in: account disabled");
+            tracing::info!(provider = %up.id, "upstream sign-in: account disabled");
             message(
                 host,
                 StatusCode::FORBIDDEN,
@@ -773,7 +773,7 @@ async fn callback(
             {
                 return AppError::from(e).into_response();
             }
-            tracing::info!(provider = %up.id, user_id = l.user_id, "upstream sign-in");
+            tracing::info!(provider = %up.id, "upstream sign-in");
             let return_to = row.return_to.as_deref().filter(|r| valid_return_to(r));
             match crate::idp::begin_session(&state, &db, l.user_id, &l.role, return_to, "fed").await
             {
@@ -1019,7 +1019,7 @@ async fn join(
         Ok(Err(Some(e))) => return again(e),
         Err(e) => return e.into_response(),
     };
-    tracing::info!(provider = %h.provider, user_id = id, "upstream join");
+    tracing::info!(provider = %h.provider, "upstream join");
     let return_to = h.return_to.as_deref().filter(|r| valid_return_to(r));
     let signed_in = match crate::idp::begin_session(&state, &db, id, "user", return_to, "fed").await
     {
@@ -1208,7 +1208,7 @@ async fn finish_link(
 ) -> Response {
     let db = state.db().await;
     let say = |status: StatusCode, msg: &str| {
-        tracing::info!(provider = %up.id, user_id, "upstream link refused");
+        tracing::info!(provider = %up.id, "upstream link refused");
         message(host, status, "Not linked", msg, "/")
     };
     match crate::idp::current(&db, headers).await {
@@ -1257,7 +1257,7 @@ async fn finish_link(
             .await;
     match inserted {
         Ok(_) => {
-            tracing::info!(provider = %up.id, user_id, "upstream link");
+            tracing::info!(provider = %up.id, "upstream link");
             crate::idp::redirect("/")
         }
         // A race on the subject, or a second link to the same provider.
@@ -1317,7 +1317,7 @@ async fn unlink(
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        tracing::info!(provider = %provider, user_id = s.user_id, "upstream unlink");
+        tracing::info!(provider = %provider, "upstream unlink");
         Ok(Some(true))
     }
     .await;

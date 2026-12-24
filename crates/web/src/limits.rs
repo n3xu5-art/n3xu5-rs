@@ -391,6 +391,10 @@ pub struct Retention {
     pub site_blob_grace_secs: i64,
     /// Days a group's deleted file stays in its trash.
     pub group_trash_days: i64,
+    /// Days a finished support ticket's words are kept after the last change to it.
+    pub closed_ticket_days: i64,
+    /// Days the record of a used or expired invite is kept.
+    pub used_invite_days: i64,
 }
 
 impl Default for Retention {
@@ -399,6 +403,8 @@ impl Default for Retention {
             unclaimed_upload_hours: 24,
             site_blob_grace_secs: 3600,
             group_trash_days: 30,
+            closed_ticket_days: 30,
+            used_invite_days: 30,
         }
     }
 }

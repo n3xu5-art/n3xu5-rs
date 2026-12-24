@@ -3,8 +3,8 @@
 //! missing one; deleting it only frees space (and, for `sessions`, the `client_key` that
 //! `KEYS.md` promises goes with the session). `n3xu5d` calls this once at start and then hourly.
 //!
-//! Deliberately not here: `invites` and `sso_tickets` are records with their own lifecycle, and
-//! `key_rotations` is read without an expiry filter.
+//! [`keep_less`] is the other half: rows that never expire by themselves but have done their job.
+//! Whoever runs the server can read them, so they go (`docs/design/OPERATOR-BLIND.md`).
 
 use n3xu5_store::{Key, Namespace, Store, StoreError};
 use sqlx::SqlitePool;
@@ -29,6 +29,9 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
         "DELETE FROM oidc_refresh WHERE expires_at < unixepoch()",
         "DELETE FROM media_invites WHERE expires_at < unixepoch()",
         "DELETE FROM account_finishes WHERE expires_at < unixepoch()",
+        "DELETE FROM key_rotations WHERE expires_at < unixepoch()",
+        // From the reference; n3xu5d issues none.
+        "DELETE FROM sso_tickets WHERE expires_at < unixepoch()",
     ] {
         gone += sqlx::query(statement)
             .execute(&mut *tx)
@@ -49,6 +52,59 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
     .await?
     .rows_affected();
     Ok(gone)
+}
+
+/// Drop what no page shows any more and nothing needs: words, and who did what with whom. Returns
+/// how many rows changed. One transaction.
+pub async fn keep_less(
+    db: &SqlitePool,
+    keep: &crate::limits::Retention,
+) -> Result<u64, sqlx::Error> {
+    const DAY: i64 = 86_400;
+    let mut tx = db.begin().await?;
+    let mut changed = 0;
+    for (statement, days) in [
+        // A finished ticket and its messages (by cascade). Not one behind a safety event, which is
+        // preserved, nor one whose report still slows a member: they may contest it.
+        (
+            "DELETE FROM tickets WHERE status IN ('closed', 'resolved') AND updated_at < unixepoch() - ?
+                AND NOT EXISTS (SELECT 1 FROM safety_events e WHERE e.ticket_id = tickets.id)
+                AND NOT EXISTS (SELECT 1 FROM report_targets r
+                                 WHERE r.ticket_id = tickets.id AND r.decision = 'upheld')",
+            keep.closed_ticket_days,
+        ),
+        (
+            "DELETE FROM invites WHERE expires_at < unixepoch() - ?1
+                OR (used_by IS NOT NULL AND created_at < unixepoch() - ?1)",
+            keep.used_invite_days,
+        ),
+    ] {
+        changed += sqlx::query(statement)
+            .bind(days.saturating_mul(DAY))
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    }
+    for statement in [
+        // Deleted means deleted: these were hidden from everyone but a reader of the database.
+        "UPDATE forum_posts SET body = '' WHERE body != '' AND (deleted_at IS NOT NULL
+            OR thread_id IN (SELECT id FROM forum_threads WHERE deleted_at IS NOT NULL))",
+        "UPDATE forum_threads SET title = '' WHERE title != '' AND deleted_at IS NOT NULL",
+        // Only an unfinished guest needs to be known by who asked them in (`apps::watch`).
+        "UPDATE users SET invited_by = NULL WHERE invited_by IS NOT NULL AND unfinished = 0",
+        // The Monday (UTC) its week began: enough to find accounts nobody uses. Which evenings
+        // someone is here isn't n3xu5's to keep.
+        "UPDATE users SET last_sign_in = last_sign_in - (last_sign_in - 345600) % 604800
+          WHERE (last_sign_in - 345600) % 604800 != 0",
+        "DELETE FROM media_usage WHERE month < strftime('%Y-%m', 'now', 'start of month', '-1 month')",
+    ] {
+        changed += sqlx::query(statement)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    }
+    tx.commit().await?;
+    Ok(changed)
 }
 
 // How long an unnamed site blob is kept before the sweep takes it

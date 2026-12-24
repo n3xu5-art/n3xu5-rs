@@ -13,8 +13,11 @@
 #
 #   n3xu5d-backup.sh              nightly: hot snapshot inside the running container
 #   n3xu5d-backup.sh --stopped    before a deploy, with the container already stopped: a cold
-#                                 copy, also kept unencrypted in /opt/n3xu5d/snapshots (newest 5)
-#                                 so a rollback doesn't need the age key
+#                                 copy, also kept unencrypted in /opt/n3xu5d/snapshots so a
+#                                 rollback doesn't need the age key
+#
+# Once a backup is safely in B2, whatever in /opt/n3xu5d/snapshots is over two weeks old goes,
+# copies made by hand included: they hold members' data in the open, deleted data with it.
 set -Eeuo pipefail
 umask 077
 ROOT=/opt/n3xu5d
@@ -78,9 +81,6 @@ if [ "$MODE" = cold ]; then
   mkdir -p "$SNAPDIR"
   cp "$TMP/$NAME" "$SNAPDIR/pre-deploy-$NAME"
   log "kept $SNAPDIR/pre-deploy-$NAME"
-  # Newest five pre-deploy copies stay; older ones go (they're also in B2, encrypted).
-  find "$SNAPDIR" -maxdepth 1 -name 'pre-deploy-n3xu5d-*.tar' -printf '%T@ %p\n' \
-    | sort -rn | tail -n +6 | cut -d' ' -f2- | while read -r old; do rm -f -- "$old"; log "pruned $old"; done
 fi
 
 age -R "$RECIPIENT_FILE" -o "$TMP/$NAME.age" "$TMP/$NAME"
@@ -103,4 +103,8 @@ for t in "${tiers[@]}"; do
   "${RC[@]}" check "$TMP" "B2S3:$B2_BUCKET/$t" --include "$NAME.age" --one-way || fail "verification of $t/$NAME.age failed"
   log "uploaded+verified $t/$NAME.age"
 done
+if [ -d "$SNAPDIR" ]; then
+  find "$SNAPDIR" -mindepth 1 -maxdepth 1 -type f -mtime +13 -print -delete \
+    | while read -r old; do log "pruned $old"; done
+fi
 log "success"

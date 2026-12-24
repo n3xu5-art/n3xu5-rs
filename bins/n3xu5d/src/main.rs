@@ -49,6 +49,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(n) => tracing::debug!("purged {n} expired rows"),
             Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
         }
+        keep_less(&state).await;
         if let Err(e) = n3xu5_web::apps::invite::after_a_restart(&db).await {
             tracing::warn!(error = %e, "invitations cut off by the restart stay used");
         }
@@ -71,10 +72,10 @@ async fn main() -> anyhow::Result<()> {
                     Ok(n) => tracing::debug!("swept {n} site objects"),
                     Err(e) => tracing::warn!(error = %e, "sweeping site objects failed"),
                 }
-                match n3xu5_web::apps::friends::sweep(&db, &state.0.config.limits.games).await {
-                    Ok(n) => tracing::debug!("swept {n} games with friends"),
-                    Err(e) => tracing::warn!(error = %e, "sweeping games with friends failed"),
-                }
+<<<<<<< HEAD
+=======
+                keep_less(&state).await;
+>>>>>>> origin/main
                 state.limiters().await.shrink();
             }
         });
@@ -102,6 +103,18 @@ async fn main() -> anyhow::Result<()> {
     }
     tracing::info!("n3xu5d stopped");
     Ok(())
+}
+
+async fn keep_less(state: &AppState) {
+    let keep = &state.0.config.limits.retention;
+    match n3xu5_web::purge::keep_less(&state.db().await, keep).await {
+        Ok(n) => tracing::debug!("{n} rows kept no longer than needed"),
+        Err(e) => tracing::warn!(error = %e, "dropping old rows failed"),
+    }
+    match n3xu5_web::apps::friends::sweep(&state.db().await, &state.0.config.limits.games).await {
+        Ok(n) => tracing::debug!("swept {n} games with friends"),
+        Err(e) => tracing::warn!(error = %e, "sweeping games with friends failed"),
+    }
 }
 
 /// Test mode wipes everything at `POST /__test/reset`, so it may only listen where that

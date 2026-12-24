@@ -246,3 +246,29 @@ The sampler's hires per game (against §6 unless named):
 - **Caveat:** the playouts use §6's rule, so the sampler judges a card by how §6 would use it afterwards;
   a card that needs careful play (Mentor's trash, which §6 never uses) is undervalued. Win counts against
   §6 are too high to show small cost effects; the hire counts are the signal.
+
+## 11. With friends (2026-12-24): what everyone sees
+
+Two to four people, or people and computers, play Commons at `/games/friends` (GAMES-WITH-FRIENDS.md) with the same
+engine and the same page as against the computer. What's public follows §6 ("its own hand and everyone's played
+cards and discards"):
+
+| Everyone sees | Only its own seat sees |
+|---|---|
+| Cards played, hired and taken for free, and what they give: actions, labour, hires, a choice still owed | Its hand |
+| Cards trashed, by name: they were face up on their way out | Which cards it drew |
+| Every discard, so also what a seat held unplayed when its turn ended | |
+| How many cards are in each hand and draw pile, turns taken, goodwill so far | |
+
+**Nobody sees** the order of a draw pile, their own included. Goodwill is public because every card that makes it was
+hired or taken in the open. Somebody who counts cards can sometimes work out a hand (once a draw pile is empty,
+what a seat owns less what lies open is what it holds); that is skill in every game of this kind, and the page doesn't do it
+for them.
+
+"What happened" says "You played Organiser and drew Garden and Potluck" to whoever played it, and "@bob played
+Organiser and drew 2 cards" to the others. With Mutual aid each seat is told what it drew itself. A turn that hired
+nobody says so.
+
+Playing a card that draws, and ending the turn (which draws the next hand), are each a form of their own. Labour
+draws nothing, so with friends one button plays all of it, and one goes on to hiring and plays it all: a turn with
+no action cards is three presses.

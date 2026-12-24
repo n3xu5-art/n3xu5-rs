@@ -11,6 +11,7 @@ use n3xu5_web::state::AppState;
 use regex::Regex;
 use tower::ServiceExt;
 
+pub mod friends;
 pub mod pgp_key;
 #[allow(unused_imports)] // only the tests that make keys use them
 pub use pgp_key::{TestKey, test_key};

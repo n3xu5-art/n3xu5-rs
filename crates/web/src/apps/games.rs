@@ -83,8 +83,8 @@ async fn list(app: App, State(state): State<AppState>) -> Result<Response, AppEr
     let body = format!(
         "<h1>games</h1>
 <p class=\"sub\">Free to play, with no account.</p>
-<p><a href=\"/games/friends\">Play Conquest with friends</a>. {friends}</p>
-<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer or your friends</span></a><a href=\"/games/commons\"><strong>Commons</strong><span>build a co-op from a deck of cards, against the computer</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
+<p><a href=\"/games/friends\">Play Conquest or Commons with friends</a>. {friends}</p>
+<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer or your friends</span></a><a href=\"/games/commons\"><strong>Commons</strong><span>build a co-op from a deck of cards, against the computer or your friends</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
 <p class=\"hint\">{}</p>",
         super::collection::CREDIT_FIRST
     );
@@ -123,6 +123,8 @@ pub(super) struct Eyes {
     pub base: String,
     /// A move is a button of the page's form `mv`, not a link.
     pub form: bool,
+    /// The computer is playing for them, so there's nothing for them to press.
+    pub away: bool,
 }
 
 impl Eyes {
@@ -133,7 +135,13 @@ impl Eyes {
             names: (0..seats).map(|s| seat_name(Seat(s))).collect(),
             base,
             form: false,
+            away: false,
         }
+    }
+
+    /// Whether it's theirs to move, given the seat to act.
+    pub fn to_move(&self, to_act: Option<Seat>) -> bool {
+        to_act == Some(self.me) && !self.away
     }
 
     pub fn name(&self, seat: Seat) -> &str {

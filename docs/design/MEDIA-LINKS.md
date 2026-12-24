@@ -117,23 +117,54 @@ where members' Jellyfins may be; `hosts` names single addresses that may be used
 that ends somewhere else on the box (`caddy:8097`). An admin gives a member an address on `/watch`, sees every link and
 its month, and can turn one off, which its owner can't undo.
 
-## 6. What is kept
+## 6. Members' own, with nobody's help (`media::tunnel`, `bins/n3xu5-link`)
+
+A member runs `n3xu5-link` beside their Jellyfin with a key from `/watch`. It keeps a few connections
+to n3xu5 waiting; n3xu5d takes one when it needs to reach that Jellyfin, and the program joins it to
+the one address it was started with.
+
+- **Nothing to open at home:** it calls out over HTTPS, an HTTP/1.1 `Upgrade` that Caddy passes on as
+  it does a WebSocket.
+- **n3xu5 reaches one port and nothing else.** The program decides where a connection goes. Nothing
+  n3xu5 says can name another address, so whoever ran n3xu5's server still couldn't look around a
+  member's home through it.
+- **The key** is 256 random bits, shown once and kept as a hash. A new one turns the old program away
+  and ends what it was carrying. Whoever holds it stands in for that Jellyfin: they are sent what n3xu5
+  and viewers send it, n3xu5's Jellyfin key and viewers' Jellyfin sessions among it. So after a leak,
+  a new key isn't all: connect again (which replaces n3xu5's Jellyfin key) and sign devices out in
+  Jellyfin. `/watch` says so.
+- **A member's program is a stranger's program.** It has to say it is there no faster than it should,
+  has `[limits.media] requests_per_link` requests open at most, and can hold up nobody's link but its own.
+- **Speed:** each connection is its own, so a film runs at the speed of the line. A burst (a page of
+  posters) says how many more it wants, and the program opens them.
+
+Caddy closes upgraded connections when its config is reloaded, so a reload stops films on these links
+until the player asks again; `stream_close_delay` in the catch-all would let them finish.
+
+`[media] members = true` lets any member set one up. It is off until Nova says so (§1's costs).
+Without it, an operator can still give one member a link that calls in, by leaving the address empty.
+
+**Ways not taken.** *SSH's reverse tunnels* (what Nova's laptop uses): each member would need a key on
+the box's own SSH, which can't be held to one socket each. *Joining the tailnet:* another service, a key
+to hand out and a program that wants to be the computer's VPN. *HTTP/2 streams over one connection:* two
+flow controls to tune against one line, and one more crate, for what a few connections do.
+
+## 7. What is kept
 
 `media_links`, `media_people`, `media_invites` (a hash), `media_usage` (bytes by link and month).
 Never who watched or what, on disk or in a log. In memory, for at most an hour: which addresses have
-used which link. The export has a member's own side (`watch.json`). Deleting an account deletes its
+used which link. The export has a member's own side (`watch.json`). A computer that calls in is known by the hash of its key. Deleting an account deletes its
 link, takes n3xu5's key out of their Jellyfin and deletes the accounts n3xu5 made for them in others',
 where those Jellyfins are on to be told.
 
-## 7. Left to do
+## 8. Left to do
 
-1. **Members without an operator's help:** a small program beside the Jellyfin that calls out to n3xu5
-   and holds a tunnel open, so nobody opens a port, joins a private network or needs an address typed
-   in. Next pull request.
+1. **Handing the program out:** `n3xu5-link` is built from source today. Before members use it, it needs
+   builds to download (Linux, Windows, macOS, a container image).
 2. A film's own address is cached by nobody on purpose; if posters over a slow line hurt, cache those.
 3. When Jellyfin gets OpenID Connect of its own (jellyfin discussion 16470), use it.
 
-## 8. Checking it by hand
+## 9. Checking it by hand
 
 Against a real Jellyfin, since the tests use a stand-in: `docker run jellyfin/jellyfin`, an n3xu5d in
 test mode with `[media] networks = ["127.0.0.0/8"]`, then: connect it with a code; add a member; open

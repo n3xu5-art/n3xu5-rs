@@ -428,6 +428,7 @@ max_files_per_post = 64
 mbit_per_link = 0                 # megabits a second one link may send; 0 is no cap
 mbit_total = 0                    # and all of them together
 people_per_link = 0               # 0 is no cap
+requests_per_link = 1000          # open at once, streams included; 0 is no cap
 invite_days = 14
 
 [limits.board]

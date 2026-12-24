@@ -190,6 +190,9 @@ pub struct MediaLimits {
     pub mbit_per_link: u32,
     /// Megabits a second all links may send together. 0: no cap.
     pub mbit_total: u32,
+    /// Requests one link may have open at once, streams and event sockets included, so one
+    /// member's computer that never answers can't use up the server's connections. 0: no cap.
+    pub requests_per_link: usize,
     /// People on one link. 0: no cap.
     pub people_per_link: i64,
     /// Days an invitation works.
@@ -201,6 +204,7 @@ impl Default for MediaLimits {
         MediaLimits {
             mbit_per_link: 0,
             mbit_total: 0,
+            requests_per_link: 1000,
             people_per_link: 0,
             invite_days: 14,
         }

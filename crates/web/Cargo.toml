@@ -52,6 +52,7 @@ n3xu5-api = { workspace = true }
 bytes = { workspace = true }
 
 [dev-dependencies]
+n3xu5-link = { workspace = true }
 getrandom = { workspace = true }
 pgp = { workspace = true }
 rand = { workspace = true }

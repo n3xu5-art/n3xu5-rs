@@ -33,7 +33,7 @@ use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use tokio::time::Sleep;
 
-use super::{Link, Load, Media, Sending, Waiting, jellyfin, signin};
+use super::{For, Link, Load, Media, Sending, Waiting, jellyfin, signin};
 use crate::error::AppError;
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::sha256_hex;
@@ -68,7 +68,7 @@ const NOT_THEIRS: [HeaderName; 4] = [
 ];
 /// How long the member's machine may take to start an answer. Jellyfin gives itself half an hour
 /// to pull the subtitles out of a film; a machine that is gone is noticed sooner, by its silence
-/// (`Media::new`).
+/// (`Media::new`; for a computer that calls in, by Caddy, which holds that connection).
 const START: Duration = Duration::from_secs(1800);
 /// The most of an answer that is read when it has to be looked at.
 const MAX_LOOK: usize = 1024 * 1024;
@@ -229,6 +229,7 @@ async fn may_use(
     link: &Link,
     session: &str,
     ip: &str,
+    cuts: u64,
 ) -> Result<Option<String>, Stop> {
     let hash = sha256_hex(session);
     let who = match media.token(link.id, &hash) {
@@ -245,7 +246,7 @@ async fn may_use(
                 .whose(&link.upstream, session)
                 .await
                 .map_err(|_| Stop::from(away()))?;
-            media.remember_token(link.id, hash, who.clone());
+            media.remember_token(link.id, hash, who.clone(), cuts);
             who
         }
     };
@@ -272,28 +273,30 @@ async fn on_link(state: &AppState, link: &Link, who: &str) -> Result<bool, Stop>
     })
 }
 
-/// Whether what passed the gate still would, asked once more because someone lost access while it
-/// was on its way. `who` is the account it is for; with none it was a media file for `from`, or
-/// something anyone may have.
+/// Whether what passed the gate still would, asked once more because someone somewhere lost access
+/// meanwhile.
 async fn still_may(
     state: &AppState,
     media: &Media,
-    link: i64,
-    who: Option<&str>,
-    near: Option<&str>,
+    was: &Link,
+    who: &For,
+    from: &str,
 ) -> Result<bool, Stop> {
     let internal = |e: AppError| Stop::from(e.into_response());
     let db = state.db().await;
-    let Some(link) = Link::by_id(&db, link).await.map_err(internal)? else {
+    let Some(link) = Link::by_id(&db, was.id).await.map_err(internal)? else {
         return Ok(false);
     };
-    if !link.open() || super::held(&db, link.user_id).await.map_err(internal)? {
+    if !link.open()
+        || link.upstream != was.upstream
+        || super::held(&db, link.user_id).await.map_err(internal)?
+    {
         return Ok(false);
     }
-    match (who, near) {
-        (Some(who), _) => on_link(state, &link, who).await,
-        (None, Some(from)) => Ok(media.is_nearby(link.id, from)),
-        (None, None) => Ok(true),
+    match who {
+        For::Account(who) => on_link(state, &link, who).await,
+        For::Near => Ok(media.is_nearby(link.id, from)),
+        For::Anyone => Ok(true),
     }
 }
 
@@ -381,7 +384,7 @@ async fn answer(
     let from = bucket_key(ip);
     let session = session_in(req.headers(), req.uri()).map_err(|()| Stop::from(unauthorized()))?;
     let who = match &session {
-        Some(s) => may_use(state, media, &link, s, ip).await?,
+        Some(s) => may_use(state, media, &link, s, ip, cuts).await?,
         None => None,
     };
     let mut near = false;
@@ -409,21 +412,29 @@ async fn answer(
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|u| u.contains("Mozilla/"));
-    let res = pass_on(media, &link, req, host, ip, look).await?;
-    let sending = Sending::new(media.load(link.id), who.clone());
-    // From here a cut finds it on the list. One that came while it was on its way didn't.
+    let who = match who {
+        Some(account) => For::Account(account),
+        None if near => For::Near,
+        None => For::Anyone,
+    };
+    let mut sending = Sending::new(media.load(link.id), who.clone());
+    let open = super::lock(&sending.load.open).len();
+    if media.requests_per_link > 0 && open > media.requests_per_link {
+        return Ok(text(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "This Jellyfin has as many requests open as n3xu5's operator allows.",
+        ));
+    }
+    // From here a cut finds it on the list. One that came between the gate and here didn't.
     if media.cuts.load(Ordering::SeqCst) != cuts
-        && !still_may(
-            state,
-            media,
-            link.id,
-            who.as_deref(),
-            near.then_some(from.as_str()),
-        )
-        .await?
+        && !still_may(state, media, &link, &who, &from).await?
     {
         return Ok(unauthorized());
     }
+    let res = tokio::select! {
+        r = pass_on(media, &link, req, host, ip, look) => r?,
+        _ = &mut sending.cut => return Ok(unauthorized()),
+    };
     let res = match res {
         Passed::Answer(r) => counted(media, r, sending),
         Passed::Socket(r, near, far) => {

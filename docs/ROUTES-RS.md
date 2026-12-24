@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 328 (328 distinct method/path pairs)
+- **Registrations:** 329 (329 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -335,13 +335,14 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/watch/in/{handle}/{code}` | `sign_in` | `crates/web/src/apps/watch.rs:35` | site |
 | GET | `/watch/join/{token}` | `join_get` | `crates/web/src/apps/watch.rs:37` | site |
 | POST | `/watch/join/{token}` | `join_post` | `crates/web/src/apps/watch.rs:37` | site |
+| GET | `/watch/link` | `tunnel::call_in` | `crates/web/src/apps/watch.rs:38` | site |
 | GET | `/watch/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | POST | `/watch/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/watch/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/watch/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
-| POST | `/watch/operator` | `operator` | `crates/web/src/apps/watch.rs:40` | site |
-| POST | `/watch/people` | `people` | `crates/web/src/apps/watch.rs:39` | site |
-| POST | `/watch/server` | `server` | `crates/web/src/apps/watch.rs:38` | site |
+| POST | `/watch/operator` | `operator` | `crates/web/src/apps/watch.rs:41` | site |
+| POST | `/watch/people` | `people` | `crates/web/src/apps/watch.rs:40` | site |
+| POST | `/watch/server` | `server` | `crates/web/src/apps/watch.rs:39` | site |
 
 ## Listed for porting, not found here
 

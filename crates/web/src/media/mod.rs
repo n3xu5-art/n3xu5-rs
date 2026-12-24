@@ -1,6 +1,7 @@
 //! Members' own Jellyfin servers at `media.<handle>.<co-op>` (`docs/design/MEDIA-LINKS.md`).
 //!
-//! The Jellyfin runs on the member's own machine, reached over the tailnet; n3xu5 never holds a
+//! The Jellyfin runs on the member's own machine, which calls in ([`tunnel`]) or is reached over the
+//! tailnet; n3xu5 never holds a
 //! film. This server gives it a normal address and n3xu5 sign-in:
 //!
 //! - [`proxy`] answers the link's host: it passes requests on, once they carry a Jellyfin session
@@ -15,6 +16,7 @@
 pub mod jellyfin;
 pub mod proxy;
 pub mod signin;
+pub mod tunnel;
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -25,7 +27,7 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::TokioExecutor;
+use hyper_util::rt::{TokioExecutor, TokioTimer};
 use sqlx::SqlitePool;
 use tokio::sync::oneshot;
 
@@ -106,6 +108,11 @@ impl Link {
         key_aad(self.user_id, self.id)
     }
 
+    /// Whether its computer calls in, rather than being at an address.
+    pub fn calls_in(&self) -> bool {
+        tunnel::calls_in(&self.upstream)
+    }
+
     /// The Jellyfin API key, if one is stored and opens.
     pub fn api_key(&self, state: &AppState) -> Option<String> {
         let sealed = self.api_key_sealed.as_deref()?;
@@ -146,17 +153,17 @@ pub async fn account_on(db: &SqlitePool, link: i64, user: i64) -> Result<Option<
 /// say. [`Leaving::go`] clears it up once they don't.
 pub struct Leaving {
     cuts: Vec<(i64, Option<String>)>,
-    /// Their own Jellyfin's address and key.
-    key: Option<(String, String)>,
+    /// Their own Jellyfin's address, and n3xu5's key to it if it has one.
+    own: Option<(String, Option<String>)>,
     /// Accounts n3xu5 made for them in others': whose link, and the account.
     accounts: Vec<(Link, String)>,
 }
 
 impl Leaving {
     pub async fn of(state: &AppState, db: &SqlitePool, user: i64) -> Result<Leaving, AppError> {
-        let key = Link::of_member(db, user)
+        let own = Link::of_member(db, user)
             .await?
-            .and_then(|l| Some((l.upstream.clone(), l.api_key(state)?)));
+            .map(|l| (l.upstream.clone(), l.api_key(state)));
         let made: Vec<(i64, String)> = sqlx::query_as(
             "SELECT link_id, jf_user FROM media_people WHERE user_id = ? AND made_here = 1",
         )
@@ -177,7 +184,7 @@ impl Leaving {
         }
         Ok(Leaving {
             cuts: places_of(db, user).await?,
-            key,
+            own,
             accounts,
         })
     }
@@ -188,8 +195,11 @@ impl Leaving {
         for (link, who) in &self.cuts {
             media.cut(*link, who.as_deref());
         }
-        if let Some((up, key)) = self.key {
-            let _ = media.drop_key(&up, &key).await;
+        if let Some((up, key)) = self.own {
+            if let Some(key) = key {
+                let _ = media.drop_key(&up, &key).await;
+            }
+            media.computers.send_away(&up);
         }
         for (link, account) in self.accounts {
             if let Some(key) = link.api_key(state) {
@@ -211,6 +221,14 @@ async fn places_of(db: &SqlitePool, user: i64) -> Result<Vec<(i64, Option<String
     .bind(user)
     .fetch_all(db)
     .await
+}
+
+/// Where a link's Jellyfin is, whatever state the link and its owner are in.
+pub async fn upstream_of(db: &SqlitePool, link: i64) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT upstream FROM media_links WHERE id = ?")
+        .bind(link)
+        .fetch_optional(db)
+        .await
 }
 
 /// The host a member's link answers on, under `coop`.
@@ -253,9 +271,19 @@ struct Grant {
 /// nobody's).
 type Vouched = (Instant, Option<String>);
 
-/// An answer still being sent: the Jellyfin account it is for (`None`: a media file asked for
-/// with no session), and what ends it when dropped.
-type Open = (Option<String>, oneshot::Sender<()>);
+/// Whom a request is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum For {
+    /// A Jellyfin account.
+    Account(String),
+    /// Whoever is at an address where someone signed in: a media file asked for with no session.
+    Near,
+    /// Anyone: the sign-in screen and its steps.
+    Anyone,
+}
+
+/// A request being answered: whom it is for, and what ends it when dropped.
+type Open = (For, oneshot::Sender<()>);
 
 /// A link's traffic: what it has sent since the last write, when it may send more, and what is
 /// being sent now.
@@ -267,7 +295,7 @@ pub struct Load {
     opened: AtomicU64,
 }
 
-/// One answer being sent. It is taken off its link's list when it ends.
+/// One request being answered. It is taken off its link's list when it ends.
 struct Sending {
     load: Arc<Load>,
     n: u64,
@@ -276,7 +304,7 @@ struct Sending {
 }
 
 impl Sending {
-    fn new(load: Arc<Load>, who: Option<String>) -> Sending {
+    fn new(load: Arc<Load>, who: For) -> Sending {
         let n = load.opened.fetch_add(1, Ordering::Relaxed);
         let (tx, cut) = oneshot::channel();
         lock(&load.open).insert(n, (who, tx));
@@ -312,7 +340,13 @@ impl Load {
 /// Everything the links keep in memory. A restart forgets it all: sessions are asked about
 /// again, and a sign-in in progress starts over.
 pub struct Media {
-    pub(crate) client: Client<HttpConnector, Body>,
+    pub(crate) client: Client<tunnel::Dial, Body>,
+    /// Members' computers that called in.
+    pub computers: Arc<tunnel::Computers>,
+    /// Whether any member may put a Jellyfin here without asking the operator.
+    pub open_to_members: bool,
+    /// Where to get `n3xu5-link`.
+    pub program: String,
     networks: Vec<(Ipv4Addr, u8)>,
     hosts: Vec<String>,
     /// By link and the SHA-256 of a token.
@@ -330,7 +364,8 @@ pub struct Media {
     /// How many times access has been taken away ([`Media::cut`]).
     cuts: AtomicU64,
     flushed: Mutex<Option<Instant>>,
-    /// The operator's speeds (`limits.media`); 0 is no cap.
+    /// The operator's caps (`limits.media`); 0 is none.
+    requests_per_link: usize,
     mbit_per_link: u32,
     mbit_total: u32,
 }
@@ -372,10 +407,18 @@ impl Media {
         http.set_keepalive_retries(Some(3));
         #[cfg(target_os = "linux")]
         http.set_tcp_user_timeout(Some(Duration::from_secs(60)));
+        let computers = Arc::<tunnel::Computers>::default();
         Ok(Media {
             client: Client::builder(TokioExecutor::new())
                 .pool_idle_timeout(Duration::from_secs(30))
-                .build(http),
+                .pool_timer(TokioTimer::new())
+                .build(tunnel::Dial {
+                    http,
+                    computers: computers.clone(),
+                }),
+            computers,
+            open_to_members: cfg.members,
+            program: cfg.program.clone(),
             networks,
             hosts: cfg.hosts.clone(),
             tokens: Mutex::default(),
@@ -387,6 +430,7 @@ impl Media {
             total: Arc::default(),
             cuts: AtomicU64::new(0),
             flushed: Mutex::default(),
+            requests_per_link: limits.requests_per_link,
             mbit_per_link: limits.mbit_per_link,
             mbit_total: limits.mbit_total,
         })
@@ -430,10 +474,15 @@ impl Media {
             .is_some_and(|(_, who)| who.is_some())
     }
 
-    fn remember_token(&self, link: i64, hash: String, who: Option<String>) {
+    /// `cuts` as for [`Media::mark_nearby`]: an answer that was on its way when access was taken
+    /// away may be from a computer that is no longer the link's.
+    fn remember_token(&self, link: i64, hash: String, who: Option<String>, cuts: u64) {
         let now = Instant::now();
         let life = if who.is_some() { TOKEN_GOOD } else { TOKEN_BAD };
         let mut t = lock(&self.tokens);
+        if self.cuts.load(Ordering::SeqCst) != cuts {
+            return;
+        }
         if t.len() >= MAP_MAX {
             t.retain(|_, (until, _)| *until > now);
             if t.len() >= MAP_MAX {
@@ -476,8 +525,9 @@ impl Media {
         lock(&self.nearby).retain(|(l, _), _| *l != link);
         let load = self.load(link);
         lock(&load.open).retain(|_, (w, _)| match (who, w) {
-            (Some(gone), Some(w)) => w != gone,
-            _ => false,
+            (None, _) | (_, For::Near) => false,
+            (Some(gone), For::Account(w)) => w != gone,
+            (Some(_), For::Anyone) => true,
         });
     }
 
@@ -485,6 +535,11 @@ impl Media {
     /// For an account that was disabled or put on hold; [`Leaving`] is for one that is deleted.
     pub async fn cut_member(&self, db: &SqlitePool, user: i64) -> Result<(), sqlx::Error> {
         for (link, who) in places_of(db, user).await? {
+            if who.is_none()
+                && let Some(up) = upstream_of(db, link).await?
+            {
+                self.computers.send_away(&up);
+            }
             self.cut(link, who.as_deref());
         }
         Ok(())
@@ -604,6 +659,8 @@ mod tests {
             &MediaConfig {
                 networks: vec!["100.64.0.0/10".into()],
                 hosts: vec!["caddy:8097".into()],
+                members: false,
+                program: String::new(),
             },
             &MediaLimits::default(),
         )
@@ -628,6 +685,7 @@ mod tests {
             "",
             "caddy",
             "caddy:2019",
+            "l1-none.n3xu5-link.invalid",
             "Caddy:8097@evil.example",
             "127.0.0.1:8080",
             "172.18.0.5:8080",

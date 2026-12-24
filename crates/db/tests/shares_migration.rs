@@ -476,7 +476,7 @@ async fn a_database_already_ahead_gets_the_same_shares() {
     let want = in_shares(&in_order).await;
     assert!(want.iter().any(|s| s.0 == "calendar" && s.3 == Some(4)));
 
-    for ahead in [43, 45] {
+    for ahead in [43, 45, 47] {
         let db = at_0037().await;
         fill(&db).await;
         sqlx::raw_sql(gil).execute(&db).await.unwrap();
@@ -517,6 +517,13 @@ async fn a_database_already_ahead_gets_the_same_shares() {
             .await
             .unwrap();
         }
+        if ahead >= 47 {
+            exec(
+                &db,
+                "INSERT INTO hidden_pages (user_id, slug) VALUES (1, 'site:20')",
+            )
+            .await;
+        }
         let before = media(&db).await;
 
         n3xu5_db::MIGRATOR.run(&db).await.unwrap();
@@ -541,5 +548,10 @@ async fn a_database_already_ahead_gets_the_same_shares() {
             .await
             .unwrap();
         assert_eq!(kids, 0);
+        let hidden: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM hidden_pages")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(hidden, i64::from(ahead >= 47));
     }
 }

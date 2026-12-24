@@ -538,6 +538,15 @@ async fn a_report_survives_a_new_handle_and_tells_no_unpublished_page() {
     published(&state).await;
     let r = save_page(&state, r#"{"publish":false,"slug":"diary","content":"x"}"#).await;
     assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    // Nor one that only some may read (0038).
+    sqlx::query(
+        "INSERT INTO shares (object_kind, object_id, grantee, grantee_id)
+           SELECT 'page', b.id || ':diary', 'person', a.id FROM users a, users b
+            WHERE a.handle = 'alice' AND b.handle = 'bob'",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
     report(
         &state,
         "harassment",

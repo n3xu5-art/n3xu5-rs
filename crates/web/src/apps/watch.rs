@@ -15,7 +15,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
-use n3xu5_core::Role;
+use n3xu5_core::{Domain, Role};
 use sqlx::SqlitePool;
 
 use super::{App, esc};
@@ -24,7 +24,7 @@ use crate::error::AppError;
 use crate::idp::{new_token, origin_ok};
 use crate::media::jellyfin::{self, Account, JfError};
 use crate::media::{Link, Media, account_on, held, host_of, key_aad};
-use crate::ratelimit::bucket_key;
+use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
 use crate::util::{form_pairs, is_form};
@@ -462,11 +462,21 @@ async fn typed_code(
     }
 }
 
+fn too_fast(sess: &Session) -> Response {
+    note(
+        sess,
+        "Too many tries",
+        "Wait a minute, then ask the app for a new code.",
+        StatusCode::TOO_MANY_REQUESTS,
+    )
+}
+
 /// Where a browser signing in on the link's host comes to say who it is. It changes nothing: it
 /// goes back with a grant only the tab that asked can use (`media::signin`).
 async fn sign_in(
     app: App,
     State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     Path((handle, code)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
     let media = on(&state)?;
@@ -479,6 +489,9 @@ async fn sign_in(
     else {
         return Ok(not_on(&sess));
     };
+    if !state.limiters().await.allow(Bucket::MediaSignIn, &ip) {
+        return Ok(too_fast(&sess));
+    }
     let grant = media.grant(link.id, sess.user_id.0, &code);
     Ok(super::redirect(&format!(
         "{}/n3xu5/finish#{grant}",
@@ -546,6 +559,7 @@ async fn code_get(
 async fn code_post(
     app: App,
     State(state): State<AppState>,
+    axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     Path((handle, code)): Path<(String, String)>,
     headers: HeaderMap,
     body: Bytes,
@@ -562,6 +576,9 @@ async fn code_post(
     else {
         return Ok(not_on(&sess));
     };
+    if !state.limiters().await.allow(Bucket::MediaSignIn, &ip) {
+        return Ok(too_fast(&sess));
+    }
     let Some(key) = link.api_key(&state) else {
         return Err(AppError::Internal("media: the API key doesn't open".into()));
     };
@@ -750,20 +767,35 @@ async fn people(
             .bind(user)
             .fetch_optional(&db)
             .await?;
-            media.forget(link.id);
+            // Their account in the Jellyfin: gone, was there before n3xu5, or couldn't be deleted.
+            let mut kept = false;
             let mut left = false;
-            if let Some((account, 1)) = gone
-                && let Some(key) = link.api_key(&state)
-            {
-                left = media
-                    .delete_account(&link.upstream, &key, &account)
-                    .await
-                    .is_err();
+            if let Some((account, made_here)) = gone {
+                media.cut(link.id, Some(&account));
+                kept = made_here == 0;
+                if !kept {
+                    left = match link.api_key(&state) {
+                        Some(key) => media
+                            .delete_account(&link.upstream, &key, &account)
+                            .await
+                            .is_err(),
+                        None => true,
+                    };
+                }
             }
-            let s = if left {
-                "Removed: they can't use this address any more. Your Jellyfin wasn't answering, so their account is still in it; delete it in Jellyfin's dashboard."
-            } else {
-                "Removed: they can't use this address any more."
+            let s = match (left, kept, link.local_accounts) {
+                (false, false, _) | (_, true, false) => {
+                    "Removed: they can't use this address any more."
+                }
+                (false, true, true) => {
+                    "Removed from the list, but not shut out: Jellyfin's own accounts can sign in here, and theirs is one. Delete or disable it in Jellyfin's dashboard."
+                }
+                (true, _, false) => {
+                    "Removed: they can't use this address any more. Your Jellyfin wasn't answering, so their account is still in it; delete it in Jellyfin's dashboard."
+                }
+                (true, _, true) => {
+                    "Removed from the list, but not shut out yet: your Jellyfin wasn't answering, so their account is still in it, and Jellyfin's own accounts can sign in here. Delete it in Jellyfin's dashboard."
+                }
             };
             front(&state, &sess, &coop, Said::Good(s)).await
         }
@@ -958,7 +990,7 @@ async fn server(
         },
         "pause" => {
             set("paused", 1).execute(&db).await?;
-            media.forget(link.id);
+            media.cut(link.id, None);
             Said::Good("The address is off. Your Jellyfin still works at home.")
         }
         "resume" => {
@@ -971,7 +1003,7 @@ async fn server(
         }
         "members-only" => {
             set("local_accounts", 0).execute(&db).await?;
-            media.forget(link.id);
+            media.cut(link.id, None);
             Said::Good("Only the people on your list get in.")
         }
         "disconnect" => {
@@ -983,7 +1015,7 @@ async fn server(
                 .bind(link.id)
                 .execute(&db)
                 .await?;
-            media.forget(link.id);
+            media.cut(link.id, None);
             media.stop_connecting(link.id);
             Said::Good(
                 "n3xu5 has no key to your Jellyfin any more, and the address is off. Accounts it made are still in your Jellyfin.",
@@ -1068,8 +1100,9 @@ async fn connect(
     .bind(&server_id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "UPDATE media_links SET api_key_sealed = ?, server_id = ?, server_name = ? WHERE id = ?",
+    let set = sqlx::query(
+        "UPDATE media_links SET api_key_sealed = ?, server_id = ?, server_name = ?
+          WHERE id = ? AND upstream = ?",
     )
     .bind(
         state
@@ -1080,8 +1113,16 @@ async fn connect(
     .bind(&server_id)
     .bind(name)
     .bind(link.id)
+    .bind(up)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
+    if set == 0 {
+        // The operator moved the address meanwhile. This key is the old machine's.
+        drop(tx);
+        let _ = media.drop_key(up, &key).await;
+        return Ok(Err("Its address was just changed. Start again."));
+    }
     // The account that entered the code is the owner's, whoever had it before.
     sqlx::query("DELETE FROM media_people WHERE link_id = ? AND (user_id = ? OR jf_user = ?)")
         .bind(link.id)
@@ -1096,7 +1137,7 @@ async fn connect(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    media.forget(link.id);
+    media.cut(link.id, None);
     if let Some(old) = old.filter(|o| *o != key) {
         let _ = media.drop_key(up, &old).await;
     }
@@ -1165,8 +1206,13 @@ async fn operator(
             .bind(field("handle"))
             .fetch_optional(&db)
             .await?;
+            // A handle can hold what a host name can't (`a_b`).
+            let named = Domain::parse(&host_of(field("handle"), &coop)).is_ok();
             match (user, media.upstream(field("at"))) {
                 (None, _) => Said::Bad("No member has that handle."),
+                _ if !named => Said::Bad(
+                    "That handle can't be part of a web address, so this can't work for them until they change it.",
+                ),
                 (_, Err(s)) => Said::Bad(s),
                 (Some(user), Ok(upstream)) => {
                     // A key goes only to the machine it came from: at a new address, whose machine
@@ -1182,7 +1228,7 @@ async fn operator(
                     .bind(upstream)
                     .fetch_one(&db)
                     .await?;
-                    media.forget(id);
+                    media.cut(id, None);
                     media.stop_connecting(id);
                     Said::Good("Done. They connect their Jellyfin on this page.")
                 }
@@ -1195,7 +1241,7 @@ async fn operator(
                 .bind(id)
                 .execute(&db)
                 .await?;
-            media.forget(id);
+            media.cut(id, None);
             Said::Good(if what == "stop" {
                 "Turned off."
             } else {

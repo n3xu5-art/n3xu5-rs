@@ -10,6 +10,8 @@
 //!   within the hour. Jellyfin itself serves a film's file to anyone who knows its id, and some
 //!   apps rely on that.
 //!
+//! What is being sent stops when its viewer loses access ([`Media::cut`]).
+//!
 //! Cookies pass in neither direction, so a member's machine never sees one of n3xu5's and can't
 //! set one on its domain. Bodies are streamed, never kept, and no log line names what was asked
 //! for.
@@ -18,6 +20,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody, to_bytes};
 use axum::extract::Request;
@@ -25,11 +28,12 @@ use axum::http::header::{self, HeaderName};
 use axum::http::uri::PathAndQuery;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, Version};
 use axum::response::{IntoResponse, Response};
+use hyper::upgrade::OnUpgrade;
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use tokio::time::Sleep;
 
-use super::{Link, Load, Media, Waiting, jellyfin, signin};
+use super::{Link, Load, Media, Sending, Waiting, jellyfin, signin};
 use crate::error::AppError;
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::sha256_hex;
@@ -54,6 +58,17 @@ const FORWARDED: [HeaderName; 5] = [
     HeaderName::from_static("x-forwarded-proto"),
     HeaderName::from_static("x-real-ip"),
 ];
+/// What a member's machine may not tell a browser about n3xu5's domain: cookies set on it or
+/// cleared from all of it, another place to find it, and a script that would answer for `/n3xu5/`.
+const NOT_THEIRS: [HeaderName; 4] = [
+    header::SET_COOKIE,
+    header::ALT_SVC,
+    HeaderName::from_static("clear-site-data"),
+    HeaderName::from_static("service-worker-allowed"),
+];
+/// How long the member's machine may take to start an answer. Starting to convert a film takes
+/// seconds; a computer that went to sleep mid-connection never answers at all.
+const START: Duration = Duration::from_secs(120);
 /// The most of an answer that is read when it has to be looked at.
 const MAX_LOOK: usize = 1024 * 1024;
 
@@ -104,14 +119,19 @@ fn clean(path: &str) -> Option<String> {
     Some(if s.is_empty() { "/".into() } else { s.into() })
 }
 
-/// Never passed on, whoever asks: setting the server up, and resetting a password.
+/// Never passed on, whoever asks: setting the server up, resetting a password, and restarting it
+/// (Jellyfin lets any account do that from its own network, where every request here comes from).
 fn never(path: &str) -> bool {
-    path == "/startup" || path.starts_with("/startup/") || path.starts_with("/users/forgotpassword")
+    path == "/startup"
+        || path.starts_with("/startup/")
+        || path.starts_with("/users/forgotpassword")
+        || matches!(path, "/system/restart" | "/system/shutdown")
 }
 
 const BY_PASSWORD: &str = "/users/authenticatebyname";
 const BY_CODE: &str = "/users/authenticatewithquickconnect";
 const ASK_CODE: &str = "/quickconnect/initiate";
+const APPROVE: &str = "/quickconnect/authorize";
 const BRANDING: &str = "/branding/configuration";
 
 /// What anyone may ask for with no session: the web app's own files, what the server calls
@@ -148,6 +168,8 @@ fn media_file(method: &Method, path: &str) -> bool {
     matches!(*method, Method::GET | Method::HEAD)
         && (path.starts_with("/videos/")
             || path.starts_with("/audio/")
+            || path.starts_with("/livetv/livestreamfiles/")
+            || path.starts_with("/livetv/liverecordings/")
             || path.contains("/images/")
             || path == "/userimage")
 }
@@ -199,17 +221,22 @@ fn session_in(headers: &HeaderMap, uri: &Uri) -> Result<Option<String>, ()> {
 /// An answer that ends the request where it stands.
 type Stop = Box<Response>;
 
-/// Whether this session may use the link now.
+/// The Jellyfin account this session is for, if it may use the link now.
 async fn may_use(
     state: &AppState,
     media: &Media,
     link: &Link,
     session: &str,
-) -> Result<bool, Stop> {
+    ip: &str,
+) -> Result<Option<String>, Stop> {
     let hash = sha256_hex(session);
     let who = match media.token(link.id, &hash) {
         Some(known) => known,
         None => {
+            // Asking costs the member's machine a request, so made-up sessions run out.
+            if !state.limiters().await.allow(Bucket::SiteRead, ip) {
+                return Err(slow_down().into());
+            }
             let who = media
                 .whose(&link.upstream, session)
                 .await
@@ -218,20 +245,22 @@ async fn may_use(
             who
         }
     };
-    let Some(who) = who else { return Ok(false) };
-    if link.local_accounts {
-        return Ok(true);
-    }
-    let on: Result<Option<i64>, sqlx::Error> = sqlx::query_scalar(
-        "SELECT 1 FROM media_people p JOIN users u ON u.id = p.user_id
-          WHERE p.link_id = ? AND p.jf_user = ? AND u.disabled = 0",
+    let Some(who) = who else { return Ok(None) };
+    let disabled: Option<bool> = sqlx::query_scalar(
+        "SELECT u.disabled != 0 FROM media_people p JOIN users u ON u.id = p.user_id
+          WHERE p.link_id = ? AND p.jf_user = ?",
     )
     .bind(link.id)
-    .bind(who)
+    .bind(&who)
     .fetch_optional(&state.db().await)
-    .await;
-    on.map(|n| n.is_some())
-        .map_err(|e| AppError::from(e).into_response().into())
+    .await
+    .map_err(|e| Stop::from(AppError::from(e).into_response()))?;
+    let may = match disabled {
+        Some(disabled) => !disabled,
+        // On nobody's list: one of Jellyfin's own, if the owner lets those in.
+        None => link.local_accounts,
+    };
+    Ok(may.then_some(who))
 }
 
 /// The member's machine didn't answer.
@@ -276,6 +305,7 @@ async fn answer(
         return Ok(gone());
     };
     let internal = |e: AppError| Stop::from(e.into_response());
+    let cuts = media.cuts.load(Ordering::SeqCst);
     let db = state.db().await;
     let Some(link) = Link::by_handle(&db, handle).await.map_err(internal)? else {
         return Ok(gone());
@@ -306,18 +336,18 @@ async fn answer(
         ));
     }
     let limiters = state.limiters().await;
-    if matches!(path.as_str(), ASK_CODE | BY_CODE | BY_PASSWORD)
+    if matches!(path.as_str(), ASK_CODE | BY_CODE | BY_PASSWORD | APPROVE)
         && !limiters.allow(Bucket::MediaSignIn, ip)
     {
         return Ok(slow_down());
     }
     let from = bucket_key(ip);
     let session = session_in(req.headers(), req.uri()).map_err(|()| Stop::from(unauthorized()))?;
-    let signed_in = match &session {
-        Some(s) => may_use(state, media, &link, s).await?,
-        None => false,
+    let who = match &session {
+        Some(s) => may_use(state, media, &link, s, ip).await?,
+        None => None,
     };
-    if signed_in {
+    if who.is_some() {
         media.mark_nearby(link.id, &from);
     } else {
         if !limiters.allow(Bucket::SiteRead, ip) {
@@ -326,7 +356,8 @@ async fn answer(
         let open = for_strangers(&method, &path) || (path == BY_PASSWORD && link.local_accounts);
         let near =
             session.is_none() && media_file(&method, &path) && media.is_nearby(link.id, &from);
-        if !open && !near {
+        // Jellyfin opens its event socket on any path that asks for one, `/system/ping` too.
+        if (!open && !near) || upgrades(req.headers()) {
             return Ok(unauthorized());
         }
     }
@@ -342,6 +373,21 @@ async fn answer(
         .and_then(|v| v.to_str().ok())
         .is_some_and(|u| u.contains("Mozilla/"));
     let res = pass_on(media, &link, req, host, ip, look).await?;
+    let sending = Sending::new(media.load(link.id), who);
+    if media.cuts.load(Ordering::SeqCst) != cuts {
+        // Someone lost access while this was on its way. It may not be this one: ask again.
+        let mut r = text(StatusCode::SERVICE_UNAVAILABLE, "Try again.");
+        r.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+        return Ok(r);
+    }
+    let res = match res {
+        Passed::Answer(r) => counted(media, r, sending),
+        Passed::Socket(r, near, far) => {
+            tokio::spawn(join(near, far, sending));
+            return Ok(r);
+        }
+    };
     if !look {
         return Ok(res);
     }
@@ -395,6 +441,10 @@ fn remember_device(media: &Media, link: &Link, answer: &[u8], from: String) {
     }
 }
 
+fn upgrades(h: &HeaderMap) -> bool {
+    h.contains_key(header::UPGRADE)
+}
+
 fn drop_hop(h: &mut HeaderMap) {
     let named: Vec<HeaderName> = h
         .get_all(header::CONNECTION)
@@ -408,6 +458,44 @@ fn drop_hop(h: &mut HeaderMap) {
     }
 }
 
+/// What the member's machine said.
+enum Passed {
+    Answer(Response),
+    /// It switched to a WebSocket: the answer, and both ends to join.
+    Socket(Response, OnUpgrade, OnUpgrade),
+}
+
+/// Join a WebSocket's two ends until one hangs up, which isn't an error worth a line, or its
+/// viewer loses access.
+async fn join(near: OnUpgrade, far: OnUpgrade, mut sending: Sending) {
+    let joined = async {
+        if let (Ok(near), Ok(far)) = tokio::join!(near, far) {
+            let _ = tokio::io::copy_bidirectional(&mut TokioIo::new(near), &mut TokioIo::new(far))
+                .await;
+        }
+    };
+    tokio::select! {
+        () = joined => {}
+        _ = &mut sending.cut => {}
+    }
+}
+
+fn counted(media: &Media, res: Response, sending: Sending) -> Response {
+    let (parts, inner) = res.into_parts();
+    Response::from_parts(
+        parts,
+        Body::new(Counted {
+            inner,
+            sending,
+            total: media.total.clone(),
+            per_link: media.mbit_per_link,
+            in_all: media.mbit_total,
+            held: None,
+            sleep: None,
+        }),
+    )
+}
+
 /// Send the request to the member's machine and give back its answer, streaming both ways.
 /// `look`: the answer will be read here, so ask for it uncompressed.
 async fn pass_on(
@@ -417,7 +505,7 @@ async fn pass_on(
     host: Option<HeaderValue>,
     ip: &str,
     look: bool,
-) -> Result<Response, Stop> {
+) -> Result<Passed, Stop> {
     let bad = || Stop::from(text(StatusCode::BAD_REQUEST, "bad address"));
     let websocket = req
         .headers()
@@ -455,56 +543,44 @@ async fn pass_on(
         h.insert(header::CONNECTION, HeaderValue::from_static("Upgrade"));
         h.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
     }
-    let mut res = media
-        .client
-        .request(req)
-        .await
-        .map_err(|_| Stop::from(away()))?;
+    let mut res = match tokio::time::timeout(START, media.client.request(req)).await {
+        Ok(Ok(r)) => r,
+        _ => return Err(away().into()),
+    };
     let switched = res.status() == StatusCode::SWITCHING_PROTOCOLS;
     if switched {
         let Some(near_side) = near_side else {
             return Err(away().into());
         };
         let far_side = hyper::upgrade::on(&mut res);
-        tokio::spawn(async move {
-            let (Ok(near), Ok(far)) = tokio::join!(near_side, far_side) else {
-                return;
-            };
-            // Either side hanging up ends it, which isn't an error worth a line.
-            let _ = tokio::io::copy_bidirectional(&mut TokioIo::new(near), &mut TokioIo::new(far))
-                .await;
-        });
         let (mut parts, _) = res.into_parts();
-        parts.headers.remove(header::SET_COOKIE);
-        return Ok(Response::from_parts(parts, Body::empty()));
+        for n in &NOT_THEIRS {
+            parts.headers.remove(n);
+        }
+        return Ok(Passed::Socket(
+            Response::from_parts(parts, Body::empty()),
+            near_side,
+            far_side,
+        ));
     }
     let (mut parts, body) = res.into_parts();
     drop_hop(&mut parts.headers);
-    parts.headers.remove(header::SET_COOKIE);
-    parts.headers.remove(header::ALT_SVC);
+    for n in &NOT_THEIRS {
+        parts.headers.remove(n);
+    }
     // Players put the session in addresses; keep those out of a `Referer`.
     parts
         .headers
         .entry(header::REFERRER_POLICY)
         .or_insert(HeaderValue::from_static("no-referrer"));
-    Ok(Response::from_parts(
-        parts,
-        Body::new(Counted {
-            inner: Body::new(body),
-            link: media.load(link.id),
-            total: media.total.clone(),
-            per_link: media.mbit_per_link,
-            in_all: media.mbit_total,
-            held: None,
-            sleep: None,
-        }),
-    ))
+    Ok(Passed::Answer(Response::from_parts(parts, Body::new(body))))
 }
 
-/// A body that counts what it sends, and holds it to the operator's speeds when there are any.
+/// A body that counts what it sends, holds it to the operator's speeds when there are any, and
+/// stops when its viewer loses access.
 struct Counted {
     inner: Body,
-    link: Arc<Load>,
+    sending: Sending,
     total: Arc<Load>,
     per_link: u32,
     in_all: u32,
@@ -521,6 +597,10 @@ impl HttpBody for Counted {
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<hyper::body::Frame<Bytes>, axum::Error>>> {
         let me = self.get_mut();
+        if Pin::new(&mut me.sending.cut).poll(cx).is_ready() {
+            // An error, not an end, so nothing takes half a film for a whole one.
+            return Poll::Ready(Some(Err(axum::Error::new("access ended"))));
+        }
         loop {
             if let Some(s) = me.sleep.as_mut() {
                 if s.as_mut().poll(cx).is_pending() {
@@ -529,7 +609,8 @@ impl HttpBody for Counted {
                 me.sleep = None;
             }
             if let Some(b) = me.held.take() {
-                me.link
+                me.sending
+                    .load
                     .bytes
                     .fetch_add(u64::try_from(b.len()).unwrap_or(0), Ordering::Relaxed);
                 return Poll::Ready(Some(Ok(hyper::body::Frame::data(b))));
@@ -541,7 +622,8 @@ impl HttpBody for Counted {
             match frame.into_data() {
                 Ok(b) => {
                     let wait = me
-                        .link
+                        .sending
+                        .load
                         .wait(b.len(), me.per_link)
                         .max(me.total.wait(b.len(), me.in_all));
                     if !wait.is_zero() {
@@ -642,6 +724,7 @@ mod tests {
             assert!(!ok(m.clone(), p), "{m} {p}");
         }
         assert!(never("/startup/user"));
+        assert!(never("/system/restart"));
         assert!(never("/users/forgotpassword/pin"));
     }
 

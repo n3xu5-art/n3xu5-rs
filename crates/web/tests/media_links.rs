@@ -7,7 +7,7 @@ mod common;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use axum::body::Body;
+use axum::body::{Body, BodyDataStream};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, Request, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -39,6 +39,8 @@ struct Jf {
     last: HeaderMap,
     /// Every path that reached it.
     seen: Vec<String>,
+    /// Refuse to change what an account may do.
+    stuck: bool,
 }
 
 type Shared = Arc<Mutex<Jf>>;
@@ -150,6 +152,8 @@ async fn anything(
                 StatusCode::PARTIAL_CONTENT,
                 [
                     ("set-cookie", "sso=stolen; Domain=n3xu5.art"),
+                    ("clear-site-data", "\"cookies\""),
+                    ("service-worker-allowed", "/"),
                     ("content-range", "bytes 0-9/100"),
                     ("connection", "x-secret-hop"),
                     ("x-secret-hop", "1"),
@@ -159,6 +163,12 @@ async fn anything(
                 .into_response()
         }
         "/web/index.html" => "web app".into_response(),
+        // A film with no end.
+        "/Audio/long/stream" => Body::from_stream(futures_util::stream::unfold((), |()| async {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            Some((Ok::<_, std::io::Error>("more"), ()))
+        }))
+        .into_response(),
         _ if known => Json(json!({ "path": path, "method": method.as_str() })).into_response(),
         _ => NO.into_response(),
     }
@@ -178,6 +188,8 @@ async fn jellyfin() -> (Shared, String, String) {
         .route("/QuickConnect/Authorize", post(authorize))
         .route("/Users/AuthenticateWithQuickConnect", post(by_code))
         .route("/Users/Me", get(|State(s): State<Shared>, h: HeaderMap, Query(q): Q| async move {
+            // Jellyfin renames a viewer's device to whatever comes with their session.
+            assert!(!h["authorization"].to_str().unwrap().contains("Device="));
             let j = s.lock().unwrap();
             match j.who(&h, &q) {
                 Some(Some(id)) if j.users.contains_key(&id) => Json(j.json(&id)).into_response(),
@@ -200,6 +212,7 @@ async fn jellyfin() -> (Shared, String, String) {
         .route("/Users/{id}/Policy", post(|State(s): State<Shared>, Path(id): Path<String>, h: HeaderMap, Query(q): Q, Json(b): Json<Value>| async move {
             let mut j = s.lock().unwrap();
             if !j.admin(&h, &q) { return NO; }
+            if j.stuck { return StatusCode::INTERNAL_SERVER_ERROR; }
             j.users.get_mut(&id).unwrap().2 = b;
             StatusCode::NO_CONTENT
         }))
@@ -568,7 +581,9 @@ async fn cookies_and_forged_addresses_stop_at_n3xu5() {
     )
     .await;
     assert_eq!(r.status, StatusCode::PARTIAL_CONTENT);
-    assert!(r.headers.get("set-cookie").is_none());
+    for theirs in ["set-cookie", "clear-site-data", "service-worker-allowed"] {
+        assert!(r.headers.get(theirs).is_none(), "{theirs}");
+    }
     assert!(r.headers.get("x-secret-hop").is_none());
     assert_eq!(r.headers["content-range"], "bytes 0-9/100");
     let j = jf.lock().unwrap();
@@ -988,4 +1003,238 @@ async fn the_sign_in_screen_offers_n3xu5_to_browsers_only() {
     let csp = page.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("default-src 'none'"));
     assert!(page.body.contains("data-watch=\"https://n3xu5.art/watch\""));
+}
+
+// ── what the review of 12-24 found ───────────────────────────────────────────────────────
+
+/// A session of an account in the Jellyfin that is on nobody's list.
+fn outsider(jf: &Shared, name: &str) -> (String, String) {
+    let mut j = jf.lock().unwrap();
+    let u = j.user(name, false);
+    let t = j.hex();
+    j.tokens.insert(t.clone(), Some(u.clone()));
+    (u, t)
+}
+
+#[tokio::test]
+async fn no_event_socket_without_a_session_on_the_link() {
+    let (state, jf) = connected("").await;
+    let (_, t) = outsider(&jf, "cousin");
+    let ws = [
+        ("connection", "Upgrade"),
+        ("upgrade", "websocket"),
+        ("sec-websocket-version", "13"),
+        ("sec-websocket-key", "AAAAAAAAAAAAAAAAAAAAAA=="),
+    ];
+    for path in [
+        "/System/Ping".to_string(),
+        format!("/System/Ping?ApiKey={t}"),
+        format!("/web/index.html?ApiKey={t}"),
+        format!("/socket?ApiKey={t}"),
+    ] {
+        jf.lock().unwrap().seen.clear();
+        let r = at_link(&state, HOME_IP, "GET", &path, &ws, None).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
+        assert!(jf.lock().unwrap().seen.is_empty(), "{path}");
+    }
+}
+
+/// Start something with no end for `t`, and see it running.
+async fn watching(state: &AppState, t: &str) -> BodyDataStream {
+    use tower::ServiceExt as _;
+    let req = Request::builder()
+        .uri(format!("/Audio/long/stream?ApiKey={t}"))
+        .header("host", LINK)
+        .header("x-forwarded-for", HOME_IP)
+        .body(Body::empty())
+        .unwrap();
+    let r = n3xu5_web::router(state.clone()).oneshot(req).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let mut b = r.into_body().into_data_stream();
+    assert!(still(&mut b).await);
+    b
+}
+
+/// Whether ten more pieces come.
+async fn still(b: &mut BodyDataStream) -> bool {
+    use futures_util::StreamExt as _;
+    for _ in 0..10 {
+        let f = tokio::time::timeout(std::time::Duration::from_secs(5), b.next());
+        if !matches!(f.await.unwrap(), Some(Ok(_))) {
+            return false;
+        }
+    }
+    true
+}
+
+#[tokio::test]
+async fn what_is_playing_stops_when_its_viewer_loses_access() {
+    let (state, _) = connected("").await;
+    add(&state, "alice").await;
+    let (a, b) = (
+        session_by_code(&state, "alice").await,
+        session_by_code(&state, "bob").await,
+    );
+    let (mut hers, mut his) = (watching(&state, &a).await, watching(&state, &b).await);
+    let mut bob = member(&state, "bob");
+    let page = bob.get("/watch").await;
+    let alice = cap(&page.body, r#"name="user" value="(\d+)""#);
+    bob.post("/watch/people", &[("do", "remove"), ("user", &alice)])
+        .await;
+    assert!(!still(&mut hers).await, "hers ends");
+    assert!(still(&mut his).await, "nobody else's does");
+    bob.post("/watch/server", &[("do", "pause")]).await;
+    assert!(!still(&mut his).await, "and his when it's off");
+}
+
+#[tokio::test]
+async fn a_closed_account_stops_what_it_was_watching() {
+    let (state, _) = connected("").await;
+    add(&state, "alice").await;
+    let a = session_by_code(&state, "alice").await;
+    // Even where Jellyfin's own accounts may sign in, hers is a closed member's.
+    member(&state, "bob")
+        .post("/watch/server", &[("do", "passwords")])
+        .await;
+    let mut hers = watching(&state, &a).await;
+    let db = state.db().await;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'alice'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET disabled = 1 WHERE id = ?")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let media = state.0.media.as_ref().unwrap();
+    media.cut_member(&db, id).await.unwrap();
+    assert!(!still(&mut hers).await);
+    let r = at_link(
+        &state,
+        HOME_IP,
+        "GET",
+        "/Items",
+        &[("authorization", &auth(&a))],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_deleted_account_takes_its_key_and_accounts_out_of_jellyfins() {
+    let (state, jf) = connected("").await;
+    add(&state, "alice").await;
+    let db = state.db().await;
+    for (handle, users, keys) in [("alice", 1, 1), ("bob", 1, 0)] {
+        let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
+            .bind(handle)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let leaving = n3xu5_web::media::Leaving::of(&state, &db, id)
+            .await
+            .unwrap();
+        leaving.go(state.0.media.as_ref().unwrap()).await;
+        let j = jf.lock().unwrap();
+        assert_eq!((j.users.len(), j.keys.len()), (users, keys), "{handle}");
+    }
+}
+
+#[tokio::test]
+async fn removing_says_when_jellyfins_own_password_still_works() {
+    let (state, jf) = connected("").await;
+    let (alices, _) = outsider(&jf, "alice at home");
+    let mut bob = member(&state, "bob");
+    let r = bob
+        .post(
+            "/watch/people",
+            &[("do", "add"), ("handle", "alice"), ("as", &alices)],
+        )
+        .await;
+    assert!(r.body.contains("can watch now"), "{}", r.body);
+    bob.post("/watch/server", &[("do", "passwords")]).await;
+    let page = bob.get("/watch").await;
+    let alice = cap(&page.body, r#"name="user" value="(\d+)""#);
+    let r = bob
+        .post("/watch/people", &[("do", "remove"), ("user", &alice)])
+        .await;
+    assert!(r.body.contains("not shut out"), "{}", r.body);
+    assert!(jf.lock().unwrap().users.contains_key(&alices));
+}
+
+#[tokio::test]
+async fn made_up_sessions_run_out_before_the_jellyfin_hears_of_them_all() {
+    let (state, _) = connected("").await;
+    let mut refused = 0;
+    for n in 0..2000 {
+        let r = at_link(
+            &state,
+            AWAY_IP,
+            "GET",
+            &format!("/Items?ApiKey={n:032x}"),
+            &[],
+            None,
+        )
+        .await;
+        refused += u32::from(r.status == StatusCode::TOO_MANY_REQUESTS);
+    }
+    assert!(refused > 0);
+}
+
+#[tokio::test]
+async fn an_account_made_halfway_is_taken_back() {
+    let (state, jf) = connected("").await;
+    jf.lock().unwrap().stuck = true;
+    let r = member(&state, "bob")
+        .post(
+            "/watch/people",
+            &[("do", "add"), ("handle", "alice"), ("as", "")],
+        )
+        .await;
+    assert!(!r.body.contains("can watch now"), "{}", r.body);
+    assert_eq!(jf.lock().unwrap().users.len(), 1, "only the administrator");
+    jf.lock().unwrap().stuck = false;
+    add(&state, "alice").await;
+}
+
+#[tokio::test]
+async fn nobody_restarts_the_jellyfin_from_outside() {
+    let (state, jf) = connected("").await;
+    let t = session_by_code(&state, "bob").await;
+    let r = at_link(
+        &state,
+        HOME_IP,
+        "POST",
+        "/System/Restart",
+        &[("authorization", &auth(&t))],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(
+        !jf.lock()
+            .unwrap()
+            .seen
+            .iter()
+            .any(|p| p.contains("Restart"))
+    );
+}
+
+#[tokio::test]
+async fn a_handle_no_host_name_can_hold_gets_no_address() {
+    let (state, _) = connected("").await;
+    let db = state.db().await;
+    sqlx::query("UPDATE users SET handle = 'al_ice' WHERE handle = 'alice'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = member(&state, "root")
+        .post(
+            "/watch/operator",
+            &[("do", "add"), ("handle", "al_ice"), ("at", "127.0.0.1:9")],
+        )
+        .await;
+    assert!(r.body.contains("part of a web address"), "{}", r.body);
 }

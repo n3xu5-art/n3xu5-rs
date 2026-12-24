@@ -27,6 +27,7 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use sqlx::SqlitePool;
+use tokio::sync::oneshot;
 
 use crate::config::MediaConfig;
 use crate::error::AppError;
@@ -141,6 +142,68 @@ pub async fn account_on(db: &SqlitePool, link: i64, user: i64) -> Result<Option<
     )
 }
 
+/// What a member leaves behind in Jellyfins when their account goes, read while its rows still
+/// say. [`Leaving::go`] clears it up once they don't.
+pub struct Leaving {
+    cuts: Vec<(i64, Option<String>)>,
+    /// Their own Jellyfin's address and key.
+    key: Option<(String, String)>,
+    /// Accounts n3xu5 made for them in others': address, key, account.
+    accounts: Vec<(String, String, String)>,
+}
+
+impl Leaving {
+    pub async fn of(state: &AppState, db: &SqlitePool, user: i64) -> Result<Leaving, AppError> {
+        let key = Link::of_member(db, user)
+            .await?
+            .and_then(|l| Some((l.upstream.clone(), l.api_key(state)?)));
+        let made: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT link_id, jf_user FROM media_people WHERE user_id = ? AND made_here = 1",
+        )
+        .bind(user)
+        .fetch_all(db)
+        .await?;
+        let mut accounts = Vec::new();
+        for (link, account) in made {
+            if let Some(l) = Link::by_id(db, link).await?
+                && let Some(key) = l.api_key(state)
+            {
+                accounts.push((l.upstream, key, account));
+            }
+        }
+        Ok(Leaving {
+            cuts: places_of(db, user).await?,
+            key,
+            accounts,
+        })
+    }
+
+    /// End what they were watching, give their Jellyfin its key back and delete the accounts
+    /// made for them. A Jellyfin that is off keeps its own, as `/watch` says of removing someone.
+    pub async fn go(self, media: &Media) {
+        for (link, who) in &self.cuts {
+            media.cut(*link, who.as_deref());
+        }
+        if let Some((up, key)) = self.key {
+            let _ = media.drop_key(&up, &key).await;
+        }
+        for (up, key, account) in self.accounts {
+            let _ = media.delete_account(&up, &key, &account).await;
+        }
+    }
+}
+
+/// Where a member has access, for [`Media::cut`]: everyone on their own link, them on others'.
+async fn places_of(db: &SqlitePool, user: i64) -> Result<Vec<(i64, Option<String>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, NULL FROM media_links WHERE user_id = ?1
+         UNION ALL SELECT link_id, jf_user FROM media_people WHERE user_id = ?1",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await
+}
+
 /// The host a member's link answers on, under `coop`.
 pub fn host_of(handle: &str, coop: &str) -> String {
     format!("{LABEL}.{}.{coop}", handle.to_ascii_lowercase())
@@ -181,11 +244,41 @@ struct Grant {
 /// nobody's).
 type Vouched = (Instant, Option<String>);
 
-/// A link's traffic: what it has sent since the last write, and when it may send more.
+/// An answer still being sent: the Jellyfin account it is for (`None`: a media file asked for
+/// with no session), and what ends it when dropped.
+type Open = (Option<String>, oneshot::Sender<()>);
+
+/// A link's traffic: what it has sent since the last write, when it may send more, and what is
+/// being sent now.
 #[derive(Default)]
 pub struct Load {
     bytes: AtomicU64,
     next: Mutex<Option<Instant>>,
+    open: Mutex<HashMap<u64, Open>>,
+    opened: AtomicU64,
+}
+
+/// One answer being sent. It is taken off its link's list when it ends.
+struct Sending {
+    load: Arc<Load>,
+    n: u64,
+    /// Resolves when whoever it is for may no longer have it.
+    cut: oneshot::Receiver<()>,
+}
+
+impl Sending {
+    fn new(load: Arc<Load>, who: Option<String>) -> Sending {
+        let n = load.opened.fetch_add(1, Ordering::Relaxed);
+        let (tx, cut) = oneshot::channel();
+        lock(&load.open).insert(n, (who, tx));
+        Sending { load, n, cut }
+    }
+}
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        lock(&self.load.open).remove(&self.n);
+    }
 }
 
 impl Load {
@@ -224,6 +317,8 @@ pub struct Media {
     connecting: Mutex<HashMap<i64, (Instant, String, String)>>,
     loads: Mutex<HashMap<i64, Arc<Load>>>,
     total: Arc<Load>,
+    /// How many times access has been taken away ([`Media::cut`]).
+    cuts: AtomicU64,
     flushed: Mutex<Option<Instant>>,
     /// The operator's speeds (`limits.media`); 0 is no cap.
     mbit_per_link: u32,
@@ -261,6 +356,7 @@ impl Media {
             connecting: Mutex::default(),
             loads: Mutex::default(),
             total: Arc::default(),
+            cuts: AtomicU64::new(0),
             flushed: Mutex::default(),
             mbit_per_link: limits.mbit_per_link,
             mbit_total: limits.mbit_total,
@@ -325,10 +421,28 @@ impl Media {
             .is_some_and(|until| *until > Instant::now())
     }
 
-    /// Forget what is known about a link's sessions: someone was removed or it was turned off.
-    pub fn forget(&self, link: i64) {
+    /// Take access away now, after the database says so: forget what is known about the link's
+    /// sessions, and end what is being sent. `who` is the one Jellyfin account that lost it;
+    /// `None` is everyone.
+    pub fn cut(&self, link: i64, who: Option<&str>) {
+        // Counted first, so an answer that passed the gate just before sees it (`proxy::pass_on`).
+        self.cuts.fetch_add(1, Ordering::SeqCst);
         lock(&self.tokens).retain(|(l, _), _| *l != link);
         lock(&self.nearby).retain(|(l, _), _| *l != link);
+        let load = self.load(link);
+        lock(&load.open).retain(|_, (w, _)| match (who, w) {
+            (Some(gone), Some(w)) => w != gone,
+            _ => false,
+        });
+    }
+
+    /// Take away everything `user` has here: their own link's traffic, and theirs on others'.
+    /// For an account that was disabled or put on hold; [`Leaving`] is for one that is deleted.
+    pub async fn cut_member(&self, db: &SqlitePool, user: i64) -> Result<(), sqlx::Error> {
+        for (link, who) in places_of(db, user).await? {
+            self.cut(link, who.as_deref());
+        }
+        Ok(())
     }
 
     // ── codes and grants ─────────────────────────────────────────────────────────────────

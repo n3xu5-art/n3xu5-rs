@@ -46,15 +46,17 @@ pub fn id(s: &str) -> Option<String> {
     (s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())).then_some(s)
 }
 
-/// The `Authorization` header n3xu5 sends as itself.
+/// The `Authorization` header n3xu5 sends: who it is when it asks for a session, and only the
+/// token when it has one. Jellyfin writes the names that come with a session onto its device, and
+/// a viewer's television isn't called n3xu5.
 fn authorization(token: Option<&str>) -> String {
-    let mut a =
-        r#"MediaBrowser Client="n3xu5", Device="n3xu5", DeviceId="n3xu5-link", Version="1""#
-            .to_string();
-    if let Some(t) = token {
-        a.push_str(&format!(r#", Token="{t}""#));
+    match token {
+        Some(t) => format!(r#"MediaBrowser Token="{t}""#),
+        None => {
+            r#"MediaBrowser Client="n3xu5", Device="n3xu5", DeviceId="n3xu5-link", Version="1""#
+                .into()
+        }
     }
-    a
 }
 
 /// A session or API key as Jellyfin makes them. Anything else is refused before it can reach a
@@ -307,14 +309,20 @@ impl Media {
             // Jellyfin's own default never locks an account. This one's password is 256 random
             // bits, but its owner can set another.
             policy.insert("LoginAttemptsBeforeLockout".into(), json!(LOCK_AFTER));
-            self.call(
-                upstream,
-                Method::POST,
-                &format!("/Users/{}/Policy", made.id),
-                Some(key),
-                Some(Value::Object(policy)),
-            )
-            .await?;
+            let set = self
+                .call(
+                    upstream,
+                    Method::POST,
+                    &format!("/Users/{}/Policy", made.id),
+                    Some(key),
+                    Some(Value::Object(policy)),
+                )
+                .await;
+            if let Err(e) = set {
+                // Half made: its name would stand in the way of the next try.
+                let _ = self.delete_account(upstream, key, &made.id).await;
+                return Err(e);
+            }
         }
         Ok(Account {
             admin: false,

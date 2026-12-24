@@ -45,7 +45,9 @@ a phone, TV or browser ──https──▶ Caddy ──▶ n3xu5d ──private
   have no n3xu5 account yet). n3xu5 makes each an ordinary Jellyfin account with a password nobody
   knows, hidden from the sign-in screen, locked after ten wrong passwords; or the owner picks one that
   is already there. What each may see is set where it always was, in Jellyfin's dashboard.
-- Removing someone shuts them out of the address at once and deletes the account n3xu5 made.
+- Removing someone shuts them out of the address at once, stops what they were playing, and deletes the
+  account n3xu5 made. If the owner also lets Jellyfin's own passwords in and the account was there
+  before, it can still sign in; `/watch` says so.
 
 **What the owner trusts n3xu5 with:** a Jellyfin API key manages the whole Jellyfin (Jellyfin has no
 smaller one), so whoever runs n3xu5's server could use it. `/watch` says so before connecting.
@@ -64,11 +66,14 @@ password guesses from anywhere. So nothing passes unless:
 | anything with a session | Jellyfin says the session is live (asked at most once a minute) **and** its account belongs to someone on the link |
 | a stream or picture with no session | the same address made a signed-in request within the hour. Android TV's player and every `<img>` need this |
 | a password, unless the owner allows them | never. Then also at a limited rate |
-| the setup wizard, a password reset, an API key | never |
+| the event socket (a WebSocket, which Jellyfin opens on any path) | only with a session, as above |
+| the setup wizard, a password reset, a restart, an API key | never. Jellyfin lets any account restart it from its own network, which is where every request here comes from |
 
 Paths are read the way Jellyfin's router reads them (decoded once, any case, old prefixes), and one
 that could mean something else there than here is refused. A request with two different sessions is
-refused. Cookies pass in neither direction. Where requests go is an address the operator typed, inside
+refused. Cookies pass in neither direction, and a member's machine can't clear n3xu5's either
+(`Clear-Site-Data`). A film can take two hours to send, so taking access away also ends what is being
+sent: removing someone, turning a link off, a hold, closing an account. Where requests go is an address the operator typed, inside
 the operator's networks (`[media] networks`, the tailnet by default), so the link can't be turned on
 anything else on the box. Moving an address drops the key: it goes only to the machine it came from.
 
@@ -115,7 +120,8 @@ its month, and can turn one off, which its owner can't undo.
 `media_links`, `media_people`, `media_invites` (a hash), `media_usage` (bytes by link and month).
 Never who watched or what, on disk or in a log. In memory, for at most an hour: which addresses have
 used which link. The export has a member's own side (`watch.json`). Deleting an account deletes its
-link and takes it off everyone else's; Jellyfin accounts n3xu5 made stay in those Jellyfins.
+link, takes n3xu5's key out of their Jellyfin and deletes the accounts n3xu5 made for them in others',
+where those Jellyfins are on to be told.
 
 ## 7. Left to do
 

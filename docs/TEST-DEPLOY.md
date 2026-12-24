@@ -97,7 +97,7 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
     `config.toml.bak-20261104072001-signup`).
   - **Backups:** `/usr/local/sbin/n3xu5d-backup.sh`, nightly via `n3xu5d-backup.timer` (03:45 UTC),
     age-encrypted to the Gitea backup recipient, to B2 `daily/` (`weekly/`, `monthly/`), verified;
-    failures alert through ntfy. Pre-deploy copies stay in `/opt/n3xu5d/snapshots/` (newest five).
+    failures alert through ntfy. Pre-deploy copies stay in `/opt/n3xu5d/snapshots/` for two weeks.
   - **Restore test passed** 2026-11-04 (`n3xu5d-restore.sh test` on the pre-deploy copy, upgraded
     from 12 to 16 migrations): `/opt/n3xu5d/.restore-test-pass`. **Not yet done:** a restore of a
     copy downloaded from B2, which needs Nova's age identity.
@@ -502,6 +502,8 @@ max_place_chars = 300
 unclaimed_upload_hours = 24
 site_blob_grace_secs = 3600
 group_trash_days = 30
+closed_ticket_days = 30
+used_invite_days = 30
 
 [limits.calendar]
 max_range_days = 366

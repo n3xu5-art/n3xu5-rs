@@ -2584,6 +2584,54 @@ async fn a_guest_isnt_there_for_other_members() {
     assert_eq!(share(&mut alice).await.status, StatusCode::OK);
 }
 
+/// Neither a guest nor a child is anyone to share with (0038): being invited, playing films and
+/// leaving touch no share, and to `access` a guest is a stranger until they finish.
+#[tokio::test]
+async fn guests_and_children_hold_no_shares() {
+    use n3xu5_web::access::{Caller, ObjectRef, Role, now, role};
+    use n3xu5_web::session::{Stage, member as signed_in};
+    const SHARES: &str = "SELECT COUNT(*) FROM shares";
+    let (state, _) = connected(&format!("{KIDS}\n{OPEN}")).await;
+    let db = state.db().await;
+    let before = count(&state, SHARES).await;
+    let mut c = sam(&state).await;
+    profile(&state, &mut c, &[]).await;
+    assert_eq!(count(&state, SHARES).await, before);
+
+    let id = count(&state, "SELECT id FROM users WHERE handle = 'sam'").await;
+    // Crew by an administrator's hand: nothing to a guest, theirs once they've finished.
+    sqlx::query("INSERT INTO grants (user_id, scope) SELECT ?, 'crew:' || id FROM projects WHERE id NOT LIKE 'me:%'")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let project: String = sqlx::query_scalar("SELECT object_id FROM shares WHERE grantee_id = ?")
+        .bind(id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let theirs = async || {
+        let who = n3xu5_core::UserId(id);
+        let s = signed_in(&db, who, Stage::Watch).await.unwrap();
+        let project = ObjectRef::Calendar(project.clone());
+        role(&db, Caller::of(s.as_ref()), &project, now())
+            .await
+            .unwrap()
+    };
+    assert_eq!(theirs().await, None);
+    sqlx::query(FINISH_SAM).execute(&db).await.unwrap();
+    assert_eq!(theirs().await, Some(Role::Write));
+
+    set(
+        &state,
+        "UPDATE users SET unfinished = 1 WHERE handle = 'sam'",
+    )
+    .await;
+    let r = c.post("/watch/finish", &[("do", "delete-it")]).await;
+    assert!(r.body.contains("Account deleted"), "{}", r.body);
+    assert_eq!(count(&state, SHARES).await, before);
+}
+
 #[tokio::test]
 async fn accounts_nobody_can_open_are_swept_and_others_stay() {
     let (state, _) = connected(OPEN).await;

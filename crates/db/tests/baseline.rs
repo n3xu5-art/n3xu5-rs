@@ -171,6 +171,20 @@ async fn baseline_matches_reference_schema() {
             "{table}.{index} is listed as post-baseline but no migration adds it"
         );
     }
+    // Triggers later migrations add to baseline tables (0038: shares go with their object).
+    for (table, trigger) in POST_BASELINE_TRIGGERS {
+        let t = actual
+            .tables
+            .get_mut(*table)
+            .unwrap_or_else(|| panic!("{table} missing"));
+        let before = t.triggers.len();
+        t.triggers.retain(|n| n != trigger);
+        assert_eq!(
+            t.triggers.len() + 1,
+            before,
+            "{table}.{trigger} is listed as post-baseline but no migration adds it"
+        );
+    }
     for later in POST_BASELINE_TABLES {
         assert!(
             actual.tables.remove(*later).is_some(),
@@ -180,6 +194,27 @@ async fn baseline_matches_reference_schema() {
 
     assert_eq!(actual, expected);
 }
+
+/// Triggers migrations 0002+ add to reference tables (0038: a share goes with its object).
+const POST_BASELINE_TRIGGERS: &[(&str, &str)] = &[
+    ("projects", "shares_gone_projects"),
+    ("events", "shares_gone_events"),
+    ("user_pages", "shares_gone_user_pages"),
+    ("user_files", "shares_gone_user_files"),
+    ("users", "shares_gone_users"),
+    ("events", "mirror_events_insert"),
+    ("events", "mirror_events_visibility"),
+    ("calendar_shares", "mirror_calendar_shares_insert"),
+    ("calendar_shares", "mirror_calendar_shares_delete"),
+    ("grants", "mirror_grants_insert"),
+    ("grants", "mirror_grants_delete"),
+    ("grants", "mirror_grants_scope"),
+    ("projects", "mirror_projects_insert"),
+    ("users", "mirror_users_insert"),
+    ("users", "mirror_users_cal_token"),
+    ("user_pages", "mirror_user_pages_insert"),
+    ("user_pages", "mirror_user_pages_published"),
+];
 
 /// Indexes migrations 0002+ add to reference tables (0027: the expiry sweeps).
 const POST_BASELINE_INDEXES: &[(&str, &str)] = &[
@@ -268,6 +303,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "upstream_logins",
     "oidc_refresh",  // 0036, connectors' refresh tokens
     "instance_keys", // 0037, the sealing key's fingerprint (review of #67)
+    "shares",        // 0038, one sharing model (RS-145)
     "media_links",   // 0041, members' Jellyfin servers (MEDIA-LINKS.md)
     "media_people",
     "media_invites",

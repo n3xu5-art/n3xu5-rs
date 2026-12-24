@@ -21,6 +21,7 @@ use sqlx::SqlitePool;
 use super::admin_members::{admin, date, nav};
 use super::support::{messages, minute};
 use super::{App, esc};
+use crate::access::{self, Caller, ObjectRef, Role};
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
@@ -65,14 +66,18 @@ pub(super) async fn keep_names(
     where_: &str,
 ) -> Result<(), AppError> {
     for (user, slug, _) in super::safety::named(state, db, where_).await? {
+        let page = ObjectRef::Page {
+            user,
+            slug: slug.clone(),
+        };
+        let told = slug.starts_with("site:")
+            || access::can(db, Caller::Anonymous, &page, Role::Read, access::now()).await?;
         sqlx::query(
-            "INSERT OR IGNORE INTO report_names (ticket_id, user_id, slug)
-             SELECT ?1, ?2, CASE WHEN ?3 LIKE 'site:%' OR EXISTS (SELECT 1 FROM user_pages
-                      WHERE user_id = ?2 AND slug = ?3 AND published = 1) THEN ?3 ELSE '*' END",
+            "INSERT OR IGNORE INTO report_names (ticket_id, user_id, slug) VALUES (?, ?, ?)",
         )
         .bind(ticket)
         .bind(user)
-        .bind(&slug)
+        .bind(if told { &slug } else { "*" })
         .execute(db)
         .await?;
     }

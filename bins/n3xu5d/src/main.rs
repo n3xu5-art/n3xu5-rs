@@ -72,10 +72,7 @@ async fn main() -> anyhow::Result<()> {
                     Ok(n) => tracing::debug!("swept {n} site objects"),
                     Err(e) => tracing::warn!(error = %e, "sweeping site objects failed"),
                 }
-<<<<<<< HEAD
-=======
                 keep_less(&state).await;
->>>>>>> origin/main
                 state.limiters().await.shrink();
             }
         });

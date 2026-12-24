@@ -268,6 +268,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "media_people",
     "media_invites",
     "media_usage",
+    "media_kids",       // 0044, children's profiles
     "account_finishes", // 0043, finishing an account an invitation made
     "media_perf",       // 0045, how well the links run (MEDIA-PERF.md)
 ];

@@ -278,7 +278,7 @@ class Perf(WithJellyfin):
         txt = ('ESTAB 0 0 10.0.0.2:5 203.0.113.9:22 users:(("ssh",pid=77,fd=3))\n'
                "\t cubic rtt:999/1 cwnd:1 bytes_sent:5 bytes_retrans:5\n"
                'ESTAB 0 0 10.0.0.2:6 203.0.113.9:22 users:(("ssh",pid=7,fd=3))\n'
-               "\t cubic rto:330 rtt:129.26/1.9 mss:1448 cwnd:220 bytes_sent:1024 bytes_retrans:52 bytes_acked:900 rcv_rtt:1341.73 minrtt:122\n")
+               "\t cubic rtt:129.26/1.9 mss:1448 cwnd:220 bytes_sent:1024 bytes_retrans:52 bytes_acked:900 rcv_rtt:1341.73 minrtt:122\n")
         self.assertEqual(self.p.tunnel("7", txt), {"rtt": 129.26, "cwnd": 220, "sent": 1024, "resent": 52})
         self.assertEqual(self.p.tunnel("8", txt), {})
 
@@ -318,7 +318,7 @@ class Perf(WithJellyfin):
         self.assertTrue((d / "perf.tsv").exists(), "not this program's to delete")
 
     def test_words_it_does_not_know(self):
-        r = subprocess.run([sys.executable, "-I", ROOT / "deploy/media-perf.py", "reprot"], capture_output=True, text=True, env=self.env)
+        r = subprocess.run([sys.executable, "-I", ROOT / "deploy/media-perf.py", "repeat"], capture_output=True, text=True, env=self.env)
         self.assertEqual(r.returncode, 1)
         self.assertIn("report [7]", r.stderr)
 

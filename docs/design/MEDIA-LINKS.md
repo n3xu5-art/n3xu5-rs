@@ -153,8 +153,9 @@ flow controls to tune against one line, and one more crate, for what a few conne
 
 `media_links`, `media_people`, `media_invites` (a hash, and the first name its owner typed, until it is used
 or runs out), `account_finishes` (a hash, for minutes), `media_usage` (bytes by link and month),
-`media_perf` (how fast the member's machine answered, by link and week: `MEDIA-PERF.md`).
-Never who watched or what, on disk or in a log. In memory, for at most an hour: which addresses have
+`media_perf` (how fast the member's machine answered, by link and week: `MEDIA-PERF.md`), `media_kids`
+(a child's nickname, their limits, and how many minutes of the latest day are used).
+Never what anyone watched, on disk or in a log, nor, a child's minutes aside, that they did. In memory, for at most an hour: which addresses have
 used which link. The export has a member's own side (`watch.json`). A computer that calls in is known by the hash of its key. Deleting an account deletes its
 link, takes n3xu5's key out of their Jellyfin and deletes the accounts n3xu5 made for them in others',
 where those Jellyfins are on to be told.
@@ -213,4 +214,55 @@ there is no n3xu5 account either, and the invitation works again.
 **Limits.** Where sign-up is closed (`[join] open`), an invitation can't make accounts, and says to sign in.
 Where it's open, these accounts count toward `open_per_hour` and have open sign-up's quota.
 
-**Children.** The terms say 16. A child watches on a parent's sign-in until there are profiles for them.
+**Children.** The terms say 16. A child watches on a parent's sign-in, or on a profile of theirs (§11).
+
+## 11. Children's profiles (`apps::kids`, `media::kids`; `[media] kids`, off)
+
+Nova, 12-23: children can have profiles, and the adult whose they are sets the limits and the timer.
+
+**A profile is a Jellyfin account that belongs to an adult on the link.** It is not a n3xu5 account: it has
+no handle, no password and no session on any n3xu5 site, so there is nothing for a child to change and
+nobody a child can invite. n3xu5 keeps a name to call them by, the limits, and how many minutes of the
+latest day are used. The adult says they are the child's parent or guardian, or have that person's OK.
+
+**Signing in** is by Quick Connect: the child's phone or TV shows six digits, the adult types them at
+`/watch`, and the page asks who the device is for. It never guesses, so a child's TV isn't let in as the
+adult by habit. The adult's own login never goes on the child's device. A device they share has to be
+signed out of the adult's account, which n3xu5 can't see to.
+
+| limit | held by | how |
+|---|---|---|
+| age rating | Jellyfin | `MaxParentalRating`; what has no rating is hidden, whatever kind it is |
+| libraries | Jellyfin | the ones the adult sees, and no rating above the adult's own, as of the last save |
+| hours | the proxy | outside them films are refused; looking around isn't |
+| minutes a day | the proxy | counted once a minute from Jellyfin's `/Sessions`; empty is no limit |
+| no downloads | the proxy, and Jellyfin | a file on a tablet plays with nobody counting |
+
+- **The count.** A minute counts when something plays that isn't paused. Two devices at once are one
+  minute. The day turns at midnight where the child is.
+- **The end.** With five minutes left the screen says so. At the end it says so again, the film is
+  stopped, what was on its way is cut, and `PlaybackInfo` answers `NotAllowed`, for which apps have words. An app
+  that can't show a message or be stopped runs dry instead. More minutes from the adult count at once.
+- **Where the child is.** The site prints UTC and leaves zones to the browser (RS-91), but no browser is there when
+  a film has to stop. The adult picks what time it is there, which is stored as minutes from UTC, so it is
+  an hour out after the clocks change until they pick again. Doing better takes a time zone library, which
+  is a new dependency and so the maintainer's to decide.
+- **Nobody gets in through a child.** Their account can't approve someone else's code or set itself a password.
+- **What it doesn't catch,** from someone who goes looking:
+  - The count goes by what the app tells Jellyfin. A program written to stay quiet isn't counted, but is
+    still cut when the hours end.
+  - Jellyfin sends a film to whoever has its address, so a child who has one for a film above their rating
+    can play it within their time. It is never on their screen to find.
+  - An address with no session in it (§3) is the child's where only a child is. Where someone else has used
+    the link within the hour too, it can't be told whose it is, and it plays.
+  - A device at home, pointed at the Jellyfin's own address and not at the link, is told to stop once a
+    minute and nothing more.
+
+**It goes with its adult.** Removing them from the link, disabling or deleting their account, or turning
+profiles off ends it; so does the adult, one at a time. A Jellyfin that is off when that happens keeps the
+account, as with anyone removed, and the page says so. Where Jellyfin's own accounts may sign in, the adult's
+**Remove** waits until it is on, so no child's account is left there without its limits. The owner of the Jellyfin sees each name beside its
+adult's, and in Jellyfin what is played.
+
+**Before this is turned on,** the terms and the privacy page have to say what is true of it: the terms ask
+everyone to be 16, and neither page mentions a child's profile. The wording is the operator's to decide.

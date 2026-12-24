@@ -33,11 +33,12 @@ use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use tokio::time::Sleep;
 
-use super::{For, Link, Load, Media, Sending, Waiting, jellyfin, perf, signin};
+use super::{For, Link, Load, Media, Sending, Waiting, jellyfin, kids, perf, signin};
 use crate::error::AppError;
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::sha256_hex;
 use crate::state::AppState;
+use crate::util::now_secs;
 
 /// Headers that belong to one connection (RFC 9110 §7.6.1), never passed on.
 const HOP: [HeaderName; 8] = [
@@ -175,6 +176,24 @@ fn media_file(method: &Method, path: &str) -> bool {
             || path == "/userimage")
 }
 
+#[derive(PartialEq, Eq)]
+enum Film {
+    /// Played as it comes.
+    Now,
+    /// The file itself, to watch where nobody counts the minutes.
+    ToKeep,
+}
+
+/// Whether a request is for a film, a show or a song: what a child's limits are about.
+fn plays(path: &str) -> Option<Film> {
+    if path.starts_with("/items/") && (path.ends_with("/file") || path.ends_with("/download")) {
+        return Some(Film::ToKeep);
+    }
+    let sent = ["/videos/", "/audio/", "/livetv/live"];
+    let sent = sent.iter().any(|p| path.starts_with(p));
+    (sent || path.ends_with("/playbackinfo")).then_some(Film::Now)
+}
+
 /// The session a request carries, wherever Jellyfin would look for one. `Err` when it carries
 /// two different ones: Jellyfin might pick the other. Something that isn't a session (the web app
 /// sends `Token="undefined"` before it has one) is none.
@@ -257,12 +276,18 @@ async fn may_use(
 
 /// Whether this Jellyfin account may use the link.
 async fn on_link(state: &AppState, link: &Link, who: &str) -> Result<bool, Stop> {
+    // A child's is its adult's, while children's profiles are on.
+    let kids = state.0.media.as_ref().is_some_and(|m| m.kids);
     let disabled: Option<bool> = sqlx::query_scalar(
         "SELECT u.disabled != 0 FROM media_people p JOIN users u ON u.id = p.user_id
-          WHERE p.link_id = ? AND p.jf_user = ?",
+          WHERE p.link_id = ?1 AND p.jf_user = ?2
+         UNION ALL
+         SELECT u.disabled != 0 OR NOT ?3 FROM media_kids k JOIN users u ON u.id = k.user_id
+          WHERE k.link_id = ?1 AND k.jf_user = ?2",
     )
     .bind(link.id)
     .bind(who)
+    .bind(kids)
     .fetch_optional(&state.db().await)
     .await
     .map_err(|e| Stop::from(AppError::from(e).into_response()))?;
@@ -295,7 +320,7 @@ async fn still_may(
     }
     match who {
         For::Account(who) => on_link(state, &link, who).await,
-        For::Near => Ok(media.is_nearby(link.id, from)),
+        For::Near => Ok(media.nearby(link.id, from).is_some()),
         For::Anyone => Ok(true),
     }
 }
@@ -387,17 +412,44 @@ async fn answer(
         Some(s) => may_use(state, media, &link, s, ip, cuts).await?,
         None => None,
     };
-    let mut near = false;
-    if who.is_some() {
-        media.mark_nearby(link.id, &from, cuts);
+    let near = match who {
+        None if session.is_none() && media_file(&method, &path) => media.nearby(link.id, &from),
+        _ => None,
+    };
+    let marks = who.is_some();
+    let who = who.map(For::Account).or(near);
+    let film = plays(&path);
+    let kid = match &who {
+        Some(For::Account(a)) if media.kids => kids::of_account(&db, link.id, a)
+            .await
+            .map_err(|e| internal(e.into()))?,
+        _ => None,
+    };
+    if let Some(kid) = &kid {
+        // Letting someone else in, or setting a password to sign in with, isn't a child's to do.
+        if path == APPROVE || (path.starts_with("/users/") && path.ends_with("password")) {
+            return Ok(text(StatusCode::FORBIDDEN, "Ask a grown-up."));
+        }
+        let resting = kid.resting(now_secs()).is_some();
+        if film == Some(Film::ToKeep) || (film.is_some() && resting) {
+            if path.ends_with("/playbackinfo") {
+                // As Jellyfin says it, so an app has words for it.
+                let no = serde_json::json!({ "MediaSources": [], "ErrorCode": "NotAllowed" });
+                return Ok(axum::Json(no).into_response());
+            }
+            return Ok(text(StatusCode::FORBIDDEN, "No films now."));
+        }
+    }
+    let over = kid.is_some() && film.is_some();
+    if marks {
+        media.mark_nearby(link.id, &from, cuts, kid.map(|k| k.jf_user).as_deref());
     } else {
-        near = session.is_none() && media_file(&method, &path) && media.is_nearby(link.id, &from);
-        if !near && !limiters.allow(Bucket::SiteRead, ip) {
+        if who.is_none() && !limiters.allow(Bucket::SiteRead, ip) {
             return Ok(slow_down());
         }
         let open = for_strangers(&method, &path) || (path == BY_PASSWORD && link.local_accounts);
         // Jellyfin opens its event socket on any path that asks for one, `/system/ping` too.
-        if (!open && !near) || upgrades(req.headers()) {
+        if (!open && who.is_none()) || upgrades(req.headers()) {
             return Ok(unauthorized());
         }
     }
@@ -412,12 +464,8 @@ async fn answer(
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|u| u.contains("Mozilla/"));
-    let who = match who {
-        Some(account) => For::Account(account),
-        None if near => For::Near,
-        None => For::Anyone,
-    };
-    let mut sending = Sending::new(media.load(link.id), who.clone());
+    let who = who.unwrap_or(For::Anyone);
+    let mut sending = Sending::new(media.load(link.id), who.clone(), film.is_some());
     let open = super::lock(&sending.load.open).len();
     if media.requests_per_link > 0 && open > media.requests_per_link {
         return Ok(text(
@@ -434,7 +482,12 @@ async fn answer(
     let mut timing = media.perf.start(link.id, perf::kind(&path));
     let res = tokio::select! {
         r = pass_on(media, &link, req, host, ip, look) => r.inspect_err(|_| timing.failed())?,
-        _ = &mut sending.cut => return Ok(unauthorized()),
+        // A child's time ran out while it waited: they are still signed in.
+        _ = &mut sending.cut => return Ok(if over {
+            text(StatusCode::FORBIDDEN, "No films now.")
+        } else {
+            unauthorized()
+        }),
     };
     let res = match res {
         Passed::Answer(r) => counted(media, r, sending, timing),

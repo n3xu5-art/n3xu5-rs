@@ -369,6 +369,7 @@ fn render_policy(
     req: &Requirements,
     floor: &Requirements,
     facts: &ProjectFacts,
+    many_members: u32,
     errors: Vec<String>,
     saved: bool,
 ) -> Response {
@@ -404,7 +405,7 @@ fn render_policy(
             floor: describe_floor(floor),
             errors,
             saved,
-            suggestions: suggestions(facts, req)
+            suggestions: suggestions(facts, req, many_members)
                 .into_iter()
                 .map(|s| SuggestionView {
                     advice: s.advice,
@@ -450,6 +451,7 @@ async fn policy_page(
         &policy.unwrap_or(floor),
         &floor,
         &facts,
+        state.0.config.limits.security.suggest_second_factor_at,
         Vec::new(),
         q.saved.is_some(),
     )
@@ -538,7 +540,17 @@ async fn policy_save(
     let host = t.domain.as_str();
     if !errors.is_empty() {
         let has = matches!(load_policy(&db, &f.scope).await, Ok(Some(_)));
-        return render_policy(host, &f.scope, has, &req, &floor, &facts, errors, false);
+        return render_policy(
+            host,
+            &f.scope,
+            has,
+            &req,
+            &floor,
+            &facts,
+            state.0.config.limits.security.suggest_second_factor_at,
+            errors,
+            false,
+        );
     }
     let saved = sqlx::query(
         "INSERT INTO security_policies

@@ -6,7 +6,7 @@ mod common;
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode};
 use common::*;
-use n3xu5_web::jmap::token::{self, CLIENT_ID, MAX_LIVE, PATH, SCOPE, TTL};
+use n3xu5_web::jmap::token::{self, CLIENT_ID, PATH, SCOPE, TTL};
 use n3xu5_web::state::AppState;
 
 async fn mint(c: &mut Client, origin: Option<&str>) -> Res {
@@ -159,7 +159,7 @@ async fn a_jmap_token_reads_nothing_at_userinfo() {
 async fn a_member_holds_a_bounded_number_of_live_tokens() {
     let (_, state) = Client::new().await;
     let mut alice = member(&state, "alice");
-    for _ in 0..MAX_LIVE {
+    for _ in 0..n3xu5_web::limits::JmapLimits::default().max_live_tokens {
         let r = mint(&mut alice, Some("https://n3xu5.art")).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     }

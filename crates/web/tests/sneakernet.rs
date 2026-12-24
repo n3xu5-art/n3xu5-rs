@@ -169,7 +169,7 @@ async fn leaving_is_limited_per_member_per_hour() {
     let (_, state) = Client::new().await;
     let mut alice = member(&state, "alice");
     let mut last = StatusCode::OK;
-    for i in 0..=n3xu5_web::apps::sneakernet::LEAVES_PER_HOUR {
+    for i in 0..=n3xu5_web::config::RateLimits::default().drop_leave.limit {
         last = leave(&mut alice, &[("a.bundle", &bundle(&i.to_be_bytes()))])
             .await
             .status;
@@ -251,7 +251,7 @@ async fn one_post_keeps_at_most_sixty_four_files() {
     );
 }
 
-/// One member leaves at most `DROP_KIB_PER_HOUR` an hour, whatever the number of posts, so no
+/// One member leaves at most `RL_DROP_KIB` an hour, whatever the number of posts, so no
 /// one fills the shared drop alone in a few minutes (audit 2026-12-23 §3.1). Another member's
 /// allowance is their own.
 #[tokio::test]
@@ -287,7 +287,7 @@ async fn one_member_leaves_at_most_an_hours_allowance() {
 async fn taking_the_drop_is_limited_per_member_per_hour() {
     let (_, state) = Client::new().await;
     let mut alice = member(&state, "alice");
-    for i in 0..n3xu5_web::apps::sneakernet::TAKES_PER_HOUR {
+    for i in 0..n3xu5_web::config::RateLimits::default().drop_take.limit {
         let (status, _, _) = alice.get_bytes("/sneakernet/drop.tar").await;
         assert_eq!(status, StatusCode::OK, "take {i}");
     }

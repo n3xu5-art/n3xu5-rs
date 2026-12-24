@@ -57,7 +57,6 @@ pub fn routes() -> Router<AppState> {
 
 const TOKEN_TTL_SECS: i64 = 15 * 60;
 const LINK_TTL_SECS: i64 = 24 * 3600;
-const MAX_ATTEMPTS: i64 = 5;
 
 // ── methods and who may use which ───────────────────────────────────────────────────────
 
@@ -703,6 +702,7 @@ async fn issue_token(
 /// The member's outstanding token for `m` matches `given` (counting failures).
 async fn token_ok(
     db: &SqlitePool,
+    attempts_allowed: i64,
     user_id: i64,
     m: RecoveryMethod,
     given: &str,
@@ -721,7 +721,7 @@ async fn token_ok(
     if hash == sha256_hex(&format!("{user_id}:{}", given.trim())) {
         return Ok(true);
     }
-    if attempts + 1 >= MAX_ATTEMPTS {
+    if attempts + 1 >= attempts_allowed {
         sqlx::query("DELETE FROM recovery_tokens WHERE id = ?")
             .bind(id)
             .execute(db)
@@ -794,7 +794,16 @@ async fn finish_with_token(
     let Some(uid) = user_by_handle(&db, &f.handle).await? else {
         return Ok(show(host, StatusCode::OK, again, Some(DIDNT_WORK)));
     };
-    if !can_use(&db, uid, m).await? || !token_ok(&db, uid, m, &f.code).await? {
+    if !can_use(&db, uid, m).await?
+        || !token_ok(
+            &db,
+            state.0.config.limits.sign_in.recover_attempts,
+            uid,
+            m,
+            &f.code,
+        )
+        .await?
+    {
         return Ok(show(host, StatusCode::OK, again, Some(DIDNT_WORK)));
     }
     reset(host, state, &db, uid, m, &f.next, &f.auth_salt).await

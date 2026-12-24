@@ -116,8 +116,9 @@ async fn members(
     let enabled = rows.iter().filter(|m| m.disabled == 0).count();
     let db = state.db().await;
     let mut reports: Vec<(i64, i64, Vec<String>)> = Vec::new();
-    for (uid, n) in crate::abuse::all_reporters(&db).await? {
-        reports.push((uid, n, crate::abuse::tickets(&db, uid).await?));
+    let abuse = &state.0.config.limits.abuse;
+    for (uid, n) in crate::abuse::all_reporters(&db, abuse).await? {
+        reports.push((uid, n, crate::abuse::tickets(&db, abuse, uid).await?));
     }
     let list: String = rows
         .iter()
@@ -160,8 +161,8 @@ async fn members(
                     };
                     format!(
                         "<br><span class=\"{cls}\">{state} by reports from {n} member{s}</span>:{links} {clear} {uphold}",
-                        cls = if *n >= crate::abuse::REPORTERS { "err" } else { "hint" },
-                        state = if *n >= crate::abuse::REPORTERS { "slowed" } else { "reported" },
+                        cls = if *n >= abuse.reporters { "err" } else { "hint" },
+                        state = if *n >= abuse.reporters { "slowed" } else { "reported" },
                         s = if *n == 1 { "" } else { "s" },
                         clear = act("reports-clear", "clear reports"),
                         uphold = act("reports-uphold", "uphold reports"),
@@ -204,12 +205,14 @@ async fn members(
         "<h1>members</h1>
 {flash}{nav}
 <p class=\"summary\">{n} members · {enabled} enabled</p>
-<p class=\"hint\">What's shown is metadata: who, which role, when, and which <em>kinds</em> of second factor are set up. Nothing a member wrote, and no secret. <strong>Disable</strong> stops every sign-in and session at once; <strong>sign out everywhere</strong> ends every session but leaves the account usable; <strong>recovery link</strong> makes a one-time password-reset link, only for members who allow that. A member reported by {reporters} or more members (signed in, accounts a week old) is <strong>slowed</strong> to one message a minute: <strong>clear reports</strong> lifts that, <strong>uphold reports</strong> keeps it until cleared.</p>
+<p class=\"hint\">What's shown is metadata: who, which role, when, and which <em>kinds</em> of second factor are set up. Nothing a member wrote, and no secret. <strong>Disable</strong> stops every sign-in and session at once; <strong>sign out everywhere</strong> ends every session but leaves the account usable; <strong>recovery link</strong> makes a one-time password-reset link, only for members who allow that. A member reported by {reporters} or more members (signed in, accounts {min_age} days old) is <strong>slowed</strong> to {slowed}: <strong>clear reports</strong> lifts that, <strong>uphold reports</strong> keeps it until cleared.</p>
 <table class=\"stack\"><tr><th>member</th><th>role</th><th>joined</th><th>last sign-in</th><th>pgp key</th><th>second factor</th><th>grants</th><th></th></tr>{list}</table>",
         flash = flash(&uri),
         nav = nav(),
         n = rows.len(),
-        reporters = crate::abuse::REPORTERS,
+        reporters = abuse.reporters,
+        min_age = abuse.reporter_min_age_days,
+        slowed = crate::abuse::slowed_rate(state.0.rate_limits.slowed),
     );
     Ok(super::doc("admin", &body, StatusCode::OK, Some(me), ""))
 }

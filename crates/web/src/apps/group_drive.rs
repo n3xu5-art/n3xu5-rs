@@ -13,14 +13,12 @@ use serde_json::{Value, json as j};
 use sqlx::SqlitePool;
 
 use super::App;
-use super::drive::{KIND_MSG, MAX_FOLDERS, NAME_MSG, OK, kind, moved, name_ok};
+use super::drive::{KIND_MSG, NAME_MSG, OK, kind, moved, name_ok};
 use super::drive_tree::{self as tree, Owner, target};
 use super::groups::{gate, kind_ok, num, session};
 use crate::error::AppError;
 use crate::state::AppState;
 use crate::util::json;
-
-const THIRTY_DAYS: i64 = 2_592_000;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -93,7 +91,7 @@ async fn api_tree(
         "SELECT id FROM group_files WHERE group_id = ? AND deleted_at IS NOT NULL AND deleted_at < unixepoch() - ?",
     )
     .bind(gid)
-    .bind(THIRTY_DAYS)
+    .bind(state.0.config.limits.retention.group_trash_days.saturating_mul(86_400))
     .fetch_all(&db)
     .await?;
     for id in expired {
@@ -103,7 +101,7 @@ async fn api_tree(
         "DELETE FROM drive_folders WHERE group_id = ? AND deleted_at IS NOT NULL AND deleted_at < unixepoch() - ?",
     )
     .bind(gid)
-    .bind(THIRTY_DAYS)
+    .bind(state.0.config.limits.retention.group_trash_days.saturating_mul(86_400))
     .execute(&db)
     .await?;
     let folders: Vec<Folder> = sqlx::query_as(
@@ -171,7 +169,7 @@ async fn api_create(
         .bind(gid)
         .fetch_one(&db)
         .await?;
-    if count >= MAX_FOLDERS {
+    if count >= state.0.config.limits.files.max_folders {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "too many folders").into_response());
     }
     let id = sqlx::query(

@@ -42,6 +42,7 @@ Nova, 12-23: "Keep work moving forward … Run the audits and improvements that 
 | 85 | Sneakernet SN-15: the Scuttlebutt (public tier only) and NFC edges | S | C | SNEAKERNET-DROPS §9 | After row 81 |
 | 87 | rPGP 0.21 to 0.23 with `aes-gcm` 0.11, `p256` 0.14, `rand` 0.10 and `getrandom` 0.4, as one change: the RustCrypto generation move that removes about 25 doubled crates | C | C (separate agent) | `docs/deps-2026-12-23.md` §3, §4 | **After row 7** (D-44 step 3), so the sealing code changes once. Crypto: `crates/pgp` re-verified line by line. Done when `cargo tree -d` is under 30 and the vectors and parity scenarios pass unchanged |
 | 88 | Redundancy 12-23 scan, items 13 to 16: one `util::now() -> i64`, one `util::hex`, one `plural`, `board.rs`'s `esc` wrapper gone | O or H | C | `docs/REDUNDANCY.md` "The 12-23 scan" | **After #82 and #91 merge** (they touch most of these files). Mechanical; no behaviour changes, and the gate shows it |
+| 89 | Uploads streamed to disk instead of read whole into memory: files, groups' files, sneakernet posts and mail attachments write to the store a part at a time, so `limits.files.max_upload_bytes` and the others can go as high as the disk allows (Nova 12-23: "the only limits should be hardware capacity") | S | C | `docs/TEST-DEPLOY.md` "Operator limits (2026-12-23)"; `Store::begin` already writes in parts | After the `limits-settings` PR. Done when a 2 GiB upload with the limit raised holds under 50 MiB of memory, and the gate passes |
 
 ## Waiting on Nova
 

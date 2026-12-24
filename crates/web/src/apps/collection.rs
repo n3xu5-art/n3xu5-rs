@@ -17,9 +17,6 @@ use n3xu5_board::deck::{
 use super::games::{Computed, off_thread};
 use super::{App, esc};
 
-/// The longest `g` read at all: a full game is about 200 characters.
-const MAX_G: usize = 600;
-
 /// The credit's first sentence (shown on `/games` too), as markup.
 pub const CREDIT_FIRST: &str = "Based on <em>Collection Deck</em>, designed by David Clopper for the CIA and released through FOIA requests by Mitchell Kolter and Douglas Palmer (public domain, 17 U.S.C. § 105).";
 
@@ -205,11 +202,11 @@ fn status(game: &Game) -> String {
     )
 }
 
-pub async fn page(app: App, OriginalUri(uri): OriginalUri, _: Computed) -> Response {
-    off_thread(move || page_now(app, uri)).await
+pub async fn page(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    off_thread(move || page_now(app, uri, &l)).await
 }
 
-fn page_now(app: App, uri: axum::http::Uri) -> Response {
+fn page_now(app: App, uri: axum::http::Uri, l: &crate::limits::GameLimits) -> Response {
     let g = crate::util::query_pairs(&uri)
         .into_iter()
         .find(|(k, _)| k == "g")
@@ -219,7 +216,7 @@ fn page_now(app: App, uri: axum::http::Uri) -> Response {
         getrandom::getrandom(&mut seed).expect("OS RNG unavailable");
         return Redirect::to(&link(u64::from_le_bytes(seed), &[])).into_response();
     };
-    if g.len() > MAX_G {
+    if g.len() > l.max_collection_chars {
         return refused(&app, "it is too long");
     }
     let Ok((seed, moves)) = decode(&g) else {

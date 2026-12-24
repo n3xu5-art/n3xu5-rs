@@ -21,7 +21,6 @@ use serde_json::{Map, Value, json};
 use sqlx::SqlitePool;
 
 use super::message::{self, Layout, Meta, Part, SUBJECT};
-use super::session::{MAX_OBJECTS_IN_GET, MAX_OBJECTS_IN_SET};
 use crate::error::AppError;
 use n3xu5_core::UserId;
 
@@ -57,6 +56,8 @@ pub struct Ctx {
     pub account: String,
     /// The domain in Message-IDs.
     pub domain: String,
+    /// The operator's JMAP limits (`limits.jmap`).
+    pub limits: crate::limits::JmapLimits,
 }
 
 /// One stored message and its attachments.
@@ -178,6 +179,7 @@ fn utc(t: i64) -> String {
 /// `ids`: `null` (all of `all`) or a list of strings, at most `MAX_OBJECTS_IN_GET`.
 fn ids_arg(
     args: &Map<String, Value>,
+    max: u64,
     all: impl FnOnce() -> Vec<String>,
 ) -> Result<Vec<String>, Fail> {
     let ids = match args.get("ids") {
@@ -189,7 +191,7 @@ fn ids_arg(
             .ok_or_else(|| invalid("ids must be strings"))?,
         Some(_) => return Err(invalid("ids must be a list or null")),
     };
-    if ids.len() as u64 > MAX_OBJECTS_IN_GET {
+    if ids.len() as u64 > max {
         return Err(Fail::Method("requestTooLarge", String::new()));
     }
     Ok(ids)
@@ -247,7 +249,7 @@ fn int_arg(args: &Map<String, Value>, key: &str) -> Result<Option<i64>, Fail> {
 }
 
 /// `position`, `anchor`, `anchorOffset` and `limit` over `ids` (RFC 8620 §5.5).
-fn page(args: &Map<String, Value>, ids: &[String]) -> Result<Value, Fail> {
+fn page(args: &Map<String, Value>, max: u64, ids: &[String]) -> Result<Value, Fail> {
     let total = ids.len() as i64;
     let start = if let Some(anchor) = args.get("anchor").filter(|v| !v.is_null()) {
         let a = anchor
@@ -262,7 +264,7 @@ fn page(args: &Map<String, Value>, ids: &[String]) -> Result<Value, Fail> {
         let p = int_arg(args, "position")?.unwrap_or(0);
         if p < 0 { (total + p).max(0) } else { p }
     };
-    let cap = MAX_OBJECTS_IN_GET as i64;
+    let cap = i64::try_from(max).unwrap_or(i64::MAX);
     let asked = int_arg(args, "limit")?;
     if asked.is_some_and(|l| l < 0) {
         return Err(invalid("limit must not be negative"));
@@ -340,7 +342,9 @@ pub async fn mailbox_get(
     args: &Map<String, Value>,
 ) -> Result<Value, Fail> {
     check_account(args, ctx)?;
-    let ids = ids_arg(args, || vec![INBOX.into(), TRASH.into()])?;
+    let ids = ids_arg(args, ctx.limits.max_objects_in_get, || {
+        vec![INBOX.into(), TRASH.into()]
+    })?;
     let props = props_arg(args, "properties", MAILBOX_PROPS, |p| {
         MAILBOX_PROPS.contains(&p)
     })?;
@@ -414,7 +418,7 @@ pub async fn mailbox_query(
         }
     }
     let rows = rows(db, ctx.user).await?;
-    let mut out = page(args, &ids)?;
+    let mut out = page(args, ctx.limits.max_objects_in_get, &ids)?;
     out["accountId"] = ctx.account.clone().into();
     out["queryState"] = state_of(&rows).into();
     out["canCalculateChanges"] = false.into();
@@ -580,8 +584,8 @@ fn part_json(p: &Part, email_id: &str, props: &[String]) -> Value {
     Value::Object(out)
 }
 
-/// The most body-value bytes one `Email/get` response carries (RS-135).
-pub const MAX_BODY_VALUES_BYTES: usize = 16 * 1024 * 1024;
+// The most body-value bytes one `Email/get` response carries is
+// `limits.jmap.max_body_values_bytes` (RS-135).
 
 pub async fn email_get(
     state: &crate::state::AppState,
@@ -591,7 +595,9 @@ pub async fn email_get(
 ) -> Result<Value, Fail> {
     check_account(args, ctx)?;
     let rows = rows(db, ctx.user).await?;
-    let ids = ids_arg(args, || rows.iter().map(|r| r.id.clone()).collect())?;
+    let ids = ids_arg(args, ctx.limits.max_objects_in_get, || {
+        rows.iter().map(|r| r.id.clone()).collect()
+    })?;
     let props = props_arg(args, "properties", EMAIL_DEFAULT, known_email_prop)?;
     let body_props = props_arg(args, "bodyProperties", BODY_DEFAULT, known_body_prop)?;
     let fetch_text = bool_arg(args, "fetchTextBodyValues")?
@@ -616,11 +622,12 @@ pub async fn email_get(
             .filter_map(|id| by_id.get(id.as_str()))
             .map(|r| cap(message::armored_len(usize::try_from(r.size).unwrap_or(0))))
             .fold(0, usize::saturating_add);
-        if total > MAX_BODY_VALUES_BYTES {
+        if total > ctx.limits.max_body_values_bytes {
             return Err(Fail::Method(
                 "requestTooLarge",
                 format!(
-                    "the body values would be {total} bytes; at most {MAX_BODY_VALUES_BYTES} per response: ask for fewer ids or set maxBodyValueBytes"
+                    "the body values would be {total} bytes; at most {} per response: ask for fewer ids or set maxBodyValueBytes",
+                    ctx.limits.max_body_values_bytes
                 ),
             ));
         }
@@ -776,7 +783,7 @@ pub async fn email_query(
     if ascending {
         ids.reverse();
     }
-    let mut out = page(args, &ids)?;
+    let mut out = page(args, ctx.limits.max_objects_in_get, &ids)?;
     out["accountId"] = ctx.account.clone().into();
     out["queryState"] = state_of(&rows).into();
     out["canCalculateChanges"] = false.into();
@@ -790,7 +797,9 @@ pub async fn thread_get(
 ) -> Result<Value, Fail> {
     check_account(args, ctx)?;
     let rows = rows(db, ctx.user).await?;
-    let ids = ids_arg(args, || rows.iter().map(|r| r.id.clone()).collect())?;
+    let ids = ids_arg(args, ctx.limits.max_objects_in_get, || {
+        rows.iter().map(|r| r.id.clone()).collect()
+    })?;
     let (mut list, mut not_found) = (vec![], vec![]);
     for id in ids {
         if rows.iter().any(|r| r.id == id) {
@@ -915,7 +924,7 @@ pub async fn email_set(
             .ok_or_else(|| invalid("destroy must be a list of ids"))?,
         Some(_) => return Err(invalid("destroy must be a list or null")),
     };
-    if (create.len() + update.len() + destroy.len()) as u64 > MAX_OBJECTS_IN_SET {
+    if (create.len() + update.len() + destroy.len()) as u64 > ctx.limits.max_objects_in_set {
         return Err(Fail::Method("requestTooLarge", String::new()));
     }
     let mut not_created = Map::new();
@@ -1061,15 +1070,17 @@ mod tests {
         let a = |v: Value| v.as_object().unwrap().clone();
         let p = page(
             &a(json!({"position": 2, "limit": 3, "calculateTotal": true})),
+            500,
             &ids,
         )
         .unwrap();
         assert_eq!(p["ids"], json!(["2", "3", "4"]));
         assert_eq!(p["total"], 10);
-        let p = page(&a(json!({"position": -2})), &ids).unwrap();
+        let p = page(&a(json!({"position": -2})), 500, &ids).unwrap();
         assert_eq!(p["ids"], json!(["8", "9"]));
         let p = page(
             &a(json!({"anchor": "5", "anchorOffset": -1, "limit": 2})),
+            500,
             &ids,
         )
         .unwrap();
@@ -1078,7 +1089,7 @@ mod tests {
             (Some(4), json!(["4", "5"]))
         );
         assert!(matches!(
-            page(&a(json!({"anchor": "x"})), &ids),
+            page(&a(json!({"anchor": "x"})), 500, &ids),
             Err(Fail::Method("anchorNotFound", _))
         ));
     }

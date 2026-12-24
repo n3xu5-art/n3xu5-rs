@@ -246,7 +246,7 @@ async fn deleting_a_site_removes_its_rows_and_the_sweep_its_objects() {
     );
     assert!(stored(&state, &b).await, "objects wait for the sweep");
 
-    let swept = n3xu5_web::purge::sweep_sites(&db, &state.store().await)
+    let swept = n3xu5_web::purge::sweep_sites(&db, &state.store().await, &Default::default())
         .await
         .unwrap();
     assert_eq!(swept, 2);
@@ -300,7 +300,7 @@ async fn the_sweep_keeps_every_blob_a_version_names() {
     let unnamed_old = blob(&state, s, &sha(4), 1, hour).await;
     let unnamed_new = blob(&state, s, &sha(5), 1, 0).await;
 
-    let swept = n3xu5_web::purge::sweep_sites(&db, &state.store().await)
+    let swept = n3xu5_web::purge::sweep_sites(&db, &state.store().await, &Default::default())
         .await
         .unwrap();
     assert_eq!(swept, 1, "only the old blob nothing names");
@@ -328,7 +328,7 @@ async fn the_sweep_keeps_every_blob_a_version_names() {
         .execute(&db)
         .await
         .unwrap();
-    n3xu5_web::purge::sweep_sites(&db, &state.store().await)
+    n3xu5_web::purge::sweep_sites(&db, &state.store().await, &Default::default())
         .await
         .unwrap();
     assert!(!stored(&state, &named[1]).await);
@@ -500,7 +500,7 @@ async fn the_sweep_deletes_an_upload_no_note_claimed_after_a_day() {
         .execute(&db)
         .await
         .unwrap();
-    n3xu5_web::purge::sweep_sites(&db, &state.store().await)
+    n3xu5_web::purge::sweep_sites(&db, &state.store().await, &Default::default())
         .await
         .unwrap();
     assert!(

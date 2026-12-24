@@ -89,6 +89,9 @@ pub struct Config {
     /// Member sites published from WebCraft (MEMBER-SITES.md §7).
     #[serde(default)]
     pub sites: SitesConfig,
+    /// Every other limit, by area (`limits.rs`). Each defaults to its old fixed value.
+    #[serde(default)]
+    pub limits: crate::limits::Limits,
 }
 
 /// The machine bounds on member sites (MEMBER-SITES.md §7; D-47, D-52).
@@ -573,6 +576,50 @@ pub struct RateLimits {
     /// stops one client keeping the server's CPU busy.
     #[serde(rename = "RL_GAME", default = "default_game_limit")]
     pub game: Limit,
+    /// Sneakernet posts one member may leave at the drop (audit 2026-12-23 §3.1).
+    #[serde(rename = "RL_DROP_LEAVE", default = "default_drop_leave_limit")]
+    pub drop_leave: Limit,
+    /// KiB one member may leave at the drop, whatever the number of posts.
+    #[serde(rename = "RL_DROP_KIB", default = "default_drop_kib_limit")]
+    pub drop_kib: Limit,
+    /// Whole-drop downloads (`/sneakernet/drop.tar`) per member (audit §3.3).
+    #[serde(rename = "RL_DROP_TAKE", default = "default_drop_take_limit")]
+    pub drop_take: Limit,
+    /// Outbound mail from a member slowed by abuse reports (`abuse`).
+    #[serde(rename = "RL_SLOWED", default = "default_slowed_limit")]
+    pub slowed: Limit,
+}
+
+/// 30 posts an hour.
+fn default_drop_leave_limit() -> Limit {
+    Limit {
+        limit: 30,
+        period: 3600,
+    }
+}
+
+/// 64 MiB an hour.
+fn default_drop_kib_limit() -> Limit {
+    Limit {
+        limit: 64 * 1024,
+        period: 3600,
+    }
+}
+
+/// 6 an hour.
+fn default_drop_take_limit() -> Limit {
+    Limit {
+        limit: 6,
+        period: 3600,
+    }
+}
+
+/// One message a minute.
+fn default_slowed_limit() -> Limit {
+    Limit {
+        limit: 1,
+        period: 60,
+    }
 }
 
 /// 120 game pages a minute per client.
@@ -634,6 +681,10 @@ impl Default for RateLimits {
             doorbell: default_doorbell_limit(),
             site_read: default_site_read_limit(),
             game: default_game_limit(),
+            drop_leave: default_drop_leave_limit(),
+            drop_kib: default_drop_kib_limit(),
+            drop_take: default_drop_take_limit(),
+            slowed: default_slowed_limit(),
         }
     }
 }

@@ -49,11 +49,8 @@ pub fn routes() -> Router<AppState> {
         .route("/office.mjs", get(office_module))
 }
 
-/// 100 MB per upload.
-const MAX_UPLOAD: usize = 100 * 1024 * 1024;
-
-/// At most this many live files per member (or per group, counted in `super::groups`).
-pub(super) const MAX_FILES: i64 = 10_000;
+// Per upload (`limits.files.max_upload_bytes`), and live files per member or per group
+// (`limits.files.max_files`), are the operator's.
 
 /// What came of streaming a request body into the store.
 pub(super) enum Streamed {
@@ -452,10 +449,22 @@ async fn api_upload(
             AppError::new(StatusCode::BAD_REQUEST, "name is not valid base64url").into_response(),
         );
     }
+    let max_upload = state.0.config.limits.files.max_upload_bytes;
     let too_big = || {
         AppError::new(
             StatusCode::BAD_REQUEST,
-            "body must be IV||ciphertext, 16 bytes..100 MB",
+            // The reference's wording ("100 MB", meaning MiB) while the limit is whole MiB.
+            if max_upload.is_multiple_of(1 << 20) {
+                format!(
+                    "body must be IV||ciphertext, 16 bytes..{} MB",
+                    max_upload >> 20
+                )
+            } else {
+                format!(
+                    "body must be IV||ciphertext, 16 bytes..{}",
+                    crate::util::binary_size(max_upload)
+                )
+            },
         )
         .into_response()
     };
@@ -463,7 +472,7 @@ async fn api_upload(
     let Some(declared) = declared_len(&req) else {
         return Ok(too_big());
     };
-    if declared > MAX_UPLOAD {
+    if declared as u64 > max_upload {
         return Ok(too_big());
     }
     let db = state.db().await;
@@ -515,11 +524,13 @@ async fn api_upload(
         .bind(uid)
         .fetch_one(&db)
         .await?;
-        if live >= MAX_FILES {
-            return Ok(
-                AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "file limit reached (10,000)")
-                    .into_response(),
-            );
+        let most = state.0.config.limits.files.max_files;
+        if live >= most {
+            return Ok(AppError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("file limit reached ({})", crate::util::thousands(most)),
+            )
+            .into_response());
         }
     }
     // One upload at a time per member, and at most four uploads streaming in at once (RS-111, D-47).

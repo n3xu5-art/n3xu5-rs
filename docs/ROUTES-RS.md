@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 314 (314 distinct method/path pairs)
+- **Registrations:** 328 (328 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -22,7 +22,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/.well-known/oauth-protected-resource` | `resource_metadata` | `crates/web/src/mcp.rs:62` | site |
 | GET | `/.well-known/oauth-protected-resource/mcp` | `resource_metadata` | `crates/web/src/mcp.rs:61` | site |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:65` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:96` | any |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:97` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |
@@ -41,7 +41,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/admin/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | GET | `/admin/members` | `members` | `crates/web/src/apps/admin_members.rs:34` | site |
 | POST | `/admin/members/act` | `member_act` | `crates/web/src/apps/admin_members.rs:35` | site |
-| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:426` | site |
+| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:431` | site |
 | GET | `/admin/upgrades` | `upgrades` | `crates/web/src/apps/admin_members.rs:36` | site |
 | POST | `/admin/upgrades` | `upgrade_grant` | `crates/web/src/apps/admin_members.rs:36` | site |
 | POST | `/api/account/handle` | `api::handle` | `crates/web/src/apps/account.rs:45` | site |
@@ -328,6 +328,20 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/verify/pgp` | `verify_pgp` | `crates/web/src/idp.rs:78` | idp |
 | POST | `/verify/pgp/challenge` | `verify_pgp_challenge` | `crates/web/src/idp.rs:79` | idp |
 | POST | `/verify/recovery` | `verify_recovery` | `crates/web/src/idp.rs:76` | idp |
+| GET | `/watch` | `main` | `crates/web/src/apps/watch.rs:34` | site |
+| POST | `/watch` | `typed_code` | `crates/web/src/apps/watch.rs:34` | site |
+| GET | `/watch/code/{handle}/{code}` | `code_get` | `crates/web/src/apps/watch.rs:36` | site |
+| POST | `/watch/code/{handle}/{code}` | `code_post` | `crates/web/src/apps/watch.rs:36` | site |
+| GET | `/watch/in/{handle}/{code}` | `sign_in` | `crates/web/src/apps/watch.rs:35` | site |
+| GET | `/watch/join/{token}` | `join_get` | `crates/web/src/apps/watch.rs:37` | site |
+| POST | `/watch/join/{token}` | `join_post` | `crates/web/src/apps/watch.rs:37` | site |
+| GET | `/watch/login` | `login` | `crates/web/src/rp.rs:59` | site |
+| POST | `/watch/login` | `login` | `crates/web/src/rp.rs:59` | site |
+| GET | `/watch/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
+| POST | `/watch/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
+| POST | `/watch/operator` | `operator` | `crates/web/src/apps/watch.rs:40` | site |
+| POST | `/watch/people` | `people` | `crates/web/src/apps/watch.rs:39` | site |
+| POST | `/watch/server` | `server` | `crates/web/src/apps/watch.rs:38` | site |
 
 ## Listed for porting, not found here
 

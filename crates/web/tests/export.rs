@@ -120,6 +120,7 @@ async fn the_export_holds_my_data_and_only_mine() {
         "forum.json",
         "board.json",
         "tickets.json",
+        "watch.json",
     ] {
         assert!(
             tar.contains_key(name),

@@ -411,6 +411,7 @@ on 12-23:
 | `RL_DROP_LEAVE` | 30 per 3600 s | Sneakernet bundles one client may leave. |
 | `RL_DROP_KIB` | 65536 per 3600 s | KiB one client may leave in drops (64 MiB an hour). |
 | `RL_DROP_TAKE` | 6 per 3600 s | Bundles one client may take. |
+| `RL_MEDIA_SIGN_IN` | 20 per 60 s | Sign-ins one address may start at members' Jellyfin links (MEDIA-LINKS.md). |
 | `RL_SLOWED` | 1 per 60 s | Sends for a member slowed by abuse reports; the note they see quotes this. |
 
 Everything else is under `[limits.<part>]`. The meaning of each key is its doc comment in
@@ -422,6 +423,12 @@ drop_cap_bytes = 536870912        # 512 MiB held in drops in all
 drop_stay_days = 30
 max_post_bytes = 67108864         # 64 MiB per bundle
 max_files_per_post = 64
+
+[limits.media]                    # members' Jellyfin links, with [media] on
+mbit_per_link = 0                 # megabits a second one link may send; 0 is no cap
+mbit_total = 0                    # and all of them together
+people_per_link = 0               # 0 is no cap
+invite_days = 14
 
 [limits.board]
 posts_per_day = 200

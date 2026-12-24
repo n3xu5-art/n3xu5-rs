@@ -193,6 +193,12 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
         "messages": rows_json(&db, "SELECT m.ticket_id, m.author, m.body, m.created_at FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.id", uid).await?,
     });
+    let watch = json!({
+        // Never the sealed key, nor who else is on someone else's server.
+        "server": rows_json(&db, "SELECT server_name, local_accounts, paused, created_at FROM media_links WHERE user_id = ?", uid).await?,
+        "people_on_it": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = p.user_id WHERE l.user_id = ? ORDER BY u.handle", uid).await?,
+        "servers_you_use": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = l.user_id WHERE p.user_id = ? ORDER BY u.handle", uid).await?,
+    });
     let objects: Vec<(Namespace, String, String)> = {
         let mut v = Vec::new();
         for (ns, sql, name) in [
@@ -245,6 +251,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     head.extend(tar_entry("forum.json", &pretty(&forum), now));
     head.extend(tar_entry("board.json", &pretty(&board), now));
     head.extend(tar_entry("tickets.json", &pretty(&tickets), now));
+    head.extend(tar_entry("watch.json", &pretty(&watch), now));
 
     // The objects, streamed one at a time (each up to the upload limit, never all at once).
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);

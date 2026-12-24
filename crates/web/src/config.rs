@@ -89,9 +89,30 @@ pub struct Config {
     /// Member sites published from WebCraft (MEMBER-SITES.md §7).
     #[serde(default)]
     pub sites: SitesConfig,
+    /// Members' own Jellyfin servers at `media.<handle>.<co-op>` (MEDIA-LINKS.md). Absent: off,
+    /// and `/watch` is a 404.
+    pub media: Option<MediaConfig>,
     /// Every other limit, by area (`limits.rs`). Each defaults to its old fixed value.
     #[serde(default)]
     pub limits: crate::limits::Limits,
+}
+
+/// `[media]`: links to members' own Jellyfin servers. Being there turns them on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaConfig {
+    /// The addresses a member's Jellyfin may be at, as `<ip>/<bits>` (IPv4). Default: the
+    /// tailnet, `100.64.0.0/10`. Nothing else on the server's networks can be reached.
+    #[serde(default = "default_media_networks")]
+    pub networks: Vec<String>,
+    /// Addresses by name that may be used too, exactly as written here (`caddy:8097`): for one
+    /// that something beside n3xu5d passes on, like a tunnel's end in the web server.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+}
+
+fn default_media_networks() -> Vec<String> {
+    vec!["100.64.0.0/10".into()]
 }
 
 /// The machine bounds on member sites (MEMBER-SITES.md §7; D-47, D-52).
@@ -585,6 +606,9 @@ pub struct RateLimits {
     /// Whole-drop downloads (`/sneakernet/drop.tar`) per member (audit §3.3).
     #[serde(rename = "RL_DROP_TAKE", default = "default_drop_take_limit")]
     pub drop_take: Limit,
+    /// Sign-ins started at a member's Jellyfin link, per client IP (MEDIA-LINKS.md §4).
+    #[serde(rename = "RL_MEDIA_SIGN_IN", default = "default_media_sign_in_limit")]
+    pub media_sign_in: Limit,
     /// Outbound mail from a member slowed by abuse reports (`abuse`).
     #[serde(rename = "RL_SLOWED", default = "default_slowed_limit")]
     pub slowed: Limit,
@@ -611,6 +635,14 @@ fn default_drop_take_limit() -> Limit {
     Limit {
         limit: 6,
         period: 3600,
+    }
+}
+
+/// 20 a minute per client: a household's TVs and phones share one address.
+fn default_media_sign_in_limit() -> Limit {
+    Limit {
+        limit: 20,
+        period: 60,
     }
 }
 
@@ -684,6 +716,7 @@ impl Default for RateLimits {
             drop_leave: default_drop_leave_limit(),
             drop_kib: default_drop_kib_limit(),
             drop_take: default_drop_take_limit(),
+            media_sign_in: default_media_sign_in_limit(),
             slowed: default_slowed_limit(),
         }
     }

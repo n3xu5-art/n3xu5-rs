@@ -398,6 +398,11 @@ pub async fn on_csam_report(
         .await?;
     }
     tx.commit().await?;
+    if let Some(media) = &state.0.media {
+        for (uid, _, _) in held.iter().filter(|(_, slug, _)| slug == "*") {
+            media.cut_member(db, *uid).await?;
+        }
+    }
     let named_note = if over_cap {
         format!(
             " The report named more than {most} things, so none was held automatically: {} member(s) listed on /admin/safety.",
@@ -489,6 +494,9 @@ async fn page(
                 .bind(event)
                 .execute(&db)
                 .await?;
+                if let Some(media) = &state.0.media {
+                    media.cut_member(&db, uid).await?;
+                }
                 tracing::info!(
                     event,
                     user_id = uid,

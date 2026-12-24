@@ -5,19 +5,47 @@
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::{OriginalUri, State};
+use axum::extract::{FromRequestParts, OriginalUri, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use n3xu5_board::deck::Illegal;
 use n3xu5_board::{CROWNED_DISC, DISC, Game, Move, Outcome, Profile, Rules, Side};
 
 use super::App;
+use crate::ratelimit::Bucket;
 use crate::state::AppState;
+use crate::{AppError, ClientIp};
 
-/// How far ahead the computer looks, and how many positions one request may examine.
-const DEPTH: u32 = 6;
-const BUDGET: u32 = 40_000;
+/// The gate on a game page that computes: replaying a link and the computers' moves are CPU
+/// work for anyone, signed in or not, so each address gets `RL_GAME` (120 a minute by default; audit
+/// 2026-12-23 §3.2). A handler that takes it runs its work through [`off_thread`]. It carries
+/// the operator's game limits (`limits.games`) into that work.
+pub struct Computed(pub crate::limits::GameLimits);
+
+impl FromRequestParts<AppState> for Computed {
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        let ip = parts
+            .extensions
+            .get::<ClientIp>()
+            .map_or("", |c| c.0.as_str());
+        if state.limiters().await.allow(Bucket::Game, ip) {
+            Ok(Computed(state.0.config.limits.games.clone()))
+        } else {
+            Err(AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response())
+        }
+    }
+}
+
+/// Run a game page's work on the blocking pool, not on the async workers, so a burst of game
+/// requests can't stall sign-in and mail on the same server (audit 2026-12-23 §3.2).
+pub(super) async fn off_thread(work: impl FnOnce() -> Response + Send + 'static) -> Response {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| {
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "the game page failed").into_response()
+    })
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -49,10 +77,6 @@ pub(super) fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
         .find(|(k, _)| k == key)
         .map(|(_, v)| v)
 }
-
-/// A replayed game's link longer than this is refused before replaying (a long game is a few
-/// thousand). Commons and Conquest share it.
-pub(super) const MAX_G: usize = 24_000;
 
 /// A seat's name in a replayed game: seat 0 is you, the rest are computers.
 pub(super) fn seat_name(seat: n3xu5_board::seat::Seat) -> String {
@@ -108,13 +132,14 @@ pub(super) enum Replayed<T> {
 /// The part every replayed game's page shares: refuse an over-long link, add the one action in
 /// `?p=` and redirect, else replay `?g=`. The error says why the link was refused.
 pub(super) fn replayed<T, A>(
+    limits: &crate::limits::GameLimits,
     path: &str,
     g: &str,
     p: Option<String>,
     decode_actions: fn(&str) -> Result<Vec<A>, Illegal>,
     replay: fn(&str) -> Result<T, Illegal>,
 ) -> Result<Replayed<T>, &'static str> {
-    if g.len() > MAX_G {
+    if g.len() > limits.max_replay_chars {
         return Err("the link is too long");
     }
     if let Some(p) = p {
@@ -282,7 +307,11 @@ fn side_name(side: Side) -> &'static str {
     if side == Side::First { "Red" } else { "White" }
 }
 
-async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
+async fn checkers(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    off_thread(move || checkers_now(app, uri, &l)).await
+}
+
+fn checkers_now(app: App, uri: axum::http::Uri, l: &crate::limits::GameLimits) -> Response {
     let two = query(&uri, "two").is_some();
     let mut game = match query(&uri, "s") {
         None => Game::new(Rules::checkers()),
@@ -302,7 +331,7 @@ async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
         let mut shown = format!("&m1={}", trail(m));
         game.play(m);
         if !two && game.outcome().is_none() {
-            if let Some(reply) = game.best_move(DEPTH, BUDGET) {
+            if let Some(reply) = game.best_move(l.computer_depth, l.computer_budget) {
                 game.play(&reply);
                 shown.push_str(&format!("&m2={}", trail(&reply)));
                 note = if reply.captured.is_empty() {

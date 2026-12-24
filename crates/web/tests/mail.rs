@@ -258,35 +258,6 @@ async fn the_to_field_is_one_address_and_the_subject_is_bounded() {
     );
 }
 
-/// A compose form as a browser posts it with files chosen.
-fn multipart(fields: &[(&str, &str)], files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
-    let boundary = "----n3xu5test7MA4YWxkTrZu0gW";
-    let mut body = Vec::new();
-    for (name, value) in fields {
-        body.extend_from_slice(
-            format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
-            )
-            .as_bytes(),
-        );
-    }
-    for (filename, bytes) in files {
-        body.extend_from_slice(
-            format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"attach\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
-            )
-            .as_bytes(),
-        );
-        body.extend_from_slice(bytes);
-        body.extend_from_slice(b"\r\n");
-    }
-    // An empty file input, as browsers send when nothing was chosen in a second picker.
-    body.extend_from_slice(
-        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"attach\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--{boundary}--\r\n").as_bytes(),
-    );
-    (format!("multipart/form-data; boundary={boundary}"), body)
-}
-
 #[tokio::test]
 async fn attachments_go_with_the_message_and_are_encrypted_with_it() {
     let (_, state) = Client::new().await;
@@ -307,6 +278,7 @@ async fn attachments_go_with_the_message_and_are_encrypted_with_it() {
     for (to, encrypted) in [("someone@example.org", false), ("bob@n3xu5.art", true)] {
         let (ct, body) = multipart(
             &[("to", to), ("subject", "files"), ("body", "see attached")],
+            "attach",
             &[("../../notes v2.txt", b"plain words"), ("pic.bin", binary)],
         );
         let preview = alice
@@ -358,6 +330,7 @@ async fn attachments_go_with_the_message_and_are_encrypted_with_it() {
     // Someone else's stash isn't theirs to send.
     let (ct, body) = multipart(
         &[("to", "someone@example.org"), ("body", "x")],
+        "attach",
         &[("a.txt", b"a")],
     );
     let preview = alice

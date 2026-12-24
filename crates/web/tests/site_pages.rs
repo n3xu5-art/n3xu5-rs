@@ -716,7 +716,7 @@ async fn an_owner_deletes_a_version_and_the_sweep_frees_only_what_it_alone_named
         .execute(&t.db)
         .await
         .unwrap();
-    n3xu5_web::purge::sweep_sites(&t.db, &t.state.store().await)
+    n3xu5_web::purge::sweep_sites(&t.db, &t.state.store().await, &Default::default())
         .await
         .unwrap();
     assert_eq!(blobs_of(&t.db, t.shop).await, blobs_before - 1);

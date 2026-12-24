@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Redeploy n3xu5d to the VPS without risking member data (run from the laptop, in this repo).
 #
-#   1. builds the image (`just image`) from a clean, committed tree;
-#   2. ships it compressed (the link drops packets; uncompressed once stalled at 2 KB/s), then
-#      runs it as a canary on a fresh copy of the live data (n3xu5d-restore.sh canary): its
-#      migrations, integrity, both sites, a few routes, a clean log. A failure stops here;
+#   1. finds the image GitHub built from this commit (.github/workflows/image.yml): the tree must be
+#      clean, committed and pushed;
+#   2. has the VPS fetch exactly that image, by its digest, then runs it as a canary on a fresh copy
+#      of the live data (n3xu5d-restore.sh canary): its migrations, integrity, both sites, a few routes, a clean log. A failure stops here;
 #   3. stops n3xu5d and takes a cold backup (n3xu5d-backup.sh --stopped): kept on the VPS
 #      unencrypted for a rollback, and uploaded to B2 encrypted. If that fails, the old
 #      container starts again and nothing changes;
 #   4. tags the old image :prev, starts the new one (which applies any new migrations), and
 #      waits for both sites to answer.
+# BUILD=here deploy/redeploy.sh builds the image on this computer and sends it from here instead.
+# While something is playing from this computer's Jellyfin, uploads go slowly and step 3 waits for
+# the end (scripts/watching.py; WATCHING=ignore goes ahead). Step 3 stops n3xu5d for a while, and
+# films on the media links with it.
 # If the new one doesn't come up, it prints the one rollback command; it doesn't restore data
 # on its own.
 #
@@ -22,10 +26,26 @@ VPS=${VPS:-n3xu5-box}
 [ -z "$(git status --porcelain)" ] || { echo "commit first: a deploy is always a known commit" >&2; exit 2; }
 rev=$(git rev-parse --short HEAD)
 
-echo "── building $rev"
-just image
-echo "── shipping"
-podman save localhost/n3xu5d:test | gzip | ssh "$VPS" 'gunzip | docker load' | tail -1
+if [ "${BUILD:-}" = here ]; then
+  echo "── building $rev"
+  nice -n 19 just image
+  echo "── shipping"
+  # Compressed: the link drops packets, and uncompressed it once stalled at 2 KB/s.
+  podman save localhost/n3xu5d:test | gzip | scripts/watching.py pipe | ssh "$VPS" 'gunzip | docker load' | tail -1
+else
+  image=$(scripts/image-of.sh "$(git rev-parse HEAD)")
+  echo "── the VPS fetches $image"
+  # Docker refuses content that isn't what the digest says. The commit is on the image too: a last look
+  # that this digest belongs to this commit.
+  ssh "$VPS" bash -s -- "$image" "$(git rev-parse HEAD)" <<'REMOTE'
+set -euo pipefail
+docker pull -q "$1"
+made=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1")
+[ "$made" = "$2" ] || { echo "WRONG IMAGE: it was made from $made, not $2; nothing has changed" >&2; exit 1; }
+docker tag "$1" localhost/n3xu5d:test
+docker rmi "$1" >/dev/null
+REMOTE
+fi
 
 echo "── the Craft apps (mounted at /office, only new versions travel)"
 ssh "$VPS" mkdir -p /opt/n3xu5d/office
@@ -33,7 +53,8 @@ python3 -I -c 'import json; [print(a, v["version"]) for a, v in json.load(open("
   while read -r app version; do
     if ! ssh -n "$VPS" test -e "/opt/n3xu5d/office/$app/$version/index.html"; then
       echo "   $app $version"
-      tar -C static/office -cz "$app/$version" | ssh "$VPS" tar -xz -C /opt/n3xu5d/office
+      [ -e "static/office/$app/$version/index.html" ] || scripts/fetch-office.sh </dev/null
+      tar -C static/office -cz "$app/$version" | scripts/watching.py pipe | ssh "$VPS" tar -xz -C /opt/n3xu5d/office
     fi
   done
 scp -q static/office/MANIFEST.json "$VPS:/opt/n3xu5d/office/MANIFEST.json"
@@ -42,6 +63,7 @@ echo "── canary: the new build on a fresh copy of live data (nothing live is
 ssh "$VPS" /usr/local/sbin/n3xu5d-restore.sh canary localhost/n3xu5d:test \
   || { echo "CANARY FAILED: the live server and data are untouched; fix the build first" >&2; exit 1; }
 
+scripts/watching.py wait || { echo "NOT SWAPPED: the live server and data are untouched" >&2; exit 1; }
 echo "── backing up, then swapping"
 ssh "$VPS" bash -s -- "$rev" <<'REMOTE'
 set -euo pipefail

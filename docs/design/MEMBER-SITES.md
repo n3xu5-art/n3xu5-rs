@@ -1,7 +1,8 @@
 # Member sites: publishing from WebCraft (design, D-53, 2026-11-28)
 
-**Status:** built (RS-118 to RS-123, 2026-11-30 to 12-01), not deployed: RS-124 waits on the
-Wednesday window and Nova's go, and on §13 question 1. How the build differs from the text
+**Status (2026-12-23):** built (RS-118 to RS-123, 2026-11-30 to 12-01) and live since the
+2026-12-02 deploy (`a624eb8`): `deploy/member-sites.sh sites` ran and WebCraft was registered as a
+client (`docs/TEST-DEPLOY.md`). Was: not deployed, RS-124 waiting on the window. How the build differs from the text
 below: the fresh sign-in is OIDC `prompt=login` through `/sites/login?fresh=1&return=…` (stricter
 than `max_age=600`); a session keeps its sign-in's `amr` (migration 0034) so an approval records
 it; the approval page doesn't link to the draft itself, since only the draft's hash is kept (the

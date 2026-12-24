@@ -1496,4 +1496,12 @@ mod tests {
         assert_eq!(report.games, 4);
         assert!(report.pairs.iter().all(|p| p.capped == 0));
     }
+
+    #[test]
+    fn every_built_in_map_can_be_drawn() {
+        for map in [MapId::Ring, MapId::Isles] {
+            let g = Graph::parse(map.text()).expect("parses");
+            assert!(g.drawable(), "{}", map.name());
+        }
+    }
 }

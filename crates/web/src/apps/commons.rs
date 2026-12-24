@@ -17,7 +17,7 @@ use n3xu5_board::play::Play;
 use n3xu5_board::seat::Seat;
 
 use super::App;
-use super::games::{self, Replayed, capital, fresh_seed, query, replayed, seat_name};
+use super::games::{self, Computed, Replayed, capital, fresh_seed, query, replayed, seat_name};
 
 const PATH: &str = "/games/commons";
 
@@ -41,7 +41,11 @@ fn refused(app: &App, why: &str) -> Response {
     games::refused(app, "Commons", "commons", PATH, why)
 }
 
-pub async fn page(app: App, OriginalUri(uri): OriginalUri) -> Response {
+pub async fn page(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    games::off_thread(move || page_now(app, uri, &l)).await
+}
+
+fn page_now(app: App, uri: axum::http::Uri, l: &crate::limits::GameLimits) -> Response {
     let Some(g) = query(&uri, "g") else {
         let seats = match query(&uri, "seats") {
             None => 2,
@@ -53,7 +57,7 @@ pub async fn page(app: App, OriginalUri(uri): OriginalUri) -> Response {
         let to = format!("{PATH}?g={}", encode(fresh_seed(), seats, &[]));
         return Redirect::to(&to).into_response();
     };
-    let game = match replayed(PATH, &g, query(&uri, "p"), decode_actions, replay) {
+    let game = match replayed(l, PATH, &g, query(&uri, "p"), decode_actions, replay) {
         Ok(Replayed::Game(game)) => game,
         Ok(Replayed::Moved(to)) => return to,
         Err(why) => return refused(&app, why),

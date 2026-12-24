@@ -16,7 +16,7 @@
 //! navigation but never on cross-site sub-requests. Only `sha256(token)` is stored.
 //!
 //! Second-factor codes are guarded three ways: the per-IP auth rate limit; a per-session
-//! limit ([`MAX_CODE_ATTEMPTS`] wrong codes destroy the half-finished session, so the password
+//! limit (`limits.sign_in.second_factor_attempts` wrong codes, 5 by default, destroy the half-finished session, so the password
 //! must be entered again); and, for TOTP, a replay guard (an accepted 30 s step is never accepted
 //! again, enforced by a conditional `UPDATE` so concurrent requests can't both win). PGP
 //! challenges are 256-bit, single use (also a conditional `UPDATE`) and expire after
@@ -48,8 +48,6 @@ use crate::session::{sha256_hex, token};
 use crate::state::AppState;
 use crate::{ClientIp, Tenant};
 
-/// Wrong second-factor codes allowed per half-finished session.
-pub const MAX_CODE_ATTEMPTS: i64 = 5;
 /// How long a password-accepted, factor-pending session lives (the reference's PGP stage: 600 s).
 const PENDING_TTL_SECS: i64 = 600;
 
@@ -574,8 +572,8 @@ async fn complete(
 }
 
 /// Count a wrong code. True if that was the last allowed and the session is now gone.
-async fn wrong_code(db: &SqlitePool, s: &IdpSession) -> Result<bool, AppError> {
-    if s.failed_attempts + 1 >= MAX_CODE_ATTEMPTS {
+async fn wrong_code(db: &SqlitePool, attempts: i64, s: &IdpSession) -> Result<bool, AppError> {
+    if s.failed_attempts + 1 >= attempts {
         sqlx::query("DELETE FROM idp_sessions WHERE token_hash = ?")
             .bind(&s.token_hash)
             .execute(db)
@@ -1006,14 +1004,14 @@ struct CodeForm {
 
 /// A failed second factor outside the code forms (a passkey): counted like a wrong code.
 pub(crate) async fn wrong_factor(
-    _state: &AppState,
+    state: &AppState,
     db: &SqlitePool,
     host: &str,
     s: &IdpSession,
     msg: &str,
 ) -> Response {
     match confirmed_factors(db, s.user_id).await {
-        Ok(f) => wrong_code_response(host, db, s, Offered::of(&f, s), msg).await,
+        Ok(f) => wrong_code_response(state, host, db, s, Offered::of(&f, s), msg).await,
         Err(e) => e.into_response(),
     }
 }
@@ -1033,13 +1031,14 @@ pub(crate) async fn complete_response(
 
 /// Shared tail of a wrong code at `/verify`: count it; at the limit the session is gone.
 async fn wrong_code_response(
+    state: &AppState,
     host: &str,
     db: &SqlitePool,
     s: &IdpSession,
     offered: Offered,
     msg: &str,
 ) -> Response {
-    match wrong_code(db, s).await {
+    match wrong_code(db, state.0.config.limits.sign_in.second_factor_attempts, s).await {
         Ok(true) => {
             let mut res = message(
                 host,
@@ -1131,6 +1130,7 @@ async fn verify_totp(
         }
     }
     wrong_code_response(
+        &state,
         host,
         &db,
         &s,
@@ -1193,6 +1193,7 @@ async fn verify_recovery(
         },
         Ok(_) => {
             wrong_code_response(
+                &state,
                 host,
                 &db,
                 &s,
@@ -1898,6 +1899,7 @@ async fn verify_pgp(
         },
         Ok(false) => {
             wrong_code_response(
+                &state,
                 host,
                 &db,
                 &s,

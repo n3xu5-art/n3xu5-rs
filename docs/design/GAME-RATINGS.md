@@ -6,7 +6,9 @@ per-objective-type ELO and a general all-games ELO."* **Decided (Nova, 11-18):**
 Elo: per game and objective, per objective type across games, and one general rating across
 all games. Everything else here is the proposed standard: read it and change any line before the
 code is briefed. Status: standard only, nothing built. The code needs a migration, so it waits
-for the "serious updates" deploy (§8).*
+for the "serious updates" deploy (§8). Status (2026-12-23): the formula and ladder are built in
+`crates/board/src/elo.rs` (RS-117, 11-27) for the arena; members' stored ratings and their
+migration are still not built.*
 
 ## 1. What gets a rating: three levels
 

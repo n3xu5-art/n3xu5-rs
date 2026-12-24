@@ -53,9 +53,12 @@ helpers (§4), and doing the same cryptography in Rust and in JavaScript (§5).
 | TLS certificates (Caddy) | DNS-01 wildcards (`*.n3xu5.art`, `*.drafts.n3xu5.art`, with Caddy's own Cloudflare token) and on-demand certificates for member sites' live names, asked of n3xu5d's `/tls/ask` (RS-124) | **keep, a second way for a standard's sake (D-50):** a wildcard covers one label, and a member's own domain later can't use our DNS token, so live sites need a certificate each, by the ACME HTTP or TLS-ALPN challenge. Drafts stay on the wildcard so no draft's name reaches a certificate log |
 | Signing in through another provider (D-49, RS-129) | OpenID Connect for every provider that speaks it (GitLab, Google, any instance), and GitHub's own OAuth 2 sign-in (`kind = "github"`, `upstream.rs`) | **keep, for a standard's sake (D-50):** GitHub has no OpenID Connect for people signing in, and it's the account the people n3xu5 bridges to already have. One HTTP client and one flow skeleton serve both; only the user lookup differs |
 | File encryption at Sneakernet's edge (D-58) | OpenPGP through rPGP (the envelope, everywhere inside) and `age` (row 79: importing and sending age files only) | **keep, a second way for a standard's sake (D-50):** age is a standard people use for files, and its hybrid ML-KEM recipients are post-quantum today. Nothing inside Sneakernet uses age; an age file is opened or made at the edge and travels inside an OpenPGP envelope |
-| CBOR, SHA-256 and CRC-32 inside Sneakernet's QR bearer (SN-2a) | `ciborium`, `sha2` and `crc` in our code; `ur` 0.5 (Blockchain Commons Uniform Resources, MIT) brings `minicbor`, `bitcoin_hashes` (with `bitcoin-internals`, `bitcoin-consensus-encoding`) and `crc`, and `png` brings `crc32fast` | **keep, inside a dependency, for a standard's sake (D-50):** UR (BCR-2020-005, Bytewords BCR-2020-012) is what air-gapped wallets' cameras read, and `ur` is the crate Blockchain Commons' own `bc-ur` wraps. The duplicates are upstream's to fix and ours to ask for: ask `dspicher/ur-rs` for `ciborium` (or a swappable CBOR backend) and a plain SHA-256. Their licences (CC0-1.0, BlueOak-1.0.0) are allowed in `deny.toml` for those crates only |
+| CBOR, SHA-256 and CRC-32 inside Sneakernet's QR bearer (SN-2a) | `ciborium`, `sha2` and `crc` in our code; `ur` 0.5 (Blockchain Commons Uniform Resources, MIT) brings `minicbor`, `bitcoin_hashes` (with `bitcoin-internals`, `bitcoin-consensus-encoding`) and `crc`, and `png` brings `crc32fast` | **keep, inside a dependency, for a standard's sake (D-50):** UR (BCR-2020-005, Bytewords BCR-2020-012) is what air-gapped wallets' cameras read, and `ur` is the crate Blockchain Commons' own `bc-ur` wraps. The duplicates are upstream's to fix and ours to ask for: ask `dspicher/ur-rs` for `ciborium` (or a swappable CBOR backend) and a plain SHA-256. Their licences (CC0-1.0, BlueOak-1.0.0) are allowed for those crates only in the sneakernet repository's own `deny.toml`. n3xu5-rs doesn't pull these crates, and its `deny.toml` allows CC0-1.0 for any crate and doesn't list BlueOak-1.0.0 |
 
 ## 3. The same crate in several versions (43)
+
+**12-23:** 54, and the release this section waits for is out: rPGP 0.23 is on the 0.11 line
+(`docs/deps-2026-12-23.md` §3). The move is queue row 87, after D-44 step 3.
 
 Almost all of it comes from the dependencies, not from us:
 
@@ -146,6 +149,7 @@ publishing our own suite:
 **Server tree record** (read by `scripts/tree-check.sh`; the gate fails if `n3xu5d`'s tree is bigger than the last such line. To grow it, add a new line with the new count, the date and why):
 
 - Server tree: 393 · 2026-11-12 · the count when D-38 was decided
+- Server tree: 400 · 2026-12-18 · `sneakernet-bundle` (n3xu5-art/sneakernet) for the online drop: it brings `bp7` (n3xu5-art/bp7-rs) and `ciborium`, the one CBOR crate D-58 chose (SNEAKERNET §3), and their small helpers
 
 **Decided 2026-11-12, D-38:** no fixed ceiling, growth must be explained (the gate checks); "compatible" means interfaces for others' tools, Rust for ours.
 

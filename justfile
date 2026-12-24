@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check cycle
+check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check media-perf cycle
 
 # The weekly cycle's ledger and week records (docs/CYCLE.md)
 cycle:
@@ -45,6 +45,11 @@ test:
 check-full:
     PARITY=1 just check
 
+# Only what needs `reference/`, which only the laptop has; GitHub runs the rest (docs/design/BUILD-AWAY.md).
+laptop:
+    cargo nextest run -p n3xu5-web -E 'binary(parity) or test(the_patched_reference_email_gate_delivers_end_to_end)'
+    scripts/smoke-both.sh
+
 deny:
     cargo deny check
 
@@ -67,6 +72,10 @@ web-client:
 # Nova's steps (human/steps.json): the schema plus ids, waits_on, links and no secrets
 steps-check:
     node scripts/steps-check.mjs
+
+# The stream logger, and the helper that keeps heavy work out of a film's way (docs/design/MEDIA-PERF.md)
+media-perf:
+    python3 -I scripts/media-perf-test.py
 
 # The steps portal on http://127.0.0.1:8787/ (human/ only, local file, unpushed steps included)
 steps-serve:
@@ -136,6 +145,11 @@ smoke base="http://127.0.0.1:8787" server="reference":
 smoke-rs:
     cargo run -q -p n3x -- smoke --base http://127.0.0.1:8080 --server n3xu5d scenarios/
 
+# Every route with hostile input, and every page against plain accessibility rules, against n3xu5d
+# in test mode (just serve-test); scripts/hostile-routes.mjs says what counts as a finding.
+hostile base="http://127.0.0.1:8080":
+    node scripts/hostile-routes.mjs {{base}} --site n3xu5.art
+
 # After every OpenCode run: guarded files unchanged vs HEAD, reference byte-identical to its manifest
 guard:
     #!/usr/bin/env bash
@@ -154,8 +168,12 @@ guard:
 image:
     # The pinned ArtCraft web builds (RS-70): re-fetched and checked against static/office/MANIFEST.json.
     scripts/fetch-office.sh
+    just image-alone
+
+# The image without the Craft apps, which aren't in it. GitHub runs this (.github/workflows/image.yml).
+image-alone:
     podman run --rm -v "$PWD":/src -v "$HOME/.cargo/registry":/usr/local/cargo/registry -w /src -e CARGO_TARGET_DIR=/src/target/bookworm docker.io/library/rust:bookworm cargo build --release --locked -p n3xu5d -p n3x
-    podman build -t n3xu5d:test -f deploy/Dockerfile .
+    podman build -t n3xu5d:test --label org.opencontainers.image.source=https://github.com/n3xu5-art/n3xu5-rs --label org.opencontainers.image.revision="$(git rev-parse HEAD)" -f deploy/Dockerfile .
 
 # The standards in logical notation: schemas, cross-references and behaviour models (spec/README.md).
 spec:

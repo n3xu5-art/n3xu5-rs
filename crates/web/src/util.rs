@@ -120,3 +120,64 @@ mod tests {
         );
     }
 }
+
+/// A count with thousands separated by commas: `20000` reads "20,000".
+pub fn thousands(n: impl std::fmt::Display) -> String {
+    let digits = n.to_string();
+    let (sign, digits) = digits
+        .strip_prefix('-')
+        .map_or(("", digits.as_str()), |d| ("-", d));
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{sign}{out}")
+}
+
+#[cfg(test)]
+mod thousands_tests {
+    #[test]
+    fn groups_by_three() {
+        assert_eq!(super::thousands(20_000), "20,000");
+        assert_eq!(super::thousands(120), "120");
+        assert_eq!(super::thousands(1_000_000), "1,000,000");
+        assert_eq!(super::thousands(-4_500), "-4,500");
+    }
+}
+
+/// A byte count in binary units, as the limits are written: "256 KiB", "100 MiB", "1 GiB".
+/// Whole units where they divide evenly, else one decimal.
+pub fn binary_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["bytes", "KiB", "MiB", "GiB"];
+    let mut unit = 0;
+    let mut whole = bytes;
+    while unit < 3 && whole >= 1024 && whole.is_multiple_of(1024) {
+        whole /= 1024;
+        unit += 1;
+    }
+    if unit == 0 && bytes >= 1024 {
+        let mut v = bytes as f64;
+        let mut u = 0;
+        while u < 3 && v >= 1024.0 {
+            v /= 1024.0;
+            u += 1;
+        }
+        return format!("{v:.1} {}", UNITS[u]);
+    }
+    format!("{whole} {}", UNITS[unit])
+}
+
+#[cfg(test)]
+mod binary_size_tests {
+    #[test]
+    fn whole_units_where_they_divide() {
+        assert_eq!(super::binary_size(256 * 1024), "256 KiB");
+        assert_eq!(super::binary_size(100 * 1024 * 1024), "100 MiB");
+        assert_eq!(super::binary_size(1 << 30), "1 GiB");
+        assert_eq!(super::binary_size(500), "500 bytes");
+        assert_eq!(super::binary_size(1536), "1.5 KiB");
+    }
+}

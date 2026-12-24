@@ -90,8 +90,9 @@ async fn account(
             return Ok(super::bad_origin("account", None));
         }
         if !is_form(&headers) {
-            return Err(AppError::Internal(
-                "account POST without a form body".into(),
+            return Err(AppError::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "send this as a form",
             ));
         }
         let f: BTreeMap<String, String> = crate::util::form_pairs(&body).into_iter().collect();
@@ -267,7 +268,7 @@ struct Ctx<'a> {
 /// threads they started stay for the other people in them, credited to "deleted". Support
 /// tickets stay, detached. The handle is retired (`deleted_handles`). The last admin can't
 /// delete themselves.
-async fn delete_account(
+pub(super) async fn delete_account(
     state: &AppState,
     db: &SqlitePool,
     sess: &Session,
@@ -317,7 +318,26 @@ async fn delete_account(
             .await?;
         objects.extend(keys.into_iter().map(|k| (ns, k)));
     }
+    let leaving = match &state.0.media {
+        Some(_) => Some(crate::media::Leaving::of(state, db, uid).await?),
+        None => None,
+    };
     let mut tx = db.begin().await?;
+    // A guest's session (`Stage::Watch`) may delete a guest's account and no other. Whoever invited
+    // them can hold one, and may have sent this before the account was finished. As the first thing
+    // written it also takes the lock, so nothing finishes it from here on.
+    let same =
+        sqlx::query("UPDATE users SET unfinished = unfinished WHERE id = ? AND unfinished = ?")
+            .bind(uid)
+            .bind(sess.unfinished)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if same == 0 {
+        return Ok(Err(
+            "this account has changed since you opened that page: sign in again",
+        ));
+    }
     for sql in [
         // Rows that point at the member without a delete rule of their own.
         "DELETE FROM board_posts WHERE author_id = ?",
@@ -356,6 +376,15 @@ async fn delete_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    if let Some(leaving) = leaving {
+        // Not waited for: a Jellyfin that is off takes a while to say so.
+        let state = state.clone();
+        tokio::spawn(async move {
+            if let Some(media) = &state.0.media {
+                leaving.go(&state, media).await;
+            }
+        });
+    }
     let store = state.store().await;
     for (ns, key) in objects {
         if let Ok(k) = Key::parse(&key)
@@ -859,7 +888,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
 <h2>delete your account</h2>
 <p class=\"hint\">This deletes your account, files, mail, pages, calendar entries and crew-board posts, and retires your handle so nobody can take it. Your forum posts are emptied and marked deleted; threads you started stay for the others in them. It can't be undone. Copies in our encrypted backups disappear as those backups age out. Export your data first if you want to keep it.</p>
 <form method=\"post\" action=\"/account/delete\">
-  <label>type your handle, <code>{handle}</code>, to confirm</label><input name=\"confirm\" autocomplete=\"off\" required>
+  <label for=\"delete-confirm\">type your handle, <code>{handle}</code>, to confirm</label><input id=\"delete-confirm\" name=\"confirm\" autocomplete=\"off\" required>
   <input type=\"submit\" value=\"delete my account forever\"></form>
 <p class=\"hint\">It needs a recent sign-in: if it asks, sign in again and come back within 10 minutes.</p>",
         handle = esc(&sess.handle),

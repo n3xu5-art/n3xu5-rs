@@ -44,9 +44,9 @@ use crate::{ClientIp, Tenant, oidc};
 /// signed-out member to sign in and back to the hub, and `portal` for private portals
 /// (`crate::portal`). `/auth/login` (JSON) isn't here: it's
 /// retired with the rest of in-app password handling.
-pub const APPS: [&str; 11] = [
+pub const APPS: [&str; 12] = [
     "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso", "portal",
-    "sites",
+    "sites", "watch",
 ];
 const PENDING_TTL: i64 = 600;
 
@@ -119,7 +119,13 @@ impl RpSite {
     }
 }
 
-fn cookie(name: &str, value: &str, max_age: i64, path: &str, same_site: &str) -> HeaderValue {
+pub(crate) fn cookie(
+    name: &str,
+    value: &str,
+    max_age: i64,
+    path: &str,
+    same_site: &str,
+) -> HeaderValue {
     HeaderValue::from_str(&format!(
         "{name}={value}; Max-Age={max_age}; Path={path}; Secure; HttpOnly; SameSite={same_site}"
     ))

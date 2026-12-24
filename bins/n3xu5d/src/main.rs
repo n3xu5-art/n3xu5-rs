@@ -41,12 +41,16 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("TEST MODE: in-memory data, seed loaded, POST /__test/reset enabled");
     }
     let state = AppState::build(config).await.context("starting")?;
+    tokio::spawn(n3xu5_web::media::kids::watch(state.clone()));
     if !test_mode {
         // Expired rows pile up otherwise (audit 2026-11-11, §7.2): once now, then hourly.
         let db = state.db().await;
         match n3xu5_web::purge::purge_expired(&db).await {
             Ok(n) => tracing::debug!("purged {n} expired rows"),
             Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
+        }
+        if let Err(e) = n3xu5_web::apps::invite::after_a_restart(&db).await {
+            tracing::warn!(error = %e, "invitations cut off by the restart stay used");
         }
         let state = state.clone();
         tokio::spawn(async move {
@@ -57,7 +61,13 @@ async fn main() -> anyhow::Result<()> {
                     Ok(n) => tracing::debug!("purged {n} expired rows"),
                     Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
                 }
-                match n3xu5_web::purge::sweep_sites(&db, &state.store().await).await {
+                match n3xu5_web::purge::sweep_sites(
+                    &db,
+                    &state.store().await,
+                    &state.0.config.limits.retention,
+                )
+                .await
+                {
                     Ok(n) => tracing::debug!("swept {n} site objects"),
                     Err(e) => tracing::warn!(error = %e, "sweeping site objects failed"),
                 }

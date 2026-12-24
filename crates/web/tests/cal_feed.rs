@@ -144,3 +144,23 @@ async fn the_feed_carries_the_crew_events_its_owner_can_see() {
     assert!(ics.body.contains("SUMMARY:Crew meeting"), "{}", ics.body);
     assert!(ics.body.contains("END:VCALENDAR"), "{}", ics.body);
 }
+
+/// The feed box lives on the list view, and `/cal` opens on the month grid, so on a phone it
+/// couldn't be found (hand test 3, 12-23). The month and radial views now lead to it.
+#[tokio::test]
+async fn every_view_leads_to_the_feed_box() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    for path in ["/cal", "/cal/?view=month", "/cal/?view=radial"] {
+        let r = alice.get(path).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.body);
+        assert!(
+            r.body.contains("href=\"/cal/?view=list#feed\""),
+            "{path} has no way to the feed box: {}",
+            r.body
+        );
+    }
+    let list = alice.get("/cal/?view=list").await;
+    assert!(list.body.contains("id=\"feed\""), "{}", list.body);
+    assert!(list.body.contains("From URL"), "{}", list.body);
+}

@@ -258,6 +258,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "udk_login_for"),        // 0023
     ("users", "joined_open"),          // 0016, open sign-up
     ("user_files", "folder_id"),       // 0020, Drive
+    ("users", "unfinished"),           // 0043, accounts an invitation made
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).
@@ -299,6 +300,13 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "oidc_refresh",  // 0036, connectors' refresh tokens
     "instance_keys", // 0037, the sealing key's fingerprint (review of #67)
     "shares",        // 0038, one sharing model (RS-145)
+    "media_links",   // 0041, members' Jellyfin servers (MEDIA-LINKS.md)
+    "media_people",
+    "media_invites",
+    "media_usage",
+    "media_kids",       // 0044, children's profiles
+    "account_finishes", // 0043, finishing an account an invitation made
+    "media_perf",       // 0045, how well the links run (MEDIA-PERF.md)
 ];
 
 #[tokio::test]

@@ -29,10 +29,11 @@ async fn a_new_game_redirects_to_a_link_and_the_page_lists_every_territory() {
     assert!(page.body.contains("role=\"status\""), "{}", page.body);
     let game = replay(g).expect("a game");
     for node in game.graph().nodes() {
-        let name = game.graph().name(node).expect("named");
+        let name = shown(&game.graph().name(node).expect("named"));
         assert!(page.body.contains(&format!("{name}:")), "{name} missing");
     }
     for (region, _) in game.regions() {
+        let region = shown(region);
         assert!(page.body.contains(&format!("<h3>{region}")), "{region}");
     }
     assert!(page.body.contains("<h2>Your move</h2>"));
@@ -115,6 +116,8 @@ async fn a_picked_territory_lists_its_attacks_and_moves() {
     let picked = c.get(&pick).await;
     assert_eq!(picked.status, StatusCode::OK);
     assert!(picked.body.contains("with 1 die"), "{}", picked.body);
+    assert!(picked.body.contains("with 2 dice"), "{}", picked.body);
+    assert!(!picked.body.contains("dies"), "the plural of die is dice");
 }
 
 #[tokio::test]
@@ -159,4 +162,65 @@ async fn the_games_list_links_to_conquest() {
         "{}",
         page.body
     );
+}
+
+/// A map file's name as the page shows it: `reef-1` is "Reef 1".
+fn shown(name: &str) -> String {
+    let name = name.replace('-', " ");
+    let mut c = name.chars();
+    c.next()
+        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// The links on the drawn map only, unescaped.
+fn map_links(page: &str) -> Vec<String> {
+    page.split("<a class=\"mp-place")
+        .skip(1)
+        .filter_map(|s| s.split("href=\"").nth(1))
+        .filter_map(|s| s.split('"').next())
+        .map(|h| h.replace("&amp;", "&"))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_map_is_drawn_and_every_territory_link_on_it_is_a_legal_step() {
+    let mut c = coop_guest().await;
+    for map in ["isles", "ring"] {
+        let mut at = c
+            .get(&format!("/games/conquest?map={map}&seats=3"))
+            .await
+            .location
+            .expect("a redirect");
+        let first = c.get(&at).await.body;
+        assert!(
+            first.contains("<figure class=\"mp mp-acting\">"),
+            "{map}: no map"
+        );
+        let game = replay(at.strip_prefix("/games/conquest?g=").expect(&at)).expect("a game");
+        assert_eq!(
+            first.matches("class=\"mp-disc\"").count(),
+            game.graph().len() + 3
+        );
+        // Follow map links (falling back to ending the phase), choosing by a fixed stride so the
+        // walk takes in reinforcing, choosing a source, attacking, moving and choosing again.
+        for step in 0..200usize {
+            let page = c.get(&at).await;
+            assert_eq!(page.status, StatusCode::OK, "{map} step {step}: {at}");
+            let on_map = map_links(&page.body);
+            let next = if on_map.is_empty() || step % 7 == 6 {
+                links(&page.body).into_iter().find(|l| l.ends_with("&p=e"))
+            } else {
+                on_map.get(step % on_map.len()).cloned()
+            };
+            let Some(next) = next else { break };
+            let to = c.get(&next).await;
+            at = match to.location {
+                Some(l) => l,
+                None => {
+                    assert_eq!(to.status, StatusCode::OK, "{map} step {step}: {next}");
+                    next
+                }
+            };
+        }
+    }
 }

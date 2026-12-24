@@ -1,34 +1,52 @@
 //! Abuse reports slow a member down (D-52, queue row 39, `docs/design/ABUSE-SLOWDOWN.md`).
 //!
 //! Limits protect security, not usage, so no member's mail is capped. Instead, when enough
-//! different members report the same member, that member's outbound mail slows to one message
-//! a minute (not stopped) until an admin clears or upholds the reports on `/admin/members`.
+//! different members report the same member, that member's outbound mail slows (to one message
+//! a minute by default, `rate_limits.RL_SLOWED`; not stopped) until an admin clears or upholds
+//! the reports on `/admin/members`.
 //!
 //! A report counts only when its reporter is signed in, isn't the member reported, and has an
-//! account at least [`REPORTER_MIN_AGE`] old (sign-up is open, so new accounts can't add
-//! weight). Each reporter counts once per member. Whether a member is slowed is worked out from
-//! `report_targets` each time, never stored. The defaults here are the agent's, not Nova's
-//! (design note §9).
+//! account at least `limits.abuse.reporter_min_age_days` old (sign-up is open, so new accounts
+//! can't add weight). Each reporter counts once per member. Whether a member is slowed is
+//! worked out from `report_targets` each time, never stored. The numbers are the operator's
+//! (`limits.abuse`); their defaults are the agent's, not Nova's (design note §9).
 
 use sqlx::SqlitePool;
 
+use crate::config::Limit;
 use crate::error::AppError;
+use crate::limits::AbuseLimits;
 use crate::ratelimit::Bucket;
 use crate::state::AppState;
 
-/// Distinct counted reporters that slow a member.
-pub const REPORTERS: i64 = 3;
-/// How long an undecided report counts. Upheld reports count until cleared.
-pub const WINDOW: i64 = 30 * 86_400;
-/// How old a reporter's account must be for the report to count.
-pub const REPORTER_MIN_AGE: i64 = 7 * 86_400;
-/// While slowed: one outbound message per this many seconds.
-pub const SEND_EVERY: u64 = 60;
+const DAY: i64 = 86_400;
 
-/// What a slowed member is told. It never says who reported them, or how many.
-pub const SLOWED: &str = "Reports about this account are waiting for an admin. Until then you can send one message a minute.";
+/// What a slowed member is told, for the operator's `RL_SLOWED`. It never says who reported
+/// them, or how many.
+pub fn slowed_note(rate: Limit) -> String {
+    format!(
+        "Reports about this account are waiting for an admin. Until then you can send {}.",
+        slowed_rate(rate)
+    )
+}
 
-/// The reports that count: upheld ones, and undecided ones inside [`WINDOW`] (bound as `?`).
+/// `RL_SLOWED` in words: "one message a minute".
+pub fn slowed_rate(rate: Limit) -> String {
+    let n = if rate.limit == 1 {
+        "one message".to_string()
+    } else {
+        format!("{} messages", rate.limit)
+    };
+    let every = match rate.period {
+        60 => "a minute".to_string(),
+        3600 => "an hour".to_string(),
+        86_400 => "a day".to_string(),
+        s => format!("every {s} seconds"),
+    };
+    format!("{n} {every}")
+}
+
+/// The reports that count: upheld ones, and undecided ones inside the window (bound as `?`).
 /// A macro so the queries stay literal SQL.
 macro_rules! live {
     () => {
@@ -37,45 +55,47 @@ macro_rules! live {
 }
 
 /// The distinct counted reporters whose reports on `user` are live.
-pub async fn reporters(db: &SqlitePool, user: i64) -> Result<i64, AppError> {
+pub async fn reporters(db: &SqlitePool, l: &AbuseLimits, user: i64) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar(concat!(
         "SELECT COUNT(DISTINCT reporter_id) FROM report_targets WHERE user_id = ? AND ",
         live!()
     ))
     .bind(user)
-    .bind(WINDOW)
+    .bind(l.window_days.saturating_mul(DAY))
     .fetch_one(db)
     .await?)
 }
 
-pub async fn slowed(db: &SqlitePool, user: i64) -> Result<bool, AppError> {
-    Ok(reporters(db, user).await? >= REPORTERS)
+pub async fn slowed(db: &SqlitePool, l: &AbuseLimits, user: i64) -> Result<bool, AppError> {
+    Ok(reporters(db, l, user).await? >= l.reporters)
 }
 
 /// Whether `user` may send a message now: always, unless slowed and their one message this
 /// minute is spent.
 pub async fn may_send(state: &AppState, user: i64) -> Result<bool, AppError> {
-    Ok(!slowed(&state.db().await, user).await?
-        || state
-            .limiters()
-            .await
-            .allow(Bucket::Slowed, &user.to_string()))
+    Ok(
+        !slowed(&state.db().await, &state.0.config.limits.abuse, user).await?
+            || state
+                .limiters()
+                .await
+                .allow(Bucket::Slowed, &user.to_string()),
+    )
 }
 
 /// Every member's live report count, for `/admin/members`.
-pub async fn all_reporters(db: &SqlitePool) -> Result<Vec<(i64, i64)>, AppError> {
+pub async fn all_reporters(db: &SqlitePool, l: &AbuseLimits) -> Result<Vec<(i64, i64)>, AppError> {
     Ok(sqlx::query_as(concat!(
         "SELECT user_id, COUNT(DISTINCT reporter_id) FROM report_targets WHERE ",
         live!(),
         " GROUP BY user_id"
     ))
-    .bind(WINDOW)
+    .bind(l.window_days.saturating_mul(DAY))
     .fetch_all(db)
     .await?)
 }
 
 /// The tickets behind a member's live reports, for the admin's links.
-pub async fn tickets(db: &SqlitePool, user: i64) -> Result<Vec<String>, AppError> {
+pub async fn tickets(db: &SqlitePool, l: &AbuseLimits, user: i64) -> Result<Vec<String>, AppError> {
     Ok(sqlx::query_scalar(concat!(
         "SELECT token FROM tickets WHERE id IN
            (SELECT ticket_id FROM report_targets WHERE user_id = ? AND ",
@@ -83,7 +103,7 @@ pub async fn tickets(db: &SqlitePool, user: i64) -> Result<Vec<String>, AppError
         ") ORDER BY id"
     ))
     .bind(user)
-    .bind(WINDOW)
+    .bind(l.window_days.saturating_mul(DAY))
     .fetch_all(db)
     .await?)
 }
@@ -98,11 +118,12 @@ pub async fn record(
     reporter: i64,
     where_: &str,
 ) -> Result<(), AppError> {
+    let l = &state.0.config.limits.abuse;
     let old_enough: Option<i64> = sqlx::query_scalar(
         "SELECT 1 FROM users WHERE id = ? AND created_at <= unixepoch() - ? AND disabled = 0",
     )
     .bind(reporter)
-    .bind(REPORTER_MIN_AGE)
+    .bind(l.reporter_min_age_days.saturating_mul(DAY))
     .fetch_optional(db)
     .await?;
     if old_enough.is_none() {
@@ -115,7 +136,7 @@ pub async fn record(
         }
     }
     for uid in members {
-        let before = slowed(db, uid).await?;
+        let before = slowed(db, l, uid).await?;
         sqlx::query(
             "INSERT OR IGNORE INTO report_targets (ticket_id, user_id, reporter_id) VALUES (?, ?, ?)",
         )
@@ -124,7 +145,7 @@ pub async fn record(
         .bind(reporter)
         .execute(db)
         .await?;
-        if !before && slowed(db, uid).await? {
+        if !before && slowed(db, l, uid).await? {
             crate::alerts::notify(
                 state,
                 "n3xu5: a member is slowed by reports",

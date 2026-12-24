@@ -9,10 +9,7 @@ use n3xu5_board::place::{PlaceGame, PlaceMove, PlaceRules, encode_moves, replay}
 use n3xu5_board::{DISC, Outcome, Side};
 
 use super::App;
-use super::games::{disc, query};
-
-/// Longer than any real game (64 moves is 128 characters); refused before replaying.
-const MAX_M: usize = 300;
+use super::games::{Computed, disc, off_thread, query};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -64,20 +61,20 @@ impl Kind {
     }
 }
 
-pub async fn four(app: App, OriginalUri(uri): OriginalUri) -> Response {
-    page(app, &uri, Kind::Four)
+pub async fn four(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    off_thread(move || page(app, &uri, Kind::Four, &l)).await
 }
 
-pub async fn reversi(app: App, OriginalUri(uri): OriginalUri) -> Response {
-    page(app, &uri, Kind::Reversi)
+pub async fn reversi(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    off_thread(move || page(app, &uri, Kind::Reversi, &l)).await
 }
 
-pub async fn tictactoe(app: App, OriginalUri(uri): OriginalUri) -> Response {
-    page(app, &uri, Kind::TicTacToe)
+pub async fn tictactoe(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    off_thread(move || page(app, &uri, Kind::TicTacToe, &l)).await
 }
 
-pub async fn gomoku(app: App, OriginalUri(uri): OriginalUri) -> Response {
-    page(app, &uri, Kind::Gomoku)
+pub async fn gomoku(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    off_thread(move || page(app, &uri, Kind::Gomoku, &l)).await
 }
 
 fn link(kind: Kind, moves: &[PlaceMove], two: bool) -> String {
@@ -158,10 +155,10 @@ fn refused(app: &App, kind: Kind, why: &str) -> Response {
     )
 }
 
-fn page(app: App, uri: &axum::http::Uri, kind: Kind) -> Response {
+fn page(app: App, uri: &axum::http::Uri, kind: Kind, l: &crate::limits::GameLimits) -> Response {
     let two = query(uri, "two").is_some();
     let m = query(uri, "m").unwrap_or_default();
-    if m.len() > MAX_M {
+    if m.len() > l.max_place_chars {
         return refused(&app, kind, "the link is too long");
     }
     let (mut game, mut moves) = match replay(kind.rules(), &m) {

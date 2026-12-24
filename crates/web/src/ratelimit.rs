@@ -25,17 +25,21 @@ pub struct Limiters {
     slowed: DefaultKeyedRateLimiter<String>,
     doorbell: DefaultKeyedRateLimiter<String>,
     site_read: DefaultKeyedRateLimiter<String>,
+    drop: DefaultKeyedRateLimiter<String>,
+    game: DefaultKeyedRateLimiter<String>,
+    drop_kib: DefaultKeyedRateLimiter<String>,
+    take: DefaultKeyedRateLimiter<String>,
+    media_sign_in: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
+    /// How many more sends each member gets once the day's mail is short (D-54), and when the
+    /// operator is told: the share was in force on `short_days` of the last `short_window`
+    /// days, at most once per `short_window` days. The operator's `limits.mail`.
+    share_per_member: u32,
+    short_days: usize,
+    short_window: i64,
 }
-
-/// How many more sends each member gets once the day's mail is short (D-54).
-pub const SHARE_PER_MEMBER: u32 = 10;
-/// The operator alert fires when the share was in force on this many of the last
-/// `SHORT_WINDOW` days, and at most once per `SHORT_WINDOW` days.
-const SHORT_DAYS: usize = 3;
-const SHORT_WINDOW: i64 = 7;
 
 /// The current UTC day number.
 pub fn utc_day() -> i64 {
@@ -126,6 +130,18 @@ pub enum Bucket {
     /// Keyed by client IP: requests to live member sites (`RL_SITE_READ`, RS-136). Generous,
     /// since one page load fetches many files.
     SiteRead,
+    /// Keyed by member id: posts to n3xu5's Sneakernet drop (`apps::sneakernet`). Not
+    /// configurable; in memory only, so no record of who left what outlives an hour.
+    Drop,
+    /// Keyed by client IP: game pages that replay a link or run a computer's search
+    /// (`RL_GAME`, `apps::games::Computed`, audit 2026-12-23 §3.2).
+    Game,
+    /// Keyed by member id: what a member may take from the Sneakernet drop as one archive
+    /// (`RL_DROP_TAKE`, audit 2026-12-23 §3.3). In memory only.
+    Take,
+    /// Keyed by client IP: sign-ins started at a member's Jellyfin link (`RL_MEDIA_SIGN_IN`,
+    /// `crate::media`).
+    MediaSignIn,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -144,15 +160,28 @@ impl Limiters {
             msg: limiter(limits.msg),
             token: limiter(limits.token),
             send_site: limiter(limits.send_site),
-            slowed: limiter(Limit {
-                limit: 1,
-                period: crate::abuse::SEND_EVERY,
-            }),
+            slowed: limiter(limits.slowed),
             doorbell: limiter(limits.doorbell),
             site_read: limiter(limits.site_read),
+            drop: limiter(limits.drop_leave),
+            game: limiter(limits.game),
+            drop_kib: limiter(limits.drop_kib),
+            take: limiter(limits.drop_take),
+            media_sign_in: limiter(limits.media_sign_in),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
+            share_per_member: crate::limits::MailLimits::default().share_per_member,
+            short_days: crate::limits::MailLimits::default().short_alert_days,
+            short_window: crate::limits::MailLimits::default().short_alert_window_days,
         }
+    }
+
+    /// The share and its alert as the operator set them (`limits.mail`).
+    pub fn with_mail(mut self, l: &crate::limits::MailLimits) -> Limiters {
+        self.share_per_member = l.share_per_member;
+        self.short_days = l.short_alert_days;
+        self.short_window = l.short_alert_window_days;
+        self
     }
 
     fn share(&self) -> std::sync::MutexGuard<'_, Share> {
@@ -168,12 +197,12 @@ impl Limiters {
         let mut s = self.share();
         s.roll(day);
         let short = u64::from(s.sent) * 2 > u64::from(self.site_limit);
-        !short || s.since_short.get(&user).copied().unwrap_or(0) < SHARE_PER_MEMBER
+        !short || s.since_short.get(&user).copied().unwrap_or(0) < self.share_per_member
     }
 
     /// Count one member send (admins' count toward the site's total, never toward a share).
     /// Returns true when the operator should be told: the share has come into force on
-    /// `SHORT_DAYS` of the last `SHORT_WINDOW` days, and no alert went out in that window.
+    /// `short_days` of the last `short_window` days, and no alert went out in that window.
     pub fn share_record(&self, user: i64, admin: bool, day: i64) -> bool {
         let mut s = self.share();
         s.roll(day);
@@ -185,9 +214,9 @@ impl Limiters {
             return false;
         }
         s.short_days.push(day);
-        s.short_days.retain(|d| *d > day - SHORT_WINDOW);
-        let due = s.short_days.len() >= SHORT_DAYS
-            && s.last_alert.is_none_or(|a| day - a >= SHORT_WINDOW);
+        s.short_days.retain(|d| *d > day - self.short_window);
+        let due = s.short_days.len() >= self.short_days
+            && s.last_alert.is_none_or(|a| day - a >= self.short_window);
         if due {
             s.last_alert = Some(day);
         }
@@ -200,14 +229,14 @@ impl Limiters {
         (s.short_days.clone(), s.last_alert)
     }
 
-    /// Restore a record read from disk. Days outside `SHORT_WINDOW` of the newest are dropped,
+    /// Restore a record read from disk. Days outside `short_window` of the newest are dropped,
     /// as `share_record` would drop them on the next short day.
     pub fn restore_short(&self, days: Vec<i64>, last_alert: Option<i64>) {
         let mut s = self.share();
         let newest = days.iter().copied().max();
         s.short_days = days
             .into_iter()
-            .filter(|d| newest.is_some_and(|n| *d > n - SHORT_WINDOW))
+            .filter(|d| newest.is_some_and(|n| *d > n - self.short_window))
             .collect();
         s.last_alert = last_alert;
     }
@@ -222,8 +251,27 @@ impl Limiters {
             Bucket::Slowed => &self.slowed,
             Bucket::Doorbell => &self.doorbell,
             Bucket::SiteRead => &self.site_read,
+            Bucket::Drop => &self.drop,
+            Bucket::Game => &self.game,
+            Bucket::Take => &self.take,
+            Bucket::MediaSignIn => &self.media_sign_in,
         };
         l.check_key(&bucket_key(client)).is_ok()
+    }
+
+    /// May this member leave `bytes` more at the Sneakernet drop this hour? Counted in KiB
+    /// against `RL_DROP_KIB` (audit 2026-12-23 §3.1). Like `Drop`, it is
+    /// in memory and keyed by member id, so no record of who left what outlives an hour. A
+    /// refused post spends nothing.
+    pub fn allow_drop_bytes(&self, member: i64, bytes: u64) -> bool {
+        let kib = u32::try_from(bytes.div_ceil(1024)).unwrap_or(u32::MAX);
+        let Some(n) = NonZeroU32::new(kib) else {
+            return true;
+        };
+        matches!(
+            self.drop_kib.check_key_n(&format!("m{member}"), n),
+            Ok(Ok(()))
+        )
     }
 
     /// Drop the keys nothing has touched since their last window and give their memory back
@@ -238,6 +286,11 @@ impl Limiters {
             &self.slowed,
             &self.doorbell,
             &self.site_read,
+            &self.drop,
+            &self.game,
+            &self.drop_kib,
+            &self.take,
+            &self.media_sign_in,
         ] {
             l.retain_recent();
             l.shrink_to_fit();
@@ -249,7 +302,7 @@ impl Limiters {
 /// can claim 2⁶⁴ addresses, so without this the limiter would never forget a key (audit
 /// 2026-11-11 §7.8). Everything else is one client already and passes through unchanged: a
 /// plain IPv4, a mapped IPv4 (`::ffff:a.b.c.d`), an OIDC `client_id`, a member id, `"site"`.
-fn bucket_key(client: &str) -> String {
+pub(crate) fn bucket_key(client: &str) -> String {
     match client.parse::<Ipv6Addr>() {
         Ok(ip) if ip.to_ipv4_mapped().is_none() => {
             let s = ip.segments();

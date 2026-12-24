@@ -27,6 +27,8 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
         "DELETE FROM oidc_codes WHERE expires_at < unixepoch() - 3600",
         "DELETE FROM oidc_tokens WHERE expires_at < unixepoch() - 3600",
         "DELETE FROM oidc_refresh WHERE expires_at < unixepoch()",
+        "DELETE FROM media_invites WHERE expires_at < unixepoch()",
+        "DELETE FROM account_finishes WHERE expires_at < unixepoch()",
     ] {
         gone += sqlx::query(statement)
             .execute(&mut *tx)
@@ -34,18 +36,30 @@ pub async fn purge_expired(db: &SqlitePool) -> Result<u64, sqlx::Error> {
             .rows_affected();
     }
     tx.commit().await?;
+    // Accounts an invitation made that nobody can open any more: no password, no session, and on
+    // nobody's Jellyfin, from where a new link would come (MEDIA-LINKS.md §10). An hour old, so
+    // not one being made. Not a banned or held one: those records are for people to end.
+    gone += sqlx::query(
+        "DELETE FROM users WHERE unfinished = 1 AND disabled = 0 AND created_at < unixepoch() - 3600
+            AND NOT EXISTS (SELECT 1 FROM content_holds h WHERE h.user_id = users.id)
+            AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = users.id)
+            AND NOT EXISTS (SELECT 1 FROM media_people p WHERE p.user_id = users.id)",
+    )
+    .execute(db)
+    .await?
+    .rows_affected();
     Ok(gone)
 }
 
-/// How long an unnamed site blob is kept before the sweep takes it: a draft names its blobs
-/// before they're uploaded (MEMBER-SITES.md §5.1), so this is only a margin.
-const SITE_BLOB_GRACE_SECS: i64 = 3600;
+// How long an unnamed site blob is kept before the sweep takes it
+// (`limits.retention.site_blob_grace_secs`): a draft names its blobs before they're uploaded
+// (MEMBER-SITES.md §5.1), so this is only a margin.
+//
+// How long a reader's upload that no note names is kept
+// (`limits.retention.unclaimed_upload_hours`; RS-137, MEMBER-SITES.md §7), so a draft link
+// can't park files.
 
 /// Most stored objects one sweep deletes; the rest wait for the next hour.
-/// How long a reader's upload that no note names is kept (RS-137, MEMBER-SITES.md §7), so a
-/// draft link can't park files.
-const UNCLAIMED_UPLOAD_SECS: i64 = 24 * 3600;
-
 const SITE_SWEEP_BATCH: i64 = 1000;
 
 /// Why a site sweep stopped. What it did before that stays done.
@@ -65,7 +79,11 @@ pub enum SweepError {
 /// A blob's store key is new for every row (`keys::site_blob`), so an object deleted here is
 /// never one a later upload of the same bytes wrote. An object is deleted before its
 /// `site_gone` row, so a failure leaves the row for the next sweep, never an orphan.
-pub async fn sweep_sites(db: &SqlitePool, store: &Store) -> Result<u64, SweepError> {
+pub async fn sweep_sites(
+    db: &SqlitePool,
+    store: &Store,
+    keep: &crate::limits::Retention,
+) -> Result<u64, SweepError> {
     sqlx::query(
         "DELETE FROM site_blobs
           WHERE created_at < unixepoch() - ?
@@ -74,13 +92,13 @@ pub async fn sweep_sites(db: &SqlitePool, store: &Store) -> Result<u64, SweepErr
                              WHERE v.site_id = site_blobs.site_id
                                AND f.sha256 = site_blobs.sha256)",
     )
-    .bind(SITE_BLOB_GRACE_SECS)
+    .bind(keep.site_blob_grace_secs)
     .execute(db)
     .await?;
 
     // Uploads no note claimed within a day; the `site_uploads_gone` trigger queues their objects.
     sqlx::query("DELETE FROM site_uploads WHERE note_id IS NULL AND received_at < unixepoch() - ?")
-        .bind(UNCLAIMED_UPLOAD_SECS)
+        .bind(keep.unclaimed_upload_hours.saturating_mul(3600))
         .execute(db)
         .await?;
 

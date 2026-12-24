@@ -75,11 +75,18 @@ Cards for extra troops, fog of war, alliances and diplomacy, people against peop
 
 ## 9. The page, first version
 
-`/games/conquest`: no drawn map yet (the map files carry no positions). The board is the regions as
-headed lists of territories, each with owner and troops, and the legal actions of the phase as links,
-like the other games' move links, so it works without JavaScript and reads in order with a screen
-reader. A drawn map comes later, from `pos <node> <x> <y>` lines a map may add (a `Graph::parse`
-extension then, not now).
+`/games/conquest`: the board is the regions as headed lists of territories, each with owner and
+troops, and the legal actions of the phase as links, like the other games' move links, so it works
+without JavaScript and reads in order with a screen reader.
+
+**The drawn map (2026-12-18).** Map files may place each node with `pos <node> <x> <y>` (0 to 1000, `y`
+down; `Graph::parse`, `Graph::drawable`), and both built-in maps do. The page draws it with the shared
+map drawing (`crates/web/src/map.rs`), above the lists: each region a shaded island with its name,
+each territory a disc with its troops, coloured and outlined by owner (the outline tells seats apart
+without colour), and each territory a link to the phase's most natural action for it: place a troop;
+choose where to attack or move from; attack with the most dice; move all but one; the chosen territory
+again to choose again. Every exact choice (fewer dice, one troop) stays in the list below. The drawing
+is shared on purpose: Sneakernet's drops and towers, and any later map of places, use the same one.
 
 ## 10. As built (RS-143, 2026-12-03): the readings taken
 

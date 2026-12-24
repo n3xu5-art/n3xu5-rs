@@ -1,0 +1,19 @@
+[package]
+name = "n3xu5-link"
+description = "Runs beside a member's Jellyfin and joins it to n3xu5 (docs/design/MEDIA-LINKS.md §6)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true, features = ["env"] }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+native-tls = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "time"] }
+tokio-native-tls = { workspace = true }

@@ -1,7 +1,8 @@
 # WebCraft: what ArtCraft already has (PLAN-2026-11 row 0.7)
 
 **State:** survey done 2026-11-18. **Repo started 11-18:** `~/DevOps/WebDev/webcraft` (Gitea
-`n0v4p4x/webcraft`, private; nothing on GitHub). Its MVP design is `docs/design.md` there, its
+`n0v4p4x/webcraft`, private; nothing on GitHub). **Now** its pull requests and CI are on GitHub at
+`n3xu5-art/webcraft` (`docs/deploys/2026-12-16.md`); its visibility there isn't checked here. Its MVP design is `docs/design.md` there, its
 briefs `docs/gaps.md`. First slice: own site model plus HTML/CSS export, gate green. The two
 ArtCraft comments are posted; the maintainers haven't answered.
 

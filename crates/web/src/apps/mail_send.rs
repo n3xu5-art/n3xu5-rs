@@ -190,11 +190,17 @@ fn one_address(v: &str) -> bool {
         && !v.ends_with('@')
 }
 
-/// The subject becomes a header, so it's bounded (audit 2026-11-11 §3.7).
-const SUBJECT_MAX: usize = 300;
+/// The subject becomes a header, so it's bounded (audit 2026-11-11 §3.7), at
+/// `limits.mail.max_subject_chars`.
+fn subject_too_long(subject: &str, l: &crate::limits::MailLimits) -> bool {
+    subject.chars().count() > l.max_subject_chars
+}
 
-fn subject_too_long(subject: &str) -> bool {
-    subject.chars().count() > SUBJECT_MAX
+fn subject_note(l: &crate::limits::MailLimits) -> String {
+    format!(
+        "that subject is too long ({} characters at most)",
+        crate::util::thousands(l.max_subject_chars)
+    )
 }
 
 /// `resolveRecipientKey`: (the keys to encrypt to, is this a crew address).
@@ -304,8 +310,8 @@ struct Fields {
 
 // ── attachments ─────────────────────────────────────────
 
-/// All of one message's attachments, before encryption. Resend takes 40 MB with base64 included.
-pub const MAX_ATTACHMENTS: usize = 20 * 1024 * 1024;
+// All of one message's attachments, before encryption, are bounded by
+// `limits.mail.max_attachment_bytes` (20 MiB by default: Resend takes 40 MB with base64 included).
 
 type Stash = std::collections::HashMap<String, (i64, i64, Vec<Attachment>)>;
 
@@ -313,19 +319,19 @@ type Stash = std::collections::HashMap<String, (i64, i64, Vec<Attachment>)>;
 /// restart forgets them, and the send then asks to start again.
 static STASH: LazyLock<std::sync::Mutex<Stash>> = LazyLock::new(Default::default);
 
-/// Pending previews one member may hold (a second compose tab is fine, a hundred aren't).
-const STASH_PER_MEMBER: usize = 2;
-/// Everything waiting in memory, for all members together. Past it the oldest previews go, and
-/// their senders are asked to start again; before this, repeated previews could fill the RAM.
-const STASH_TOTAL: usize = 256 * 1024 * 1024;
+// Pending previews one member may hold (`limits.mail.stash_per_member`: a second compose tab
+// is fine, a hundred aren't), and everything waiting in memory for all members together
+// (`stash_total_bytes`). Past that the oldest previews go, and their senders are asked to start
+// again; before this, repeated previews could fill the RAM.
 
-fn stash_put(user_id: i64, files: Vec<Attachment>) -> String {
+fn stash_put(user_id: i64, l: &crate::limits::MailLimits, files: Vec<Attachment>) -> String {
     let now = crate::idp::now_secs() as i64;
     let token = crate::idp::new_token();
     let mut stash = STASH.lock().unwrap_or_else(|p| p.into_inner());
     stash.retain(|_, (_, expires, _)| *expires > now);
     stash_make_room(
         &mut stash,
+        l,
         user_id,
         files.iter().map(|f| f.bytes.len()).sum(),
     );
@@ -333,9 +339,14 @@ fn stash_put(user_id: i64, files: Vec<Attachment>) -> String {
     token
 }
 
-/// Drops the oldest entries until `user_id` holds fewer than `STASH_PER_MEMBER` and `incoming`
-/// more bytes fit under `STASH_TOTAL`.
-fn stash_make_room(stash: &mut Stash, user_id: i64, incoming: usize) {
+/// Drops the oldest entries until `user_id` holds fewer than `stash_per_member` and `incoming`
+/// more bytes fit under `stash_total_bytes`.
+fn stash_make_room(
+    stash: &mut Stash,
+    l: &crate::limits::MailLimits,
+    user_id: i64,
+    incoming: usize,
+) {
     let oldest = |stash: &Stash, only: Option<i64>| {
         stash
             .iter()
@@ -347,7 +358,7 @@ fn stash_make_room(stash: &mut Stash, user_id: i64, incoming: usize) {
         .values()
         .filter(|(owner, _, _)| *owner == user_id)
         .count()
-        >= STASH_PER_MEMBER
+        >= l.stash_per_member
     {
         let Some(token) = oldest(stash, Some(user_id)) else {
             break;
@@ -360,7 +371,7 @@ fn stash_make_room(stash: &mut Stash, user_id: i64, incoming: usize) {
             .flat_map(|(_, _, files)| files.iter().map(|f| f.bytes.len()))
             .sum()
     };
-    while held(stash).saturating_add(incoming) > STASH_TOTAL {
+    while held(stash).saturating_add(incoming) > l.stash_total_bytes {
         let Some(token) = oldest(stash, None) else {
             break;
         };
@@ -412,9 +423,9 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 
 /// `multipart/form-data`: the text fields, and the files that were chosen (an empty file input
 /// sends a part with no filename, which is skipped). `None` if it can't be read.
-type Parts = (Vec<(String, String)>, Vec<Attachment>);
+pub(super) type Parts = (Vec<(String, String)>, Vec<Attachment>);
 
-fn multipart(body: &[u8], boundary: &str) -> Option<Parts> {
+pub(super) fn multipart(body: &[u8], boundary: &str) -> Option<Parts> {
     let delimiter = format!("--{boundary}").into_bytes();
     let mut fields = Vec::new();
     let mut files = Vec::new();
@@ -567,23 +578,31 @@ pub async fn web(
     if !one_address(s(&f.to)) {
         return Ok(compose_form(&f, &err_note("one address, please"), sess));
     }
-    if subject_too_long(s(&f.subject)) {
+    if subject_too_long(s(&f.subject), &state.0.config.limits.mail) {
         return Ok(compose_form(
             &f,
-            &err_note("that subject is too long (300 characters at most)"),
+            &err_note(&subject_note(&state.0.config.limits.mail)),
             sess,
         ));
     }
     let total: usize = f.files.iter().map(|a| a.bytes.len()).sum();
-    if total > MAX_ATTACHMENTS {
+    let most = state.0.config.limits.mail.max_attachment_bytes;
+    if total > most {
         return Ok(compose_form(
             &f,
-            &err_note("attachments: up to 20 MB in all"),
+            &err_note(&format!(
+                "attachments: up to {} in all",
+                crate::util::binary_size(most as u64)
+            )),
             sess,
         ));
     }
     if !f.files.is_empty() {
-        f.att = Some(stash_put(sess.user_id.0, std::mem::take(&mut f.files)));
+        f.att = Some(stash_put(
+            sess.user_id.0,
+            &state.0.config.limits.mail,
+            std::mem::take(&mut f.files),
+        ));
     }
     let attached = match f.att.as_deref() {
         Some(t) => stash_get(sess.user_id.0, t).unwrap_or_default(),
@@ -732,10 +751,10 @@ async fn send(
     if !one_address(s(&f.to)) {
         return Ok(compose_form(&f, &err_note("one address, please"), sess));
     }
-    if subject_too_long(s(&f.subject)) {
+    if subject_too_long(s(&f.subject), &state.0.config.limits.mail) {
         return Ok(compose_form(
             &f,
-            &err_note("that subject is too long (300 characters at most)"),
+            &err_note(&subject_note(&state.0.config.limits.mail)),
             sess,
         ));
     }
@@ -793,7 +812,8 @@ async fn send(
         s(&f.subject)
     };
     if !crate::abuse::may_send(state, sess.user_id.0).await? {
-        return Ok(compose_form(&f, &err_note(crate::abuse::SLOWED), sess));
+        let note = crate::abuse::slowed_note(state.0.rate_limits.slowed);
+        return Ok(compose_form(&f, &err_note(&note), sess));
     }
     if let Err(e) = relay(state, sess, &identity, to, subject, text, html, attachments).await {
         return Ok(compose_form(&f, &err_note(&esc(&e)), sess));
@@ -997,19 +1017,23 @@ async fn api_send(
     } else {
         "(no subject)".into()
     };
-    if subject_too_long(&subject) {
+    if subject_too_long(&subject, &state.0.config.limits.mail) {
         return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
-            "that subject is too long (300 characters at most)",
+            subject_note(&state.0.config.limits.mail),
         )
         .into_response());
     }
     if !crate::abuse::may_send(&state, sess.user_id.0).await? {
-        let mut r =
-            AppError::new(StatusCode::TOO_MANY_REQUESTS, crate::abuse::SLOWED).into_response();
+        let rate = state.0.rate_limits.slowed;
+        let mut r = AppError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            crate::abuse::slowed_note(rate),
+        )
+        .into_response();
         r.headers_mut().insert(
             axum::http::header::RETRY_AFTER,
-            axum::http::HeaderValue::from(crate::abuse::SEND_EVERY),
+            axum::http::HeaderValue::from(rate.period),
         );
         return Ok(r);
     }
@@ -1064,15 +1088,33 @@ mod tests {
 
     #[test]
     fn the_subject_limit_is_counted_in_characters() {
-        assert!(!subject_too_long(&"a".repeat(300)));
-        assert!(subject_too_long(&"a".repeat(301)));
+        assert!(!subject_too_long(
+            &"a".repeat(300),
+            &crate::limits::MailLimits::default()
+        ));
+        assert!(subject_too_long(
+            &"a".repeat(301),
+            &crate::limits::MailLimits::default()
+        ));
         // Non-ASCII counts as characters, not bytes.
-        assert!(!subject_too_long(&"é".repeat(300)));
-        assert!(subject_too_long(&"é".repeat(301)));
+        assert!(!subject_too_long(
+            &"é".repeat(300),
+            &crate::limits::MailLimits::default()
+        ));
+        assert!(subject_too_long(
+            &"é".repeat(301),
+            &crate::limits::MailLimits::default()
+        ));
         // An astral character is one character (JS String length would say 2; ours is
         // characters either way, as RS-98's GUEST_MESSAGE_MAX port is).
-        assert!(!subject_too_long(&"🦀".repeat(300)));
-        assert!(subject_too_long(&"🦀".repeat(301)));
+        assert!(!subject_too_long(
+            &"🦀".repeat(300),
+            &crate::limits::MailLimits::default()
+        ));
+        assert!(subject_too_long(
+            &"🦀".repeat(301),
+            &crate::limits::MailLimits::default()
+        ));
     }
 
     #[tokio::test]
@@ -1123,12 +1165,13 @@ mod tests {
             stash.insert(format!("t{i}"), (user, i, vec![file(10)]));
         }
         // Member 7 already holds two: the older one goes, member 8's stays.
-        stash_make_room(&mut stash, 7, 10);
+        let l = crate::limits::MailLimits::default();
+        stash_make_room(&mut stash, &l, 7, 10);
         let mut left: Vec<_> = stash.keys().cloned().collect();
         left.sort();
         assert_eq!(left, ["t2", "t3"]);
         // Something that only fits alone pushes out everything, oldest first.
-        stash_make_room(&mut stash, 9, STASH_TOTAL - 5);
+        stash_make_room(&mut stash, &l, 9, l.stash_total_bytes - 5);
         assert!(stash.is_empty());
     }
 

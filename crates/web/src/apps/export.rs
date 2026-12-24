@@ -27,7 +27,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// One 512-byte ustar header for a regular file.
-fn tar_header(name: &str, size: u64, mtime: u64) -> [u8; 512] {
+pub(super) fn tar_header(name: &str, size: u64, mtime: u64) -> [u8; 512] {
     let mut h = [0u8; 512];
     let put = |h: &mut [u8; 512], at: usize, bytes: &[u8]| {
         h[at..at + bytes.len()].copy_from_slice(bytes);
@@ -49,7 +49,7 @@ fn tar_header(name: &str, size: u64, mtime: u64) -> [u8; 512] {
 }
 
 /// A file entry: header, data, padding to a 512-byte boundary.
-fn tar_entry(name: &str, data: &[u8], mtime: u64) -> Vec<u8> {
+pub(super) fn tar_entry(name: &str, data: &[u8], mtime: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(512 + data.len() + 512);
     out.extend_from_slice(&tar_header(name, data.len() as u64, mtime));
     out.extend_from_slice(data);
@@ -193,6 +193,13 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
         "messages": rows_json(&db, "SELECT m.ticket_id, m.author, m.body, m.created_at FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.id", uid).await?,
     });
+    let watch = json!({
+        // Never the sealed key, nor who else is on someone else's server.
+        "server": rows_json(&db, "SELECT server_name, local_accounts, paused, created_at FROM media_links WHERE user_id = ?", uid).await?,
+        "people_on_it": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = p.user_id WHERE l.user_id = ? ORDER BY u.handle", uid).await?,
+        "servers_you_use": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = l.user_id WHERE p.user_id = ? ORDER BY u.handle", uid).await?,
+        "children": rows_json(&db, "SELECT u.handle AS on_the_jellyfin_of, k.name, k.rating, k.opens, k.closes, k.minutes, k.ahead, k.day, k.used FROM media_kids k JOIN media_links l ON l.id = k.link_id JOIN users u ON u.id = l.user_id WHERE k.user_id = ? ORDER BY k.id", uid).await?,
+    });
     let objects: Vec<(Namespace, String, String)> = {
         let mut v = Vec::new();
         for (ns, sql, name) in [
@@ -245,6 +252,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     head.extend(tar_entry("forum.json", &pretty(&forum), now));
     head.extend(tar_entry("board.json", &pretty(&board), now));
     head.extend(tar_entry("tickets.json", &pretty(&tickets), now));
+    head.extend(tar_entry("watch.json", &pretty(&watch), now));
 
     // The objects, streamed one at a time (each up to the upload limit, never all at once).
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);

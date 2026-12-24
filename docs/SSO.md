@@ -9,6 +9,9 @@ login form for n3xu5 accounts.** A password is only ever typed on `sso.n3xu5.art
 > 2026-11-06 (`n3xu5d`). The old JavaScript provider at `https://n3xu5.art/oidc/*` and the ticket
 > scheme (`/sso/authorize`, `/sso/verify`) are gone with the old site: anything still built on
 > them can't sign anyone in. **Build against the discovery document, not hardcoded URLs.**
+> **Since 2026-12-16** (`9fa86c4`, migration `0036`): refresh tokens for clients registered with
+> them, and the code for signing in through another provider (RS-126 to RS-128). No provider is
+> configured yet (RS-129), so members see no provider sign-in.
 
 ## Where things are
 
@@ -135,7 +138,9 @@ Use it if your app needs to know a second factor was used. Clients that aren't
 first-party get a consent page naming them and their `redirect_uri` on every authorization
 (nothing is remembered yet).
 
-Access tokens last an hour, with no refresh tokens. Get a new code when the token expires.
+Access tokens last an hour. Get a new code when the token expires, unless your client was
+registered with refresh tokens (`n3x oidc client add --refresh`, live since 2026-12-16): those
+last 30 days and each one works once. (Was: no refresh tokens.)
 
 **Asking for a fresh sign-in:** add `prompt=login` (always sign in again) or `max_age=<seconds>`
 (sign in again if the last sign-in is older) to the authorize request. Check the ID token's

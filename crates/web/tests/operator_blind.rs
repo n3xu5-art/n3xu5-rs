@@ -11,6 +11,8 @@ use common::*;
 use n3xu5_web::state::AppState;
 use tower::ServiceExt;
 
+const MESSAGE_MAX: usize = n3xu5_core::policy::GUEST_MESSAGE_MAX;
+
 /// Planted as `mark-<where>`.
 const MARK: &str = "mark-";
 
@@ -69,7 +71,9 @@ async fn plant(state: &AppState) {
          INSERT INTO ticket_messages (ticket_id, author, body)
            VALUES (2, 'alice', 'kind: spam' || char(10) || 'where: @bob' || char(10) || char(10) || 'mark-report');
          INSERT INTO report_targets (ticket_id, user_id, reporter_id)
-           SELECT 2, b.id, a.id FROM users a, users b WHERE a.handle = 'alice' AND b.handle = 'bob';",
+           SELECT 2, b.id, a.id FROM users a, users b WHERE a.handle = 'alice' AND b.handle = 'bob';
+         INSERT INTO report_names (ticket_id, user_id, slug)
+           SELECT 2, id, '*' FROM users WHERE handle = 'bob';",
     )
     .execute(&state.db().await)
     .await
@@ -214,7 +218,10 @@ async fn a_ticket_stays_covered_until_it_is_opened_and_the_opening_is_written_do
 
     let theirs = on_coop(&state, None).get("/support/t/mark-link").await;
     assert!(
-        theirs.body.contains("mark-words") && theirs.body.contains("No admin has opened this yet")
+        theirs.body.contains("mark-words")
+            && theirs
+                .body
+                .contains("The days an admin opens this will show here")
     );
 
     let open = root.post("/admin/ticket/1/open", &[]).await;
@@ -231,13 +238,8 @@ async fn a_ticket_stays_covered_until_it_is_opened_and_the_opening_is_written_do
         .fetch_all(&state.db().await)
         .await
         .unwrap();
-    assert_eq!(log, [("root".to_string(), "opened ticket 1".to_string())]);
-    assert!(
-        root.get("/admin/log")
-            .await
-            .body
-            .contains("opened ticket 1")
-    );
+    assert_eq!(log, [("root".to_string(), "open ticket 1".to_string())]);
+    assert!(root.get("/admin/log").await.body.contains("open ticket 1"));
 
     // Whoever wrote it is told, and it is covered again.
     let theirs = on_coop(&state, None).get("/support/t/mark-link").await;
@@ -257,6 +259,8 @@ async fn a_ticket_is_answered_and_closed_covered() {
     for (path, field, value, says) in [
         ("reply", "body", "on it", "reply sent"),
         ("reply", "body", "", "reply required"),
+        ("reply", "body", "  \n ", "reply required"),
+        ("reply", "body", &"x".repeat(MESSAGE_MAX + 1), "too long"),
         ("status", "status", "sideways", "invalid status"),
         ("status", "status", "resolved", "status set"),
         (
@@ -377,7 +381,7 @@ async fn the_log_is_not_edited_and_nothing_is_shown_when_it_cannot_be_written() 
         .fetch_all(&db)
         .await
         .unwrap();
-    assert_eq!(left, ["opened ticket 1"]);
+    assert_eq!(left, ["open ticket 1"]);
 
     sqlx::query(
         "CREATE TRIGGER full BEFORE INSERT ON admin_log BEGIN SELECT RAISE(ABORT, 'full'); END",
@@ -400,6 +404,14 @@ async fn acts_on_members_are_written_down_by_number() {
         .await
         .unwrap();
     let id = bob.to_string();
+    // Refused, with no key on file: no row.
+    let crew = [("id", id.as_str()), ("action", "role"), ("role", "crew")];
+    root.post("/admin/members/act", &crew).await;
+    sqlx::query("UPDATE users SET pgp_pubkey = 'a key' WHERE id = ?")
+        .bind(bob)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
     for (action, role) in [
         ("signout", ""),
         ("role", "crew"),
@@ -420,10 +432,153 @@ async fn acts_on_members_are_written_down_by_number() {
     assert_eq!(
         did,
         [
-            format!("signout member {bob}"),
-            format!("role member {bob} crew"),
+            format!("sign out member {bob}"),
+            format!("make crew: member {bob}"),
             format!("disable member {bob}"),
             format!("enable member {bob}"),
+        ]
+    );
+}
+
+/// An old mail to the admins can hold a ticket's private link. Signed in, it leads to the covered page.
+#[tokio::test]
+async fn a_private_link_does_not_let_an_admin_round_the_record() {
+    let (_, state) = Client::new().await;
+    plant(&state).await;
+    let mut root = on_coop(&state, Some("root"));
+    for r in [
+        root.get("/support/t/mark-link").await,
+        root.post("/support/t/mark-link/reply", &[("body", "hello")])
+            .await,
+    ] {
+        assert_eq!(r.location.as_deref(), Some("/admin/ticket/1"));
+        assert!(!r.body.contains("mark-words"), "{}", r.body);
+    }
+    let said: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = 1")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(said, 1);
+    // Whoever wrote it, signed in or not, still has it, and so does an admin with their own.
+    for who in [Some("bob"), None] {
+        let r = on_coop(&state, who).get("/support/t/mark-link").await;
+        assert!(r.body.contains("mark-words"), "{who:?}");
+    }
+    sqlx::query(
+        "UPDATE tickets SET user_id = (SELECT id FROM users WHERE handle = 'root') WHERE id = 1",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+    assert!(
+        root.get("/support/t/mark-link")
+            .await
+            .body
+            .contains("mark-words")
+    );
+}
+
+/// The log goes after a year. What a ticket's writer is told lasts as long as the ticket.
+#[tokio::test]
+async fn openings_stay_with_the_ticket_and_go_with_it() {
+    let (_, state) = Client::new().await;
+    plant(&state).await;
+    let db = state.db().await;
+    let mut root = on_coop(&state, Some("root"));
+    root.post("/admin/ticket/1/open", &[]).await;
+    root.post("/admin/ticket/1/open", &[]).await;
+    let days = async || -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM ticket_openings")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(days().await, 1, "one line a day");
+    sqlx::query("DELETE FROM tickets WHERE id = 1")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(days().await, 0);
+}
+
+/// The older admin forms write their row too, and a refused one writes none.
+#[tokio::test]
+async fn the_operations_desk_is_written_down_too() {
+    let (_, state) = Client::new().await;
+    plant(&state).await;
+    let db = state.db().await;
+    sqlx::raw_sql(
+        "UPDATE users SET pgp_pubkey = 'a key' WHERE handle = 'bob';
+         UPDATE users SET pgp_pubkey = NULL, role = 'user' WHERE handle = 'alice';
+         INSERT INTO mail_groups (name) VALUES ('zines');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let id = async |who: &str| -> i64 {
+        sqlx::query_scalar("SELECT id FROM users WHERE handle = ?")
+            .bind(who.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    let (bob, root_id) = (id("bob").await, id("root").await.to_string());
+    let mut root = on_coop(&state, Some("root"));
+    let mut act = async |path: &str, f: &[(&str, &str)]| root.post(path, f).await;
+
+    // Refused: nobody by that name, no key, nothing given, an admin on themselves.
+    act("/auth/elevate", &[("handle", "nobody")]).await;
+    act("/auth/elevate", &[("handle", "alice")]).await;
+    act("/auth/grant", &[("handle", "nobody"), ("scope", "x")]).await;
+    act("/auth/grant/revoke", &[("handle", "bob")]).await;
+    act(
+        "/auth/group/member",
+        &[("handle", "alice"), ("group", "zines")],
+    )
+    .await;
+    act("/admin/upgrades", &[("handle", "bob"), ("kind", "gift")]).await;
+    act(
+        "/admin/members/act",
+        &[("id", &root_id), ("action", "disable")],
+    )
+    .await;
+
+    act("/auth/elevate", &[("handle", "bob")]).await;
+    act("/auth/grant", &[("handle", "bob"), ("scope", "x")]).await;
+    act("/auth/grant/revoke", &[("handle", "bob"), ("scope", "x")]).await;
+    act(
+        "/auth/group/member",
+        &[("handle", "bob"), ("group", "zines")],
+    )
+    .await;
+    act(
+        "/auth/email",
+        &[
+            ("handle", "bob"),
+            ("address", "b@n3xu5.art"),
+            ("forward_to", "b@example.com"),
+        ],
+    )
+    .await;
+    act(
+        "/admin/upgrades",
+        &[("handle", "bob"), ("kind", "gift"), ("storage_gib", "2")],
+    )
+    .await;
+
+    let did: Vec<String> = sqlx::query_scalar("SELECT did FROM admin_log ORDER BY id")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        did,
+        [
+            format!("make crew: member {bob}"),
+            format!("grant a scope to member {bob}"),
+            format!("take a scope from member {bob}"),
+            format!("add to a mail group: member {bob}"),
+            format!("give an address to member {bob}"),
+            format!("change the limits of member {bob}"),
         ]
     );
 }

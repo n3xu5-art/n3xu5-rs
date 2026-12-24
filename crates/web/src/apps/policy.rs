@@ -342,6 +342,7 @@ async fn report(
         .bind(&message)
         .execute(&db)
         .await?;
+    super::admin_tickets::keep_names(&state, &db, ticket_id, field("where")).await?;
     if let Some(s) = app.session.as_ref() {
         // D-52: signed-in members' reports add up; enough of them slow the member named.
         crate::abuse::record(&state, &db, ticket_id, s.user_id.0, field("where")).await?;

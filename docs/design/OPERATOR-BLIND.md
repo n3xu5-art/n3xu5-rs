@@ -76,12 +76,14 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
 - **Covered until opened.** The queue and a ticket's page give its kind, state and dates. Words, names
   and contact show only on "open it", once.
 - **Every opening is written down first,** in `admin_log`, and whoever wrote the ticket sees the day on
-  their own page of it. So are acts on members: disabling, signing out, recovery links, holds. The site has
-  no way to edit it and the database refuses. Someone with a shell could still get past that.
+  their own page of it. So are acts on members: disabling, signing out, roles, grants, limits, addresses,
+  recovery links, holds. Members are in it by number and a page never by name. The site has no way to edit
+  it and the database refuses. Someone with a shell could still get past that.
 - **No private link for admins.** A ticket's link opens it for whoever holds it, so admin pages never show
-  it, nor does the panel's API, which now gives a ticket's number and no contact.
-- **What a report points at is worked out by machine,** and one button hides that page or site without
-  anyone looking. Its owner is told, and can still change or delete it, and write to us. Reports of child
+  it, nor does the panel's API, which now gives a ticket's number and no contact. An admin who has one
+  anyway, from an old mail, is sent to the covered page. Signed out, it would still open, with no record.
+- **What a report points at is worked out by machine** when it is sent, so a new handle doesn't dodge it. An
+  unpublished page is given only as its member. One button hides a page or site without anyone looking. Its owner is told, and can still change or delete it, and write to us. Reports of child
   abuse keep their own path (CP-11): held at once, preserved, never shown.
 - **Never a browse.** From a report an admin reaches the one thing it names, not the member's other things.
 - **Reported pictures** are never shown by n3xu5, so there is nothing to blur. If reports ever carry

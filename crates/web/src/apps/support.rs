@@ -11,6 +11,7 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
+use n3xu5_core::Role;
 use n3xu5_core::policy::js_len;
 use sqlx::SqlitePool;
 
@@ -146,6 +147,7 @@ async fn submit(
 #[derive(sqlx::FromRow)]
 struct Ticket {
     id: i64,
+    user_id: Option<i64>,
     token: String,
     subject: String,
     status: String,
@@ -233,7 +235,7 @@ async fn thread(
     let token = path.split('/').nth(3).unwrap_or("");
     let db = state.db().await;
     let ticket: Option<Ticket> =
-        sqlx::query_as("SELECT id, token, subject, status FROM tickets WHERE token = ?")
+        sqlx::query_as("SELECT id, user_id, token, subject, status FROM tickets WHERE token = ?")
             .bind(token)
             .fetch_optional(&db)
             .await?;
@@ -244,6 +246,13 @@ async fn thread(
             StatusCode::NOT_FOUND,
         ));
     };
+    // An admin with someone else's link goes where opening it is written down.
+    if let Some(me) = app.session.as_ref()
+        && me.role == Role::Admin
+        && ticket.user_id != Some(me.user_id.0)
+    {
+        return Ok(super::redirect(&format!("/admin/ticket/{}", ticket.id)));
+    }
     if method == Method::POST && path.ends_with("/reply") {
         if !origin_ok(&headers) {
             return Ok(doc(
@@ -305,16 +314,16 @@ async fn thread(
         ));
     }
     let fresh: Ticket =
-        sqlx::query_as("SELECT id, token, subject, status FROM tickets WHERE id = ?")
+        sqlx::query_as("SELECT id, user_id, token, subject, status FROM tickets WHERE id = ?")
             .bind(ticket.id)
             .fetch_one(&db)
             .await?;
     let msgs = messages(&db, ticket.id).await?;
     let opened = super::admin_tickets::opened_on(&db, ticket.id).await?;
     let note = format!(
-        "<p class=\"hint\">{} Once this is closed or resolved, it's deleted after {} days without a reply.</p>",
+        "<p class=\"hint\">{} Once this is closed or resolved it's deleted after {} days without a reply, unless the law or a decision about a report needs it kept.</p>",
         if opened.is_empty() {
-            "No admin has opened this yet.".to_string()
+            "The days an admin opens this will show here.".to_string()
         } else {
             format!("An admin opened this on {}.", opened.join(", "))
         },

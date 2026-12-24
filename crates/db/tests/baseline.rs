@@ -231,6 +231,8 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "upgrades",  // 0024
     "admin_log", // 0047
     "hidden_pages",
+    "ticket_openings",
+    "report_names",
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

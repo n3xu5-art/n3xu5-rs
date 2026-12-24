@@ -3,8 +3,8 @@
 //! **Covered until opened.** The queue and a ticket's page say what kind it is, whether it has an
 //! answer, and, for a report, which pages and members its "where" points at, worked out by machine.
 //! Nobody's words, name or contact are there. Closing it, or acting on what it names, needs none of
-//! them. "Open it" shows them once, and first writes a row in `admin_log`, which the person who
-//! wrote the ticket sees on their own page of it.
+//! them. "Open it" shows them once, and first writes a row in `admin_log`, and the person who
+//! wrote the ticket sees the day on their own page of it.
 //!
 //! An admin never gets a ticket's private link, which would open it with nothing written down:
 //! these pages go by its number.
@@ -15,6 +15,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
+use n3xu5_core::policy::js_len;
 use sqlx::SqlitePool;
 
 use super::admin_members::{admin, date, nav};
@@ -47,18 +48,35 @@ pub(crate) async fn record(db: &SqlitePool, me: &Session, did: &str) -> Result<(
     Ok(())
 }
 
-fn opened(id: i64) -> String {
-    format!("opened ticket {id}")
-}
-
 /// The days an admin opened this ticket, for whoever wrote it.
 pub(super) async fn opened_on(db: &SqlitePool, id: i64) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar(
-        "SELECT DISTINCT date(at, 'unixepoch') FROM admin_log WHERE did = ? ORDER BY 1",
-    )
-    .bind(opened(id))
-    .fetch_all(db)
-    .await
+    sqlx::query_scalar("SELECT day FROM ticket_openings WHERE ticket_id = ? ORDER BY day")
+        .bind(id)
+        .fetch_all(db)
+        .await
+}
+
+/// Keep what a new report points at. A page that isn't public names only its member: whoever sent
+/// the report didn't read it there, and an admin mustn't learn from this that it exists.
+pub(super) async fn keep_names(
+    state: &AppState,
+    db: &SqlitePool,
+    ticket: i64,
+    where_: &str,
+) -> Result<(), AppError> {
+    for (user, slug, _) in super::safety::named(state, db, where_).await? {
+        sqlx::query(
+            "INSERT OR IGNORE INTO report_names (ticket_id, user_id, slug)
+             SELECT ?1, ?2, CASE WHEN ?3 LIKE 'site:%' OR EXISTS (SELECT 1 FROM user_pages
+                      WHERE user_id = ?2 AND slug = ?3 AND published = 1) THEN ?3 ELSE '*' END",
+        )
+        .bind(ticket)
+        .bind(user)
+        .bind(&slug)
+        .execute(db)
+        .await?;
+    }
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]
@@ -134,28 +152,6 @@ pub(super) async fn queue(db: &SqlitePool) -> Result<String, AppError> {
     ))
 }
 
-/// The members and pages a report's "where" names, as `safety::named` has them.
-async fn named(
-    state: &AppState,
-    db: &SqlitePool,
-    t: &Ticket,
-) -> Result<Vec<(i64, String, bool)>, AppError> {
-    if !super::policy::is_report(&t.subject) {
-        return Ok(Vec::new());
-    }
-    let first: Option<String> = sqlx::query_scalar(
-        "SELECT body FROM ticket_messages WHERE ticket_id = ? ORDER BY id LIMIT 1",
-    )
-    .bind(t.id)
-    .fetch_optional(db)
-    .await?;
-    let where_ = first
-        .as_deref()
-        .and_then(|b| b.split_once("where: "))
-        .map_or("", |(_, w)| w.split("\n\n").next().unwrap_or(""));
-    super::safety::named(state, db, where_).await
-}
-
 /// What a slug names, for an admin. Never a link.
 pub(super) fn place(slug: &str) -> String {
     if slug.is_empty() {
@@ -168,17 +164,20 @@ pub(super) fn place(slug: &str) -> String {
 }
 
 /// What a report points at, and a way to hide it without looking.
-async fn points_at(state: &AppState, db: &SqlitePool, t: &Ticket) -> Result<String, AppError> {
+async fn points_at(db: &SqlitePool, t: &Ticket) -> Result<String, AppError> {
     if !super::policy::is_report(&t.subject) {
         return Ok(String::new());
     }
+    let named: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT n.user_id, n.slug, u.handle FROM report_names n JOIN users u ON u.id = n.user_id
+          WHERE n.ticket_id = ? ORDER BY u.handle, n.slug",
+    )
+    .bind(t.id)
+    .fetch_all(db)
+    .await?;
     let mut list = String::new();
-    for (user, slug, by_address) in named(state, db, t).await? {
-        let handle: String = sqlx::query_scalar("SELECT handle FROM users WHERE id = ?")
-            .bind(user)
-            .fetch_one(db)
-            .await?;
-        let what = if !by_address {
+    for (user, slug, handle) in named {
+        let what = if slug == "*" {
             "the member, not one page".to_string()
         } else if super::safety::held(db, user, &slug).await? {
             format!("{}. Held: nobody sees it", place(&slug))
@@ -222,44 +221,44 @@ async fn hide(
     let db = state.db().await;
     let t = Ticket::get(&db, id).await?;
     let what = sent(&body, "what");
-    let found = named(&state, &db, &t)
-        .await?
-        .into_iter()
-        .find(|(user, slug, by_address)| *by_address && what == format!("{user}:{slug}"));
-    let Some((user, slug, _)) = found else {
-        return page(
-            &state,
-            &db,
-            me,
-            &t,
-            &bad("this report doesn't name that"),
-            None,
-        )
-        .await;
+    let user: Option<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM report_names WHERE ticket_id = ? AND user_id || ':' || slug = ? AND slug != '*'",
+    )
+    .bind(id)
+    .bind(&what)
+    .fetch_optional(&db)
+    .await?;
+    let (Some(user), Some((_, slug))) = (user, what.split_once(':')) else {
+        return page(&db, me, &t, &bad("this report doesn't name that"), None).await;
     };
-    record(&db, me, &format!("hide {slug:?} of member {user}")).await?;
+    // Its number, not its name: a page's name is its owner's words.
+    record(
+        &db,
+        me,
+        &format!("hide a page of member {user}, ticket {id}"),
+    )
+    .await?;
     sqlx::query("INSERT OR IGNORE INTO hidden_pages (user_id, slug) VALUES (?, ?)")
         .bind(user)
-        .bind(&slug)
+        .bind(slug)
         .execute(&db)
         .await?;
-    page(&state, &db, me, &t, &good("hidden"), None).await
+    page(&db, me, &t, &good("hidden"), None).await
 }
 
 /// A ticket's page. `words`: the messages, once opened.
 async fn page(
-    state: &AppState,
     db: &SqlitePool,
     me: &Session,
     t: &Ticket,
     note: &str,
     words: Option<String>,
 ) -> Result<Response, AppError> {
-    let names = points_at(state, db, t).await?;
+    let names = points_at(db, t).await?;
     let words = words.unwrap_or_else(|| {
         format!(
             "<form method=\"post\" action=\"/admin/ticket/{}/open\"><input type=\"submit\" value=\"open it →\"></form>
-<p class=\"hint\">Opening shows what was written, by whom, and any contact they left, this once. That it was opened, and when, is written down, and whoever wrote it sees the day.</p>",
+<p class=\"hint\">Opening shows what was written, by whom, and any contact they left, this once. It is written down that you did, and whoever wrote it sees the day.</p>",
             t.id
         )
     });
@@ -301,7 +300,7 @@ async fn covered(
 ) -> Result<Response, AppError> {
     let me = try_r!(admin(&app));
     let db = state.db().await;
-    page(&state, &db, me, &Ticket::get(&db, id).await?, "", None).await
+    page(&db, me, &Ticket::get(&db, id).await?, "", None).await
 }
 
 async fn open(
@@ -316,7 +315,11 @@ async fn open(
     }
     let db = state.db().await;
     let t = Ticket::get(&db, id).await?;
-    record(&db, me, &opened(id)).await?;
+    record(&db, me, &format!("open ticket {id}")).await?;
+    sqlx::query("INSERT OR IGNORE INTO ticket_openings (ticket_id, day) VALUES (?, date('now'))")
+        .bind(id)
+        .execute(&db)
+        .await?;
     let mut words = format!("<h2>{}</h2>", esc(&t.subject));
     if !t.contact.is_empty() {
         words.push_str(&format!("<p>contact: {}</p>", esc(&t.contact)));
@@ -329,7 +332,7 @@ async fn open(
             esc(&m.body).replace('\n', "<br>")
         ));
     }
-    page(&state, &db, me, &t, "", Some(words)).await
+    page(&db, me, &t, "", Some(words)).await
 }
 
 /// The one field a form on the page sends.
@@ -354,12 +357,16 @@ async fn reply(
     let db = state.db().await;
     let t = Ticket::get(&db, id).await?;
     let text = sent(&body, "body");
-    if text.is_empty() {
-        return page(&state, &db, me, &t, &bad("reply required"), None).await;
+    if text.trim().is_empty() {
+        return page(&db, me, &t, &bad("reply required"), None).await;
+    }
+    if js_len(&text) > state.0.config.limits.mail.guest_message_max_chars {
+        let note = super::support::too_long_note(&state);
+        return page(&db, me, &t, &note, None).await;
     }
     add_reply(&db, id, &text).await?;
     let t = Ticket::get(&db, id).await?;
-    page(&state, &db, me, &t, &good("reply sent"), None).await
+    page(&db, me, &t, &good("reply sent"), None).await
 }
 
 async fn status(
@@ -377,11 +384,11 @@ async fn status(
     let t = Ticket::get(&db, id).await?;
     let to = sent(&body, "status");
     if !is_status(&to) {
-        return page(&state, &db, me, &t, &bad("invalid status"), None).await;
+        return page(&db, me, &t, &bad("invalid status"), None).await;
     }
     set_status(&db, id, &to).await?;
     let t = Ticket::get(&db, id).await?;
-    page(&state, &db, me, &t, &good("status set"), None).await
+    page(&db, me, &t, &good("status set"), None).await
 }
 
 fn good(m: &str) -> String {

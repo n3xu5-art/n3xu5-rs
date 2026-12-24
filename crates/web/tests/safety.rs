@@ -491,8 +491,8 @@ async fn a_reported_page_is_hidden_without_anyone_looking() {
     assert_eq!(
         did,
         [
-            format!("hide \"\" of member {bob}"),
-            format!("show \"\" of member {bob} again")
+            format!("hide a page of member {bob}, ticket 1"),
+            format!("show a page of member {bob} again")
         ]
     );
 }
@@ -526,4 +526,42 @@ async fn a_ticket_dressed_as_a_report_shows_no_words() {
         }
     }
     assert_eq!(visit(&state, "/").await.status, StatusCode::OK);
+}
+
+/// What a report names is settled when it's sent: a new handle doesn't lose it, and a page the
+/// reporter couldn't have read isn't told to an admin.
+#[tokio::test]
+async fn a_report_survives_a_new_handle_and_tells_no_unpublished_page() {
+    let state = instance().await;
+    published(&state).await;
+    let r = save_page(&state, r#"{"publish":false,"slug":"diary","content":"x"}"#).await;
+    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+    report(
+        &state,
+        "harassment",
+        &format!("https://bob.{COOP}/ https://bob.{COOP}/p/diary"),
+    )
+    .await;
+    sqlx::query("UPDATE users SET handle = 'robert' WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+
+    let mut root = as_member(&state, "root");
+    let ticket = root.get("/admin/ticket/1").await.body;
+    assert!(
+        ticket.contains("<strong>robert</strong>: their front page")
+            && ticket.contains("<strong>robert</strong>: the member, not one page")
+            && !ticket.contains("diary"),
+        "{ticket}"
+    );
+    let bob = cap(&ticket, r#"value="(\d+):">hide it, without looking"#);
+    root.post("/admin/ticket/1/hide", &[("what", &format!("{bob}:"))])
+        .await;
+    let mut v = Client::on(&state);
+    v.host = format!("robert.{COOP}");
+    assert_eq!(
+        v.get("/").await.status,
+        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS
+    );
 }

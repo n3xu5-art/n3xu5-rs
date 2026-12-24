@@ -144,6 +144,14 @@ fn admin_of(app: &App) -> Option<&Session> {
     app.session.as_ref().filter(|s| s.role == Role::Admin)
 }
 
+/// Write an op on a member down, just before it happens (`admin_tickets::record`).
+async fn note(app: &App, db: &sqlx::SqlitePool, did: String) -> Result<(), AppError> {
+    match admin_of(app) {
+        Some(me) => super::admin_tickets::record(db, me, &did).await,
+        None => Err(AppError::not_found()),
+    }
+}
+
 /// [`run`] for an admin-only op: a signed-in admin, or `403 {"error":"admin only"}` (after the
 /// JSON-only gate, as the reference orders it).
 async fn admin_run<F, Fut>(
@@ -357,7 +365,8 @@ async fn op_group_member(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    admin_run(&app, &headers, &body, true, |b| async move {
+    let app = &app;
+    admin_run(app, &headers, &body, true, |b| async move {
         let db = state.db().await;
         let group = id_by(&db, GROUP_BY_NAME, field(&b, "group")).await?;
         let Some(group_id) = group else {
@@ -377,6 +386,7 @@ async fn op_group_member(
                 "member needs a pgp key to receive group mail",
             ));
         }
+        note(app, &db, format!("add to a mail group: member {user_id}")).await?;
         sqlx::query("INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)")
             .bind(group_id)
             .bind(user_id)
@@ -441,7 +451,8 @@ async fn op_elevate(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    admin_run(&app, &headers, &body, true, |b| async move {
+    let app = &app;
+    admin_run(app, &headers, &body, true, |b| async move {
         let db = state.db().await;
         let user: Option<(i64, Option<String>)> =
             sqlx::query_as("SELECT id, pgp_pubkey FROM users WHERE handle = ?")
@@ -457,6 +468,7 @@ async fn op_elevate(
                 "user has no pgp key on file — required for crew",
             ));
         }
+        note(app, &db, format!("make crew: member {id}")).await?;
         sqlx::query("UPDATE users SET role = 'crew' WHERE id = ? AND role = 'user'")
             .bind(id)
             .execute(&db)
@@ -491,6 +503,7 @@ async fn op_grant(
             .cloned()
             .unwrap_or(Value::String("read".into()));
         let scope = b.get("scope").cloned().unwrap_or(Value::Null);
+        note(&app, &db, format!("grant a scope to member {user_id}")).await?;
         sqlx::query(
             "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (?, ?, ?, ?)
              ON CONFLICT (user_id, scope) DO UPDATE SET level = excluded.level",
@@ -522,7 +535,8 @@ async fn op_grant_revoke(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    admin_run(&app, &headers, &body, true, |b| async move {
+    let app = &app;
+    admin_run(app, &headers, &body, true, |b| async move {
         if !truthy(field(&b, "handle")) || !truthy(field(&b, "scope")) {
             return Ok(Op::Err(
                 StatusCode::BAD_REQUEST,
@@ -534,6 +548,7 @@ async fn op_grant_revoke(
         let Some(user_id) = user else {
             return Ok(Op::Err(StatusCode::NOT_FOUND, "no such user"));
         };
+        note(app, &db, format!("take a scope from member {user_id}")).await?;
         let r = sqlx::query("DELETE FROM grants WHERE user_id = ? AND scope = ?")
             .bind(user_id)
             .bind(text(field(&b, "scope")))
@@ -562,7 +577,8 @@ async fn op_email(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
-    admin_run(&app, &headers, &body, true, |b| async move {
+    let app = &app;
+    admin_run(app, &headers, &body, true, |b| async move {
         if !truthy(field(&b, "handle"))
             || !truthy(field(&b, "address"))
             || !truthy(field(&b, "forward_to"))
@@ -577,6 +593,7 @@ async fn op_email(
         let Some(user_id) = user else {
             return Ok(Op::Err(StatusCode::NOT_FOUND, "no such user"));
         };
+        note(app, &db, format!("give an address to member {user_id}")).await?;
         match sqlx::query("INSERT INTO crew_emails (address, user_id, forward_to) VALUES (?, ?, ?)")
             .bind(text(field(&b, "address")))
             .bind(user_id)

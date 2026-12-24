@@ -525,7 +525,7 @@ async fn page(
             .and_then(|(_, v)| v.split_once(':'))
             .and_then(|(u, slug)| Some((u.parse::<i64>().ok()?, slug)));
         if let Some((uid, slug)) = show {
-            let did = format!("show {slug:?} of member {uid} again");
+            let did = format!("show a page of member {uid} again");
             super::admin_tickets::record(&db, sess, &did).await?;
             sqlx::query("DELETE FROM hidden_pages WHERE user_id = ? AND slug = ?")
                 .bind(uid)

@@ -79,6 +79,28 @@ fn text(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
+/// Something playing now, not paused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Playing {
+    /// Whose, and on which of their devices.
+    pub user: String,
+    pub session: String,
+}
+
+/// What a child's account takes from its adult's: which libraries it sees, as the Jellyfin's owner
+/// set them.
+const FROM_THE_ADULT: [&str; 9] = [
+    "EnableAllFolders",
+    "EnabledFolders",
+    "EnableAllChannels",
+    "EnabledChannels",
+    "BlockedMediaFolders",
+    "BlockedChannels",
+    "BlockedTags",
+    "AllowedTags",
+    "MaxParentalSubRating",
+];
+
 fn account(v: &Value) -> Option<Account> {
     Some(Account {
         id: id(&text(v, "Id")?)?,
@@ -328,6 +350,109 @@ impl Media {
             admin: false,
             ..made
         })
+    }
+
+    /// Limit a child's account: what is rated up to `rating`, out of what its adult sees; nothing
+    /// without a rating; and no way to take a film along, where nobody counts the minutes. The
+    /// rating that it has now, which is never above the adult's own.
+    pub async fn limit_child(
+        &self,
+        upstream: &str,
+        key: &str,
+        child: &str,
+        adult: &str,
+        rating: i64,
+    ) -> Result<i64, JfError> {
+        let policy = async |user: &str| {
+            let at = format!("/Users/{user}");
+            let v = self
+                .call(upstream, Method::GET, &at, Some(key), None)
+                .await?;
+            match v.get("Policy") {
+                Some(Value::Object(p)) => Ok(p.clone()),
+                _ => Err(JfError::Odd),
+            }
+        };
+        let (theirs, mut its) = (policy(adult).await?, policy(child).await?);
+        let rating = match theirs.get("MaxParentalRating") {
+            None | Some(Value::Null) => rating,
+            Some(most) => most.as_i64().ok_or(JfError::Odd)?.clamp(0, rating),
+        };
+        // What isn't said mustn't pass for "everything".
+        if !theirs
+            .get("EnableAllFolders")
+            .is_some_and(Value::is_boolean)
+            || theirs.get("IsDisabled") == Some(&Value::Bool(true))
+        {
+            return Err(JfError::Odd);
+        }
+        for k in FROM_THE_ADULT {
+            its.remove(k);
+            its.extend(theirs.get(k).map(|v| (k.to_string(), v.clone())));
+        }
+        let Value::Object(limits) = json!({
+            "IsAdministrator": false,
+            "MaxParentalRating": rating,
+            "BlockUnratedItems": ["Movie", "Trailer", "Series", "Music", "Book", "LiveTvChannel", "LiveTvProgram", "ChannelContent", "Other"],
+            "EnableContentDownloading": false,
+            "EnableLiveTvAccess": false,
+            "EnablePublicSharing": false,
+            "EnableSharedDeviceControl": false,
+            "SyncPlayAccess": "None",
+        }) else {
+            return Err(JfError::Odd);
+        };
+        its.extend(limits);
+        let at = format!("/Users/{child}/Policy");
+        let its = Some(Value::Object(its));
+        self.call(upstream, Method::POST, &at, Some(key), its)
+            .await?;
+        Ok(rating)
+    }
+
+    /// What is playing now, on every device that has said so in the last minute and a half. Apps
+    /// say it every ten seconds or so while a film is open, and when it is paused.
+    pub async fn playing(&self, upstream: &str, key: &str) -> Result<Vec<Playing>, JfError> {
+        let path = "/Sessions?activeWithinSeconds=90";
+        let v = self
+            .call(upstream, Method::GET, path, Some(key), None)
+            .await?;
+        Ok(v.as_array()
+            .ok_or(JfError::Odd)?
+            .iter()
+            .filter(|s| s.get("NowPlayingItem").is_some_and(|i| !i.is_null()))
+            .filter(|s| s.pointer("/PlayState/IsPaused") != Some(&Value::Bool(true)))
+            .filter_map(|s| {
+                Some(Playing {
+                    user: id(&text(s, "UserId")?)?,
+                    session: text(s, "Id").filter(|i| hex(i))?,
+                })
+            })
+            .collect())
+    }
+
+    /// Show words on a device's screen.
+    pub async fn say(
+        &self,
+        upstream: &str,
+        key: &str,
+        session: &str,
+        to: &str,
+        words: &str,
+    ) -> Result<(), JfError> {
+        let body = json!({ "Header": to, "Text": words, "TimeoutMs": 15000 });
+        let path = format!("/Sessions/{session}/Message");
+        self.call(upstream, Method::POST, &path, Some(key), Some(body))
+            .await
+            .map(drop)
+    }
+
+    /// Stop what a device is playing.
+    pub async fn stop(&self, upstream: &str, key: &str, session: &str) -> Result<(), JfError> {
+        let path = format!("/Sessions/{session}/Playing/Stop");
+        self.call(upstream, Method::POST, &path, Some(key), None)
+            .await
+            .map(drop)
     }
 
     pub async fn delete_account(

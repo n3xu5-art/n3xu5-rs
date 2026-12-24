@@ -41,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("TEST MODE: in-memory data, seed loaded, POST /__test/reset enabled");
     }
     let state = AppState::build(config).await.context("starting")?;
+    tokio::spawn(n3xu5_web::media::kids::watch(state.clone()));
     if !test_mode {
         // Expired rows pile up otherwise (audit 2026-11-11, §7.2): once now, then hourly.
         let db = state.db().await;

@@ -682,7 +682,13 @@ async fn tv(
     let near = media
         .waiting(link.id, code)
         .is_some_and(|w| w.from == bucket_key(ip));
-    if near {
+    // It may be a child's, which only that page asks.
+    let db = state.db().await;
+    if near
+        && super::kids::whose_device(&db, media, sess, link)
+            .await?
+            .is_empty()
+    {
         return let_in(state, media, sess, link, account, code, ip).await;
     }
     Ok(super::redirect(&format!(

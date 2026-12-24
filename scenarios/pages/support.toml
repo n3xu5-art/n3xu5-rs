@@ -1,6 +1,8 @@
 # RS-28 support tickets: public (guests welcome), byte-identical to the reference.
 # Each server makes its own random ticket token; `capture` takes it from that server's own
 # response, `{token}` in a later path uses it, and both bodies show it as `{token}`.
+# Two deliberate differences: a line says when an admin opened the ticket and how long it's kept,
+# and admins work from their own pages (operator_blind.rs), so `root` is left out here.
 
 [[page]]
 path = "/support"
@@ -21,7 +23,8 @@ capture = { token = '/support/t/([A-Za-z0-9_-]+)' }
 
 [[page]]
 path = "/support/t/{token}"
-as = ["", "bob", "root"]
+as = ["", "bob"]
+normalize = ['</strong></p>\n(<p class="hint">[^<]*</p>)?\n']
 [[page.setup]]
 method = "POST"
 path = "/support"
@@ -31,18 +34,8 @@ capture = { token = '/support/t/([A-Za-z0-9_-]+)' }
 [[page.setup]]
 method = "POST"
 path = "/support/t/{token}/reply"
-as = "root"
-form = { body = "looking into it" }
-[[page.setup]]
-method = "POST"
-path = "/support/t/{token}/status"
-as = "root"
-form = { status = "resolved" }
-[[page.setup]]
-method = "POST"
-path = "/support/t/{token}/reply"
 as = ""
-form = { body = "still broken (reopens)" }
+form = { body = "still broken" }
 
 [[page]]
 path = "/support/t/{token}/status"

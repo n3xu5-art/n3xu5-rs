@@ -213,7 +213,9 @@ async fn serve_live(
     let Some((site_id, live, live_from, files, bytes)) = site else {
         return Ok(not_found());
     };
-    if super::safety::site_held(&db, site_id).await? {
+    if super::safety::site_held(&db, site_id).await?
+        || super::safety::site_hidden(&db, site_id).await?
+    {
         return Ok(held());
     }
     let Some(version) = live else {
@@ -285,7 +287,9 @@ async fn serve_draft(
     let Some(draft) = draft_of(&db, secret).await? else {
         return Ok(not_found());
     };
-    if super::safety::site_held(&db, draft.site_id).await? {
+    if super::safety::site_held(&db, draft.site_id).await?
+        || super::safety::site_hidden(&db, draft.site_id).await?
+    {
         return Ok(held());
     }
     let path = req.uri().path().to_string();

@@ -457,6 +457,14 @@ async fn answer(
     if path == "/users/public" && !link.local_accounts {
         return Ok(axum::Json(Value::Array(Vec::new())).into_response());
     }
+    // Jellyfin calls whoever it takes for its own network's fast enough for anything, and its player
+    // then skips what it measured. Nobody at this address is on that network.
+    if path == "/system/endpoint" {
+        return Ok(
+            axum::Json(serde_json::json!({ "IsLocal": false, "IsInNetwork": false }))
+                .into_response(),
+        );
+    }
     let host = req.headers().get(header::HOST).cloned();
     let look = matches!(path.as_str(), BRANDING | ASK_CODE);
     let browser = req

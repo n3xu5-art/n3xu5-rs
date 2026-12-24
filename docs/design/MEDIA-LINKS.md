@@ -69,6 +69,10 @@ password guesses from anywhere. So nothing passes unless:
 | the event socket (a WebSocket, which Jellyfin opens on any path) | only with a session, as above |
 | the setup wizard, a password reset, a restart, an API key | never. Jellyfin lets any account restart it from its own network, which is where every request here comes from |
 
+One question n3xu5 answers itself: `/System/Endpoint`, whether the viewer is on the Jellyfin's own
+network. Always no. A Jellyfin that isn't told to trust the program in front of it (`KnownProxies`) thinks so of
+everyone here, and its web player then takes 140 Mbit/s for granted instead of what it measured.
+
 Paths are read the way Jellyfin's router reads them (decoded once, any case, old prefixes), and one
 that could mean something else there than here is refused. A request with two different sessions is
 refused. Cookies pass in neither direction, and a member's machine can't clear n3xu5's either

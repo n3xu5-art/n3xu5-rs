@@ -348,6 +348,24 @@ pub async fn site_held(db: &SqlitePool, site_id: i64) -> Result<bool, AppError> 
     Ok(n.is_some())
 }
 
+/// Whether an admin hid this page, or this site ([`site_hold_slug`]), after a report. Its owner can
+/// still change or delete it.
+pub async fn hidden(db: &SqlitePool, user_id: i64, slug: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM hidden_pages WHERE user_id = ? AND slug = ?)")
+        .bind(user_id)
+        .bind(slug)
+        .fetch_one(db)
+        .await
+}
+
+/// [`hidden`], for a site.
+pub async fn site_hidden(db: &SqlitePool, site_id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM hidden_pages WHERE slug = ?)")
+        .bind(site_hold_slug(site_id))
+        .fetch_one(db)
+        .await
+}
+
 /// Whether anything of this member's is held (blocks deleting the account).
 pub async fn any_held(db: &SqlitePool, user_id: i64) -> Result<bool, AppError> {
     let n: Option<i64> = sqlx::query_scalar(
@@ -497,6 +515,7 @@ async fn page(
             .await?;
             let named = items.is_some_and(|i| i.split(' ').any(|w| w == format!("named:{uid}")));
             if named {
+                super::admin_tickets::record(&db, sess, &format!("hold member {uid}")).await?;
                 sqlx::query(
                     "INSERT INTO content_holds (user_id, slug, event_id)
                      SELECT ?1, '*', ?2 WHERE NOT EXISTS (SELECT 1 FROM content_holds
@@ -509,14 +528,23 @@ async fn page(
                 if let Some(media) = &state.0.media {
                     media.cut_member(&db, uid).await?;
                 }
-                tracing::info!(
-                    event,
-                    user_id = uid,
-                    by = sess.user_id.0,
-                    "safety hold placed by an admin"
-                );
                 note = "<p class=\"ok\">held: everything of that member's.</p>".into();
             }
+        }
+        let show = f
+            .iter()
+            .find(|(k, _)| k == "show")
+            .and_then(|(_, v)| v.split_once(':'))
+            .and_then(|(u, slug)| Some((u.parse::<i64>().ok()?, slug)));
+        if let Some((uid, slug)) = show {
+            let did = format!("show a page of member {uid} again");
+            super::admin_tickets::record(&db, sess, &did).await?;
+            sqlx::query("DELETE FROM hidden_pages WHERE user_id = ? AND slug = ?")
+                .bind(uid)
+                .bind(slug)
+                .execute(&db)
+                .await?;
+            note = "<p class=\"ok\">shown again.</p>".into();
         }
         if let Some(hold) = hold {
             let mut tx = db.begin().await?;
@@ -528,6 +556,11 @@ async fn page(
             .fetch_optional(&mut *tx)
             .await?;
             if let Some((uid, slug)) = row {
+                sqlx::query("INSERT INTO admin_log (admin, did) VALUES (?, ?)")
+                    .bind(&sess.handle)
+                    .bind(format!("lift a hold on member {uid}"))
+                    .execute(&mut *tx)
+                    .await?;
                 sqlx::query(
                     "INSERT INTO safety_events (category, items) VALUES ('hold-lifted', ?)",
                 )
@@ -548,6 +581,24 @@ async fn page(
     let mut html = format!(
         "<h1>safety</h1>\n{note}<p class=\"hint\">Content policy CP-11. Nothing here shows or links to reported content. Each held item lists what n3xu5 holds about it for a CyberTipline report (18 U.S.C. § 2258A(b) covers only what the provider holds). Until n3xu5 is registered with NCMEC, send the report by hand at report.cybertip.org.</p>\n"
     );
+    let hidden: Vec<(i64, String, String, i64)> = sqlx::query_as(
+        "SELECT h.user_id, u.handle, h.slug, h.at FROM hidden_pages h JOIN users u ON u.id = h.user_id ORDER BY h.at DESC",
+    )
+    .fetch_all(&db)
+    .await?;
+    if !hidden.is_empty() {
+        html.push_str("<h2>hidden after a report</h2>\n<ul>\n");
+        for (uid, handle, slug, at) in &hidden {
+            html.push_str(&format!(
+                "<li><strong>{}</strong>: {}, since {} <form method=\"post\" action=\"/admin/safety\" style=\"display:inline\"><button name=\"show\" value=\"{uid}:{}\">show it again</button></form></li>\n",
+                esc(handle),
+                super::admin_tickets::place(slug),
+                fmt_time(Some(*at)),
+                esc(slug)
+            ));
+        }
+        html.push_str("</ul>\n");
+    }
     if events.is_empty() {
         html.push_str("<p>No events.</p>");
     }

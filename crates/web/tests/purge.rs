@@ -408,7 +408,7 @@ async fn a_sign_in_is_kept_as_its_week() {
 }
 
 /// The server's log outlives sessions and is read by whoever fixes the server, so no line may say
-/// which member did something. The one exception is an admin's own act on a member.
+/// which member did something.
 #[test]
 fn no_log_line_names_a_member() {
     fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -440,9 +440,6 @@ fn no_log_line_names_a_member() {
         let text = std::fs::read_to_string(&f).unwrap();
         for c in call.captures_iter(&text) {
             lines += 1;
-            if c[1].contains("safety hold placed by an admin") {
-                continue;
-            }
             assert!(!names.is_match(&c[1]), "{}: {}", f.display(), &c[0]);
         }
     }

@@ -167,7 +167,9 @@ async fn serve_inner(
         }
         rest.to_lowercase()
     };
-    if crate::apps::safety::held(&db, user_id, &slug).await? {
+    if crate::apps::safety::held(&db, user_id, &slug).await?
+        || crate::apps::safety::hidden(&db, user_id, &slug).await?
+    {
         // CP-11: held while a report is dealt with; kept unchanged, not served.
         return Ok((
             StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,

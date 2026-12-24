@@ -735,6 +735,42 @@ async fn a_held_site_is_451_on_both_hosts() {
 }
 
 #[tokio::test]
+async fn a_hidden_site_is_451_on_both_hosts_and_its_number_starts_clean() {
+    let state = instance(1000).await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = make_site(&db, carol, "shop").await;
+    let mut w = wc(&state, carol, shop).await;
+    let (v, draft) = w.publish(&[("index.html", INDEX)], &[]).await;
+    go_live(&db, shop, v).await;
+    let live = format!("shop.carol.{COOP}");
+    sqlx::query("INSERT INTO hidden_pages (user_id, slug) VALUES (?, 'site:' || ?)")
+        .bind(carol)
+        .bind(shop)
+        .execute(&db)
+        .await
+        .unwrap();
+    for host in [&live, &draft] {
+        let r = on(&state, host).get("/").await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,
+            "{host}"
+        );
+    }
+    sqlx::query("DELETE FROM sites WHERE id = ?")
+        .bind(shop)
+        .execute(&db)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM hidden_pages")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "the next site may get this one's number");
+}
+
+#[tokio::test]
 async fn the_intake_wants_the_drafts_own_origin_and_ignores_the_gate_word() {
     let state = instance(1000).await;
     let db = state.db().await;

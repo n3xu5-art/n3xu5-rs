@@ -38,7 +38,7 @@ pub fn routes() -> Router<AppState> {
         .route("/admin/invites/revoke", post(invite_revoke))
 }
 
-fn date(t: Option<i64>) -> String {
+pub(super) fn date(t: Option<i64>) -> String {
     t.filter(|&t| t > 0)
         .map(|t| super::mail::minute(t)[..10].to_string())
         .unwrap_or_else(|| "—".into())
@@ -53,7 +53,7 @@ fn flash(uri: &axum::http::Uri) -> String {
 }
 
 /// The admin, or the response to give anyone else.
-fn admin(app: &App) -> Result<&Session, Box<Response>> {
+pub(super) fn admin(app: &App) -> Result<&Session, Box<Response>> {
     match app.session.as_ref() {
         None => Err(Box::new(super::sign_in(&app.site, "/admin"))),
         Some(s) if s.role != Role::Admin => Err(Box::new(super::doc(
@@ -71,8 +71,8 @@ fn back(path: &str, msg: &str) -> Response {
     super::redirect(&format!("{path}?msg={}", super::encode_uri_component(msg)))
 }
 
-fn nav() -> &'static str {
-    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/upgrades\">upgrades</a> · <a href=\"/admin/invites\">invites</a></p>"
+pub(super) fn nav() -> &'static str {
+    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/upgrades\">upgrades</a> · <a href=\"/admin/invites\">invites</a> · <a href=\"/admin/log\">what admins did</a></p>"
 }
 
 // ── the member directory ────────────────────────────────────────────────────────────────
@@ -115,7 +115,7 @@ async fn members(
     .await?;
     let enabled = rows.iter().filter(|m| m.disabled == 0).count();
     let db = state.db().await;
-    let mut reports: Vec<(i64, i64, Vec<String>)> = Vec::new();
+    let mut reports: Vec<(i64, i64, Vec<i64>)> = Vec::new();
     let abuse = &state.0.config.limits.abuse;
     for (uid, n) in crate::abuse::all_reporters(&db, abuse).await? {
         reports.push((uid, n, crate::abuse::tickets(&db, abuse, uid).await?));
@@ -150,8 +150,7 @@ async fn members(
                 .map(|(_, n, tickets)| {
                     let links: String = tickets
                         .iter()
-                        .enumerate()
-                        .map(|(i, t)| format!(" <a href=\"/support/t/{}\">#{}</a>", esc(t), i + 1))
+                        .map(|t| format!(" <a href=\"/admin/ticket/{t}\">#{t}</a>"))
                         .collect();
                     let act = |action: &str, label: &str| {
                         format!(
@@ -263,8 +262,13 @@ async fn member_act(
     let Some((id, handle, disabled)) = target else {
         return Ok(back("/admin/members", "error: no such member"));
     };
+    // Written down once it's sure to happen, just before it does.
+    let note = async |what: &str| {
+        super::admin_tickets::record(&db, me, &format!("{what} member {id}")).await
+    };
     let msg = match get("action") {
         "signout" => {
+            note("sign out").await?;
             let n = sign_out_everywhere(&db, id).await?;
             format!(
                 "{handle}: {n} session{} ended",
@@ -290,6 +294,7 @@ async fn member_act(
                         ));
                     }
                 }
+                note(&format!("make {new}:")).await?;
                 sqlx::query("UPDATE users SET role = ? WHERE id = ?")
                     .bind(new)
                     .bind(id)
@@ -303,6 +308,7 @@ async fn member_act(
         "disable" if disabled != 0 => format!("{handle} is already disabled"),
         // The acting admin is enabled and isn't the target, so an enabled admin always remains.
         "disable" => {
+            note("disable").await?;
             sqlx::query("UPDATE users SET disabled = 1 WHERE id = ?")
                 .bind(id)
                 .execute(&db)
@@ -315,7 +321,12 @@ async fn member_act(
         }
         "resetlink" => {
             let idp = app.site.idp_domain().to_string();
-            return Ok(match crate::recover::issue_admin_link(&db, &state.origin(&idp), id, me.user_id.0).await? {
+            let link = crate::recover::issue_admin_link(&db, &state.origin(&idp), id, me.user_id.0)
+                .await?;
+            if link.is_some() {
+                note("make a recovery link for").await?;
+            }
+            return Ok(match link {
                 Some(link) => super::doc(
                     "admin",
                     &format!(
@@ -338,6 +349,7 @@ async fn member_act(
         }
         // D-52: an admin decides on the reports that slow a member (crate::abuse).
         "reports-clear" => {
+            note("clear reports on").await?;
             let n = crate::abuse::decide(&db, id, me.user_id.0, false).await?;
             format!(
                 "{handle}: {n} report{} cleared; not slowed by them",
@@ -345,6 +357,7 @@ async fn member_act(
             )
         }
         "reports-uphold" => {
+            note("uphold reports on").await?;
             let n = crate::abuse::decide(&db, id, me.user_id.0, true).await?;
             format!(
                 "{handle}: {n} report{} upheld; slowed until cleared",
@@ -352,6 +365,7 @@ async fn member_act(
             )
         }
         "enable" => {
+            note("enable").await?;
             sqlx::query("UPDATE users SET disabled = 0 WHERE id = ?")
                 .bind(id)
                 .execute(&db)
@@ -559,6 +573,7 @@ async fn upgrade_grant(
     let Some(id) = id else {
         return Ok(back(here, "no member has that handle"));
     };
+    super::admin_tickets::record(&db, me, &format!("change the limits of member {id}")).await?;
     let mut tx = db.begin().await?;
     if let Some(bytes) = storage {
         sqlx::query("UPDATE users SET files_quota = ? WHERE id = ?")

@@ -748,6 +748,7 @@ struct PageRow {
     slug: String,
     bytes: i64,
     published: i64,
+    hidden: bool,
 }
 
 /// The "sign in again first" line shown in place of a form that needs a fresh sign-in.
@@ -769,7 +770,10 @@ async fn page_limit(ctx: &Ctx<'_>, user_id: i64) -> Result<i64, AppError> {
 
 async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Response, AppError> {
     let pages: Vec<PageRow> = sqlx::query_as(
-        "SELECT slug, bytes, published FROM user_pages WHERE user_id = ? ORDER BY slug",
+        "SELECT slug, bytes, published,
+                EXISTS (SELECT 1 FROM hidden_pages h
+                         WHERE h.user_id = user_pages.user_id AND h.slug = user_pages.slug) AS hidden
+           FROM user_pages WHERE user_id = ? ORDER BY slug",
     )
     .bind(sess.user_id.0)
     .fetch_all(ctx.db)
@@ -788,6 +792,11 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
                 ("public", 0, "unpublish")
             } else {
                 ("only you", 1, "publish")
+            };
+            let state = if p.hidden {
+                "nobody: an admin hid it after a report. <a href=\"/support\">write to us</a> about it"
+            } else {
+                state
             };
             format!(
                 "<tr><td>{name}</td>

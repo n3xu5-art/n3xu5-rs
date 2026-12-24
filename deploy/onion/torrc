@@ -1,0 +1,8 @@
+# n3xu5's onion address. Tor's only way in is the socket: it shares no network with n3xu5d, Caddy
+# or anything else on the box.
+SocksPort 0
+DataDirectory /var/lib/onion/data
+HiddenServiceDir /var/lib/onion/service
+HiddenServicePort 80 unix:/run/onion/web.sock
+HiddenServiceEnableIntroDoSDefense 1
+Log notice stdout

@@ -43,6 +43,9 @@ verifying, assume something here is no longer true and we can't tell you.
 
 Latest Bitcoin block at signing: height $height, hash $tip
 TEXT
+# Once the onion address is announced (docs/RUNBOOK-onion.md), every canary vouches for it.
+onion=$(dirname "$0")/../deploy/onion/address
+[ ! -s "$onion" ] || printf '\nOur onion address: %s\n' "$(cat "$onion")" >>"$work/canary.txt"
 
 echo "── the canary:"; cat "$work/canary.txt"; echo
 gpg --local-user "$key" --clearsign --output "$work/canary.asc" "$work/canary.txt"

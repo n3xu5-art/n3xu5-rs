@@ -1,9 +1,9 @@
-# Building n3xu5d away from the laptop (proposal, 2026-12-24)
+# Building n3xu5d away from the laptop (2026-12-24)
 
 **Nova, 2026-12-24:** "U find another place or gentler way to run those builds?"
 
-**Status:** §1 is built and can be used; §2 is a proposal, and nothing in it is set up. It waits for Nova's
-choice, because it makes something public and gives a workflow the right to publish it.
+**Status:** built. Nova chose route A of §2 on 2026-12-24 ("Set up public builds"). It works once the package
+has been made public, which GitHub leaves to its owner (§3).
 
 ## 1. The gate: what really needs the laptop
 
@@ -24,7 +24,7 @@ fixtures. Then all three run on GitHub, and the laptop runs none of the gate. Wo
 
 ## 2. The image: built on GitHub, fetched by the box
 
-Today the laptop builds it and sends it up the home line, the one films use.
+Until 2026-12-24 the laptop built it and sent it up the home line, the one films use.
 
 **What the image holds:** Debian's own packages, `n3xu5d` and `n3x` built from this public repository, and its
 `static/` folder. Config, keys and data are mounted when it runs, and the Craft apps are left out
@@ -32,28 +32,33 @@ Today the laptop builds it and sends it up the home line, the one films use.
 
 | Route | On the home line | New on the box | New on GitHub | |
 |---|---|---|---|---|
-| **A. GitHub builds it into its registry, as a public package** | nothing | nothing | one workflow allowed to publish packages, with the token GitHub makes for each run | **recommended** |
+| **A. GitHub builds it into its registry, as a public package** | nothing | nothing | one workflow allowed to publish packages, with the token GitHub makes for each run | **chosen** |
 | B. A workflow artifact the box downloads | nothing | a GitHub token, kept and renewed: artifacts need one even on a public repository | a workflow | worse: a credential on the box |
 | C. A private package | nothing | the same | as A | no reason to hide it |
 | D. The box builds it | nothing | a compiler, and a long build on its 4 processors, beside everything live | nothing | slows the site and films |
-| E. The laptop builds and sends it slowly (now, `scripts/watching.py`) | the whole image, slowly | nothing | nothing | the way until A |
+| E. The laptop builds and sends it slowly (`scripts/watching.py`) | the whole image, slowly | nothing | nothing | kept for a day when GitHub is down |
 
-**How A would go,** with every step of `deploy/redeploy.sh` kept:
+**How a deploy goes now,** with every later step of `deploy/redeploy.sh` as it was:
 
-1. A workflow, started by hand for one commit, refuses unless that commit's checks are green, builds the
-   image, pushes it as `ghcr.io/n3xu5-art/n3xu5d:<commit>`, and signs a statement of which commit and
-   which run made which digest (GitHub's artifact attestation).
-2. The laptop runs `redeploy.sh <commit>`. It checks that statement (`gh attestation verify`), and gets
-   the digest from it, not from the tag, which could be moved.
-3. The box runs `docker pull ghcr.io/n3xu5-art/n3xu5d@sha256:<digest>`. Docker refuses content that
-   doesn't match. The box then compares the image's own digest with the one it was sent.
-4. From there on nothing changes: canary on a copy of live data, cold backup, swap, the printed rollback.
+1. `gh workflow run image.yml --ref <branch>` starts `.github/workflows/image.yml` for one commit. It refuses
+   unless that commit's `rust` and `checks` passed, builds the image with the laptop's own recipe
+   (`just image-alone`), pushes it as `ghcr.io/n3xu5-art/n3xu5d:<commit>`, and states the digest in its run.
+2. On the laptop, `deploy/redeploy.sh` takes the digest from that run (`scripts/image-of.sh`), not from the tag,
+   which could be moved.
+3. The box pulls that digest. Docker refuses content that doesn't match it, and the script then checks
+   that the commit written on the image is the one being deployed.
+4. From there on nothing changed: canary on a copy of live data, cold backup, swap, the printed rollback.
 
-The workflow never reaches the box, and the box gets no credential. What A does add is trust in
-GitHub's machines to build what the commit says; the statement in step 1 is what makes that checkable.
+The workflow can't reach the box, and the box holds no credential. `BUILD=here deploy/redeploy.sh` is the old
+way, for a day when GitHub is down. New versions of the Craft apps still go up from the laptop, slowly
+while something is playing.
 
-The Craft apps' new versions can take the same road: the box can fetch them from their makers' releases
-and check them against `static/office/MANIFEST.json`, as `scripts/fetch-office.sh` does on the laptop.
+**What it trusts:** GitHub's machines, to build what the commit says. A signed statement of which run made
+which digest (GitHub's artifact attestation) would let anyone check that, at the price of a permanent public
+record of every build. Not set up: that is a choice of its own.
 
-**Nova's to decide:** a public package `n3xu5d` under the account, and a workflow with `packages: write`,
-`id-token: write` and `attestations: write`.
+## 3. Once, by Nova: make the package public
+
+A new package is private, and GitHub has no way for a script to change that. After the first build, signed in to GitHub: the
+package `n3xu5d` under the account, **Package settings**, **Change visibility**, **Public**. It can't be
+made private again. Until then the box's fetch is refused, and a deploy stops before it changes anything.

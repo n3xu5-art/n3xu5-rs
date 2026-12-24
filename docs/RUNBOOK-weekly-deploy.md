@@ -10,7 +10,9 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 ## Before (the agent, any model; nothing here changes production)
 
 1. `bash ~/DevOps/bin/devops-brief.sh`: the tree must be clean and level with `origin/main`.
-2. `scripts/gate.sh full` in `~/DevOps/Native/n3xu5-rs`: must end in `GATE PASS`.
+2. `scripts/gate.sh laptop` in `~/DevOps/Native/n3xu5-rs`: must end in `GATE PASS`. GitHub must have passed the
+   commit first; for a deploy branch, `gh workflow run check.yml --ref <branch>`. (`full` runs it all here.)
+   Then have the image built: `gh workflow run image.yml --ref <branch>` (`docs/design/BUILD-AWAY.md`).
 3. List what's going out: `git log --oneline <live commit>..HEAD` (the live commit is the last line
    of `docs/TEST-DEPLOY.md`'s deploy record, and in `~/DevOps/STATE.md`). Read the list to Nova
    in plain words, migrations first: each new file in `crates/db/migrations/` runs on live data.
@@ -31,7 +33,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 
 ## The deploy (Nova runs these; about 20 minutes)
 
-1. Deploy the server. It builds, runs the new build as a canary on a copy of live data, takes a cold
+1. Deploy the server. It has the box fetch the image GitHub built, runs it as a canary on a copy of live data, takes a cold
    backup to B2, then swaps. If the canary or the backup fails, it stops and nothing has changed.
 
    ```bash

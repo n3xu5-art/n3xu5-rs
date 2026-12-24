@@ -1,0 +1,58 @@
+# n3xu5d's image, built here and not on the laptop (docs/design/BUILD-AWAY.md), as the public package
+# ghcr.io/n3xu5-art/n3xu5d. Started by hand for the commit a deploy will ship:
+#
+#   gh workflow run image.yml --ref <branch>
+#
+# It publishes only a commit whose `rust` and `checks` passed. It has no way to reach the server:
+# deploy/redeploy.sh reads the digest this run states, and the server fetches exactly that.
+name: image
+
+on:
+  workflow_dispatch:
+  # A change to how the image is made is tried out, and never published, before it merges.
+  pull_request:
+    paths: [.github/workflows/image.yml, deploy/Dockerfile, .dockerignore]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      checks: read
+      packages: write
+    env:
+      PACKAGE: ghcr.io/${{ github.repository_owner }}/n3xu5d
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only a commit that passed
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '
+            [.check_runs[] | select(.app.slug == "github-actions")] | group_by(.name) | map(max_by(.id))[]
+            | select(.conclusion == "success") | .name')
+          for check in rust checks; do
+            grep -qx "$check" <<<"$passed" || { echo "::error::$check hasn't passed on $GITHUB_SHA"; exit 1; }
+          done
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - name: Build
+        run: mkdir -p "$HOME/.cargo/registry" && just image-alone
+      - name: Publish
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          podman push --digestfile digest localhost/n3xu5d:test "docker://$PACKAGE:$GITHUB_SHA"
+          # deploy/redeploy.sh reads this line back from the run.
+          echo "::notice title=n3xu5d image::$PACKAGE@$(cat digest)"

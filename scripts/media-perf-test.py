@@ -137,7 +137,9 @@ class Watching(WithJellyfin):
 class Deploy(WithJellyfin):
     """deploy/redeploy.sh and scripts/gate.sh, with every command that leaves this computer replaced."""
 
-    def deploy(self, *what, checks="success", dirty="", **env):
+    GOOD = "ghcr.io/n3xu5-art/n3xu5d@sha256:" + "a1" * 32
+
+    def deploy(self, *what, checks="success", dirty="", states=GOOD, made="abc1234", **env):
         bin_ = self.dir / "bin"
         bin_.mkdir(exist_ok=True)
         (self.dir / "image").write_bytes(self.image)
@@ -146,14 +148,19 @@ echo "$(basename "$0") $(nice) $*" >>{self.dir}/log
 case "$(basename "$0") $*" in
   "git status"*) printf '%s' "{dirty}" ;;
   "git rev-parse"*) echo abc1234 ;;
+  "gh "*check_name=image*) printf '9\\n8\\n' ;;
+  "gh "*check-runs/8/annotations*) echo "{states}" ;;
+  "gh "*check-runs/9/annotations*) ;;
   "gh "*check-runs*) printf 'rust\\tcompleted\\t{checks}\\n' ;;
   "gh "*"commits/abc1234 "*) echo abc1234 ;;
   "podman save"*) cat {self.dir}/image ;;
   "ssh "*"docker load"*) gunzip >{self.dir}/arrived; echo "Loaded image" ;;
+  "ssh "*"bash -s -- ghcr"*) shift; exec "$@" ;;
+  "docker image inspect"*) echo "{made}" ;;
   "ssh "*"bash -s"*) cat >/dev/null; echo swapped ;;
 esac
 """
-        for name in ("git", "gh", "just", "podman", "ssh", "scp"):
+        for name in ("git", "gh", "just", "podman", "docker", "ssh", "scp"):
             (bin_ / name).write_text(stub)
             (bin_ / name).chmod(0o755)
         for f in ("log", "arrived"):
@@ -164,8 +171,29 @@ esac
 
     image = os.urandom(200_000)
 
-    def test_nothing_playing(self):
+    def test_the_server_fetches_what_github_built(self):
         r, log = self.deploy()
+        self.assertEqual((r.returncode, r.stdout.strip().endswith("swapped")), (0, True), r.stderr)
+        did = [ln for ln in log.splitlines() if ln.startswith("docker")]
+        self.assertEqual(did, [f"docker 0 pull -q {self.GOOD}", did[1], f"docker 0 tag {self.GOOD} localhost/n3xu5d:test", f"docker 0 rmi {self.GOOD}"])
+        self.assertNotIn("just", log)
+        self.assertNotIn("podman", log, "nothing is built or sent from here")
+
+    def test_no_image_or_the_wrong_one_stops_before_anything_changes(self):
+        odd = "ghcr.io/n3xu5-art/n3xu5d"
+        for states in ("", f"{odd}:abc1234", f"{odd}@sha256:short", "ghcr.io/other/n3xu5d@sha256:" + "a1" * 32, f"{self.GOOD}; reboot"):
+            r, log = self.deploy(states=states)
+            self.assertEqual(r.returncode, 1, states)
+            self.assertIn("gh workflow run image.yml", r.stderr)
+            self.assertNotIn("ssh", log, states)
+        r, log = self.deploy(made="def5678")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("it was made from def5678, not abc1234", r.stderr)
+        for never in ("docker 0 tag", "canary", "swapped"):
+            self.assertNotIn(never, log + r.stdout)
+
+    def test_building_here_when_nothing_is_playing(self):
+        r, log = self.deploy(BUILD="here")
         self.assertEqual((r.returncode, r.stdout.strip().endswith("swapped")), (0, True), r.stderr)
         self.assertEqual((self.dir / "arrived").read_bytes(), self.image)
         self.assertIn("just 19 image", log, "building gives way")
@@ -173,7 +201,7 @@ esac
     def test_a_film_slows_the_upload_and_holds_the_swap(self):
         end = time.monotonic() + 2
         Jellyfin.answer = lambda: [session(time.time(), 5)] if time.monotonic() < end else []
-        r, _ = self.deploy(WATCHING_MBIT="2")
+        r, _ = self.deploy(BUILD="here", WATCHING_MBIT="2")
         self.assertEqual((r.returncode, r.stdout.strip().endswith("swapped")), (0, True), r.stderr)
         self.assertGreaterEqual(time.monotonic(), end)
         self.assertEqual((self.dir / "arrived").read_bytes(), self.image)
@@ -182,7 +210,7 @@ esac
 
     def test_overruled(self):
         Jellyfin.answer = [session(time.time(), 5)]
-        r, _ = self.deploy(WATCHING="ignore")
+        r, _ = self.deploy(BUILD="here", WATCHING="ignore")
         self.assertEqual((r.returncode, r.stdout.strip().endswith("swapped"), r.stderr), (0, True, ""))
 
     def test_the_laptops_part_of_the_gate_starts_from_a_commit_github_passed(self):

@@ -23,7 +23,7 @@ use crate::ClientIp;
 use crate::error::AppError;
 use crate::idp::{new_token, origin_ok};
 use crate::media::jellyfin::{self, Account, JfError};
-use crate::media::{Link, Media, account_on, held, host_of, key_aad};
+use crate::media::{Link, Media, account_on, held, host_of, key_aad, tunnel};
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
@@ -35,6 +35,7 @@ pub fn routes() -> Router<AppState> {
         .route("/watch/in/{handle}/{code}", get(sign_in))
         .route("/watch/code/{handle}/{code}", get(code_get).post(code_post))
         .route("/watch/join/{token}", get(join_get).post(join_post))
+        .route("/watch/link", get(tunnel::call_in))
         .route("/watch/server", post(server))
         .route("/watch/people", post(people))
         .route("/watch/operator", post(operator))
@@ -258,7 +259,7 @@ async fn front(
     }
     yours(state, media, &db, sess, coop, &mut b).await?;
     if sess.role == Role::Admin {
-        operator_view(&db, coop, &mut b).await?;
+        operator_view(&db, media, coop, &mut b).await?;
     }
     Ok(html(sess, &b, status))
 }
@@ -273,6 +274,14 @@ async fn yours(
     b: &mut String,
 ) -> Result<(), AppError> {
     let Some(link) = Link::of_member(db, sess.user_id.0).await? else {
+        if media.open_to_members {
+            b.push_str(&format!(
+                "<h2>Your own server</h2><form method=\"post\" action=\"/watch/server\"><p>Have a Jellyfin at home? Put it at <code>{}</code>, for you and the people you choose.</p>\
+                 <button name=\"do\" value=\"start\">Set it up</button>\
+                 <p class=\"hint\">Films stay on your computer, and pass through n3xu5 on the way to whoever watches. Share only what you may share.</p></form>",
+                esc(&host_of(&sess.handle, coop))
+            ));
+        }
         return Ok(());
     };
     b.push_str("<h2>Your own server</h2>");
@@ -280,6 +289,12 @@ async fn yours(
         b.push_str("<p class=\"err\">The operator has turned this address off.</p>");
     }
     let host = host_of(&link.handle, coop);
+    if link.calls_in() {
+        program(media, &link, b);
+        if link.api_key_sealed.is_none() && !media.computers.there(&link.upstream) {
+            return Ok(());
+        }
+    }
     if link.api_key_sealed.is_none() || media.connecting(link.id).is_some() {
         if let Some((_, code)) = media.connecting(link.id) {
             b.push_str(&format!(
@@ -425,6 +440,27 @@ async fn yours(
     Ok(())
 }
 
+/// The program that joins the owner's computer to n3xu5: whether it's there, and its key.
+fn program(media: &Media, link: &Link, b: &mut String) {
+    let there = media.computers.there(&link.upstream);
+    b.push_str(&format!(
+        "<form method=\"post\" action=\"/watch/server\"><p>{}</p><button name=\"do\" value=\"key\">{}</button></form>",
+        if there {
+            "Your computer is connected to n3xu5.".to_string()
+        } else {
+            format!(
+                "Your computer isn't connected to n3xu5. It needs <a href=\"{}\">n3xu5-link</a>, a small program, running beside Jellyfin with a key from here. It opens no port, and n3xu5 can reach nothing on your computer but Jellyfin.",
+                esc(&media.program)
+            )
+        },
+        if link.upstream == tunnel::upstream(link.id, None) {
+            "Make its key"
+        } else {
+            "Make a new key"
+        }
+    ));
+}
+
 // ── codes ────────────────────────────────────────────────────────────────────────────────
 
 /// The form on `/watch`: on to the page that asks before it approves.
@@ -461,6 +497,9 @@ async fn typed_code(
         }
     }
 }
+
+const NOT_A_NAME: &str =
+    "That handle can't be part of a web address, so this can't work until it's changed.";
 
 fn too_fast(sess: &Session) -> Response {
     note(
@@ -971,6 +1010,13 @@ async fn server(
     };
     let f = try_r!(form(&sess, &headers, &body));
     let db = state.db().await;
+    if f.get("do").is_some_and(|d| d == "start") && media.open_to_members {
+        if Domain::parse(&host_of(&sess.handle, &coop)).is_err() {
+            return front(&state, &sess, &coop, Said::Bad(NOT_A_NAME)).await;
+        }
+        give_link(&db, media, sess.user_id.0, None).await?;
+        return front(&state, &sess, &coop, Said::Nothing).await;
+    }
     let Some(link) = Link::of_member(&db, sess.user_id.0).await? else {
         return Ok(not_on(&sess));
     };
@@ -990,6 +1036,26 @@ async fn server(
             Ok(()) => Said::Good("Connected. Your Jellyfin has its n3xu5 address now."),
             Err(s) => Said::Bad(s),
         },
+        "key" if link.calls_in() => {
+            // As hex, so it reads as one word wherever it is pasted.
+            let key = sha256_hex(&new_token());
+            let hash = sha256_hex(&key);
+            sqlx::query("UPDATE media_links SET link_key = ?, upstream = ? WHERE id = ?")
+                .bind(&hash)
+                .bind(tunnel::upstream(link.id, Some(&hash)))
+                .bind(link.id)
+                .execute(&db)
+                .await?;
+            media.computers.send_away(&link.upstream);
+            media.stop_connecting(link.id);
+            media.cut(link.id, None);
+            Said::Html(format!(
+                "<div class=\"panel\" role=\"status\"><p>This is the key for <a href=\"{}\">n3xu5-link</a>. It's shown only now, and any older one has stopped working:</p>\
+                 <p><code>{}/{key}</code></p><p class=\"hint\">Whoever has it can stand in for your Jellyfin, so keep it like a password. When the program runs, open this page again.</p></div>",
+                esc(&media.program),
+                esc(&state.origin(&coop).replace("https://", ""))
+            ))
+        }
         "pause" => {
             set("paused", 1).execute(&db).await?;
             media.cut(link.id, None);
@@ -1026,6 +1092,51 @@ async fn server(
         _ => return Err(AppError::new(StatusCode::BAD_REQUEST, "unknown action")),
     };
     front(&state, &sess, &coop, said).await
+}
+
+/// Give a member a link, or move the one they have: at `upstream`, or for their computer to call
+/// in.
+async fn give_link(
+    db: &SqlitePool,
+    media: &Media,
+    user: i64,
+    upstream: Option<String>,
+) -> Result<(), AppError> {
+    let mut tx = db.begin().await?;
+    let old: Option<(i64, String)> =
+        sqlx::query_as("SELECT id, upstream FROM media_links WHERE user_id = ?")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if upstream.is_none() && old.as_ref().is_some_and(|(_, u)| tunnel::calls_in(u)) {
+        return Ok(());
+    }
+    // A key goes only to the machine it came from: at a new address, whose machine that is hasn't
+    // been shown yet, so its owner connects it again.
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO media_links (user_id, upstream) VALUES (?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET upstream = excluded.upstream, link_key = NULL,
+           api_key_sealed = CASE WHEN upstream = excluded.upstream THEN api_key_sealed END
+         RETURNING id",
+    )
+    .bind(user)
+    .bind(upstream.as_deref().unwrap_or(""))
+    .fetch_one(&mut *tx)
+    .await?;
+    if upstream.is_none() {
+        sqlx::query("UPDATE media_links SET upstream = ? WHERE id = ?")
+            .bind(tunnel::upstream(id, None))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    if let Some((_, old)) = old {
+        media.computers.send_away(&old);
+    }
+    media.cut(id, None);
+    media.stop_connecting(id);
+    Ok(())
 }
 
 async fn start_connecting(media: &Media, link: &Link) -> Result<(), &'static str> {
@@ -1148,7 +1259,12 @@ async fn connect(
 
 // ── the operator ─────────────────────────────────────────────────────────────────────────
 
-async fn operator_view(db: &SqlitePool, coop: &str, b: &mut String) -> Result<(), AppError> {
+async fn operator_view(
+    db: &SqlitePool,
+    media: &Media,
+    coop: &str,
+    b: &mut String,
+) -> Result<(), AppError> {
     let links: Vec<(i64, String, String, i64, i64, i64, i64)> = sqlx::query_as(
         "SELECT l.id, u.handle, l.upstream, l.api_key_sealed IS NOT NULL, l.stopped,
                 (SELECT COUNT(*) FROM media_people p WHERE p.link_id = l.id),
@@ -1166,7 +1282,16 @@ async fn operator_view(db: &SqlitePool, coop: &str, b: &mut String) -> Result<()
                 "<tr><td>{}{}</td><td>{}</td><td>{people}</td><td>{}</td><td><form class=\"bare\" method=\"post\" action=\"/watch/operator\"><input type=\"hidden\" name=\"link\" value=\"{id}\"><button name=\"do\" value=\"{}\">{}</button></form></td></tr>",
                 esc(&host_of(&handle, coop)),
                 if connected == 1 { "" } else { " (not connected)" },
-                esc(upstream.trim_start_matches("http://")),
+                if tunnel::calls_in(&upstream) {
+                    if media.computers.there(&upstream) {
+                        "its own computer"
+                    } else {
+                        "its own computer (away)"
+                    }
+                    .to_string()
+                } else {
+                    esc(upstream.trim_start_matches("http://"))
+                },
                 traffic(bytes),
                 if stopped == 1 { "start" } else { "stop" },
                 if stopped == 1 { "Turn on" } else { "Turn off" },
@@ -1177,9 +1302,9 @@ async fn operator_view(db: &SqlitePool, coop: &str, b: &mut String) -> Result<()
     b.push_str("<form method=\"post\" action=\"/watch/operator\"><label for=\"op-handle\">Member</label>\
          <input id=\"op-handle\" name=\"handle\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"32\" required>\
          <label for=\"op-at\">Their Jellyfin's address on the private network</label>\
-         <input id=\"op-at\" name=\"at\" placeholder=\"100.64.0.1:8096\" maxlength=\"60\" required>\
+         <input id=\"op-at\" name=\"at\" placeholder=\"100.64.0.1:8096\" maxlength=\"60\">\
          <p><button name=\"do\" value=\"add\">Give them an address</button></p>\
-         <p class=\"hint\">For someone who has one already, this moves it, and they connect it again.</p></form>");
+         <p class=\"hint\">Leave the address empty and their computer calls in, with a program they run. For someone who has one already, this moves it, and they connect it again.</p></form>");
     Ok(())
 }
 
@@ -1210,28 +1335,16 @@ async fn operator(
             .await?;
             // A handle can hold what a host name can't (`a_b`).
             let named = Domain::parse(&host_of(field("handle"), &coop)).is_ok();
-            match (user, media.upstream(field("at"))) {
+            let at = match field("at") {
+                "" => Ok(None),
+                at => media.upstream(at).map(Some),
+            };
+            match (user, at) {
                 (None, _) => Said::Bad("No member has that handle."),
-                _ if !named => Said::Bad(
-                    "That handle can't be part of a web address, so this can't work for them until they change it.",
-                ),
+                _ if !named => Said::Bad(NOT_A_NAME),
                 (_, Err(s)) => Said::Bad(s),
                 (Some(user), Ok(upstream)) => {
-                    // A key goes only to the machine it came from: at a new address, whose machine
-                    // that is hasn't been shown yet, so its owner connects it again.
-                    let id: i64 = sqlx::query_scalar(
-                        "INSERT INTO media_links (user_id, upstream) VALUES (?, ?)
-                         ON CONFLICT (user_id) DO UPDATE SET upstream = excluded.upstream,
-                           api_key_sealed = CASE WHEN upstream = excluded.upstream
-                                                 THEN api_key_sealed END
-                         RETURNING id",
-                    )
-                    .bind(user)
-                    .bind(upstream)
-                    .fetch_one(&db)
-                    .await?;
-                    media.cut(id, None);
-                    media.stop_connecting(id);
+                    give_link(&db, media, user, upstream).await?;
                     Said::Good("Done. They connect their Jellyfin on this page.")
                 }
             }
@@ -1244,6 +1357,11 @@ async fn operator(
                 .execute(&db)
                 .await?;
             media.cut(id, None);
+            if what == "stop"
+                && let Some(l) = Link::by_id(&db, id).await?
+            {
+                media.computers.send_away(&l.upstream);
+            }
             Said::Good(if what == "stop" {
                 "Turned off."
             } else {

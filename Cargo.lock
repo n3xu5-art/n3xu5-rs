@@ -3263,6 +3263,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "n3xu5-link"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hyper",
+ "hyper-util",
+ "native-tls",
+ "tokio",
+ "tokio-native-tls",
+]
+
+[[package]]
 name = "n3xu5-member"
 version = "0.0.0"
 dependencies = [
@@ -3367,6 +3380,7 @@ dependencies = [
  "n3xu5-client",
  "n3xu5-core",
  "n3xu5-db",
+ "n3xu5-link",
  "n3xu5-oidc-rp",
  "n3xu5-pgp",
  "n3xu5-site",

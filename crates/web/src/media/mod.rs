@@ -1,6 +1,7 @@
 //! Members' own Jellyfin servers at `media.<handle>.<co-op>` (`docs/design/MEDIA-LINKS.md`).
 //!
-//! The Jellyfin runs on the member's own machine, reached over the tailnet; n3xu5 never holds a
+//! The Jellyfin runs on the member's own machine, which calls in ([`tunnel`]) or is reached over the
+//! tailnet; n3xu5 never holds a
 //! film. This server gives it a normal address and n3xu5 sign-in:
 //!
 //! - [`proxy`] answers the link's host: it passes requests on, once they carry a Jellyfin session
@@ -15,6 +16,7 @@
 pub mod jellyfin;
 pub mod proxy;
 pub mod signin;
+pub mod tunnel;
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -104,6 +106,11 @@ impl Link {
 
     fn aad(&self) -> Vec<u8> {
         key_aad(self.user_id, self.id)
+    }
+
+    /// Whether its computer calls in, rather than being at an address.
+    pub fn calls_in(&self) -> bool {
+        tunnel::calls_in(&self.upstream)
     }
 
     /// The Jellyfin API key, if one is stored and opens.
@@ -312,7 +319,13 @@ impl Load {
 /// Everything the links keep in memory. A restart forgets it all: sessions are asked about
 /// again, and a sign-in in progress starts over.
 pub struct Media {
-    pub(crate) client: Client<HttpConnector, Body>,
+    pub(crate) client: Client<tunnel::Dial, Body>,
+    /// Members' computers that called in.
+    pub computers: Arc<tunnel::Computers>,
+    /// Whether any member may put a Jellyfin here without asking the operator.
+    pub open_to_members: bool,
+    /// Where to get `n3xu5-link`.
+    pub program: String,
     networks: Vec<(Ipv4Addr, u8)>,
     hosts: Vec<String>,
     /// By link and the SHA-256 of a token.
@@ -372,10 +385,17 @@ impl Media {
         http.set_keepalive_retries(Some(3));
         #[cfg(target_os = "linux")]
         http.set_tcp_user_timeout(Some(Duration::from_secs(60)));
+        let computers = Arc::<tunnel::Computers>::default();
         Ok(Media {
             client: Client::builder(TokioExecutor::new())
                 .pool_idle_timeout(Duration::from_secs(30))
-                .build(http),
+                .build(tunnel::Dial {
+                    http,
+                    computers: computers.clone(),
+                }),
+            computers,
+            open_to_members: cfg.members,
+            program: cfg.program.clone(),
             networks,
             hosts: cfg.hosts.clone(),
             tokens: Mutex::default(),
@@ -604,6 +624,8 @@ mod tests {
             &MediaConfig {
                 networks: vec!["100.64.0.0/10".into()],
                 hosts: vec!["caddy:8097".into()],
+                members: false,
+                program: String::new(),
             },
             &MediaLimits::default(),
         )
@@ -628,6 +650,7 @@ mod tests {
             "",
             "caddy",
             "caddy:2019",
+            "l1-none.n3xu5-link.invalid",
             "Caddy:8097@evil.example",
             "127.0.0.1:8080",
             "172.18.0.5:8080",

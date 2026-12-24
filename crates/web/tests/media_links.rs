@@ -1,6 +1,6 @@
 //! Members' own Jellyfin servers at `media.<handle>.<co-op>` (MEDIA-LINKS.md), through the real
 //! router and a stand-in Jellyfin on loopback that answers as 12.4 does. The same flow is run by
-//! hand against a real Jellyfin and browser before a deploy (MEDIA-LINKS.md §8).
+//! hand against a real Jellyfin and browser before a deploy (MEDIA-LINKS.md §9).
 
 mod common;
 
@@ -15,6 +15,7 @@ use axum::routing::{any, delete, get, post};
 use axum::{Json, Router};
 use common::*;
 use n3xu5_web::config::Config;
+use n3xu5_web::media::tunnel;
 use n3xu5_web::state::AppState;
 use serde_json::{Value, json};
 
@@ -1278,4 +1279,197 @@ async fn a_service_worker_comes_only_from_jellyfins_own_pages() {
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     let r = at_link(&state, HOME_IP, "GET", "/web/index.html", &h, None).await;
     assert_eq!(r.status, StatusCode::OK);
+}
+
+// ── a computer that calls in (`n3xu5-link`) ──────────────────────────────────────────────
+
+/// n3xu5 on a real port, for the program to call: its address.
+async fn listening(state: &AppState) -> String {
+    let app = n3xu5_web::router(state.clone()).layer(axum::middleware::map_request(
+        |mut r: Request<Body>| async {
+            r.headers_mut().insert("host", COOP.parse().unwrap());
+            r
+        },
+    ));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = l.local_addr().unwrap().to_string();
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    at
+}
+
+/// Bob makes a key for his computer's program.
+async fn new_key(state: &AppState) -> String {
+    let r = member(state, "bob")
+        .post("/watch/server", &[("do", "key")])
+        .await;
+    cap(&r.body, r"/([0-9a-f]{64})</code>")
+}
+
+async fn until(what: &str, mut is: impl AsyncFnMut() -> bool) {
+    for _ in 0..200 {
+        if is().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("never: {what}");
+}
+
+fn run(at: &str, key: &str, jellyfin: &str) -> tokio::task::JoinHandle<()> {
+    let key = format!("http://{at}/{key}").parse().unwrap();
+    let jellyfin = jellyfin.to_string();
+    tokio::spawn(async move { n3xu5_link::run(key, &jellyfin).await.unwrap() })
+}
+
+async fn upstream(state: &AppState) -> String {
+    sqlx::query_scalar("SELECT upstream FROM media_links")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_member_sets_up_their_own_with_nobodys_help() {
+    let state = instance("[media]\nmembers = true").await;
+    let (jf, at, boss) = jellyfin().await;
+    let mut bob = member(&state, "bob");
+    assert!(bob.get("/watch").await.body.contains("Set it up"));
+    let r = bob.post("/watch/server", &[("do", "start")]).await;
+    assert!(r.body.contains("isn't connected to n3xu5"), "{}", r.body);
+    assert!(!r.body.contains("Connect it"), "nothing to connect yet");
+    let n3xu5 = listening(&state).await;
+    let program = run(&n3xu5, &new_key(&state).await, &at);
+    until("the computer is there", async || {
+        let r = member(&state, "bob").get("/watch").await;
+        r.body.contains("Your computer is connected")
+    })
+    .await;
+    let r = bob.post("/watch/server", &[("do", "connect")]).await;
+    let code = cap(&r.body, r"<h1>(\d{3} \d{3})</h1>").replace(' ', "");
+    approve_as(&jf, &code, &boss);
+    let r = bob.post("/watch/server", &[("do", "connected")]).await;
+    assert!(r.body.contains("Connected."), "{}", r.body);
+
+    // Everything works as it does at an address, many at a time.
+    add(&state, "alice").await;
+    let t = session_by_code(&state, "alice").await;
+    let all: Vec<_> = (0..60)
+        .map(|_| {
+            let (state, h) = (state.clone(), auth(&t));
+            tokio::spawn(async move {
+                let h = [("authorization", &*h)];
+                at_link(&state, HOME_IP, "GET", "/slow", &h, None).await
+            })
+        })
+        .collect();
+    for r in all {
+        let r = r.await.unwrap();
+        assert_eq!((r.status, &*r.body), (StatusCode::OK, "at last"));
+    }
+    let mut hers = watching(&state, &t).await;
+
+    // A new key: the old program is out, what it carried has ended, and the new one works.
+    let key = new_key(&state).await;
+    assert!(!still(&mut hers).await);
+    assert!(
+        !state
+            .0
+            .media
+            .as_ref()
+            .unwrap()
+            .computers
+            .there(&upstream(&state).await)
+    );
+    program.abort();
+    let _program = run(&n3xu5, &key, &at);
+    let h = auth(&t);
+    until("it answers again", async || {
+        let h = [("authorization", &*h)];
+        at_link(&state, HOME_IP, "GET", "/Items", &h, None)
+            .await
+            .status
+            == StatusCode::OK
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn setting_up_alone_is_the_operators_to_allow() {
+    let state = instance(ON).await;
+    let mut bob = member(&state, "bob");
+    assert!(!bob.get("/watch").await.body.contains("Set it up"));
+    let r = bob.post("/watch/server", &[("do", "start")]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    // An operator can still give one member a link that calls in.
+    member(&state, "root")
+        .post(
+            "/watch/operator",
+            &[("do", "add"), ("handle", "bob"), ("at", "")],
+        )
+        .await;
+    assert_eq!(new_key(&state).await.len(), 64);
+}
+
+#[tokio::test]
+async fn only_a_live_key_calls_in() {
+    let state = instance("[media]\nmembers = true").await;
+    let mut bob = member(&state, "bob");
+    bob.post("/watch/server", &[("do", "start")]).await;
+    let (old, key) = (new_key(&state).await, new_key(&state).await);
+    let call = |key: String, upgrade: &'static str| {
+        let state = state.clone();
+        async move {
+            let mut c = Client::on(&state);
+            c.host = COOP.into();
+            let mut req = Request::builder()
+                .uri("/watch/link")
+                .header("connection", "Upgrade")
+                .header("authorization", format!("Bearer {key}"));
+            if !upgrade.is_empty() {
+                req = req.header("upgrade", upgrade);
+            }
+            c.send(req, Body::empty()).await.status.as_u16()
+        }
+    };
+    assert_eq!(call(key.clone(), "").await, 426);
+    assert_eq!(call(key.clone(), "websocket").await, 426);
+    assert_eq!(call(old, tunnel::PROTOCOL).await, 401);
+    assert_eq!(call("0".repeat(64), tunnel::PROTOCOL).await, 401);
+    assert_eq!(call(String::new(), tunnel::PROTOCOL).await, 401);
+    assert_eq!(call(key.clone(), tunnel::PROTOCOL).await, 101);
+    let db = state.db().await;
+    let stored: String = sqlx::query_scalar("SELECT link_key FROM media_links")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_ne!(stored, key, "only its hash is kept");
+    sqlx::query("UPDATE media_links SET stopped = 1")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(call(key.clone(), tunnel::PROTOCOL).await, 403);
+    sqlx::query("UPDATE users SET disabled = 1 WHERE handle = 'bob'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(call(key, tunnel::PROTOCOL).await, 401);
+}
+
+#[tokio::test]
+async fn a_computer_whose_jellyfin_is_off_says_so() {
+    let state = instance("[media]\nmembers = true").await;
+    member(&state, "bob")
+        .post("/watch/server", &[("do", "start")])
+        .await;
+    let n3xu5 = listening(&state).await;
+    let _program = run(&n3xu5, &new_key(&state).await, "127.0.0.1:1");
+    until("the computer is there", async || {
+        let r = member(&state, "bob").get("/watch").await;
+        r.body.contains("Your computer is connected")
+    })
+    .await;
+    let r = member(&state, "bob")
+        .post("/watch/server", &[("do", "connect")])
+        .await;
+    assert!(r.body.contains("isn't answering"), "{}", r.body);
 }

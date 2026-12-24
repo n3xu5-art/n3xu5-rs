@@ -109,6 +109,17 @@ pub struct MediaConfig {
     /// that something beside n3xu5d passes on, like a tunnel's end in the web server.
     #[serde(default)]
     pub hosts: Vec<String>,
+    /// Any member may put their own Jellyfin at a n3xu5 address, with no operator's help. Every
+    /// film watched through one crosses this server (MEDIA-LINKS.md §1). Default: no.
+    #[serde(default)]
+    pub members: bool,
+    /// Where members get the `n3xu5-link` program.
+    #[serde(default = "default_media_program")]
+    pub program: String,
+}
+
+fn default_media_program() -> String {
+    "https://github.com/n3xu5-art/n3xu5-rs/tree/main/bins/n3xu5-link".into()
 }
 
 fn default_media_networks() -> Vec<String> {

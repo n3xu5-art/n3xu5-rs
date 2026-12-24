@@ -651,6 +651,47 @@ async fn cookies_and_forged_addresses_stop_at_n3xu5() {
     assert_eq!(j.last["range"], "bytes=0-9");
 }
 
+/// Jellyfin's player takes 140 Mbit/s for granted on the Jellyfin's own network, whatever it measured.
+#[tokio::test]
+async fn nobody_at_the_link_is_on_the_jellyfins_own_network() {
+    let (state, jf) = connected("").await;
+    let t = session_by_code(&state, "bob").await;
+    let ask = async |path: &str, t: &str| {
+        let auth = auth(t);
+        at_link(
+            &state,
+            HOME_IP,
+            "GET",
+            path,
+            &[("authorization", &auth)],
+            None,
+        )
+        .await
+    };
+    // The player reads the answer, and wouldn't measure at all without one.
+    for path in [
+        "/System/Endpoint",
+        "/system/endpoint/",
+        "/emby/System/Endpoint",
+    ] {
+        let r = ask(path, &t).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r.body).unwrap(),
+            json!({ "IsLocal": false, "IsInNetwork": false }),
+            "{path}"
+        );
+    }
+    // Still only for who may use the link, and what it measures with still comes from there.
+    let r = ask("/System/Endpoint", &"0".repeat(32)).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = ask("/Playback/BitrateTest?Size=500000", &t).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let seen = jf.lock().unwrap().seen.clone();
+    assert!(seen.contains(&"GET /Playback/BitrateTest".into()));
+    assert!(!seen.iter().any(|s| s.to_lowercase().contains("endpoint")));
+}
+
 #[tokio::test]
 async fn a_jellyfin_session_off_the_list_gets_nothing_unless_the_owner_says() {
     let (state, jf) = connected("").await;

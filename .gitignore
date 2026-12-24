@@ -11,3 +11,8 @@
 # The email-gate Worker's packages and wrangler's local state (workers/email-gate/README.md)
 /workers/*/node_modules/
 /workers/*/.wrangler/
+
+# The onion address's key and socket, if the stack is ever run from a checkout
+/deploy/onion/run/
+/deploy/onion/tor/
+hs_ed25519_secret_key

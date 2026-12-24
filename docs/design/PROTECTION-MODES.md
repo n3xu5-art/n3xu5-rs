@@ -64,7 +64,8 @@ not from refusing.
   mail), applied with the strictest-wins rule.
 - **A `mode` column** on spaces that have settings (projects and personas first), defaulting to
   `private`.
-- **The onion service** as a second Caddy listener in front of the same n3xu5d. Shielded spaces
+- **The onion service** as its own small Caddy in front of the same n3xu5d, so the live one isn't
+  touched (`docs/RUNBOOK-onion.md`; public pages first). Shielded spaces
   answer there; their clear-web addresses can be turned off.
 - **Logging**: a per-request flag from the space's mode, so shielded requests skip access
   logging entirely.

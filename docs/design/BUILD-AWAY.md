@@ -24,7 +24,7 @@ fixtures. Then all three run on GitHub, and the laptop runs none of the gate. Wo
 
 ## 2. The image: built on GitHub, fetched by the box
 
-Today the laptop builds it and sends it up the home line, the one films use.
+Until 2026-12-24 the laptop built it and sent it up the home line, the one films use.
 
 **What the image holds:** Debian's own packages, `n3xu5d` and `n3x` built from this public repository, and its
 `static/` folder. Config, keys and data are mounted when it runs, and the Craft apps are left out
@@ -32,11 +32,11 @@ Today the laptop builds it and sends it up the home line, the one films use.
 
 | Route | On the home line | New on the box | New on GitHub | |
 |---|---|---|---|---|
-| **A. GitHub builds it into its registry, as a public package** | nothing | nothing | one workflow allowed to publish packages, with the token GitHub makes for each run | **recommended** |
+| **A. GitHub builds it into its registry, as a public package** | nothing | nothing | one workflow allowed to publish packages, with the token GitHub makes for each run | **chosen** |
 | B. A workflow artifact the box downloads | nothing | a GitHub token, kept and renewed: artifacts need one even on a public repository | a workflow | worse: a credential on the box |
 | C. A private package | nothing | the same | as A | no reason to hide it |
 | D. The box builds it | nothing | a compiler, and a long build on its 4 processors, beside everything live | nothing | slows the site and films |
-| E. The laptop builds and sends it slowly (now, `scripts/watching.py`) | the whole image, slowly | nothing | nothing | the way until A |
+| E. The laptop builds and sends it slowly (`scripts/watching.py`) | the whole image, slowly | nothing | nothing | kept for a day when GitHub is down |
 
 **How a deploy goes now,** with every later step of `deploy/redeploy.sh` as it was:
 

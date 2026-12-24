@@ -129,9 +129,17 @@ the one address it was started with.
   n3xu5 says can name another address, so whoever ran n3xu5's server still couldn't look around a
   member's home through it.
 - **The key** is 256 random bits, shown once and kept as a hash. A new one turns the old program away
-  and ends what it was carrying. It lets its holder stand in for that Jellyfin and nothing more.
+  and ends what it was carrying. Whoever holds it stands in for that Jellyfin: they are sent what n3xu5
+  and viewers send it, n3xu5's Jellyfin key and viewers' Jellyfin sessions among it. So after a leak,
+  a new key isn't all: connect again (which replaces n3xu5's Jellyfin key) and sign devices out in
+  Jellyfin. `/watch` says so.
+- **A member's program is a stranger's program.** It has to say it is there no faster than it should,
+  has `[limits.media] requests_per_link` requests open at most, and can hold up nobody's link but its own.
 - **Speed:** each connection is its own, so a film runs at the speed of the line. A burst (a page of
   posters) says how many more it wants, and the program opens them.
+
+Caddy closes upgraded connections when its config is reloaded, so a reload stops films on these links
+until the player asks again; `stream_close_delay` in the catch-all would let them finish.
 
 `[media] members = true` lets any member set one up. It is off until Nova says so (§1's costs).
 Without it, an operator can still give one member a link that calls in, by leaving the address empty.

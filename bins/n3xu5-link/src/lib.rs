@@ -58,7 +58,7 @@ impl std::str::FromStr for Key {
         if !named || secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(SHAPE);
         }
-        if !tls && host != "127.0.0.1" && !host.ends_with("localhost") {
+        if !tls && host != "127.0.0.1" && host != "localhost" && !host.ends_with(".localhost") {
             return Err("a key can't be sent over plain http");
         }
         Ok(Key {
@@ -176,6 +176,8 @@ async fn one(key: Arc<Key>, jellyfin: Arc<str>, tell: mpsc::UnboundedSender<Even
 /// Keep a waiting connection alive until n3xu5 takes it: how many more it wants.
 async fn wait(io: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> anyhow::Result<usize> {
     let mut beat = tokio::time::interval(BEAT);
+    // After a sleep, one beat and not all the missed ones.
+    beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut heard = tokio::time::Instant::now();
     let mut b = [0u8; 1];
     loop {
@@ -276,6 +278,7 @@ mod tests {
             "n3xu5.art/short",
             &format!("/{s}"),
             &format!("http://n3xu5.art/{s}"),
+            &format!("http://evillocalhost/{s}"),
             &format!("n3xu5.art@evil.example/{s}"),
             &format!("n3xu5.art/{}", "zz".repeat(32)),
         ] {

@@ -29,6 +29,7 @@ use hyper::rt::{Read, ReadBufCursor, Write};
 use hyper::upgrade::Upgraded;
 use hyper_util::client::legacy::connect::{Connected, Connection, HttpConnector};
 use hyper_util::rt::TokioIo;
+use sqlx::SqlitePool;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::sync::{Notify, oneshot};
@@ -67,8 +68,11 @@ pub fn calls_in(upstream: &str) -> bool {
 /// What takes a waiting connection: how many more are wanted, and where to put it.
 struct Take {
     more: u8,
-    to: oneshot::Sender<TokioIo<Upgraded>>,
+    to: oneshot::Sender<Taken>,
 }
+
+/// A connection joined to the Jellyfin, or `None`: its computer is there and the Jellyfin isn't.
+type Taken = Option<TokioIo<Upgraded>>;
 
 #[derive(Default)]
 struct Computer {
@@ -112,7 +116,10 @@ impl Computers {
 
     /// Send a computer away: its key was replaced or its link turned off.
     pub fn send_away(&self, upstream: &str) {
-        lock(&self.all).remove(host(upstream));
+        if let Some(c) = lock(&self.all).remove(host(upstream)) {
+            // Whoever waits for it needn't any longer.
+            c.came.notify_waiters();
+        }
     }
 
     /// Put a connection on the list of `host`'s, and forget the computers long gone.
@@ -162,23 +169,28 @@ impl Computers {
         let _wanted = Wanted(self, host);
         let got = async {
             loop {
-                let (taken, came, more) = {
+                let came = lock(&self.all).get(host).ok_or_else(away)?.came.clone();
+                // Listening before looking, so one that comes between the two is noticed.
+                let mut came = std::pin::pin!(came.notified());
+                came.as_mut().enable();
+                let (taken, more) = {
                     let mut all = lock(&self.all);
                     let c = all.get_mut(host).ok_or_else(away)?;
                     // This one isn't among the others wanted.
                     let more = u8::try_from(c.wanted.saturating_sub(1)).unwrap_or(u8::MAX);
                     // The newest is the likeliest to be alive.
-                    (c.waiting.pop(), c.came.clone(), more.min(u8::MAX - 1))
+                    (c.waiting.pop(), more.min(u8::MAX - 1))
                 };
                 let Some((_, conn)) = taken else {
-                    came.notified().await;
+                    came.await;
                     continue;
                 };
                 let (to, back) = oneshot::channel();
                 if conn.send(Take { more, to }).is_ok()
-                    && let Ok(io) = back.await
+                    && let Ok(taken) = back.await
                 {
-                    return Ok(io);
+                    // Only a connection that died is worth trying another for.
+                    return taken.ok_or_else(away);
                 }
             }
         };
@@ -196,6 +208,7 @@ async fn wait(
     mut take: oneshot::Receiver<Take>,
 ) {
     let mut b = [0u8; 1];
+    let (mut last, mut early) = (Instant::now(), 0);
     loop {
         tokio::select! {
             t = &mut take => {
@@ -207,18 +220,26 @@ async fn wait(
                         match b[0] {
                             // A beat that crossed the taking.
                             0 => {}
-                            1 => return Some(()),
+                            1 => return Some(true),
+                            2 => return Some(false),
                             _ => return None,
                         }
                     }
                 };
-                if let Ok(Some(())) = tokio::time::timeout(PATIENCE / 2, took).await {
-                    let _ = t.to.send(io);
+                if let Ok(Some(joined)) = tokio::time::timeout(PATIENCE / 2, took).await {
+                    let _ = t.to.send(joined.then_some(io));
                 }
                 return;
             }
             r = tokio::time::timeout(QUIET, io.read(&mut b)) => {
-                if !matches!(r, Ok(Ok(1))) || b[0] != 0 || io.write_all(&[0]).await.is_err() {
+                if !matches!(r, Ok(Ok(1))) || b[0] != 0 {
+                    return;
+                }
+                // Beats are free to send and not to answer.
+                early = if last.elapsed() < BEAT / 2 { early + 1 } else { 0 };
+                last = Instant::now();
+                let answered = tokio::time::timeout(PATIENCE / 2, io.write_all(&[0])).await;
+                if early > 3 || !matches!(answered, Ok(Ok(()))) {
                     return;
                 }
                 all.heard(host);
@@ -231,6 +252,18 @@ fn bearer(h: &HeaderMap) -> Option<&str> {
     let v = h.get(header::AUTHORIZATION)?.to_str().ok()?;
     let k = v.strip_prefix("Bearer ")?;
     (k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit())).then_some(k)
+}
+
+/// The link a key is for: where it is, and whether the operator has turned it off.
+async fn known(db: &SqlitePool, hash: Option<&str>) -> Result<Option<(String, bool)>, AppError> {
+    let Some(hash) = hash else { return Ok(None) };
+    Ok(sqlx::query_as(
+        "SELECT l.upstream, l.stopped != 0 FROM media_links l
+           JOIN users u ON u.id = l.user_id AND u.disabled = 0 WHERE l.link_key = ?",
+    )
+    .bind(hash)
+    .fetch_optional(db)
+    .await?)
 }
 
 /// `GET /watch/link`: a member's computer calling in.
@@ -255,18 +288,9 @@ pub async fn call_in(
             .insert(header::UPGRADE, HeaderValue::from_static(PROTOCOL));
         return Ok(r);
     }
-    let link: Option<(String, bool)> = match bearer(req.headers()) {
-        Some(k) => {
-            sqlx::query_as(
-                "SELECT l.upstream, l.stopped != 0 FROM media_links l
-                   JOIN users u ON u.id = l.user_id AND u.disabled = 0 WHERE l.link_key = ?",
-            )
-            .bind(sha256_hex(&k.to_ascii_lowercase()))
-            .fetch_optional(&state.db().await)
-            .await?
-        }
-        None => None,
-    };
+    let db = state.db().await;
+    let hash = bearer(req.headers()).map(|k| sha256_hex(&k.to_ascii_lowercase()));
+    let link = known(&db, hash.as_deref()).await?;
     let Some((upstream, stopped)) = link else {
         if !state.limiters().await.allow(Bucket::SiteRead, &ip) {
             return Ok(text(StatusCode::TOO_MANY_REQUESTS, "Too many tries."));
@@ -289,6 +313,11 @@ pub async fn call_in(
             "Enough connections are waiting.",
         ));
     };
+    // It may have been sent away between the look above and joining the list.
+    if known(&db, hash.as_deref()).await? != Some((upstream.clone(), false)) {
+        media.computers.drop_one(&name, id);
+        return Ok(text(StatusCode::UNAUTHORIZED, "That key has just changed."));
+    }
     let up = hyper::upgrade::on(&mut req);
     let computers = media.computers.clone();
     tokio::spawn(async move {

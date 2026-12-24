@@ -23,7 +23,7 @@ use crate::ClientIp;
 use crate::error::AppError;
 use crate::idp::{new_token, origin_ok};
 use crate::media::jellyfin::{self, Account, JfError};
-use crate::media::{Link, Media, account_on, held, host_of, key_aad, tunnel};
+use crate::media::{Link, Media, account_on, held, host_of, key_aad, tunnel, upstream_of};
 use crate::ratelimit::{Bucket, bucket_key};
 use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
@@ -1051,7 +1051,7 @@ async fn server(
             media.cut(link.id, None);
             Said::Html(format!(
                 "<div class=\"panel\" role=\"status\"><p>This is the key for <a href=\"{}\">n3xu5-link</a>. It's shown only now, and any older one has stopped working:</p>\
-                 <p><code>{}/{key}</code></p><p class=\"hint\">Whoever has it can stand in for your Jellyfin, so keep it like a password. When the program runs, open this page again.</p></div>",
+                 <p><code>{}/{key}</code></p><p class=\"hint\">Whoever has it can stand in for your Jellyfin, so keep it like a password. If it ever gets out: make a new one, press Connect it again below, and sign out the devices listed in Jellyfin's dashboard. When the program runs, open this page again.</p></div>",
                 esc(&media.program),
                 esc(&state.origin(&coop).replace("https://", ""))
             ))
@@ -1358,9 +1358,9 @@ async fn operator(
                 .await?;
             media.cut(id, None);
             if what == "stop"
-                && let Some(l) = Link::by_id(&db, id).await?
+                && let Some(up) = upstream_of(&db, id).await?
             {
-                media.computers.send_away(&l.upstream);
+                media.computers.send_away(&up);
             }
             Said::Good(if what == "stop" {
                 "Turned off."

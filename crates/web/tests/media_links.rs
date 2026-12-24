@@ -1468,8 +1468,57 @@ async fn a_computer_whose_jellyfin_is_off_says_so() {
         r.body.contains("Your computer is connected")
     })
     .await;
+    let started = std::time::Instant::now();
     let r = member(&state, "bob")
         .post("/watch/server", &[("do", "connect")])
         .await;
     assert!(r.body.contains("isn't answering"), "{}", r.body);
+    assert!(
+        started.elapsed().as_secs() < 5,
+        "said at once, not tried over"
+    );
+}
+
+#[tokio::test]
+async fn a_new_key_or_an_operators_no_sends_the_computer_away() {
+    let state = instance("[media]\nmembers = true").await;
+    let (_, at, _) = jellyfin().await;
+    let mut bob = member(&state, "bob");
+    bob.post("/watch/server", &[("do", "start")]).await;
+    let n3xu5 = listening(&state).await;
+    let _program = run(&n3xu5, &new_key(&state).await, &at);
+    let there = async || {
+        let up = upstream(&state).await;
+        state.0.media.as_ref().unwrap().computers.there(&up)
+    };
+    until("it is there", there).await;
+    let db = state.db().await;
+    let id: i64 = sqlx::query_scalar("SELECT user_id FROM media_links")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET disabled = 1 WHERE id = ?")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let media = state.0.media.as_ref().unwrap();
+    media.cut_member(&db, id).await.unwrap();
+    assert!(!there().await);
+}
+
+/// A computer that takes requests and never answers holds only so many.
+#[tokio::test]
+async fn a_link_has_only_so_many_requests_open() {
+    let (state, _) = connected("[limits.media]\nrequests_per_link = 2").await;
+    let t = session_by_code(&state, "bob").await;
+    let _one = watching(&state, &t).await;
+    let two = watching(&state, &t).await;
+    let h = auth(&t);
+    let h = [("authorization", &*h)];
+    let r = at_link(&state, HOME_IP, "GET", "/Items", &h, None).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    drop(two);
+    let r = at_link(&state, HOME_IP, "GET", "/Items", &h, None).await;
+    assert_eq!(r.status, StatusCode::OK);
 }

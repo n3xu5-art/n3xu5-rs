@@ -95,12 +95,11 @@ pub async fn all_reporters(db: &SqlitePool, l: &AbuseLimits) -> Result<Vec<(i64,
 }
 
 /// The tickets behind a member's live reports, for the admin's links.
-pub async fn tickets(db: &SqlitePool, l: &AbuseLimits, user: i64) -> Result<Vec<String>, AppError> {
+pub async fn tickets(db: &SqlitePool, l: &AbuseLimits, user: i64) -> Result<Vec<i64>, AppError> {
     Ok(sqlx::query_scalar(concat!(
-        "SELECT token FROM tickets WHERE id IN
-           (SELECT ticket_id FROM report_targets WHERE user_id = ? AND ",
+        "SELECT DISTINCT ticket_id FROM report_targets WHERE user_id = ? AND ",
         live!(),
-        ") ORDER BY id"
+        " ORDER BY ticket_id"
     ))
     .bind(user)
     .bind(l.window_days.saturating_mul(DAY))

@@ -4,7 +4,7 @@
 bugs/improvements and contributing upstream where possible". And of one episode: "getting mad choppy".
 
 **Status:** built. The first logger (a script on the laptop, the same night) ran before this; §5 says
-how this one takes over. Nothing here is on until its step in §5 is done.
+how this one takes over. The logger and §5.3 are on since 2026-12-24; the box's part waits for a deploy.
 
 ## 1. What each part knew before
 
@@ -96,7 +96,7 @@ with no Jellyfin key.
 
 | # | What | Whose | State |
 |---|---|---|---|
-| 1 | On a long line that loses a little data, Linux's usual way of pacing (cubic) slows the tunnel to a crawl. Stand-in line, 125 ms and 0.5% lost: **1.5 Mbit/s with cubic, 17 to 19 with BBR**, and three seconds of film took up to 5.7 s against 1.3 s. With BBR, a full-speed upload beside it did no harm either. The tunnel's own count that night was about 0.5% sent twice. | setting, on the Jellyfin computer | first check which one it uses; then §5.3 |
+| 1 | On a long line that loses a little data, Linux's usual way of pacing (cubic) slows the tunnel to a crawl. Stand-in line, 125 ms and 0.5% lost: **1.5 Mbit/s with cubic, 17 to 19 with BBR**, and three seconds of film took up to 5.7 s against 1.3 s. With BBR, a full-speed upload beside it did no harm either. The tunnel's own count that night was about 0.5% sent twice. | setting, on the Jellyfin computer | on since 2026-12-24 (§5.3); a new upload test is to come |
 | 2 | A deploy's upload starved the stream | ours | done: §4 |
 | 3 | HEVC and 10-bit HEVC are decoded by the processor: Jellyfin ticks only H.264 and VC-1 for the graphics card on a new server | setting (Dashboard, Playback, Transcoding) | Nova's to tick |
 | 4 | Jellyfin on the web picks its own quality from a short speed test and keeps the answer for an hour, so one bad moment lowers the picture for an hour | setting, by the viewer: choose a quality by hand. Row 1 should make the test come out right | known upstream behaviour |

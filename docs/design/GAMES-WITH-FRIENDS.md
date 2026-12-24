@@ -1,8 +1,8 @@
 # Games with friends: people against people
 
 *Written 2026-12-24 by C. Nova, that evening: "are we adding human v human play to the comp limited
-ones!?" This is step 5 of MAP-GAMES.md §4. Conquest was built on it first, then Commons (hidden hands);
-Collection Deck follows on the same tables. Playing the computer with no account stays exactly as it is.*
+ones!?" This is step 5 of MAP-GAMES.md §4. Conquest was built on it first, then Commons and
+Collection Deck, which have hands to hide. Playing the computer with no account stays exactly as it is.*
 
 ## 1. Why the server keeps these games
 
@@ -100,7 +100,9 @@ and one sentence per action for "what happened". Then it is added to `of_kind!` 
 - `reseed` shuffles what is still face down;
 - `engine_action` reads nothing its seat couldn't.
 
-**Commons** (built 2026-12-24): 2 to 4 seats, any of them people. What is public is in `DECKBUILDER.md` §11.
+- **Conquest** (built 2026-12-24): 2 to 6 seats, nothing hidden but the dice to come.
+- **Commons** (built 2026-12-24): 2 to 4 seats. What is public is in `DECKBUILDER.md` §11.
+- **Collection Deck** (built 2026-12-24): 2 seats. What is public is in `COLLECTION-DECK.md` §8.
 
 ## 8. Left out for now
 

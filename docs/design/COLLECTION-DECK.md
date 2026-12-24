@@ -45,7 +45,8 @@ what §7 imports, with credit.
   seeded draw, not a choice).
 
 **Setup.** Methods and obstacles are shuffled into one draw pile; problems into another. Three
-problems are dealt face up (slots A, B, C). Each player draws 5. The human goes first.
+problems are dealt face up (slots A, B, C). Each player draws 5. Seat 0 goes first: the person, against the
+computer; whoever the shuffle put there, with friends. The two seats have the same deck, rules and goal.
 
 **A turn is one action:**
 
@@ -71,8 +72,9 @@ on two turns in a row (the pile is empty and nothing in hand can be played). Mos
 on a tie, more problems solved; then a draw.
 
 **The computer** (deterministic, so a link always replays the same game): in order,
-(1) a commit that solves a problem now, the most points first; (2) if the human could solve a
-problem with one more card of strength 2 or less, an obstacle there (Denial first); (3) the
+(1) a commit that solves a problem now, the most points first; (2) if the other player could solve a
+problem with one more card of strength 2 or less, an obstacle there (Denial first; §8 says which cards it
+thinks of); (3) the
 commit that leaves it nearest a solve; (4) refresh its two weakest cards; (5) pass.
 
 ## 3. How it's played on the web (the checkers pattern)
@@ -131,3 +133,26 @@ Copia's rules say their deck already carries some AH Games card text under CC BY
 arrives through item 1 with its mark. Then a Haiku task reads each card's licence mark and
 text into a table, and a brief swaps our invented cards for theirs where the licence allows,
 keeping per-card credit. The rules in §2 stay ours unless Nova prefers theirs once she's read them.
+
+## 8. With friends (2026-12-24)
+
+Two people play it at `/games/friends` (GAMES-WITH-FRIENDS.md), on the same page seen from either seat. The engine used
+to call its seats "human" and "computer" and write its own sentences; now it has two seats and no words, a page gets a
+seat's `View`, and the hands and piles are private to the engine. Links replay to the same games.
+
+**What each seat sees:**
+
+| Both see | Only its own seat sees |
+|---|---|
+| Problems, what each side committed to them, effort, Deceptions, the score | Its hand |
+| Obstacles played, and the card a Denial or a Leak takes, by name | Which cards it drew |
+| How many cards the other holds, and how many are left to draw | Which cards it swapped away: they go face down |
+
+Nobody sees the order of either pile. Both piles are shuffled again before every action, so the next card, the next problem
+and the card a Leak takes aren't decided until they come. An action is a whole turn and nearly always draws, so a form holds
+exactly one.
+
+**The computer** in step (2) of §2 used to look at the hand it plays against. In a link it still does: old links replay
+through it, and there both hands are in the link anyway. Everywhere else (a seat with friends, the arena) it thinks of every
+method that isn't in its own hand or on the table. It plays a little worse for it: over
+2,000 deals from both seats the one that looks won 2,206 games to 1,673, with 121 drawn.

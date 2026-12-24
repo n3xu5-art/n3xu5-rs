@@ -10,6 +10,7 @@ use common::friends::*;
 use common::*;
 use n3xu5_board::Rng;
 use n3xu5_board::commons::{self, Card, Commons, Kind};
+use n3xu5_board::deck::{self, Game};
 use n3xu5_board::play::Play;
 use n3xu5_board::seat::Seat;
 use n3xu5_web::state::AppState;
@@ -71,13 +72,48 @@ impl Hands for Commons {
     }
 }
 
+impl Hands for Game {
+    const GAME: &'static str = "collection.standard";
+    fn deal(seed: u64, _seats: u8) -> Game {
+        Game::new(seed)
+    }
+    fn reseeded(&mut self, seed: u64) {
+        self.reseed(seed);
+    }
+    fn read(text: &str) -> Vec<deck::Action> {
+        deck::decode_actions(text).unwrap()
+    }
+    fn write(a: &deck::Action) -> String {
+        deck::encode_action(a)
+    }
+    fn hand(&self, seat: Seat) -> Vec<&'static str> {
+        self.view(seat).hand.iter().map(|c| c.name()).collect()
+    }
+    /// There is one of each card, so a card in a hand must not be named anywhere.
+    fn tells_only(&self, page: &str, other: Seat, name: &str) {
+        for card in self.hand(other) {
+            assert!(!page.contains(card), "{name} holds {card}: {page}");
+        }
+        let v = self.view(other);
+        let line = format!(
+            ">{name} holds {} cards; {} cards are left to draw.<",
+            v.hand.len(),
+            v.pile
+        );
+        assert!(page.contains(&line), "{line}\n{page}");
+    }
+}
+
 /// The cards the page shows as its reader's hand.
 fn shown(page: &str) -> Vec<String> {
-    let from = page.split_once("<h2>Your ").map_or("", |(_, rest)| rest);
-    let hand = from.split("<h2").next().unwrap_or_default();
+    let parts = [">Your hand</h2>", ">Your cards</h2>"];
+    let from = parts.iter().find_map(|h| page.split_once(h));
+    let hand = from.map_or("", |(_, rest)| rest).split("<h2").next();
+    let hand = hand.unwrap_or_default();
     let cards = hand.split("<li><strong>").skip(1);
     cards
         .map(|c| c.split('<').next().unwrap().to_string())
+        .filter(|c| c != "Nothing to commit or swap")
         .collect()
 }
 
@@ -142,6 +178,7 @@ async fn looked<G: Hands>(
         let me = names.iter().position(|n| *n == handle).unwrap();
         let page = c.get(path).await;
         assert_eq!(page.status, StatusCode::OK);
+        // Collection Deck puts the hands away once it's over.
         if game.placing().is_none() || G::GAME == Commons::GAME {
             let mine = game.hand(Seat(u8::try_from(me).unwrap()));
             assert_eq!(shown(&page.body), mine, "{}", page.body);
@@ -225,6 +262,23 @@ async fn commons_is_played_to_the_end_by_two_people_with_no_hand_shown() {
 #[tokio::test]
 async fn commons_with_four_seats_has_computers_in_the_empty_ones() {
     whole_game::<Commons>("4", commons_pick).await;
+}
+
+/// Now and then a swap, else any commitment or obstacle.
+fn deck_pick(all: &[String], rng: &mut Rng) -> String {
+    let swap = |m: &&String| ('a'..='e').any(|c| m.starts_with(c));
+    let play: Vec<&String> = all.iter().filter(|m| !swap(m)).collect();
+    if play.is_empty() || rng.below(5) == 0 {
+        return any(all, rng).clone();
+    }
+    (*any(&play, rng)).clone()
+}
+
+#[tokio::test]
+async fn collection_deck_is_played_to_the_end_by_two_people_with_no_hand_shown() {
+    for _ in 0..6 {
+        whole_game::<Game>("2", deck_pick).await;
+    }
 }
 
 /// A game to put in the table's place: its opening seed, its rows (seat, action, roll), and where
@@ -405,9 +459,148 @@ async fn in_commons_the_next_hand_is_not_decided_by_anything_stored() {
 }
 
 #[tokio::test]
+async fn in_collection_deck_a_draw_cannot_be_looked_at_and_taken_back() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let (mut alice, mut bob, path) = started_at(&state, Game::GAME, "2").await;
+    for kind in [deck::Kind::Leak, deck::Kind::Denial, deck::Kind::Deception] {
+        let at = found::<Game>(|g| can_use(g, kind).is_some() && g.view(Seat(0)).pile > 5);
+        put(&db, &at).await;
+        let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
+        // Every action there is, each with something after it.
+        let after = ["00", "42", "50", "a5", "d4", "f0"];
+        let sets: Vec<String> = at
+            .game
+            .legal()
+            .iter()
+            .flat_map(|a| after.map(|b| format!("{}{b}", deck::encode_action(a))))
+            .collect();
+        all_refused(&state, mover, &path, &sets).await;
+        looked::<Game>(&db, &mut [&mut alice, &mut bob], &path).await;
+    }
+}
+
+#[tokio::test]
+async fn in_collection_deck_the_next_card_is_not_decided_by_anything_stored() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let (mut alice, mut bob, path) = started_at(&state, Game::GAME, "2").await;
+    // The very first draw, which the opening deal must not decide either, and a later one.
+    for pile in [35, 20] {
+        let at = found::<Game>(|g| g.view(Seat(0)).pile <= pile);
+        let hands = redealt(&db, (&mut alice, &mut bob), &path, &at, "a1").await;
+        assert!(hands.len() > 3, "{hands:?}");
+    }
+    // Nor which card a Leak takes.
+    let at = found::<Game>(|g| can_use(g, deck::Kind::Leak).is_some());
+    let leak = can_use(&at.game, deck::Kind::Leak).unwrap();
+    let victim = Seat(1 - at.game.to_act().unwrap().0);
+    let mut lost = BTreeSet::new();
+    for _ in 0..16 {
+        put(&db, &at).await;
+        let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
+        let page = press(mover, &path, "p", &leak).await;
+        lost.insert(cap(&newest(&page.body), r"discarded ([^.]*)\."));
+    }
+    let held: BTreeSet<_> = at.game.hand(victim).iter().map(|c| c.to_string()).collect();
+    assert!(lost.len() > 1 && lost.is_subset(&held), "{lost:?} {held:?}");
+}
+
+/// How the seat to act could play an obstacle of this kind now.
+fn can_use(g: &Game, kind: deck::Kind) -> Option<String> {
+    let hand = g.view(g.to_act()?).hand;
+    let legal = g.legal();
+    let found = legal.iter().find(|a| match a {
+        deck::Action::Obstacle { hand: at, .. } => {
+            matches!(hand[*at], deck::Card::Obstacle(o) if deck::OBSTACLES[o].kind == kind)
+        }
+        _ => false,
+    });
+    found.map(deck::encode_action)
+}
+
+#[tokio::test]
+async fn collection_deck_tells_each_side_what_happened() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let (mut alice, mut bob, path) = started_at(&state, Game::GAME, "2").await;
+    let solves = |g: &Game| {
+        g.legal().into_iter().find(|a| {
+            let mut after = g.clone();
+            after.apply(a).unwrap();
+            after.view(Seat(0)).solved.len() > g.view(Seat(0)).solved.len()
+        })
+    };
+    let first = |g: &Game| g.legal().first().map(deck::encode_action);
+    type Pick<'a> = Box<dyn Fn(&Game) -> Option<String> + 'a>;
+    let cases: [(Pick, &str); 6] = [
+        (
+            Box::new(|g| first(g).filter(|a| a < &"5".to_string())),
+            r"^WHO committed [A-Z][\w -]+ to [ABC]\.",
+        ),
+        (
+            Box::new(|g| solves(g).as_ref().map(deck::encode_action)),
+            r"^WHO committed [A-Z][\w -]+ to [ABC]\. WHO solved [A-Z][\w -]+ for \d points?\.$",
+        ),
+        (
+            Box::new(|g| can_use(g, deck::Kind::Denial)),
+            r"^WHO played [A-Z][\w -]+ against WHOSE commitment on [ABC]: [A-Z][\w -]+ was discarded\.$",
+        ),
+        (
+            Box::new(|g| can_use(g, deck::Kind::Deception)),
+            r"^WHO played [A-Z][\w -]+ against WHOSE effort on [ABC]: it counts 2 less until solved\.$",
+        ),
+        (
+            Box::new(|g| can_use(g, deck::Kind::Leak)),
+            r"^WHO played [A-Z][\w -]+: THEM discarded [A-Z][\w -]+\.$",
+        ),
+        (
+            Box::new(|g| (g.view(Seat(0)).pile == 20).then(|| "a1".to_string())),
+            r"^WHO swapped 2 cards from hand\.$",
+        ),
+    ];
+    for (pick, told) in &cases {
+        let at = found::<Game>(|g| pick(g).is_some());
+        put(&db, &at).await;
+        let (mover, other) = by_turn(&mut alice, &mut bob, &path).await;
+        let names = [&*mover, &*other].map(|c| format!("@{}", c.jar["n3xu5_session"]));
+        let actor = at.game.to_act().unwrap();
+        let had = at.game.hand(actor);
+        let action = pick(&at.game).unwrap();
+        let ours = press(mover, &path, "p", &action).await.body;
+        let theirs = other.get(&path).await.body;
+        let told = |who: &str, whose: &str, them: &str| {
+            let r = told.replace("WHOSE", whose).replace("WHO", who);
+            format!("({})", r.replace("THEM", them))
+        };
+        cap(
+            &newest(&ours),
+            &told("You", &format!("{}'s", names[1]), &names[1]),
+        );
+        cap(&newest(&theirs), &told(&names[0], "your", "you"));
+        // The other is told how many cards were swapped, never which.
+        if action == "a1" {
+            assert!(had[..2].iter().all(|c| !theirs.contains(c)), "{theirs}");
+        }
+        assert!(theirs.contains("Your turn: commit a method"), "{theirs}");
+        let waiting = format!("{}'s turn: one action. Score: you ", names[1]);
+        assert!(ours.contains(&waiting), "{ours}");
+        assert!(
+            ours.contains("David Clopper"),
+            "the credit is on every page"
+        );
+    }
+}
+
+#[tokio::test]
 async fn in_commons_the_computer_takes_over_and_gives_back() {
     stands_in::<Commons>("2").await;
     stands_in::<Commons>("3").await;
+}
+
+#[tokio::test]
+async fn in_collection_deck_the_computer_takes_over_and_gives_back() {
+    stands_in::<Game>("2").await;
 }
 
 /// Step away and back, twice, looking at both pages each time.
@@ -590,6 +783,9 @@ async fn a_game_is_set_up_only_with_the_seats_it_has() {
         ("commons.standard", "6", "two to four seats"),
         ("commons.standard", "1", "two to four seats"),
         ("commons.isles", "2", "there is no such game"),
+        ("collection.standard", "1", "two seats"),
+        ("collection.standard", "3", "two seats"),
+        ("collection.ring", "2", "there is no such game"),
     ] {
         let form = [("game", game), ("seats", seats)];
         let r = alice.post("/games/friends", &form).await;
@@ -607,5 +803,6 @@ async fn a_game_is_set_up_only_with_the_seats_it_has() {
         list.body
     );
     let games = alice.get("/games").await;
-    assert!(games.body.contains("Commons"), "{}", games.body);
+    let line = ">Play Conquest, Commons or Collection Deck with friends</a>";
+    assert!(games.body.contains(line), "{}", games.body);
 }

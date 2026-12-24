@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use n3xu5_board::Rng;
 use n3xu5_board::commons::Commons;
 use n3xu5_board::conquest::Conquest;
-use n3xu5_board::deck::Illegal;
+use n3xu5_board::deck::{self, Illegal};
 use n3xu5_board::play::Play;
 use n3xu5_board::seat::{MAX_SEATS, Seat};
 use sqlx::SqlitePool;
@@ -66,6 +66,7 @@ macro_rules! of_kind {
         match $kind {
             Conquest::KIND => $f::<Conquest>($($arg),*),
             Commons::KIND => $f::<Commons>($($arg),*),
+            deck::Game::KIND => $f::<deck::Game>($($arg),*),
             _ => Err(AppError::not_found()),
         }
     };
@@ -632,7 +633,7 @@ fn choices() -> Vec<(String, String)> {
         each.map(|(v, words)| (format!("{}.{v}", G::KIND), format!("{}: {words}", G::TITLE)))
             .collect()
     }
-    [of::<Conquest>(), of::<Commons>()].concat()
+    [of::<Conquest>(), of::<Commons>(), of::<deck::Game>()].concat()
 }
 
 pub async fn list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {

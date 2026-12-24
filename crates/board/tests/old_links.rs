@@ -2,6 +2,7 @@
 //! before games with friends came to Commons and Collection Deck).
 
 use n3xu5_board::commons;
+use n3xu5_board::deck;
 use n3xu5_board::play::Play;
 use n3xu5_board::seat::Seat;
 
@@ -48,5 +49,45 @@ fn commons_links_replay_to_the_same_game() {
         ),
     ] {
         assert_eq!(commons_state(link), state, "{link}");
+    }
+}
+
+/// A replayed game of Collection Deck in short: the score, each problem solved and by whom, the
+/// cards left to draw, both hands and who won.
+fn deck_state(link: &str) -> String {
+    let game = deck::replay(link).expect("an old link");
+    let v = game.view(Seat(0));
+    let hands = [0, 1].map(|s| {
+        let names: Vec<&str> = game.view(Seat(s)).hand.iter().map(|c| c.name()).collect();
+        names.join(", ")
+    });
+    let won = v.placing.map(|p| p.groups()[0].clone());
+    format!(
+        "{:?} {:?} {} [{}] [{}] {won:?}",
+        v.score, v.solved, v.pile, hands[0], hands[1]
+    )
+}
+
+#[test]
+fn collection_deck_links_replay_to_the_same_game() {
+    for (link, state) in [
+        (
+            "0000000000000001.31214000413031229140204081613101713250111102f0",
+            "[2, 13] [(11, 0), (1, 1), (3, 1), (2, 1), (0, 1)] 0 [] [] Some([Seat(1)])",
+        ),
+        (
+            "0000000000000002.11714151814132127022501242122222027250220000f0",
+            "[6, 15] [(11, 0), (9, 1), (6, 1), (4, 1), (3, 0), (5, 1), (1, 1)] 0 [] [Shipping manifests, Port imagery] Some([Seat(1)])",
+        ),
+        (
+            "00000000deadbeef.1122024011524010004141413102325092922110f0",
+            "[5, 20] [(2, 1), (10, 1), (11, 1), (0, 1), (1, 1), (4, 0), (5, 1), (3, 1)] 0 [Press leak, Counter-surveillance sweep] [Source exposed, Stolen laptop, Disinformation campaign] Some([Seat(1)])",
+        ),
+        (
+            "0000000000000063.304131305221324132401190",
+            "[3, 4] [(0, 1), (2, 0), (11, 1)] 8 [Planted false documents, Satellite pass, Night-lights imagery, Press monitoring, Recruited official] [Cultivated journalist, Shipping manifests, Telemetry intercept, Allied service exchange, Intercepted call] None",
+        ),
+    ] {
+        assert_eq!(deck_state(link), state, "{link}");
     }
 }

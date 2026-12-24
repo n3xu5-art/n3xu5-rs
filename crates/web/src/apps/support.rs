@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use n3xu5_core::Role;
-use n3xu5_core::policy::{GUEST_MESSAGE_MAX, js_len};
+use n3xu5_core::policy::js_len;
 use sqlx::SqlitePool;
 
 use super::{App, esc};
@@ -38,6 +38,14 @@ fn form(body: &[u8]) -> BTreeMap<String, String> {
 }
 
 /// `ticketForm(f, note)`.
+/// The note shown when a message is over the operator's guest-message limit.
+pub(crate) fn too_long_note(state: &AppState) -> String {
+    format!(
+        "<p class=\"err\">that message is too long ({} characters at most)</p>",
+        crate::util::thousands(state.0.config.limits.mail.guest_message_max_chars)
+    )
+}
+
 fn ticket_form(f: &BTreeMap<String, String>, note: &str) -> Response {
     let v = |k: &str| esc(f.get(k).map_or("", String::as_str));
     doc(
@@ -101,12 +109,9 @@ async fn submit(
     }
     if ["subject", "body", "contact"]
         .iter()
-        .any(|k| js_len(field(k)) > GUEST_MESSAGE_MAX)
+        .any(|k| js_len(field(k)) > state.0.config.limits.mail.guest_message_max_chars)
     {
-        return Ok(ticket_form(
-            &f,
-            "<p class=\"err\">that message is too long (10,000 characters at most)</p>",
-        ));
+        return Ok(ticket_form(&f, &too_long_note(&state)));
     }
     let token = crate::idp::new_token();
     let db = state.db().await;
@@ -302,13 +307,13 @@ async fn thread(
                 "<p class=\"err\">reply required</p>",
             ));
         }
-        if js_len(text) > GUEST_MESSAGE_MAX {
+        if js_len(text) > state.0.config.limits.mail.guest_message_max_chars {
             let msgs = messages(&db, ticket.id).await?;
             return Ok(thread_page(
                 &ticket,
                 &msgs,
                 is_admin,
-                "<p class=\"err\">that message is too long (10,000 characters at most)</p>",
+                &too_long_note(&state),
             ));
         }
         let author = if is_admin {

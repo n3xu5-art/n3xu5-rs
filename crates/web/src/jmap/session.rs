@@ -44,14 +44,9 @@ pub const WELL_KNOWN: &str = "/.well-known/jmap";
 pub const CORE: &str = "urn:ietf:params:jmap:core";
 pub const MAIL: &str = "urn:ietf:params:jmap:mail";
 
-/// The core limits (RFC 8620 §2), as JMAP.md §5 sets them.
+/// The core limits (RFC 8620 §2) are the operator's (`limits.jmap`; JMAP.md §5 set the
+/// defaults), except uploads, which this server doesn't take.
 pub const MAX_SIZE_UPLOAD: u64 = 0;
-pub const MAX_CONCURRENT_UPLOAD: u64 = 1;
-pub const MAX_SIZE_REQUEST: u64 = 1_000_000;
-pub const MAX_CONCURRENT_REQUESTS: u64 = 4;
-pub const MAX_CALLS_IN_REQUEST: u64 = 16;
-pub const MAX_OBJECTS_IN_GET: u64 = 500;
-pub const MAX_OBJECTS_IN_SET: u64 = 500;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -154,7 +149,14 @@ pub(crate) async fn object_for(
         .fetch_optional(&state.db().await)
         .await?;
     let (_, own) = origins(state, coop);
-    Ok(handle.map(|h| object(user, &format!("{h}@{}", mail_domain(state, coop)), &own)))
+    Ok(handle.map(|h| {
+        object(
+            user,
+            &format!("{h}@{}", mail_domain(state, coop)),
+            &own,
+            &state.0.config.limits.jmap,
+        )
+    }))
 }
 
 async fn session(State(state): State<AppState>, req: Request) -> Result<Response, AppError> {
@@ -180,18 +182,18 @@ async fn session(State(state): State<AppState>, req: Request) -> Result<Response
 }
 
 /// The session object for `user`, whose address is `username`, on the co-op at `origin`.
-pub fn object(user: UserId, username: &str, origin: &str) -> Value {
+pub fn object(user: UserId, username: &str, origin: &str, l: &crate::limits::JmapLimits) -> Value {
     let id = account_id(user);
     let mut o = json!({
         "capabilities": {
             CORE: {
                 "maxSizeUpload": MAX_SIZE_UPLOAD,
-                "maxConcurrentUpload": MAX_CONCURRENT_UPLOAD,
-                "maxSizeRequest": MAX_SIZE_REQUEST,
-                "maxConcurrentRequests": MAX_CONCURRENT_REQUESTS,
-                "maxCallsInRequest": MAX_CALLS_IN_REQUEST,
-                "maxObjectsInGet": MAX_OBJECTS_IN_GET,
-                "maxObjectsInSet": MAX_OBJECTS_IN_SET,
+                "maxConcurrentUpload": l.max_concurrent_uploads,
+                "maxSizeRequest": l.max_size_request,
+                "maxConcurrentRequests": l.max_concurrent_requests,
+                "maxCallsInRequest": l.max_calls_in_request,
+                "maxObjectsInGet": l.max_objects_in_get,
+                "maxObjectsInSet": l.max_objects_in_set,
                 "collationAlgorithms": [],
             },
             MAIL: {},
@@ -242,7 +244,12 @@ mod tests {
 
     #[test]
     fn the_object_names_one_account_and_urls_on_the_given_origin() {
-        let o = object(UserId(7), "ada@n3xu5.art", "https://n3xu5.art");
+        let o = object(
+            UserId(7),
+            "ada@n3xu5.art",
+            "https://n3xu5.art",
+            &Default::default(),
+        );
         let id = account_id(UserId(7));
         assert_eq!(o["primaryAccounts"][MAIL], id.as_str());
         assert_eq!(o["accounts"][&id]["name"], "ada@n3xu5.art");
@@ -254,11 +261,21 @@ mod tests {
         let s = o["state"].as_str().unwrap().to_string();
         assert_eq!(
             s,
-            object(UserId(7), "ada@n3xu5.art", "https://n3xu5.art")["state"]
+            object(
+                UserId(7),
+                "ada@n3xu5.art",
+                "https://n3xu5.art",
+                &Default::default()
+            )["state"]
         );
         assert_ne!(
             s,
-            object(UserId(7), "bea@n3xu5.art", "https://n3xu5.art")["state"]
+            object(
+                UserId(7),
+                "bea@n3xu5.art",
+                "https://n3xu5.art",
+                &Default::default()
+            )["state"]
         );
     }
 }

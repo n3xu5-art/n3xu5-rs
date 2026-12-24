@@ -24,7 +24,7 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use n3xu5_core::Role;
-use n3xu5_core::policy::{GUEST_MESSAGE_MAX, js_len};
+use n3xu5_core::policy::js_len;
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteRow;
@@ -93,11 +93,9 @@ async fn ensure_personal(db: &SqlitePool, project: &str, sess: &Session) -> Resu
     Ok(())
 }
 
-/// `userProjectIds`: every project for an admin, else the ones with a `crew:` grant, plus the
-/// member's own calendar.
-/// Event titles and locations are bounded (audit 2026-11-11 §3.8); the description shares
-/// the guest-message limit, counted as RS-98 counts it (UTF-16 units, JS string length).
-const EVENT_TEXT_MAX: usize = 200;
+// Event titles and locations are bounded (audit 2026-11-11 §3.8) by
+// `limits.calendar.max_event_text_chars`; the description shares the guest-message limit,
+// counted as RS-98 counts it (UTF-16 units, JS string length).
 
 fn grouped(n: usize) -> String {
     let s = n.to_string();
@@ -111,7 +109,12 @@ fn grouped(n: usize) -> String {
     out
 }
 
-fn event_too_long(title: &str, location: &str, descr: &str) -> Option<String> {
+fn event_too_long(
+    l: &crate::limits::Limits,
+    title: &str,
+    location: &str,
+    descr: &str,
+) -> Option<String> {
     let field = |name: &str, v: &str, max: usize| {
         (js_len(v) > max).then(|| {
             format!(
@@ -120,11 +123,14 @@ fn event_too_long(title: &str, location: &str, descr: &str) -> Option<String> {
             )
         })
     };
-    field("title", title, EVENT_TEXT_MAX)
-        .or_else(|| field("location", location, EVENT_TEXT_MAX))
-        .or_else(|| field("description", descr, GUEST_MESSAGE_MAX))
+    let most = l.calendar.max_event_text_chars;
+    field("title", title, most)
+        .or_else(|| field("location", location, most))
+        .or_else(|| field("description", descr, l.mail.guest_message_max_chars))
 }
 
+/// `userProjectIds`: every project for an admin, else the ones with a `crew:` grant, plus the
+/// member's own calendar.
 async fn project_ids(db: &SqlitePool, user_id: i64, role: Role) -> Result<Vec<String>, AppError> {
     let mut ids: Vec<String> = if role == Role::Admin {
         sqlx::query_scalar("SELECT id FROM projects WHERE id NOT LIKE 'me:%' ORDER BY id")
@@ -433,7 +439,9 @@ async fn web(
             f
         };
         match path {
-            "/cal/event" => return create(&db, sess, &headers, form()).await,
+            "/cal/event" => {
+                return create(&db, &state.0.config.limits, sess, &headers, form()).await;
+            }
             "/cal/action" => return action(&db, sess, &headers, form()).await,
             "/cal/token" if query_param(&uri, "regen").as_deref() == Some("1") => {
                 if !origin_ok(&headers) {
@@ -822,6 +830,7 @@ type Form = std::collections::HashMap<String, String>;
 /// `calCreate`.
 async fn create(
     db: &SqlitePool,
+    limits: &crate::limits::Limits,
     sess: &Session,
     headers: &HeaderMap,
     f: Form,
@@ -845,7 +854,7 @@ async fn create(
             None,
         ));
     };
-    if let Some(msg) = event_too_long(get("title"), get("location"), get("descr")) {
+    if let Some(msg) = event_too_long(limits, get("title"), get("location"), get("descr")) {
         return Ok(cal_page(
             &format!(
                 "<h1>calendar</h1><p class=\"err\">{}</p><p><a href=\"/cal\">← back</a></p>",
@@ -1323,12 +1332,13 @@ async fn api_event_create(
 ) -> Result<Response, AppError> {
     let sess = try_r!(super::json_session(&app, &headers));
     let b = body_of(&headers, &bytes);
-    event_create(&state.db().await, sess, &b).await
+    event_create(&state.db().await, &state.0.config.limits, sess, &b).await
 }
 
 /// `POST /api/cal/event`'s body for `sess`, also `crate::mcp`'s `create_event`.
 pub(crate) async fn event_create(
     db: &SqlitePool,
+    limits: &crate::limits::Limits,
     sess: &Session,
     b: &Body,
 ) -> Result<Response, AppError> {
@@ -1340,7 +1350,12 @@ pub(crate) async fn event_create(
         )
         .into_response());
     }
-    if let Some(msg) = event_too_long(&text(f("title")), &text(f("location")), &text(f("descr"))) {
+    if let Some(msg) = event_too_long(
+        limits,
+        &text(f("title")),
+        &text(f("location")),
+        &text(f("descr")),
+    ) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, msg.as_str()).into_response());
     }
     let db = db.clone();
@@ -1398,12 +1413,13 @@ async fn api_event_update(
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
-    event_update(&state.db().await, sess, &b).await
+    event_update(&state.db().await, &state.0.config.limits, sess, &b).await
 }
 
 /// `PUT /api/cal/event`'s body for `sess`, also `crate::mcp`'s `update_event`.
 pub(crate) async fn event_update(
     db: &SqlitePool,
+    limits: &crate::limits::Limits,
     sess: &Session,
     b: &Body,
 ) -> Result<Response, AppError> {
@@ -1420,6 +1436,7 @@ pub(crate) async fn event_update(
     }
     // Each present key (`!== undefined`, so a JSON null counts) becomes a SET.
     if let Some(msg) = event_too_long(
+        limits,
         &b.get("title").map_or_else(String::new, |v| text(Some(v))),
         &b.get("location")
             .map_or_else(String::new, |v| text(Some(v))),
@@ -1709,26 +1726,36 @@ mod tests {
     #[test]
     fn event_too_long_names_the_field_and_the_limit() {
         let short = "ok";
-        assert_eq!(event_too_long("a".repeat(200).as_str(), short, short), None);
+        let l = crate::limits::Limits::default();
         assert_eq!(
-            event_too_long("a".repeat(201).as_str(), short, short).as_deref(),
+            event_too_long(&l, "a".repeat(200).as_str(), short, short),
+            None
+        );
+        assert_eq!(
+            event_too_long(&l, "a".repeat(201).as_str(), short, short).as_deref(),
             Some("that title is too long (200 characters at most)")
         );
         assert_eq!(
-            event_too_long(short, "a".repeat(201).as_str(), short).as_deref(),
+            event_too_long(&l, short, "a".repeat(201).as_str(), short).as_deref(),
             Some("that location is too long (200 characters at most)")
         );
         assert_eq!(
-            event_too_long(short, short, "a".repeat(GUEST_MESSAGE_MAX + 1).as_str()).as_deref(),
+            event_too_long(
+                &l,
+                short,
+                short,
+                "a".repeat(l.mail.guest_message_max_chars + 1).as_str()
+            )
+            .as_deref(),
             Some("that description is too long (10,000 characters at most)")
         );
         // Lengths count like JavaScript's (UTF-16 units), as RS-98 did for /support.
         assert_eq!(
-            event_too_long("🦀".repeat(101).as_str(), short, short).as_deref(),
+            event_too_long(&l, "🦀".repeat(101).as_str(), short, short).as_deref(),
             Some("that title is too long (200 characters at most)")
         );
         assert_eq!(
-            event_too_long("🦀".repeat(100).as_str(), short, short),
+            event_too_long(&l, "🦀".repeat(100).as_str(), short, short),
             None
         );
     }

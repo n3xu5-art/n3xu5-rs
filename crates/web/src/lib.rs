@@ -19,6 +19,7 @@ pub mod idp;
 pub mod idp_theme;
 pub mod jmap;
 pub mod join;
+pub mod limits;
 pub mod mail_bridge;
 pub mod mailer;
 pub mod map;
@@ -90,7 +91,7 @@ pub fn router(state: AppState) -> Router {
         .merge(jmap::routes())
         .merge(mcp::routes())
         .merge(mail_bridge::routes())
-        .merge(apps::routes());
+        .merge(apps::routes(&state.0.config.limits));
     if state.0.config.test_mode {
         app = app.route("/__test/reset", post(test_reset));
     }

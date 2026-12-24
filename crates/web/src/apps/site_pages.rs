@@ -37,8 +37,17 @@ use crate::site_token::{Role, role_on};
 use crate::state::AppState;
 use crate::util::{form_pairs, is_form};
 
-/// A pending request older than this can't be approved (§5.1: `expired`).
-const REQUEST_LIFE_SECS: i64 = 14 * 24 * 3600;
+/// How long a pending request lasts before it can't be approved (§5.1: `expired`): the
+/// operator's `limits.sites.golive_expires_days`, the same setting `sites` reads.
+fn request_life_secs(state: &AppState) -> i64 {
+    state
+        .0
+        .config
+        .limits
+        .sites
+        .golive_expires_days
+        .saturating_mul(86_400)
+}
 /// Rows shown per list on a site's page.
 const SHOWN: i64 = 50;
 /// Paths shown per kind of change on the approval page.
@@ -402,7 +411,7 @@ async fn site_page(
           WHERE g.site_id = ? AND g.state = 'pending' AND g.asked_at > ?",
     )
     .bind(s.id)
-    .bind(now() - REQUEST_LIFE_SECS)
+    .bind(now() - request_life_secs(state))
     .fetch_all(&db)
     .await?;
     for (r, v, by, at) in &pending {
@@ -862,10 +871,11 @@ struct Proposal {
 }
 
 /// The version a request or a `/drafts/{v}` page is about, if it can still go live: a request
-/// that's pending and under 14 days old; a version that's a finished draft or was live, isn't
+/// that's pending and not yet expired; a version that's a finished draft or was live, isn't
 /// live now, and holds every file it names.
 async fn proposal(
     db: &SqlitePool,
+    life_secs: i64,
     s: &SiteInfo,
     ask: Ask,
     v: i64,
@@ -890,10 +900,8 @@ async fn proposal(
                     _ => "A newer request replaced this one.",
                 }));
             }
-            if at <= now() - REQUEST_LIFE_SECS {
-                return Ok(Err(
-                    "This request is more than 14 days old. Ask again from WebCraft.",
-                ));
+            if at <= now() - life_secs {
+                return Ok(Err("This request has expired. Ask again from WebCraft."));
             }
             Proposal {
                 version,
@@ -1117,7 +1125,7 @@ async fn approval(
             StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,
         ));
     }
-    let p = match proposal(&db, &s, ask, v).await? {
+    let p = match proposal(&db, request_life_secs(state), &s, ask, v).await? {
         Ok(p) => p,
         Err(why) => return Ok(stop(why, StatusCode::CONFLICT)),
     };

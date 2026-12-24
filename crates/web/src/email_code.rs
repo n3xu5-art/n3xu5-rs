@@ -32,8 +32,6 @@ use crate::state::AppState;
 use crate::{ClientIp, Tenant};
 
 const CODE_TTL_SECS: i64 = 600;
-const RESEND_COOLDOWN_SECS: i64 = 60;
-const MAX_TRIES: i64 = 5;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -132,7 +130,7 @@ async fn send_code(
         "SELECT sent_at FROM email_codes WHERE factor_id = ? AND sent_at > unixepoch() - ?",
     )
     .bind(factor_id)
-    .bind(RESEND_COOLDOWN_SECS)
+    .bind(state.0.config.limits.sign_in.email_code_resend_secs)
     .fetch_optional(db)
     .await?;
     if recent.is_some() {
@@ -194,7 +192,12 @@ async fn send_code(
 }
 
 /// Spend the factor's live code if `code` matches; a wrong code uses up one try.
-async fn spend(db: &SqlitePool, factor_id: i64, code: &str) -> Result<bool, AppError> {
+async fn spend(
+    db: &SqlitePool,
+    l: &crate::limits::SignInLimits,
+    factor_id: i64,
+    code: &str,
+) -> Result<bool, AppError> {
     let hit: Option<i64> = sqlx::query_scalar(
         "DELETE FROM email_codes
           WHERE factor_id = ? AND code_hash = ? AND expires_at > unixepoch() AND attempts < ?
@@ -202,7 +205,7 @@ async fn spend(db: &SqlitePool, factor_id: i64, code: &str) -> Result<bool, AppE
     )
     .bind(factor_id)
     .bind(code_hash(factor_id, code))
-    .bind(MAX_TRIES)
+    .bind(l.email_code_tries)
     .fetch_optional(db)
     .await?;
     if hit.is_some() {
@@ -485,7 +488,7 @@ async fn confirm(
             Some("slow down"),
         );
     }
-    match spend(&db, factor_id, &f.code).await {
+    match spend(&db, &state.0.config.limits.sign_in, factor_id, &f.code).await {
         Ok(true) => {}
         Ok(false) => {
             return code_page(
@@ -618,7 +621,7 @@ async fn verify(
             Some("slow down"),
         );
     }
-    match spend(&db, factor.id, &f.code).await {
+    match spend(&db, &state.0.config.limits.sign_in, factor.id, &f.code).await {
         Ok(true) => crate::idp::complete_response(&state, &db, &s, "email_code").await,
         Ok(false) => {
             crate::idp::wrong_factor(

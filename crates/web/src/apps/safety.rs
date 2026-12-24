@@ -11,7 +11,7 @@
 //!    by handle or mail address, or by an address that serves nothing, is **not** held, only
 //!    listed for the operator, who holds them from `/admin/safety` if the report is real (Nova,
 //!    12-01 and 12-02: otherwise anyone could freeze anyone). A report naming more than
-//!    [`MAX_AUTO_HOLDS`] things holds none of them and lists them all, and a second report of
+//!    `limits.abuse.max_auto_holds` things holds none of them and lists them all, and a second report of
 //!    something already held adds to the record, not a second hold;
 //! 2. **log**: a `safety_events` row with the category, the ticket, the item ids and the time,
 //!    never content and never the reporter's words;
@@ -41,9 +41,9 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::state::AppState;
 
-/// More distinct things than this in one report and none is held automatically: all are listed
-/// for the operator (D-55). A real report rarely names more; a long list is the abuse case.
-pub const MAX_AUTO_HOLDS: usize = 5;
+// More distinct things than `limits.abuse.max_auto_holds` in one report and none is held
+// automatically: all are listed for the operator (D-55). A real report rarely names more; a
+// long list is the abuse case.
 
 /// A member page a report points at: the member's handle and the page slug (`""` the homepage,
 /// `"*"` the member as a whole, which only a listed target names).
@@ -358,7 +358,8 @@ pub async fn on_csam_report(
     let found = named(state, db, where_).await?;
     let by_address: Vec<&(i64, String, bool)> = found.iter().filter(|(_, _, a)| *a).collect();
     // D-55: past the cap nothing is held automatically; every member named is listed instead.
-    let over_cap = by_address.len() > MAX_AUTO_HOLDS;
+    let most = state.0.config.limits.abuse.max_auto_holds;
+    let over_cap = by_address.len() > most;
     let held: Vec<&(i64, String, bool)> = if over_cap { Vec::new() } else { by_address };
     let mut named_only: Vec<i64> = Vec::new();
     for (u, _, a) in &found {
@@ -399,7 +400,7 @@ pub async fn on_csam_report(
     tx.commit().await?;
     let named_note = if over_cap {
         format!(
-            " The report named more than {MAX_AUTO_HOLDS} things, so none was held automatically: {} member(s) listed on /admin/safety.",
+            " The report named more than {most} things, so none was held automatically: {} member(s) listed on /admin/safety.",
             named_only.len()
         )
     } else if named_only.is_empty() {

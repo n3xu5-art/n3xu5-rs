@@ -47,12 +47,10 @@ const RESOURCE_METADATA_BARE: &str = "/.well-known/oauth-protected-resource";
 
 /// Protocol versions this server speaks; the newest is offered when the client's isn't here.
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
-/// Longest range `list_events` and `free_busy` look at.
-const MAX_RANGE_SECS: i64 = 366 * 86_400;
+// The longest range `list_events` and `free_busy` look at, and the most occurrences one
+// `list_events` answer carries, are the operator's (`limits.calendar`).
 /// `list_events` and `free_busy` with no `end`: a week from `start`.
 const DEFAULT_RANGE_SECS: i64 = 7 * 86_400;
-/// Most occurrences one `list_events` answer carries.
-const MAX_OCCURRENCES: usize = 500;
 /// Origins a browser-based client may call from. Claude's connectors call from its servers and
 /// send none; a request that names any other origin is refused (MCP: DNS rebinding).
 const ALLOWED_ORIGINS: [&str; 2] = ["https://claude.ai", "https://claude.com"];
@@ -170,7 +168,7 @@ async fn endpoint(State(state): State<AppState>, req: Request) -> Response {
     let Ok(bytes) = axum::body::to_bytes(body, 1 << 20).await else {
         return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too large").into_response();
     };
-    handle(&db, &sess, &bytes).await
+    handle(&db, &state.0.config.limits, &sess, &bytes).await
 }
 
 fn rpc_response(v: Value) -> Response {
@@ -189,7 +187,12 @@ fn rpc_error(id: Value, code: i64, message: &str) -> Response {
 }
 
 /// One JSON-RPC message from `bytes`, answered.
-pub async fn handle(db: &SqlitePool, sess: &Session, bytes: &Bytes) -> Response {
+pub async fn handle(
+    db: &SqlitePool,
+    limits: &crate::limits::Limits,
+    sess: &Session,
+    bytes: &Bytes,
+) -> Response {
     let Ok(msg) = serde_json::from_slice::<Value>(bytes) else {
         return rpc_error(Value::Null, -32700, "parse error");
     };
@@ -212,7 +215,7 @@ pub async fn handle(db: &SqlitePool, sess: &Session, bytes: &Bytes) -> Response 
         "initialize" => Ok(initialize(&params)),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
-        "tools/call" => call(db, sess, &params).await,
+        "tools/call" => call(db, limits, sess, &params).await,
         _ => return rpc_error(id, -32601, "method not found"),
     };
     match result {
@@ -400,7 +403,10 @@ fn arg_id(args: &Map<String, Value>) -> Option<i64> {
     .filter(|&n| n > 0)
 }
 
-fn range(args: &Map<String, Value>) -> Result<(i64, i64), String> {
+fn range(
+    args: &Map<String, Value>,
+    l: &crate::limits::CalendarLimits,
+) -> Result<(i64, i64), String> {
     let start = match arg_str(args, "start") {
         Some(s) => parse_instant(s)?,
         None => crate::util::now_secs() as i64,
@@ -412,8 +418,11 @@ fn range(args: &Map<String, Value>) -> Result<(i64, i64), String> {
     if end < start {
         return Err("end is before start".into());
     }
-    if end - start > MAX_RANGE_SECS {
-        return Err("that range is longer than a year: ask for less".into());
+    if end - start > l.max_range_days.saturating_mul(86_400) {
+        return Err(format!(
+            "that range is longer than {} days: ask for less",
+            l.max_range_days
+        ));
     }
     Ok((start, end))
 }
@@ -553,6 +562,7 @@ fn api_body(args: &Map<String, Value>, creating: bool, sess: &Session) -> Result
 
 async fn call(
     db: &SqlitePool,
+    limits: &crate::limits::Limits,
     sess: &Session,
     params: &Map<String, Value>,
 ) -> Result<Value, AppError> {
@@ -564,15 +574,15 @@ async fn call(
         .unwrap_or(&empty);
     match name {
         "list_events" => {
-            let (from, to) = match range(args) {
+            let (from, to) = match range(args, &limits.calendar) {
                 Ok(r) => r,
                 Err(e) => return Ok(tool_err(&e)),
             };
             let all = calendar::occurrences(db, sess, from, to).await?;
-            let truncated = all.len() > MAX_OCCURRENCES;
+            let truncated = all.len() > limits.calendar.max_occurrences;
             let events: Vec<Value> = all
                 .iter()
-                .take(MAX_OCCURRENCES)
+                .take(limits.calendar.max_occurrences)
                 .map(occurrence_json)
                 .collect();
             Ok(ok(json!({
@@ -584,7 +594,7 @@ async fn call(
             })))
         }
         "free_busy" => {
-            let (from, to) = match range(args) {
+            let (from, to) = match range(args, &limits.calendar) {
                 Ok(r) => r,
                 Err(e) => return Ok(tool_err(&e)),
             };
@@ -620,14 +630,14 @@ async fn call(
         }
         "create_event" => match api_body(args, true, sess) {
             Ok(b) => Ok(tool_reply(
-                from_api(calendar::event_create(db, sess, &b).await).await?,
+                from_api(calendar::event_create(db, limits, sess, &b).await).await?,
             )),
             Err(e) => Ok(tool_err(&e)),
         },
         "update_event" => match api_body(args, false, sess) {
             Ok(b) if b.len() == 1 => Ok(tool_err("give at least one field to change")),
             Ok(b) => Ok(tool_reply(
-                from_api(calendar::event_update(db, sess, &b).await).await?,
+                from_api(calendar::event_update(db, limits, sess, &b).await).await?,
             )),
             Err(e) => Ok(tool_err(&e)),
         },

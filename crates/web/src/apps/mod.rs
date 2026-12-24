@@ -67,14 +67,14 @@ pub mod sites;
 pub mod sneakernet;
 pub mod support;
 
-pub fn routes() -> Router<AppState> {
+pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
     Router::new()
         .merge(hub::routes())
         .merge(craft::routes())
         .merge(drive::routes())
         .merge(group_drive::routes())
         .merge(games::routes())
-        .merge(sneakernet::routes())
+        .merge(sneakernet::routes(limits))
         .merge(board::routes())
         .merge(support::routes())
         .merge(finances::routes())
@@ -85,14 +85,14 @@ pub fn routes() -> Router<AppState> {
         .merge(calendar::routes())
         .merge(chat::routes())
         .merge(files::routes())
-        .merge(groups::routes())
-        .merge(mail::routes())
+        .merge(groups::routes(limits))
+        .merge(mail::routes(limits))
         .merge(mail_send::routes())
         .merge(settings::routes())
         .merge(policy::routes())
         .merge(learn::routes())
         .merge(safety::routes())
-        .merge(sites::routes())
+        .merge(sites::routes(limits))
         .merge(site_pages::routes())
         .merge(export::routes())
 }

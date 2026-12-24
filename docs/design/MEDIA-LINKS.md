@@ -170,3 +170,46 @@ Against a real Jellyfin, since the tests use a stand-in: `docker run jellyfin/je
 test mode with `[media] networks = ["127.0.0.0/8"]`, then: connect it with a code; add a member; open
 the address in a browser as them and play something; ask for a code with the app and approve it; open
 `/Videos/<id>/stream?static=true` from another address and get 401; remove them and get 401.
+
+## 10. Proposed: an invitation in one tap (2026-12-24, not built)
+
+Nova, 12-23: people who are sent a link mostly want the shows to work, not another account, but each
+login should still be a n3xu5 account they can use later.
+
+**Today,** walked in Chromium at a phone's size, from an invitation to a film's page, with no account:
+the invitation; the sign-up form (four fields, a PGP key among them); a welcome page; *back to the
+message to open the invitation again*; the invitation again; sign-in (handle and password again); Join;
+the Watch page; Jellyfin. Seven screens before Jellyfin, six fields shown, seven taps. A TV adds
+Jellyfin's address, Quick Connect, and two more screens on the phone.
+
+**Proposed.**
+
+1. Nova types who it is for ("Sam") and makes the link.
+2. Sam opens it. One screen: *"Nova shared their films with you, Sam."* One button: **Start watching**.
+   Under it, in plain sight and not in small print: *this also makes you a n3xu5 account called sam,
+   which only watches until you finish it. Tapping agrees to the terms; you need to be 16.* A
+   **change** link for the name.
+3. Jellyfin opens.
+
+For a TV, the same screen has a second way, **On a TV**: the address to type, and a box for the six
+digits. No Watch page, no second approval, because Sam started both ends a moment ago.
+
+**The account** is a real one with no password (`split::NO_PASSWORD`, as accounts made through a
+provider have), marked unfinished:
+
+- It can open `/watch` and nothing else: no mail, forum, files, pages or sign-in to other sites. So it
+  is worth nothing to a spammer, and what a lost link gives away is Nova's films.
+- **Way back in:** Jellyfin's own session doesn't run out, so mostly none is needed. If it is, Nova
+  presses **Send a new link** beside Sam's name. That works only until Sam finishes the account, after
+  which nobody but Sam can.
+- **Finishing it** is one page: choose a password or a passkey, keep or change the handle, see the ways
+  to recover it. Everything else opens then. A quiet line on `/watch` offers it, never before a film.
+
+**What can't be skipped.** Sam has to be told there is an account and agree to the terms themselves:
+Nova can't agree for them, which is why it is Sam's tap and not Nova's that makes it. The terms say 16.
+Nobody checks, so Nova shouldn't send links to children: a child watches on a parent's sign-in.
+
+**What it changes in the sign-in** (so it needs the separate review): a session opened by an invitation
+in place of a password; the unfinished mark, refused everywhere but `/watch`; Nova's new links for
+unfinished accounts. An invitation then *is* a way in, so it stays one use, is shown once, runs out,
+and is spent by the button and not by opening it, or a chat app's preview would use it up.

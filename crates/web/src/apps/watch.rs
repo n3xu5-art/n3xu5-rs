@@ -298,9 +298,10 @@ async fn yours(
     if link.api_key_sealed.is_none() || media.connecting(link.id).is_some() {
         if let Some((_, code)) = media.connecting(link.id) {
             b.push_str(&format!(
-                "<form method=\"post\" action=\"/watch/server\"><p>In your own Jellyfin, signed in as an administrator, open your user menu, choose <b>Quick Connect</b> and enter:</p>\
+                "<form method=\"post\" action=\"/watch/server\"><p>In your own Jellyfin, signed in as an administrator, tap your picture at the top right. <b>Quick Connect</b> is in the menu that opens, just above <b>Sign Out</b>. (It isn't under Settings.) Enter:</p>\
                  <h1>{}</h1><button name=\"do\" value=\"connected\">I've entered it</button> \
-                 <button name=\"do\" value=\"connect\">Show a new code</button></form>",
+                 <button name=\"do\" value=\"connect\">Show a new code</button>\
+                 <p class=\"hint\">No such menu? In a browser, open your Jellyfin's address with <code>/web/#/quickconnect</code> after it. If it asks which user, choose yourself.</p></form>",
                 spaced(&code)
             ));
         } else {

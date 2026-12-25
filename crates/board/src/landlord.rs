@@ -196,6 +196,8 @@ pub struct Step {
     pub to: u8,
     /// It reaches or passes the beginning point, for wages.
     pub around: bool,
+    /// The lot the throw came to, when two checkers there make this one stop short of it.
+    pub full: Option<u8>,
 }
 
 /// What the seat to act has to decide.
@@ -232,6 +234,8 @@ pub enum Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Note {
     Threw(u8, u8),
+    /// Two checkers stand on this lot, so the next move stops short of it.
+    Full(u8),
     /// The checker came to stand on this space.
     Moved(u8),
     Paid {
@@ -438,6 +442,7 @@ impl Landlord {
     fn step_of(&self, throw: u8, way: Way) -> Step {
         let at = self.me().at;
         let mut count = throw + if way.pass { PASS } else { 0 };
+        let mut full = None;
         loop {
             let to = if way.back {
                 (at + SPACES - count) % SPACES
@@ -446,11 +451,12 @@ impl Landlord {
             };
             // A lot holds two: a third stops one space short.
             if count > 0 && space(to).rent() > 0 && self.sharing(to).1 {
+                full.get_or_insert(to);
                 count -= 1;
                 continue;
             }
             let around = !way.back && at + count >= SPACES && !self.home();
-            return Step { to, around };
+            return Step { to, around, full };
         }
     }
 
@@ -478,7 +484,7 @@ impl Landlord {
     }
 
     /// The seat's cash once it has been paid for this step's time around.
-    fn cash_after(&self, step: Step) -> i64 {
+    pub fn cash_after(&self, step: Step) -> i64 {
         let me = self.me();
         let wages = if step.around {
             WAGES - me.notes * INTEREST
@@ -489,7 +495,7 @@ impl Landlord {
     }
 
     /// Whether this step takes the last player around for the last time, which ends the game.
-    fn last(&self, step: Step) -> bool {
+    pub fn last(&self, step: Step) -> bool {
         let short: u32 = self
             .players
             .iter()
@@ -498,8 +504,8 @@ impl Landlord {
         step.around && short == 1
     }
 
-    /// Whom stopping at `at` pays, and how much.
-    fn bill(&self, at: u8) -> (Purse, i64) {
+    /// Whom stopping at `at` pays, and how much, for the seat to act.
+    pub fn bill(&self, at: u8) -> (Purse, i64) {
         let owner = self.owner(at);
         if owner == Some(self.turn) {
             return (Purse::Bank, 0);
@@ -638,6 +644,7 @@ impl Landlord {
         let me = self.me_mut();
         me.at = step.to;
         me.poor = false;
+        self.notes.extend(step.full.map(Note::Full));
         self.notes.push(Note::Moved(step.to));
         if step.around {
             self.me_mut().laps += 1;
@@ -709,16 +716,6 @@ impl Landlord {
             _ if can(Action::Buy) => Action::Buy,
             _ => Action::Decline,
         })
-    }
-
-    /// Play every turn that isn't seat 0's, with the greedy computer, until seat 0 is to act or
-    /// the game is over.
-    pub fn play_computers(&mut self) -> Result<(), Illegal> {
-        while self.to_act().is_some_and(|s| s != Seat(0)) {
-            let action = self.greedy().ok_or(Illegal("the computer has no action"))?;
-            self.apply(&action)?;
-        }
-        Ok(())
     }
 }
 
@@ -904,14 +901,31 @@ pub fn decode(s: &str) -> Result<Link, Illegal> {
 /// Decode `s` and play it: seat 0 takes each action in turn, the computers answer, and the first
 /// illegal action is refused. The game comes back with seat 0 to act, or over.
 pub fn replay(s: &str) -> Result<Landlord, Illegal> {
+    replay_each(s, |_, _, _| {})
+}
+
+/// [`replay`], showing every action to `each` as (before, action, after).
+pub fn replay_each(
+    s: &str,
+    mut each: impl FnMut(&Landlord, &Action, &Landlord),
+) -> Result<Landlord, Illegal> {
     let (seed, setup, seats, actions) = decode(s)?;
     let mut game = Landlord::new(seed, setup, seats)?;
-    game.play_computers()?;
-    for a in &actions {
-        game.apply(a)?;
-        game.play_computers()?;
+    let mut mine = actions.iter().copied();
+    loop {
+        let next = match game.to_act() {
+            Some(Seat(0)) => mine.next(),
+            Some(_) => game.greedy(),
+            None if mine.next().is_some() => return Err(Illegal("the game is over")),
+            None => None,
+        };
+        let Some(a) = next else {
+            return Ok(game);
+        };
+        let before = game.clone();
+        game.apply(&a)?;
+        each(&before, &a, &game);
     }
-    Ok(game)
 }
 
 #[cfg(test)]
@@ -1180,8 +1194,9 @@ mod tests {
         g.players[1].at = lot(19);
         g.players[2].at = lot(19);
         let notes = throw(&mut g, 2, 3);
-        assert_eq!(notes[1], Note::Moved(lot(19) - 1));
-        assert_eq!(notes[2], paid(P0, Purse::Treasury, FIVE), "clothing");
+        assert_eq!(notes[1], Note::Full(lot(19)));
+        assert_eq!(notes[2], Note::Moved(lot(19) - 1));
+        assert_eq!(notes[3], paid(P0, Purse::Treasury, FIVE), "clothing");
         // One short of lot 1 is the beginning point, which is still once around.
         let mut g = from(38, 100);
         g.players[1].at = 1;
@@ -1270,6 +1285,7 @@ mod tests {
         let step = Step {
             to: 8,
             around: false,
+            full: None,
         };
         assert_eq!(g.phase(), Phase::Luxury(step));
         assert_eq!(g.players()[0].at, 5, "not moved yet");
@@ -1369,6 +1385,7 @@ mod tests {
         let step = Step {
             to: 17,
             around: false,
+            full: None,
         };
         assert_eq!(g.step(pass), Some(step));
         let mut walks = g.clone();
@@ -1838,7 +1855,10 @@ mod tests {
                 let a = legal[rng.below(legal.len() as u64) as usize];
                 actions.push(a);
                 act(&mut g, a);
-                g.play_computers().expect("they play on");
+                while g.to_act().is_some_and(|s| s != Seat(0)) {
+                    let a = g.greedy().expect("a move");
+                    act(&mut g, a);
+                }
             }
             let link = encode(seed, setup, seats, &actions);
             assert_eq!(decode(&link), Ok((seed, setup, seats, actions)));
@@ -1846,6 +1866,28 @@ mod tests {
             assert_eq!((g.seed(), g.setup()), (seed, setup));
             assert!(link.len() < 2_000, "{}", link.len());
             assert!(replay(&(link + "t")).is_err(), "it's over");
+        }
+    }
+
+    #[test]
+    fn a_replay_shows_every_action_with_the_game_before_and_after() {
+        let mut g = replay(&encode(7, Setup::PATENT, 3, &[])).expect("a game");
+        let mut mine = String::new();
+        for _ in 0..40 {
+            let a = g.greedy().expect("a move");
+            mine.push_str(&encode_action(&a));
+            let link = encode(7, Setup::PATENT, 3, &[]) + &mine;
+            let mut last = Landlord::new(7, Setup::PATENT, 3).expect("a game");
+            let mut seats = Vec::new();
+            g = replay_each(&link, |before, a, after| {
+                assert_eq!(*before, last, "nothing happens in between");
+                seats.push(before.turn);
+                last.apply(a).expect("legal");
+                assert_eq!(*after, last);
+            })
+            .expect("replays");
+            assert_eq!(g, last);
+            assert_eq!(seats.iter().filter(|s| s.0 == 0).count(), mine.len());
         }
     }
 

@@ -141,6 +141,22 @@ async fn held(store: &Store, prefix: &str, today: i64) -> Result<Vec<Held>, AppE
     Ok(out)
 }
 
+/// Delete every bundle past its day, in the drop and in every inbox, so one left for a member who
+/// stays away goes when the page says it does. `n3xu5d` calls this hourly. Returns how many went.
+pub async fn sweep(store: &Store) -> Result<u64, AppError> {
+    let today = utc_day();
+    let mut gone = 0;
+    for (key, _) in store.list(Namespace::Sneakernet, "").await? {
+        let folder = key.as_str().rsplitn(3, '/').nth(2).map(|f| format!("{f}/"));
+        let day = folder.and_then(|f| parse_key(&f, key.as_str()).map(|(day, _)| day));
+        if day.is_some_and(|day| day < today) {
+            store.delete(Namespace::Sneakernet, &key).await?;
+            gone += 1;
+        }
+    }
+    Ok(gone)
+}
+
 fn size_words(bytes: u64) -> String {
     const MIB: u64 = 1024 * 1024;
     if bytes >= MIB && bytes.is_multiple_of(MIB) {

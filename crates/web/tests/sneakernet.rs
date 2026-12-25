@@ -229,6 +229,45 @@ async fn expired_bundles_and_strays_go_when_the_drop_is_next_read() {
     }
 }
 
+/// The hourly sweep: an inbox nobody opens empties by itself, and only of what is past its day.
+#[tokio::test]
+async fn expired_bundles_go_with_nobody_looking() {
+    use n3xu5_store::{Key, Namespace};
+    let (_, state) = Client::new().await;
+    let store = state.store().await;
+    let today = n3xu5_web::ratelimit::utc_day();
+    let sha = "a".repeat(64);
+    let gone = [
+        format!("drop/{}/{sha}.bundle", today - 1),
+        format!("inbox/7/{}/{sha}.bundle", today - 1),
+        format!("inbox/70/1/{sha}.bundle"),
+    ];
+    let kept = [
+        format!("drop/{today}/{sha}.bundle"),
+        format!("inbox/7/{today}/{sha}.bundle"),
+        format!("inbox/70/{}/{sha}.bundle", today + 30),
+        "drop/notes.txt".to_string(),
+    ];
+    for key in gone.iter().chain(&kept) {
+        let key = Key::parse(key).unwrap();
+        store
+            .put(Namespace::Sneakernet, &key, bundle(b"x").into())
+            .await
+            .unwrap();
+    }
+    let sweep = n3xu5_web::apps::sneakernet::sweep;
+    assert_eq!(sweep(&store).await.unwrap(), 3);
+    assert_eq!(sweep(&store).await.unwrap(), 0, "nothing left to do");
+    let mut left: Vec<String> = (store.list(Namespace::Sneakernet, "").await.unwrap())
+        .into_iter()
+        .map(|(key, _)| key.as_str().to_string())
+        .collect();
+    left.sort();
+    let mut kept = kept.to_vec();
+    kept.sort();
+    assert_eq!(left, kept);
+}
+
 /// One post carries at most 64 files; the rest are named as not kept, and the first 64 are.
 #[tokio::test]
 async fn one_post_keeps_at_most_sixty_four_files() {

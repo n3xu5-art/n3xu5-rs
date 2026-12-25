@@ -529,8 +529,11 @@ async fn a_player_who_is_out_does_not_play_on_for_those_who_stepped_away() {
         press(&mut alice, &path, "do", "away").await;
         for _ in 0..200 {
             let game = replayed(&db).await;
-            let seat: u8 = one(&db, "SELECT seat FROM game_seats WHERE away = 1").await;
-            if !game.alive(Seat(seat)) || game.placing().is_some() {
+            let seats: Vec<u8> = sqlx::query_scalar("SELECT seat FROM game_seats")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+            if game.placing().is_some() || seats.iter().any(|s| !game.alive(Seat(*s))) {
                 break;
             }
             // bob ends every phase as soon as he may.

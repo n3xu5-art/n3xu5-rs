@@ -101,11 +101,8 @@ fn status(view: &View, eyes: &Eyes) -> String {
 
 /// `a, b and c`.
 fn listed(cards: &[Card]) -> String {
-    let names: Vec<&str> = cards.iter().map(|c| c.name()).collect();
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => names.concat(),
-    }
+    let names: Vec<String> = cards.iter().map(|c| c.name().to_string()).collect();
+    super::games::listed(&names)
 }
 
 /// The cards at these places of a hand.

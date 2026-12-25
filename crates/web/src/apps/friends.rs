@@ -14,6 +14,7 @@ use n3xu5_board::Rng;
 use n3xu5_board::commons::Commons;
 use n3xu5_board::conquest::Conquest;
 use n3xu5_board::deck::{self, Illegal};
+use n3xu5_board::landlord::Landlord;
 use n3xu5_board::play::Play;
 use n3xu5_board::seat::{MAX_SEATS, Seat};
 use sqlx::SqlitePool;
@@ -67,6 +68,7 @@ macro_rules! of_kind {
             Conquest::KIND => $f::<Conquest>($($arg),*),
             Commons::KIND => $f::<Commons>($($arg),*),
             deck::Game::KIND => $f::<deck::Game>($($arg),*),
+            Landlord::KIND => $f::<Landlord>($($arg),*),
             _ => Err(AppError::not_found()),
         }
     };
@@ -633,7 +635,13 @@ fn choices() -> Vec<(String, String)> {
         each.map(|(v, words)| (format!("{}.{v}", G::KIND), format!("{}: {words}", G::TITLE)))
             .collect()
     }
-    [of::<Conquest>(), of::<Commons>(), of::<deck::Game>()].concat()
+    [
+        of::<Conquest>(),
+        of::<Commons>(),
+        of::<deck::Game>(),
+        of::<Landlord>(),
+    ]
+    .concat()
 }
 
 pub async fn list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
@@ -951,6 +959,40 @@ fn lobby(room: &Room, sess: &Session, me: &Player, link: &str, note: &str) -> Re
 const NEWS: usize = 8;
 const OLDER: usize = 200;
 
+/// What happened in a game, with the same thing done again and again said once.
+#[derive(Default)]
+pub(super) struct News(Vec<(String, u32)>);
+
+impl News {
+    pub fn tell(&mut self, line: Option<String>) {
+        match (line, self.0.last_mut()) {
+            (Some(line), Some((last, times))) if *last == line => *times += 1,
+            (Some(line), _) => self.0.push((line, 1)),
+            (None, _) => {}
+        }
+    }
+
+    pub fn html(&self) -> String {
+        let mut lines = self.0.iter().rev().map(|(line, times)| match times {
+            1 => format!("<li>{}.</li>", esc(line)),
+            n => format!("<li>{}, {n} times.</li>", esc(line)),
+        });
+        let latest: String = lines.by_ref().take(NEWS).collect();
+        let older: String = lines.take(OLDER).collect();
+        let mut out = String::new();
+        if !latest.is_empty() {
+            out =
+                format!("<h2>What happened, newest first</h2>\n<ol class=\"hint\">{latest}</ol>\n");
+        }
+        if !older.is_empty() {
+            out.push_str(&format!(
+                "<details><summary>Earlier</summary><ol class=\"hint\">{older}</ol></details>\n"
+            ));
+        }
+        out
+    }
+}
+
 /// A running or finished game, from one player's seat.
 fn board<G: Hosted>(
     room: &Room,
@@ -960,32 +1002,11 @@ fn board<G: Hosted>(
     note: &str,
 ) -> Result<String, AppError> {
     let eyes = room.eyes(me);
-    // What happened, with the same thing done again and again said once.
-    let mut news: Vec<(String, u32)> = Vec::new();
+    let mut news = News::default();
     let game: G = rebuild(&room.table, &room.moves, |before: &G, a, after| {
-        if let Some(line) = before.happened(&eyes, a, after) {
-            match news.last_mut() {
-                Some((last, times)) if *last == line => *times += 1,
-                _ => news.push((line, 1)),
-            }
-        }
+        news.tell(before.happened(&eyes, a, after));
     })?;
-    let mut lines = news.iter().rev().map(|(line, times)| match times {
-        1 => format!("<li>{}.</li>", esc(line)),
-        n => format!("<li>{}, {n} times.</li>", esc(line)),
-    });
-    let latest: String = lines.by_ref().take(NEWS).collect();
-    let older: String = lines.take(OLDER).collect();
-    let mut happened = String::new();
-    if !latest.is_empty() {
-        happened =
-            format!("<h2>What happened, newest first</h2>\n<ol class=\"hint\">{latest}</ol>\n");
-    }
-    if !older.is_empty() {
-        happened.push_str(&format!(
-            "<details><summary>Earlier</summary><ol class=\"hint\">{older}</ol></details>\n"
-        ));
-    }
+    let happened = news.html();
 
     let path = room.path();
     let rev = room.table.rev;

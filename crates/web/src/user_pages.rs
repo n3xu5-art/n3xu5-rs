@@ -167,7 +167,9 @@ async fn serve_inner(
         }
         rest.to_lowercase()
     };
-    if crate::apps::safety::held(&db, user_id, &slug).await? {
+    if crate::apps::safety::held(&db, user_id, &slug).await?
+        || crate::apps::safety::hidden(&db, user_id, &slug).await?
+    {
         // CP-11: held while a report is dealt with; kept unchanged, not served.
         return Ok((
             StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,
@@ -176,13 +178,31 @@ async fn serve_inner(
         )
             .into_response());
     }
-    let page: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT title, r2_key, format FROM user_pages WHERE user_id = ? AND slug = ? AND published = 1",
+    // Who may read it is `access` (RS-145). This origin carries no session (above), so the
+    // reader is anyone: a page is served when it is public.
+    let page_ref = crate::access::ObjectRef::Page {
+        user: user_id,
+        slug: slug.clone(),
+    };
+    let readable = crate::access::can(
+        &db,
+        crate::access::Caller::Anonymous,
+        &page_ref,
+        crate::access::Role::Read,
+        crate::access::now(),
     )
-    .bind(user_id)
-    .bind(&slug)
-    .fetch_optional(&db)
     .await?;
+    let page: Option<(String, String, String)> = if readable {
+        sqlx::query_as(
+            "SELECT title, r2_key, format FROM user_pages WHERE user_id = ? AND slug = ?",
+        )
+        .bind(user_id)
+        .bind(&slug)
+        .fetch_optional(&db)
+        .await?
+    } else {
+        None
+    };
     let Some((title, key, format)) = page else {
         return Ok(text_404("not found — this page has not been published yet"));
     };

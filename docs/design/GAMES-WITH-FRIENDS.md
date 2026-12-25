@@ -1,8 +1,8 @@
 # Games with friends: people against people
 
 *Written 2026-12-24 by C. Nova, that evening: "are we adding human v human play to the comp limited
-ones!?" This is step 5 of MAP-GAMES.md §4. Conquest is built on it first; Commons and Collection Deck
-follow on the same tables. Playing the computer with no account stays exactly as it is.*
+ones!?" This is step 5 of MAP-GAMES.md §4. Conquest was built on it first, then Commons and
+Collection Deck, which have hands to hide. Playing the computer with no account stays exactly as it is.*
 
 ## 1. Why the server keeps these games
 
@@ -13,11 +13,14 @@ needs an account, and each player's page shows only what their seat may see.
 **Nobody can know the dice ahead of time, the server included.** Each action is stored with fresh
 randomness drawn from the operating system at the moment it is played, and the game's generator is
 reseeded with it just before the action runs. A roll that hasn't been made doesn't exist anywhere, so
-there is nothing to work out from earlier rolls, or to read in the database.
+there is nothing to work out from earlier rolls, or to read in the database. In a card game the reseed also
+shuffles every draw pile again, so which card comes next isn't decided until somebody draws it. What does exist
+is the hands: they're dealt, so whoever runs the database could work them out (§3).
 
 ## 2. How it goes
 
-1. **Set up.** At `/games/friends` a member picks the game, map and number of seats, and gets a link.
+1. **Set up.** At `/games/friends` a member picks the game (with its map, if it has one) and the number of
+   seats, and gets a link. A number of seats the game doesn't have is refused in words, on the same page.
 2. **Join.** They send the link to friends however they like. Anyone signed in who opens it can take a
    seat until the game starts or fills; signed out, it offers sign-in and comes back. The link is
    the invitation: 128 random bits, never listed. After the start it opens for the players only, and for
@@ -64,11 +67,12 @@ needs a line saying so (Nova's yes to the words, before the deploy).
 |---|---|
 | Moving out of turn, or for someone else | The seat comes from the session, never from the form, and must be the one to act |
 | An illegal move | The engine refuses it, as in the link games, and nothing is stored |
-| Rolling again until the dice are kind | A form may hold several actions (a whole army placed at once), but one that rolls or draws must be alone in it: a form is stored whole or refused whole, and a refusal that depended on the dice would be a second try |
+| Rolling again until the dice are kind | A form may hold several actions (a whole army placed, all the labour in a hand played), but one that rolls or draws must be alone in it: a form is stored whole or refused whole, and a refusal that depended on the dice or the cards would be a second try |
 | Playing twice from two tabs, or an old page | The form says how many moves it had seen; a change is written only if `rev` still matches |
 | Holding everyone up | Only the turn passing starts its time again, and stepping away and back never costs the others a move |
 | Reading the dice or the shuffle ahead | §1: they don't exist yet |
-| Reading another hand | Pages are built from the seat's own view; the open games have nothing to hide |
+| Reading another hand | Pages are built from the seat's own view (`Play::view`), "what happened" names a drawn card only to whoever drew it, and why a move is refused depends only on what its seat can see. The tests deal the hidden cards again and check that not a word changes |
+| The computers peeking | They choose from their own seat's view too |
 | Another site playing for you | Moves are `POST`s that pass `origin_ok` |
 | Taking two seats | One seat a member. Two accounts in one game can't be told from two people |
 
@@ -88,8 +92,17 @@ and whose turn it is are in words, above the map.
 ## 7. Adding a game
 
 A game implements `Hosted` (`apps/friends.rs`): deal, reseed, its actions as text, its page from a seat's eyes,
-and one sentence per action for "what happened". Commons is next, its hands hidden by `view(seat)`; then
-Collection Deck, whose engine names its two seats "human" and "computer" and needs that undone first.
+and one sentence per action for "what happened". Then it is added to `of_kind!` and `choices`, and to the words on
+`/games`. A game with hidden cards also has these to get right:
+
+- the page and "what happened" come from `view(seat)`, and what is face up is written down in the game's design;
+- `reveals` is true for every action that draws, for any seat (`Commons::draws`);
+- `reseed` shuffles what is still face down;
+- `engine_action` reads nothing its seat couldn't.
+
+- **Conquest** (built 2026-12-24): 2 to 6 seats, nothing hidden but the dice to come.
+- **Commons** (built 2026-12-24): 2 to 4 seats. What is public is in `DECKBUILDER.md` §11.
+- **Collection Deck** (built 2026-12-24): 2 seats. What is public is in `COLLECTION-DECK.md` §8.
 
 ## 8. Left out for now
 

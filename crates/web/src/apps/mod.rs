@@ -34,6 +34,7 @@ macro_rules! try_r {
 pub mod account;
 pub mod admin;
 pub mod admin_members;
+pub mod admin_tickets;
 pub mod board;
 pub mod calendar;
 pub mod chat;
@@ -85,6 +86,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(account::routes())
         .merge(admin::routes())
         .merge(admin_members::routes())
+        .merge(admin_tickets::routes())
         .merge(project::routes())
         .merge(calendar::routes())
         .merge(chat::routes())

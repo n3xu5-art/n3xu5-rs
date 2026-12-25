@@ -11,8 +11,9 @@ use axum::extract::{OriginalUri, Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use n3xu5_board::Rng;
+use n3xu5_board::commons::Commons;
 use n3xu5_board::conquest::Conquest;
-use n3xu5_board::deck::Illegal;
+use n3xu5_board::deck::{self, Illegal};
 use n3xu5_board::play::Play;
 use n3xu5_board::seat::{MAX_SEATS, Seat};
 use sqlx::SqlitePool;
@@ -64,6 +65,8 @@ macro_rules! of_kind {
     ($kind:expr, $f:ident ( $($arg:expr),* )) => {
         match $kind {
             Conquest::KIND => $f::<Conquest>($($arg),*),
+            Commons::KIND => $f::<Commons>($($arg),*),
+            deck::Game::KIND => $f::<deck::Game>($($arg),*),
             _ => Err(AppError::not_found()),
         }
     };
@@ -185,6 +188,7 @@ impl Room {
             names: names.collect(),
             base: format!("{PATH}/{}?", self.table.id),
             form: true,
+            away: me.away,
         }
     }
 
@@ -280,9 +284,10 @@ fn step<G: Hosted>(
                 return no("it isn't your turn");
             }
             // A form is stored whole or not at all. One that rolled dice and then asked for what only
-            // a good roll allows could be sent again until it was: a roll must stand alone.
+            // a good roll allows could be sent again until it was: a roll must stand alone. So must
+            // a draw: a refusal would say what was drawn.
             if actions.len() > 1 && game.reveals(a) {
-                return no("one roll at a time");
+                return no("rolls and draws go one at a time");
             }
             if let Err(why) = play(&mut game, Seat(seat), a)? {
                 return no(why);
@@ -628,7 +633,7 @@ fn choices() -> Vec<(String, String)> {
         each.map(|(v, words)| (format!("{}.{v}", G::KIND), format!("{}: {words}", G::TITLE)))
             .collect()
     }
-    of::<Conquest>()
+    [of::<Conquest>(), of::<Commons>(), of::<deck::Game>()].concat()
 }
 
 pub async fn list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
@@ -761,11 +766,14 @@ pub async fn create(
     let (sess, form) = try_r!(posted(app, PATH, &headers, &body));
     let (kind, setup) = field(&form, "game").split_once('.').unwrap_or_default();
     let seats: u8 = field(&form, "seats").parse().unwrap_or(0);
-    fn fits<G: Hosted>(setup: &str, seats: u8) -> Result<bool, AppError> {
-        Ok(G::deal(0, setup, seats).is_ok())
+    fn fits<G: Hosted>(setup: &str, seats: u8) -> Result<Result<(), Illegal>, AppError> {
+        Ok(G::deal(0, setup, seats).map(|_| ()))
     }
-    if !of_kind!(kind, fits(setup, seats))? {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "no such game"));
+    if let Err(why) = of_kind!(kind, fits(setup, seats))? {
+        let note = format!("That game can't be set up: {why}.");
+        let mut page = list_page(&state, &sess, &note).await?;
+        *page.status_mut() = StatusCode::BAD_REQUEST;
+        return Ok(page);
     }
     let db = state.db().await;
     let mut id = [0u8; 16];
@@ -981,7 +989,7 @@ fn board<G: Hosted>(
 
     let path = room.path();
     let rev = room.table.rev;
-    let asked = query(uri, "p").filter(|_| game.to_act() == Some(eyes.me));
+    let asked = query(uri, "p").filter(|_| eyes.to_move(game.to_act()));
     let asked = asked.and_then(|p| match &G::read(&p).ok()?[..] {
         [a] if game.legal().contains(a) => Some(format!(
             "<p>{}? {} <a href=\"{path}\">not now</a></p>\n",

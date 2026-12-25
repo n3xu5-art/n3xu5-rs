@@ -201,7 +201,7 @@ fn sources(legal: &[Action]) -> Vec<Node> {
 /// The legal actions of the phase, one control each (§9): with none picked, a move or an attack
 /// starts by picking where from.
 fn actions(game: &Conquest, eyes: &Eyes, picked: Option<Node>) -> String {
-    if game.to_act() != Some(eyes.me) {
+    if !eyes.to_move(game.to_act()) {
         return String::new();
     }
     let legal = game.legal();
@@ -255,7 +255,7 @@ fn drawn(game: &Conquest, eyes: &Eyes, picked: Option<Node>) -> String {
     if !graph.drawable() {
         return String::new();
     }
-    let mine = game.to_act() == Some(eyes.me);
+    let mine = eyes.to_move(game.to_act());
     let legal = if mine { game.legal() } else { Vec::new() };
     let act = |a: &Action| eyes.href("p", &encode_action(a));
     let pick = |n: Node| eyes.href("from", &n.0.to_string());

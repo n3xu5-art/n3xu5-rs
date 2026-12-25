@@ -36,12 +36,10 @@ async fn instance_limits(msg: u32, extra: &str, limits: &[(&str, Value)]) -> App
     for (k, v) in limits {
         seed["rate_limits"][*k] = v.clone();
     }
-    let path = std::env::temp_dir().join(format!(
-        "{SEED_LIMITS}-{}-{}-{msg}-{}.json",
-        env!("CARGO_CRATE_NAME"),
-        std::process::id(),
-        limits.len()
-    ));
+    // A file for each call: tests run as threads under `cargo test`, and each removes its own.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("{SEED_LIMITS}-{}-{n}.json", std::process::id()));
     std::fs::write(&path, seed.to_string()).unwrap();
     let config = Config::from_toml(&format!(
         r#"
@@ -734,6 +732,42 @@ async fn a_held_site_is_451_on_both_hosts() {
     let r = post_note(&mut d, &note_with(&[], "w"), Some(&origin_of(&draft))).await;
     assert_eq!(r.status, StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS);
     assert_eq!(note_count(&db, shop).await, 0, "a held draft takes nothing");
+}
+
+#[tokio::test]
+async fn a_hidden_site_is_451_on_both_hosts_and_its_number_starts_clean() {
+    let state = instance(1000).await;
+    let db = state.db().await;
+    let carol = uid(&db, "carol").await;
+    let shop = make_site(&db, carol, "shop").await;
+    let mut w = wc(&state, carol, shop).await;
+    let (v, draft) = w.publish(&[("index.html", INDEX)], &[]).await;
+    go_live(&db, shop, v).await;
+    let live = format!("shop.carol.{COOP}");
+    sqlx::query("INSERT INTO hidden_pages (user_id, slug) VALUES (?, 'site:' || ?)")
+        .bind(carol)
+        .bind(shop)
+        .execute(&db)
+        .await
+        .unwrap();
+    for host in [&live, &draft] {
+        let r = on(&state, host).get("/").await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,
+            "{host}"
+        );
+    }
+    sqlx::query("DELETE FROM sites WHERE id = ?")
+        .bind(shop)
+        .execute(&db)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM hidden_pages")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "the next site may get this one's number");
 }
 
 #[tokio::test]

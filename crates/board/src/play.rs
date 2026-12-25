@@ -116,8 +116,6 @@ impl Play for PlaceGame {
     }
 }
 
-/// Collection Deck: the human is seat 0, the computer seat 1. Its view is still the whole game;
-/// hidden hands come with the games that need them.
 #[cfg(test)]
 mod tests {
     use super::*;

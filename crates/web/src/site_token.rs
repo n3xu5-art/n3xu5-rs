@@ -85,10 +85,7 @@ pub async fn role_on(
 ) -> Result<Option<Role>, sqlx::Error> {
     // `access` (RS-145): the host and accepted owners manage, accepted editors write; an
     // invitation not yet accepted gives nothing.
-    let caller = crate::access::Caller::Member {
-        id: user_id,
-        admin: false,
-    };
+    let caller = crate::access::Caller::Member(user_id);
     let site = crate::access::ObjectRef::Site(site_id);
     let role = crate::access::role(db, caller, &site, crate::access::now()).await?;
     Ok(match role {

@@ -5,8 +5,8 @@
 //! Times are UTC epoch seconds, laid out with `super::jsdate` (JavaScript's `Date` rules,
 //! including its month overflow, which recurrence expansion depends on). Who may see or change
 //! what is `crate::access` (RS-145, D-57): a calendar's people hold a share on it (the crew, as
-//! `crew:<project>` grants were, backfilled by migration 0038), admins manage every project
-//! calendar, a public event has an `anyone` share. The old columns (`events.visibility`,
+//! `crew:<project>` grants were, backfilled by migration 0038), and being an admin adds nothing
+//! (docs/design/OPERATOR-BLIND.md §3), a public event has an `anyone` share. The old columns (`events.visibility`,
 //! `calendar_shares`, `users.cal_token`) are still written beside the shares until RS-145 step 6,
 //! because the reference-shaped output shows them.
 //!
@@ -26,7 +26,6 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
-use n3xu5_core::Role;
 use n3xu5_core::policy::js_len;
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
@@ -134,18 +133,13 @@ fn event_too_long(
 }
 
 /// `userProjectIds`: the calendars the member may add to.
-async fn project_ids(db: &SqlitePool, user_id: i64, role: Role) -> Result<Vec<String>, AppError> {
-    // The calendars the member may write to (RS-145): every project for an admin, those shared
-    // with them to write (the crew), then their own.
-    let caller = Caller::Member {
-        id: user_id,
-        admin: role == Role::Admin,
-    };
+async fn project_ids(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, AppError> {
+    // Those shared with them to write (the crew), then their own.
     let sql = format!(
         "SELECT p.id FROM projects p WHERE p.id != 'me:' || ?1 AND {} >= 3 ORDER BY p.id",
         access::role_sql(Kind::Calendar)
     );
-    let mut ids: Vec<String> = Binds::new(caller, now())
+    let mut ids: Vec<String> = Binds::new(Caller::Member(user_id), now())
         .bind(sqlx::query_scalar(sqlx::AssertSqlSafe(sql)))
         .fetch_all(db)
         .await?;
@@ -153,8 +147,7 @@ async fn project_ids(db: &SqlitePool, user_id: i64, role: Role) -> Result<Vec<St
     Ok(ids)
 }
 
-/// `isProjectCrew`: may write to the calendar (its crew, an admin for a project, the owner of a
-/// personal one).
+/// `isProjectCrew`: may write to the calendar (its crew, or the owner of a personal one).
 async fn is_crew(db: &SqlitePool, sess: Option<&Session>, project: &str) -> Result<bool, AppError> {
     let Some(s) = sess else { return Ok(false) };
     if project == personal(s.user_id.0) {
@@ -316,7 +309,7 @@ fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
 }
 
 /// Who sees which events is `access` (RS-145): the owner, the calendar's people, shares on the
-/// event, admins on project calendars. Every list and feed uses [`access::role_sql`] and a
+/// event. Every list and feed uses [`access::role_sql`] and a
 /// single read [`may_see`], the same expression, so a list and a single read can't disagree
 /// (D-57 finding 1).
 async fn may_see(db: &SqlitePool, sess: Option<&Session>, id: i64) -> Result<bool, AppError> {
@@ -337,9 +330,9 @@ async fn visible(
     cond: &str,
     binds: &[i64],
 ) -> Result<Vec<Ev>, AppError> {
-    // The access expression uses `?1` to `?4`; the condition's own `?`s become `?5` on, since a
+    // The access expression uses `?1` to `?3`; the condition's own `?`s become `?4` on, since a
     // bare `?` after numbered ones isn't numbered the same way by SQLite and by sqlx.
-    let mut n = 4;
+    let mut n = 3;
     let cond: String = cond
         .chars()
         .map(|c| {
@@ -597,7 +590,7 @@ async fn list(
     origin: &str,
     new_feed: Option<&str>,
 ) -> Result<Response, AppError> {
-    let mine = project_ids(db, sess.user_id.0, sess.role).await?;
+    let mine = project_ids(db, sess.user_id.0).await?;
     let grid_y = query_param(uri, "y").and_then(|v| jsdate::parse_int(&v));
     let grid_m = query_param(uri, "m").and_then(|v| jsdate::parse_int(&v));
     let events = match (grid_y.filter(|&y| y != 0), grid_m.filter(|&m| m != 0)) {
@@ -1051,7 +1044,7 @@ async fn feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Response,
     };
     // What anyone may read in this calendar.
     let sql = format!(
-        "SELECT {EV_COLS} FROM events e WHERE {} >= 1 AND project = ?5 ORDER BY starts_at",
+        "SELECT {EV_COLS} FROM events e WHERE {} >= 1 AND project = ?4 ORDER BY starts_at",
         access::role_sql(Kind::Event)
     );
     let rows: Vec<Ev> = Binds::new(Caller::Anonymous, now())
@@ -1074,28 +1067,20 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
     };
     // The feed's link share (SHARING §4.2): revoked or expired answers 404.
     let owner = access::link_target(db, Kind::Feed, &sha256_hex(token), now()).await?;
-    let user: Option<(i64, String, String)> = match owner {
+    let user: Option<(i64, String)> = match owner {
         Some(owner) => {
-            sqlx::query_as("SELECT id, handle, role FROM users WHERE id = ? AND disabled = 0")
+            sqlx::query_as("SELECT id, handle FROM users WHERE id = ? AND disabled = 0")
                 .bind(owner)
                 .fetch_optional(db)
                 .await?
         }
         None => None,
     };
-    let Some((id, handle, role)) = user else {
+    let Some((id, handle)) = user else {
         return Ok(AppError::not_found().into_response());
     };
-    let role = if role == "admin" {
-        Role::Admin
-    } else {
-        Role::User
-    };
     // The feed serves what its owner may read (SHARING §4.2).
-    let owner = Caller::Member {
-        id,
-        admin: role == Role::Admin,
-    };
+    let owner = Caller::Member(id);
     let rows = visible(db, owner, "", &[]).await?;
     let v: Vec<String> = rows.iter().map(|e| vevent(e, origin)).collect();
     Ok(ics(
@@ -1179,7 +1164,7 @@ async fn api_events(app: App, State(state): State<AppState>) -> Result<Response,
     // Everything the member may read from yesterday on (RS-145: one rule, `access`). Their
     // own first at a tie, as the reference's order (own, shared, then the calendars') gave.
     let sql = format!(
-        "SELECT e.* FROM events e WHERE {} >= 1 AND e.starts_at >= ?5
+        "SELECT e.* FROM events e WHERE {} >= 1 AND e.starts_at >= ?4
           ORDER BY e.starts_at, e.created_by != ?1, e.id",
         access::role_sql(Kind::Event)
     );
@@ -1558,7 +1543,7 @@ async fn api_projects(app: App, State(state): State<AppState>) -> Result<Respons
     };
     let db = state.db().await;
     let mut out = Vec::new();
-    for id in project_ids(&db, sess.user_id.0, sess.role).await? {
+    for id in project_ids(&db, sess.user_id.0).await? {
         if let Some(p) = sqlx::query("SELECT * FROM projects WHERE id = ?")
             .bind(&id)
             .fetch_optional(&db)
@@ -1842,9 +1827,9 @@ pub(crate) async fn occurrences(
            FROM events e
            LEFT JOIN event_actions ea ON ea.event_id = e.id AND ea.user_id = ?1
           WHERE {} >= 1
-            AND e.starts_at <= ?5
+            AND e.starts_at <= ?4
             AND (COALESCE(e.recurrence, '') != ''
-                 OR COALESCE(NULLIF(e.ends_at, 0), e.starts_at) >= ?6)
+                 OR COALESCE(NULLIF(e.ends_at, 0), e.starts_at) >= ?5)
           ORDER BY e.starts_at",
         access::role_sql(Kind::Event)
     );
@@ -1899,7 +1884,7 @@ pub(crate) async fn calendars(
 ) -> Result<Vec<(String, String)>, AppError> {
     let own = personal_project(sess);
     let mut out = vec![(own.clone(), "Your calendar".to_string())];
-    for id in project_ids(db, sess.user_id.0, sess.role).await? {
+    for id in project_ids(db, sess.user_id.0).await? {
         if id == own {
             continue;
         }

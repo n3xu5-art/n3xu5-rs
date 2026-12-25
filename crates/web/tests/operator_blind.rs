@@ -583,6 +583,7 @@ async fn the_operations_desk_is_written_down_too() {
     );
 }
 
+<<<<<<< HEAD
 /// Anyone can read how often admins looked, a month at a time and never which.
 #[tokio::test]
 async fn whole_months_are_counted_in_public_and_name_nothing() {
@@ -603,10 +604,23 @@ async fn whole_months_are_counted_in_public_and_name_nothing() {
            SELECT id, '', 'front', 'x/9', 1 FROM users WHERE handle = 'bob';
          INSERT INTO report_names (ticket_id, user_id, slug) SELECT 2, id, '' FROM users WHERE handle = 'bob';
          DROP TRIGGER admin_log_stays;",
+=======
+/// A project's calendar is its crew's. An admin decides who that is, themselves too, and it's
+/// written down when they do.
+#[tokio::test]
+async fn an_admin_sees_a_project_calendar_once_on_its_crew() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    sqlx::raw_sql(
+        "INSERT INTO events (id, project, title, starts_at, uid, created_by, visibility)
+           SELECT 1, 'savannah-underground', 'mark-meeting', unixepoch() + 3600, 'u1', id, 'crew'
+             FROM users WHERE handle = 'bob';",
+>>>>>>> dea241b (An admin sees a project's calendar only when they're on its crew)
     )
     .execute(&db)
     .await
     .unwrap();
+<<<<<<< HEAD
     let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
         .fetch_one(&db)
         .await
@@ -653,4 +667,47 @@ async fn whole_months_are_counted_in_public_and_name_nothing() {
         .unwrap();
     let r = guest.get("/moderation").await;
     assert_eq!(r.body.matches("<tr><td>").count(), 11);
+=======
+    let seen = walk(&state, "root").await;
+    assert!(!seen.contains_key("mark-meeting"), "{seen:#?}");
+
+    let mut root = on_coop(&state, Some("root"));
+    let add = [("handle", "root"), ("level", "write")];
+    root.post("/project/savannah-underground/member", &add)
+        .await;
+    assert!(
+        root.get("/cal?view=list")
+            .await
+            .body
+            .contains("mark-meeting")
+    );
+    root.post(
+        "/project/savannah-underground/member/remove",
+        &[("handle", "root")],
+    )
+    .await;
+    assert!(
+        !root
+            .get("/cal?view=list")
+            .await
+            .body
+            .contains("mark-meeting")
+    );
+
+    let did: Vec<String> = sqlx::query_scalar("SELECT did FROM admin_log ORDER BY id")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'root'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        did,
+        [
+            format!("add to a project: member {id}"),
+            format!("take off a project: member {id}")
+        ]
+    );
+>>>>>>> dea241b (An admin sees a project's calendar only when they're on its crew)
 }

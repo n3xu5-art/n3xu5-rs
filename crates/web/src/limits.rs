@@ -354,6 +354,14 @@ pub struct GameLimits {
     pub max_collection_chars: usize,
     /// Characters in a Place game link.
     pub max_place_chars: usize,
+    /// Games with friends one member may be in at once.
+    pub friend_games: i64,
+    /// Hours a turn may last before the others can let the computer play for that player.
+    pub turn_hours: i64,
+    /// Days a game with friends is kept: if it never starts, after its last move, and once it's over.
+    pub open_days: i64,
+    pub idle_days: i64,
+    pub kept_days: i64,
 }
 
 impl Default for GameLimits {
@@ -364,6 +372,11 @@ impl Default for GameLimits {
             max_replay_chars: 24_000,
             max_collection_chars: 600,
             max_place_chars: 300,
+            friend_games: 50,
+            turn_hours: 72,
+            open_days: 7,
+            idle_days: 30,
+            kept_days: 7,
         }
     }
 }

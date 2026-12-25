@@ -11,6 +11,7 @@ use axum::http::request::Parts;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use n3xu5_board::deck::Illegal;
+use n3xu5_board::seat::Seat;
 use n3xu5_board::{CROWNED_DISC, DISC, Game, Move, Outcome, Profile, Rules, Side};
 
 use super::App;
@@ -54,21 +55,46 @@ pub fn routes() -> Router<AppState> {
         .route("/games/collection", get(super::collection::page))
         .route("/games/commons", get(super::commons::page))
         .route("/games/conquest", get(super::conquest::page))
+        .route(
+            "/games/friends",
+            get(super::friends::list).post(super::friends::create),
+        )
+        .route("/games/friends.mjs", get(super::friends::script))
+        .route(
+            "/games/friends/{id}",
+            get(super::friends::page).post(super::friends::act),
+        )
+        .route("/games/friends/{id}/rev", get(super::friends::rev))
         .route("/games/four", get(super::place::four))
         .route("/games/reversi", get(super::place::reversi))
         .route("/games/tictactoe", get(super::place::tictactoe))
         .route("/games/gomoku", get(super::place::gomoku))
 }
 
-async fn list(app: App, State(_): State<AppState>) -> Response {
+async fn list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    let friends = match &app.session {
+        None => "Playing them needs an account.".to_string(),
+        Some(s) => match super::friends::waiting(&state.db().await, s.user_id.0).await? {
+            0 => "No game is waiting for you.".to_string(),
+            1 => "<strong>One game is waiting for you.</strong>".to_string(),
+            n => format!("<strong>{n} games are waiting for you.</strong>"),
+        },
+    };
     let body = format!(
         "<h1>games</h1>
 <p class=\"sub\">Free to play, with no account.</p>
-<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer</span></a><a href=\"/games/commons\"><strong>Commons</strong><span>build a co-op from a deck of cards, against the computer</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
+<p><a href=\"/games/friends\">Play Conquest with friends</a>. {friends}</p>
+<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer or your friends</span></a><a href=\"/games/commons\"><strong>Commons</strong><span>build a co-op from a deck of cards, against the computer</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
 <p class=\"hint\">{}</p>",
         super::collection::CREDIT_FIRST
     );
-    super::doc("games", &body, StatusCode::OK, app.session.as_ref(), "")
+    Ok(super::doc(
+        "games",
+        &body,
+        StatusCode::OK,
+        app.session.as_ref(),
+        "",
+    ))
 }
 
 pub(super) fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
@@ -79,11 +105,82 @@ pub(super) fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
 }
 
 /// A seat's name in a replayed game: seat 0 is you, the rest are computers.
-pub(super) fn seat_name(seat: n3xu5_board::seat::Seat) -> String {
+pub(super) fn seat_name(seat: Seat) -> String {
     if seat.0 == 0 {
         "you".to_string()
     } else {
         format!("computer {}", seat.0)
+    }
+}
+
+/// Who is looking at a game's page, and how their moves travel: in the link (against the
+/// computer) or in a form (with friends, [`super::friends`]).
+pub(super) struct Eyes {
+    pub me: Seat,
+    /// Every seat's name, in turn order.
+    pub names: Vec<String>,
+    /// The page's address, ending in `?` or `&`: ready for one more `key=value`.
+    pub base: String,
+    /// A move is a button of the page's form `mv`, not a link.
+    pub form: bool,
+}
+
+impl Eyes {
+    /// Seat 0 of a game against the computer, whose link is `base`.
+    pub fn alone(base: String, seats: u8) -> Eyes {
+        Eyes {
+            me: Seat(0),
+            names: (0..seats).map(|s| seat_name(Seat(s))).collect(),
+            base,
+            form: false,
+        }
+    }
+
+    pub fn name(&self, seat: Seat) -> &str {
+        self.names
+            .get(usize::from(seat.0))
+            .map_or("nobody", String::as_str)
+    }
+
+    /// `your` or `@ada's`, as a sentence goes on.
+    pub fn whose(&self, seat: Seat) -> String {
+        if seat == self.me {
+            "your".to_string()
+        } else {
+            format!("{}'s", self.name(seat))
+        }
+    }
+
+    /// This page with one more thing asked of it.
+    pub fn href(&self, key: &str, value: &str) -> String {
+        format!("{}{key}={value}", self.base)
+    }
+
+    /// The page as it was, with nothing asked of it.
+    pub fn plain(&self) -> &str {
+        self.base.trim_end_matches(['?', '&'])
+    }
+
+    /// The control that makes the move `p`.
+    pub fn act(&self, p: &str, text: &str) -> String {
+        let text = super::esc(text);
+        if self.form {
+            format!("<button form=\"mv\" name=\"p\" value=\"{p}\">{text}</button>")
+        } else {
+            format!("<a href=\"{}\">{text}</a>", super::esc(&self.href("p", p)))
+        }
+    }
+
+    /// The first words of a finished game: who won.
+    pub fn over(&self, placing: &n3xu5_board::seat::Placing) -> String {
+        match placing.groups().first().map(Vec::as_slice) {
+            Some([one]) if *one == self.me => "The game is over: you win.".to_string(),
+            Some([one]) => format!("The game is over: {} wins.", self.name(*one)),
+            Some(tied) if tied.contains(&self.me) => {
+                "The game is over: you tie for first.".to_string()
+            }
+            _ => "The game is over: a tie for first.".to_string(),
+        }
     }
 }
 

@@ -108,6 +108,10 @@ async fn keep_less(state: &AppState) {
         Ok(n) => tracing::debug!("{n} rows kept no longer than needed"),
         Err(e) => tracing::warn!(error = %e, "dropping old rows failed"),
     }
+    match n3xu5_web::apps::friends::sweep(&state.db().await, &state.0.config.limits.games).await {
+        Ok(n) => tracing::debug!("swept {n} games with friends"),
+        Err(e) => tracing::warn!(error = %e, "sweeping games with friends failed"),
+    }
 }
 
 /// Test mode wipes everything at `POST /__test/reset`, so it may only listen where that

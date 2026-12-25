@@ -96,7 +96,9 @@ fn place(at: u8) -> String {
         Space::Franchise(_) | Space::PublicPark | Space::Legacy => {
             format!("the {}", name.to_lowercase())
         }
-        Space::Railroad | Space::Luxury => format!("a {}", name.to_lowercase()),
+        Space::Luxury => "a luxury".into(),
+        // There are four, each with a lot right after it.
+        Space::Railroad => format!("the railroad before {}", space(at + 1).name()),
         Space::NoTrespassing("No trespassing") => "the no-trespassing land".into(),
         _ => name,
     }
@@ -337,10 +339,10 @@ fn happened(before: &Landlord, eyes: &Eyes, a: &Action, after: &Landlord) -> Opt
             }
             Note::Charter(_) => format!("took its charter, so others now pay ${FIVE} there"),
             Note::LostMove if *a == Action::Decline => "left a luxury and lost the move".into(),
-            Note::LostMove => "came to a luxury without the money for it, and lost the move".into(),
+            Note::LostMove => "lost the move, which ended on a luxury too dear to buy".into(),
             Note::ToJail => "went to jail for trespassing".into(),
             Note::Released => "came out of jail".into(),
-            Note::ToPoorhouse => "had nothing to pay with and went to the poorhouse".into(),
+            Note::ToPoorhouse => "went to the poorhouse, unable to pay".into(),
             Note::Stayed if was.jailed => "stayed in jail".into(),
             Note::Stayed => "stayed in the poorhouse".into(),
         });
@@ -811,7 +813,7 @@ mod tests {
             ("Full", " (one short of Lot "),
             (
                 "LostMove false",
-                "without the money for it, and lost the move",
+                "lost the move, which ended on a luxury too dear to buy",
             ),
             ("LostMove true", "left a luxury and lost the move"),
             ("Paid Wages player", "went around ("),
@@ -819,7 +821,7 @@ mod tests {
             ("Stayed", "stayed in jail"),
             ("Stayed poor", "stayed in the poorhouse"),
             ("ToJail", "went to jail for trespassing"),
-            ("ToPoorhouse", "went to the poorhouse"),
+            ("ToPoorhouse", "went to the poorhouse, unable to pay"),
         ] {
             assert!(seen[kind].contains(words), "{kind}: {}", seen[kind]);
         }
@@ -940,6 +942,13 @@ mod tests {
             }
         });
         assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
+    }
+
+    #[test]
+    fn a_railroad_is_told_from_the_others_by_the_lot_after_it() {
+        let all: Vec<String> = [5, 15, 25, 35].map(place).into();
+        let lots = [3, 9, 15, 21].map(|n| format!("the railroad before Lot {n}"));
+        assert_eq!(all, lots);
     }
 
     #[test]

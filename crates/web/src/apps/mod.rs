@@ -47,6 +47,7 @@ mod drive_tree;
 pub mod export;
 pub mod files;
 pub mod finances;
+pub mod friends;
 pub mod games;
 pub mod group_drive;
 pub mod groups;

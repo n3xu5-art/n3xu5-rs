@@ -499,6 +499,11 @@ computer_budget = 40000
 max_replay_chars = 24000
 max_collection_chars = 600
 max_place_chars = 300
+friend_games = 50                 # games with friends one member may be in at once
+turn_hours = 72                   # then the others may let the computer play for them
+open_days = 7                     # kept: never started,
+idle_days = 30                    # after the last move,
+kept_days = 7                     # and once it's over
 
 [limits.retention]
 unclaimed_upload_hours = 24

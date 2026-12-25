@@ -42,7 +42,7 @@ box, deployed once a week. Live as of 2026-12-23: `887fe0c`.
 - **The rest of the house:** hub, board, support, finances, account, admin, projects and groups,
   a calendar with private feeds, files and Drive, members' pages and sites, ArtCraft's office
   apps, and a calendar connector for Claude.
-- **Games:** one board engine with the rules as data, Conquest with a map, and more. No account
+- **Games:** one board engine with the rules as data, Conquest with a map (against friends too), and more. No account
   and no JavaScript needed.
 - **Sneakernet:** a guide at `/sneakernet`, and n3xu5 as an online drop for sealed bundles it
   can't open.

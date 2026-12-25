@@ -102,6 +102,7 @@ tickets.json   your support tickets and their messages
 watch.json     your Jellyfin link and who is on it, whose you use, and your children's profiles
 sneakernet/    the Sneakernet mailboxes you registered (mailboxes.json) and the bundles
                waiting in your inbox (inbox/<sha256>.bundle), sealed as they came
+games.json     your games with friends, and the moves made from your seat
 
 Not included, on purpose: your password hash, your authenticator secrets (sealed with a server
 key, useless elsewhere) and the internal check value for your data key.
@@ -207,6 +208,11 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         "servers_you_use": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = l.user_id WHERE p.user_id = ? ORDER BY u.handle", uid).await?,
         "children": rows_json(&db, "SELECT u.handle AS on_the_jellyfin_of, k.name, k.rating, k.opens, k.closes, k.minutes, k.ahead, k.day, k.used FROM media_kids k JOIN media_links l ON l.id = k.link_id JOIN users u ON u.id = l.user_id WHERE k.user_id = ? ORDER BY k.id", uid).await?,
     });
+    // Which games, and their own moves: never who else played.
+    let games = json!({
+        "with_friends": rows_json(&db, "SELECT t.id, t.kind, t.setup, t.seats, s.seat, s.away, t.started_at, t.ended_at FROM game_seats s JOIN game_tables t ON t.id = s.table_id WHERE s.user_id = ? ORDER BY t.id", uid).await?,
+        "my_moves": rows_json(&db, "SELECT m.table_id, m.n, m.action FROM game_moves m JOIN game_seats s ON s.table_id = m.table_id AND s.seat = m.seat WHERE s.user_id = ? ORDER BY m.table_id, m.n", uid).await?,
+    });
     let objects: Vec<(Namespace, String, String)> = {
         let mut v = Vec::new();
         for (ns, sql, name) in [
@@ -272,6 +278,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         now,
     ));
     head.extend(tar_entry("watch.json", &pretty(&watch), now));
+    head.extend(tar_entry("games.json", &pretty(&games), now));
 
     // The objects, streamed one at a time (each up to the upload limit, never all at once).
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);

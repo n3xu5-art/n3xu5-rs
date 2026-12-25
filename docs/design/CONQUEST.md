@@ -71,7 +71,7 @@ edits it).
 
 ## 8. Out of scope for the first version
 
-Cards for extra troops, fog of war, alliances and diplomacy, people against people (MAP-GAMES.md step 5).
+Cards for extra troops, fog of war, alliances and diplomacy, people against people (MAP-GAMES.md step 5; built 12-24, GAMES-WITH-FRIENDS.md).
 
 ## 9. The page, first version
 

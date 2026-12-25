@@ -533,7 +533,7 @@ async fn collection_deck_tells_each_side_what_happened() {
     };
     let first = |g: &Game| g.legal().first().map(deck::encode_action);
     type Pick<'a> = Box<dyn Fn(&Game) -> Option<String> + 'a>;
-    let cases: [(Pick, &str); 6] = [
+    let cases: [(Pick, &str); 7] = [
         (
             Box::new(|g| first(g).filter(|a| a < &"5".to_string())),
             r"^WHO committed [A-Z][\w -]+ to [ABC]\.",
@@ -558,6 +558,10 @@ async fn collection_deck_tells_each_side_what_happened() {
             Box::new(|g| (g.view(Seat(0)).pile == 20).then(|| "a1".to_string())),
             r"^WHO swapped 2 cards from hand\.$",
         ),
+        (
+            Box::new(|g| (g.view(Seat(0)).pile == 20).then(|| "a5".to_string())),
+            r"^WHO swapped 1 card from hand\.$",
+        ),
     ];
     for (pick, told) in &cases {
         let at = found::<Game>(|g| pick(g).is_some());
@@ -579,8 +583,8 @@ async fn collection_deck_tells_each_side_what_happened() {
         );
         cap(&newest(&theirs), &told(&names[0], "your", "you"));
         // The other is told how many cards were swapped, never which.
-        if action == "a1" {
-            assert!(had[..2].iter().all(|c| !theirs.contains(c)), "{theirs}");
+        if let Some(n) = [("a1", 2), ("a5", 1)].iter().find(|x| x.0 == action) {
+            assert!(had[..n.1].iter().all(|c| !theirs.contains(c)), "{theirs}");
         }
         assert!(theirs.contains("Your turn: commit a method"), "{theirs}");
         let waiting = format!("{}'s turn: one action. Score: you ", names[1]);
@@ -590,6 +594,52 @@ async fn collection_deck_tells_each_side_what_happened() {
             "the credit is on every page"
         );
     }
+}
+
+/// Commons has no last round, so two people who never hire could go on for good. The operator's
+/// limit ends that, however the moves are made, and the page says so.
+#[tokio::test]
+async fn a_game_holds_only_so_many_moves() {
+    let (_, state) = Client::with_tables("[limits.games]\nfriend_moves = 7").await;
+    let db = state.db().await;
+    let (mut alice, mut bob, path) = started_at(&state, Commons::GAME, "2").await;
+    let count = "SELECT COUNT(*) FROM game_moves";
+    for n in 0..7 {
+        assert_eq!(one::<i64>(&db, count).await, n);
+        let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
+        let r = press(mover, &path, "p", "e").await;
+        assert_eq!(
+            r.body.contains("so nobody can play on"),
+            n == 6,
+            "{}",
+            r.body
+        );
+    }
+    let (mover, other) = by_turn(&mut alice, &mut bob, &path).await;
+    let r = press(mover, &path, "p", "e").await;
+    assert!(r.body.contains("so nobody can play on"), "{}", r.body);
+    // Handing the seat to the computer, and taking it back, plays nothing more either.
+    for what in ["away", "back", "away"] {
+        press(mover, &path, "do", what).await;
+        other.get(&path).await;
+        assert_eq!(one::<i64>(&db, count).await, 7, "{what}");
+    }
+}
+
+/// The computers stop at the limit too, in the middle of a round of theirs.
+#[tokio::test]
+async fn the_computers_moves_count() {
+    let (_, state) = Client::with_tables("[limits.games]\nfriend_moves = 40").await;
+    let db = state.db().await;
+    let (mut alice, mut bob, path) = started_at(&state, Commons::GAME, "4").await;
+    press(&mut bob, &path, "do", "away").await;
+    for _ in 0..40 {
+        press(&mut alice, &path, "p", "e").await;
+    }
+    let count = "SELECT COUNT(*) FROM game_moves";
+    assert_eq!(one::<i64>(&db, count).await, 40);
+    let page = alice.get(&path).await;
+    assert!(page.body.contains("so nobody can play on"), "{}", page.body);
 }
 
 #[tokio::test]

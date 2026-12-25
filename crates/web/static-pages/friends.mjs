@@ -10,7 +10,9 @@ let wait = FIRST;
 let timer;
 let busy = false;
 
-// Put the server's page in place, and say aloud what its status line says now.
+const newest = (g) => text(g.querySelector("h2+ol li"));
+
+// Put the server's page in place, and say aloud what just happened and what its status line says now.
 function show(html) {
   const next = new DOMParser().parseFromString(html, "text/html");
   const board = next.getElementById("game");
@@ -23,6 +25,7 @@ function show(html) {
   old.replaceWith(document.adoptNode(board));
   for (const s of board.querySelectorAll("details>summary")) s.parentNode.open = open.has(text(s));
   const said = [board.querySelector(".err"), next.getElementById("said")].map(text);
+  if (newest(board) !== newest(old)) said.unshift(newest(board));
   document.getElementById("said").textContent = said.join(" ").trim();
   document.querySelector("h1").textContent = text(next.querySelector("h1"));
   // The control that had the focus is gone: the moves are the nearest thing to it.

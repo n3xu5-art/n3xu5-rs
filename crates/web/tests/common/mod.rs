@@ -92,6 +92,11 @@ impl Client {
         .await
     }
 
+    /// With `tail` at the end of the config: tables such as `[limits.games]`.
+    pub async fn with_tables(tail: &str) -> (Client, AppState) {
+        Client::with_top(1000, None, "", tail).await
+    }
+
     async fn with_top(
         rate_limit: u32,
         token: Option<u32>,

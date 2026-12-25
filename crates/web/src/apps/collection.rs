@@ -121,9 +121,14 @@ Your effort {}, {} {}. You have committed {}; {} has committed {}. Favoured disc
 }
 
 /// The control that takes `a`. In a link the action joins the moves already there.
-fn act(eyes: &Eyes, a: &Action, text: &str) -> String {
-    if eyes.form {
-        return eyes.act(&encode_action(a), text);
+fn act(eyes: &Eyes, a: &Action, text: &str, card: &str) -> String {
+    if eyes.form && !card.is_empty() {
+        // Five buttons that all say "swap this card" are told apart by the card's name.
+        let p = encode_action(a);
+        let (text, card) = (esc(text), esc(card));
+        return format!(
+            "<button form=\"mv\" name=\"p\" value=\"{p}\" aria-label=\"{text}: {card}\">{text}</button>"
+        );
     }
     format!(
         "<a href=\"{}{}\">{}</a>",
@@ -168,7 +173,8 @@ fn hand(view: &View, eyes: &Eyes, legal: &[Action]) -> String {
             Action::Pass => false,
         };
         let acts = legal.iter().filter(from);
-        let acts: Vec<String> = acts.map(|a| act(eyes, a, &does(view, a))).collect();
+        let name = card_name(&view.hand, i);
+        let acts: Vec<String> = acts.map(|a| act(eyes, a, &does(view, a), name)).collect();
         let label = match *card {
             Card::Method(m) => {
                 let m = &METHODS[m];
@@ -196,7 +202,7 @@ fn hand(view: &View, eyes: &Eyes, legal: &[Action]) -> String {
     if legal.contains(&Action::Pass) {
         out.push_str(&format!(
             "<li><strong>Nothing to commit or swap</strong>: {}</li>\n",
-            act(eyes, &Action::Pass, "pass")
+            eyes.act(&encode_action(&Action::Pass), "pass")
         ));
     }
     out.push_str("</ul>\n");

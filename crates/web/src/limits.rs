@@ -356,6 +356,8 @@ pub struct GameLimits {
     pub max_place_chars: usize,
     /// Games with friends one member may be in at once.
     pub friend_games: i64,
+    /// Moves a game with friends may hold, the computers' too. Every page of it plays them all again.
+    pub friend_moves: usize,
     /// Hours a turn may last before the others can let the computer play for that player.
     pub turn_hours: i64,
     /// Days a game with friends is kept: if it never starts, after its last move, and once it's over.
@@ -373,6 +375,7 @@ impl Default for GameLimits {
             max_collection_chars: 600,
             max_place_chars: 300,
             friend_games: 50,
+            friend_moves: 20_000,
             turn_hours: 72,
             open_days: 7,
             idle_days: 30,

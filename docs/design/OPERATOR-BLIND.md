@@ -32,7 +32,7 @@ share with) has the key.
 | **A calendar in Claude** | — | whoever connects it gives Claude what they see on `/cal`. | their token | — |
 | **Site drafts, review notes, uploads** | no | **plain** | drafts until closed; notes until deleted | §4.2 |
 | **Member pages** | public ones, as anyone | **plain, unpublished ones too** | until deleted | §4.2 |
-| **Support tickets and reports** | was: every word, to any admin, unrecorded. Now §3 | **plain,** with any contact left | was: for good. Now 30 days after closing | §4.1 |
+| **Support tickets and reports** | was: every word, to any admin, unrecorded. Now covered, then sealed: §3 | **sealed, once a spare key has been tried** (§3). Kind, dates, who wrote (a member or a guest), what a report points at. Ones from before stay plain | was: for good. Now 30 days after closing | — |
 | **Forum (Lemmy)** | public posts | plain, **private messages too** (Lemmy doesn't encrypt them) | until deleted | point people to encrypted Matrix rooms for private talk, on the page where they would write one |
 | **Old board** | public to members | plain | deleted posts kept their words for good. Now gone within the hour | — |
 | **Matrix** | — | encrypted rooms: who, where and when. Unencrypted rooms: everything | the server's own setting | — |
@@ -83,6 +83,15 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
 - **No private link for admins.** A ticket's link opens it for whoever holds it, so admin pages never show
   it, nor does the panel's API, which now gives a ticket's number and no contact. An admin who has one
   anyway, from an old mail, is sent to the covered page. Signed out, it would still open, with no record.
+- **Sealed to the admins** (`ticket_seal.rs`). Each ticket has its own key, kept under its private link, of
+  which the server has only a hash, and encrypted to each admin's mail key. Whoever wrote it reads it with the
+  link, without JavaScript; an admin reads and answers it in their own browser. The words cross the server's
+  memory as they arrive and when the link is used.
+- **A spare key first.** Nothing is sealed until an admin has made a spare key (a file and twelve words, kept
+  apart, offline) and tried it, at `/admin/spare-key`. It opens every ticket when no admin's key does. Without
+  it, one lost passphrase would lose every open ticket, and reports the law has us keep. A new admin reads
+  tickets from then on, and older ones with the spare key. **For counsel:** how long a preserved report has to
+  stay openable, which is how long the spare key must be kept.
 - **What a report points at is worked out by machine** when it is sent, so a new handle doesn't dodge it. An
   unpublished page is given only as its member. One button hides a page or site without anyone looking. Its owner is told, and can still change or delete it, and write to us. Reports of child
   abuse keep their own path (CP-11): held at once, preserved, never shown.
@@ -102,21 +111,11 @@ mark there.**
 
 In the order I'd build them.
 
-### 4.1 Seal tickets, reports and role mail to the admins
+### 4.1 Seal role mail to the admins
 
-On arrival the server makes a key for the ticket, encrypts the words and contact with it, wraps that key to
-each admin's own mail key (`crates/pgp`, as mail is) and under the ticket's private link, and forgets the
-words. The link is then stored only as a hash. "Where" is worked out before sealing, and only the page and
-member numbers are kept.
-
-- **Gains:** a stolen backup or a look at the disk shows no words. Reading needs an admin's passphrase, or
-  the writer's own link.
-- **Loses:** a guest who loses the link can't be sent it again (already so). A member's data export has
-  their tickets only as sealed text unless they open it with the link. A new admin can't read older
-  tickets. If every admin loses their key, open tickets are lost: at least two keys, or one kept offline.
-- **Still visible:** the words cross the server's memory as they arrive, since the forms work without
-  JavaScript.
-- **For counsel:** a preserved report has to stay openable for as long as the law asks.
+As tickets are (§3), with the same spare key, once #92 is in. Mail to abuse@ and the rest is then plain only
+while it arrives. Loses: Claude can't read it through the `inbox` connector, which holds no key, so a member
+of staff opens it. Until then, 30 days in place of 90.
 
 ### 4.2 Seal drafts, review notes and unpublished pages
 

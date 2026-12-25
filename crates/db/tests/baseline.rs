@@ -258,6 +258,9 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "udk_login_for"),        // 0023
     ("users", "joined_open"),          // 0016, open sign-up
     ("user_files", "folder_id"),       // 0020, Drive
+    ("tickets", "key_link"),           // 0048, sealed tickets
+    ("tickets", "key_admins"),         // 0048
+    ("tickets", "head"),               // 0048
     ("users", "unfinished"),           // 0043, accounts an invitation made
 ];
 
@@ -268,6 +271,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "hidden_pages",
     "ticket_openings",
     "report_names",
+    "ticket_spare_keys", // 0048
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

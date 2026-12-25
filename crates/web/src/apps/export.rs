@@ -98,7 +98,8 @@ calendar.json  events you created, and your RSVPs
 forum.json     your forum threads and posts
 board.json     your crew-board posts (encrypted to the crew, as stored)
 upgrades.json  extra storage or pages given to your account, and any donation noted with them
-tickets.json   your support tickets and their messages
+tickets.json   your support tickets and their messages. A sealed one is as stored: only its private
+               link opens it, so read it there
 watch.json     your Jellyfin link and who is on it, whose you use, and your children's profiles
 sneakernet/    the Sneakernet mailboxes you registered (mailboxes.json) and the bundles
                waiting in your inbox (inbox/<sha256>.bundle), sealed as they came
@@ -194,7 +195,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     )
     .await?;
     let tickets = json!({
-        "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
+        "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at, key_link, head FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
         "messages": rows_json(&db, "SELECT m.ticket_id, m.author, m.body, m.created_at FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.id", uid).await?,
     });
     let sneakernet = json!({

@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 355 (355 distinct method/path pairs)
+- **Registrations:** 360 (360 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -22,7 +22,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/.well-known/oauth-protected-resource` | `resource_metadata` | `crates/web/src/mcp.rs:62` | site |
 | GET | `/.well-known/oauth-protected-resource/mcp` | `resource_metadata` | `crates/web/src/mcp.rs:61` | site |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:65` | idp |
-| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:98` | any |
+| POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:99` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |
 | GET | `/account/export` | `export` | `crates/web/src/apps/export.rs:26` | site |
@@ -35,7 +35,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/admin/` | `page` | `crates/web/src/apps/admin.rs:36` | site |
 | GET | `/admin/invites` | `invites` | `crates/web/src/apps/admin_members.rs:37` | site |
 | POST | `/admin/invites/revoke` | `invite_revoke` | `crates/web/src/apps/admin_members.rs:38` | site |
-| GET | `/admin/log` | `log` | `crates/web/src/apps/admin_tickets.rs:39` | site |
+| GET | `/admin/log` | `log` | `crates/web/src/apps/admin_tickets.rs:43` | site |
 | GET | `/admin/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | POST | `/admin/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/admin/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
@@ -43,11 +43,15 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/admin/members` | `members` | `crates/web/src/apps/admin_members.rs:34` | site |
 | POST | `/admin/members/act` | `member_act` | `crates/web/src/apps/admin_members.rs:35` | site |
 | ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:461` | site |
-| GET | `/admin/ticket/{id}` | `covered` | `crates/web/src/apps/admin_tickets.rs:34` | site |
-| POST | `/admin/ticket/{id}/hide` | `hide` | `crates/web/src/apps/admin_tickets.rs:38` | site |
-| POST | `/admin/ticket/{id}/open` | `open` | `crates/web/src/apps/admin_tickets.rs:35` | site |
-| POST | `/admin/ticket/{id}/reply` | `reply` | `crates/web/src/apps/admin_tickets.rs:36` | site |
-| POST | `/admin/ticket/{id}/status` | `status` | `crates/web/src/apps/admin_tickets.rs:37` | site |
+| GET | `/admin/spare-key` | `page` | `crates/web/src/apps/spare_key.rs:27` | site |
+| POST | `/admin/spare-key` | `set` | `crates/web/src/apps/spare_key.rs:27` | site |
+| POST | `/admin/spare-key/challenge` | `challenge` | `crates/web/src/apps/spare_key.rs:28` | site |
+| POST | `/admin/spare-key/try` | `answer` | `crates/web/src/apps/spare_key.rs:29` | site |
+| GET | `/admin/ticket/{id}` | `covered` | `crates/web/src/apps/admin_tickets.rs:38` | site |
+| POST | `/admin/ticket/{id}/hide` | `hide` | `crates/web/src/apps/admin_tickets.rs:42` | site |
+| POST | `/admin/ticket/{id}/open` | `open` | `crates/web/src/apps/admin_tickets.rs:39` | site |
+| POST | `/admin/ticket/{id}/reply` | `reply` | `crates/web/src/apps/admin_tickets.rs:40` | site |
+| POST | `/admin/ticket/{id}/status` | `status` | `crates/web/src/apps/admin_tickets.rs:41` | site |
 | GET | `/admin/upgrades` | `upgrades` | `crates/web/src/apps/admin_members.rs:36` | site |
 | POST | `/admin/upgrades` | `upgrade_grant` | `crates/web/src/apps/admin_members.rs:36` | site |
 | POST | `/api/account/handle` | `api::handle` | `crates/web/src/apps/account.rs:45` | site |
@@ -258,7 +262,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/mail/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | ANY | `/mail/{*rest}` | `web` | `crates/web/src/apps/mail.rs:38` | site |
 | ANY | `/mcp` | `endpoint` | `crates/web/src/mcp.rs:60` | site |
-| GET | `/moderation` | `monthly` | `crates/web/src/apps/admin_tickets.rs:40` | site |
+| GET | `/moderation` | `monthly` | `crates/web/src/apps/admin_tickets.rs:45` | site |
 | GET | `/office.mjs` | `office_module` | `crates/web/src/apps/files.rs:49` | site |
 | GET | `/oidc/authorize` | `authorize_get` | `crates/web/src/oidc.rs:68` | idp |
 | POST | `/oidc/authorize` | `authorize_post` | `crates/web/src/oidc.rs:68` | idp |
@@ -333,10 +337,11 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/sso/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/sso/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/step-up/cancel` | `step_up_cancel` | `crates/web/src/security.rs:41` | idp |
-| ANY | `/support` | `submit` | `crates/web/src/apps/support.rs:28` | site |
-| ANY | `/support/t/{*rest}` | `thread` | `crates/web/src/apps/support.rs:29` | site |
+| ANY | `/support` | `submit` | `crates/web/src/apps/support.rs:29` | site |
+| ANY | `/support/t/{*rest}` | `thread` | `crates/web/src/apps/support.rs:30` | site |
 | GET | `/terms` | `terms` | `crates/web/src/apps/policy.rs:38` | site |
 | GET | `/theme.css` | `theme_css` | `crates/web/src/apps/settings.rs:28` | site |
+| GET | `/tickets.mjs` | `module` | `crates/web/src/apps/admin_tickets.rs:44` | site |
 | GET | `/upstream/join` | `join_form` | `crates/web/src/upstream.rs:341` | idp |
 | POST | `/upstream/join` | `join` | `crates/web/src/upstream.rs:341` | idp |
 | POST | `/upstream/links/{id}/delete` | `unlink` | `crates/web/src/upstream.rs:343` | idp |

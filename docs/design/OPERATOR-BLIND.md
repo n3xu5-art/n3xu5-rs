@@ -28,8 +28,8 @@ share with) has the key.
 | **Mail on its way in** | no | not on the box: Cloudflare's worker (`email-gate`) has it in the open while it encrypts it | — | our own mail server (RS-42) |
 | **Role mail** (abuse@ and the rest, #92, not live) | no page; **Claude reads it through the `inbox` connector**, for an admin | plain text, sender and subject; no attachments | 90 days | it is mail to the co-op, so admins may read it. 30 days would do; sealing is §4.1 |
 | **Personal calendars** | no | **plain:** title, place, notes, guests, times | until deleted | §4.3 |
-| **Project calendars** | **every project's, crew-only events too** | plain | until deleted | §4.4 |
-| **A calendar in Claude** | — | whoever connects it gives Claude what they see on `/cal`. For an admin that is every project | their token | §4.4 narrows it |
+| **Project calendars** | was: every project's, crew-only events too. Now only those they're crew on, §3 | plain | until deleted | — |
+| **A calendar in Claude** | — | whoever connects it gives Claude what they see on `/cal`. | their token | — |
 | **Site drafts, review notes, uploads** | no | **plain** | drafts until closed; notes until deleted | §4.2 |
 | **Member pages** | public ones, as anyone | **plain, unpublished ones too** | until deleted | §4.2 |
 | **Support tickets and reports** | was: every word, to any admin, unrecorded. Now §3 | **plain,** with any contact left | was: for good. Now 30 days after closing | §4.1 |
@@ -40,14 +40,14 @@ share with) has the key.
 | **Sneakernet drop** | no | bundles nobody here can open, and not who left them | 30 days at most | — |
 | **Sneakernet mailboxes and inboxes** | no | which member each registered mailbox is, and how many bundles wait for them, how big and until when. Not what they say or who left them | mailboxes until removed; a bundle 30 days at most, swept hourly | — |
 | **Accounts** | handle, role, day joined, last sign-in, which kinds of second factor, crew address | password hashes; the same dates | last sign-in was to the second. Now its week | — |
-| **Outside email address, authenticator seed** | no | sealed with the server's own key, **which is on the box and in the same backup** | until removed | §4.5 |
+| **Outside email address, authenticator seed** | no | sealed with the server's own key, **which is on the box and in the same backup** | until removed | §4.4 |
 | **Who invited whom** | used invites, both names | the same, and on every account | was: for good. Now 30 days | — |
-| **Donations noted by hand** (`/admin/upgrades`) | amount, transaction and note, beside the handle | the same | for good | §4.5 |
+| **Donations noted by hand** (`/admin/upgrades`) | amount, transaction and note, beside the handle | the same | for good | §4.4 |
 | **Members' Jellyfin links** | who has one, how many people, GB this month | who may use whose; children's profile names and minutes on the latest day | traffic was kept for good. Now two months | — |
 | **What is watched** | not in n3xu5 | not on the box. **On the Jellyfin computer: who played what and when** | for good, unless its clean-up task was given a time | §5 |
 | **Logs** | — | no addresses from n3xu5d. Lines named the account that signed in through GitHub, reset a password or changed a site. Now they don't. Caddy keeps the address of a connection that fails; Element's and Gitea's old logs still hold some | 10 MB each | the `truncate` lines in LOGGING.md wait for a yes |
 | **Addresses (IP)** | no | in memory only, to slow guessing | minutes | — |
-| **Backups** | — | everything under "Shell", as it was that night. Encrypted in B2. **Up to five in the open on the box** | B2: not written down anywhere; on the box, now two weeks | §4.5 |
+| **Backups** | — | everything under "Shell", as it was that night. Encrypted in B2. **Up to five in the open on the box** | B2: not written down anywhere; on the box, now two weeks | §4.4 |
 
 **What metadata still says,** whatever is sealed: who has an account and roughly when they were last
 here, who shares a group or a site with whom, how much each person stores and when it changed, and when
@@ -89,6 +89,8 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
 - **Counted in public.** `/moderation` says how many tickets were opened and pages hidden in each whole
   month the log holds, up to eleven, and nothing about which.
 - **Never a browse.** From a report an admin reaches the one thing it names, not the member's other things.
+- **A project's calendar is its crew's** (`access.rs`). An admin decides who is on a crew, may add
+  themselves, and that is written down and shows in the project's list of members.
 - **Reported pictures** are never shown by n3xu5, so there is nothing to blur. If reports ever carry
   one, it starts covered, grey and silent (CLEAN-WITHOUT-ID.md §7, item 5).
 
@@ -136,14 +138,7 @@ apps read, Claude's calendar connector, and any reminder n3xu5 would send (alarm
 work). That's too much to take from everyone, so it's **a choice per calendar**, with those words beside
 it. It builds on #82, which moves who may read a calendar into one place.
 
-### 4.4 Admins stop reading every project's calendar
-
-An admin reads and changes every project's crew-only events, by role alone. With #82 that is one argument
-in one expression (`access.rs`, `?4`). After it merges: an admin sees a project's calendar when they're
-crew on it, like anyone. They can still make themselves crew, and that is a grant the project's managers
-see. Loses: Nova joins the projects whose calendars they use, once.
-
-### 4.5 Smaller
+### 4.4 Smaller
 
 - **The server's key and the database share a backup.** Kept apart, neither opens an outside address or an
   authenticator seed alone. The key changes almost never, so one copy kept by hand is enough. The restore

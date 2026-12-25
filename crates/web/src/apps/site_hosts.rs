@@ -213,7 +213,9 @@ async fn serve_live(
     let Some((site_id, live, live_from, files, bytes)) = site else {
         return Ok(not_found());
     };
-    if super::safety::site_held(&db, site_id).await? {
+    if super::safety::site_held(&db, site_id).await?
+        || super::safety::site_hidden(&db, site_id).await?
+    {
         return Ok(held());
     }
     let Some(version) = live else {
@@ -251,15 +253,25 @@ async fn draft_of(db: &SqlitePool, secret: &str) -> Result<Option<Draft>, AppErr
     {
         return Ok(None);
     }
+    // The draft's link share (RS-145): live only while the draft is open and unexpired.
+    let target = crate::access::link_target(
+        db,
+        crate::access::Kind::SiteVersion,
+        &sha256_hex(secret),
+        now(),
+    )
+    .await?;
+    let Some(version) = target.and_then(|v| v.parse::<i64>().ok()) else {
+        return Ok(None);
+    };
     let row: Option<(i64, i64, i64, String, String)> = sqlx::query_as(
         "SELECT v.id, v.site_id, s.host_user, v.label, s.name
            FROM site_versions v
            JOIN sites s ON s.id = v.site_id
            JOIN users u ON u.id = s.host_user
-          WHERE v.secret_hash = ? AND v.state = 'draft' AND v.expires_at > ? AND u.disabled = 0",
+          WHERE v.id = ? AND u.disabled = 0",
     )
-    .bind(sha256_hex(secret))
-    .bind(now())
+    .bind(version)
     .fetch_optional(db)
     .await?;
     Ok(
@@ -285,7 +297,9 @@ async fn serve_draft(
     let Some(draft) = draft_of(&db, secret).await? else {
         return Ok(not_found());
     };
-    if super::safety::site_held(&db, draft.site_id).await? {
+    if super::safety::site_held(&db, draft.site_id).await?
+        || super::safety::site_hidden(&db, draft.site_id).await?
+    {
         return Ok(held());
     }
     let path = req.uri().path().to_string();

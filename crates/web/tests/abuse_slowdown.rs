@@ -215,7 +215,7 @@ async fn an_admin_clears_or_upholds_and_open_reports_age_out() {
         "{}",
         page.body
     );
-    assert!(page.body.contains("/support/t/"), "links the tickets");
+    assert!(page.body.contains("/admin/ticket/"), "links the tickets");
 
     // Open reports stop counting after 30 days.
     age_reports(&state, 31).await;

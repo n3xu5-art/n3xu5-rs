@@ -96,6 +96,7 @@ pub async fn keep_less(
         // someone is here isn't n3xu5's to keep.
         "UPDATE users SET last_sign_in = last_sign_in - (last_sign_in - 345600) % 604800
           WHERE (last_sign_in - 345600) % 604800 != 0",
+        "DELETE FROM admin_log WHERE at <= unixepoch() - 31536000",
         "DELETE FROM media_usage WHERE month < strftime('%Y-%m', 'now', 'start of month', '-1 month')",
     ] {
         changed += sqlx::query(statement)

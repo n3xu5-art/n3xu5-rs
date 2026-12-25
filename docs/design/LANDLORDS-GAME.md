@@ -1,7 +1,10 @@
-# The landlord game of 1904
+# Five Times Around: the landlord game of 1904
+
+*Why that title: the name the game was patented under is somebody's trademark for board games today (§8).
+"Five Times Around" is a heading in the patent. The old name stands on the page once, in a sentence of fact.*
 
 *Written 2026-12-24 by C. Lizzie J. Magie's game, for friends to play on n3xu5's tables
-(GAMES-WITH-FRIENDS.md). The engine is `crates/board/src/landlord.rs`. The page comes after.*
+(GAMES-WITH-FRIENDS.md). The engine is `crates/board/src/landlord.rs`, the page `crates/web/src/apps/landlord.rs` (§10).*
 
 **Only the public-domain originals are used here:** what was printed before 1929. Nothing comes from the
 1932 or 1939 editions, or from the commercial game that followed: no names, prices, cards, tokens, colour
@@ -167,8 +170,9 @@ everyone goes round equally often and time costs nothing. It beats a random play
 - **The name is not free.** THE LANDLORD'S GAME is a live US trademark for board games (class 28), registration 4,384,181, registered
   2013 to an Oregon company and renewed in 2023 (USPTO status page, read 2026-12-24). Its owner's site also claims
   the EU, Canada and Australia. So don't title the game with it. Give it a title of our own and one plain
-  sentence of fact, such as: "The rules of US patent 748,626 (1904), by Lizzie J. Magie." "Five Times
-  Around", a heading in the patent, would do for a title; it hasn't been searched as a mark.
+  sentence of fact. Ours is "Five Times Around", a heading in the patent; **it hasn't been searched as a mark.** The
+  sentence is "The rules of US patent 748,626 (1904), The Landlord's Game, by Lizzie J. Magie." A test holds
+  every game page to that one mention, and to none of the commercial game's words.
 - **Looks.** The square of forty spaces, the four railroads, the jail and the park are in the 1904 drawing. The commercial game's
   look is not: no coloured bands in sets, no street names, no corner pictures, no top-hatted man, none of its wording for its spaces.
 - This is a reading of public records, not a lawyer's opinion.
@@ -192,3 +196,22 @@ long. With $100 to start, the poorhouse takes nearly one throw in ten; with tick
 
 Friends playing a move at a time may want fewer times around: `tickets3` takes about 26 rounds, `tickets2` about 17 and `tickets1` about 8
 (medians, three seats).
+
+## 10. The page
+
+`/games/five-times-around`: against 1 to 3 computers with no account and the game in the link (`?g=`), or with friends
+(GAMES-WITH-FRIENDS.md), stored under the kind `five-times-around`. Both offer the same eight setups: with tickets or $100 and no tickets,
+5, 3, 2 or 1 times around. A link made by hand may have up to nine.
+
+- **From the top:** whose turn it is and what it's about; what happened, newest first; the decision; where everyone stands; the
+  board; and, folded, a table of every lot and how to play. In a wide window the decision and the players stand inside the board.
+- **The decision** is one button for each legal action, and says what it costs and leads to: "Move 7 to Lot 9, for sale at $90",
+  "Buy Lot 9 for $90, leaving you $250". It says so when a space would mean borrowing, the poorhouse, jail or the end.
+- **What happened** comes from the engine's `notes()`, from each reader's side: "@bob threw 3 and 4, moved to Lot 9 and paid you
+  $9 rent". A third checker's short step has a note of its own (`Full`), or 7 thrown and 6 moved would look like a mistake.
+- **The board** is one ordered list of the forty spaces, laid out by the stylesheet: a square from 900 px, two columns below that. It runs clockwise
+  from the top left, so it reads in the order it's walked. Each cell has its name and its price or charge in words. A square
+  letter is the owner, a round one a checker, each with a name for a screen reader; the colours only help. Lots have a solid
+  edge and everything else a dashed one. Nothing on it can be pressed.
+- **Not like the commercial game:** its own title, no bands of colour, pictures or pieces, and the patent's own names for the spaces.
+- `reveals` is true for a throw only, so in a game with friends a form never carries a throw with anything after it.

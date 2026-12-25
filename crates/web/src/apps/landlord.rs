@@ -1,4 +1,4 @@
-//! `/games/five-times-around` (`docs/design/LANDLORDS-GAME.md` §8): the 1904 patent's game, against
+//! `/games/five-times-around` (`docs/design/LANDLORDS-GAME.md` §10): the 1904 patent's game, against
 //! the computer or with friends ([`super::friends`]). Alone, nothing is stored: the link holds the
 //! seed, the setup, the seat count and your actions (`?g=`), and the server replays them
 //! (`n3xu5_board::landlord`).
@@ -106,7 +106,7 @@ fn place(at: u8) -> String {
 fn leads(game: &Landlord, eyes: &Eyes, step: Step) -> String {
     let mut out = String::new();
     if step.around {
-        out.push_str(&format!(", once more around for ${WAGES} wages"));
+        out.push_str(&format!(", with ${WAGES} wages for going around"));
     }
     if game.last(step) {
         return out + ", and the game ends there";
@@ -126,7 +126,7 @@ fn leads(game: &Landlord, eyes: &Eyes, step: Step) -> String {
         return format!("{out}, a luxury for ${LUXURY} you don't have, so you'd lose the move");
     }
     out.push_str(&match (space(step.to), game.owner(step.to)) {
-        (Space::Luxury, _) => format!(", for ${LUXURY}, or lose the move"),
+        (Space::Luxury, _) => format!(". Pay ${LUXURY} for it or lose the move"),
         (Space::Franchise(_), None) => ", and its charter is yours for nothing".into(),
         (Space::NoTrespassing(_), _) => ", and so to jail".into(),
         (Space::Legacy, _) => format!(", for ${LEGACY}"),

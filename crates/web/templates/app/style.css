@@ -184,6 +184,7 @@ table{table-layout:auto;width:100%}
 .fta-t0{background:#fb923c}.fta-t1{background:#38bdf8}.fta-t2{background:#a3e635}.fta-t3{background:#f472b6}
 .fta-players th[scope=row]{color:var(--fg);font-size:inherit;text-transform:none;letter-spacing:0}.fta-players small{display:block;color:var(--dim);font-weight:400}
 .fta-rules{margin:.4rem 0 .8rem 1.1rem;font-size:.82rem}.fta-rules li{margin:.3rem 0}
+form>select+p{margin-top:1rem}
 .fta~details{margin:.5rem 0}.fta~details>summary{cursor:pointer;font-size:.85rem}
 @supports (grid-template-rows:subgrid){@media (min-width:900px){
   .fta{display:grid;grid-template:minmax(4.4rem,auto) repeat(9,minmax(4rem,auto)) minmax(4.4rem,auto)/repeat(11,minmax(0,1fr));margin:1rem calc(280px - min(50vw - 1.5rem,31rem))}

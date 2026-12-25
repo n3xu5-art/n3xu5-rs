@@ -113,11 +113,20 @@ fn leads(game: &Landlord, eyes: &Eyes, step: Step) -> String {
     }
     let (to, amount) = game.bill(step.to);
     let short = amount > game.cash_after(step);
+    let credit = game.credit(eyes.me) > 0;
+    let price = space(step.to).price();
+    if price > 0 && game.owner(step.to).is_none() {
+        out.push_str(&format!(", for sale at ${price}"));
+        if price <= game.cash_after(step) + game.credit(eyes.me) * NOTE {
+            return out;
+        }
+        out.push_str(", more than you could raise");
+    }
+    if short && !credit && space(step.to) == Space::Luxury {
+        return format!("{out}, a luxury for ${LUXURY} you don't have, so you'd lose the move");
+    }
     out.push_str(&match (space(step.to), game.owner(step.to)) {
-        (s @ Space::Lot(_), None) => format!(", for sale at ${}", s.price()),
-        (Space::Luxury, _) => format!(
-            ", a ticket for ${LUXURY} that counts ${LUXURY_COUNTS} at the end, or stay where you are"
-        ),
+        (Space::Luxury, _) => format!(", for ${LUXURY}, or lose the move"),
         (Space::Franchise(_), None) => ", and its charter is yours for nothing".into(),
         (Space::NoTrespassing(_), _) => ", and so to jail".into(),
         (Space::Legacy, _) => format!(", for ${LEGACY}"),
@@ -125,13 +134,10 @@ fn leads(game: &Landlord, eyes: &Eyes, step: Step) -> String {
         _ if amount == 0 => ", where nothing is asked".into(),
         _ => format!(", and pay {}", owed(game, eyes, step.to, to, amount)),
     });
-    // A lot for sale and a luxury ask again first.
-    if short && matches!(space(step.to), Space::Luxury) {
-        out.push_str(". You'd have to borrow for it");
-    } else if short && game.credit(eyes.me) > 0 {
-        out.push_str(". The Bank would lend you what's missing");
-    } else if short {
-        out.push_str(". You can't, so it would be the poorhouse");
+    match (short, credit) {
+        (true, true) => out.push_str(". You'd borrow from the Bank for it"),
+        (true, false) => out.push_str(". You can't pay, so it would be the poorhouse"),
+        _ => {}
     }
     out
 }
@@ -398,7 +404,14 @@ fn spaces(game: &Landlord, eyes: &Eyes) -> String {
             let owner = game.owner(at).map_or(String::new(), |s| {
                 mark(s, "fta-own", &format!("owned by {}", eyes.name(s)))
             });
-            let kind = if space(at).rent() > 0 { "" } else { " class=\"fta-else\"" };
+                        let me = game.players().get(usize::from(eyes.me.0));
+            let kind = match (space(at).rent() > 0, me.is_some_and(|p| p.at == at)) {
+                (true, true) => " class=\"fta-here\"",
+                (true, false) => "",
+                (false, true) => " class=\"fta-else fta-here\"",
+                (false, false) => " class=\"fta-else\"",
+            };
+
             let (column, row) = cell(at);
             format!(
                 "<li{kind} style=\"--c:{column};--r:{row}\"><b>{}</b> <span>{}</span> {owner}{}</li>\n",
@@ -440,7 +453,7 @@ fn players(game: &Landlord, eyes: &Eyes) -> String {
     format!(
         "<h2>Where everyone stands</h2>
 <table class=\"fta-players\"><thead><tr><th scope=\"col\">Player</th><th scope=\"col\">Cash</th><th scope=\"col\">Around</th><th scope=\"col\">Owes</th><th scope=\"col\">Worth</th></tr></thead><tbody>{rows}</tbody></table>
-<p class=\"hint\">So far the public treasury has taken ${} and the railroad ${}. On the board, a letter in a square owns the space and a letter in a round stands on it.</p>",
+<p class=\"hint\">So far the public treasury has taken ${} and the railroad ${}. On the board, a square letter owns the space and a round one stands on it.</p>",
         game.purse(Purse::Treasury),
         game.purse(Purse::Railroad)
     )
@@ -540,7 +553,7 @@ fn how_to_play(setup: Setup) -> String {
 <li><strong>Light and water.</strong> The first to stop there gets the charter for nothing. After that everyone else pays them ${FIVE}.</li>
 <li><strong>Luxuries</strong> cost ${LUXURY} and count ${LUXURY_COUNTS}. You decide before you move. Leave one and the move doesn't happen: you stay where you were, with no wages if the throw had taken you around.</li>
 <li><strong>No trespassing.</strong> Stop there and you go to jail, on the coal corner, until you throw a double or pay ${FINE} before a throw.</li>
-<li><strong>Mother Earth</strong> pays ${WAGES} wages each time you reach or pass it. The legacy pays ${LEGACY}.</li>
+<li><strong>Mother Earth</strong> pays ${WAGES} wages each time you reach or pass it: \"Labor upon Mother Earth produces wages\", as the board of 1904 has it. The legacy pays ${LEGACY}.</li>
 <li><strong>The Bank</strong> lends ${NOTE} for each full ${SECURITY} of lots you own, for ${INTEREST} each time you're paid wages. A bill you can't pay is borrowed for by itself.</li>
 <li><strong>The poorhouse</strong> is for a bill you can't pay or borrow for. The bill is dropped and you keep your turns, but you move only on a throw whose space you can pay for.</li>
 <li><strong>After your last time around</strong> you play on without wages until everyone is done, and may move either way if you owe nothing.</li>
@@ -653,5 +666,289 @@ impl Hosted for Landlord {
 
     fn happened(&self, eyes: &Eyes, a: &Action, after: &Landlord) -> Option<String> {
         happened(self, eyes, a, after)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use n3xu5_board::Rng;
+
+    fn eyes(me: u8, seats: u8) -> Eyes {
+        let name = |s| match s {
+            s if s == me => "you".to_string(),
+            s => format!("@p{s}"),
+        };
+        Eyes {
+            me: Seat(me),
+            names: (0..seats).map(name).collect(),
+            base: "/x?".into(),
+            form: true,
+            away: false,
+        }
+    }
+
+    /// Games of every setup and size at random, each action shown as (before, action, after).
+    fn played(each: &mut dyn FnMut(&Landlord, &Action, &Landlord)) {
+        for seed in 0..240 {
+            let mut rng = Rng::new(seed);
+            let (name, _) = SETUPS[seed as usize % SETUPS.len()];
+            let mut game: Landlord = Hosted::deal(seed, name, 2 + (seed / 8 % 3) as u8).unwrap();
+            while Play::to_act(&game).is_some() {
+                let legal = Play::legal(&game);
+                // The computer's choice now and then, so somebody has money and somebody doesn't.
+                let a = match game.engine_action(0, 0) {
+                    Some(a) if rng.below(3) == 0 => a,
+                    _ => legal[rng.below(legal.len() as u64) as usize],
+                };
+                let before = Landlord::clone(&game);
+                game.apply(&a).unwrap();
+                each(&before, &a, &game);
+            }
+        }
+    }
+
+    /// Which of the engine's notes this is, for counting that each has been told.
+    fn kind(note: &Note, before: &Landlord, a: &Action) -> String {
+        match note {
+            Note::Paid { from, to, .. } => {
+                let of = |p: &Purse| match p {
+                    Purse::Player(_) => "player".to_string(),
+                    p => format!("{p:?}"),
+                };
+                format!("Paid {} {}", of(from), of(to))
+            }
+            Note::Stayed if before.players()[usize::from(before.to_act().unwrap().0)].poor => {
+                "Stayed poor".into()
+            }
+            Note::LostMove => format!("LostMove {}", *a == Action::Decline),
+            n => format!("{n:?}").split('(').next().unwrap().to_string(),
+        }
+    }
+
+    #[test]
+    fn every_note_is_told_to_every_reader_from_their_own_side() {
+        let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        played(&mut |before, a, after| {
+            let actor = before.to_act().unwrap();
+            let seats = before.seats();
+            let lines: Vec<Option<String>> = (0..seats)
+                .map(|me| happened(before, &eyes(me, seats), a, after))
+                .collect();
+            let notes = after.notes();
+            let ticket = matches!(before.phase(), Phase::Ticket(_));
+            assert_eq!(
+                lines[0].is_some(),
+                !notes.is_empty() || ticket,
+                "{a:?} {notes:?}"
+            );
+            for (me, line) in (0..seats).zip(&lines) {
+                let Some(line) = line else { continue };
+                let who = if me == actor.0 {
+                    "You".into()
+                } else {
+                    format!("@p{}", actor.0)
+                };
+                assert!(line.starts_with(&format!("{who} ")), "{me}: {line}");
+                assert!(!line.contains("  ") && !line.ends_with(' '), "{line}");
+                let mut to_me = false;
+                for note in notes {
+                    if let Note::Paid { from, to, amount } = note {
+                        assert!(line.contains(&format!("${amount}")), "{notes:?}: {line}");
+                        if let (Purse::Player(_), Purse::Player(p)) = (from, to) {
+                            to_me |= p.0 == me;
+                            let payee = if p.0 == me {
+                                "you".into()
+                            } else {
+                                format!("@p{}", p.0)
+                            };
+                            assert!(line.contains(&format!("paid {payee} ${amount}")), "{line}");
+                        }
+                    }
+                    if me == 1 {
+                        seen.insert(kind(note, before, a), line.clone());
+                    }
+                }
+                assert_eq!(line.contains(" you"), to_me, "seat {me}: {line}");
+                // Nobody else's side of it differs in anything but the names.
+                let plain = |l: &str, me: u8| {
+                    let l = l.replacen("You ", &format!("@p{me} "), usize::from(me == actor.0));
+                    l.replace(" you", &format!(" @p{me}"))
+                };
+                assert_eq!(plain(line, me), plain(lines[0].as_ref().unwrap(), 0));
+            }
+        });
+        let kinds: Vec<&str> = seen.keys().map(String::as_str).collect();
+        assert_eq!(
+            kinds,
+            [
+                "Bought",
+                "Charter",
+                "Full",
+                "LostMove false",
+                "LostMove true",
+                "Moved",
+                "Paid Bank player",
+                "Paid Wages player",
+                "Paid player Bank",
+                "Paid player Railroad",
+                "Paid player Treasury",
+                "Paid player player",
+                "Released",
+                "Stayed",
+                "Stayed poor",
+                "Threw",
+                "ToJail",
+                "ToPoorhouse",
+            ],
+            "{seen:#?}"
+        );
+        for (kind, words) in [
+            ("Bought", "bought Lot "),
+            ("Charter", "took its charter, so others now pay $5 there"),
+            ("Full", " (one short of Lot "),
+            (
+                "LostMove false",
+                "without the money for it, and lost the move",
+            ),
+            ("LostMove true", "left a luxury and lost the move"),
+            ("Paid Wages player", "went around ("),
+            ("Released", "threw a double "),
+            ("Stayed", "stayed in jail"),
+            ("Stayed poor", "stayed in the poorhouse"),
+            ("ToJail", "went to jail for trespassing"),
+            ("ToPoorhouse", "went to the poorhouse"),
+        ] {
+            assert!(seen[kind].contains(words), "{kind}: {}", seen[kind]);
+        }
+    }
+
+    #[test]
+    fn each_payment_is_called_what_it_was() {
+        let mut seen = [0; 11];
+        played(&mut |before, a, after| {
+            let line = happened(before, &eyes(9, before.seats()), a, after).unwrap_or_default();
+            let was = &before.players()[usize::from(before.to_act().unwrap().0)];
+            let now = &after.players()[usize::from(before.to_act().unwrap().0)];
+            let owned = |g: &Landlord| (0..SPACES).filter(|&at| g.owner(at).is_some()).count();
+            for (i, (said, true_of_it)) in [
+                ("borrowed $100", now.notes > was.notes),
+                ("paid the Bank back $100", now.notes < was.notes),
+                ("came into $100", now.legacies > was.legacies),
+                (
+                    "paid $50 for it",
+                    now.luxuries > was.luxuries && now.laps == was.laps,
+                ),
+                ("paid the $50 fine", *a == Action::PayFine),
+                (
+                    "fare",
+                    after.purse(Purse::Railroad) > before.purse(Purse::Railroad),
+                ),
+                ("bought ", *a == Action::Buy && now.luxuries == was.luxuries),
+                ("went around", now.laps > was.laps),
+                ("went to jail", now.jailed && !was.jailed),
+                (
+                    "came out of jail",
+                    was.jailed && *a == Action::Throw && !now.jailed,
+                ),
+                (
+                    "its charter",
+                    owned(after) > owned(before) && *a != Action::Buy,
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                // A luxury bought at the very end of the game pays for nothing but itself.
+                if after.phase() != Phase::Over && !(i == 3 && now.laps != was.laps) {
+                    assert_eq!(line.contains(said), true_of_it, "{said}: {line}");
+                    seen[i] += i32::from(true_of_it);
+                }
+            }
+        });
+        assert!(seen.iter().all(|&n| n > 5), "{seen:?}");
+    }
+
+    /// What a button says will happen is what happens.
+    #[test]
+    fn a_button_keeps_its_word() {
+        let mut seen = [0; 7];
+        played(&mut |before, a, after| {
+            let me = before.to_act().unwrap();
+            let line = words(before, &eyes(me.0, before.seats()), a);
+            assert!(!line.is_empty());
+            let was = &before.players()[usize::from(me.0)];
+            let now = &after.players()[usize::from(me.0)];
+            if let Some((_, left)) = line.split_once("leaving you $") {
+                let left: String = left.chars().take_while(char::is_ascii_digit).collect();
+                assert_eq!(left, now.cash.to_string(), "{line}");
+            }
+            let Action::Move(_) = a else { return };
+            let over = after.phase() == Phase::Over;
+            let lost = after.notes().contains(&Note::LostMove);
+            let asked = matches!(after.phase(), Phase::Luxury(_)) && after.to_act() == Some(me);
+            for (i, (said, came)) in [
+                ("the game ends there", over),
+                (", and so to jail", now.jailed),
+                ("it would be the poorhouse", now.poor),
+                ("so you'd lose the move", lost),
+                ("or lose the move", asked),
+                (
+                    "its charter is yours",
+                    after.notes().iter().any(|n| matches!(n, Note::Charter(_))),
+                ),
+                (
+                    "which is full",
+                    after.notes().iter().any(|n| matches!(n, Note::Full(_))),
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                // The move onto a luxury is only made once it's bought.
+                if i < 6 || !(asked || lost) {
+                    assert_eq!(
+                        line.contains(said),
+                        came,
+                        "{said}: {line} {:?}",
+                        after.notes()
+                    );
+                    seen[i] += i32::from(came);
+                }
+            }
+            if !asked && !lost && !over {
+                assert_eq!(line.contains("wages"), now.laps > was.laps, "{line}");
+                assert_eq!(line.contains("borrow"), now.notes > was.notes, "{line}");
+                let paid = after.notes().iter().find_map(|n| match n {
+                    Note::Paid {
+                        from: Purse::Player(_),
+                        to,
+                        amount,
+                    } if *to != Purse::Bank => Some(amount),
+                    _ => None,
+                });
+                assert_eq!(
+                    line.contains(", and pay "),
+                    paid.is_some() || now.poor,
+                    "{line}"
+                );
+                if let Some(amount) = paid {
+                    assert!(line.contains(&format!("${amount}")), "{line}");
+                }
+            }
+        });
+        assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
+    }
+
+    #[test]
+    fn the_board_is_a_ring_of_forty_different_cells() {
+        let cells: Vec<(u8, u8)> = (0..SPACES).map(cell).collect();
+        for (i, &(c, r)) in cells.iter().enumerate() {
+            assert!(c == 1 || c == 11 || r == 1 || r == 11, "{c} {r}");
+            let (c2, r2) = cells[(i + 1) % cells.len()];
+            assert_eq!(c.abs_diff(c2) + r.abs_diff(r2), 1, "{i}");
+        }
     }
 }

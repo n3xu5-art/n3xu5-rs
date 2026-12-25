@@ -72,6 +72,10 @@ async fn main() -> anyhow::Result<()> {
                     Ok(n) => tracing::debug!("swept {n} site objects"),
                     Err(e) => tracing::warn!(error = %e, "sweeping site objects failed"),
                 }
+                match n3xu5_web::apps::sneakernet::sweep(&state.store().await).await {
+                    Ok(n) => tracing::debug!("swept {n} expired bundles"),
+                    Err(e) => tracing::warn!(error = ?e, "sweeping expired bundles failed"),
+                }
                 keep_less(&state).await;
                 state.limiters().await.shrink();
             }

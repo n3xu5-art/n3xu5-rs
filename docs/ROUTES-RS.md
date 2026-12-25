@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 350 (350 distinct method/path pairs)
+- **Registrations:** 355 (355 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -314,10 +314,15 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/sites/{id}/people` | `people` | `crates/web/src/apps/site_pages.rs:62` | site |
 | POST | `/sites/{id}/settings` | `settings` | `crates/web/src/apps/site_pages.rs:63` | site |
 | POST | `/sites/{id}/versions/{v}/delete` | `delete_version` | `crates/web/src/apps/site_pages.rs:65` | site |
-| GET | `/sneakernet` | `guide` | `crates/web/src/apps/sneakernet.rs:57` | site |
-| GET | `/sneakernet/drop` | `drop_page` | `crates/web/src/apps/sneakernet.rs:58` | site |
-| POST | `/sneakernet/drop` | `leave` | `crates/web/src/apps/sneakernet.rs:58` | site |
-| GET | `/sneakernet/drop.tar` | `take_all` | `crates/web/src/apps/sneakernet.rs:64` | site |
+| GET | `/sneakernet` | `guide` | `crates/web/src/apps/sneakernet.rs:76` | site |
+| GET | `/sneakernet/drop` | `drop_page` | `crates/web/src/apps/sneakernet.rs:77` | site |
+| POST | `/sneakernet/drop` | `leave` | `crates/web/src/apps/sneakernet.rs:77` | site |
+| GET | `/sneakernet/drop.tar` | `take_all` | `crates/web/src/apps/sneakernet.rs:83` | site |
+| GET | `/sneakernet/inbox` | `inbox_page` | `crates/web/src/apps/sneakernet.rs:88` | site |
+| POST | `/sneakernet/inbox` | `inbox_post` | `crates/web/src/apps/sneakernet.rs:88` | site |
+| GET | `/sneakernet/inbox.tar` | `take_inbox` | `crates/web/src/apps/sneakernet.rs:89` | site |
+| GET | `/sneakernet/mailboxes` | `mailboxes_page` | `crates/web/src/apps/sneakernet.rs:84` | site |
+| POST | `/sneakernet/mailboxes` | `mailboxes_post` | `crates/web/src/apps/sneakernet.rs:84` | site |
 | GET | `/spaces` | `spaces_list` | `crates/web/src/apps/groups.rs:43` | site |
 | GET | `/spaces/` | `spaces_list` | `crates/web/src/apps/groups.rs:44` | site |
 | GET | `/spaces/{id}` | `space_page` | `crates/web/src/apps/groups.rs:45` | site |

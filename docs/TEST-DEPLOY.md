@@ -423,6 +423,8 @@ drop_cap_bytes = 536870912        # 512 MiB held in drops in all
 drop_stay_days = 30
 max_post_bytes = 67108864         # 64 MiB per bundle
 max_files_per_post = 64
+inbox_cap_bytes = 134217728       # 128 MiB held in one member's inbox
+max_mailboxes = 256               # registered by one member
 
 [limits.media]                    # members' Jellyfin links, with [media] on
 mbit_per_link = 0                 # megabits a second one link may send; 0 is no cap

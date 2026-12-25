@@ -136,8 +136,8 @@ pub enum Bucket {
     /// Keyed by client IP: game pages that replay a link or run a computer's search
     /// (`RL_GAME`, `apps::games::Computed`, audit 2026-12-23 §3.2).
     Game,
-    /// Keyed by member id: what a member may take from the Sneakernet drop as one archive
-    /// (`RL_DROP_TAKE`, audit 2026-12-23 §3.3). In memory only.
+    /// Keyed by member id: what a member may take from the Sneakernet drop, or their inbox, as one
+    /// archive, both together (`RL_DROP_TAKE`, audit 2026-12-23 §3.3). In memory only.
     Take,
     /// Keyed by client IP: sign-ins started at a member's Jellyfin link (`RL_MEDIA_SIGN_IN`,
     /// `crate::media`).

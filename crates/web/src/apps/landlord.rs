@@ -552,7 +552,7 @@ fn how_to_play(setup: Setup) -> String {
 <li><strong>A double that goes by a railroad</strong> may ride to the next one, ten spaces on, and finish the count from there.</li>
 <li><strong>Light and water.</strong> The first to stop there gets the charter for nothing. After that everyone else pays them ${FIVE}.</li>
 <li><strong>Luxuries</strong> cost ${LUXURY} and count ${LUXURY_COUNTS}. You decide before you move. Leave one and the move doesn't happen: you stay where you were, with no wages if the throw had taken you around.</li>
-<li><strong>No trespassing.</strong> Stop there and you go to jail, on the coal corner, until you throw a double or pay ${FINE} before a throw.</li>
+<li><strong>No trespassing.</strong> Stop there and you're in jail, on the coal corner, until you throw a double or pay ${FINE} before a throw.</li>
 <li><strong>Mother Earth</strong> pays ${WAGES} wages each time you reach or pass it: \"Labor upon Mother Earth produces wages\", as the board of 1904 has it. The legacy pays ${LEGACY}.</li>
 <li><strong>The Bank</strong> lends ${NOTE} for each full ${SECURITY} of lots you own, for ${INTEREST} each time you're paid wages. A bill you can't pay is borrowed for by itself.</li>
 <li><strong>The poorhouse</strong> is for a bill you can't pay or borrow for. The bill is dropped and you keep your turns, but you move only on a throw whose space you can pay for.</li>

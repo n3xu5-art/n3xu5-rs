@@ -6,6 +6,10 @@
 //! them. "Open it" shows them once, and first writes a row in `admin_log`, and the person who
 //! wrote the ticket sees the day on their own page of it.
 //!
+//! **A sealed ticket** (`crate::ticket_seal`) is opened by the admin's own key, in their browser
+//! (`/tickets.mjs`): this server hands over what is sealed, after writing that down, and can't
+//! read it. Answering one needs its key too, so that comes after opening it.
+//!
 //! An admin never gets a ticket's private link, which would open it with nothing written down:
 //! these pages go by its number.
 
@@ -37,6 +41,7 @@ pub fn routes() -> Router<AppState> {
         .route("/admin/ticket/{id}/status", post(status))
         .route("/admin/ticket/{id}/hide", post(hide))
         .route("/admin/log", get(log))
+        .route("/tickets.mjs", get(module))
         .route("/moderation", get(monthly))
 }
 
@@ -95,13 +100,16 @@ struct Ticket {
     updated_at: i64,
     messages: i64,
     answered: bool,
+    /// The ticket's key, to the admins; there when the ticket is sealed.
+    key_admins: Option<String>,
+    head: Option<String>,
 }
 
 /// `$rest` is the end of the query.
 macro_rules! tickets {
     ($rest:literal) => {
         concat!(
-            "SELECT id, user_id IS NOT NULL AS member, contact, subject, status, updated_at,
+            "SELECT id, user_id IS NOT NULL AS member, contact, subject, status, updated_at, key_admins, head,
                     (SELECT COUNT(*) FROM ticket_messages m WHERE m.ticket_id = tickets.id) AS messages,
                     COALESCE((SELECT author = 'admin' FROM ticket_messages m
                                WHERE m.ticket_id = tickets.id ORDER BY m.id DESC LIMIT 1), 0) AS answered
@@ -281,14 +289,22 @@ async fn page(
 <p><strong>{kind}</strong>, from {from}. {n} message{s}, last change {when}. Status: <strong>{status}</strong>.</p>
 {names}
 {words}
-<form method=\"post\" action=\"/admin/ticket/{id}/reply\">
-  <label for=\"reply\">reply</label><textarea id=\"reply\" name=\"body\" required></textarea>
-  <input type=\"submit\" value=\"send reply →\"></form>
+{reply}
 <form method=\"post\" action=\"/admin/ticket/{id}/status\">
   <label for=\"status\">set status</label><select id=\"status\" name=\"status\">{options}</select>
   <input type=\"submit\" value=\"update →\"></form>",
         id = t.id,
         nav = nav(),
+        reply = if t.key_admins.is_some() {
+            "<p class=\"hint\">Sealed: this server can't read it. Your own key opens it in your browser, and answering it comes after opening it.</p>".to_string()
+        } else {
+            format!(
+                "<form method=\"post\" action=\"/admin/ticket/{}/reply\">
+  <label for=\"reply\">reply</label><textarea id=\"reply\" name=\"body\" required></textarea>
+  <input type=\"submit\" value=\"send reply →\"></form>",
+                t.id
+            )
+        },
         kind = esc(kind(&t.subject)),
         from = if t.member { "a member" } else { "a guest" },
         n = t.messages,
@@ -326,6 +342,11 @@ async fn open(
         .bind(id)
         .execute(&db)
         .await?;
+    if let Some(key) = &t.key_admins {
+        let max = state.0.config.limits.mail.guest_message_max_chars;
+        let words = sealed_words(&db, me, &t, key, max).await?;
+        return page(&db, me, &t, "", Some(words)).await;
+    }
     let mut words = format!("<h2>{}</h2>", esc(&t.subject));
     if !t.contact.is_empty() {
         words.push_str(&format!("<p>contact: {}</p>", esc(&t.contact)));
@@ -339,6 +360,69 @@ async fn open(
         ));
     }
     page(&db, me, &t, "", Some(words)).await
+}
+
+/// A sealed ticket as it's stored, for the admin's browser to open.
+async fn sealed_words(
+    db: &SqlitePool,
+    me: &Session,
+    t: &Ticket,
+    key: &str,
+    max: usize,
+) -> Result<String, AppError> {
+    let list: String = messages(db, t.id)
+        .await?
+        .iter()
+        .map(|m| {
+            format!(
+                "<div class=\"panel\"><strong>{}</strong> · {}<br><span data-sealed=\"{}\">sealed</span></div>",
+                esc(&m.author),
+                minute(m.created_at),
+                esc(&m.body)
+            )
+        })
+        .collect();
+    Ok(format!(
+        "{unlock}
+<div id=\"sealed-ticket\" data-key=\"{key}\" data-head=\"{head}\">
+<p id=\"ticket-state\" role=\"status\">Waiting for your key.</p>
+<noscript><p class=\"err\">Sealed tickets open in your browser, which needs JavaScript for it.</p></noscript>
+<h2 id=\"ticket-subject\"></h2><p id=\"ticket-contact\"></p>
+{list}
+<form method=\"post\" action=\"/admin/ticket/{id}/reply\" id=\"ticket-reply\" hidden>
+  <label for=\"reply\">reply</label><textarea id=\"reply\" required maxlength=\"{max}\"></textarea>
+  <input type=\"hidden\" name=\"sealed\"><input type=\"submit\" value=\"send reply →\"></form>
+<details><summary>open it with the spare key</summary>
+{SPARE_FORM}</details>
+</div>
+<script src=\"/tickets.mjs\" type=\"module\"></script>",
+        // Keys made now wouldn't open what is already sealed.
+        unlock = if me.data_pubkey.as_deref().is_none_or(str::is_empty) {
+            "<p class=\"hint\">You have no encryption keys yet. <a href=\"/mail/keys\">Your encryption</a> makes them, for tickets from then on.</p>"
+        } else {
+            super::unlock_panel(me)
+        },
+        key = esc(key),
+        head = esc(t.head.as_deref().unwrap_or("")),
+        id = t.id,
+    ))
+}
+
+/// Give the spare key: the file and the phrase that opens it. Neither leaves the browser.
+pub(super) const SPARE_FORM: &str = "<form id=\"spare-open\"><label for=\"spare-file\">the spare key's file</label><input type=\"file\" id=\"spare-file\" accept=\".asc\" required>
+<label for=\"spare-phrase\">its twelve words</label><input id=\"spare-phrase\" autocomplete=\"off\" autocapitalize=\"none\" spellcheck=\"false\" required>
+<input type=\"submit\" value=\"use it →\"> <span id=\"spare-state\" role=\"status\"></span></form>";
+
+async fn module() -> Response {
+    use axum::response::IntoResponse as _;
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/javascript; charset=utf-8",
+        )],
+        include_str!("../../static-pages/tickets.mjs"),
+    )
+        .into_response()
 }
 
 /// The one field a form on the page sends.
@@ -362,11 +446,22 @@ async fn reply(
     }
     let db = state.db().await;
     let t = Ticket::get(&db, id).await?;
+    let max = state.0.config.limits.mail.guest_message_max_chars;
+    if t.key_admins.is_some() {
+        let text = sent(&body, "sealed");
+        if !crate::ticket_seal::looks_sealed(&text, max) {
+            let note = bad("this ticket is sealed: open it, and answer it there");
+            return page(&db, me, &t, &note, None).await;
+        }
+        add_reply(&db, id, &text).await?;
+        let t = Ticket::get(&db, id).await?;
+        return page(&db, me, &t, &good("reply sent"), None).await;
+    }
     let text = sent(&body, "body");
     if text.trim().is_empty() {
         return page(&db, me, &t, &bad("reply required"), None).await;
     }
-    if js_len(&text) > state.0.config.limits.mail.guest_message_max_chars {
+    if js_len(&text) > max {
         let note = super::support::too_long_note(&state);
         return page(&db, me, &t, &note, None).await;
     }

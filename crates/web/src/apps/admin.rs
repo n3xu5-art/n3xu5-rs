@@ -766,6 +766,17 @@ async fn api_ticket(
     let Some(id) = id else {
         return Ok(AppError::new(StatusCode::NOT_FOUND, "ticket not found").into_response());
     };
+    let sealed: bool = sqlx::query_scalar("SELECT key_link IS NOT NULL FROM tickets WHERE id = ?")
+        .bind(id)
+        .fetch_one(&db)
+        .await?;
+    if replying && sealed {
+        return Ok(AppError::new(
+            StatusCode::CONFLICT,
+            "this ticket is sealed: open it on /admin and answer it there",
+        )
+        .into_response());
+    }
     if replying {
         super::admin_tickets::add_reply(&db, id, &value).await?;
     } else {
@@ -882,7 +893,7 @@ async fn page(
 <form method=\"post\" action=\"/auth/project\"><label>id (lowercase)</label><input aria-label=\"id (lowercase)\" name=\"id\" placeholder=\"savannah-underground\" required><label>name</label><input aria-label=\"name\" name=\"name\" placeholder=\"Savannah Underground\"><input type=\"submit\" value=\"create project →\"></form>
 <p class=\"hint\">Make someone <strong>crew on a project</strong> with a grant: handle + scope <code>crew:&lt;project-id&gt;</code> (using the grant form above). Per-project — crew on one project isn't crew on another.</p>",
         handle = esc(&sess.handle),
-        tickets = super::admin_tickets::queue(&db).await?,
+        tickets = super::spare_key::state_line(&db).await? + &super::admin_tickets::queue(&db).await?,
     );
     Ok(super::doc("admin", &body, StatusCode::OK, Some(sess), ""))
 }

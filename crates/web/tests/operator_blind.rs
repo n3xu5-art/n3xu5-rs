@@ -586,3 +586,75 @@ async fn the_operations_desk_is_written_down_too() {
         ]
     );
 }
+
+/// Anyone can read how often admins looked, a month at a time and never which.
+#[tokio::test]
+async fn whole_months_are_counted_in_public_and_name_nothing() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let mut guest = on_coop(&state, None);
+    let r = guest.get("/moderation").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains("first whole month"), "{}", r.body);
+
+    // The log began three months ago. Written by the pages themselves, then dated by hand.
+    plant(&state).await;
+    let mut root = on_coop(&state, Some("root"));
+    sqlx::raw_sql(
+        "UPDATE _sqlx_migrations SET installed_on = datetime('now', 'start of month', '-3 months', '+9 days') WHERE version = 47;
+         DELETE FROM report_names;
+         INSERT INTO user_pages (user_id, slug, title, r2_key, published)
+           SELECT id, '', 'front', 'x/9', 1 FROM users WHERE handle = 'bob';
+         INSERT INTO report_names (ticket_id, user_id, slug) SELECT 2, id, '' FROM users WHERE handle = 'bob';
+         DROP TRIGGER admin_log_stays;",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    root.post("/admin/ticket/1/open", &[]).await;
+    root.post("/admin/ticket/1/open", &[]).await;
+    root.post("/admin/ticket/2/open", &[]).await;
+    root.post("/admin/ticket/2/hide", &[("what", &format!("{bob}:"))])
+        .await;
+    root.post(
+        "/admin/members/act",
+        &[("id", &bob.to_string()), ("action", "signout")],
+    )
+    .await;
+    assert!(
+        !guest.get("/moderation").await.body.contains("<td>2</td>"),
+        "not before the month is over"
+    );
+    sqlx::query("UPDATE admin_log SET at = unixepoch('now', 'start of month', '-1 second')")
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = guest.get("/moderation").await;
+    let rows: Vec<String> = regex::Regex::new(r"<tr><td>\d{4}-\d\d(.*?)</tr>")
+        .unwrap()
+        .captures_iter(&r.body)
+        .map(|c| c[1].to_string())
+        .collect();
+    let none = "</td><td>0</td><td>0</td>";
+    assert_eq!(
+        rows,
+        ["</td><td>2</td><td>1</td>", none, none],
+        "{}",
+        r.body
+    );
+    for told in ["ticket 1", "ticket 2", "member 2", "sign out", MARK] {
+        assert!(!r.body.contains(told), "{told}: {}", r.body);
+    }
+
+    // The oldest month the log still holds only part of is left out.
+    sqlx::query("UPDATE _sqlx_migrations SET installed_on = '2020-01-01' WHERE version = 47")
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = guest.get("/moderation").await;
+    assert_eq!(r.body.matches("<tr><td>").count(), 11);
+}

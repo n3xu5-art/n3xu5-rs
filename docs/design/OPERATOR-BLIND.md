@@ -86,6 +86,8 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
 - **What a report points at is worked out by machine** when it is sent, so a new handle doesn't dodge it. An
   unpublished page is given only as its member. One button hides a page or site without anyone looking. Its owner is told, and can still change or delete it, and write to us. Reports of child
   abuse keep their own path (CP-11): held at once, preserved, never shown.
+- **Counted in public.** `/moderation` says how many tickets were opened and pages hidden in each whole
+  month the log holds, up to eleven, and nothing about which.
 - **Never a browse.** From a report an admin reaches the one thing it names, not the member's other things.
 - **Reported pictures** are never shown by n3xu5, so there is nothing to blur. If reports ever carry
   one, it starts covered, grey and silent (CLEAN-WITHOUT-ID.md §7, item 5).
@@ -148,7 +150,6 @@ see. Loses: Nova joins the projects whose calendars they use, once.
   runbook gets a step.
 - **Donations:** drop the transaction field, which can tie a wallet to a handle, and let the amount go once
   the public ledger has it. **For counsel, with the money plan:** whether anyone has to keep who gave what.
-- **A count in public:** how many tickets were opened and pages hidden each month, beside the canary.
 - **Role mail:** 30 days in place of 90, before #92 is turned on.
 
 ## 5. Nova's Jellyfin

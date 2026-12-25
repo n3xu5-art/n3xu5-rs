@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/admin/ticket/{id}/status", post(status))
         .route("/admin/ticket/{id}/hide", post(hide))
         .route("/admin/log", get(log))
+        .route("/moderation", get(monthly))
 }
 
 /// Write down what an admin is about to see or do. If it can't be written, it doesn't happen.
@@ -455,9 +456,57 @@ async fn log(app: App, State(state): State<AppState>) -> Result<Response, AppErr
     let body = format!(
         "<h1>what admins did</h1>
 {}
-<p class=\"hint\">Each ticket opened and each act on a member, newest first, kept for a year. Nothing here can be edited or removed from this site. Members are given by number.</p>
+<p class=\"hint\">Each ticket opened and each act on a member, newest first, kept for a year. Nothing here can be edited or removed from this site. Members are given by number. <a href=\"/moderation\">What everyone sees of it</a>.</p>
 <table class=\"stack\"><tr><th>when (UTC)</th><th>admin</th><th>what</th></tr>{list}</table>",
         nav(),
     );
     Ok(super::doc("admin", &body, StatusCode::OK, Some(me), ""))
+}
+
+/// `/moderation`: how often admins looked and hid, for anyone to read. From the log itself, so it
+/// covers the whole months the log still holds since it began: eleven at most.
+async fn monthly(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "WITH RECURSIVE m(month) AS (
+           SELECT date('now', 'start of month', '-1 month')
+            UNION ALL
+           SELECT date(month, '-1 month') FROM m
+            WHERE month > date('now', 'start of month', '-11 months')
+         )
+         SELECT strftime('%Y-%m', month),
+                (SELECT COUNT(DISTINCT did) FROM admin_log
+                  WHERE did LIKE 'open ticket %' AND date(at, 'unixepoch', 'start of month') = month),
+                (SELECT COUNT(*) FROM admin_log
+                  WHERE did LIKE 'hide a page %' AND date(at, 'unixepoch', 'start of month') = month)
+           FROM m
+          WHERE month >= (SELECT date(installed_on, 'start of month') FROM _sqlx_migrations WHERE version = 47)",
+    )
+    .fetch_all(&state.db().await)
+    .await?;
+    let list: String = rows
+        .iter()
+        .map(|(month, opened, hidden)| {
+            format!("<tr><td>{month}</td><td>{opened}</td><td>{hidden}</td></tr>")
+        })
+        .collect();
+    let table = if list.is_empty() {
+        "<p>The first whole month isn't over yet.</p>".to_string()
+    } else {
+        format!(
+            "<table class=\"stack\"><tr><th>month (UTC)</th><th>tickets and reports opened</th><th>pages and sites hidden</th></tr>{list}</table>"
+        )
+    };
+    let body = format!(
+        "<h1>moderation, counted</h1>
+<p>Admins see that a ticket or report exists, not its words, until they open it. Each opening is written down first, and so is each page or site they hide after a report. This counts both, up to a year back.</p>
+{table}
+<p class=\"hint\">Not counted here: what is held by machine after a report of child abuse, which nobody looks at. See <a href=\"/privacy\">privacy</a>.</p>"
+    );
+    Ok(super::doc(
+        "moderation",
+        &body,
+        StatusCode::OK,
+        app.session.as_ref(),
+        "",
+    ))
 }

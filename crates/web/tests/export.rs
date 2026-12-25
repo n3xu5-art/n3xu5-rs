@@ -96,6 +96,24 @@ async fn the_export_holds_my_data_and_only_mine() {
         ],
     )
     .await;
+    // SN-4b: a mailbox registered by its key, and a bundle for it waiting in the inbox.
+    let mbkey = sneakernet_bundle::MailboxKey::from_bytes([9; 32]);
+    bob.post("/sneakernet/mailboxes", &[("add", &mbkey.to_string())])
+        .await;
+    let bundle = sneakernet_bundle::Bundle::new(
+        &mbkey.mailbox(),
+        b"sealed".to_vec(),
+        std::time::Duration::from_secs(86_400),
+        true,
+    )
+    .unwrap()
+    .encode();
+    let (ct, form) = multipart(&[], "bundle", &[("a.bundle", &bundle)]);
+    bob.send(
+        Request::post("/sneakernet/drop").header("content-type", ct),
+        Body::from(form),
+    )
+    .await;
     set_fresh(&state, "bob", true).await;
 
     let (status, headers, body) = get_raw(&state, Some("bob")).await;
@@ -120,6 +138,7 @@ async fn the_export_holds_my_data_and_only_mine() {
         "forum.json",
         "board.json",
         "tickets.json",
+        "sneakernet/mailboxes.json",
         "watch.json",
         "games.json",
     ] {
@@ -129,6 +148,15 @@ async fn the_export_holds_my_data_and_only_mine() {
             tar.keys().collect::<Vec<_>>()
         );
     }
+    let sn = String::from_utf8(tar["sneakernet/mailboxes.json"].clone()).unwrap();
+    assert!(sn.contains(&mbkey.mailbox().to_string()), "{sn}");
+    assert!(!sn.contains("snkey:"), "the key is never kept");
+    let inbox: Vec<&String> = tar
+        .keys()
+        .filter(|k| k.starts_with("sneakernet/inbox/"))
+        .collect();
+    assert_eq!(inbox.len(), 1, "{inbox:?}");
+    assert_eq!(tar[inbox[0]], bundle);
     let account = String::from_utf8(tar["account.json"].clone()).unwrap();
     assert!(account.contains("\"handle\": \"bob\""), "{account}");
     for secret in ["pass_hash", "udk_verifier", "totp", "webauthn"] {

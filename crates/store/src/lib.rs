@@ -254,7 +254,14 @@ impl Store {
     }
 
     pub async fn list(&self, ns: Namespace, prefix: &str) -> Result<Vec<(Key, u64)>, StoreError> {
-        let base = Path::from(ns.as_str());
+        // The walk starts at the prefix's folder, so listing one folder doesn't walk the whole
+        // namespace (SN-4b review: one member's inbox, or the drop, among every inbox).
+        let base = match prefix.rsplit_once('/') {
+            // `parse`, as keys are written (`Store::location`), not `from`, which would encode.
+            Some((dir, _)) if !dir.is_empty() => Path::parse(format!("{}/{dir}", ns.as_str()))
+                .unwrap_or_else(|_| Path::from(ns.as_str())),
+            _ => Path::from(ns.as_str()),
+        };
         let namespace_prefix = format!("{}/", ns.as_str());
         let mut queue = VecDeque::from([base]);
         let mut out = Vec::new();

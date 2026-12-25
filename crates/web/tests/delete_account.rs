@@ -88,6 +88,24 @@ async fn deleting_removes_the_data_keeps_threads_and_retires_the_handle() {
     .execute(&db)
     .await
     .unwrap();
+    // SN-4b: a registered mailbox and a bundle waiting in the inbox.
+    sqlx::query("INSERT INTO sneakernet_mailboxes (mailbox, user_id, added_at) VALUES (?, ?, 0)")
+        .bind("a".repeat(26))
+        .bind(bob_id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let inbox_key = Key::parse(&format!("inbox/{bob_id}/99999/{}.bundle", "b".repeat(64))).unwrap();
+    state
+        .store()
+        .await
+        .put(
+            Namespace::Sneakernet,
+            &inbox_key,
+            axum::body::Bytes::from_static(b"sealed"),
+        )
+        .await
+        .unwrap();
 
     // A game with a friend: bob's seat goes with him, and the game stays for the friend.
     let game = bob
@@ -145,6 +163,18 @@ async fn deleting_removes_the_data_keeps_threads_and_retires_the_handle() {
             .unwrap()
             .is_none(),
         "the stored file is gone"
+    );
+    assert!(
+        store
+            .get(Namespace::Sneakernet, &inbox_key)
+            .await
+            .unwrap()
+            .is_none(),
+        "the Sneakernet inbox is gone"
+    );
+    assert_eq!(
+        count(&state, "SELECT COUNT(*) FROM sneakernet_mailboxes").await,
+        0
     );
     // The thread stays for alice's reply; bob's post is emptied and credited to "deleted".
     assert_eq!(

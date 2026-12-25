@@ -24,7 +24,7 @@ todo = "warn"
 # Sneakernet's bundle format (D-58), from its own public repository, pinned by commit: n3xu5d's
 # online drop (SNEAKERNET-DROPS §9) checks each bundle with the same decoder `sn` uses. Its bp7
 # comes from n3xu5-art/bp7-rs until upstream dtn7/bp7-rs#22 is released.
-sneakernet-bundle = { git = "https://github.com/n3xu5-art/sneakernet", rev = "d4f438c9922373f465a5827199fe008b72382a07" }
+sneakernet-bundle = { git = "https://github.com/n3xu5-art/sneakernet", rev = "866fbaf950c04937f9f60ae4651a6eec4ec81e80" }
 # internal
 n3xu5-core = { path = "crates/core" }
 n3xu5-api = { path = "crates/api" }

@@ -73,7 +73,9 @@ async fn plant(state: &AppState) {
          INSERT INTO report_targets (ticket_id, user_id, reporter_id)
            SELECT 2, b.id, a.id FROM users a, users b WHERE a.handle = 'alice' AND b.handle = 'bob';
          INSERT INTO report_names (ticket_id, user_id, slug)
-           SELECT 2, id, '*' FROM users WHERE handle = 'bob';",
+           SELECT 2, id, '*' FROM users WHERE handle = 'bob';
+         INSERT INTO sneakernet_mailboxes (mailbox, user_id, added_at)
+           SELECT 'markmarkmarkmarkmarkmailbx', id, 0 FROM users WHERE handle = 'bob';",
     )
     .execute(&state.db().await)
     .await
@@ -138,7 +140,7 @@ fn addresses() -> Vec<String> {
 /// Which marks a member's walk over every address meets, each with the address that showed it.
 async fn walk(state: &AppState, who: &str) -> std::collections::BTreeMap<String, String> {
     let app = n3xu5_web::router(state.clone());
-    let mark = regex::Regex::new(r"mark-[a-z0-9-]+").unwrap();
+    let mark = regex::Regex::new(r"mark-[a-z0-9-]+|markmark[a-z]+").unwrap();
     let mut seen = std::collections::BTreeMap::new();
     let mut answered = 0;
     for path in addresses() {
@@ -193,6 +195,8 @@ async fn an_admin_meets_none_of_it() {
             "bob doesn't meet {m}: {bob:#?}"
         );
     }
+    // A Sneakernet mailbox is 26 letters, with no room for a dash.
+    assert!(bob.contains_key("markmarkmarkmarkmarkmailbx"));
 
     let root = walk(&state, "root").await;
     assert!(root.is_empty(), "an admin sees {root:#?}");

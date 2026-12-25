@@ -716,6 +716,35 @@ What SN-2b was (the sidecar shows and reads QR), on top of SN-3b, through `sneak
 **Done when (each slice):** WebCraft's `just check` green, its CI green on the head commit, C's review, then merged (WebCraft: merge only
 on green CI for the head sha).
 
+### SN-4b — mailboxes registered to an account, and the inbox · C designs and writes · C reviews (C, 2026-12-23)
+
+Row 74's second slice, after the drop (#84). Requests across a gap (§5.4) are SN-4c, later, with their own design.
+
+**Decided (C, 2026-12-23):**
+
+- **A member registers mailboxes by their keys** at `/sneakernet/mailboxes`, never by the mailbox alone: every bundle shows its mailbox,
+  so anyone who saw one could otherwise claim it and take what comes to it (found in review). `sn card` makes each mailbox from a 32-byte
+  key and keeps the key in `mailbox-keys` (sneakernet SPEC §2.1, `a02e137`); the member pastes those lines, and n3xu5 works out each
+  mailbox from its key. Only the mailbox's 26 letters are kept (`sneakernet_mailboxes`, migration 0039), never the key. A mailbox belongs
+  to one member at most; one registered already "can't be registered here", which says nothing of whose it is. At most 256 a member;
+  posts share the drop's hourly limit. Mailboxes made before keys still work for sending; they can't be registered.
+- **Leaving is unchanged for whoever leaves.** A bundle to a registered mailbox goes to that member's inbox (`inbox/<member>/<day>/<sha>`
+  in the store, 128 MiB each) instead of the drop; a blind bundle, or one to a mailbox nobody registered, goes to the drop. The answer is
+  the same sentence either way. But the drop is listed for every member, so **a member who knows a mailbox can tell whether it is
+  registered here** (a bundle for it doesn't appear at the drop); not to whom.
+- **What n3xu5 learns:** which member a registered mailbox belongs to, and so how many bundles came for them and when. That is what a node
+  is (§3.3); it still can't open them or tell who sent them. A member who doesn't want that leaves their mailboxes unregistered and takes
+  from the drop as before.
+- **The inbox** (`/sneakernet/inbox`, the member alone): take it as one `.tar` `sn take` reads, as the drop; **empty** removes exactly the
+  bundles the page listed (their SHA-256 sent back), so one that arrived after the page was shown stays. Expiry, the 30-day stay cap,
+  the hourly allowance and the disk check are the drop's (#105): a bundle reaches an inbox only through leaving. Taking the inbox counts
+  against the same six takes an hour as taking the drop.
+- **Removing a mailbox** stops new bundles going to the inbox; what is there stays until it expires or is emptied.
+- **Deleting the account** removes the inbox's bundles (the mailboxes go with the account's row). **The export** carries
+  `sneakernet/mailboxes.json` and the inbox's bundles, sealed as they came.
+- No migration of what is at the drop already: a member who registers a mailbox takes those from the drop.
+- Listing a folder of the store walks only that folder, not the whole namespace (`Store::list`), so one inbox costs what it holds.
+
 ### The `craft-openpgp` offer (Nova's go, 12-16)
 
 `seal` offered to craft-libs beside `craft-openpgp`, by storytold's process: claim first (an issue in storytold/craft-libs saying what

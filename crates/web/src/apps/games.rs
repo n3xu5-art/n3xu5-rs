@@ -65,6 +65,7 @@ pub fn routes() -> Router<AppState> {
             get(super::friends::page).post(super::friends::act),
         )
         .route("/games/friends/{id}/rev", get(super::friends::rev))
+        .route("/games/five-times-around", get(super::landlord::page))
         .route("/games/four", get(super::place::four))
         .route("/games/reversi", get(super::place::reversi))
         .route("/games/tictactoe", get(super::place::tictactoe))
@@ -83,8 +84,8 @@ async fn list(app: App, State(state): State<AppState>) -> Result<Response, AppEr
     let body = format!(
         "<h1>games</h1>
 <p class=\"sub\">Free to play, with no account.</p>
-<p><a href=\"/games/friends\">Play Conquest, Commons or Collection Deck with friends</a>. {friends}</p>
-<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer or a friend</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer or your friends</span></a><a href=\"/games/commons\"><strong>Commons</strong><span>build a co-op from a deck of cards, against the computer or your friends</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
+<p><a href=\"/games/friends\">Play Conquest, Commons, Collection Deck or Five Times Around with friends</a>. {friends}</p>
+<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer or a friend</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer or your friends</span></a><a href=\"/games/commons\"><strong>Commons</strong><span>build a co-op from a deck of cards, against the computer or your friends</span></a><a href=\"/games/five-times-around\"><strong>Five Times Around</strong><span>buy land and collect rent on a board of 1904, against the computer or your friends</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
 <p class=\"hint\">{}</p>",
         super::collection::CREDIT_FIRST
     );
@@ -197,6 +198,14 @@ pub(super) fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next()
         .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// `a, b and c`.
+pub(super) fn listed(all: &[String]) -> String {
+    match all.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
+    }
 }
 
 /// A new game's seed, from the OS, else the clock.

@@ -56,6 +56,7 @@ pub mod invite;
 pub mod js;
 pub mod jsdate;
 mod kids;
+pub mod landlord;
 pub mod learn;
 pub mod mail;
 pub mod mail_send;

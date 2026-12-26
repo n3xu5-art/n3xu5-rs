@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 360 (360 distinct method/path pairs)
+- **Registrations:** 361 (361 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -212,20 +212,21 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/games/collection` | `super::collection::page` | `crates/web/src/apps/games.rs:55` | site |
 | GET | `/games/commons` | `super::commons::page` | `crates/web/src/apps/games.rs:56` | site |
 | GET | `/games/conquest` | `super::conquest::page` | `crates/web/src/apps/games.rs:57` | site |
-| GET | `/games/four` | `super::place::four` | `crates/web/src/apps/games.rs:68` | site |
+| GET | `/games/five-times-around` | `super::landlord::page` | `crates/web/src/apps/games.rs:68` | site |
+| GET | `/games/four` | `super::place::four` | `crates/web/src/apps/games.rs:69` | site |
 | GET | `/games/friends` | `super::friends::list` | `crates/web/src/apps/games.rs:58` | site |
 | POST | `/games/friends` | `super::friends::create` | `crates/web/src/apps/games.rs:58` | site |
 | GET | `/games/friends.mjs` | `super::friends::script` | `crates/web/src/apps/games.rs:62` | site |
 | GET | `/games/friends/{id}` | `super::friends::page` | `crates/web/src/apps/games.rs:63` | site |
 | POST | `/games/friends/{id}` | `super::friends::act` | `crates/web/src/apps/games.rs:63` | site |
 | GET | `/games/friends/{id}/rev` | `super::friends::rev` | `crates/web/src/apps/games.rs:67` | site |
-| GET | `/games/gomoku` | `super::place::gomoku` | `crates/web/src/apps/games.rs:71` | site |
+| GET | `/games/gomoku` | `super::place::gomoku` | `crates/web/src/apps/games.rs:72` | site |
 | GET | `/games/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | POST | `/games/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/games/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/games/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
-| GET | `/games/reversi` | `super::place::reversi` | `crates/web/src/apps/games.rs:69` | site |
-| GET | `/games/tictactoe` | `super::place::tictactoe` | `crates/web/src/apps/games.rs:70` | site |
+| GET | `/games/reversi` | `super::place::reversi` | `crates/web/src/apps/games.rs:70` | site |
+| GET | `/games/tictactoe` | `super::place::tictactoe` | `crates/web/src/apps/games.rs:71` | site |
 | GET | `/hub` | `hub` | `crates/web/src/apps/hub.rs:16` | site |
 | GET | `/hub/` | `hub` | `crates/web/src/apps/hub.rs:17` | site |
 | GET | `/idp/argon2id.min.mjs` | `argon2` | `crates/web/src/split.rs:39` | idp |

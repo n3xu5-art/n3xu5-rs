@@ -354,7 +354,7 @@ pub struct GameLimits {
     pub computer_depth: u32,
     /// Positions the computer player may look at per move (CPU per move).
     pub computer_budget: u32,
-    /// Characters in a replayed Commons or Conquest game link.
+    /// Characters in a replayed Commons, Conquest or Five Times Around game link.
     pub max_replay_chars: usize,
     /// Characters in a collection link.
     pub max_collection_chars: usize,

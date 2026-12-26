@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 361 (361 distinct method/path pairs)
+- **Registrations:** 367 (367 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -80,6 +80,10 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | PUT | `/api/cal/event` | `api_event_update` | `crates/web/src/apps/calendar.rs:53` | site |
 | GET | `/api/cal/events` | `api_events` | `crates/web/src/apps/calendar.rs:52` | site |
 | GET | `/api/cal/projects` | `api_projects` | `crates/web/src/apps/calendar.rs:61` | site |
+| GET | `/api/cal/sealed` | `all` | `crates/web/src/apps/sealed_cal.rs:34` | site |
+| POST | `/api/cal/sealed/out` | `out` | `crates/web/src/apps/sealed_cal.rs:37` | site |
+| POST | `/api/cal/sealed/put` | `put` | `crates/web/src/apps/sealed_cal.rs:36` | site |
+| POST | `/api/cal/sealed/turn` | `turn` | `crates/web/src/apps/sealed_cal.rs:35` | site |
 | POST | `/api/cal/share` | `api_share` | `crates/web/src/apps/calendar.rs:62` | site |
 | POST | `/api/cal/unshare` | `api_unshare` | `crates/web/src/apps/calendar.rs:63` | site |
 | POST | `/api/drive/folders` | `api_create` | `crates/web/src/apps/drive.rs:32` | site |
@@ -172,6 +176,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/cal/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/cal/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/cal/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
+| GET | `/cal/sealed` | `page` | `crates/web/src/apps/sealed_cal.rs:32` | site |
 | ANY | `/cal/{*rest}` | `web` | `crates/web/src/apps/calendar.rs:51` | site |
 | GET | `/canary` | `canary` | `crates/web/src/apps/policy.rs:42` | site |
 | GET | `/canary.asc` | `canary_signed` | `crates/web/src/apps/policy.rs:43` | site |
@@ -295,6 +300,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/recovery` | `settings` | `crates/web/src/recover.rs:47` | idp |
 | POST | `/recovery` | `settings_save` | `crates/web/src/recover.rs:47` | idp |
 | ANY | `/report` | `report` | `crates/web/src/apps/policy.rs:41` | site |
+| GET | `/sealed-cal.mjs` | `module` | `crates/web/src/apps/sealed_cal.rs:33` | site |
 | GET | `/security` | `list` | `crates/web/src/security.rs:38` | idp |
 | GET | `/security/policy` | `policy_page` | `crates/web/src/security.rs:39` | idp |
 | POST | `/security/policy` | `policy_save` | `crates/web/src/security.rs:39` | idp |

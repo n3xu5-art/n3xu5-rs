@@ -27,7 +27,7 @@ share with) has the key.
 | **Mail sent** | no | not stored. It passes through memory, and Resend sees whatever wasn't encrypted to its reader | attachments an hour, in memory | — |
 | **Mail on its way in** | no | not on the box: Cloudflare's worker (`email-gate`) has it in the open while it encrypts it | — | our own mail server (RS-42) |
 | **Role mail** (abuse@ and the rest, #92, not live) | no page; **Claude reads it through the `inbox` connector**, for an admin | plain text, sender and subject; no attachments | 90 days | it is mail to the co-op, so admins may read it. 30 days would do; sealing is §4.1 |
-| **Personal calendars** | no | **plain:** title, place, notes, guests, times | until deleted | §4.3 |
+| **Personal calendars** | no | **sealed, if the member chooses it** (§3): how many private events, roughly how long each is. Otherwise plain: title, place, notes, times. Public and shared events are plain either way | until deleted | — |
 | **Project calendars** | was: every project's, crew-only events too. Now only those they're crew on, §3 | plain | until deleted | — |
 | **A calendar in Claude** | — | whoever connects it gives Claude what they see on `/cal`. | their token | — |
 | **Site drafts, review notes, uploads** | no | **plain** | drafts until closed; notes until deleted | §4.2 |
@@ -40,14 +40,14 @@ share with) has the key.
 | **Sneakernet drop** | no | bundles nobody here can open, and not who left them | 30 days at most | — |
 | **Sneakernet mailboxes and inboxes** | no | which member each registered mailbox is, and how many bundles wait for them, how big and until when. Not what they say or who left them | mailboxes until removed; a bundle 30 days at most, swept hourly | — |
 | **Accounts** | handle, role, day joined, last sign-in, which kinds of second factor, crew address | password hashes; the same dates | last sign-in was to the second. Now its week | — |
-| **Outside email address, authenticator seed** | no | sealed with the server's own key, **which is on the box and in the same backup** | until removed | §4.4 |
+| **Outside email address, authenticator seed** | no | sealed with the server's own key, **which is on the box and in the same backup** | until removed | §4.3 |
 | **Who invited whom** | used invites, both names | the same, and on every account | was: for good. Now 30 days | — |
-| **Donations noted by hand** (`/admin/upgrades`) | amount, transaction and note, beside the handle | the same | for good | §4.4 |
+| **Donations noted by hand** (`/admin/upgrades`) | amount, transaction and note, beside the handle | the same | for good | §4.3 |
 | **Members' Jellyfin links** | who has one, how many people, GB this month | who may use whose; children's profile names and minutes on the latest day | traffic was kept for good. Now two months | — |
 | **What is watched** | not in n3xu5 | not on the box. **On the Jellyfin computer: who played what and when** | for good, unless its clean-up task was given a time | §5 |
 | **Logs** | — | no addresses from n3xu5d. Lines named the account that signed in through GitHub, reset a password or changed a site. Now they don't. Caddy keeps the address of a connection that fails; Element's and Gitea's old logs still hold some | 10 MB each | the `truncate` lines in LOGGING.md wait for a yes |
 | **Addresses (IP)** | no | in memory only, to slow guessing | minutes | — |
-| **Backups** | — | everything under "Shell", as it was that night. Encrypted in B2. **Up to five in the open on the box** | B2: not written down anywhere; on the box, now two weeks | §4.4 |
+| **Backups** | — | everything under "Shell", as it was that night. Encrypted in B2. **Up to five in the open on the box** | B2: not written down anywhere; on the box, now two weeks | §4.3 |
 
 **What metadata still says,** whatever is sealed: who has an account and roughly when they were last
 here, who shares a group or a site with whom, how much each person stores and when it changed, and when
@@ -95,6 +95,11 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
 - **What a report points at is worked out by machine** when it is sent, so a new handle doesn't dodge it. An
   unpublished page is given only as its member. One button hides a page or site without anyone looking. Its owner is told, and can still change or delete it, and write to us. Reports of child
   abuse keep their own path (CP-11): held at once, preserved, never shown.
+- **A personal calendar can be sealed** (`sealed_cal.rs`, `/cal/sealed`). Each private event is encrypted in the
+  member's browser under their data key, times and repeats inside, and the server then takes no private event for
+  that calendar in the open. It's a choice, because it costs: no page without JavaScript, no feed for other
+  calendar apps, nothing for Claude (whose answers say so), and gone with lost keys. Public and shared events stay
+  plain, since others read them. Still to be learned: that it is on, how many events, when one is saved.
 - **Counted in public.** `/moderation` says how many tickets were opened and pages hidden in each whole
   month the log holds, up to eleven, and nothing about which.
 - **Never a browse.** From a report an admin reaches the one thing it names, not the member's other things.
@@ -129,15 +134,7 @@ of staff opens it. Until then, 30 days in place of 90.
 - **Unpublished pages:** encrypted with the member's own data key until published. Editing one would need
   JavaScript, and unpublishing a page would seal it again.
 
-### 4.3 Seal personal calendars
-
-TIME.md §5 has the design: a key per calendar, repeats and times inside the sealed part, worked out on the
-device. None of it is built. What a sealed calendar loses: use without JavaScript, the link other calendar
-apps read, Claude's calendar connector, and any reminder n3xu5 would send (alarms on the device still
-work). That's too much to take from everyone, so it's **a choice per calendar**, with those words beside
-it. It builds on #82, which moves who may read a calendar into one place.
-
-### 4.4 Smaller
+### 4.3 Smaller
 
 - **The server's key and the database share a backup.** Kept apart, neither opens an outside address or an
   authenticator seed alone. The key changes almost never, so one copy kept by hand is enough. The restore

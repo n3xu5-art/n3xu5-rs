@@ -22,50 +22,8 @@ fn on_coop(state: &AppState, session: Option<&str>) -> Client {
     c
 }
 
-/// Run `script` against `/tickets.mjs` as served, with `args` as `a`. What it returns.
 fn browser(script: &str, args: &Value) -> Value {
-    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "n3xu5-tickets-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    for (name, from) in [
-        ("tickets.mjs", "crates/web/static-pages/tickets.mjs"),
-        ("udk.mjs", "static/js/udk.mjs"),
-        ("openpgp.min.mjs", "static/vendor/openpgp.min.mjs"),
-        ("argon2id.min.mjs", "static/vendor/argon2id.min.mjs"),
-        ("eff-wordlist.mjs", "static/vendor/eff-wordlist.mjs"),
-    ] {
-        let text = std::fs::read_to_string(format!("{ROOT}/{from}")).unwrap();
-        std::fs::write(dir.join(name), text.replace("from '/", "from './")).unwrap();
-    }
-    let run = dir.join("run.mjs");
-    std::fs::write(
-        &run,
-        format!(
-            "import * as t from './tickets.mjs';
-             import {{ readPrivateKey }} from './openpgp.min.mjs';
-             const a = JSON.parse(process.argv[2]);
-             const mine = a.mine && await readPrivateKey({{ armoredKey: a.mine }});
-             const out = await (async () => {{ {script} }})();
-             process.stdout.write(JSON.stringify(out));"
-        ),
-    )
-    .unwrap();
-    let out = std::process::Command::new("node")
-        .arg(&run)
-        .arg(args.to_string())
-        .output()
-        .expect("node");
-    let _ = std::fs::remove_dir_all(&dir);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    serde_json::from_slice(&out.stdout).unwrap()
+    common::node::browser("tickets.mjs", script, args, "UTC")
 }
 
 async fn post_json(c: &mut Client, path: &str, body: &Value) -> Res {
@@ -135,36 +93,6 @@ async fn send(c: &mut Client) -> String {
         r.body
     );
     link
-}
-
-/// Everything the database holds, as one text.
-async fn everything(state: &AppState) -> String {
-    let db = state.db().await;
-    let mut all = String::new();
-    let tables: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table'")
-            .fetch_all(&db)
-            .await
-            .unwrap();
-    for t in tables {
-        let columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
-            .bind(&t)
-            .fetch_all(&db)
-            .await
-            .unwrap();
-        for c in columns {
-            let sql = format!("SELECT COALESCE(CAST(\"{c}\" AS BLOB), x'') FROM \"{t}\"");
-            let cells: Vec<Vec<u8>> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-                .fetch_all(&db)
-                .await
-                .unwrap();
-            for cell in cells {
-                all.push_str(&String::from_utf8_lossy(&cell));
-                all.push('\n');
-            }
-        }
-    }
-    all
 }
 
 fn says_it(text: &str) -> bool {

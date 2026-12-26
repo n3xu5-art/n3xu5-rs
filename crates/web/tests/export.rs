@@ -114,6 +114,12 @@ async fn the_export_holds_my_data_and_only_mine() {
         Body::from(form),
     )
     .await;
+    sqlx::raw_sql(
+        "INSERT INTO sealed_events (user_id, body) SELECT id, 'sealed-' || handle FROM users WHERE handle IN ('alice', 'bob')",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
     set_fresh(&state, "bob", true).await;
 
     let (status, headers, body) = get_raw(&state, Some("bob")).await;
@@ -148,6 +154,11 @@ async fn the_export_holds_my_data_and_only_mine() {
             tar.keys().collect::<Vec<_>>()
         );
     }
+    let calendar = String::from_utf8(tar["calendar.json"].clone()).unwrap();
+    assert!(
+        calendar.contains("sealed-bob") && !calendar.contains("sealed-alice"),
+        "{calendar}"
+    );
     let sn = String::from_utf8(tar["sneakernet/mailboxes.json"].clone()).unwrap();
     assert!(sn.contains(&mbkey.mailbox().to_string()), "{sn}");
     assert!(!sn.contains("snkey:"), "the key is never kept");

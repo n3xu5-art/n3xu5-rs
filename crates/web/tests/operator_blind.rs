@@ -36,6 +36,7 @@ async fn plant(state: &AppState) {
              FROM users WHERE handle = 'bob';
          INSERT INTO calendar_shares (event_id, shared_by, shared_with)
            SELECT 1, b.id, a.id FROM users a, users b WHERE a.handle = 'alice' AND b.handle = 'bob';
+         INSERT INTO sealed_events (user_id, body) SELECT id, 'mark-sealed-event' FROM users WHERE handle = 'bob';
          INSERT INTO mail_objects (id, user_id, r2_key, enc_meta, received_at)
            SELECT 7000, id, 'x/5', 'mark-mail', 1793000000 FROM users WHERE handle = 'bob';
          INSERT INTO user_files (id, user_id, r2_key, name_ct, size)

@@ -34,7 +34,7 @@ use sqlx::{Row, Sqlite};
 
 use super::jsdate::{self, Parts};
 use super::rows::{self, row_json, row_json_with, rows_json};
-use super::{App, esc};
+use super::{App, esc, sealed_cal};
 use crate::access::{self, Binds, Caller, Kind, ObjectRef, Role as AccessRole};
 use crate::error::AppError;
 use crate::idp::origin_ok;
@@ -63,8 +63,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/cal/unshare", post(api_unshare))
 }
 
-const TYPES: [&str; 4] = ["task", "event", "quest", "ritual"];
-const RECURRENCES: [&str; 6] = [
+pub(super) const TYPES: [&str; 4] = ["task", "event", "quest", "ritual"];
+pub(super) const RECURRENCES: [&str; 6] = [
     "daily",
     "weekly",
     "monthly",
@@ -85,7 +85,11 @@ fn personal(user_id: i64) -> String {
 }
 
 /// The project row a personal event hangs from, made the first time it's needed.
-async fn ensure_personal(db: &SqlitePool, project: &str, sess: &Session) -> Result<(), AppError> {
+pub(super) async fn ensure_personal(
+    db: &SqlitePool,
+    project: &str,
+    sess: &Session,
+) -> Result<(), AppError> {
     if project == personal(sess.user_id.0) {
         sqlx::query("INSERT OR IGNORE INTO projects (id, name) VALUES (?, ?)")
             .bind(project)
@@ -112,7 +116,7 @@ fn grouped(n: usize) -> String {
     out
 }
 
-fn event_too_long(
+pub(super) fn event_too_long(
     l: &crate::limits::Limits,
     title: &str,
     location: &str,
@@ -165,7 +169,7 @@ async fn is_crew(db: &SqlitePool, sess: Option<&Session>, project: &str) -> Resu
 }
 
 /// `'evt-' + randToken().slice(0, 16) + '@n3xu5.art'`.
-fn new_uid() -> String {
+pub(super) fn new_uid() -> String {
     let t = crate::idp::new_token();
     format!("evt-{}@n3xu5.art", &t[..16])
 }
@@ -276,7 +280,8 @@ struct Ev {
 const EV_COLS: &str = "id, project, title, descr, location, starts_at, ends_at, visibility, chat_url, uid, type, recurrence";
 
 /// `expandRecurrence`: instances from `ev`'s start, stepping by its rule, that start inside
-/// `[from, ..]` while the cursor is at most `to` (400 steps at most, as the reference).
+/// `[from, ..]` while the cursor is at most `to` (400 steps at most, as the reference, but counted
+/// from `from` where a step is always as long: a daily event used to vanish after 400 days).
 fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
     let Some(rule) = ev.recurrence.as_deref().filter(|r| !r.is_empty()) else {
         return vec![ev.clone()];
@@ -285,7 +290,11 @@ fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
     let duration = ev.ends_at.filter(|&e| e != 0).unwrap_or(start) - start;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut cursor = start;
+    let mut cursor = match rule {
+        "daily" => start + (from - start).max(0) / 86_400 * 86_400,
+        "weekly" => start + (from - start).max(0) / (7 * 86_400) * (7 * 86_400),
+        _ => start,
+    };
     for _ in 0..400 {
         if cursor > to {
             break;
@@ -555,7 +564,7 @@ async fn month(
     let body = format!(
         "<style>.wrap{{max-width:980px}}</style><h1>calendar — {handle}</h1>
 {note}
-<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
+{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a> <a href=\"/cal/?view=radial&z=month&y={y}&m={m}\">radial</a></div>
 {FEED_HINT}
 <div class=\"cal-nav\">
@@ -569,6 +578,7 @@ async fn month(
 </div>
 <p class=\"hint\">click an event to see details and RSVP · <a href=\"/cal/?view=list\">list view with full details →</a></p>
 {display}",
+        sealed = sealed_cal::banner(db, sess).await?,
         handle = esc(&sess.handle),
         prev_name = name(prev_m),
         month_name = name(m),
@@ -715,7 +725,8 @@ async fn list(
   <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\">
   <label>who can see it</label><select aria-label=\"who can see it\" name=\"visibility\"><option value=\"crew\">only that calendar's people</option><option value=\"public\">anyone</option></select>
   <input type=\"submit\" value=\"create →\"></form>
-<p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>"
+<p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>
+<p class=\"hint seal-hint\">Your own can be: <a href=\"/cal/sealed\">seal your calendar →</a></p>"
     );
     let feeds: Vec<String> = mine
         .iter()
@@ -780,7 +791,7 @@ so nobody can read it back, us included. Lost it? Make a new one (the old one st
     let body = format!(
         "<h1>calendar — {handle}</h1>
 {note}
-<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
+{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a> <a href=\"/cal/?view=radial\">radial</a></div>
 <div class=\"note\">{feed_note}</div>
 {feeds}
@@ -788,6 +799,7 @@ so nobody can read it back, us included. Lost it? Make a new one (the old one st
 {create}
 {display}",
         handle = esc(&sess.handle),
+        sealed = sealed_cal::banner(db, sess).await?,
         display = display_form(sess),
     );
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
@@ -832,6 +844,16 @@ async fn create(
             None,
         ));
     }
+    let public = get("visibility") == "public";
+    if let Some(why) = sealed_cal::refused(db, sess, get("project"), public).await? {
+        return Ok(cal_page(
+            &format!(
+                "<h1>calendar</h1><p class=\"err\">{why}.</p><p><a href=\"/cal/sealed\">your sealed calendar →</a></p>"
+            ),
+            StatusCode::CONFLICT,
+            None,
+        ));
+    }
     let ends = jsdate::parse(get("ends_at")).map(|ms| ms.div_euclid(1000));
     ensure_personal(db, get("project"), sess).await?;
     sqlx::query(
@@ -844,7 +866,7 @@ async fn create(
     .bind(get("location"))
     .bind(starts.div_euclid(1000))
     .bind(ends)
-    .bind(if get("visibility") == "public" { "public" } else { "crew" })
+    .bind(if public { "public" } else { "crew" })
     .bind(get("chat_url"))
     .bind(new_uid())
     .bind(sess.user_id.0)
@@ -1122,7 +1144,7 @@ fn or<'a>(v: Option<&'a Value>, fallback: &'a Value) -> &'a Value {
     }
 }
 
-fn one_of<'a>(v: Option<&'a Value>, list: &[&str]) -> Option<&'a str> {
+pub(super) fn one_of<'a>(v: Option<&'a Value>, list: &[&str]) -> Option<&'a str> {
     match v {
         Some(Value::String(s)) if list.contains(&s.as_str()) => Some(s.as_str()),
         _ => None,
@@ -1301,6 +1323,10 @@ pub(crate) async fn event_create(
     if !is_crew(&db, Some(sess), &text(f("project"))).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "not project crew").into_response());
     }
+    let public = one_of(f("visibility"), &["public"]).is_some();
+    if let Some(why) = sealed_cal::refused(&db, sess, &text(f("project")), public).await? {
+        return Ok(AppError::new(StatusCode::CONFLICT, why).into_response());
+    }
     ensure_personal(&db, &text(f("project")), sess).await?;
     let Some(starts) = date_of(f("starts_at")) else {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "invalid starts_at").into_response());
@@ -1323,11 +1349,7 @@ pub(crate) async fn event_create(
     q = rows::bind(q, Some(or(f("descr"), &empty))).map_err(bind_err)?;
     q = rows::bind(q, Some(or(f("location"), &empty))).map_err(bind_err)?;
     q = q.bind(starts.div_euclid(1000)).bind(ends);
-    q = q.bind(if one_of(f("visibility"), &["public"]).is_some() {
-        "public"
-    } else {
-        "crew"
-    });
+    q = q.bind(if public { "public" } else { "crew" });
     q = rows::bind(q, Some(or(f("chat_url"), &empty))).map_err(bind_err)?;
     q = q.bind(new_uid()).bind(sess.user_id.0).bind(kind);
     q = rows::bind(q, Some(or(f("parent_id"), &null))).map_err(bind_err)?;
@@ -1418,6 +1440,11 @@ pub(crate) async fn event_update(
         } else {
             "crew"
         };
+        let project = col_str(&ev, "project");
+        let still_open = v == "public" || col_str(&ev, "visibility") != "public";
+        if let Some(why) = sealed_cal::refused(&db, sess, &project, still_open).await? {
+            return Ok(AppError::new(StatusCode::CONFLICT, why).into_response());
+        }
         sets.push(("visibility", V::Str(Some(v))));
     }
     if b.contains_key("chat_url") {

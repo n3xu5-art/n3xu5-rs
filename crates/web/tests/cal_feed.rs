@@ -118,6 +118,7 @@ async fn a_link_stored_before_the_change_is_hashed_and_keeps_working() {
 async fn the_feed_carries_the_crew_events_its_owner_can_see() {
     let (_, state) = Client::new().await;
     let mut root = member(&state, "root");
+    join_crew(&mut root).await;
     root.send(
         axum::http::Request::post("/auth/grant").header("content-type", "application/json"),
         axum::body::Body::from(

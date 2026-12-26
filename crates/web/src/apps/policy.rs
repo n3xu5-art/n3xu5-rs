@@ -325,23 +325,15 @@ async fn report(
         field("where"),
         field("details")
     );
-    let token = crate::idp::new_token();
     let db = state.db().await;
-    let ticket_id: i64 = sqlx::query_scalar(
-        "INSERT INTO tickets (token, user_id, contact, subject) VALUES (?, ?, ?, ?) RETURNING id",
-    )
-    .bind(&token)
-    .bind(app.session.as_ref().map(|s| s.user_id.0))
-    .bind(field("contact"))
-    .bind(&subject)
-    .fetch_one(&db)
-    .await?;
-    sqlx::query("INSERT INTO ticket_messages (ticket_id, author, body) VALUES (?, ?, ?)")
-        .bind(ticket_id)
-        .bind(app.session.as_ref().map_or("guest", |s| s.handle.as_str()))
-        .bind(&message)
-        .execute(&db)
-        .await?;
+    let new = crate::ticket_seal::New {
+        subject: &subject,
+        ours: true,
+        contact: field("contact"),
+        body: &message,
+    };
+    let made = crate::ticket_seal::create(&db, app.session.as_ref(), new).await?;
+    let ticket_id = made.id;
     if let Some(s) = app.session.as_ref() {
         // D-52: signed-in members' reports add up; enough of them slow the member named.
         crate::abuse::record(&state, &db, ticket_id, s.user_id.0, field("where")).await?;
@@ -365,9 +357,15 @@ async fn report(
         &format!(
             "<h1>report sent</h1>
 <p class=\"ok\">Thank you. An admin will look at it{}.</p>
-<p>Your private link to follow it up (bookmark it; it's the only way back without an account):</p>
+<p>{}</p>
 <p><a href=\"/support/t/{token}\">/support/t/{token}</a></p>",
-            if urgent { " first" } else { "" }
+            if urgent { " first" } else { "" },
+            if made.sealed {
+                made.keep_it()
+            } else {
+                "Your private link to follow it up (bookmark it; it's the only way back without an account):"
+            },
+            token = made.token
         ),
         StatusCode::OK,
     ))

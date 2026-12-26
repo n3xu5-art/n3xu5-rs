@@ -6,19 +6,19 @@
 //! put the same expression in their `WHERE` through [`role_sql`], so a list and a single read
 //! can't disagree (SHARING §1, finding 1). Every expression takes the same numbered
 //! parameters, bound by [`Binds`]: `?1` the member's id (NULL when anonymous), `?2` a link's
-//! secret hash (NULL when none), `?3` now, `?4` 1 for an admin.
+//! secret hash (NULL when none), `?3` now.
 //!
 //! The rules (SHARING §2.3, §3.3): the owner manages; a container's shares reach what it holds,
 //! never less; `anyone` and `members` read; a person or group share gives its role, except that
 //! a `write` or `manage` invitation to a site counts only once accepted (§5); a link gives its
-//! role while it hasn't expired; admins manage project calendars and what's in them, and nothing personal.
+//! role while it hasn't expired. Being an admin gives nothing here (Nova, 2026-12-24): on a project's
+//! calendar they are its crew or a stranger, like anyone.
 //! Drive and group files keep their managed sharing in the group tree (§5); their link shares
 //! come with RS-145 step 5.
 
 use sqlx::SqlitePool;
 
 use crate::session::Session;
-use n3xu5_core::roles::Role as AccountRole;
 
 /// Now, in unix seconds, for callers that don't keep their own clock.
 pub fn now() -> i64 {
@@ -40,10 +40,7 @@ pub enum Role {
 #[derive(Debug, Clone, Copy)]
 pub enum Caller<'a> {
     Anonymous,
-    Member {
-        id: i64,
-        admin: bool,
-    },
+    Member(i64),
     /// Someone holding a link: the SHA-256 (hex) of the secret they presented.
     Link(&'a str),
 }
@@ -53,10 +50,7 @@ impl<'a> Caller<'a> {
     /// finished joining (`Stage::Watch`) is no member: whoever invited them can sign in as them.
     pub fn of(session: Option<&Session>) -> Caller<'a> {
         match session {
-            Some(s) if !s.unfinished => Caller::Member {
-                id: s.user_id.0,
-                admin: s.role == AccountRole::Admin,
-            },
+            Some(s) if !s.unfinished => Caller::Member(s.user_id.0),
             _ => Caller::Anonymous,
         }
     }
@@ -84,7 +78,6 @@ pub struct Binds<'a> {
     pub member: Option<i64>,
     pub link: Option<&'a str>,
     pub now: i64,
-    pub admin: bool,
 }
 
 impl<'a> Binds<'a> {
@@ -94,24 +87,21 @@ impl<'a> Binds<'a> {
                 member: None,
                 link: None,
                 now,
-                admin: false,
             },
-            Caller::Member { id, admin } => Binds {
+            Caller::Member(id) => Binds {
                 member: Some(id),
                 link: None,
                 now,
-                admin,
             },
             Caller::Link(hash) => Binds {
                 member: None,
                 link: Some(hash),
                 now,
-                admin: false,
             },
         }
     }
 
-    /// Binds `?1` to `?4` on a query whose text came from [`role_sql`].
+    /// Binds `?1` to `?3` on a query whose text came from [`role_sql`].
     pub fn bind<'q, O>(
         &self,
         q: sqlx::query::QueryScalar<'q, sqlx::Sqlite, O, sqlx::sqlite::SqliteArguments>,
@@ -119,7 +109,6 @@ impl<'a> Binds<'a> {
         q.bind(self.member)
             .bind(self.link.map(str::to_owned))
             .bind(self.now)
-            .bind(i64::from(self.admin))
     }
 }
 
@@ -132,7 +121,6 @@ impl Binds<'_> {
         q.bind(self.member)
             .bind(self.link.map(str::to_owned))
             .bind(self.now)
-            .bind(i64::from(self.admin))
     }
 
     /// [`Binds::bind`] for a plain `query`.
@@ -143,7 +131,6 @@ impl Binds<'_> {
         q.bind(self.member)
             .bind(self.link.map(str::to_owned))
             .bind(self.now)
-            .bind(i64::from(self.admin))
     }
 }
 
@@ -186,7 +173,6 @@ fn shares_sql(kind: &str, id: &str) -> String {
 fn calendar_sql(cal: &str) -> String {
     format!(
         "max(CASE WHEN {cal} = 'me:' || ?1 THEN 4 ELSE 0 END, \
-             CASE WHEN ?4 = 1 AND {cal} NOT LIKE 'me:%' THEN 4 ELSE 0 END, \
              {})",
         shares_sql("calendar", cal)
     )
@@ -237,7 +223,7 @@ pub async fn role(
     let n: Option<i64> = match obj {
         ObjectRef::Calendar(id) => {
             let sql = format!(
-                "SELECT {} FROM projects p WHERE p.id = ?5",
+                "SELECT {} FROM projects p WHERE p.id = ?4",
                 role_sql(Kind::Calendar)
             );
             binds
@@ -248,7 +234,7 @@ pub async fn role(
         }
         ObjectRef::Page { user, slug } => {
             let sql = format!(
-                "SELECT {} FROM user_pages up WHERE up.user_id = ?5 AND up.slug = ?6",
+                "SELECT {} FROM user_pages up WHERE up.user_id = ?4 AND up.slug = ?5",
                 role_sql(Kind::Page)
             );
             binds
@@ -263,13 +249,13 @@ pub async fn role(
         | ObjectRef::SiteVersion(id)
         | ObjectRef::Feed(id) => {
             let (kind, from) = match obj {
-                ObjectRef::Event(_) => (Kind::Event, "events e WHERE e.id = ?5"),
-                ObjectRef::Site(_) => (Kind::Site, "sites s WHERE s.id = ?5"),
+                ObjectRef::Event(_) => (Kind::Event, "events e WHERE e.id = ?4"),
+                ObjectRef::Site(_) => (Kind::Site, "sites s WHERE s.id = ?4"),
                 ObjectRef::SiteVersion(_) => (
                     Kind::SiteVersion,
-                    "site_versions v JOIN sites s ON s.id = v.site_id WHERE v.id = ?5",
+                    "site_versions v JOIN sites s ON s.id = v.site_id WHERE v.id = ?4",
                 ),
-                _ => (Kind::Feed, "users u WHERE u.id = ?5"),
+                _ => (Kind::Feed, "users u WHERE u.id = ?4"),
             };
             let sql = format!("SELECT {} FROM {from}", role_sql(kind));
             binds

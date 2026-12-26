@@ -444,3 +444,16 @@ impl Client {
         (status, headers, body)
     }
 }
+
+/// Put a signed-in admin on a project's crew, as they do it themselves: being an admin doesn't
+/// open its calendar.
+#[allow(dead_code)]
+pub async fn join_crew(root: &mut Client) {
+    let r = root
+        .send(
+            Request::post("/auth/grant").header("content-type", "application/json"),
+            Body::from(r#"{"handle":"root","scope":"crew:savannah-underground","level":"write"}"#),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}

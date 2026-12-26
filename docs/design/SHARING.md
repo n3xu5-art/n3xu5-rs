@@ -108,7 +108,7 @@ we don't, and say so in the sheet).
 5. **No operator bypass.** Admins see member-owned private objects only through a share, like
    anyone else. Their powers over members' things are holds and removals on reports (D-55), which
    act on objects without reading them. Instance-owned objects (project calendars) are a separate
-   case: their owner is the instance, so admins manage them (§3.3).
+   case (§3.3): admins decide who is on one, and read it only when they're on it.
 6. **Sharing with a person is not inviting them.** An event share lets someone see the event; an
    iCalendar `ATTENDEE` (when invitations come) asks them to come. Two things, kept apart.
 
@@ -180,6 +180,9 @@ An object's effective access is **its own shares plus its container's, never les
 event can widen it beyond its calendar (make one event public), never narrow it. That keeps the
 answer monotone and the check a single walk up one level (no type nests deeper than folder trees,
 which already walk). The owner of a container is an owner of what's in it.
+
+**Since 2026-12-25 admins hold nothing on a project calendar by role** (Nova picked it;
+OPERATOR-BLIND.md §3): they see it when they're crew on it. What follows is how it was.
 
 The owner of a project calendar is the instance, so admins hold `manage` on it implicitly, as
 `is_crew` gives them today (`calendar.rs:151`). Personal calendars (`me:<id>`) already have no admin

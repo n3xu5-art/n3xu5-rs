@@ -137,6 +137,10 @@ async fn member_add(
             "that member manages this project; only an admin changes that".into(),
         ));
     }
+    if sess.role == Role::Admin {
+        let did = format!("add to a project: member {uid}");
+        super::admin_tickets::record(db, sess, &did).await?;
+    }
     sqlx::query(
         "INSERT INTO grants (user_id, scope, level, granted_by) VALUES (?, ?, ?, ?)
          ON CONFLICT (user_id, scope) DO UPDATE SET level = excluded.level
@@ -151,7 +155,7 @@ async fn member_add(
     Ok(Ok(()))
 }
 
-async fn member_remove(db: &SqlitePool, project: &str, handle: &str) -> OpResult {
+async fn member_remove(db: &SqlitePool, sess: &Session, project: &str, handle: &str) -> OpResult {
     let Some(uid) = user_id(db, handle).await? else {
         return Ok(Err("no such user".into()));
     };
@@ -170,6 +174,10 @@ async fn member_remove(db: &SqlitePool, project: &str, handle: &str) -> OpResult
             ));
         }
         Some(_) => {}
+    }
+    if sess.role == Role::Admin {
+        let did = format!("take off a project: member {uid}");
+        super::admin_tickets::record(db, sess, &did).await?;
     }
     sqlx::query("DELETE FROM grants WHERE user_id = ? AND scope = ?")
         .bind(uid)
@@ -376,7 +384,7 @@ async fn web(
         let base = format!("/project/{id}");
         let r = match p.strip_prefix(base.as_str()).unwrap_or("") {
             "/member" => member_add(&db, sess, &id, get("handle"), get("level")).await?,
-            "/member/remove" => member_remove(&db, &id, get("handle")).await?,
+            "/member/remove" => member_remove(&db, sess, &id, get("handle")).await?,
             "/group" => group_create(&db, &id, get("name")).await?,
             "/group/member" => group_member(&db, &id, get("group"), get("handle"), false).await?,
             "/group/member/remove" => {

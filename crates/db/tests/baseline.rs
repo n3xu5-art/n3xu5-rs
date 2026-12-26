@@ -258,6 +258,9 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("users", "udk_login_for"),        // 0023
     ("users", "joined_open"),          // 0016, open sign-up
     ("user_files", "folder_id"),       // 0020, Drive
+    ("tickets", "key_link"),           // 0048, sealed tickets
+    ("tickets", "key_admins"),         // 0048
+    ("tickets", "head"),               // 0048
     ("users", "unfinished"),           // 0043, accounts an invitation made
 ];
 
@@ -268,6 +271,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "hidden_pages",
     "ticket_openings",
     "report_names",
+    "ticket_spare_keys", // 0048
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.
@@ -301,10 +305,11 @@ const POST_BASELINE_TABLES: &[&str] = &[
     // 0035: upstream sign-in (RS-125).
     "upstream_links",
     "upstream_logins",
-    "oidc_refresh",  // 0036, connectors' refresh tokens
-    "instance_keys", // 0037, the sealing key's fingerprint (review of #67)
-    "shares",        // 0038, one sharing model (RS-145)
-    "media_links",   // 0041, members' Jellyfin servers (MEDIA-LINKS.md)
+    "oidc_refresh",         // 0036, connectors' refresh tokens
+    "instance_keys",        // 0037, the sealing key's fingerprint (review of #67)
+    "shares",               // 0038, one sharing model (RS-145)
+    "sneakernet_mailboxes", // 0039, SN-4b: mailboxes registered to a member
+    "media_links",          // 0041, members' Jellyfin servers (MEDIA-LINKS.md)
     "media_people",
     "media_invites",
     "media_usage",

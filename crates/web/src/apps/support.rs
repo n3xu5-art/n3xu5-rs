@@ -21,6 +21,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::ratelimit::Bucket;
 use crate::state::AppState;
+use crate::ticket_seal::{ByLink, New, by_link, create};
 use crate::util::is_form;
 
 pub fn routes() -> Router<AppState> {
@@ -113,44 +114,27 @@ async fn submit(
     {
         return Ok(ticket_form(&f, &too_long_note(&state)));
     }
-    let token = crate::idp::new_token();
-    let db = state.db().await;
-    let ticket_id: i64 = sqlx::query_scalar(
-        "INSERT INTO tickets (token, user_id, contact, subject) VALUES (?, ?, ?, ?) RETURNING id",
-    )
-    .bind(&token)
-    .bind(app.session.as_ref().map(|s| s.user_id.0))
-    .bind(field("contact"))
-    .bind(field("subject"))
-    .fetch_one(&db)
-    .await?;
-    sqlx::query("INSERT INTO ticket_messages (ticket_id, author, body) VALUES (?, ?, ?)")
-        .bind(ticket_id)
-        .bind(app.session.as_ref().map_or("guest", |s| s.handle.as_str()))
-        .bind(field("body"))
-        .execute(&db)
-        .await?;
+    let new = New {
+        subject: field("subject"),
+        ours: false,
+        contact: field("contact"),
+        body: field("body"),
+    };
+    let made = create(&state.db().await, app.session.as_ref(), new).await?;
     let origin = state.origin(app.site.domain());
     Ok(doc(
         "support — submitted",
         &format!(
             "<h1>submitted ✓</h1>
-<p class=\"ok\">Bookmark this link — it's the only way back to this thread if you're not logged in:</p>
+<p class=\"ok\">{}</p>
 <p><a href=\"/support/t/{token}\">{}/support/t/{token}</a></p>
 <p><a href=\"/support\">submit another</a></p>",
-            esc(&origin)
+            made.keep_it(),
+            esc(&origin),
+            token = made.token
         ),
         StatusCode::OK,
     ))
-}
-
-#[derive(sqlx::FromRow)]
-struct Ticket {
-    id: i64,
-    user_id: Option<i64>,
-    token: String,
-    subject: String,
-    status: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -191,19 +175,25 @@ pub(super) async fn messages(db: &SqlitePool, ticket_id: i64) -> sqlx::Result<Ve
 }
 
 /// `ticketThreadPage`, for whoever has the ticket's link. An admin's view is `admin_tickets`.
-fn thread_page(ticket: &Ticket, msgs: &[Message], note: &str) -> Response {
-    let list: String = msgs
+async fn thread_page(
+    db: &SqlitePool,
+    token: &str,
+    ticket: &ByLink,
+    note: &str,
+) -> Result<Response, AppError> {
+    let list: String = messages(db, ticket.id)
+        .await?
         .iter()
         .map(|m| {
             format!(
                 "<div class=\"panel\"><strong>{}</strong> · {}<br>{}</div>",
                 esc(&m.author),
                 minute(m.created_at),
-                esc(&m.body).replace('\n', "<br>")
+                esc(&ticket.read(&m.body)).replace('\n', "<br>")
             )
         })
         .collect();
-    doc(
+    Ok(doc(
         &format!("support — {}", ticket.subject),
         &format!(
             "<h1>{}</h1>
@@ -215,10 +205,10 @@ fn thread_page(ticket: &Ticket, msgs: &[Message], note: &str) -> Response {
   <input type=\"submit\" value=\"send reply →\"></form>",
             esc(&ticket.subject),
             esc(&ticket.status),
-            ticket.token
+            esc(token)
         ),
         StatusCode::OK,
-    )
+    ))
 }
 
 async fn thread(
@@ -234,12 +224,7 @@ async fn thread(
     // `url.pathname.split('/')[3] || ''`
     let token = path.split('/').nth(3).unwrap_or("");
     let db = state.db().await;
-    let ticket: Option<Ticket> =
-        sqlx::query_as("SELECT id, user_id, token, subject, status FROM tickets WHERE token = ?")
-            .bind(token)
-            .fetch_optional(&db)
-            .await?;
-    let Some(ticket) = ticket else {
+    let Some(ticket) = by_link(&db, token).await? else {
         return Ok(doc(
             "support",
             "<h1>support</h1><p class=\"err\">no such ticket.</p>",
@@ -262,12 +247,7 @@ async fn thread(
             ));
         }
         if !state.limiters().await.allow(Bucket::Msg, &ip) {
-            let msgs = messages(&db, ticket.id).await?;
-            return Ok(thread_page(
-                &ticket,
-                &msgs,
-                "<p class=\"err\">slow down.</p>",
-            ));
+            return thread_page(&db, token, &ticket, "<p class=\"err\">slow down.</p>").await;
         }
         if !is_form(&headers) {
             return Err(AppError::new(
@@ -278,22 +258,16 @@ async fn thread(
         let f = form(&body);
         let text = f.get("body").map_or("", String::as_str);
         if text.is_empty() {
-            let msgs = messages(&db, ticket.id).await?;
-            return Ok(thread_page(
-                &ticket,
-                &msgs,
-                "<p class=\"err\">reply required</p>",
-            ));
+            return thread_page(&db, token, &ticket, "<p class=\"err\">reply required</p>").await;
         }
         if js_len(text) > state.0.config.limits.mail.guest_message_max_chars {
-            let msgs = messages(&db, ticket.id).await?;
-            return Ok(thread_page(&ticket, &msgs, &too_long_note(&state)));
+            return thread_page(&db, token, &ticket, &too_long_note(&state)).await;
         }
         let author = app.session.as_ref().map_or("guest", |s| s.handle.as_str());
         sqlx::query("INSERT INTO ticket_messages (ticket_id, author, body) VALUES (?, ?, ?)")
             .bind(ticket.id)
             .bind(author)
-            .bind(text)
+            .bind(ticket.write(text))
             .execute(&db)
             .await?;
         sqlx::query(
@@ -313,15 +287,17 @@ async fn thread(
             StatusCode::FORBIDDEN,
         ));
     }
-    let fresh: Ticket =
-        sqlx::query_as("SELECT id, user_id, token, subject, status FROM tickets WHERE id = ?")
-            .bind(ticket.id)
-            .fetch_one(&db)
-            .await?;
-    let msgs = messages(&db, ticket.id).await?;
+    let Some(ticket) = by_link(&db, token).await? else {
+        return Err(AppError::not_found());
+    };
     let opened = super::admin_tickets::opened_on(&db, ticket.id).await?;
     let note = format!(
-        "<p class=\"hint\">{} Once this is closed or resolved it's deleted after {} days without a reply, unless the law or a decision about a report needs it kept.</p>",
+        "<p class=\"hint\">{}{} Once this is closed or resolved it's deleted after {} days without a reply, unless the law or a decision about a report needs it kept.</p>",
+        if ticket.sealed() {
+            "Sealed: only this link, an admin's own key and the admins' spare key open it. "
+        } else {
+            ""
+        },
         if opened.is_empty() {
             "The days an admin opens this will show here.".to_string()
         } else {
@@ -329,7 +305,7 @@ async fn thread(
         },
         state.0.config.limits.retention.closed_ticket_days,
     );
-    Ok(thread_page(&fresh, &msgs, &note))
+    thread_page(&db, token, &ticket, &note).await
 }
 
 #[cfg(test)]

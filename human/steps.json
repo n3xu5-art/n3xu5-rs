@@ -548,6 +548,33 @@
       "status": "open",
       "added_on": "2026-12-18",
       "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-tickets-spare-key",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Make the tickets' spare key, and try it",
+      "why": "Support tickets and reports are sealed only from then on. It opens them if you ever lose your own keys, so its two halves have to be in your hands and nobody else's.",
+      "how": [
+        {
+          "text": "After the deploy, sign in again and open the page. Press the button, write the twelve words on paper, and save the file to a USB stick.",
+          "link": "https://n3xu5.art/admin/spare-key"
+        },
+        {
+          "text": "Open the page again, give it the file from the stick and the words from the paper. It says it works, and /admin says tickets are sealed. Keep the two in different places."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/design/OPERATOR-BLIND.md"
+      },
+      "waits_on": [
+        "n3xu5-deploy-12-30"
+      ],
+      "status": "open",
+      "added_on": "2026-12-25",
+      "added_by": "Claude"
     }
   ]
 }

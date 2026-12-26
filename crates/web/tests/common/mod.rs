@@ -65,6 +65,11 @@ impl Client {
         Client::with_top(rate_limit, token, "", "").await
     }
 
+    /// As `new`, with more of the server's settings: whole tables, `[limits.sneakernet]` say.
+    pub async fn with_settings(tables: &str) -> (Client, AppState) {
+        Client::with_top(1000, None, "", tables).await
+    }
+
     /// With the password split switched on.
     pub async fn split() -> (Client, AppState) {
         Client::split_with_limit(1000).await
@@ -90,6 +95,11 @@ impl Client {
             "[join]\nopen = true",
         )
         .await
+    }
+
+    /// With `tail` at the end of the config: tables such as `[limits.games]`.
+    pub async fn with_tables(tail: &str) -> (Client, AppState) {
+        Client::with_top(1000, None, "", tail).await
     }
 
     async fn with_top(
@@ -433,4 +443,17 @@ impl Client {
         let body = to_bytes(res.into_body(), 1 << 26).await.unwrap().to_vec();
         (status, headers, body)
     }
+}
+
+/// Put a signed-in admin on a project's crew, as they do it themselves: being an admin doesn't
+/// open its calendar.
+#[allow(dead_code)]
+pub async fn join_crew(root: &mut Client) {
+    let r = root
+        .send(
+            Request::post("/auth/grant").header("content-type", "application/json"),
+            Body::from(r#"{"handle":"root","scope":"crew:savannah-underground","level":"write"}"#),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
 }

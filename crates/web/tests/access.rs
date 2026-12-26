@@ -41,7 +41,7 @@ async fn base(db: &SqlitePool) {
 }
 
 fn member<'a>(id: i64) -> Caller<'a> {
-    Caller::Member { id, admin: id == 4 }
+    Caller::Member(id)
 }
 
 async fn role(db: &SqlitePool, caller: Caller<'_>, obj: &ObjectRef) -> Option<Role> {
@@ -63,8 +63,8 @@ async fn owners_admins_and_strangers() {
     assert_eq!(role(&db, Caller::Anonymous, &crew_event).await, None);
     assert_eq!(
         role(&db, member(4), &crew_event).await,
-        Some(Role::Manage),
-        "admins: project calendars"
+        None,
+        "an admin who isn't crew is a stranger too"
     );
     assert_eq!(
         role(&db, member(4), &own_event).await,
@@ -285,8 +285,8 @@ fn model(
 ) -> i64 {
     let (id, cal, by) = event;
     let mut best = 0;
-    if let Caller::Member { id: me, admin } = caller
-        && (by == *me || cal == format!("me:{me}") || (*admin && !cal.starts_with("me:")))
+    if let Caller::Member(me) = caller
+        && (by == *me || cal == format!("me:{me}"))
     {
         best = 4;
     }
@@ -299,7 +299,7 @@ fn model(
             continue;
         }
         let me = match caller {
-            Caller::Member { id, .. } => Some(*id),
+            Caller::Member(id) => Some(*id),
             _ => None,
         };
         let applies = match s.grantee {

@@ -98,7 +98,11 @@ calendar.json  events you created, and your RSVPs
 forum.json     your forum threads and posts
 board.json     your crew-board posts (encrypted to the crew, as stored)
 upgrades.json  extra storage or pages given to your account, and any donation noted with them
-tickets.json   your support tickets and their messages
+tickets.json   your support tickets and their messages. A sealed one is as stored: only its private
+               link opens it, so read it there
+watch.json     your Jellyfin link and who is on it, whose you use, and your children's profiles
+sneakernet/    the Sneakernet mailboxes you registered (mailboxes.json) and the bundles
+               waiting in your inbox (inbox/<sha256>.bundle), sealed as they came
 games.json     your games with friends, and the moves made from your seat
 
 Not included, on purpose: your password hash, your authenticator secrets (sealed with a server
@@ -191,9 +195,13 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     )
     .await?;
     let tickets = json!({
-        "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
+        "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at, key_link, head FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
         "messages": rows_json(&db, "SELECT m.ticket_id, m.author, m.body, m.created_at FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.id", uid).await?,
     });
+    let sneakernet = json!({
+        "mailboxes": rows_json(&db, "SELECT 'dtn://sn/' || mailbox AS mailbox, added_at FROM sneakernet_mailboxes WHERE user_id = ? ORDER BY added_at, mailbox", uid).await?,
+    });
+    let inbox = super::sneakernet::inbox_bundles(&state.store().await, uid).await?;
     let watch = json!({
         // Never the sealed key, nor who else is on someone else's server.
         "server": rows_json(&db, "SELECT server_name, local_accounts, paused, created_at FROM media_links WHERE user_id = ?", uid).await?,
@@ -243,6 +251,13 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
             };
             (Namespace::Pages, k, format!("pages/{name}.{format}"))
         }));
+        v.extend(inbox.into_iter().map(|(k, sha)| {
+            (
+                Namespace::Sneakernet,
+                k.as_str().to_string(),
+                format!("sneakernet/inbox/{sha}.bundle"),
+            )
+        }));
         v
     };
 
@@ -258,6 +273,11 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     head.extend(tar_entry("forum.json", &pretty(&forum), now));
     head.extend(tar_entry("board.json", &pretty(&board), now));
     head.extend(tar_entry("tickets.json", &pretty(&tickets), now));
+    head.extend(tar_entry(
+        "sneakernet/mailboxes.json",
+        &pretty(&sneakernet),
+        now,
+    ));
     head.extend(tar_entry("watch.json", &pretty(&watch), now));
     head.extend(tar_entry("games.json", &pretty(&games), now));
 

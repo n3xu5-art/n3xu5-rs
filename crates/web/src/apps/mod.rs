@@ -70,6 +70,7 @@ pub mod site_hosts;
 pub mod site_pages;
 pub mod sites;
 pub mod sneakernet;
+pub mod spare_key;
 pub mod support;
 pub mod watch;
 
@@ -88,6 +89,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(admin::routes())
         .merge(admin_members::routes())
         .merge(admin_tickets::routes())
+        .merge(spare_key::routes())
         .merge(project::routes())
         .merge(calendar::routes())
         .merge(chat::routes())

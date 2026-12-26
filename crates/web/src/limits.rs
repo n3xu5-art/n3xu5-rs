@@ -38,12 +38,16 @@ pub struct Limits {
 pub struct SneakernetLimits {
     /// All bundles held at once, in bytes. When full, new ones are refused until old ones expire.
     pub drop_cap_bytes: u64,
-    /// Longest a bundle stays, in days, whatever lifetime it asks for.
+    /// Longest a bundle stays, at the drop or in an inbox, in days, whatever lifetime it asks for.
     pub drop_stay_days: i64,
     /// One post's body, in bytes.
     pub max_post_bytes: usize,
     /// Files in one post.
     pub max_files_per_post: usize,
+    /// What one member's inbox holds at once, in bytes. When full, as `drop_cap_bytes`.
+    pub inbox_cap_bytes: u64,
+    /// Mailboxes one member may register.
+    pub max_mailboxes: usize,
 }
 
 impl Default for SneakernetLimits {
@@ -53,6 +57,8 @@ impl Default for SneakernetLimits {
             drop_stay_days: 30,
             max_post_bytes: 64 * 1024 * 1024,
             max_files_per_post: 64,
+            inbox_cap_bytes: 128 * 1024 * 1024,
+            max_mailboxes: 256,
         }
     }
 }
@@ -356,6 +362,8 @@ pub struct GameLimits {
     pub max_place_chars: usize,
     /// Games with friends one member may be in at once.
     pub friend_games: i64,
+    /// Moves a game with friends may hold, the computers' too. Every page of it plays them all again.
+    pub friend_moves: usize,
     /// Hours a turn may last before the others can let the computer play for that player.
     pub turn_hours: i64,
     /// Days a game with friends is kept: if it never starts, after its last move, and once it's over.
@@ -373,6 +381,7 @@ impl Default for GameLimits {
             max_collection_chars: 600,
             max_place_chars: 300,
             friend_games: 50,
+            friend_moves: 20_000,
             turn_hours: 72,
             open_days: 7,
             idle_days: 30,

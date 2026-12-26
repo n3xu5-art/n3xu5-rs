@@ -1840,6 +1840,9 @@ async fn an_unfinished_account_opens_watch_and_nothing_else() {
         "/support",
         "/settings",
         "/files",
+        "/sneakernet/mailboxes",
+        "/sneakernet/inbox",
+        "/sneakernet/inbox.tar",
     ] {
         let (theirs, nobodys, members) = (
             c.get(path).await,

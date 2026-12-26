@@ -386,6 +386,21 @@ pub(super) async fn delete_account(
         });
     }
     let store = state.store().await;
+    // SN-4b: the member's Sneakernet inbox. No rows point at it, so it is listed after the rows
+    // are gone: a bundle a post was storing as the account went is caught too.
+    match store
+        .list(Namespace::Sneakernet, &super::sneakernet::inbox_prefix(uid))
+        .await
+    {
+        Ok(inbox) => objects.extend(
+            inbox
+                .into_iter()
+                .map(|(k, _)| (Namespace::Sneakernet, k.as_str().to_string())),
+        ),
+        Err(e) => {
+            tracing::warn!(error = %e, "account deletion: a Sneakernet inbox stays (unreachable)")
+        }
+    }
     for (ns, key) in objects {
         if let Ok(k) = Key::parse(&key)
             && let Err(e) = store.delete(ns, &k).await

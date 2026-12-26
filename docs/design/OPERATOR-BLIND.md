@@ -28,25 +28,26 @@ share with) has the key.
 | **Mail on its way in** | no | not on the box: Cloudflare's worker (`email-gate`) has it in the open while it encrypts it | — | our own mail server (RS-42) |
 | **Role mail** (abuse@ and the rest, #92, not live) | no page; **Claude reads it through the `inbox` connector**, for an admin | plain text, sender and subject; no attachments | 90 days | it is mail to the co-op, so admins may read it. 30 days would do; sealing is §4.1 |
 | **Personal calendars** | no | **plain:** title, place, notes, guests, times | until deleted | §4.3 |
-| **Project calendars** | **every project's, crew-only events too** | plain | until deleted | §4.4 |
-| **A calendar in Claude** | — | whoever connects it gives Claude what they see on `/cal`. For an admin that is every project | their token | §4.4 narrows it |
+| **Project calendars** | was: every project's, crew-only events too. Now only those they're crew on, §3 | plain | until deleted | — |
+| **A calendar in Claude** | — | whoever connects it gives Claude what they see on `/cal`. | their token | — |
 | **Site drafts, review notes, uploads** | no | **plain** | drafts until closed; notes until deleted | §4.2 |
 | **Member pages** | public ones, as anyone | **plain, unpublished ones too** | until deleted | §4.2 |
-| **Support tickets and reports** | was: every word, to any admin, unrecorded. Now §3 | **plain,** with any contact left | was: for good. Now 30 days after closing | §4.1 |
+| **Support tickets and reports** | was: every word, to any admin, unrecorded. Now covered, then sealed: §3 | **sealed, once a spare key has been tried** (§3). Kind, dates, who wrote (a member or a guest), what a report points at. Ones from before stay plain | was: for good. Now 30 days after closing | — |
 | **Forum (Lemmy)** | public posts | plain, **private messages too** (Lemmy doesn't encrypt them) | until deleted | point people to encrypted Matrix rooms for private talk, on the page where they would write one |
 | **Old board** | public to members | plain | deleted posts kept their words for good. Now gone within the hour | — |
 | **Matrix** | — | encrypted rooms: who, where and when. Unencrypted rooms: everything | the server's own setting | — |
 | **Gitea** | **a Gitea admin can open every private repository** | plain | until deleted | say so on the page that offers it; no setting hides it |
 | **Sneakernet drop** | no | bundles nobody here can open, and not who left them | 30 days at most | — |
+| **Sneakernet mailboxes and inboxes** | no | which member each registered mailbox is, and how many bundles wait for them, how big and until when. Not what they say or who left them | mailboxes until removed; a bundle 30 days at most, swept hourly | — |
 | **Accounts** | handle, role, day joined, last sign-in, which kinds of second factor, crew address | password hashes; the same dates | last sign-in was to the second. Now its week | — |
-| **Outside email address, authenticator seed** | no | sealed with the server's own key, **which is on the box and in the same backup** | until removed | §4.5 |
+| **Outside email address, authenticator seed** | no | sealed with the server's own key, **which is on the box and in the same backup** | until removed | §4.4 |
 | **Who invited whom** | used invites, both names | the same, and on every account | was: for good. Now 30 days | — |
-| **Donations noted by hand** (`/admin/upgrades`) | amount, transaction and note, beside the handle | the same | for good | §4.5 |
+| **Donations noted by hand** (`/admin/upgrades`) | amount, transaction and note, beside the handle | the same | for good | §4.4 |
 | **Members' Jellyfin links** | who has one, how many people, GB this month | who may use whose; children's profile names and minutes on the latest day | traffic was kept for good. Now two months | — |
 | **What is watched** | not in n3xu5 | not on the box. **On the Jellyfin computer: who played what and when** | for good, unless its clean-up task was given a time | §5 |
 | **Logs** | — | no addresses from n3xu5d. Lines named the account that signed in through GitHub, reset a password or changed a site. Now they don't. Caddy keeps the address of a connection that fails; Element's and Gitea's old logs still hold some | 10 MB each | the `truncate` lines in LOGGING.md wait for a yes |
 | **Addresses (IP)** | no | in memory only, to slow guessing | minutes | — |
-| **Backups** | — | everything under "Shell", as it was that night. Encrypted in B2. **Up to five in the open on the box** | B2: not written down anywhere; on the box, now two weeks | §4.5 |
+| **Backups** | — | everything under "Shell", as it was that night. Encrypted in B2. **Up to five in the open on the box** | B2: not written down anywhere; on the box, now two weeks | §4.4 |
 
 **What metadata still says,** whatever is sealed: who has an account and roughly when they were last
 here, who shares a group or a site with whom, how much each person stores and when it changed, and when
@@ -82,10 +83,23 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
 - **No private link for admins.** A ticket's link opens it for whoever holds it, so admin pages never show
   it, nor does the panel's API, which now gives a ticket's number and no contact. An admin who has one
   anyway, from an old mail, is sent to the covered page. Signed out, it would still open, with no record.
+- **Sealed to the admins** (`ticket_seal.rs`). Each ticket has its own key, kept under its private link, of
+  which the server has only a hash, and encrypted to each admin's mail key. Whoever wrote it reads it with the
+  link, without JavaScript; an admin reads and answers it in their own browser. The words cross the server's
+  memory as they arrive and when the link is used.
+- **A spare key first.** Nothing is sealed until an admin has made a spare key (a file and twelve words, kept
+  apart, offline) and tried it, at `/admin/spare-key`. It opens every ticket when no admin's key does. Without
+  it, one lost passphrase would lose every open ticket, and reports the law has us keep. A new admin reads
+  tickets from then on, and older ones with the spare key. **For counsel:** how long a preserved report has to
+  stay openable, which is how long the spare key must be kept.
 - **What a report points at is worked out by machine** when it is sent, so a new handle doesn't dodge it. An
   unpublished page is given only as its member. One button hides a page or site without anyone looking. Its owner is told, and can still change or delete it, and write to us. Reports of child
   abuse keep their own path (CP-11): held at once, preserved, never shown.
+- **Counted in public.** `/moderation` says how many tickets were opened and pages hidden in each whole
+  month the log holds, up to eleven, and nothing about which.
 - **Never a browse.** From a report an admin reaches the one thing it names, not the member's other things.
+- **A project's calendar is its crew's** (`access.rs`). An admin decides who is on a crew, may add
+  themselves, and that is written down and shows in the project's list of members.
 - **Reported pictures** are never shown by n3xu5, so there is nothing to blur. If reports ever carry
   one, it starts covered, grey and silent (CLEAN-WITHOUT-ID.md §7, item 5).
 
@@ -97,21 +111,11 @@ mark there.**
 
 In the order I'd build them.
 
-### 4.1 Seal tickets, reports and role mail to the admins
+### 4.1 Seal role mail to the admins
 
-On arrival the server makes a key for the ticket, encrypts the words and contact with it, wraps that key to
-each admin's own mail key (`crates/pgp`, as mail is) and under the ticket's private link, and forgets the
-words. The link is then stored only as a hash. "Where" is worked out before sealing, and only the page and
-member numbers are kept.
-
-- **Gains:** a stolen backup or a look at the disk shows no words. Reading needs an admin's passphrase, or
-  the writer's own link.
-- **Loses:** a guest who loses the link can't be sent it again (already so). A member's data export has
-  their tickets only as sealed text unless they open it with the link. A new admin can't read older
-  tickets. If every admin loses their key, open tickets are lost: at least two keys, or one kept offline.
-- **Still visible:** the words cross the server's memory as they arrive, since the forms work without
-  JavaScript.
-- **For counsel:** a preserved report has to stay openable for as long as the law asks.
+As tickets are (§3), with the same spare key, once #92 is in. Mail to abuse@ and the rest is then plain only
+while it arrives. Loses: Claude can't read it through the `inbox` connector, which holds no key, so a member
+of staff opens it. Until then, 30 days in place of 90.
 
 ### 4.2 Seal drafts, review notes and unpublished pages
 
@@ -133,21 +137,13 @@ apps read, Claude's calendar connector, and any reminder n3xu5 would send (alarm
 work). That's too much to take from everyone, so it's **a choice per calendar**, with those words beside
 it. It builds on #82, which moves who may read a calendar into one place.
 
-### 4.4 Admins stop reading every project's calendar
-
-An admin reads and changes every project's crew-only events, by role alone. With #82 that is one argument
-in one expression (`access.rs`, `?4`). After it merges: an admin sees a project's calendar when they're
-crew on it, like anyone. They can still make themselves crew, and that is a grant the project's managers
-see. Loses: Nova joins the projects whose calendars they use, once.
-
-### 4.5 Smaller
+### 4.4 Smaller
 
 - **The server's key and the database share a backup.** Kept apart, neither opens an outside address or an
   authenticator seed alone. The key changes almost never, so one copy kept by hand is enough. The restore
   runbook gets a step.
 - **Donations:** drop the transaction field, which can tie a wallet to a handle, and let the amount go once
   the public ledger has it. **For counsel, with the money plan:** whether anyone has to keep who gave what.
-- **A count in public:** how many tickets were opened and pages hidden each month, beside the canary.
 - **Role mail:** 30 days in place of 90, before #92 is turned on.
 
 ## 5. Nova's Jellyfin

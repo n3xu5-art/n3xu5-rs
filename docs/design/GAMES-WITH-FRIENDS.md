@@ -78,7 +78,8 @@ needs a line saying so (Nova's yes to the words, before the deploy).
 
 ## 5. Limits
 
-`[limits.games]`, all the operator's: `friend_games` (games one member may be in at once, 50, and ten times that counting those over but not deleted yet), `turn_hours`,
+`[limits.games]`, all the operator's: `friend_games` (games one member may be in at once, 50, and ten times that counting those over but not deleted yet), `friend_moves` (moves a game may hold, 20,000: Commons has no last round, and every page
+plays the whole game again), `turn_hours`,
 `open_days`, `kept_days`, `idle_days`. Pages that rebuild a game share `RL_GAME` with the link games.
 The question "has anything changed?" reads one row, needs a session and isn't counted.
 

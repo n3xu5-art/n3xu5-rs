@@ -423,6 +423,8 @@ drop_cap_bytes = 536870912        # 512 MiB held in drops in all
 drop_stay_days = 30
 max_post_bytes = 67108864         # 64 MiB per bundle
 max_files_per_post = 64
+inbox_cap_bytes = 134217728       # 128 MiB held in one member's inbox
+max_mailboxes = 256               # registered by one member
 
 [limits.media]                    # members' Jellyfin links, with [media] on
 mbit_per_link = 0                 # megabits a second one link may send; 0 is no cap
@@ -498,6 +500,7 @@ max_replay_chars = 24000
 max_collection_chars = 600
 max_place_chars = 300
 friend_games = 50                 # games with friends one member may be in at once
+friend_moves = 20000              # moves one of them may hold; every page plays them all again
 turn_hours = 72                   # then the others may let the computer play for them
 open_days = 7                     # kept: never started,
 idle_days = 30                    # after the last move,

@@ -1,7 +1,7 @@
-# Five Times Around: the landlord game of 1904
+# Capitalism, 1904: the landlord game of 1904
 
 *Why that title: the name the game was patented under is somebody's trademark for board games today (§8).
-"Five Times Around" is a heading in the patent. The old name stands on the page once, in a sentence of fact.*
+Nova named ours on 2026-12-26 ("Capitalism, 1904"); it was "Five Times Around" for a day. The old name stands on the page once, in a sentence of fact.*
 
 *Written 2026-12-24 by C. Lizzie J. Magie's game, for friends to play on n3xu5's tables
 (GAMES-WITH-FRIENDS.md). The engine is `crates/board/src/landlord.rs`, the page `crates/web/src/apps/landlord.rs` (§10).*
@@ -170,9 +170,14 @@ everyone goes round equally often and time costs nothing. It beats a random play
 - **The name is not free.** THE LANDLORD'S GAME is a live US trademark for board games (class 28), registration 4,384,181, registered
   2013 to an Oregon company and renewed in 2023 (USPTO status page, read 2026-12-24). Its owner's site also claims
   the EU, Canada and Australia. So don't title the game with it. Give it a title of our own and one plain
-  sentence of fact. Ours is "Five Times Around", a heading in the patent; **it hasn't been searched as a mark.** The
+  sentence of fact. The
   sentence is "The rules of US patent 748,626 (1904), The Landlord's Game, by Lizzie J. Magie." A test holds
   every game page to that one mention, and to none of the commercial game's words.
+- **"Capitalism, 1904".** Looked up on 2026-12-26. Two US filings for CAPITALISM in games are both dead (USPTO status pages): a board
+  game, registration 1,710,920, cancelled 1999; computer simulation games, serial 74725456, abandoned 1997. No live one turned up, but the
+  office's own search wasn't run. Enlight Software still sells business simulations called Capitalism II and Capitalism Lab, and may
+  have rights from use alone. So: always the whole title with its year, never "Capitalism" by itself; nothing that looks like theirs; and the page
+  says there is no tie. Have counsel look before it is ever sold or registered.
 - **Looks.** The square of forty spaces, the four railroads, the jail and the park are in the 1904 drawing. The commercial game's
   look is not: no coloured bands in sets, no street names, no corner pictures, no top-hatted man, none of its wording for its spaces.
 - This is a reading of public records, not a lawyer's opinion.
@@ -199,8 +204,8 @@ Friends playing a move at a time may want fewer times around: `tickets3` takes a
 
 ## 10. The page
 
-`/games/five-times-around`: against 1 to 3 computers with no account and the game in the link (`?g=`), or with friends
-(GAMES-WITH-FRIENDS.md), stored under the kind `five-times-around`. Both offer the same eight setups: with tickets or $100 and no tickets,
+`/games/capitalism-1904`: against 1 to 3 computers with no account and the game in the link (`?g=`), or with friends
+(GAMES-WITH-FRIENDS.md), stored under the kind `capitalism-1904`. Both offer the same eight setups: with tickets or $100 and no tickets,
 5, 3, 2 or 1 times around. A link made by hand may have up to nine.
 
 - **From the top:** whose turn it is and what it's about; what happened, newest first; the decision; where everyone stands; the

@@ -208,11 +208,11 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/files/{*rest}` | `web` | `crates/web/src/apps/files.rs:42` | site |
 | GET | `/finances` | `page` | `crates/web/src/apps/finances.rs:32` | site |
 | GET | `/games` | `list` | `crates/web/src/apps/games.rs:53` | site |
+| GET | `/games/capitalism-1904` | `super::landlord::page` | `crates/web/src/apps/games.rs:68` | site |
 | GET | `/games/checkers` | `checkers` | `crates/web/src/apps/games.rs:54` | site |
 | GET | `/games/collection` | `super::collection::page` | `crates/web/src/apps/games.rs:55` | site |
 | GET | `/games/commons` | `super::commons::page` | `crates/web/src/apps/games.rs:56` | site |
 | GET | `/games/conquest` | `super::conquest::page` | `crates/web/src/apps/games.rs:57` | site |
-| GET | `/games/five-times-around` | `super::landlord::page` | `crates/web/src/apps/games.rs:68` | site |
 | GET | `/games/four` | `super::place::four` | `crates/web/src/apps/games.rs:69` | site |
 | GET | `/games/friends` | `super::friends::list` | `crates/web/src/apps/games.rs:58` | site |
 | POST | `/games/friends` | `super::friends::create` | `crates/web/src/apps/games.rs:58` | site |

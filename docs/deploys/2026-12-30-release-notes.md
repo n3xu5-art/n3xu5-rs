@@ -9,7 +9,7 @@ held (see `docs/deploys/2026-12-30.md`).
   link, and play from your own devices whenever you each have a minute. Computers fill empty seats, and the
   computer can play for you when you have to go. The server rolls the dice and deals the cards as they're needed, so nobody
   can look ahead, and nobody sees your hand.
-- **Five Times Around.** A game about land and rent from 1904, by Lizzie J. Magie, played by the rules of her own patent. Play
+- **Capitalism, 1904.** A game about land and rent from 1904, by Lizzie J. Magie, played by the rules of her own patent. Play
   the computer with no account, or your friends.
 - **Conquest's maps** are easier to read.
 

@@ -1,4 +1,4 @@
-//! Five Times Around at `/games/five-times-around` and with friends (docs/design/LANDLORDS-GAME.md):
+//! Capitalism, 1904 at `/games/capitalism-1904` and with friends (docs/design/LANDLORDS-GAME.md):
 //! whole games through the pages, alone and between people, and what the pages may never say.
 
 mod common;
@@ -16,7 +16,7 @@ use n3xu5_board::play::Play;
 use n3xu5_board::seat::Seat;
 use n3xu5_web::state::AppState;
 
-const PATH: &str = "/games/five-times-around";
+const PATH: &str = "/games/capitalism-1904";
 const SETUPS: [&str; 8] = [
     "tickets5", "tickets3", "tickets2", "tickets1", "open5", "open3", "open2", "open1",
 ];
@@ -384,18 +384,18 @@ async fn the_lists_offer_it_by_its_own_name() {
     let games = alice.get("/games").await.body;
     assert!(
         games.contains(&format!(
-            "<a href=\"{PATH}\"><strong>Five Times Around</strong>"
+            "<a href=\"{PATH}\"><strong>Capitalism, 1904</strong>"
         )),
         "{games}"
     );
     let friends = alice.get("/games/friends").await.body;
     for setup in SETUPS {
-        let option = format!("<option value=\"five-times-around.{setup}\">Five Times Around: ");
+        let option = format!("<option value=\"capitalism-1904.{setup}\">Capitalism, 1904: ");
         assert!(friends.contains(&option), "{option}: {friends}");
     }
-    let path = set_up(&mut alice, "five-times-around.tickets2", "3").await;
+    let path = set_up(&mut alice, "capitalism-1904.tickets2", "3").await;
     let lobby = alice.get(&path).await.body;
-    assert!(lobby.contains("Five Times Around: twice around"), "{lobby}");
+    assert!(lobby.contains("Capitalism, 1904: twice around"), "{lobby}");
     for page in [games, friends, lobby] {
         assert_eq!(page.to_lowercase().matches("landlord").count(), 0, "{page}");
     }
@@ -470,7 +470,7 @@ async fn between(handles: &[&str], setup: &str, seats: u8) {
     }
     let path = set_up(
         &mut all[0],
-        &format!("five-times-around.{setup}"),
+        &format!("capitalism-1904.{setup}"),
         &seats.to_string(),
     )
     .await;
@@ -578,7 +578,7 @@ async fn three_people_and_a_computer_play_to_the_end() {
 #[tokio::test]
 async fn hostile_forms_play_nothing() {
     let (_, state) = Client::new().await;
-    let (mut alice, mut bob, path) = started_at(&state, "five-times-around.open1", "2").await;
+    let (mut alice, mut bob, path) = started_at(&state, "capitalism-1904.open1", "2").await;
     let before = stored(&state).await;
     let (mover, _) = by_turn(&mut alice, &mut bob, &path).await;
     for p in [
@@ -613,12 +613,12 @@ async fn hostile_forms_play_nothing() {
     );
     assert_eq!(stored(&state).await, before);
     for (game, seats, why) in [
-        ("five-times-around.tickets9", "2", "there is no such game"),
-        ("five-times-around.", "2", "there is no such game"),
-        ("five-times-around.isles", "2", "there is no such game"),
-        ("five-times-around.tickets5", "1", "two to four seats"),
-        ("five-times-around.tickets5", "5", "two to four seats"),
-        ("five-times-around.tickets5", "", "two to four seats"),
+        ("capitalism-1904.tickets9", "2", "there is no such game"),
+        ("capitalism-1904.", "2", "there is no such game"),
+        ("capitalism-1904.isles", "2", "there is no such game"),
+        ("capitalism-1904.tickets5", "1", "two to four seats"),
+        ("capitalism-1904.tickets5", "5", "two to four seats"),
+        ("capitalism-1904.tickets5", "", "two to four seats"),
     ] {
         let r = mover
             .post("/games/friends", &[("game", game), ("seats", seats)])
@@ -640,7 +640,7 @@ async fn hostile_forms_play_nothing() {
 #[tokio::test]
 async fn a_throw_cannot_be_looked_at_and_taken_back() {
     let (_, state) = Client::new().await;
-    let (mut alice, mut bob, path) = started_at(&state, "five-times-around.open5", "2").await;
+    let (mut alice, mut bob, path) = started_at(&state, "capitalism-1904.open5", "2").await;
     let mut played = 0;
     while played < 12 {
         let before = stored(&state).await;

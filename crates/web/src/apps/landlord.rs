@@ -1,4 +1,4 @@
-//! `/games/five-times-around` (`docs/design/LANDLORDS-GAME.md` §10): the 1904 patent's game, against
+//! `/games/capitalism-1904` (`docs/design/LANDLORDS-GAME.md` §10): the 1904 patent's game, against
 //! the computer or with friends ([`super::friends`]). Alone, nothing is stored: the link holds the
 //! seed, the setup, the seat count and your actions (`?g=`), and the server replays them
 //! (`n3xu5_board::landlord`).
@@ -23,8 +23,8 @@ use super::App;
 use super::friends::{Hosted, News};
 use super::games::{self, Computed, Eyes, Replayed, capital, fresh_seed, listed, query, replayed};
 
-const PATH: &str = "/games/five-times-around";
-const TITLE: &str = "Five Times Around";
+const PATH: &str = "/games/capitalism-1904";
+const TITLE: &str = "Capitalism, 1904";
 
 /// What the game can be set up as, here and with friends.
 const SETUPS: &[(&str, &str)] = &[
@@ -583,7 +583,7 @@ fn board(game: &Landlord, eyes: &Eyes) -> String {
 
 /// The one place the patent game's name stands: a sentence of fact.
 fn rules() -> String {
-    "Go around the board, buy lots and collect their rent; whoever is worth the most at the end wins. The rules of US patent 748,626 (1904), The Landlord's Game, by Lizzie J. Magie.".into()
+    "Go around the board, buy lots and collect their rent; whoever is worth the most at the end wins. The rules of US patent 748,626 (1904), The Landlord's Game, by Lizzie J. Magie. No tie to any other game or company called Capitalism.".into()
 }
 
 fn body(game: &Landlord, eyes: &Eyes, news: &News) -> String {
@@ -620,7 +620,7 @@ fn body(game: &Landlord, eyes: &Eyes, news: &News) -> String {
 }
 
 impl Hosted for Landlord {
-    const KIND: &'static str = "five-times-around";
+    const KIND: &'static str = "capitalism-1904";
     const TITLE: &'static str = TITLE;
     const PATH: &'static str = PATH;
     const SETUPS: &'static [(&'static str, &'static str)] = SETUPS;

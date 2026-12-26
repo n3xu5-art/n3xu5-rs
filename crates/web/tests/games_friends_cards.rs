@@ -853,6 +853,6 @@ async fn a_game_is_set_up_only_with_the_seats_it_has() {
         list.body
     );
     let games = alice.get("/games").await;
-    let line = ">Play Conquest, Commons, Collection Deck or Five Times Around with friends</a>";
+    let line = ">Play Conquest, Commons, Collection Deck or Capitalism, 1904, with friends</a>";
     assert!(games.body.contains(line), "{}", games.body);
 }

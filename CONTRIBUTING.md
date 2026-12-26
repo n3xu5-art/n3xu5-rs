@@ -69,5 +69,4 @@ part you change. No CLA: you keep your copyright.
 
 ## Security problems
 
-Don't open a public issue. Mail the maintainers (address to be published with the repo) and,
-if you can, encrypt to the key at the co-op's WKD.
+Don't open a public issue. See [`SECURITY.md`](SECURITY.md) for how to report one privately.

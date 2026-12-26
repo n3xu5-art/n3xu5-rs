@@ -130,8 +130,8 @@ another key file is refused at start (above). A rollback goes no further back th
 as the command `redeploy.sh` prints does.
 
 The list is `docs/deploys/2026-12-30.md`, kept by the agents through the week and re-checked
-against `main` on Tuesday 12-29; its first page has the risky changes and the order of the night. Eight migrations
-ship with the build: 0038, 0039, 0042 and 0044 to 0048 (and 0040 if role mail, #92, is let in). Before the window, run `PRAGMA foreign_key_check` on a
+against `main` on Tuesday 12-29; its first page has the risky changes and the order of the night. Ten migrations
+ship with the build: 0038 to 0040, 0042 and 0044 to 0049. Before the window, run `PRAGMA foreign_key_check` on a
 copy of production with 0038 applied. Earlier windows are recorded in `docs/TEST-DEPLOY.md`.
 
 ## Separate steps: sign in through other providers (RS-129), each its own go

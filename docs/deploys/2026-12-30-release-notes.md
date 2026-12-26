@@ -33,3 +33,5 @@ held (see `docs/deploys/2026-12-30.md`).
 - **Your calendar in your calendar app:** the feed box is on every view of `/cal`, with steps for each app.
 - **One rule for who can see what.** Calendars, pages, sites and drafts now share it. Nothing you share should look any
   different; tell us if it does.
+- **You can write to us.** abuse@, security@, webmaster@ and postmaster@n3xu5.art reach the people who run n3xu5. (Cut this
+  line if role mail isn't turned on that night.)

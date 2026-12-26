@@ -855,8 +855,8 @@ const LETTERS: [(u8, Action); 10] = {
     ]
 };
 
-/// An action as one letter: `t`hrow, pay the `f`ine, `l`oan, `r`epay, `b`uy, `n`o, or a way to
-/// move: `w` forward and `v` back, as capitals with the railroad's pass.
+/// An action as one letter: `t` throw, `f` pay the fine, `l` borrow, `r` repay, `b` buy, `n` leave it, or a
+/// way to move: `w` forward and `v` back, as capitals with the railroad's pass.
 pub fn encode_action(a: &Action) -> String {
     let found = LETTERS.iter().find(|(_, action)| action == a);
     found.map_or('-', |&(c, _)| char::from(c)).into()

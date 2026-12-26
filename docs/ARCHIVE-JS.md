@@ -1,7 +1,13 @@
 # Retiring the pre-Rust n3xu5 (`WebDev/n3xu5`): what still hangs on it, and the order to cut it
 
 Nova, 2026-11-11: "abandon and archive the pre-Rust n3xu5 code." Checked the same day against the
-repos. Nothing here has been done yet. **N** = Nova, **C** = Claude, **O** = OpenCode.
+repos. **N** = Nova, **C** = Claude, **O** = OpenCode.
+
+**Status (2026-12-23):** steps 1 and 2 are done (11-11), step 3 is done (12-02: the old repo is
+archived), and step 5's export to B2 is done (12-02). Still open: deleting the dormant Workers
+(the 12-09 window didn't run; Nova's Steps `n3xu5-archive-js-cloudflare` is still open), and
+steps 4 and 6, which no record marks done. (Was, 11-11: nothing done yet.) "What the old repo is
+today" below is the 11-11 snapshot.
 
 ## What the old repo is today
 

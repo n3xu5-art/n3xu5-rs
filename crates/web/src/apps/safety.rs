@@ -11,7 +11,7 @@
 //!    by handle or mail address, or by an address that serves nothing, is **not** held, only
 //!    listed for the operator, who holds them from `/admin/safety` if the report is real (Nova,
 //!    12-01 and 12-02: otherwise anyone could freeze anyone). A report naming more than
-//!    [`MAX_AUTO_HOLDS`] things holds none of them and lists them all, and a second report of
+//!    `limits.abuse.max_auto_holds` things holds none of them and lists them all, and a second report of
 //!    something already held adds to the record, not a second hold;
 //! 2. **log**: a `safety_events` row with the category, the ticket, the item ids and the time,
 //!    never content and never the reporter's words;
@@ -41,9 +41,9 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::state::AppState;
 
-/// More distinct things than this in one report and none is held automatically: all are listed
-/// for the operator (D-55). A real report rarely names more; a long list is the abuse case.
-pub const MAX_AUTO_HOLDS: usize = 5;
+// More distinct things than `limits.abuse.max_auto_holds` in one report and none is held
+// automatically: all are listed for the operator (D-55). A real report rarely names more; a
+// long list is the abuse case.
 
 /// A member page a report points at: the member's handle and the page slug (`""` the homepage,
 /// `"*"` the member as a whole, which only a listed target names).
@@ -274,27 +274,39 @@ async fn site_addresses(
         let Ok(domain) = n3xu5_core::Domain::parse(&host) else {
             continue;
         };
-        let site: Option<(i64, i64)> =
-            match crate::apps::site_hosts::site_host(state, &domain) {
-                Some(crate::apps::site_hosts::SiteHost::Live { name, handle }) => {
-                    sqlx::query_as(
-                        "SELECT s.host_user, s.id FROM sites s JOIN users u ON u.id = s.host_user
+        let site: Option<(i64, i64)> = match crate::apps::site_hosts::site_host(state, &domain) {
+            Some(crate::apps::site_hosts::SiteHost::Live { name, handle }) => {
+                sqlx::query_as(
+                    "SELECT s.host_user, s.id FROM sites s JOIN users u ON u.id = s.host_user
                       WHERE u.handle = ? COLLATE NOCASE AND s.name = ?",
-                    )
-                    .bind(handle)
-                    .bind(name)
-                    .fetch_optional(db)
-                    .await?
-                }
-                Some(crate::apps::site_hosts::SiteHost::Draft { secret, .. }) => sqlx::query_as(
-                    "SELECT s.host_user, s.id FROM site_versions v JOIN sites s ON s.id = v.site_id
-                      WHERE v.secret_hash = ?",
                 )
-                .bind(crate::session::sha256_hex(&secret))
+                .bind(handle)
+                .bind(name)
                 .fetch_optional(db)
-                .await?,
-                None => None,
-            };
+                .await?
+            }
+            Some(crate::apps::site_hosts::SiteHost::Draft { secret, .. }) => {
+                let version = crate::access::link_named(
+                    db,
+                    crate::access::Kind::SiteVersion,
+                    &crate::session::sha256_hex(&secret),
+                )
+                .await?;
+                match version {
+                    Some(v) => {
+                        sqlx::query_as(
+                            "SELECT s.host_user, s.id FROM site_versions v
+                                   JOIN sites s ON s.id = v.site_id WHERE v.id = ?",
+                        )
+                        .bind(v)
+                        .fetch_optional(db)
+                        .await?
+                    }
+                    None => None,
+                }
+            }
+            None => None,
+        };
         if let Some(found) = site
             && !out.contains(&found)
         {
@@ -336,6 +348,24 @@ pub async fn site_held(db: &SqlitePool, site_id: i64) -> Result<bool, AppError> 
     Ok(n.is_some())
 }
 
+/// Whether an admin hid this page, or this site ([`site_hold_slug`]), after a report. Its owner can
+/// still change or delete it.
+pub async fn hidden(db: &SqlitePool, user_id: i64, slug: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM hidden_pages WHERE user_id = ? AND slug = ?)")
+        .bind(user_id)
+        .bind(slug)
+        .fetch_one(db)
+        .await
+}
+
+/// [`hidden`], for a site.
+pub async fn site_hidden(db: &SqlitePool, site_id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM hidden_pages WHERE slug = ?)")
+        .bind(site_hold_slug(site_id))
+        .fetch_one(db)
+        .await
+}
+
 /// Whether anything of this member's is held (blocks deleting the account).
 pub async fn any_held(db: &SqlitePool, user_id: i64) -> Result<bool, AppError> {
     let n: Option<i64> = sqlx::query_scalar(
@@ -358,7 +388,8 @@ pub async fn on_csam_report(
     let found = named(state, db, where_).await?;
     let by_address: Vec<&(i64, String, bool)> = found.iter().filter(|(_, _, a)| *a).collect();
     // D-55: past the cap nothing is held automatically; every member named is listed instead.
-    let over_cap = by_address.len() > MAX_AUTO_HOLDS;
+    let most = state.0.config.limits.abuse.max_auto_holds;
+    let over_cap = by_address.len() > most;
     let held: Vec<&(i64, String, bool)> = if over_cap { Vec::new() } else { by_address };
     let mut named_only: Vec<i64> = Vec::new();
     for (u, _, a) in &found {
@@ -397,9 +428,14 @@ pub async fn on_csam_report(
         .await?;
     }
     tx.commit().await?;
+    if let Some(media) = &state.0.media {
+        for (uid, _, _) in held.iter().filter(|(_, slug, _)| slug == "*") {
+            media.cut_member(db, *uid).await?;
+        }
+    }
     let named_note = if over_cap {
         format!(
-            " The report named more than {MAX_AUTO_HOLDS} things, so none was held automatically: {} member(s) listed on /admin/safety.",
+            " The report named more than {most} things, so none was held automatically: {} member(s) listed on /admin/safety.",
             named_only.len()
         )
     } else if named_only.is_empty() {
@@ -479,6 +515,7 @@ async fn page(
             .await?;
             let named = items.is_some_and(|i| i.split(' ').any(|w| w == format!("named:{uid}")));
             if named {
+                super::admin_tickets::record(&db, sess, &format!("hold member {uid}")).await?;
                 sqlx::query(
                     "INSERT INTO content_holds (user_id, slug, event_id)
                      SELECT ?1, '*', ?2 WHERE NOT EXISTS (SELECT 1 FROM content_holds
@@ -488,14 +525,26 @@ async fn page(
                 .bind(event)
                 .execute(&db)
                 .await?;
-                tracing::info!(
-                    event,
-                    user_id = uid,
-                    by = sess.user_id.0,
-                    "safety hold placed by an admin"
-                );
+                if let Some(media) = &state.0.media {
+                    media.cut_member(&db, uid).await?;
+                }
                 note = "<p class=\"ok\">held: everything of that member's.</p>".into();
             }
+        }
+        let show = f
+            .iter()
+            .find(|(k, _)| k == "show")
+            .and_then(|(_, v)| v.split_once(':'))
+            .and_then(|(u, slug)| Some((u.parse::<i64>().ok()?, slug)));
+        if let Some((uid, slug)) = show {
+            let did = format!("show a page of member {uid} again");
+            super::admin_tickets::record(&db, sess, &did).await?;
+            sqlx::query("DELETE FROM hidden_pages WHERE user_id = ? AND slug = ?")
+                .bind(uid)
+                .bind(slug)
+                .execute(&db)
+                .await?;
+            note = "<p class=\"ok\">shown again.</p>".into();
         }
         if let Some(hold) = hold {
             let mut tx = db.begin().await?;
@@ -507,6 +556,11 @@ async fn page(
             .fetch_optional(&mut *tx)
             .await?;
             if let Some((uid, slug)) = row {
+                sqlx::query("INSERT INTO admin_log (admin, did) VALUES (?, ?)")
+                    .bind(&sess.handle)
+                    .bind(format!("lift a hold on member {uid}"))
+                    .execute(&mut *tx)
+                    .await?;
                 sqlx::query(
                     "INSERT INTO safety_events (category, items) VALUES ('hold-lifted', ?)",
                 )
@@ -527,6 +581,24 @@ async fn page(
     let mut html = format!(
         "<h1>safety</h1>\n{note}<p class=\"hint\">Content policy CP-11. Nothing here shows or links to reported content. Each held item lists what n3xu5 holds about it for a CyberTipline report (18 U.S.C. § 2258A(b) covers only what the provider holds). Until n3xu5 is registered with NCMEC, send the report by hand at report.cybertip.org.</p>\n"
     );
+    let hidden: Vec<(i64, String, String, i64)> = sqlx::query_as(
+        "SELECT h.user_id, u.handle, h.slug, h.at FROM hidden_pages h JOIN users u ON u.id = h.user_id ORDER BY h.at DESC",
+    )
+    .fetch_all(&db)
+    .await?;
+    if !hidden.is_empty() {
+        html.push_str("<h2>hidden after a report</h2>\n<ul>\n");
+        for (uid, handle, slug, at) in &hidden {
+            html.push_str(&format!(
+                "<li><strong>{}</strong>: {}, since {} <form method=\"post\" action=\"/admin/safety\" style=\"display:inline\"><button name=\"show\" value=\"{uid}:{}\">show it again</button></form></li>\n",
+                esc(handle),
+                super::admin_tickets::place(slug),
+                fmt_time(Some(*at)),
+                esc(slug)
+            ));
+        }
+        html.push_str("</ul>\n");
+    }
     if events.is_empty() {
         html.push_str("<p>No events.</p>");
     }

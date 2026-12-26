@@ -31,15 +31,22 @@ use crate::util::is_form;
 
 const THREADS_PER_PAGE: i64 = 30;
 const POSTS_PER_PAGE: i64 = 20;
-const MAX_TITLE: usize = 120;
-const MAX_BODY: usize = 20_000;
-/// D-48: a member writes at most this many posts a rolling day across group posts, forum
-/// threads and forum replies.
-/// Posts a member may write in a rolling day: group posts, forum threads and forum replies
-/// together (D-48). The board's crew posts aren't counted.
-pub(crate) const POSTS_PER_DAY: i64 = 200;
-pub(crate) const POSTS_PER_DAY_MSG: &str =
-    "you've posted 200 times today; the limit resets over the next day";
+/// What a member who reached `limits.board.posts_per_day` is told. The limit counts group posts,
+/// forum threads and forum replies together over a rolling day (D-48); the board's crew posts
+/// aren't counted.
+pub(crate) fn posts_per_day_msg(l: &crate::limits::BoardLimits) -> String {
+    format!(
+        "you've posted {} times today; the limit resets over the next day",
+        crate::util::thousands(l.posts_per_day)
+    )
+}
+
+fn message_required(l: &crate::limits::BoardLimits) -> String {
+    format!(
+        "message required (max {} characters)",
+        crate::util::thousands(l.max_post_chars)
+    )
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -516,9 +523,14 @@ async fn all_crew_certs(db: &SqlitePool, now: i64) -> sqlx::Result<Vec<Cert>> {
     Ok(out)
 }
 
-async fn board_post(db: &SqlitePool, sess: &Session, text: &str) -> Result<Posted, AppError> {
-    if text.is_empty() || js_len(text) > MAX_BODY {
-        return Ok(Posted::Error("message required (≤20k chars)".into()));
+async fn board_post(
+    db: &SqlitePool,
+    l: &crate::limits::BoardLimits,
+    sess: &Session,
+    text: &str,
+) -> Result<Posted, AppError> {
+    if text.is_empty() || js_len(text) > l.max_post_chars {
+        return Ok(Posted::Error(message_required(l)));
     }
     let ct = if text.contains("-----BEGIN PGP MESSAGE-----") {
         text.to_string()
@@ -800,7 +812,16 @@ async fn forum(
         && let Some(id) = parse_id(id)
         && (action == "edit" || action == "delete")
     {
-        return post_action(&db, &sess, is_post, id, action, &f).await;
+        return post_action(
+            &db,
+            &state.0.config.limits.board,
+            &sess,
+            is_post,
+            id,
+            action,
+            &f,
+        )
+        .await;
     }
 
     Ok(fail(&sess, "no such page", "/board", StatusCode::NOT_FOUND))
@@ -846,18 +867,22 @@ async fn forum_view(
         }
         let title = f.get("title").map_or("", String::as_str).trim();
         let text = f.get("body").map_or("", String::as_str).trim();
-        if title.is_empty() || js_len(title) > MAX_TITLE {
+        let l = &state.0.config.limits.board;
+        if title.is_empty() || js_len(title) > l.max_title_chars {
             return Ok(fail(
                 sess,
-                "title required (max 120 characters)",
+                &format!(
+                    "title required (max {} characters)",
+                    crate::util::thousands(l.max_title_chars)
+                ),
                 &format!("/board/f/{}", forum.id),
                 StatusCode::BAD_REQUEST,
             ));
         }
-        if text.is_empty() || js_len(text) > MAX_BODY {
+        if text.is_empty() || js_len(text) > state.0.config.limits.board.max_post_chars {
             return Ok(fail(
                 sess,
-                "message required (max 20,000 characters)",
+                &message_required(&state.0.config.limits.board),
                 &format!("/board/f/{}", forum.id),
                 StatusCode::BAD_REQUEST,
             ));
@@ -870,10 +895,10 @@ async fn forum_view(
                 StatusCode::TOO_MANY_REQUESTS,
             ));
         }
-        if posts_today(db, sess.user_id.0).await? >= POSTS_PER_DAY {
+        if posts_today(db, sess.user_id.0).await? >= state.0.config.limits.board.posts_per_day {
             return Ok(fail(
                 sess,
-                POSTS_PER_DAY_MSG,
+                &posts_per_day_msg(&state.0.config.limits.board),
                 &format!("/board/f/{}", forum.id),
                 StatusCode::TOO_MANY_REQUESTS,
             ));
@@ -1024,10 +1049,10 @@ async fn thread_root(
             ));
         }
         let text = f.get("body").map_or("", String::as_str).trim();
-        if text.is_empty() || js_len(text) > MAX_BODY {
+        if text.is_empty() || js_len(text) > state.0.config.limits.board.max_post_chars {
             return Ok(fail(
                 sess,
-                "message required (max 20,000 characters)",
+                &message_required(&state.0.config.limits.board),
                 &format!("/board/t/{}", th.id),
                 StatusCode::BAD_REQUEST,
             ));
@@ -1040,10 +1065,10 @@ async fn thread_root(
                 StatusCode::TOO_MANY_REQUESTS,
             ));
         }
-        if posts_today(db, sess.user_id.0).await? >= POSTS_PER_DAY {
+        if posts_today(db, sess.user_id.0).await? >= state.0.config.limits.board.posts_per_day {
             return Ok(fail(
                 sess,
-                POSTS_PER_DAY_MSG,
+                &posts_per_day_msg(&state.0.config.limits.board),
                 &format!("/board/t/{}", th.id),
                 StatusCode::TOO_MANY_REQUESTS,
             ));
@@ -1198,6 +1223,7 @@ async fn thread_root(
 
 async fn post_action(
     db: &SqlitePool,
+    l: &crate::limits::BoardLimits,
     sess: &Session,
     is_post: bool,
     id: i64,
@@ -1234,10 +1260,10 @@ async fn post_action(
     if action == "edit" {
         if is_post {
             let text = f.get("body").map_or("", String::as_str).trim();
-            if text.is_empty() || js_len(text) > MAX_BODY {
+            if text.is_empty() || js_len(text) > l.max_post_chars {
                 return Ok(fail(
                     sess,
-                    "message required (max 20,000 characters)",
+                    &message_required(l),
                     &format!("/board/p/{}/edit", po.id),
                     StatusCode::BAD_REQUEST,
                 ));
@@ -1383,7 +1409,7 @@ async fn vault_crew(
         }
         let f = parse_pairs(body);
         let text = f.get("body").map_or("", String::as_str);
-        match board_post(&db, sess, text).await? {
+        match board_post(&db, &state.0.config.limits.board, sess, text).await? {
             Posted::Error(error) => {
                 return Ok(vault_page(
                     &format!(
@@ -1464,7 +1490,14 @@ async fn api_post(
         .ok()
         .and_then(|v| v.get("body").and_then(|b| b.as_str()).map(str::to_string))
         .unwrap_or_default();
-    match board_post(&state.db().await, &sess, &text).await? {
+    match board_post(
+        &state.db().await,
+        &state.0.config.limits.board,
+        &sess,
+        &text,
+    )
+    .await?
+    {
         Posted::Error(error) => Ok(AppError::new(StatusCode::BAD_REQUEST, error).into_response()),
         Posted::Ok => Ok(Json(serde_json::json!({ "ok": true })).into_response()),
     }

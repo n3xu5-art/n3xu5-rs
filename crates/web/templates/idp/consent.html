@@ -7,6 +7,7 @@
   <p><b>{{ label }}</b> will get your member id, your handle and your role{% if shares_email %}, your n3xu5 address{% endif %}{% if shares_groups %}, and the access grants you hold{% endif %}.
   Never your password or your keys.</p>
   {% if shares_calendar %}<p><b>{{ label }}</b> will also be able to <b>read, add, change and delete events on your calendar</b>, for as long as you stay connected. Changing your password disconnects it.</p>{% endif %}
+  {% if shares_inbox %}<p><b>{{ label }}</b> will also be able to <b>read the co-op's role mail</b> (abuse, security, webmaster and postmaster), if you're an admin, for as long as you stay connected.</p>{% endif %}
   <p class="fine">It will send you back to <code>{{ p.redirect_uri }}</code>. If that isn't the site you came from, don't continue.</p>
 </div>
 <form method="post" action="/oidc/authorize">

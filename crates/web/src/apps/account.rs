@@ -268,7 +268,7 @@ struct Ctx<'a> {
 /// threads they started stay for the other people in them, credited to "deleted". Support
 /// tickets stay, detached. The handle is retired (`deleted_handles`). The last admin can't
 /// delete themselves.
-async fn delete_account(
+pub(super) async fn delete_account(
     state: &AppState,
     db: &SqlitePool,
     sess: &Session,
@@ -318,7 +318,26 @@ async fn delete_account(
             .await?;
         objects.extend(keys.into_iter().map(|k| (ns, k)));
     }
+    let leaving = match &state.0.media {
+        Some(_) => Some(crate::media::Leaving::of(state, db, uid).await?),
+        None => None,
+    };
     let mut tx = db.begin().await?;
+    // A guest's session (`Stage::Watch`) may delete a guest's account and no other. Whoever invited
+    // them can hold one, and may have sent this before the account was finished. As the first thing
+    // written it also takes the lock, so nothing finishes it from here on.
+    let same =
+        sqlx::query("UPDATE users SET unfinished = unfinished WHERE id = ? AND unfinished = ?")
+            .bind(uid)
+            .bind(sess.unfinished)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    if same == 0 {
+        return Ok(Err(
+            "this account has changed since you opened that page: sign in again",
+        ));
+    }
     for sql in [
         // Rows that point at the member without a delete rule of their own.
         "DELETE FROM board_posts WHERE author_id = ?",
@@ -357,7 +376,31 @@ async fn delete_account(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    if let Some(leaving) = leaving {
+        // Not waited for: a Jellyfin that is off takes a while to say so.
+        let state = state.clone();
+        tokio::spawn(async move {
+            if let Some(media) = &state.0.media {
+                leaving.go(&state, media).await;
+            }
+        });
+    }
     let store = state.store().await;
+    // SN-4b: the member's Sneakernet inbox. No rows point at it, so it is listed after the rows
+    // are gone: a bundle a post was storing as the account went is caught too.
+    match store
+        .list(Namespace::Sneakernet, &super::sneakernet::inbox_prefix(uid))
+        .await
+    {
+        Ok(inbox) => objects.extend(
+            inbox
+                .into_iter()
+                .map(|(k, _)| (Namespace::Sneakernet, k.as_str().to_string())),
+        ),
+        Err(e) => {
+            tracing::warn!(error = %e, "account deletion: a Sneakernet inbox stays (unreachable)")
+        }
+    }
     for (ns, key) in objects {
         if let Ok(k) = Key::parse(&key)
             && let Err(e) = store.delete(ns, &k).await
@@ -720,6 +763,7 @@ struct PageRow {
     slug: String,
     bytes: i64,
     published: i64,
+    hidden: bool,
 }
 
 /// The "sign in again first" line shown in place of a form that needs a fresh sign-in.
@@ -741,7 +785,10 @@ async fn page_limit(ctx: &Ctx<'_>, user_id: i64) -> Result<i64, AppError> {
 
 async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Response, AppError> {
     let pages: Vec<PageRow> = sqlx::query_as(
-        "SELECT slug, bytes, published FROM user_pages WHERE user_id = ? ORDER BY slug",
+        "SELECT slug, bytes, published,
+                EXISTS (SELECT 1 FROM hidden_pages h
+                         WHERE h.user_id = user_pages.user_id AND h.slug = user_pages.slug) AS hidden
+           FROM user_pages WHERE user_id = ? ORDER BY slug",
     )
     .bind(sess.user_id.0)
     .fetch_all(ctx.db)
@@ -760,6 +807,11 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
                 ("public", 0, "unpublish")
             } else {
                 ("only you", 1, "publish")
+            };
+            let state = if p.hidden {
+                "nobody: an admin hid it after a report. <a href=\"/support\">write to us</a> about it"
+            } else {
+                state
             };
             format!(
                 "<tr><td>{name}</td>

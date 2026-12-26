@@ -123,6 +123,29 @@ export default {
       pgp: kind,
     };
 
+    // ── role address (abuse@, security@…): the co-op's, kept for admins, not encrypted ──
+    // n3xu5d answers {role} for these (crates/web/src/role_mail.rs). Only the text goes;
+    // attachments are counted, never sent.
+    if (rcpt && rcpt.role) {
+      // The topmost one only: each server adds its own above what was there, so any further
+      // down came with the message and says whatever its sender liked.
+      const checked = (parsed.headers || []).find(h => h.key === 'authentication-results');
+      const auth = (checked?.value.toLowerCase().match(/\b(spf|dkim|dmarc)=[a-z]+/g) || []).join(' ');
+      const res = await bridgePost(env, '/internal/mail/role', env.N3XU5D_MAIL_URL + '/role', {
+        key: `role/${crypto.randomUUID()}`,
+        to: rcpt.role,
+        from: message.from,
+        subject: meta.subject,
+        date: String(meta.date),
+        auth,
+        // n3xu5d keeps 64 KiB and says so where it cuts; the rest needn't travel.
+        text: plaintextBody(parsed, meta).split('\n\n').slice(1).join('\n\n').slice(0, 65 * 1024),
+        attachments: (parsed.attachments || []).length,
+      });
+      if (!res.ok) throw new Error(`n3xu5d answered ${res.status} for role mail`);
+      return;
+    }
+
     // ── personal address (1:1) ────────────────────────────────────────────────
     if (rcpt) {
       const rcptKey = rcpt.pgp_pubkey || rcpt.data_pubkey;

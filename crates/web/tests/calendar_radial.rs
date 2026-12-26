@@ -20,8 +20,9 @@ async fn set_week_start(state: &AppState, handle: &str, week_start: i64) {
         .unwrap();
 }
 
-/// A crew event on 2026-11-03, 18:00 to 20:30 UTC, that only crew (and admins) see.
+/// A crew event on 2026-11-03, 18:00 to 20:30 UTC, that only crew see.
 async fn crew_meeting(root: &mut Client) {
+    join_crew(root).await;
     let r = root
         .post(
             "/cal/event",
@@ -193,6 +194,7 @@ async fn crew_events_stay_with_the_crew() {
 async fn a_monthly_ritual_shows_in_every_month_of_the_year() {
     let (_, state) = Client::new().await;
     let mut root = member(&state, "root");
+    join_crew(&mut root).await;
     let body = r#"{"project":"savannah-underground","title":"Moon walk","starts_at":"2026-01-15T21:00:00Z","type":"ritual","recurrence":"monthly","visibility":"public"}"#;
     let r = root
         .send(

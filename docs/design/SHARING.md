@@ -1,6 +1,8 @@
 # Sharing: one model for who can see what (design, 2026-12-16)
 
-**Status:** designed by C on 2026-12-16; not built. The build is RS-145 (queue row 70), and its
+**Status (2026-12-23):** designed by C on 2026-12-16. RS-145 steps 1 to 3 are built in pull
+request #82 (migration 0038), held unmerged for the 2026-12-30 window (`docs/deploys/2026-12-30.md`).
+Not live. (Was: not built.) The build is RS-145 (queue row 70), and its
 migration is strongest-model work (WORKFLOW.md §3). Recorded as **D-57** in `tasks/00-RESTACK.md`.
 
 **Nova's want (12-16):** every object a member owns is ruled by *public*, *private*, *shared by
@@ -106,7 +108,7 @@ we don't, and say so in the sheet).
 5. **No operator bypass.** Admins see member-owned private objects only through a share, like
    anyone else. Their powers over members' things are holds and removals on reports (D-55), which
    act on objects without reading them. Instance-owned objects (project calendars) are a separate
-   case: their owner is the instance, so admins manage them (§3.3).
+   case (§3.3): admins decide who is on one, and read it only when they're on it.
 6. **Sharing with a person is not inviting them.** An event share lets someone see the event; an
    iCalendar `ATTENDEE` (when invitations come) asks them to come. Two things, kept apart.
 
@@ -156,6 +158,11 @@ CREATE INDEX shares_grantee ON shares (grantee, grantee_id);   -- "shared with m
 CREATE INDEX shares_expiry  ON shares (expires_at) WHERE expires_at IS NOT NULL;
 ```
 
+*Built (RS-145 step 1, `0038_shares.sql`, 12-18), with two changes:* the one-grant index is on
+`COALESCE(grantee_id, 0)`, because SQLite treats NULLs in a unique index as distinct and would
+allow two `anyone` rows on one object; and a member page's `object_id` is `<user id>:<slug>`
+(its key is the pair; the homepage's slug is empty). A `link_key_wrapped` is allowed only on a link.
+
 Who owns an object stays on the object (`events.created_by`, `user_pages.user_id`,
 `sites.host_user`, `user_files.user_id`, `groups.owner_id`): ownership isn't a share, can't be
 revoked, and is what quotas count against (D-47).
@@ -173,6 +180,9 @@ An object's effective access is **its own shares plus its container's, never les
 event can widen it beyond its calendar (make one event public), never narrow it. That keeps the
 answer monotone and the check a single walk up one level (no type nests deeper than folder trees,
 which already walk). The owner of a container is an owner of what's in it.
+
+**Since 2026-12-25 admins hold nothing on a project calendar by role** (Nova picked it;
+OPERATOR-BLIND.md §3): they see it when they're crew on it. What follows is how it was.
 
 The owner of a project calendar is the instance, so admins hold `manage` on it implicitly, as
 `is_crew` gives them today (`calendar.rs:151`). Personal calendars (`me:<id>`) already have no admin
@@ -318,6 +328,19 @@ waiting on Nova. This doc relates only to the `00-core` one and doesn't settle t
 
 ## 8. Migration path, per type
 
+*As built (RS-145 steps 1 to 3, 12-18):* the first migration also adds **mirror triggers** on
+the old columns. Writes keep going to them (the reference-shaped output still shows
+`visibility`, the share lists and `published`, and the parity scenarios compare it), and each
+write updates `shares` in the same statement, whoever makes it: the routes, `n3x`, the crew
+grants written in four places. Readers decide only through `access.rs`. So `shares` can't fall
+behind, and the migration could ship before every writer moved. Step 6 moves the writers onto
+`shares`, then drops the old columns and the mirror together. A test writes to every old column
+in turn and checks that `shares` is what the backfill would make from them.
+Two deliberate departures, from the independent review (12-18): feed links get **ten years**, not
+§4.1's one, until the share sheet shows a link's expiry and renews it (they never expired before,
+and a subscription dying unannounced would be a loss); and a `crew:` grant never reaches a member's
+own `me:` calendar, as `is_crew` never let it.
+
 One migration adds `shares`, its indexes and triggers, and backfills; the old columns are read by
 nothing once the code moves to `can`, and a second migration a week later drops them (so a rollback
 in the first week needs no data back). Each step keeps every currently visible thing visible to the
@@ -365,6 +388,17 @@ checks that every object visible to every member before is visible after, except
    anything but encrypted links; the confirmations of §2.3 rule 2.
 5. **Drive link shares** (C: it's cryptography): §4.3.
 6. **The drop migration** (C), a window after step 1 has been live a week.
+
+**The order after steps 1 to 3 (decided 12-23, C):** steps 4 and 6 go together, after #82
+has been live a week. Until the writers move onto `shares`, the old controls (a page's
+Publish in `/account`, an event's public/crew choice, a site's people) write the old columns
+and the mirror derives `shares` from them. A sheet beside them would be a second way to do one
+thing (AGENTS.md rule 5), and a sheet writing `shares` directly would fight the mirror. So one
+PR moves each type's writers onto `shares` and replaces its controls with the sheet. The next
+drops the old columns and the mirror. The hourly sweep of expired links (§3.4) comes with the
+drop: before it, deleting an expired draft's link would break the mirror's invariant. It keeps
+an expired link's row for 30 days, so a report about a dead link still finds its site
+(`safety.rs`).
 
 **Done when:** `scripts/gate.sh full` passes; the migration's before/after test passes; every
 `object_kind` has its delete trigger (tested); no query in `crates/` reads `events.visibility`,

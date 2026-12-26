@@ -89,6 +89,45 @@ pub struct Config {
     /// Member sites published from WebCraft (MEMBER-SITES.md §7).
     #[serde(default)]
     pub sites: SitesConfig,
+    /// Members' own Jellyfin servers at `media.<handle>.<co-op>` (MEDIA-LINKS.md). Absent: off,
+    /// and `/watch` is a 404.
+    pub media: Option<MediaConfig>,
+    /// Every other limit, by area (`limits.rs`). Each defaults to its old fixed value.
+    #[serde(default)]
+    pub limits: crate::limits::Limits,
+}
+
+/// `[media]`: links to members' own Jellyfin servers. Being there turns them on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaConfig {
+    /// The addresses a member's Jellyfin may be at, as `<ip>/<bits>` (IPv4). Default: the
+    /// tailnet, `100.64.0.0/10`. Nothing else on the server's networks can be reached.
+    #[serde(default = "default_media_networks")]
+    pub networks: Vec<String>,
+    /// Addresses by name that may be used too, exactly as written here (`caddy:8097`): for one
+    /// that something beside n3xu5d passes on, like a tunnel's end in the web server.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// Any member may put their own Jellyfin at a n3xu5 address, with no operator's help. Every
+    /// film watched through one crosses this server (MEDIA-LINKS.md §1). Default: no.
+    #[serde(default)]
+    pub members: bool,
+    /// Adults on a link may make profiles for children, with limits (MEDIA-LINKS.md §11). Off,
+    /// profiles made before open nothing. Default: no.
+    #[serde(default)]
+    pub kids: bool,
+    /// Where members get the `n3xu5-link` program.
+    #[serde(default = "default_media_program")]
+    pub program: String,
+}
+
+fn default_media_program() -> String {
+    "https://github.com/n3xu5-art/n3xu5-rs/tree/main/bins/n3xu5-link".into()
+}
+
+fn default_media_networks() -> Vec<String> {
+    vec!["100.64.0.0/10".into()]
 }
 
 /// The machine bounds on member sites (MEMBER-SITES.md §7; D-47, D-52).
@@ -303,6 +342,11 @@ pub struct MailBridgeConfig {
     /// How far a request's timestamp may be from now, in seconds.
     #[serde(default = "default_bridge_skew")]
     pub max_skew: i64,
+    /// Role addresses on the email domain whose mail n3xu5d keeps for admins, as local parts
+    /// (`["abuse", "security", "webmaster", "postmaster"]`). Empty (the default): none, and
+    /// those addresses bounce as before (docs/design/ROLE-MAILBOXES.md).
+    #[serde(default)]
+    pub role_addresses: Vec<String>,
 }
 
 fn default_bridge_skew() -> i64 {
@@ -568,6 +612,74 @@ pub struct RateLimits {
     /// load fetches many files; this only stops one client making the server work for ever.
     #[serde(rename = "RL_SITE_READ", default = "default_site_read_limit")]
     pub site_read: Limit,
+    /// Game pages that replay a link or run a computer's move, per client IP (IPv6 by /64)
+    /// (audit 2026-12-23 §3.2). A person playing clicks a move every few seconds; this only
+    /// stops one client keeping the server's CPU busy.
+    #[serde(rename = "RL_GAME", default = "default_game_limit")]
+    pub game: Limit,
+    /// Sneakernet posts one member may leave at the drop (audit 2026-12-23 §3.1).
+    #[serde(rename = "RL_DROP_LEAVE", default = "default_drop_leave_limit")]
+    pub drop_leave: Limit,
+    /// KiB one member may leave at the drop, whatever the number of posts.
+    #[serde(rename = "RL_DROP_KIB", default = "default_drop_kib_limit")]
+    pub drop_kib: Limit,
+    /// Whole-drop downloads (`/sneakernet/drop.tar`) per member (audit §3.3).
+    #[serde(rename = "RL_DROP_TAKE", default = "default_drop_take_limit")]
+    pub drop_take: Limit,
+    /// Sign-ins started at a member's Jellyfin link, per client IP (MEDIA-LINKS.md §4).
+    #[serde(rename = "RL_MEDIA_SIGN_IN", default = "default_media_sign_in_limit")]
+    pub media_sign_in: Limit,
+    /// Outbound mail from a member slowed by abuse reports (`abuse`).
+    #[serde(rename = "RL_SLOWED", default = "default_slowed_limit")]
+    pub slowed: Limit,
+}
+
+/// 30 posts an hour.
+fn default_drop_leave_limit() -> Limit {
+    Limit {
+        limit: 30,
+        period: 3600,
+    }
+}
+
+/// 64 MiB an hour.
+fn default_drop_kib_limit() -> Limit {
+    Limit {
+        limit: 64 * 1024,
+        period: 3600,
+    }
+}
+
+/// 6 an hour.
+fn default_drop_take_limit() -> Limit {
+    Limit {
+        limit: 6,
+        period: 3600,
+    }
+}
+
+/// 20 a minute per client: a household's TVs and phones share one address.
+fn default_media_sign_in_limit() -> Limit {
+    Limit {
+        limit: 20,
+        period: 60,
+    }
+}
+
+/// One message a minute.
+fn default_slowed_limit() -> Limit {
+    Limit {
+        limit: 1,
+        period: 60,
+    }
+}
+
+/// 120 game pages a minute per client.
+fn default_game_limit() -> Limit {
+    Limit {
+        limit: 120,
+        period: 60,
+    }
 }
 
 /// 600 a minute per client.
@@ -620,6 +732,12 @@ impl Default for RateLimits {
             retired_send_min_age: None,
             doorbell: default_doorbell_limit(),
             site_read: default_site_read_limit(),
+            game: default_game_limit(),
+            drop_leave: default_drop_leave_limit(),
+            drop_kib: default_drop_kib_limit(),
+            drop_take: default_drop_take_limit(),
+            media_sign_in: default_media_sign_in_limit(),
+            slowed: default_slowed_limit(),
         }
     }
 }

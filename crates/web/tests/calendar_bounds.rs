@@ -14,6 +14,7 @@ const STARTS: &str = "2026-11-01T09:30";
 async fn the_form_create_refuses_an_over_long_title_and_keeps_a_200_one() {
     let (_, state) = Client::new().await;
     let mut root = member(&state, "root");
+    join_crew(&mut root).await;
 
     let long = "x".repeat(201);
     let r = root
@@ -48,6 +49,7 @@ async fn the_form_create_refuses_an_over_long_title_and_keeps_a_200_one() {
 async fn the_api_create_refuses_an_over_long_title() {
     let (_, state) = Client::new().await;
     let mut root = member(&state, "root");
+    join_crew(&mut root).await;
 
     let long = "x".repeat(201);
     let body =
@@ -77,6 +79,7 @@ async fn the_api_update_refuses_an_over_long_title_and_keeps_a_200_one() {
     .unwrap();
 
     let mut root = member(&state, "root");
+    join_crew(&mut root).await;
     let long = "x".repeat(201);
     let body = format!(r#"{{"id":{id},"title":"{long}"}}"#);
     let r = root

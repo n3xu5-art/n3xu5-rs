@@ -18,7 +18,8 @@ use n3xu5_member::{
     Unlocked, safe_file_name, write_new_file,
 };
 
-/// The upload limit the server enforces.
+/// The server's default upload limit (`limits.files.max_upload_bytes`), checked here first to
+/// save a wasted upload. An operator may set another; the server's answer is the final word.
 const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
 
 /// A blocking call's answer, already worded for a person.

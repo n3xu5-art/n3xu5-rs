@@ -155,11 +155,14 @@ table{table-layout:auto;width:100%}
 .mp{margin:1rem 0}.mp svg{display:block;width:100%;max-width:44rem;height:auto}
 .mp-ground{fill:var(--glow);stroke:var(--border);stroke-width:2}
 .mp-group{fill:var(--dim);font-size:26px;text-anchor:middle;letter-spacing:.12em;text-transform:uppercase}
-.mp-link{stroke:var(--dim);stroke-width:4;stroke-linecap:round;opacity:.55}
+.mp-link{stroke:var(--dim);stroke-width:5;stroke-linecap:round;opacity:.7}
+.mp-across{stroke-width:4;stroke-dasharray:2 12;opacity:.9}
 .mp-disc{stroke:var(--fg);stroke-width:5;fill:var(--bg2)}
 .mp-count{fill:#100d18;font-size:28px;font-weight:700;text-anchor:middle;dominant-baseline:central}
 .mp-none .mp-count{fill:var(--fg)}
-.mp-name{fill:var(--fg);font-size:22px;text-anchor:middle}
+.mp-name{fill:var(--fg);font-size:22px;text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:7px;stroke-linejoin:round}
+.mp-acting>svg .mp-place:not(.mp-act) .mp-disc{filter:saturate(.35) brightness(.6)}
+.mp-acting>svg .mp-place:not(.mp-act) .mp-name{fill:var(--dim)}
 .mp-t0 .mp-disc{fill:#fb923c}.mp-t1 .mp-disc{fill:#38bdf8;stroke-dasharray:12 7}
 .mp-t2 .mp-disc{fill:#a3e635;stroke-dasharray:3 7;stroke-linecap:round}.mp-t3 .mp-disc{fill:#f472b6;stroke-width:11;stroke-dasharray:22 6}
 .mp-t4 .mp-disc{fill:#facc15;stroke-dasharray:18 5 3 5}.mp-t5 .mp-disc{fill:#2dd4bf;stroke-width:2}
@@ -169,3 +172,22 @@ table{table-layout:auto;width:100%}
 .mp-chosen .mp-disc{stroke:var(--accent);stroke-width:10;stroke-dasharray:none}
 .mp-legend{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;list-style:none;padding:0;margin:.4rem 0;font-size:.8rem;color:var(--dim)}
 .mp-legend li{display:flex;align-items:center;gap:.4rem}.mp-legend svg{width:1.4rem;height:1.4rem}
+.cq-words{margin:1.2rem 0}.cq-words>summary{cursor:pointer;color:var(--dim);font-size:.85rem}.cq-words h3{font-size:.95rem;margin:.8rem 0 .2rem}
+/* friends.rs: a game's moves as buttons, one under the other. */
+#game{margin-top:.8rem}#game:focus,#move:focus{outline:none}
+.moves{list-style:none;margin:.4rem 0;padding:0;display:grid;gap:.35rem}.moves button,.moves a{width:100%;margin:0;padding:.45rem .7rem;text-align:left}
+.moves a{display:block;border:1px solid var(--accent2);font-size:.85rem;text-decoration:none}.moves a:hover{background:var(--glow);color:var(--fg)}
+/* /games/late-stage-capitalism: forty spaces, in two columns until there's room for the square around the players. */
+.fta>ol{list-style:none;margin:1rem 0;display:grid;grid-template-rows:repeat(20,auto);grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1px 6px;font-size:.72rem;line-height:1.35}
+.fta>ol>li{padding:.3rem .4rem;border:1px solid var(--border);background:var(--bg2);min-width:0}.fta>ol>li b{font-weight:600}.fta>ol>li>span:not([class]){color:var(--dim)}.fta>ol>.fta-else{background:var(--bg);border-style:dashed}.fta>ol>.fta-here{outline:2px solid var(--accent);outline-offset:-2px}
+.fta-own,.fta-on{display:inline-block;min-width:1.35em;padding:0 .2em;color:#100d18;font-size:.72rem;font-weight:700;line-height:1.35;text-align:center;border:1px solid #100d18}.fta-on{border-radius:1em}
+.fta-t0{background:#fb923c}.fta-t1{background:#38bdf8}.fta-t2{background:#a3e635}.fta-t3{background:#f472b6}
+.fta-players th[scope=row]{color:var(--fg);font-size:inherit;text-transform:none;letter-spacing:0}.fta-players small{display:block;color:var(--dim);font-weight:400}
+.fta-rules{margin:.4rem 0 .8rem 1.1rem;font-size:.82rem}.fta-rules li{margin:.3rem 0}
+form>select+p{margin-top:1rem}
+.fta~details{margin:.5rem 0}.fta~details>summary{cursor:pointer;font-size:.85rem}
+@supports (grid-template-rows:subgrid){@media (min-width:900px){
+  .fta{display:grid;grid-template:minmax(4.4rem,auto) repeat(9,minmax(4rem,auto)) minmax(4.4rem,auto)/repeat(11,minmax(0,1fr));margin:1rem calc(280px - min(50vw - 1.5rem,31rem))}
+  .fta>ol{grid-area:1/1/-1/-1;margin:0;grid-template:subgrid/subgrid;grid-auto-flow:row;gap:0}.fta>ol>li{grid-area:var(--r)/var(--c);margin:0 -1px -1px 0;overflow-wrap:break-word}.fta>ol>li b{display:block}
+  .fta-mid{grid-area:2/2/-2/-2;padding:0 1.4rem;align-self:center;z-index:1}
+}}

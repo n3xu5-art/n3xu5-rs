@@ -38,8 +38,8 @@ Done:
 Still to do, by the operator:
 
 - Turn on a security key as the registrar account's second factor.
-- Turn on two-factor sign-in for the Gitea server, and stop its SSH port (2222) being open to the
-  whole internet.
+- Turn on two-factor sign-in for the Gitea server, and harden its SSH port (2222), which stays
+  open so others can use the co-op's Gitea too.
 
 ## What we didn't do and why
 

@@ -205,6 +205,7 @@ disclosures (feeds, free/busy, reminder triggers).
    reference's version was wrong.
 3. **Encrypted calendars as a new kind,** next to the plaintext ones. A user moves a
    calendar over; plaintext stays possible where it's the point (public project feeds).
+   Built for a member's own calendar: `/cal/sealed`, OPERATOR-BLIND.md §3.
 4. **Retire server-side expansion** once every client has the engine.
 
 ## 10. Open questions for Nova

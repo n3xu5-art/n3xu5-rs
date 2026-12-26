@@ -94,11 +94,16 @@ files/         your files: <id>.bin is the encrypted file, index.json lists thei
 mail/          your mail: <id>.pgp is each message (OpenPGP), index.json its encrypted
                summary (sender, subject, date) and flags
 pages/         your public pages as you wrote them (Markdown or HTML), index.json the titles
-calendar.json  events you created, and your RSVPs
+calendar.json  events you created, your sealed ones as stored (see 4 below), and your RSVPs
 forum.json     your forum threads and posts
 board.json     your crew-board posts (encrypted to the crew, as stored)
 upgrades.json  extra storage or pages given to your account, and any donation noted with them
-tickets.json   your support tickets and their messages
+tickets.json   your support tickets and their messages. A sealed one is as stored: only its private
+               link opens it, so read it there
+watch.json     your Jellyfin link and who is on it, whose you use, and your children's profiles
+sneakernet/    the Sneakernet mailboxes you registered (mailboxes.json) and the bundles
+               waiting in your inbox (inbox/<sha256>.bundle), sealed as they came
+games.json     your games with friends, and the moves made from your seat
 
 Not included, on purpose: your password hash, your authenticator secrets (sealed with a server
 key, useless elsewhere) and the internal check value for your data key.
@@ -112,8 +117,9 @@ How to open the encrypted parts with your passphrase (what your browser does on 
 3. udk_pass_wrapped (base64) is 12 bytes of IV followed by AES-256-GCM ciphertext; that key
    opens it to your 32-byte data key. (Your recovery phrase opens udk_recovery_wrapped the
    same way, with udk_recovery_kdf, and your password udk_login_wrapped, with udk_login_kdf.)
-4. Each files/<id>.bin, and each file name in files/index.json (base64url), is 12 bytes of IV
-   then AES-256-GCM ciphertext under the data key.
+4. Each files/<id>.bin, each file name in files/index.json and each sealed event in
+   calendar.json (both base64url), is 12 bytes of IV then AES-256-GCM ciphertext under the data
+   key. An event is JSON, with spaces after it.
 5. data_privkey_wrapped (base64) opens the same way to your mail key, an armored OpenPGP private
    key; mail/<id>.pgp and mail/index.json's summaries are OpenPGP messages to it (gpg can read
    them once you've imported that key).
@@ -171,6 +177,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     .await?;
     let calendar = json!({
         "events": rows_json(&db, "SELECT * FROM events WHERE created_by = ? ORDER BY id", uid).await?,
+        "sealed": rows_json(&db, "SELECT id, body FROM sealed_events WHERE user_id = ? ORDER BY id", uid).await?,
         "my_rsvps": rows_json(&db, "SELECT event_id, stance, rsvp, updated_at FROM event_actions WHERE user_id = ?", uid).await?,
     });
     let forum = json!({
@@ -190,8 +197,24 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     )
     .await?;
     let tickets = json!({
-        "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
+        "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at, key_link, head FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
         "messages": rows_json(&db, "SELECT m.ticket_id, m.author, m.body, m.created_at FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.id", uid).await?,
+    });
+    let sneakernet = json!({
+        "mailboxes": rows_json(&db, "SELECT 'dtn://sn/' || mailbox AS mailbox, added_at FROM sneakernet_mailboxes WHERE user_id = ? ORDER BY added_at, mailbox", uid).await?,
+    });
+    let inbox = super::sneakernet::inbox_bundles(&state.store().await, uid).await?;
+    let watch = json!({
+        // Never the sealed key, nor who else is on someone else's server.
+        "server": rows_json(&db, "SELECT server_name, local_accounts, paused, created_at FROM media_links WHERE user_id = ?", uid).await?,
+        "people_on_it": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = p.user_id WHERE l.user_id = ? ORDER BY u.handle", uid).await?,
+        "servers_you_use": rows_json(&db, "SELECT u.handle, p.added_at FROM media_people p JOIN media_links l ON l.id = p.link_id JOIN users u ON u.id = l.user_id WHERE p.user_id = ? ORDER BY u.handle", uid).await?,
+        "children": rows_json(&db, "SELECT u.handle AS on_the_jellyfin_of, k.name, k.rating, k.opens, k.closes, k.minutes, k.ahead, k.day, k.used FROM media_kids k JOIN media_links l ON l.id = k.link_id JOIN users u ON u.id = l.user_id WHERE k.user_id = ? ORDER BY k.id", uid).await?,
+    });
+    // Which games, and their own moves: never who else played.
+    let games = json!({
+        "with_friends": rows_json(&db, "SELECT t.id, t.kind, t.setup, t.seats, s.seat, s.away, t.started_at, t.ended_at FROM game_seats s JOIN game_tables t ON t.id = s.table_id WHERE s.user_id = ? ORDER BY t.id", uid).await?,
+        "my_moves": rows_json(&db, "SELECT m.table_id, m.n, m.action FROM game_moves m JOIN game_seats s ON s.table_id = m.table_id AND s.seat = m.seat WHERE s.user_id = ? ORDER BY m.table_id, m.n", uid).await?,
     });
     let objects: Vec<(Namespace, String, String)> = {
         let mut v = Vec::new();
@@ -230,6 +253,13 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
             };
             (Namespace::Pages, k, format!("pages/{name}.{format}"))
         }));
+        v.extend(inbox.into_iter().map(|(k, sha)| {
+            (
+                Namespace::Sneakernet,
+                k.as_str().to_string(),
+                format!("sneakernet/inbox/{sha}.bundle"),
+            )
+        }));
         v
     };
 
@@ -245,6 +275,13 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     head.extend(tar_entry("forum.json", &pretty(&forum), now));
     head.extend(tar_entry("board.json", &pretty(&board), now));
     head.extend(tar_entry("tickets.json", &pretty(&tickets), now));
+    head.extend(tar_entry(
+        "sneakernet/mailboxes.json",
+        &pretty(&sneakernet),
+        now,
+    ));
+    head.extend(tar_entry("watch.json", &pretty(&watch), now));
+    head.extend(tar_entry("games.json", &pretty(&games), now));
 
     // The objects, streamed one at a time (each up to the upload limit, never all at once).
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);

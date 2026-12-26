@@ -3,9 +3,12 @@
 //! `myFeedICS` and the JSON calendar API.
 //!
 //! Times are UTC epoch seconds, laid out with `super::jsdate` (JavaScript's `Date` rules,
-//! including its month overflow, which recurrence expansion depends on). "Crew" is per
-//! project: a `crew:<project>` grant at any level, and admins are crew everywhere. Crew events
-//! are visible to that project's crew; public ones to every member, and in the feeds.
+//! including its month overflow, which recurrence expansion depends on). Who may see or change
+//! what is `crate::access` (RS-145, D-57): a calendar's people hold a share on it (the crew, as
+//! `crew:<project>` grants were, backfilled by migration 0038), and being an admin adds nothing
+//! (docs/design/OPERATOR-BLIND.md §3), a public event has an `anyone` share. The old columns (`events.visibility`,
+//! `calendar_shares`, `users.cal_token`) are still written beside the shares until RS-145 step 6,
+//! because the reference-shaped output shows them.
 //!
 //! Dynamic SQL here (`AssertSqlSafe`) only ever interpolates constants: [`EV_COLS`], `?`
 //! placeholders, and column names from this file. Request values are always bound.
@@ -23,8 +26,7 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
-use n3xu5_core::Role;
-use n3xu5_core::policy::{GUEST_MESSAGE_MAX, js_len};
+use n3xu5_core::policy::js_len;
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteRow;
@@ -32,7 +34,8 @@ use sqlx::{Row, Sqlite};
 
 use super::jsdate::{self, Parts};
 use super::rows::{self, row_json, row_json_with, rows_json};
-use super::{App, esc};
+use super::{App, esc, sealed_cal};
+use crate::access::{self, Binds, Caller, Kind, ObjectRef, Role as AccessRole};
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::{Session, sha256_hex};
@@ -60,8 +63,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/cal/unshare", post(api_unshare))
 }
 
-const TYPES: [&str; 4] = ["task", "event", "quest", "ritual"];
-const RECURRENCES: [&str; 6] = [
+pub(super) const TYPES: [&str; 4] = ["task", "event", "quest", "ritual"];
+pub(super) const RECURRENCES: [&str; 6] = [
     "daily",
     "weekly",
     "monthly",
@@ -82,7 +85,11 @@ fn personal(user_id: i64) -> String {
 }
 
 /// The project row a personal event hangs from, made the first time it's needed.
-async fn ensure_personal(db: &SqlitePool, project: &str, sess: &Session) -> Result<(), AppError> {
+pub(super) async fn ensure_personal(
+    db: &SqlitePool,
+    project: &str,
+    sess: &Session,
+) -> Result<(), AppError> {
     if project == personal(sess.user_id.0) {
         sqlx::query("INSERT OR IGNORE INTO projects (id, name) VALUES (?, ?)")
             .bind(project)
@@ -93,11 +100,9 @@ async fn ensure_personal(db: &SqlitePool, project: &str, sess: &Session) -> Resu
     Ok(())
 }
 
-/// `userProjectIds`: every project for an admin, else the ones with a `crew:` grant, plus the
-/// member's own calendar.
-/// Event titles and locations are bounded (audit 2026-11-11 §3.8); the description shares
-/// the guest-message limit, counted as RS-98 counts it (UTF-16 units, JS string length).
-const EVENT_TEXT_MAX: usize = 200;
+// Event titles and locations are bounded (audit 2026-11-11 §3.8) by
+// `limits.calendar.max_event_text_chars`; the description shares the guest-message limit,
+// counted as RS-98 counts it (UTF-16 units, JS string length).
 
 fn grouped(n: usize) -> String {
     let s = n.to_string();
@@ -111,7 +116,12 @@ fn grouped(n: usize) -> String {
     out
 }
 
-fn event_too_long(title: &str, location: &str, descr: &str) -> Option<String> {
+pub(super) fn event_too_long(
+    l: &crate::limits::Limits,
+    title: &str,
+    location: &str,
+    descr: &str,
+) -> Option<String> {
     let field = |name: &str, v: &str, max: usize| {
         (js_len(v) > max).then(|| {
             format!(
@@ -120,56 +130,46 @@ fn event_too_long(title: &str, location: &str, descr: &str) -> Option<String> {
             )
         })
     };
-    field("title", title, EVENT_TEXT_MAX)
-        .or_else(|| field("location", location, EVENT_TEXT_MAX))
-        .or_else(|| field("description", descr, GUEST_MESSAGE_MAX))
+    let most = l.calendar.max_event_text_chars;
+    field("title", title, most)
+        .or_else(|| field("location", location, most))
+        .or_else(|| field("description", descr, l.mail.guest_message_max_chars))
 }
 
-async fn project_ids(db: &SqlitePool, user_id: i64, role: Role) -> Result<Vec<String>, AppError> {
-    let mut ids: Vec<String> = if role == Role::Admin {
-        sqlx::query_scalar("SELECT id FROM projects WHERE id NOT LIKE 'me:%' ORDER BY id")
-            .fetch_all(db)
-            .await?
-    } else {
-        sqlx::query_scalar(
-            "SELECT substr(scope, 6) AS id FROM grants WHERE user_id = ? AND scope LIKE 'crew:%' ORDER BY scope",
-        )
-        .bind(user_id)
+/// `userProjectIds`: the calendars the member may add to.
+async fn project_ids(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, AppError> {
+    // Those shared with them to write (the crew), then their own.
+    let sql = format!(
+        "SELECT p.id FROM projects p WHERE p.id != 'me:' || ?1 AND {} >= 3 ORDER BY p.id",
+        access::role_sql(Kind::Calendar)
+    );
+    let mut ids: Vec<String> = Binds::new(Caller::Member(user_id), now())
+        .bind(sqlx::query_scalar(sqlx::AssertSqlSafe(sql)))
         .fetch_all(db)
-        .await?
-    };
+        .await?;
     ids.push(personal(user_id));
     Ok(ids)
 }
 
-/// `isProjectCrew`.
+/// `isProjectCrew`: may write to the calendar (its crew, or the owner of a personal one).
 async fn is_crew(db: &SqlitePool, sess: Option<&Session>, project: &str) -> Result<bool, AppError> {
     let Some(s) = sess else { return Ok(false) };
-    if project.starts_with("me:") {
-        return Ok(project == personal(s.user_id.0));
-    }
-    if s.role == Role::Admin {
+    if project == personal(s.user_id.0) {
+        // Their own, even before its row is made.
         return Ok(true);
     }
-    let g: Option<i64> = sqlx::query_scalar("SELECT 1 FROM grants WHERE user_id = ? AND scope = ?")
-        .bind(s.user_id.0)
-        .bind(format!("crew:{project}"))
-        .fetch_optional(db)
-        .await?;
-    Ok(g.is_some())
-}
-
-/// `project IN (…)` as the reference writes it: `IN ('')` for nobody's projects.
-fn in_list(ids: &[String]) -> String {
-    if ids.is_empty() {
-        "''".into()
-    } else {
-        vec!["?"; ids.len()].join(",")
-    }
+    Ok(access::can(
+        db,
+        Caller::of(Some(s)),
+        &ObjectRef::Calendar(project.to_string()),
+        AccessRole::Write,
+        now(),
+    )
+    .await?)
 }
 
 /// `'evt-' + randToken().slice(0, 16) + '@n3xu5.art'`.
-fn new_uid() -> String {
+pub(super) fn new_uid() -> String {
     let t = crate::idp::new_token();
     format!("evt-{}@n3xu5.art", &t[..16])
 }
@@ -218,13 +218,9 @@ async fn new_feed_token(db: &SqlitePool, user_id: i64) -> Result<String, AppErro
     Ok(token)
 }
 
+/// Whether the member has a live feed link (its `link` share; SHARING §4.2).
 async fn has_feed(db: &SqlitePool, user_id: i64) -> Result<bool, AppError> {
-    let t: Option<String> = sqlx::query_scalar("SELECT cal_token FROM users WHERE id = ?")
-        .bind(user_id)
-        .fetch_optional(db)
-        .await?
-        .flatten();
-    Ok(t.is_some_and(|t| !t.is_empty()))
+    Ok(access::has_link(db, Kind::Feed, &user_id.to_string(), now()).await?)
 }
 
 /// A stored feed value that is already a hash: 64 lowercase hex. A link itself is 43 characters
@@ -284,7 +280,8 @@ struct Ev {
 const EV_COLS: &str = "id, project, title, descr, location, starts_at, ends_at, visibility, chat_url, uid, type, recurrence";
 
 /// `expandRecurrence`: instances from `ev`'s start, stepping by its rule, that start inside
-/// `[from, ..]` while the cursor is at most `to` (400 steps at most, as the reference).
+/// `[from, ..]` while the cursor is at most `to` (400 steps at most, as the reference, but counted
+/// from `from` where a step is always as long: a daily event used to vanish after 400 days).
 fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
     let Some(rule) = ev.recurrence.as_deref().filter(|r| !r.is_empty()) else {
         return vec![ev.clone()];
@@ -293,7 +290,11 @@ fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
     let duration = ev.ends_at.filter(|&e| e != 0).unwrap_or(start) - start;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut cursor = start;
+    let mut cursor = match rule {
+        "daily" => start + (from - start).max(0) / 86_400 * 86_400,
+        "weekly" => start + (from - start).max(0) / (7 * 86_400) * (7 * 86_400),
+        _ => start,
+    };
     for _ in 0..400 {
         if cursor > to {
             break;
@@ -316,63 +317,48 @@ fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
     out
 }
 
-/// The events member `uid` may see, as a condition on `events`: public ones, those of the
-/// calendars they're crew on (`mine`, from [`project_ids`]), those they made, and those shared
-/// with them. Every list and feed of a member's events uses it, and [`may_see`] is the same rule
-/// for one event, so a list and a single read can't disagree (D-57 finding 1). `e` is the
-/// events table's alias with its dot (`""` or `"e."`). Binds: `mine`, then `uid` twice.
-fn seen_by(e: &str, mine: &[String]) -> String {
-    format!(
-        "({e}project IN ({}) OR {e}visibility = 'public' OR {e}created_by = ? \
-          OR {e}id IN (SELECT event_id FROM calendar_shares WHERE shared_with = ?))",
-        in_list(mine)
+/// Who sees which events is `access` (RS-145): the owner, the calendar's people, shares on the
+/// event. Every list and feed uses [`access::role_sql`] and a
+/// single read [`may_see`], the same expression, so a list and a single read can't disagree
+/// (D-57 finding 1).
+async fn may_see(db: &SqlitePool, sess: Option<&Session>, id: i64) -> Result<bool, AppError> {
+    Ok(access::can(
+        db,
+        Caller::of(sess),
+        &ObjectRef::Event(id),
+        AccessRole::Read,
+        now(),
     )
+    .await?)
 }
 
-/// Whether `sess` may see event `id`: public, crew of its project, its creator, or shared with
-/// them ([`seen_by`] for one event). The single `.ics`, RSVP and the JSON reads all ask this.
-async fn may_see(
-    db: &SqlitePool,
-    sess: Option<&Session>,
-    id: i64,
-    project: &str,
-    visibility: &str,
-) -> Result<bool, AppError> {
-    if visibility == "public" {
-        return Ok(true);
-    }
-    let Some(s) = sess else { return Ok(false) };
-    if is_crew(db, Some(s), project).await? {
-        return Ok(true);
-    }
-    let hit: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM events WHERE id = ?1 AND (created_by = ?2
-           OR id IN (SELECT event_id FROM calendar_shares WHERE shared_with = ?2))",
-    )
-    .bind(id)
-    .bind(s.user_id.0)
-    .fetch_optional(db)
-    .await?;
-    Ok(hit.is_some())
-}
-
-/// The events `uid` may see ([`seen_by`]) with extra conditions.
+/// The events `caller` may see, with extra conditions on `events` (bare `?`s) and their binds.
 async fn visible(
     db: &SqlitePool,
-    mine: &[String],
-    uid: i64,
+    caller: Caller<'_>,
     cond: &str,
     binds: &[i64],
 ) -> Result<Vec<Ev>, AppError> {
+    // The access expression uses `?1` to `?3`; the condition's own `?`s become `?4` on, since a
+    // bare `?` after numbered ones isn't numbered the same way by SQLite and by sqlx.
+    let mut n = 3;
+    let cond: String = cond
+        .chars()
+        .map(|c| {
+            if c == '?' {
+                n += 1;
+                format!("?{n}")
+            } else {
+                c.to_string()
+            }
+        })
+        .collect();
     let sql = format!(
-        "SELECT {EV_COLS} FROM events WHERE {} {cond} ORDER BY starts_at",
-        seen_by("", mine)
+        "SELECT {EV_COLS} FROM events e WHERE {} >= 1 {cond} ORDER BY starts_at",
+        access::role_sql(Kind::Event)
     );
-    let mut q = sqlx::query_as::<_, Ev>(sqlx::AssertSqlSafe(sql));
-    for id in mine {
-        q = q.bind(id);
-    }
-    q = q.bind(uid).bind(uid);
+    let mut q =
+        Binds::new(caller, now()).bind_as(sqlx::query_as::<_, Ev>(sqlx::AssertSqlSafe(sql)));
     for b in binds {
         q = q.bind(b);
     }
@@ -433,7 +419,9 @@ async fn web(
             f
         };
         match path {
-            "/cal/event" => return create(&db, sess, &headers, form()).await,
+            "/cal/event" => {
+                return create(&db, &state.0.config.limits, sess, &headers, form()).await;
+            }
             "/cal/action" => return action(&db, sess, &headers, form()).await,
             "/cal/token" if query_param(&uri, "regen").as_deref() == Some("1") => {
                 if !origin_ok(&headers) {
@@ -498,8 +486,7 @@ async fn month(
     let offset = (weekday - sess.week_start).rem_euclid(7);
     let grid_start = first - offset * 86_400;
     let grid_end = grid_start + 41 * 86_400;
-    let mine = project_ids(db, sess.user_id.0, sess.role).await?;
-    let rows = visible(db, &mine, sess.user_id.0, "AND starts_at < ?", &[grid_end]).await?;
+    let rows = visible(db, Caller::of(Some(sess)), "AND starts_at < ?", &[grid_end]).await?;
     let mut expanded = Vec::new();
     for ev in &rows {
         if ev.recurrence.as_deref().is_some_and(|r| !r.is_empty()) {
@@ -577,7 +564,7 @@ async fn month(
     let body = format!(
         "<style>.wrap{{max-width:980px}}</style><h1>calendar — {handle}</h1>
 {note}
-<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
+{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a> <a href=\"/cal/?view=radial&z=month&y={y}&m={m}\">radial</a></div>
 {FEED_HINT}
 <div class=\"cal-nav\">
@@ -591,6 +578,7 @@ async fn month(
 </div>
 <p class=\"hint\">click an event to see details and RSVP · <a href=\"/cal/?view=list\">list view with full details →</a></p>
 {display}",
+        sealed = sealed_cal::banner(db, sess).await?,
         handle = esc(&sess.handle),
         prev_name = name(prev_m),
         month_name = name(m),
@@ -612,7 +600,7 @@ async fn list(
     origin: &str,
     new_feed: Option<&str>,
 ) -> Result<Response, AppError> {
-    let mine = project_ids(db, sess.user_id.0, sess.role).await?;
+    let mine = project_ids(db, sess.user_id.0).await?;
     let grid_y = query_param(uri, "y").and_then(|v| jsdate::parse_int(&v));
     let grid_m = query_param(uri, "m").and_then(|v| jsdate::parse_int(&v));
     let events = match (grid_y.filter(|&y| y != 0), grid_m.filter(|&m| m != 0)) {
@@ -621,8 +609,7 @@ async fn list(
             let m_end = jsdate::utc(y, m, 0, 23, 59, 59);
             let rows = visible(
                 db,
-                &mine,
-                sess.user_id.0,
+                Caller::of(Some(sess)),
                 "AND starts_at <= ? AND (ends_at >= ? OR (ends_at IS NULL AND starts_at >= ?))",
                 &[m_end, m_start, m_start],
             )
@@ -634,8 +621,7 @@ async fn list(
         _ => {
             visible(
                 db,
-                &mine,
-                sess.user_id.0,
+                Caller::of(Some(sess)),
                 "AND starts_at >= ?",
                 &[now() - 86_400],
             )
@@ -739,7 +725,8 @@ async fn list(
   <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\">
   <label>who can see it</label><select aria-label=\"who can see it\" name=\"visibility\"><option value=\"crew\">only that calendar's people</option><option value=\"public\">anyone</option></select>
   <input type=\"submit\" value=\"create →\"></form>
-<p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>"
+<p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>
+<p class=\"hint seal-hint\">Your own can be: <a href=\"/cal/sealed\">seal your calendar →</a></p>"
     );
     let feeds: Vec<String> = mine
         .iter()
@@ -804,7 +791,7 @@ so nobody can read it back, us included. Lost it? Make a new one (the old one st
     let body = format!(
         "<h1>calendar — {handle}</h1>
 {note}
-<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
+{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a> <a href=\"/cal/?view=radial\">radial</a></div>
 <div class=\"note\">{feed_note}</div>
 {feeds}
@@ -812,6 +799,7 @@ so nobody can read it back, us included. Lost it? Make a new one (the old one st
 {create}
 {display}",
         handle = esc(&sess.handle),
+        sealed = sealed_cal::banner(db, sess).await?,
         display = display_form(sess),
     );
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
@@ -822,6 +810,7 @@ type Form = std::collections::HashMap<String, String>;
 /// `calCreate`.
 async fn create(
     db: &SqlitePool,
+    limits: &crate::limits::Limits,
     sess: &Session,
     headers: &HeaderMap,
     f: Form,
@@ -845,13 +834,23 @@ async fn create(
             None,
         ));
     };
-    if let Some(msg) = event_too_long(get("title"), get("location"), get("descr")) {
+    if let Some(msg) = event_too_long(limits, get("title"), get("location"), get("descr")) {
         return Ok(cal_page(
             &format!(
                 "<h1>calendar</h1><p class=\"err\">{}</p><p><a href=\"/cal\">← back</a></p>",
                 esc(&msg)
             ),
             StatusCode::BAD_REQUEST,
+            None,
+        ));
+    }
+    let public = get("visibility") == "public";
+    if let Some(why) = sealed_cal::refused(db, sess, get("project"), public).await? {
+        return Ok(cal_page(
+            &format!(
+                "<h1>calendar</h1><p class=\"err\">{why}.</p><p><a href=\"/cal/sealed\">your sealed calendar →</a></p>"
+            ),
+            StatusCode::CONFLICT,
             None,
         ));
     }
@@ -867,7 +866,7 @@ async fn create(
     .bind(get("location"))
     .bind(starts.div_euclid(1000))
     .bind(ends)
-    .bind(if get("visibility") == "public" { "public" } else { "crew" })
+    .bind(if public { "public" } else { "crew" })
     .bind(get("chat_url"))
     .bind(new_uid())
     .bind(sess.user_id.0)
@@ -906,15 +905,14 @@ async fn action(
         return Ok(super::bad_origin("cal", None));
     }
     let get = |k: &str| f.get(k).map(String::as_str).unwrap_or("");
-    let ev: Option<(i64, String, String)> =
-        sqlx::query_as("SELECT id, project, visibility FROM events WHERE id = ?")
-            .bind(get("event_id"))
-            .fetch_optional(db)
-            .await?;
-    let Some((id, project, visibility)) = ev else {
+    let ev: Option<i64> = sqlx::query_scalar("SELECT id FROM events WHERE id = ?")
+        .bind(get("event_id"))
+        .fetch_optional(db)
+        .await?;
+    let Some(id) = ev else {
         return Ok(super::redirect("/cal"));
     };
-    if !may_see(db, Some(sess), id, &project, &visibility).await? {
+    if !may_see(db, Some(sess), id).await? {
         return Ok(cal_page(
             "<h1>calendar</h1><p class=\"err\">forbidden.</p>",
             StatusCode::FORBIDDEN,
@@ -1035,7 +1033,7 @@ async fn event_ics(
     let Some(ev) = ev else {
         return Ok(AppError::not_found().into_response());
     };
-    if !may_see(db, sess, ev.id, &ev.project, &ev.visibility).await? {
+    if !may_see(db, sess, ev.id).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "forbidden").into_response());
     }
     Ok(ics(
@@ -1066,12 +1064,16 @@ async fn feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Response,
     let Some(name) = name else {
         return Ok(AppError::not_found().into_response());
     };
-    let rows: Vec<Ev> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {EV_COLS} FROM events WHERE project = ? AND visibility = 'public' ORDER BY starts_at"
-    )))
-    .bind(id)
-    .fetch_all(db)
-    .await?;
+    // What anyone may read in this calendar.
+    let sql = format!(
+        "SELECT {EV_COLS} FROM events e WHERE {} >= 1 AND project = ?4 ORDER BY starts_at",
+        access::role_sql(Kind::Event)
+    );
+    let rows: Vec<Ev> = Binds::new(Caller::Anonymous, now())
+        .bind_as(sqlx::query_as::<_, Ev>(sqlx::AssertSqlSafe(sql)))
+        .bind(id)
+        .fetch_all(db)
+        .await?;
     let v: Vec<String> = rows.iter().map(|e| vevent(e, origin)).collect();
     Ok(ics(vcalendar(&v.join("\r\n"), &name), None))
 }
@@ -1085,21 +1087,23 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
     else {
         return Ok(AppError::not_found().into_response());
     };
-    let user: Option<(i64, String, String)> =
-        sqlx::query_as("SELECT id, handle, role FROM users WHERE cal_token = ? AND disabled = 0")
-            .bind(sha256_hex(token))
-            .fetch_optional(db)
-            .await?;
-    let Some((id, handle, role)) = user else {
+    // The feed's link share (SHARING §4.2): revoked or expired answers 404.
+    let owner = access::link_target(db, Kind::Feed, &sha256_hex(token), now()).await?;
+    let user: Option<(i64, String)> = match owner {
+        Some(owner) => {
+            sqlx::query_as("SELECT id, handle FROM users WHERE id = ? AND disabled = 0")
+                .bind(owner)
+                .fetch_optional(db)
+                .await?
+        }
+        None => None,
+    };
+    let Some((id, handle)) = user else {
         return Ok(AppError::not_found().into_response());
     };
-    let role = if role == "admin" {
-        Role::Admin
-    } else {
-        Role::User
-    };
-    let mine = project_ids(db, id, role).await?;
-    let rows = visible(db, &mine, id, "", &[]).await?;
+    // The feed serves what its owner may read (SHARING §4.2).
+    let owner = Caller::Member(id);
+    let rows = visible(db, owner, "", &[]).await?;
     let v: Vec<String> = rows.iter().map(|e| vevent(e, origin)).collect();
     Ok(ics(
         vcalendar(&v.join("\r\n"), &format!("n3xu5 — {handle}")),
@@ -1140,7 +1144,7 @@ fn or<'a>(v: Option<&'a Value>, fallback: &'a Value) -> &'a Value {
     }
 }
 
-fn one_of<'a>(v: Option<&'a Value>, list: &[&str]) -> Option<&'a str> {
+pub(super) fn one_of<'a>(v: Option<&'a Value>, list: &[&str]) -> Option<&'a str> {
     match v {
         Some(Value::String(s)) if list.contains(&s.as_str()) => Some(s.as_str()),
         _ => None,
@@ -1178,47 +1182,20 @@ async fn api_events(app: App, State(state): State<AppState>) -> Result<Response,
     };
     let db = state.db().await;
     let uid = sess.user_id.0;
-    let mine = project_ids(&db, uid, sess.role).await?;
     let since = now() - 86_400;
-    let shared = sqlx::query(
-        "SELECT e.* FROM events e JOIN calendar_shares cs ON cs.event_id = e.id
-          WHERE cs.shared_with = ? AND e.starts_at >= ? ORDER BY e.starts_at",
-    )
-    .bind(uid)
-    .bind(since)
-    .fetch_all(&db)
-    .await?;
-    let owned = sqlx::query(
-        "SELECT * FROM events WHERE created_by = ? AND starts_at >= ? ORDER BY starts_at",
-    )
-    .bind(uid)
-    .bind(since)
-    .fetch_all(&db)
-    .await?;
-    let mut project_events = Vec::new();
-    if !mine.is_empty() {
-        let sql = format!(
-            "SELECT * FROM events WHERE (project IN ({}) OR visibility = 'public')
-               AND starts_at >= ? AND created_by != ? ORDER BY starts_at",
-            in_list(&mine)
-        );
-        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for p in &mine {
-            q = q.bind(p);
-        }
-        project_events = q.bind(since).bind(uid).fetch_all(&db).await?;
-    }
-    // A Map keyed by id: first insertion keeps its place, the last row for an id wins.
-    let mut order: Vec<i64> = Vec::new();
-    let mut by_id: std::collections::HashMap<i64, &SqliteRow> = std::collections::HashMap::new();
-    for r in owned.iter().chain(&shared).chain(&project_events) {
-        let id = col_i64(r, "id").unwrap_or_default();
-        if by_id.insert(id, r).is_none() {
-            order.push(id);
-        }
-    }
-    let mut rows: Vec<&SqliteRow> = order.iter().map(|id| by_id[id]).collect();
-    rows.sort_by_key(|r| col_i64(r, "starts_at").unwrap_or_default());
+    // Everything the member may read from yesterday on (RS-145: one rule, `access`). Their
+    // own first at a tie, as the reference's order (own, shared, then the calendars') gave.
+    let sql = format!(
+        "SELECT e.* FROM events e WHERE {} >= 1 AND e.starts_at >= ?4
+          ORDER BY e.starts_at, e.created_by != ?1, e.id",
+        access::role_sql(Kind::Event)
+    );
+    let all = Binds::new(Caller::of(Some(sess)), now())
+        .bind_q(sqlx::query(sqlx::AssertSqlSafe(sql)))
+        .bind(since)
+        .fetch_all(&db)
+        .await?;
+    let rows: Vec<&SqliteRow> = all.iter().collect();
     // The caller's own answer to each, so a client shows it without asking per event (queue
     // row 53). Not in the reference's rows: the parity scenario normalizes it away.
     let answers: std::collections::HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>(
@@ -1244,14 +1221,7 @@ async fn api_events(app: App, State(state): State<AppState>) -> Result<Response,
 /// [`may_see`] for a row read with `SELECT *`. The requested event and each child go through
 /// this same rule.
 async fn event_visible(db: &SqlitePool, sess: &Session, ev: &SqliteRow) -> Result<bool, AppError> {
-    may_see(
-        db,
-        Some(sess),
-        col_i64(ev, "id").unwrap_or_default(),
-        &col_str(ev, "project"),
-        &col_str(ev, "visibility"),
-    )
-    .await
+    may_see(db, Some(sess), col_i64(ev, "id").unwrap_or_default()).await
 }
 
 async fn api_event_get(
@@ -1323,12 +1293,13 @@ async fn api_event_create(
 ) -> Result<Response, AppError> {
     let sess = try_r!(super::json_session(&app, &headers));
     let b = body_of(&headers, &bytes);
-    event_create(&state.db().await, sess, &b).await
+    event_create(&state.db().await, &state.0.config.limits, sess, &b).await
 }
 
 /// `POST /api/cal/event`'s body for `sess`, also `crate::mcp`'s `create_event`.
 pub(crate) async fn event_create(
     db: &SqlitePool,
+    limits: &crate::limits::Limits,
     sess: &Session,
     b: &Body,
 ) -> Result<Response, AppError> {
@@ -1340,12 +1311,21 @@ pub(crate) async fn event_create(
         )
         .into_response());
     }
-    if let Some(msg) = event_too_long(&text(f("title")), &text(f("location")), &text(f("descr"))) {
+    if let Some(msg) = event_too_long(
+        limits,
+        &text(f("title")),
+        &text(f("location")),
+        &text(f("descr")),
+    ) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, msg.as_str()).into_response());
     }
     let db = db.clone();
     if !is_crew(&db, Some(sess), &text(f("project"))).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "not project crew").into_response());
+    }
+    let public = one_of(f("visibility"), &["public"]).is_some();
+    if let Some(why) = sealed_cal::refused(&db, sess, &text(f("project")), public).await? {
+        return Ok(AppError::new(StatusCode::CONFLICT, why).into_response());
     }
     ensure_personal(&db, &text(f("project")), sess).await?;
     let Some(starts) = date_of(f("starts_at")) else {
@@ -1369,11 +1349,7 @@ pub(crate) async fn event_create(
     q = rows::bind(q, Some(or(f("descr"), &empty))).map_err(bind_err)?;
     q = rows::bind(q, Some(or(f("location"), &empty))).map_err(bind_err)?;
     q = q.bind(starts.div_euclid(1000)).bind(ends);
-    q = q.bind(if one_of(f("visibility"), &["public"]).is_some() {
-        "public"
-    } else {
-        "crew"
-    });
+    q = q.bind(if public { "public" } else { "crew" });
     q = rows::bind(q, Some(or(f("chat_url"), &empty))).map_err(bind_err)?;
     q = q.bind(new_uid()).bind(sess.user_id.0).bind(kind);
     q = rows::bind(q, Some(or(f("parent_id"), &null))).map_err(bind_err)?;
@@ -1398,12 +1374,13 @@ async fn api_event_update(
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
     let b = body_of(&headers, &bytes);
-    event_update(&state.db().await, sess, &b).await
+    event_update(&state.db().await, &state.0.config.limits, sess, &b).await
 }
 
 /// `PUT /api/cal/event`'s body for `sess`, also `crate::mcp`'s `update_event`.
 pub(crate) async fn event_update(
     db: &SqlitePool,
+    limits: &crate::limits::Limits,
     sess: &Session,
     b: &Body,
 ) -> Result<Response, AppError> {
@@ -1420,6 +1397,7 @@ pub(crate) async fn event_update(
     }
     // Each present key (`!== undefined`, so a JSON null counts) becomes a SET.
     if let Some(msg) = event_too_long(
+        limits,
         &b.get("title").map_or_else(String::new, |v| text(Some(v))),
         &b.get("location")
             .map_or_else(String::new, |v| text(Some(v))),
@@ -1462,6 +1440,11 @@ pub(crate) async fn event_update(
         } else {
             "crew"
         };
+        let project = col_str(&ev, "project");
+        let still_open = v == "public" || col_str(&ev, "visibility") != "public";
+        if let Some(why) = sealed_cal::refused(&db, sess, &project, still_open).await? {
+            return Ok(AppError::new(StatusCode::CONFLICT, why).into_response());
+        }
         sets.push(("visibility", V::Str(Some(v))));
     }
     if b.contains_key("chat_url") {
@@ -1587,7 +1570,7 @@ async fn api_projects(app: App, State(state): State<AppState>) -> Result<Respons
     };
     let db = state.db().await;
     let mut out = Vec::new();
-    for id in project_ids(&db, sess.user_id.0, sess.role).await? {
+    for id in project_ids(&db, sess.user_id.0).await? {
         if let Some(p) = sqlx::query("SELECT * FROM projects WHERE id = ?")
             .bind(&id)
             .fetch_optional(&db)
@@ -1622,7 +1605,7 @@ async fn api_share(
         );
     }
     let target = rows::bind(
-        sqlx::query("SELECT id FROM users WHERE handle = ?"),
+        sqlx::query("SELECT id FROM users WHERE handle = ? AND unfinished = 0"),
         b.get("handle"),
     )
     .map_err(AppError::Internal)?
@@ -1709,26 +1692,36 @@ mod tests {
     #[test]
     fn event_too_long_names_the_field_and_the_limit() {
         let short = "ok";
-        assert_eq!(event_too_long("a".repeat(200).as_str(), short, short), None);
+        let l = crate::limits::Limits::default();
         assert_eq!(
-            event_too_long("a".repeat(201).as_str(), short, short).as_deref(),
+            event_too_long(&l, "a".repeat(200).as_str(), short, short),
+            None
+        );
+        assert_eq!(
+            event_too_long(&l, "a".repeat(201).as_str(), short, short).as_deref(),
             Some("that title is too long (200 characters at most)")
         );
         assert_eq!(
-            event_too_long(short, "a".repeat(201).as_str(), short).as_deref(),
+            event_too_long(&l, short, "a".repeat(201).as_str(), short).as_deref(),
             Some("that location is too long (200 characters at most)")
         );
         assert_eq!(
-            event_too_long(short, short, "a".repeat(GUEST_MESSAGE_MAX + 1).as_str()).as_deref(),
+            event_too_long(
+                &l,
+                short,
+                short,
+                "a".repeat(l.mail.guest_message_max_chars + 1).as_str()
+            )
+            .as_deref(),
             Some("that description is too long (10,000 characters at most)")
         );
         // Lengths count like JavaScript's (UTF-16 units), as RS-98 did for /support.
         assert_eq!(
-            event_too_long("🦀".repeat(101).as_str(), short, short).as_deref(),
+            event_too_long(&l, "🦀".repeat(101).as_str(), short, short).as_deref(),
             Some("that title is too long (200 characters at most)")
         );
         assert_eq!(
-            event_too_long("🦀".repeat(100).as_str(), short, short),
+            event_too_long(&l, "🦀".repeat(100).as_str(), short, short),
             None
         );
     }
@@ -1855,26 +1848,20 @@ pub(crate) async fn occurrences(
     to: i64,
 ) -> Result<Vec<Occurrence>, AppError> {
     let uid = sess.user_id.0;
-    let mine = project_ids(db, uid, sess.role).await?;
     let sql = format!(
         "SELECT e.id, e.project, e.title, e.descr, e.location, e.starts_at, e.ends_at, e.visibility,
                 e.chat_url, e.uid, e.type, e.recurrence, e.created_by, ea.rsvp
            FROM events e
-           LEFT JOIN event_actions ea ON ea.event_id = e.id AND ea.user_id = ?
-          WHERE {}
-            AND e.starts_at <= ?
+           LEFT JOIN event_actions ea ON ea.event_id = e.id AND ea.user_id = ?1
+          WHERE {} >= 1
+            AND e.starts_at <= ?4
             AND (COALESCE(e.recurrence, '') != ''
-                 OR COALESCE(NULLIF(e.ends_at, 0), e.starts_at) >= ?)
+                 OR COALESCE(NULLIF(e.ends_at, 0), e.starts_at) >= ?5)
           ORDER BY e.starts_at",
-        seen_by("e.", &mine)
+        access::role_sql(Kind::Event)
     );
-    let mut q = sqlx::query_as::<_, OccRow>(sqlx::AssertSqlSafe(sql)).bind(uid);
-    for p in &mine {
-        q = q.bind(p);
-    }
-    let rows = q
-        .bind(uid)
-        .bind(uid)
+    let rows = Binds::new(Caller::of(Some(sess)), now())
+        .bind_as(sqlx::query_as::<_, OccRow>(sqlx::AssertSqlSafe(sql)))
         .bind(to)
         .bind(from)
         .fetch_all(db)
@@ -1924,7 +1911,7 @@ pub(crate) async fn calendars(
 ) -> Result<Vec<(String, String)>, AppError> {
     let own = personal_project(sess);
     let mut out = vec![(own.clone(), "Your calendar".to_string())];
-    for id in project_ids(db, sess.user_id.0, sess.role).await? {
+    for id in project_ids(db, sess.user_id.0).await? {
         if id == own {
             continue;
         }

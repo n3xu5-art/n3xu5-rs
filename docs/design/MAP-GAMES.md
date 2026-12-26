@@ -4,7 +4,9 @@
 developing game types". These are **our own games in those genres**: game mechanics (area control
 with dice, deck-building) are free to use; names, maps, card sets and art belong to their owners,
 and we copy none of them (as with Collection Deck, §1 of its design). Status: designed. The
-engine work is for C; the games are briefed after it.*
+engine work is for C; the games are briefed after it. Status (2026-12-23): the engine (RS-141),
+Conquest (RS-143) and Commons (RS-144) are live since the 2026-12-16 deploy; Conquest's drawn
+maps (#83) since 2026-12-23.*
 
 ## 1. What the engine needs that it doesn't have
 
@@ -58,7 +60,7 @@ with computer seats).
 | 2 | O, reviewed by C | Conquest against the computer, from a brief |
 | 3 | C | The sampling player, proven in the arena against the depth-search players where both apply. **Done:** built 12-14 with Commons (DECKBUILDER.md §10, round 4); against search 12-17 (ARENA.md §8) |
 | 4 | O, reviewed by C | The deck-builder against the computer |
-| 5 | C, after the serious updates | People against people, with hidden hands, kept on the server |
+| 5 | C, after the serious updates | People against people, with hidden hands, kept on the server. **Conquest, Commons and Collection Deck built 12-24** (GAMES-WITH-FRIENDS.md) |
 
 ## 5. The audit-log bridge
 

@@ -1,0 +1,36 @@
+# The onion's own front door: public pages, read-only, always as a signed-out visitor.
+# The live Caddy isn't involved. A page is served here only if it's on the list below.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+http:// {
+	bind unix//run/onion/web.sock|0222
+	encode zstd gzip
+
+	@public {
+		method GET HEAD
+		path / /learn /learn/* /games /games/* /sneakernet /finances
+		path /terms /privacy /credits /canary /canary.asc /canary/key.asc
+		path /theme.css /datefmt.mjs /fonts/* /.well-known/security.txt
+	}
+	handle @public {
+		reverse_proxy {$N3XU5D:n3xu5d:8080} {
+			header_up Host {$SITE:n3xu5.art}
+			header_up X-Forwarded-For onion
+			header_up -X-Real-IP
+			header_up -Forwarded
+			header_up -Cookie
+			header_up -Authorization
+			header_down -Set-Cookie
+			header_down -Strict-Transport-Security
+			header_down Location "^https?://{$SITE:n3xu5.art}(/.*)?$" "$1"
+		}
+	}
+	handle {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "This part of n3xu5 isn't on the onion address yet. Sign-in, mail, files and the rest are at https://{$SITE:n3xu5.art}" 404
+	}
+}

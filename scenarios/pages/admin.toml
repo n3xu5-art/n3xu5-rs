@@ -10,13 +10,14 @@
 [[page]]
 path = "/admin"
 as = ["root", "bob"]
-normalize = ['operator suite\.</p>(\n<p class="hint"><a href="/admin/members">members</a> · <a href="/admin/invites">invites</a></p>)?', '<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>']
+normalize = ['operator suite\.</p>(\n<p class="hint"><a href="/admin/members">members</a> · <a href="/admin/invites">invites</a> · <a href="/admin/log">what admins did</a></p>)?', '<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>']
 
-# The page after a round of form ops: groups with members and aliases, a ticket, a flash.
+# The page after a round of form ops: groups with members and aliases, a flash. (Tickets are listed
+# without their words here: operator_blind.rs.)
 [[page]]
 path = "/admin?msg=zines%40n3xu5.art%20%26%20%3Cmore%3E"
 as = ["root"]
-normalize = ['operator suite\.</p>(\n<p class="hint"><a href="/admin/members">members</a> · <a href="/admin/invites">invites</a></p>)?', '<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>', '/support/t/[A-Za-z0-9_-]+']
+normalize = ['operator suite\.</p>(\n<p class="hint"><a href="/admin/members">members</a> · <a href="/admin/invites">invites</a> · <a href="/admin/log">what admins did</a></p>)?', '<h2>onboard crew[\s\S]*?<h2>add ledger', '<h2>reset credentials[\s\S]*?<h2>invite</h2>']
 [[page.setup]]
 method = "POST"
 path = "/auth/group"
@@ -32,11 +33,6 @@ method = "POST"
 path = "/auth/group/alias"
 as = "root"
 form = { address = "Zines@n3xu5.art", group = "zines" }
-[[page.setup]]
-method = "POST"
-path = "/support"
-as = ""
-form = { subject = "help <me>", body = "x" }
 
 # Form ops: each redirects back with the reference's flash message.
 [[page]]
@@ -251,11 +247,11 @@ json = '{"role":"crew","scope":"crew:zines","ttl_days":2}'
 as = ["root"]
 normalize = ['"code":"[A-Za-z0-9_-]+","link":"[^"]+"']
 
-# The admin ticket API.
+# The admin ticket API. The list has no one's words in it, so the subject and contact differ.
 [[page]]
 path = "/api/admin/tickets"
 as = ["root", "bob", ""]
-normalize = ['"token":"[A-Za-z0-9_-]+"', '"updated_at":\d+']
+normalize = ['"token":"[A-Za-z0-9_-]+"', '"subject":"[^"]*"', '"contact":"[^"]*"', '"updated_at":\d+']
 [[page.setup]]
 method = "POST"
 path = "/support"

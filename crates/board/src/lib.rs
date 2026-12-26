@@ -15,6 +15,7 @@ pub mod conquest;
 pub mod deck;
 pub mod elo;
 pub mod graph;
+pub mod landlord;
 pub mod place;
 pub mod play;
 pub mod sample;
@@ -22,7 +23,7 @@ pub mod seat;
 
 /// SplitMix64: small, fast and the same on every machine. Not for secrets; a game's seed is in
 /// its link.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rng(u64);
 
 impl Rng {

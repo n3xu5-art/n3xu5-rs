@@ -38,13 +38,16 @@ use crate::util::json;
 
 pub const PATH: &str = "/internal/mail";
 pub const RCPT_PATH: &str = "/internal/mail/rcpt";
-/// Cloudflare Email Routing's own message limit is 25 MiB; base64 and JSON add a third.
-const MAX_BODY: usize = 40 * 1024 * 1024;
+/// Mail to a role address (`crate::role_mail`).
+pub const ROLE_PATH: &str = "/internal/mail/role";
+// One bridged letter is bounded by `limits.mail.bridge_max_body_bytes`: by default 40 MiB,
+// since Cloudflare Email Routing's own message limit is 25 MiB and base64 and JSON add a third.
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(PATH, post(receive))
         .route(RCPT_PATH, post(rcpt))
+        .route(ROLE_PATH, post(crate::role_mail::receive))
 }
 
 #[derive(Deserialize)]
@@ -113,7 +116,7 @@ pub(crate) async fn resolve(
     }
     Ok(sqlx::query_as(
         "SELECT id, pgp_pubkey, data_pubkey, NULL FROM users
-          WHERE handle = ? COLLATE NOCASE AND disabled = 0",
+          WHERE handle = ? COLLATE NOCASE AND disabled = 0 AND unfinished = 0",
     )
     .bind(handle)
     .fetch_optional(db)
@@ -126,6 +129,11 @@ async fn rcpt(State(state): State<AppState>, req: Request) -> Result<Response, A
     let Ok(l) = serde_json::from_slice::<Lookup>(&body) else {
         return Err(AppError::new(StatusCode::BAD_REQUEST, "body: {address}"));
     };
+    // A role address (`crate::role_mail`) belongs to the co-op, not a member: email-gate sends
+    // its text to `/internal/mail/role` instead of encrypting it to anyone.
+    if let Some(role) = crate::role_mail::role_address(&state, &l.address) {
+        return Ok(Json(serde_json::json!({ "role": role })).into_response());
+    }
     let db = state.db().await;
     let Some((user_id, pgp_pubkey, data_pubkey, forward_to)) =
         resolve(&state, &db, l.address.trim()).await?
@@ -145,7 +153,11 @@ async fn rcpt(State(state): State<AppState>, req: Request) -> Result<Response, A
 }
 
 /// The request's body, once its signature, time and nonce check out.
-async fn signed_body(state: &AppState, req: Request, path: &str) -> Result<Bytes, AppError> {
+pub(crate) async fn signed_body(
+    state: &AppState,
+    req: Request,
+    path: &str,
+) -> Result<Bytes, AppError> {
     let coop = req
         .extensions()
         .get::<Tenant>()
@@ -154,7 +166,9 @@ async fn signed_body(state: &AppState, req: Request, path: &str) -> Result<Bytes
         return Err(AppError::not_found());
     };
     let (parts, body) = req.into_parts();
-    let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else {
+    let Ok(body) =
+        axum::body::to_bytes(body, state.0.config.limits.mail.bridge_max_body_bytes).await
+    else {
         return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too large"));
     };
     let unauthorized = || AppError::new(StatusCode::UNAUTHORIZED, "unauthorized");

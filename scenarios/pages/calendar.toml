@@ -3,7 +3,8 @@
 # divergence. The reference runs with TZ=UTC (as Workers do), so `datetime-local` values are UTC.
 # Random values are normalized: feed tokens, event UIDs, DTSTAMP and row timestamps.
 #
-# The shared setup: alice is crew (read) on savannah-underground; root makes a crew event and
+# The shared setup: alice is crew (read) on savannah-underground, and root (write), since being an
+# admin doesn't open a project's calendar here (OPERATOR-BLIND.md); root makes a crew event and
 # a public one through the form, and through the API a monthly public ritual from Jan 31 (whose
 # repeats overflow to the 3rd, as JS's setUTCMonth does) and a crew event in 2030.
 
@@ -11,18 +12,28 @@
 path = "/cal"
 as = ["root", "bob"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 
 [[page]]
 path = "/cal/?view=month&y=2026&m=11"
 as = ["root", "alice", "bob"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -48,12 +59,17 @@ json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-
 path = "/cal/?view=month&y=2026&m=3"
 as = ["root"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -79,12 +95,17 @@ json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-
 path = "/cal/?view=month&y=2026&m=1&msg=hi%20%3Cthere%3E"
 as = ["bob"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -110,13 +131,23 @@ json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-
 path = "/cal/?view=month&y=2026&m=13"
 as = ["root"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 
 [[page]]
 path = "/cal/?view=month&y=abc&m=0"
 as = ["root"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 
 [[page]]
 path = "/cal/?view=list&y=2026&m=11"
@@ -128,6 +159,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -176,6 +212,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -207,6 +248,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -231,6 +277,11 @@ path = "/cal/?view=list&y=2026"
 as = ["root"]
 # The feed box differs on purpose (12-16): n3xu5d keeps only the link's hash and shows it once.
 normalize = ['<div class="note">[\s\S]*?</div>']
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 
 [[page]]
 path = "/cal/?view=list&regen=confirm"
@@ -251,18 +302,33 @@ path = "/cal/event"
 as = ["root"]
 method = "POST"
 form = { project = "savannah-underground", title = "", starts_at = "2026-11-03T18:00" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 
 [[page]]
 path = "/cal/event"
 as = ["root"]
 method = "POST"
 form = { project = "savannah-underground", title = "x", starts_at = "next tuesday" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 
 [[page]]
 path = "/cal/event"
 as = ["root"]
 method = "POST"
 form = { project = "savannah-underground", title = "x", starts_at = "2026-02-30T10:00", ends_at = "nope" }
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 
 [[page]]
 path = "/cal/action"
@@ -274,6 +340,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -305,6 +376,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -343,6 +419,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -371,6 +452,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -403,6 +489,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -431,6 +522,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -471,6 +567,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -499,6 +600,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -552,6 +658,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -580,6 +691,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -625,6 +741,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -680,6 +801,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -710,6 +836,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -744,6 +875,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -774,6 +910,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -808,6 +949,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -838,6 +984,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -872,6 +1023,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -902,6 +1058,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -936,6 +1097,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -966,6 +1132,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -1000,6 +1171,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -1030,6 +1206,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -1064,6 +1245,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -1094,6 +1280,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"
@@ -1131,6 +1322,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -1168,6 +1364,11 @@ as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
 [[page.setup]]
 method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
+[[page.setup]]
+method = "POST"
 path = "/cal/event"
 as = "root"
 form = { project = "savannah-underground", title = "Crew <meeting> & plans", starts_at = "2026-11-03T18:00", ends_at = "2026-11-03T20:30", location = "the shop", descr = "bring, stuff; ok", chat_url = "", visibility = "crew" }
@@ -1198,6 +1399,11 @@ method = "POST"
 path = "/auth/grant"
 as = "root"
 json = '{"handle":"alice","scope":"crew:savannah-underground","level":"read"}'
+[[page.setup]]
+method = "POST"
+path = "/auth/grant"
+as = "root"
+json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 [[page.setup]]
 method = "POST"
 path = "/cal/event"

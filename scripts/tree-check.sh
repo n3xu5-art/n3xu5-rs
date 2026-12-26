@@ -6,6 +6,8 @@
 # members' data and should carry nothing it doesn't use.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The onion address's key never enters the repository (docs/RUNBOOK-onion.md).
+if leaked=$(git grep -l -a 'ed25519v1-secre[t]: type'); then echo "FAIL: a Tor key file is tracked: $leaked"; exit 1; fi
 tree() { cargo tree -p "$1" -e normal --prefix none --locked 2>/dev/null | sed 's/ (.*//' | sort -u; }
 server=$(tree n3xu5d)
 echo "dependency trees: n3xu5d $(echo "$server" | wc -l) · n3x $(tree n3x | wc -l) · n3xu5-app $(tree n3xu5-app | wc -l) · locked $(grep -c '^name = ' Cargo.lock)"

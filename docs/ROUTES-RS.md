@@ -217,7 +217,6 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/games/collection` | `super::collection::page` | `crates/web/src/apps/games.rs:55` | site |
 | GET | `/games/commons` | `super::commons::page` | `crates/web/src/apps/games.rs:56` | site |
 | GET | `/games/conquest` | `super::conquest::page` | `crates/web/src/apps/games.rs:57` | site |
-| GET | `/games/five-times-around` | `super::landlord::page` | `crates/web/src/apps/games.rs:68` | site |
 | GET | `/games/four` | `super::place::four` | `crates/web/src/apps/games.rs:69` | site |
 | GET | `/games/friends` | `super::friends::list` | `crates/web/src/apps/games.rs:58` | site |
 | POST | `/games/friends` | `super::friends::create` | `crates/web/src/apps/games.rs:58` | site |
@@ -226,6 +225,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/games/friends/{id}` | `super::friends::act` | `crates/web/src/apps/games.rs:63` | site |
 | GET | `/games/friends/{id}/rev` | `super::friends::rev` | `crates/web/src/apps/games.rs:67` | site |
 | GET | `/games/gomoku` | `super::place::gomoku` | `crates/web/src/apps/games.rs:72` | site |
+| GET | `/games/late-stage-capitalism` | `super::landlord::page` | `crates/web/src/apps/games.rs:68` | site |
 | GET | `/games/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | POST | `/games/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/games/logout` | `logout` | `crates/web/src/rp.rs:60` | site |

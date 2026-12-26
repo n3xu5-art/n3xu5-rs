@@ -1,7 +1,7 @@
-# Five Times Around: the landlord game of 1904
+# Late Stage Capitalism: the landlord game of 1904
 
 *Why that title: the name the game was patented under is somebody's trademark for board games today (§8).
-"Five Times Around" is a heading in the patent. The old name stands on the page once, in a sentence of fact.*
+Nova named ours on 2026-12-26 ("Late Stage Capitalism"); it was "Five Times Around" for a day. The old name stands on the page once, in a sentence of fact.*
 
 *Written 2026-12-24 by C. Lizzie J. Magie's game, for friends to play on n3xu5's tables
 (GAMES-WITH-FRIENDS.md). The engine is `crates/board/src/landlord.rs`, the page `crates/web/src/apps/landlord.rs` (§10).*
@@ -170,9 +170,14 @@ everyone goes round equally often and time costs nothing. It beats a random play
 - **The name is not free.** THE LANDLORD'S GAME is a live US trademark for board games (class 28), registration 4,384,181, registered
   2013 to an Oregon company and renewed in 2023 (USPTO status page, read 2026-12-24). Its owner's site also claims
   the EU, Canada and Australia. So don't title the game with it. Give it a title of our own and one plain
-  sentence of fact. Ours is "Five Times Around", a heading in the patent; **it hasn't been searched as a mark.** The
+  sentence of fact. The
   sentence is "The rules of US patent 748,626 (1904), The Landlord's Game, by Lizzie J. Magie." A test holds
   every game page to that one mention, and to none of the commercial game's words.
+- **"Late Stage Capitalism"** (Nova's pick). Looked up on 2026-12-26, on the web and in USPTO's status pages; the office's own search
+  wasn't run. A common phrase, and no trademark for it turned up. Two small video games on itch.io have the name (one from a 2026 jam, one
+  text game); neither is a board or property game or claims a mark. The bare word "Capitalism" was passed over: both US filings for it in games are dead
+  (registration 1,710,920, cancelled 1999; serial 74725456, abandoned 1997), but Enlight Software still sells business simulations
+  under it. The page says there is no tie. Have counsel look before it is ever sold or registered.
 - **Looks.** The square of forty spaces, the four railroads, the jail and the park are in the 1904 drawing. The commercial game's
   look is not: no coloured bands in sets, no street names, no corner pictures, no top-hatted man, none of its wording for its spaces.
 - This is a reading of public records, not a lawyer's opinion.
@@ -199,8 +204,8 @@ Friends playing a move at a time may want fewer times around: `tickets3` takes a
 
 ## 10. The page
 
-`/games/five-times-around`: against 1 to 3 computers with no account and the game in the link (`?g=`), or with friends
-(GAMES-WITH-FRIENDS.md), stored under the kind `five-times-around`. Both offer the same eight setups: with tickets or $100 and no tickets,
+`/games/late-stage-capitalism`: against 1 to 3 computers with no account and the game in the link (`?g=`), or with friends
+(GAMES-WITH-FRIENDS.md), stored under the kind `late-stage-capitalism`. Both offer the same eight setups: with tickets or $100 and no tickets,
 5, 3, 2 or 1 times around. A link made by hand may have up to nine.
 
 - **From the top:** whose turn it is and what it's about; what happened, newest first; the decision; where everyone stands; the

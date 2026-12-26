@@ -104,7 +104,7 @@ and one sentence per action for "what happened". Then it is added to `of_kind!` 
 - **Conquest** (built 2026-12-24): 2 to 6 seats, nothing hidden but the dice to come.
 - **Commons** (built 2026-12-24): 2 to 4 seats. What is public is in `DECKBUILDER.md` §11.
 - **Collection Deck** (built 2026-12-24): 2 seats. What is public is in `COLLECTION-DECK.md` §8.
-- **Five Times Around** (built 2026-12-25): 2 to 4 seats, nothing hidden but the dice to come. `LANDLORDS-GAME.md` §10.
+- **Late Stage Capitalism** (built 2026-12-25): 2 to 4 seats, nothing hidden but the dice to come. `LANDLORDS-GAME.md` §10.
 
 ## 8. Left out for now
 

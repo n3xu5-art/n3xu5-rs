@@ -555,3 +555,44 @@ async fn a_database_already_ahead_gets_the_same_shares() {
         assert_eq!(hidden, i64::from(ahead >= 47));
     }
 }
+
+/// The live server's own order (12-23): 0041 and 0043 went out alone, so everything else, 0042
+/// between them too, comes to it at once with the 12-30 build.
+#[tokio::test]
+async fn the_live_server_takes_everything_waiting_for_it() {
+    let in_order = at_0037().await;
+    fill(&in_order).await;
+    n3xu5_db::MIGRATOR.run(&in_order).await.unwrap();
+
+    let live = at_0037().await;
+    fill(&live).await;
+    let apart = Migrator {
+        migrations: Cow::Owned(
+            (n3xu5_db::MIGRATOR.iter())
+                .filter(|m| m.version <= 37 || [41, 43].contains(&m.version))
+                .cloned()
+                .collect(),
+        ),
+        ..Migrator::DEFAULT
+    };
+    apart.run(&live).await.unwrap();
+    exec(
+        &live,
+        "INSERT INTO media_links (id, user_id, upstream) VALUES (1, 1, 'http://100.64.0.1:8096')",
+    )
+    .await;
+
+    n3xu5_db::MIGRATOR.run(&live).await.unwrap();
+    assert_eq!(schema(&live).await, schema(&in_order).await);
+    assert_eq!(in_shares(&live).await, in_shares(&in_order).await);
+    let broken = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(&live)
+        .await
+        .unwrap();
+    assert!(broken.is_empty());
+    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media_links WHERE link_key IS NULL")
+        .fetch_one(&live)
+        .await
+        .unwrap();
+    assert_eq!(kept, 1);
+}

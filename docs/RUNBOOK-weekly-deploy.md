@@ -124,15 +124,14 @@ key opens among ones that do, and refuses while the key looks wrong.
 
 ## This week: 12-30
 
-Live is `887fe0c` (12-23), with migration 0037; the sealing key's fingerprint is on record, so
+Live is `0380c34` (12-23, late), with migrations to 0037, and 0041 and 0043; the sealing key's fingerprint is on record, so
 another key file is refused at start (above). A rollback goes no further back than `9fa86c4`
 (D-44 step 2 re-sealed every secret) and, past 0037, only by restoring the pre-deploy snapshot,
 as the command `redeploy.sh` prints does.
 
 The list is `docs/deploys/2026-12-30.md`, kept by the agents through the week and re-checked
-against `main` on Tuesday 12-29. Up to three migrations may ship, in this order and each its own
-yes: 0038 (one sharing model, #82, held for this window by Nova on 12-18), 0039 (Sneakernet
-mailboxes, #91), then role mail (#92). Before the window, run `PRAGMA foreign_key_check` on a
+against `main` on Tuesday 12-29; its first page has the risky changes and the order of the night. Eight migrations
+ship with the build: 0038, 0039, 0042 and 0044 to 0048 (and 0040 if role mail, #92, is let in). Before the window, run `PRAGMA foreign_key_check` on a
 copy of production with 0038 applied. Earlier windows are recorded in `docs/TEST-DEPLOY.md`.
 
 ## Separate steps: sign in through other providers (RS-129), each its own go

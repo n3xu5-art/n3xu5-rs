@@ -8,7 +8,7 @@
       "kind": "decide",
       "where": "anywhere",
       "title": "Answer the confirmations for the 12-30 deploy",
-      "why": "Nothing goes out on Wednesday past an unanswered confirmation. Up to three migrations may ship this time, each its own yes. Claude re-checks the list against main on Tuesday 12-29.",
+      "why": "Nothing goes out on Wednesday past an unanswered confirmation. Everything on main ships as one build, with eight migrations, so a no means taking that change out on Tuesday. Claude re-checks the list against main on Tuesday 12-29.",
       "due": "2026-12-29",
       "how": [
         {
@@ -16,10 +16,10 @@
           "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/deploys/2026-12-30.md"
         },
         {
-          "text": "Answer each migration on its own: 0038 (one sharing model, #82), then 0039 (Sneakernet mailboxes, #91) if it has merged, then role mail (#92) if it has merged."
+          "text": "Its first page, \"The night on one page\", has the five questions and the risky changes, riskiest first."
         },
         {
-          "text": "Answer the list in the chat with yes or not yet. A not yet on a migration holds it and every migration after it."
+          "text": "Answer the questions in the chat with yes or not yet."
         }
       ],
       "source": {

@@ -11,8 +11,9 @@ use axum::extract::{OriginalUri, Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use n3xu5_board::Rng;
+use n3xu5_board::commons::Commons;
 use n3xu5_board::conquest::Conquest;
-use n3xu5_board::deck::Illegal;
+use n3xu5_board::deck::{self, Illegal};
 use n3xu5_board::play::Play;
 use n3xu5_board::seat::{MAX_SEATS, Seat};
 use sqlx::SqlitePool;
@@ -64,6 +65,8 @@ macro_rules! of_kind {
     ($kind:expr, $f:ident ( $($arg:expr),* )) => {
         match $kind {
             Conquest::KIND => $f::<Conquest>($($arg),*),
+            Commons::KIND => $f::<Commons>($($arg),*),
+            deck::Game::KIND => $f::<deck::Game>($($arg),*),
             _ => Err(AppError::not_found()),
         }
     };
@@ -108,10 +111,12 @@ struct Room {
     table: Table,
     players: Vec<Player>,
     moves: Vec<Move>,
+    /// How many moves the operator lets a game hold.
+    most: usize,
 }
 
 impl Room {
-    async fn load(db: &SqlitePool, id: &str) -> Result<Option<Room>, AppError> {
+    async fn load(db: &SqlitePool, id: &str, l: &GameLimits) -> Result<Option<Room>, AppError> {
         // One transaction, so a move landing halfway can't be seen in one part and not another.
         let mut tx = db.begin().await?;
         let table: Option<Table> = sqlx::query_as("SELECT * FROM game_tables WHERE id = ?")
@@ -139,7 +144,13 @@ impl Room {
             table,
             players,
             moves,
+            most: l.friend_moves,
         }))
+    }
+
+    /// Whether it holds as many moves as it may, so nobody can play on.
+    fn full(&self) -> bool {
+        self.moves.len() >= self.most
     }
 
     fn of(&self, user: i64) -> Option<&Player> {
@@ -185,6 +196,7 @@ impl Room {
             names: names.collect(),
             base: format!("{PATH}/{}?", self.table.id),
             form: true,
+            away: me.away,
         }
     }
 
@@ -249,16 +261,18 @@ enum No {
 type Done<T = ()> = Result<Result<T, No>, AppError>;
 
 /// Play `mine` (a seat and its actions as text), then every computer's turn until somebody who is
-/// here is to act.
+/// here is to act, or the game holds `most` moves.
 fn step<G: Hosted>(
     table: &Table,
     moves: &[Move],
+    most: usize,
     people: &People,
     mine: Option<(u8, &str)>,
 ) -> Done<Step> {
     let no = |why| Ok(Err(No::Because(why)));
     let mut game: G = rebuild(table, moves, |_, _, _| {})?;
     let mut new = Vec::new();
+    let mut left = most.saturating_sub(moves.len());
     let mut play = |game: &mut G, seat: Seat, a: &G::Action| {
         let roll = roll()?;
         game.reseed(roll);
@@ -275,14 +289,19 @@ fn step<G: Hosted>(
             Ok(a) if !a.is_empty() => a,
             _ => return no("that isn't a move"),
         };
+        if actions.len() > left {
+            return no(FULL);
+        }
+        left -= actions.len();
         for a in &actions {
             if game.to_act() != Some(Seat(seat)) {
                 return no("it isn't your turn");
             }
             // A form is stored whole or not at all. One that rolled dice and then asked for what only
-            // a good roll allows could be sent again until it was: a roll must stand alone.
+            // a good roll allows could be sent again until it was: a roll must stand alone. So must
+            // a draw: a refusal would say what was drawn.
             if actions.len() > 1 && game.reveals(a) {
-                return no("one roll at a time");
+                return no("rolls and draws go one at a time");
             }
             if let Err(why) = play(&mut game, Seat(seat), a)? {
                 return no(why);
@@ -295,7 +314,8 @@ fn step<G: Hosted>(
             .filter(|(s, _)| game.alive(Seat(*s)))
             .peekable();
         // With everybody who's still in the game away, it waits for them.
-        if people.contains(&(seat.0, true))
+        if left == 0
+            || people.contains(&(seat.0, true))
             || (living.peek().is_some() && living.all(|(_, here)| !here))
         {
             break;
@@ -303,6 +323,7 @@ fn step<G: Hosted>(
         let stuck = || AppError::Internal("the computer has no move".into());
         let a = game.engine_action(1, 1).ok_or_else(stuck)?;
         play(&mut game, seat, &a)?.map_err(|_| stuck())?;
+        left -= 1;
     }
     Ok(Ok(Step {
         new,
@@ -312,10 +333,13 @@ fn step<G: Hosted>(
 
 /// [`step`] for the stored game, off the async workers.
 async fn stepped(room: &Room, people: People, mine: Option<(u8, String)>) -> Done<Step> {
-    let (table, moves) = (room.table.clone(), room.moves.clone());
+    let (table, moves, most) = (room.table.clone(), room.moves.clone(), room.most);
     blocking(move || {
         let mine = mine.as_ref().map(|(s, t)| (*s, t.as_str()));
-        of_kind!(table.kind.as_str(), step(&table, &moves, &people, mine))
+        of_kind!(
+            table.kind.as_str(),
+            step(&table, &moves, most, &people, mine)
+        )
     })
     .await
 }
@@ -407,6 +431,8 @@ async fn switch(db: &SqlitePool, room: &Room, player: &Player, away: bool) -> Do
     Ok(Ok(()))
 }
 
+const FULL: &str =
+    "This game holds as many moves as this site keeps for one, so nobody can play on.";
 const LATE: &str = "The game had already moved on. Here it is as it stands now.";
 const NOT_YOURS: &str = "That isn't yours to do here.";
 
@@ -425,6 +451,7 @@ async fn start(db: &SqlitePool, room: &Room) -> Done {
         table,
         players,
         moves: Vec::new(),
+        most: room.most,
     };
     let step = match stepped(&dealt, dealt.people(), None).await? {
         Ok(s) => s,
@@ -628,7 +655,7 @@ fn choices() -> Vec<(String, String)> {
         each.map(|(v, words)| (format!("{}.{v}", G::KIND), format!("{}: {words}", G::TITLE)))
             .collect()
     }
-    of::<Conquest>()
+    [of::<Conquest>(), of::<Commons>(), of::<deck::Game>()].concat()
 }
 
 pub async fn list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
@@ -761,11 +788,14 @@ pub async fn create(
     let (sess, form) = try_r!(posted(app, PATH, &headers, &body));
     let (kind, setup) = field(&form, "game").split_once('.').unwrap_or_default();
     let seats: u8 = field(&form, "seats").parse().unwrap_or(0);
-    fn fits<G: Hosted>(setup: &str, seats: u8) -> Result<bool, AppError> {
-        Ok(G::deal(0, setup, seats).is_ok())
+    fn fits<G: Hosted>(setup: &str, seats: u8) -> Result<Result<(), Illegal>, AppError> {
+        Ok(G::deal(0, setup, seats).map(|_| ()))
     }
-    if !of_kind!(kind, fits(setup, seats))? {
-        return Err(AppError::new(StatusCode::BAD_REQUEST, "no such game"));
+    if let Err(why) = of_kind!(kind, fits(setup, seats))? {
+        let note = format!("That game can't be set up: {why}.");
+        let mut page = list_page(&state, &sess, &note).await?;
+        *page.status_mut() = StatusCode::BAD_REQUEST;
+        return Ok(page);
     }
     let db = state.db().await;
     let mut id = [0u8; 16];
@@ -816,12 +846,12 @@ async fn show(
     note: &str,
 ) -> Result<Response, AppError> {
     let db = state.db().await;
-    if let Some(room) = Room::load(&db, id).await?
+    if let Some(room) = Room::load(&db, id, l).await?
         && room.of(sess.user_id.0).is_some()
     {
         settle(&db, &room).await?;
     }
-    let Some(room) = Room::load(&db, id).await? else {
+    let Some(room) = Room::load(&db, id, l).await? else {
         return Ok(no_such(sess));
     };
     let Some(me) = room.of(sess.user_id.0).cloned() else {
@@ -836,6 +866,11 @@ async fn show(
         return Ok(lobby(&room, sess, &me, &link, note));
     }
     let overdue = room.overdue(l);
+    let note = if note.is_empty() && room.running() && room.full() {
+        FULL
+    } else {
+        note
+    };
     let (uri, note) = (uri.clone(), note.to_string());
     let body = blocking(move || {
         of_kind!(
@@ -981,7 +1016,7 @@ fn board<G: Hosted>(
 
     let path = room.path();
     let rev = room.table.rev;
-    let asked = query(uri, "p").filter(|_| game.to_act() == Some(eyes.me));
+    let asked = query(uri, "p").filter(|_| eyes.to_move(game.to_act()));
     let asked = asked.and_then(|p| match &G::read(&p).ok()?[..] {
         [a] if game.legal().contains(a) => Some(format!(
             "<p>{}? {} <a href=\"{path}\">not now</a></p>\n",
@@ -1055,7 +1090,7 @@ pub async fn act(
     let mut done = Err(No::Raced);
     // A few goes, so somebody else stepping away or back meanwhile doesn't cost anyone their move.
     for _ in 0..RACES {
-        let Some(room) = Room::load(&db, &id).await? else {
+        let Some(room) = Room::load(&db, &id, &l).await? else {
             return Ok(no_such(&sess));
         };
         if room.of(sess.user_id.0).is_none() && room.table.started_at.is_some() {

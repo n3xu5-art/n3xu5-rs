@@ -103,15 +103,25 @@ async fn the_credit_line_is_on_the_page() {
     }
 }
 
-#[test]
-fn the_page_says_what_your_own_move_did() {
-    // The engine records the human's move in words, solves included, for the status line.
-    let mut g = n3xu5_board::deck::Game::new(7);
-    let a = g.legal()[0];
-    g.play(a).unwrap();
-    assert!(
-        g.human_note
-            .as_deref()
-            .is_some_and(|n| n.starts_with("You "))
-    );
+#[tokio::test]
+async fn the_page_says_what_the_last_move_and_its_answer_did() {
+    let mut c = coop_guest().await;
+    for (g, said) in [
+        (
+            "0000000000000063.",
+            "Your move. Commit a method to a problem that shares an aspect with it, play an obstacle, or swap cards. Score: you 0, the computer 0.",
+        ),
+        (
+            "0000000000000063.304131305221324132401190",
+            "You played Careless briefing: the computer discarded Radar signature. The computer committed Crowd movement sensors to B. Score: you 3, the computer 4.",
+        ),
+        (
+            "0000000000000001.31214000413031229140204081613101713250111102f0",
+            "You passed. The game is over: the computer wins. Score: you 2, the computer 13.",
+        ),
+    ] {
+        let page = c.get(&format!("/games/collection?g={g}")).await;
+        let status = format!("<p role=\"status\">{said}</p>");
+        assert!(page.body.contains(&status), "{said}\n{}", page.body);
+    }
 }

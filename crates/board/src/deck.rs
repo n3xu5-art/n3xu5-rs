@@ -1,17 +1,15 @@
 //! Collection Deck, n3xu5 edition: a two-player card game about which way of collecting
-//! intelligence suits which question (`docs/design/COLLECTION-DECK.md`). You, against the
-//! computer, with no hidden state: a game is a seed plus the human's moves, and replaying them
-//! gives the same game every time.
+//! intelligence suits which question (`docs/design/COLLECTION-DECK.md`). The two seats have the same
+//! rules, and either may be a person or the computer; seat 0 goes first.
 //!
-//! No dependencies and no I/O. The cards are data (the tables below), the rules are
-//! [`Game::apply`] and [`Game::legal`], and the computer's choices come from [`Game::computer_move`].
+//! No dependencies and no I/O. The cards are data (the tables below) and the rules are [`Game`]'s
+//! [`Play`]. In a link the game is a seed plus seat 0's moves, with the computer in seat 1
+//! ([`replay`]), and replaying them gives the same game every time.
 
 pub use crate::Rng;
+use crate::play::Play;
+use crate::seat::{Placing, Seat};
 
-/// The side to move first, and the side the web page plays.
-pub const HUMAN: usize = 0;
-/// The side [`Game::computer_move`] plays on its turn.
-pub const COMPUTER: usize = 1;
 /// How many cards a hand is topped up to.
 pub const HAND: usize = 5;
 /// Problems face up at once.
@@ -559,7 +557,7 @@ pub const OBSTACLES: [Obstacle; 9] = [
 ];
 
 /// A card in a hand or the draw pile: an index into [`METHODS`] or [`OBSTACLES`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Card {
     Method(usize),
     Obstacle(usize),
@@ -640,25 +638,16 @@ impl Action {
     }
 }
 
-/// `<seed as 16 lowercase hex>.<two characters per action>`.
-pub fn encode(seed: u64, actions: &[Action]) -> String {
-    let mut out = format!("{seed:016x}.");
-    for a in actions {
-        let (x, y) = a.code();
-        out.push(DIGITS[x] as char);
-        out.push(DIGITS[y] as char);
-    }
-    out
+/// An action as two characters.
+pub fn encode_action(a: &Action) -> String {
+    let (x, y) = a.code();
+    [DIGITS[x] as char, DIGITS[y] as char].iter().collect()
 }
 
-pub fn decode(s: &str) -> Result<(u64, Vec<Action>), Illegal> {
-    let (seed, rest) = s.split_once('.').ok_or(Illegal("no seed"))?;
-    if seed.len() != 16 || !seed.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
-        return Err(Illegal("bad seed"));
-    }
-    let seed = u64::from_str_radix(seed, 16).map_err(|_| Illegal("bad seed"))?;
-    let bytes = rest.as_bytes();
-    if bytes.len() % 2 != 0 {
+/// Read actions from text made by [`encode_action`].
+pub fn decode_actions(s: &str) -> Result<Vec<Action>, Illegal> {
+    let bytes = s.as_bytes();
+    if !bytes.len().is_multiple_of(2) {
         return Err(Illegal("half a move"));
     }
     let mut actions = Vec::with_capacity(bytes.len() / 2);
@@ -667,15 +656,30 @@ pub fn decode(s: &str) -> Result<(u64, Vec<Action>), Illegal> {
         let b = digit(pair[1]).ok_or(Illegal("bad move"))?;
         actions.push(Action::from_code(a, b)?);
     }
-    Ok((seed, actions))
+    Ok(actions)
 }
 
-/// Decode `s`, then play every human move (each followed by the computer's), refusing the first
-/// illegal one.
+/// `<seed as 16 lowercase hex>.<two characters per action>`.
+pub fn encode(seed: u64, actions: &[Action]) -> String {
+    let moves: String = actions.iter().map(encode_action).collect();
+    format!("{seed:016x}.{moves}")
+}
+
+pub fn decode(s: &str) -> Result<(u64, Vec<Action>), Illegal> {
+    let (seed, rest) = s.split_once('.').ok_or(Illegal("no seed"))?;
+    if seed.len() != 16 || !seed.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(Illegal("bad seed"));
+    }
+    let seed = u64::from_str_radix(seed, 16).map_err(|_| Illegal("bad seed"))?;
+    Ok((seed, decode_actions(rest)?))
+}
+
+/// Decode `s`, then play every one of seat 0's moves, each followed by the computer's, refusing the
+/// first illegal one.
 pub fn replay(s: &str) -> Result<Game, Illegal> {
     let (seed, actions) = decode(s)?;
     let mut game = Game::new(seed);
-    for a in actions {
+    for a in &actions {
         game.play(a)?;
     }
     Ok(game)
@@ -684,46 +688,98 @@ pub fn replay(s: &str) -> Result<Game, Illegal> {
 // ---------------------------------------------------------------------------------------------
 // The game
 
-/// A problem face up, with what each side has put on it.
-#[derive(Debug, Clone)]
+/// A problem face up, with what each seat has put on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slot {
     pub problem: usize,
-    /// Method indices, in the order committed, per side.
+    /// Method indices, in the order committed, per seat.
     pub committed: [Vec<usize>; 2],
-    /// Deceptions in force against each side here.
+    /// Deceptions in force against each seat here.
     pub deception: [u32; 2],
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
-    Human,
-    Computer,
-    Draw,
+impl Slot {
+    fn problem(&self) -> &'static Problem {
+        &PROBLEMS[self.problem]
+    }
+
+    /// A seat's effort here, as if it had also committed `extra`.
+    fn effort_with(&self, seat: usize, extra: Option<usize>) -> u32 {
+        let methods = self.committed[seat].iter().chain(extra.iter());
+        let total: u32 = methods
+            .map(|&m| {
+                let favoured = METHODS[m].discipline == self.problem().favoured;
+                METHODS[m].strength + u32::from(favoured)
+            })
+            .sum();
+        total.saturating_sub(2 * self.deception[seat])
+    }
+
+    pub fn effort(&self, seat: usize) -> u32 {
+        self.effort_with(seat, None)
+    }
+
+    /// The aspects a seat's methods here speak to, as a mask, as if it had also committed `extra`.
+    fn covered_with(&self, seat: usize, extra: Option<usize>) -> u8 {
+        let methods = self.committed[seat].iter().chain(extra.iter());
+        methods.fold(0, |acc, &m| acc | METHODS[m].aspects)
+    }
+
+    pub fn covered(&self, seat: usize) -> u8 {
+        self.covered_with(seat, None)
+    }
+
+    fn solved_by(&self, seat: usize, extra: Option<usize>) -> bool {
+        let p = self.problem();
+        self.effort_with(seat, extra) >= p.target
+            && self.covered_with(seat, extra) & p.need == p.need
+    }
+
+    fn takes(&self, method: usize) -> bool {
+        METHODS[method].aspects & self.problem().need != 0
+    }
 }
 
+/// A game in progress or finished. Its hands and piles are private: a page gets a seat's [`View`].
 #[derive(Debug, Clone)]
 pub struct Game {
-    pub seed: u64,
     rng: Rng,
     /// Draw pile; the top is the end.
-    pub draw: Vec<Card>,
+    draw: Vec<Card>,
     /// Problems not yet face up; the next is the end.
-    pub problems: Vec<usize>,
-    pub slots: [Option<Slot>; SLOTS],
-    pub hands: [Vec<Card>; 2],
-    pub discard: Vec<Card>,
-    pub score: [u32; 2],
-    /// Problems solved, in order, with the side that solved each.
-    pub solved: Vec<(usize, usize)>,
-    /// Whose turn: [`HUMAN`] or [`COMPUTER`].
-    pub turn: usize,
+    problems: Vec<usize>,
+    slots: [Option<Slot>; SLOTS],
+    hands: [Vec<Card>; 2],
+    discard: Vec<Card>,
+    score: [u32; 2],
+    solved: Vec<(usize, usize)>,
+    /// Whose turn, 0 or 1.
+    turn: usize,
     /// Passes in a row.
     idle: u32,
     over: bool,
-    /// What the computer did in the last [`Game::play`], in words.
-    pub computer_note: Option<String>,
-    /// What the human's last move did, in words ("You solved …" included).
-    pub human_note: Option<String>,
+    lost: Option<Card>,
+}
+
+/// The game as one seat may see it: its own hand, and of the rest only what lies face up and how many
+/// cards are where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    pub seat: Seat,
+    pub to_act: Option<Seat>,
+    /// This seat's own hand.
+    pub hand: Vec<Card>,
+    /// How many cards each seat holds.
+    pub held: [usize; 2],
+    /// How many cards are left to draw.
+    pub pile: usize,
+    pub slots: [Option<Slot>; SLOTS],
+    pub score: [u32; 2],
+    /// Problems solved, in order, with the seat that solved each.
+    pub solved: Vec<(usize, usize)>,
+    /// The card the last action, a Denial or a Leak, took from the other seat, face up.
+    pub lost: Option<Card>,
+    pub placing: Option<Placing>,
 }
 
 pub fn slot_letter(slot: usize) -> char {
@@ -741,7 +797,6 @@ impl Game {
         let mut problems: Vec<usize> = (0..PROBLEMS.len()).collect();
         rng.shuffle(&mut problems);
         let mut game = Game {
-            seed,
             rng,
             draw,
             problems,
@@ -750,18 +805,28 @@ impl Game {
             discard: Vec::new(),
             score: [0, 0],
             solved: Vec::new(),
-            turn: HUMAN,
+            turn: 0,
             idle: 0,
             over: false,
-            computer_note: None,
-            human_note: None,
+            lost: None,
         };
         for slot in 0..SLOTS {
             game.deal(slot);
         }
-        game.top_up(HUMAN);
-        game.top_up(COMPUTER);
+        game.top_up(0);
+        game.top_up(1);
         game
+    }
+
+    /// From here on every card drawn, problem dealt and Leak comes from `seed`, and from nothing
+    /// earlier: both piles are put in order and shuffled again with it. A server that reseeds before
+    /// each action never holds a draw decided before it's made. A link's replay doesn't use this.
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = Rng::new(seed);
+        self.draw.sort();
+        self.rng.shuffle(&mut self.draw);
+        self.problems.sort();
+        self.rng.shuffle(&mut self.problems);
     }
 
     fn deal(&mut self, slot: usize) {
@@ -781,291 +846,37 @@ impl Game {
         }
     }
 
-    /// `side`'s effort on `slot`, as if it had also committed `extra`.
-    pub fn effort_with(&self, side: usize, slot: usize, extra: Option<usize>) -> u32 {
-        let Some(s) = &self.slots[slot] else {
-            return 0;
-        };
-        let favoured = PROBLEMS[s.problem].favoured;
-        let mut total: i64 = 0;
-        for &m in s.committed[side].iter().chain(extra.iter()) {
-            total += METHODS[m].strength as i64;
-            if METHODS[m].discipline == favoured {
-                total += 1;
-            }
+    /// `seat` has solved `slot`: score it, discard what was committed, deal the next problem.
+    fn solve(&mut self, seat: usize, slot: usize) {
+        if let Some(s) = self.slots[slot].take() {
+            self.score[seat] += s.problem().points;
+            self.solved.push((s.problem, seat));
+            let committed = s.committed.iter().flatten();
+            self.discard.extend(committed.map(|m| Card::Method(*m)));
+            self.deal(slot);
         }
-        total -= 2 * s.deception[side] as i64;
-        total.max(0) as u32
     }
 
-    pub fn effort(&self, side: usize, slot: usize) -> u32 {
-        self.effort_with(side, slot, None)
+    /// The computer in a link. It looks at the hand it plays against, as it always has: old links
+    /// replay through it, and there the other hand is in the link anyway.
+    fn link_move(&self) -> Action {
+        let theirs = self.hands[1 - self.turn].iter();
+        let methods = theirs.filter_map(|c| match c {
+            Card::Method(m) => Some(*m),
+            Card::Obstacle(_) => None,
+        });
+        self.choose(&methods.collect::<Vec<_>>())
     }
 
-    /// The aspects `side`'s methods on `slot` speak to, as a mask, as if it had also committed `extra`.
-    pub fn covered_with(&self, side: usize, slot: usize, extra: Option<usize>) -> u8 {
-        let Some(s) = &self.slots[slot] else {
-            return 0;
-        };
-        s.committed[side]
-            .iter()
-            .chain(extra.iter())
-            .fold(0, |acc, &m| acc | METHODS[m].aspects)
-    }
-
-    pub fn covered(&self, side: usize, slot: usize) -> u8 {
-        self.covered_with(side, slot, None)
-    }
-
-    fn would_solve(&self, side: usize, slot: usize, extra: Option<usize>) -> bool {
-        let Some(s) = &self.slots[slot] else {
-            return false;
-        };
-        let p = &PROBLEMS[s.problem];
-        self.effort_with(side, slot, extra) >= p.target
-            && self.covered_with(side, slot, extra) & p.need == p.need
-    }
-
-    fn can_commit(&self, method: usize, slot: usize) -> bool {
-        self.slots[slot]
-            .as_ref()
-            .is_some_and(|s| METHODS[method].aspects & PROBLEMS[s.problem].need != 0)
-    }
-
-    pub fn outcome(&self) -> Option<Outcome> {
-        if !self.over {
-            return None;
-        }
-        let [h, c] = self.score;
-        let count = |side| self.solved.iter().filter(|(_, s)| *s == side).count();
-        Some(match h.cmp(&c).then(count(HUMAN).cmp(&count(COMPUTER))) {
-            std::cmp::Ordering::Greater => Outcome::Human,
-            std::cmp::Ordering::Less => Outcome::Computer,
-            std::cmp::Ordering::Equal => Outcome::Draw,
-        })
-    }
-
-    /// Every action the side to move may take.
-    pub fn legal(&self) -> Vec<Action> {
-        if self.over {
-            return Vec::new();
-        }
-        let me = self.turn;
-        let them = 1 - me;
-        let mut out = Vec::new();
-        let hand = &self.hands[me];
-        for (i, card) in hand.iter().enumerate() {
-            match *card {
-                Card::Method(m) => {
-                    for slot in 0..SLOTS {
-                        if self.can_commit(m, slot) {
-                            out.push(Action::Commit { hand: i, slot });
-                        }
-                    }
-                }
-                Card::Obstacle(o) => match OBSTACLES[o].kind {
-                    Kind::Denial | Kind::Deception => {
-                        for slot in 0..SLOTS {
-                            if self.slots[slot]
-                                .as_ref()
-                                .is_some_and(|s| !s.committed[them].is_empty())
-                            {
-                                out.push(Action::Obstacle { hand: i, slot });
-                            }
-                        }
-                    }
-                    Kind::Leak => {
-                        if !self.hands[them].is_empty() {
-                            out.push(Action::Obstacle { hand: i, slot: 0 });
-                        }
-                    }
-                },
-            }
-        }
-        if !self.draw.is_empty() {
-            for i in 0..hand.len() {
-                out.push(Action::Refresh {
-                    first: i,
-                    second: None,
-                });
-                for j in i + 1..hand.len() {
-                    out.push(Action::Refresh {
-                        first: i,
-                        second: Some(j),
-                    });
-                }
-            }
-        }
-        let stuck = !out
-            .iter()
-            .any(|a| matches!(a, Action::Commit { .. } | Action::Refresh { .. }));
-        if stuck {
-            out.push(Action::Pass);
-        }
-        out
-    }
-
-    /// Take one action for the side to move. Returns what happened, in words.
-    pub fn apply(&mut self, action: Action) -> Result<String, Illegal> {
-        if self.over {
-            return Err(Illegal("the game is over"));
-        }
-        if !self.legal().contains(&action) {
-            return Err(Illegal("not a legal move"));
-        }
-        let me = self.turn;
-        let them = 1 - me;
-        let who = if me == HUMAN { "You" } else { "The computer" };
-        let theirs = if me == HUMAN {
-            "the computer's"
-        } else {
-            "your"
-        };
-        let note = match action {
-            Action::Pass => {
-                self.idle += 1;
-                format!("{who} passed.")
-            }
-            Action::Commit { hand, slot } => {
-                self.idle = 0;
-                let Card::Method(m) = self.hands[me].remove(hand) else {
-                    return Err(Illegal("not a method"));
-                };
-                if let Some(s) = self.slots[slot].as_mut() {
-                    s.committed[me].push(m);
-                }
-                let mut text = format!(
-                    "{who} committed {} to {}.",
-                    METHODS[m].name,
-                    slot_letter(slot)
-                );
-                if self.would_solve(me, slot, None) {
-                    text.push(' ');
-                    text.push_str(&self.solve(me, slot));
-                }
-                text
-            }
-            Action::Obstacle { hand, slot } => {
-                self.idle = 0;
-                let Card::Obstacle(o) = self.hands[me].remove(hand) else {
-                    return Err(Illegal("not an obstacle"));
-                };
-                self.discard.push(Card::Obstacle(o));
-                let ob = &OBSTACLES[o];
-                let at = slot_letter(slot);
-                match ob.kind {
-                    Kind::Denial => {
-                        let mut lost = None;
-                        if let Some(s) = self.slots[slot].as_mut() {
-                            let mut best: Option<usize> = None;
-                            for (pos, &m) in s.committed[them].iter().enumerate() {
-                                let stronger = best.is_none_or(|b| {
-                                    METHODS[m].strength > METHODS[s.committed[them][b]].strength
-                                });
-                                if stronger {
-                                    best = Some(pos);
-                                }
-                            }
-                            if let Some(pos) = best {
-                                lost = Some(s.committed[them].remove(pos));
-                            }
-                        }
-                        match lost {
-                            Some(m) => {
-                                self.discard.push(Card::Method(m));
-                                format!(
-                                    "{who} played {} against {theirs} commitment on {at}: {} was discarded.",
-                                    ob.name, METHODS[m].name
-                                )
-                            }
-                            None => format!("{who} played {}.", ob.name),
-                        }
-                    }
-                    Kind::Deception => {
-                        if let Some(s) = self.slots[slot].as_mut() {
-                            s.deception[them] += 1;
-                        }
-                        format!(
-                            "{who} played {} against {theirs} effort on {at}: it counts 2 less until solved.",
-                            ob.name
-                        )
-                    }
-                    Kind::Leak => {
-                        let n = self.hands[them].len() as u64;
-                        if n > 0 {
-                            let pick = self.rng.below(n) as usize;
-                            let lost = self.hands[them].remove(pick);
-                            self.discard.push(lost);
-                            format!(
-                                "{who} played {}: {} discarded {}.",
-                                ob.name,
-                                if me == HUMAN { "the computer" } else { "you" },
-                                lost.name()
-                            )
-                        } else {
-                            format!("{who} played {}.", ob.name)
-                        }
-                    }
-                }
-            }
-            Action::Refresh { first, second } => {
-                self.idle = 0;
-                let mut gone = vec![first];
-                gone.extend(second);
-                // Highest position first, so the lower one doesn't move.
-                gone.sort_unstable_by(|a, b| b.cmp(a));
-                for pos in &gone {
-                    let card = self.hands[me].remove(*pos);
-                    self.discard.push(card);
-                }
-                format!(
-                    "{who} swapped {} card{} from hand.",
-                    gone.len(),
-                    if gone.len() == 1 { "" } else { "s" }
-                )
-            }
-        };
-        self.top_up(me);
-        self.turn = them;
-        if self.slots.iter().all(Option::is_none) || self.idle >= 2 {
-            self.over = true;
-        }
-        Ok(note)
-    }
-
-    /// `side` has solved `slot`: score it, discard what was committed, deal the next problem.
-    fn solve(&mut self, side: usize, slot: usize) -> String {
-        let Some(s) = self.slots[slot].take() else {
-            return String::new();
-        };
-        let p = &PROBLEMS[s.problem];
-        self.score[side] += p.points;
-        self.solved.push((s.problem, side));
-        for list in &s.committed {
-            self.discard.extend(list.iter().map(|m| Card::Method(*m)));
-        }
-        self.deal(slot);
-        format!(
-            "{} solved {} for {} point{}.",
-            if side == HUMAN { "You" } else { "The computer" },
-            p.name,
-            p.points,
-            if p.points == 1 { "" } else { "s" }
-        )
-    }
-
-    /// The computer's choice for the side to move (§2): a commit that solves now, most points
-    /// first; an obstacle where the opponent is one small card from solving; the commit that
-    /// leaves it nearest a solve; refreshing its two weakest cards; pass. Deterministic.
-    pub fn computer_move(&self) -> Action {
+    /// The computer's choice for the seat to act (§2): a commit that solves now, most points first;
+    /// an obstacle where one small card of `theirs`, the methods the other seat might hold, would
+    /// solve; the commit that leaves it nearest a solve; refreshing its two weakest cards; pass.
+    /// Deterministic.
+    fn choose(&self, theirs: &[usize]) -> Action {
         let legal = self.legal();
         let me = self.turn;
         let them = 1 - me;
-        let points = |slot: usize| {
-            self.slots[slot]
-                .as_ref()
-                .map_or(0, |s| PROBLEMS[s.problem].points)
-        };
+        let points = |slot: usize| self.slots[slot].as_ref().map_or(0, |s| s.problem().points);
         let method_at = |hand: usize| match self.hands[me][hand] {
             Card::Method(m) => m,
             Card::Obstacle(_) => usize::MAX,
@@ -1074,7 +885,8 @@ impl Game {
         let mut best: Option<(u32, Action)> = None;
         for a in &legal {
             if let Action::Commit { hand, slot } = *a
-                && self.would_solve(me, slot, Some(method_at(hand)))
+                && let Some(s) = &self.slots[slot]
+                && s.solved_by(me, Some(method_at(hand)))
                 && best.is_none_or(|(p, _)| points(slot) > p)
             {
                 best = Some((points(slot), *a));
@@ -1092,14 +904,9 @@ impl Game {
             if s.committed[them].is_empty() {
                 continue;
             }
-            let near = self.hands[them].iter().any(|c| match *c {
-                Card::Method(m) => {
-                    METHODS[m].strength <= 2
-                        && self.can_commit(m, slot)
-                        && self.would_solve(them, slot, Some(m))
-                }
-                Card::Obstacle(_) => false,
-            });
+            let near = theirs
+                .iter()
+                .any(|&m| METHODS[m].strength <= 2 && s.takes(m) && s.solved_by(them, Some(m)));
             if near && threat.is_none_or(|(p, _)| points(slot) > p) {
                 threat = Some((points(slot), slot));
             }
@@ -1127,9 +934,9 @@ impl Game {
                 let Some(s) = &self.slots[slot] else {
                     continue;
                 };
-                let p = &PROBLEMS[s.problem];
-                let gap = p.target.saturating_sub(self.effort_with(me, slot, Some(m)));
-                let missing = (p.need & !self.covered_with(me, slot, Some(m))).count_ones();
+                let p = s.problem();
+                let gap = p.target.saturating_sub(s.effort_with(me, Some(m)));
+                let missing = (p.need & !s.covered_with(me, Some(m))).count_ones();
                 let key = (gap + missing, std::cmp::Reverse(p.points));
                 if nearest.is_none_or(|(k, _)| key < k) {
                     nearest = Some((key, *a));
@@ -1161,20 +968,192 @@ impl Game {
         Action::Pass
     }
 
-    /// The human's action, then the computer's reply (and so on while it is the computer's turn
-    /// and the game goes on).
-    pub fn play(&mut self, human: Action) -> Result<(), Illegal> {
-        if self.turn != HUMAN {
-            return Err(Illegal("not your turn"));
+    /// Seat 0's action in a link, then the computer's reply. Returns each action with the game it was
+    /// taken in.
+    pub fn play(&mut self, a: &Action) -> Result<Vec<(Game, Action)>, Illegal> {
+        let mut done = vec![(self.clone(), *a)];
+        self.apply(a)?;
+        if self.to_act() == Some(Seat(1)) {
+            let reply = self.link_move();
+            done.push((self.clone(), reply));
+            self.apply(&reply)?;
         }
-        self.computer_note = None;
-        self.human_note = Some(self.apply(human)?);
-        while !self.over && self.turn == COMPUTER {
-            let action = self.computer_move();
-            let note = self.apply(action)?;
-            self.computer_note = Some(note);
+        Ok(done)
+    }
+}
+
+impl Play for Game {
+    type Action = Action;
+    type View = View;
+
+    fn seats(&self) -> u8 {
+        2
+    }
+
+    fn to_act(&self) -> Option<Seat> {
+        (!self.over).then_some(Seat(self.turn as u8))
+    }
+
+    fn legal(&self) -> Vec<Action> {
+        if self.over {
+            return Vec::new();
         }
+        let them = 1 - self.turn;
+        let mut out = Vec::new();
+        let hand = &self.hands[self.turn];
+        for (i, card) in hand.iter().enumerate() {
+            for (slot, s) in self.slots.iter().enumerate() {
+                let Some(s) = s else { continue };
+                match *card {
+                    Card::Method(m) if s.takes(m) => out.push(Action::Commit { hand: i, slot }),
+                    Card::Obstacle(o)
+                        if OBSTACLES[o].kind != Kind::Leak && !s.committed[them].is_empty() =>
+                    {
+                        out.push(Action::Obstacle { hand: i, slot });
+                    }
+                    _ => {}
+                }
+            }
+            if let Card::Obstacle(o) = *card
+                && OBSTACLES[o].kind == Kind::Leak
+                && !self.hands[them].is_empty()
+            {
+                out.push(Action::Obstacle { hand: i, slot: 0 });
+            }
+        }
+        if !self.draw.is_empty() {
+            for first in 0..hand.len() {
+                let others = (first + 1..hand.len()).map(Some);
+                for second in std::iter::once(None).chain(others) {
+                    out.push(Action::Refresh { first, second });
+                }
+            }
+        }
+        let stuck = !out
+            .iter()
+            .any(|a| matches!(a, Action::Commit { .. } | Action::Refresh { .. }));
+        if stuck {
+            out.push(Action::Pass);
+        }
+        out
+    }
+
+    fn apply(&mut self, a: &Action) -> Result<(), Illegal> {
+        if self.over {
+            return Err(Illegal("the game is over"));
+        }
+        if !self.legal().contains(a) {
+            return Err(Illegal("not a legal move"));
+        }
+        let me = self.turn;
+        let them = 1 - me;
+        self.lost = None;
+        self.idle = match a {
+            Action::Pass => self.idle + 1,
+            _ => 0,
+        };
+        match *a {
+            Action::Pass => {}
+            Action::Commit { hand, slot } => {
+                if let Card::Method(m) = self.hands[me].remove(hand)
+                    && let Some(s) = self.slots[slot].as_mut()
+                {
+                    s.committed[me].push(m);
+                    if s.solved_by(me, None) {
+                        self.solve(me, slot);
+                    }
+                }
+            }
+            Action::Obstacle { hand, slot } => {
+                let card = self.hands[me].remove(hand);
+                self.discard.push(card);
+                let kind = match card {
+                    Card::Obstacle(o) => OBSTACLES[o].kind,
+                    Card::Method(_) => return Err(Illegal("not an obstacle")),
+                };
+                match (kind, self.slots[slot].as_mut()) {
+                    (Kind::Denial, Some(s)) => {
+                        // The strongest, and the first of equals.
+                        let theirs = &mut s.committed[them];
+                        let best = (0..theirs.len())
+                            .rev()
+                            .max_by_key(|&i| METHODS[theirs[i]].strength);
+                        self.lost = best.map(|i| Card::Method(theirs.remove(i)));
+                    }
+                    (Kind::Deception, Some(s)) => s.deception[them] += 1,
+                    (Kind::Leak, _) => {
+                        let n = self.hands[them].len() as u64;
+                        let pick = self.rng.below(n) as usize;
+                        self.lost = Some(self.hands[them].remove(pick));
+                    }
+                    (_, None) => {}
+                }
+                self.discard.extend(self.lost);
+            }
+            Action::Refresh { first, second } => {
+                // Highest position first, so the lower one doesn't move.
+                for pos in second.into_iter().chain([first]) {
+                    let card = self.hands[me].remove(pos);
+                    self.discard.push(card);
+                }
+            }
+        }
+        self.top_up(me);
+        self.turn = them;
+        self.over = self.slots.iter().all(Option::is_none) || self.idle >= 2;
         Ok(())
+    }
+
+    fn view(&self, seat: Seat) -> View {
+        View {
+            seat,
+            to_act: self.to_act(),
+            hand: self
+                .hands
+                .get(usize::from(seat.0))
+                .cloned()
+                .unwrap_or_default(),
+            held: [self.hands[0].len(), self.hands[1].len()],
+            pile: self.draw.len(),
+            slots: self.slots.clone(),
+            score: self.score,
+            solved: self.solved.clone(),
+            lost: self.lost,
+            placing: self.placing(),
+        }
+    }
+
+    /// Most points, then most problems solved, then a draw.
+    fn placing(&self) -> Option<Placing> {
+        if !self.over {
+            return None;
+        }
+        let of = |seat| {
+            let count = self.solved.iter().filter(|(_, s)| *s == seat).count();
+            (self.score[seat], count)
+        };
+        Some(match of(0).cmp(&of(1)) {
+            std::cmp::Ordering::Greater => Placing::win(Seat(0), Seat(1)),
+            std::cmp::Ordering::Less => Placing::win(Seat(1), Seat(0)),
+            std::cmp::Ordering::Equal => Placing::draw(Seat(0), Seat(1)),
+        })
+    }
+
+    /// The computer from what its own seat sees: the other seat might hold any method that isn't in
+    /// its hand or on the table. It doesn't search, so depth and budget are ignored.
+    fn engine_action(&self, _depth: u32, _budget: u32) -> Option<Action> {
+        self.to_act()?;
+        let mine = &self.hands[self.turn];
+        let out = |m: &usize| {
+            mine.contains(&Card::Method(*m))
+                || self
+                    .slots
+                    .iter()
+                    .flatten()
+                    .any(|s| s.committed.iter().flatten().any(|c| c == m))
+        };
+        let unseen: Vec<usize> = (0..METHODS.len()).filter(|m| !out(m)).collect();
+        Some(self.choose(&unseen))
     }
 }
 
@@ -1185,13 +1164,129 @@ mod tests {
     fn cvc(seed: u64) -> Game {
         let mut g = Game::new(seed);
         let mut steps = 0;
-        while g.outcome().is_none() {
-            let a = g.computer_move();
-            g.apply(a).expect("the computer plays legal moves");
+        while let Some(a) = g.engine_action(1, 1) {
+            g.apply(&a).expect("the computer plays legal moves");
             steps += 1;
             assert!(steps < 2_000, "seed {seed} did not end");
         }
         g
+    }
+
+    /// Every position of some games played at random.
+    fn positions(mut each: impl FnMut(&Game, &mut Rng)) {
+        for seed in 0..60 {
+            let mut rng = Rng::new(seed);
+            let mut g = Game::new(seed);
+            while g.placing().is_none() {
+                each(&g, &mut rng);
+                let mut legal = g.legal();
+                if rng.below(8) > 0 && !matches!(legal[0], Action::Refresh { .. }) {
+                    legal.retain(|a| !matches!(a, Action::Refresh { .. }));
+                }
+                g.reseed(rng.next_u64());
+                g.apply(&legal[rng.below(legal.len() as u64) as usize])
+                    .expect("legal");
+            }
+        }
+    }
+
+    /// The game with every card the seat can't see, or that its page doesn't show, dealt again.
+    fn dealt(g: &Game, seat: usize, rng: &mut Rng) -> Game {
+        let mut g = g.clone();
+        rng.shuffle(&mut g.problems);
+        let (held, pile) = (g.hands[1 - seat].len(), g.draw.len());
+        let mut unseen = std::mem::take(&mut g.discard);
+        unseen.append(&mut g.draw);
+        unseen.append(&mut g.hands[1 - seat]);
+        rng.shuffle(&mut unseen);
+        g.hands[1 - seat] = unseen.split_off(unseen.len() - held);
+        g.draw = unseen.split_off(unseen.len() - pile);
+        g.discard = unseen;
+        g
+    }
+
+    #[test]
+    fn a_seat_and_its_computer_know_only_what_it_can_see() {
+        let everything: Vec<Action> = (0..36)
+            .flat_map(|a| (0..36).filter_map(move |b| Action::from_code(a, b).ok()))
+            .collect();
+        assert_eq!(everything.len(), 15 + 15 + 5 + 10 + 1);
+        let (mut hidden, mut peeked) = (0, 0);
+        positions(|g, rng| {
+            for seat in 0..2 {
+                let (other, me) = (dealt(g, seat, rng), Seat(seat as u8));
+                assert_eq!(other.view(me), g.view(me));
+                hidden += i32::from(other.view(Seat(1 - me.0)) != g.view(Seat(1 - me.0)));
+                if g.to_act() != Some(me) {
+                    continue;
+                }
+                assert_eq!(other.engine_action(1, 1), g.engine_action(1, 1));
+                assert_eq!(other.legal(), g.legal());
+                for a in &everything {
+                    let no = |g: &Game| g.clone().apply(a).err();
+                    assert_eq!(no(g), no(&other), "{a:?}");
+                }
+                peeked += i32::from(other.link_move() != g.link_move());
+            }
+        });
+        assert!(hidden > 1500, "{hidden}");
+        assert!(peeked > 0, "the computer in a link looks, as it always has");
+    }
+
+    #[test]
+    fn after_a_reseed_nothing_earlier_decides_what_comes() {
+        let mut varied = 0;
+        positions(|g, _| {
+            for a in g.legal() {
+                let next = |history: u64, seed: u64| {
+                    let mut g = g.clone();
+                    g.reseed(history);
+                    g.reseed(seed);
+                    g.apply(&a).expect("legal");
+                    [g.view(Seat(0)), g.view(Seat(1))]
+                };
+                assert_eq!(next(1, 9), next(2, 9));
+                varied += i32::from((0..4).any(|s| next(1, s) != next(1, 9)));
+            }
+        });
+        assert!(varied > 1000, "{varied}");
+    }
+
+    #[test]
+    fn the_seats_play_by_the_same_rules() {
+        // The same hands and table, with the other seat to move: the same things may be done, and
+        // come to the same.
+        positions(|g, _| {
+            let mut swapped = g.clone();
+            swapped.turn = 1 - g.turn;
+            swapped.hands.reverse();
+            swapped.score.reverse();
+            for s in swapped.slots.iter_mut().flatten() {
+                s.committed.reverse();
+                s.deception.reverse();
+            }
+            for s in &mut swapped.solved {
+                s.1 = 1 - s.1;
+            }
+            assert_eq!(swapped.legal(), g.legal());
+            assert_eq!(swapped.engine_action(1, 1), g.engine_action(1, 1));
+            for a in g.legal() {
+                let (mut one, mut two) = (g.clone(), swapped.clone());
+                one.apply(&a).expect("legal");
+                two.apply(&a).expect("legal");
+                let (one, mut two) = (one.view(Seat(0)), two.view(Seat(1)));
+                two.score.reverse();
+                assert_eq!(
+                    (&one.hand, one.score, one.lost),
+                    (&two.hand, two.score, two.lost)
+                );
+                let won = |v: &View| v.placing.as_ref().map(|p| p.groups()[0].clone());
+                match (won(&one).as_deref(), won(&two).as_deref()) {
+                    (Some([a]), Some([b])) => assert_eq!(a.0, 1 - b.0),
+                    (a, b) => assert_eq!(a.map(<[_]>::len), b.map(<[_]>::len)),
+                }
+            }
+        });
     }
 
     #[test]
@@ -1283,30 +1378,30 @@ mod tests {
     fn illegal_actions_are_refused() {
         // Nothing is committed on turn one, so no Denial or Deception can be played.
         let mut g = Game::new(3);
-        g.hands[HUMAN] = vec![Card::Obstacle(0), Card::Obstacle(3), Card::Method(0)];
-        assert!(g.apply(Action::Obstacle { hand: 0, slot: 0 }).is_err());
-        assert!(g.apply(Action::Obstacle { hand: 1, slot: 1 }).is_err());
+        g.hands[0] = vec![Card::Obstacle(0), Card::Obstacle(3), Card::Method(0)];
+        assert!(g.apply(&Action::Obstacle { hand: 0, slot: 0 }).is_err());
+        assert!(g.apply(&Action::Obstacle { hand: 1, slot: 1 }).is_err());
         // A method that shares no aspect with the problem cannot be committed to it.
         g.slots[0].as_mut().unwrap().problem = 6; // Grain harvest shortfall: Economic
-        g.hands[HUMAN][2] = Card::Method(1); // Recruited official: Political
-        assert!(g.apply(Action::Commit { hand: 2, slot: 0 }).is_err());
+        g.hands[0][2] = Card::Method(1); // Recruited official: Political
+        assert!(g.apply(&Action::Commit { hand: 2, slot: 0 }).is_err());
         // A refresh on an empty pile, a pass with moves open, a hand position that isn't there.
-        let before = g.hands[HUMAN].clone();
+        let before = g.hands[0].clone();
         g.draw.clear();
         assert!(
-            g.apply(Action::Refresh {
+            g.apply(&Action::Refresh {
                 first: 0,
                 second: None
             })
             .is_err()
         );
-        assert!(g.apply(Action::Pass).is_err() == !g.legal().contains(&Action::Pass));
+        assert!(g.apply(&Action::Pass).is_err() == !g.legal().contains(&Action::Pass));
         assert!(
-            g.apply(Action::Commit { hand: 0, slot: 0 }).is_err(),
+            g.apply(&Action::Commit { hand: 0, slot: 0 }).is_err(),
             "an obstacle is not a method"
         );
-        assert!(g.apply(Action::Commit { hand: 9, slot: 0 }).is_err());
-        assert_eq!(g.hands[HUMAN], before, "a refused move changes nothing");
+        assert!(g.apply(&Action::Commit { hand: 9, slot: 0 }).is_err());
+        assert_eq!(g.hands[0], before, "a refused move changes nothing");
         // And through a link.
         assert!(replay(&format!("{:016x}.zz", 3)).is_err());
         let first = Game::new(3).legal().into_iter().next().unwrap();
@@ -1318,45 +1413,43 @@ mod tests {
         let mut g = Game::new(4);
         assert!(!g.legal().contains(&Action::Pass));
         g.draw.clear();
-        g.hands[HUMAN] = vec![Card::Obstacle(0)];
+        g.hands[0] = vec![Card::Obstacle(0)];
         assert_eq!(g.legal(), vec![Action::Pass]);
-        assert!(g.apply(Action::Pass).is_ok());
+        assert!(g.apply(&Action::Pass).is_ok());
     }
 
     #[test]
     fn a_leak_needs_a_card_and_removes_one() {
         let mut g = Game::new(5);
-        g.hands[HUMAN] = vec![Card::Obstacle(6)];
-        let theirs = g.hands[COMPUTER].len();
+        g.hands[0] = vec![Card::Obstacle(6)];
+        let theirs = g.hands[1].len();
         assert!(g.legal().contains(&Action::Obstacle { hand: 0, slot: 0 }));
-        g.apply(Action::Obstacle { hand: 0, slot: 0 }).unwrap();
-        assert_eq!(g.hands[COMPUTER].len(), theirs - 1);
+        g.apply(&Action::Obstacle { hand: 0, slot: 0 }).unwrap();
+        assert_eq!(g.hands[1].len(), theirs - 1);
         let mut h = Game::new(5);
-        h.hands[HUMAN] = vec![Card::Obstacle(6)];
-        h.hands[COMPUTER].clear();
+        h.hands[0] = vec![Card::Obstacle(6)];
+        h.hands[1].clear();
         assert!(!h.legal().contains(&Action::Obstacle { hand: 0, slot: 0 }));
     }
 
     #[test]
     fn denial_takes_the_strongest_and_deception_lowers_effort() {
+        let effort = |g: &Game| g.slots[0].as_ref().unwrap().effort(1);
         let mut g = Game::new(9);
         g.slots[0] = Some(Slot {
             problem: 0, // Border troop build-up: Military, target 4, favoured GEOINT
             committed: [vec![], vec![19, 15, 24]], // Terrain mapping 1, Satellite pass 3, Radar signature 2
             deception: [0, 0],
         });
-        g.hands[HUMAN] = vec![Card::Obstacle(0), Card::Obstacle(3)];
+        g.hands[0] = vec![Card::Obstacle(0), Card::Obstacle(3)];
         // Terrain mapping and Satellite pass are GEOINT, so each gains 1.
-        assert_eq!(g.effort(COMPUTER, 0), 2 + 4 + 2);
-        g.apply(Action::Obstacle { hand: 0, slot: 0 }).unwrap();
-        assert_eq!(
-            g.slots[0].as_ref().unwrap().committed[COMPUTER],
-            vec![19, 24]
-        );
+        assert_eq!(effort(&g), 2 + 4 + 2);
+        g.apply(&Action::Obstacle { hand: 0, slot: 0 }).unwrap();
+        assert_eq!(g.slots[0].as_ref().unwrap().committed[1], vec![19, 24]);
         assert!(g.discard.contains(&Card::Method(15)));
-        g.turn = HUMAN;
-        g.apply(Action::Obstacle { hand: 0, slot: 0 }).unwrap();
-        assert_eq!(g.effort(COMPUTER, 0), 2 + 2 - 2);
+        g.turn = 0;
+        g.apply(&Action::Obstacle { hand: 0, slot: 0 }).unwrap();
+        assert_eq!(effort(&g), 2 + 2 - 2);
     }
 
     #[test]
@@ -1367,11 +1460,10 @@ mod tests {
             committed: [vec![], vec![2]], // the computer has Trade attache report there
             deception: [0, 1],
         });
-        g.hands[HUMAN] = vec![Card::Method(30), Card::Method(2)];
+        g.hands[0] = vec![Card::Method(30), Card::Method(2)];
         let next = g.problems.last().copied();
         // Shipping manifests: Economic 2, plus 1 for the favoured discipline: enough.
-        let note = g.apply(Action::Commit { hand: 0, slot: 0 }).unwrap();
-        assert!(note.contains("solved Grain harvest shortfall"), "{note}");
+        g.apply(&Action::Commit { hand: 0, slot: 0 }).unwrap();
         assert_eq!(g.score, [1, 0]);
         assert!(g.discard.contains(&Card::Method(30)));
         assert!(
@@ -1382,7 +1474,7 @@ mod tests {
         assert!(slot.committed.iter().all(Vec::is_empty));
         assert_eq!(slot.deception, [0, 0]);
         assert_eq!(Some(slot.problem), next);
-        assert_eq!(g.solved, vec![(6, HUMAN)]);
+        assert_eq!(g.solved, vec![(6, 0)]);
     }
 
     #[test]
@@ -1408,21 +1500,21 @@ mod tests {
     }
 
     #[test]
-    fn the_human_game_plays_to_the_end_through_links() {
+    fn a_game_against_the_computer_plays_to_the_end_through_links() {
         // Always take the first legal action; the computer replies each time.
         let mut g = Game::new(99);
         let mut moves = Vec::new();
         for _ in 0..1_000 {
-            if g.outcome().is_some() {
+            if g.placing().is_some() {
                 break;
             }
             let a = g.legal()[0];
-            g.play(a).unwrap();
+            g.play(&a).unwrap();
             moves.push(a);
         }
-        assert!(g.outcome().is_some());
+        assert!(g.placing().is_some());
         let again = replay(&encode(99, &moves)).unwrap();
         assert_eq!(again.score, g.score);
-        assert!(g.play(Action::Pass).is_err(), "no moves after the end");
+        assert!(g.play(&Action::Pass).is_err(), "no moves after the end");
     }
 }

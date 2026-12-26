@@ -5,6 +5,7 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use common::friends::*;
 use common::*;
 use n3xu5_board::conquest::{Action, Conquest, MapId, Phase, decode_actions, encode_action};
 use n3xu5_board::play::Play;
@@ -13,108 +14,9 @@ use n3xu5_web::limits::GameLimits;
 use n3xu5_web::state::AppState;
 use sqlx::SqlitePool;
 
-/// `handle` signed in, whether or not the seed gave them a session.
-async fn player(state: &AppState, handle: &str) -> Client {
-    sqlx::query(
-        "INSERT OR IGNORE INTO sessions (token_hash, user_id, stage, expires_at)
-         SELECT ?, id, 'full', unixepoch() + 3600 FROM users WHERE handle = ?",
-    )
-    .bind(n3xu5_web::session::sha256_hex(handle))
-    .bind(handle)
-    .execute(&state.db().await)
-    .await
-    .unwrap();
-    member(state, handle)
-}
-
-/// Set a game up as `c`; its path.
-async fn set_up(c: &mut Client, game: &str, seats: &str) -> String {
-    let r = c
-        .post("/games/friends", &[("game", game), ("seats", seats)])
-        .await;
-    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-    r.location.unwrap()
-}
-
-fn rev(body: &str) -> String {
-    cap(body, r#"data-rev="(\d+)""#)
-}
-
-/// The moves the page's form says it has seen.
-fn seen(body: &str) -> String {
-    cap(body, r#"name="n" value="(\d+)""#)
-}
-
-/// Press a button on the page as it stands, and get the page after it.
-async fn press(c: &mut Client, path: &str, key: &str, value: &str) -> Res {
-    let page = c.get(path).await;
-    let stamp = if page.body.contains("name=\"n\"") {
-        ("n", seen(&page.body))
-    } else {
-        ("rev", rev(&page.body))
-    };
-    let r = c.post(path, &[(stamp.0, &stamp.1), (key, value)]).await;
-    match r.location {
-        Some(to) => c.get(&to).await,
-        None => r,
-    }
-}
-
 /// alice and bob at a started Ring table with `seats` seats: (alice, bob, path).
 async fn started(state: &AppState, seats: &str) -> (Client, Client, String) {
-    let (mut alice, mut bob) = (member(state, "alice"), member(state, "bob"));
-    let path = set_up(&mut alice, "conquest.ring", seats).await;
-    let r = bob.post(&path, &[("do", "join")]).await;
-    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-    let r = press(&mut alice, &path, "do", "start").await;
-    assert!(r.body.contains("Round 1 of 60"), "{}", r.body);
-    (alice, bob, path)
-}
-
-fn my_turn(body: &str) -> bool {
-    body.contains("Your turn: ")
-}
-
-/// The values of the page's move buttons.
-fn moves(body: &str) -> Vec<String> {
-    body.split("name=\"p\" value=\"")
-        .skip(1)
-        .filter_map(|s| s.split('"').next())
-        .map(str::to_string)
-        .collect()
-}
-
-/// (whose turn it is, the other), by the pages they get.
-async fn by_turn<'a>(
-    a: &'a mut Client,
-    b: &'a mut Client,
-    path: &str,
-) -> (&'a mut Client, &'a mut Client) {
-    let (pa, pb) = (a.get(path).await, b.get(path).await);
-    assert!(
-        my_turn(&pa.body) != my_turn(&pb.body),
-        "it is exactly one player's turn:\n{}\n{}",
-        pa.body,
-        pb.body
-    );
-    if my_turn(&pa.body) { (a, b) } else { (b, a) }
-}
-
-async fn one<T>(db: &SqlitePool, sql: &str) -> T
-where
-    T: Send + Unpin + sqlx::Type<sqlx::Sqlite> + for<'r> sqlx::Decode<'r, sqlx::Sqlite>,
-{
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_string()))
-        .fetch_one(db)
-        .await
-        .unwrap()
-}
-
-async fn run(db: &SqlitePool, sql: &str) {
-    sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
-        .execute(db)
-        .await
-        .unwrap();
+    started_at(state, "conquest.ring", seats).await
 }
 
 /// The game as its rows replay it, the way the server must.
@@ -463,10 +365,10 @@ async fn a_bad_roll_cannot_be_taken_back() {
     // together, before anything is rolled.
     for after in [attack.as_str(), "e", "ee", "a001"] {
         let r = press(mover, &path, "p", &format!("{attack}{after}")).await;
-        assert!(r.body.contains("one roll at a time"), "{}", r.body);
+        assert!(r.body.contains("go one at a time"), "{}", r.body);
     }
     let r = press(mover, &path, "p", &format!("e{attack}")).await;
-    assert!(r.body.contains("one roll at a time"), "{}", r.body);
+    assert!(r.body.contains("go one at a time"), "{}", r.body);
     assert_eq!(
         one::<i64>(&db, "SELECT COUNT(*) FROM game_moves").await,
         kept
@@ -689,7 +591,8 @@ async fn stepping_away_and_coming_back() {
     // With both away nobody plays on, and the first one back finds the game waiting.
     press(mover, &path, "do", "away").await;
     let n: i64 = one(&db, "SELECT COUNT(*) FROM game_moves").await;
-    press(other, &path, "do", "away").await;
+    let gone = press(other, &path, "do", "away").await;
+    assert!(moves(&gone.body).is_empty(), "nothing to press while away");
     for c in [&mut *mover, &mut *other] {
         assert_eq!(c.get(&path).await.status, StatusCode::OK);
     }

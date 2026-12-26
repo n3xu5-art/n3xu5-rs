@@ -500,6 +500,7 @@ max_replay_chars = 24000
 max_collection_chars = 600
 max_place_chars = 300
 friend_games = 50                 # games with friends one member may be in at once
+friend_moves = 20000              # moves one of them may hold; every page plays them all again
 turn_hours = 72                   # then the others may let the computer play for them
 open_days = 7                     # kept: never started,
 idle_days = 30                    # after the last move,

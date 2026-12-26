@@ -525,6 +525,34 @@ impl Commons {
         self.seed
     }
 
+    /// From here on every shuffle and draw comes from `seed`, and from nothing earlier: the draw piles
+    /// are put in order and shuffled again with it. A server that reseeds before each action never
+    /// holds a draw decided before it's made.
+    /// A link's replay doesn't use this.
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = Rng::new(seed);
+        for p in &mut self.players {
+            p.draw.sort();
+            self.rng.shuffle(&mut p.draw);
+        }
+    }
+
+    /// Whether taking `a` now draws cards, for any seat.
+    pub fn draws(&self, a: &Action) -> bool {
+        let steps = match a {
+            Action::Play(i) => self
+                .me()
+                .and_then(|p| p.hand.get(*i))
+                .map_or(&[][..], |c| c.def().steps),
+            Action::Trash(_) | Action::Gain(_) => self.pending.map_or(&[][..], |p| p.rest),
+            Action::Hire(_) => return false,
+            Action::EndPhase => return self.phase == Phase::Hire,
+        };
+        steps
+            .iter()
+            .any(|s| matches!(s, Step::Cards(_) | Step::OthersDraw(_)))
+    }
+
     pub fn phase(&self) -> Phase {
         self.phase
     }
@@ -1012,6 +1040,14 @@ pub struct View {
     pub placing: Option<Placing>,
 }
 
+impl View {
+    /// Copies of `card` left in the market.
+    pub fn left(&self, card: Card) -> u8 {
+        let pile = self.market.iter().find(|(c, _)| *c == card);
+        pile.map_or(0, |&(_, left)| left)
+    }
+}
+
 impl Play for Commons {
     type Action = Action;
     type View = View;
@@ -1360,6 +1396,112 @@ mod tests {
             Card::Mentor.text(),
             "+1 card, +1 action, trash a card from your hand (optional)"
         );
+    }
+
+    /// Every position of some games played at random, all sorts of cards hired, with the game before
+    /// each action.
+    fn positions(mut each: impl FnMut(&Commons, &mut Rng)) {
+        for seed in 0..12 {
+            let mut rng = Rng::new(seed);
+            let mut g = Commons::new(seed, 2 + (seed % 3) as u8).expect("a game");
+            for _ in 0..250 {
+                each(&g, &mut rng);
+                let mut legal = g.legal();
+                if legal.len() > 1 && legal.last() == Some(&Action::EndPhase) {
+                    legal.pop();
+                }
+                if legal.is_empty() {
+                    break;
+                }
+                let a = &legal[rng.below(legal.len() as u64) as usize];
+                g.reseed(rng.next_u64());
+                g.apply(a).expect("legal");
+            }
+        }
+    }
+
+    fn everyones(g: &Commons) -> Vec<View> {
+        (0..g.seats).map(|s| g.view(Seat(s))).collect()
+    }
+
+    #[test]
+    fn an_action_says_beforehand_whether_it_draws() {
+        let mut drew = [0; 2];
+        positions(|g, _| {
+            for a in g.legal() {
+                let after = |seed| {
+                    let mut g = g.clone();
+                    g.reseed(seed);
+                    g.apply(&a).expect("legal");
+                    everyones(&g)
+                };
+                let first = after(1);
+                let varies = (2..6).any(|seed| after(seed) != first);
+                assert!(g.draws(&a) || !varies, "{a:?} draws and doesn't say so");
+                drew[usize::from(varies)] += 1;
+            }
+        });
+        assert!(drew[0] > 500 && drew[1] > 500, "{drew:?}");
+    }
+
+    #[test]
+    fn after_a_reseed_nothing_earlier_decides_a_draw() {
+        let mut same = 0;
+        let mut all = 0;
+        positions(|g, _| {
+            if g.phase != Phase::Hire || g.pending.is_some() {
+                return;
+            }
+            let next = |history: u64, seed: u64| {
+                let mut g = g.clone();
+                g.reseed(history);
+                g.reseed(seed);
+                g.apply(&Action::EndPhase).expect("legal");
+                everyones(&g)
+            };
+            assert_eq!(next(1, 9), next(2, 9));
+            all += 1;
+            same += i32::from((0..20).all(|s| next(1, s) == next(1, 9)));
+        });
+        // A pile of five or fewer is drawn whole; the rest differ from seed to seed.
+        assert!(all > 300 && same * 4 < all, "{same} of {all}");
+    }
+
+    #[test]
+    fn trying_moves_shows_nothing_a_seat_cannot_see() {
+        let everything: Vec<Action> = (0..12)
+            .map(Action::Play)
+            .chain((0..12).map(|i| Action::Trash(vec![i])))
+            .chain([Action::Trash(vec![]), Action::Trash(vec![0, 1])])
+            .chain(ALL.map(Action::Gain))
+            .chain(ALL.map(Action::Hire))
+            .chain([Action::EndPhase])
+            .collect();
+        let mut refused = 0;
+        positions(|g, rng| {
+            let Some(me) = g.to_act() else { return };
+            let dealt = g.deal(me, rng);
+            for a in &everything {
+                let no = |g: &Commons| g.clone().apply(a).err();
+                assert_eq!(no(g), no(&dealt), "{a:?}");
+                refused += i32::from(no(g).is_some());
+                assert_eq!(g.draws(a), dealt.draws(a), "{a:?}");
+            }
+        });
+        assert!(refused > 10_000, "{refused}");
+    }
+
+    #[test]
+    fn the_computer_plays_from_what_its_seat_can_see() {
+        let mut other_hands = 0;
+        positions(|g, rng| {
+            let Some(me) = g.to_act() else { return };
+            let dealt = g.deal(me, rng);
+            assert_eq!(dealt.view(me), g.view(me));
+            other_hands += i32::from(everyones(&dealt) != everyones(g));
+            assert_eq!(dealt.engine_action(1, 1), g.engine_action(1, 1));
+        });
+        assert!(other_hands > 1000, "{other_hands}");
     }
 
     #[test]

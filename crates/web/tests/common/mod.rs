@@ -11,6 +11,7 @@ use n3xu5_web::state::AppState;
 use regex::Regex;
 use tower::ServiceExt;
 
+pub mod friends;
 pub mod pgp_key;
 #[allow(unused_imports)] // only the tests that make keys use them
 pub use pgp_key::{TestKey, test_key};
@@ -94,6 +95,11 @@ impl Client {
             "[join]\nopen = true",
         )
         .await
+    }
+
+    /// With `tail` at the end of the config: tables such as `[limits.games]`.
+    pub async fn with_tables(tail: &str) -> (Client, AppState) {
+        Client::with_top(1000, None, "", tail).await
     }
 
     async fn with_top(

@@ -32,9 +32,8 @@ pub trait Contest: Clone + Send {
 }
 ```
 
-Implemented for checkers' `Game`, `place::PlaceGame` and `deck::Game`. Collection Deck isn't strictly
-two-sided turn by turn (the computer's reply is folded into `play`). Its impl exposes each side's
-action as a move, which `deck.rs` already has as `Action`; if it doesn't fit, say so (§6).
+Implemented for checkers' `Game`, `place::PlaceGame` and `deck::Game`. (In a link Collection Deck folds the
+computer's reply into `play`; the arena plays each seat's action by itself.)
 
 **A player** is `Box<dyn Fn(&G, &mut Rng) -> G::Move + Send + Sync>`, with a name. The arena ships
 three: `first` (the first legal move), `random` (seeded) and `engine(depth, budget)` (the game's own

@@ -1,0 +1,26 @@
+{% extends "idp/base.html" %}
+{% block title %}join{% endblock %}
+{% block brand %}join{% endblock %}
+{% block body %}
+{% if let Some(n) = next %}
+<h1>It's all yours, {{ handle }}</h1>
+<p class="ok" role="status">Your password is set. Nobody can get into your account with a link any more.</p>
+<p>What you're watching on your devices keeps playing. In a browser, sign in with your new password.</p>
+<p><a href="{{ n }}">Sign in</a></p>
+<p class="fine">After that, set up a way back in for the day you forget it, under <a href="/recovery">recovery</a>. Without one, nobody can let you back in, us included.</p>
+{% else %}
+<h1>Choose a password</h1>
+<p class="sub">Your n3xu5 account so far only opens films and shows. With a password it opens everything. Your password is only ever typed here, at {{ host }}.</p>
+<form method="post" action="/join/finish">
+  {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
+  <input type="hidden" name="t" value="{{ token }}">
+  <label for="handle">Your handle (keep it, or change it now)</label>
+  <input id="handle" name="handle" value="{{ handle }}" required autocomplete="username" placeholder="2-32 chars, a-z 0-9 _ -">
+  <label for="next">Password</label>
+  <input id="next" name="next" type="password" required minlength="12" autocomplete="new-password" placeholder="12+ characters">
+  <label for="confirm">Password again</label>
+  <input id="confirm" name="confirm" type="password" required minlength="12" autocomplete="new-password">
+  <button type="submit">Finish my account</button>
+</form>
+{% endif %}
+{% endblock %}

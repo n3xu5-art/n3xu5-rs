@@ -1,6 +1,6 @@
 # 0012: craft-openpgp `seal::hold`, part 2 of storytold/craft-libs#9774 (pull request), and a reply on #9882
 
-**Post 1 posted 2026-12-23 ~01:30 ET on Nova's okay ("Post part 2"): storytold/craft-libs#10933.** Post 2, the bot reply, is not part of that okay and stays unposted. Two posts, both for Nova's okay:
+**Post 1 posted 2026-12-23 ~01:30 ET on Nova's okay ("Post part 2"): storytold/craft-libs#10933.** **Post 2 posted 2026-12-23 16:31 UTC on Nova's "Push and post all"**, verbatim: https://github.com/storytold/craft-libs/pull/9882#discussion_r5035483707. The two posts:
 
 1. A pull request to storytold/craft-libs `main` from `n3xu5-art/craft-libs` branch `openpgp-seal-hold` (built in
    `DevOps/OSS/forks/craft-libs`; its first commit is #9882's, the second is this one).

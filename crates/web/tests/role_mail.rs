@@ -14,6 +14,10 @@ use n3xu5_web::state::AppState;
 use serde_json::{Value, json};
 
 async fn bridged() -> (AppState, SigningKey) {
+    bridged_with("").await
+}
+
+async fn bridged_with(tail: &str) -> (AppState, SigningKey) {
     let (jwk, public) = n3xu5_web::admin::new_mail_bridge_key();
     let v: Value = serde_json::from_str(&jwk).unwrap();
     let seed: [u8; 32] = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -39,6 +43,7 @@ async fn bridged() -> (AppState, SigningKey) {
         [mail_bridge]
         public_key = "{public}"
         role_addresses = ["abuse", "Security"]
+        {tail}
         "#
     ))
     .unwrap();
@@ -304,4 +309,111 @@ async fn only_an_admin_s_inbox_token_reads_role_mail_and_links_come_defanged() {
         v["result"]["structuredContent"]["sender_checks"],
         "spf=pass dkim=pass"
     );
+}
+
+async fn call(state: &AppState, tok: &str, tool: &str, args: Value) -> Value {
+    let r = rpc(
+        state,
+        tok,
+        "tools/call",
+        json!({"name": tool, "arguments": args}),
+    )
+    .await;
+    serde_json::from_str::<Value>(&r.body).unwrap()["result"].clone()
+}
+
+async fn keys(state: &AppState) -> Vec<String> {
+    sqlx::query_scalar("SELECT msg_key FROM role_mail ORDER BY id")
+        .fetch_all(&state.db().await)
+        .await
+        .unwrap()
+}
+
+/// 30 days at most, and 7 from the first time it's opened. A list doesn't open anything.
+#[tokio::test]
+async fn role_mail_goes_and_sooner_once_opened() {
+    let (state, _) = bridged().await;
+    let db = state.db().await;
+    sqlx::raw_sql(
+        "INSERT INTO role_mail (id, msg_key, address, sender, subject, received_at, body, opened_at) VALUES
+           (1, 'old',         'abuse@n3xu5.art', 's', 's', unixepoch() - 31 * 86400, 'b', NULL),
+           (2, 'unread',      'abuse@n3xu5.art', 's', 's', unixepoch() - 29 * 86400, 'b', NULL),
+           (3, 'read-before', 'abuse@n3xu5.art', 's', 's', unixepoch() - 20 * 86400, 'b', unixepoch() - 8 * 86400),
+           (4, 'just-read',   'abuse@n3xu5.art', 's', 's', unixepoch() - 20 * 86400, 'b', NULL)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let root = token(&state, "root", "openid inbox").await;
+    call(&state, &root, "list_role_mail", json!({})).await;
+    let opened = "SELECT opened_at FROM role_mail WHERE id = 4";
+    let none: Option<i64> = sqlx::query_scalar(opened).fetch_one(&db).await.unwrap();
+    assert_eq!(none, None);
+    call(&state, &root, "get_role_mail", json!({"id": 4})).await;
+    // Opening it again doesn't keep it longer.
+    sqlx::raw_sql("UPDATE role_mail SET opened_at = opened_at - 500 WHERE id = 4")
+        .execute(&db)
+        .await
+        .unwrap();
+    let first: i64 = sqlx::query_scalar(opened).fetch_one(&db).await.unwrap();
+    call(&state, &root, "get_role_mail", json!({"id": 4})).await;
+    let still: i64 = sqlx::query_scalar(opened).fetch_one(&db).await.unwrap();
+    assert_eq!(first, still);
+
+    let keep = n3xu5_web::limits::Retention::default();
+    assert_eq!(n3xu5_web::role_mail::purge(&db, &keep).await.unwrap(), 2);
+    assert_eq!(keys(&state).await, ["unread", "just-read"]);
+    assert_eq!(n3xu5_web::role_mail::purge(&db, &keep).await.unwrap(), 0);
+}
+
+/// Each reading is in the admins' log, once a day for the same thing, and only a real reader's.
+#[tokio::test]
+async fn reading_role_mail_is_written_down() {
+    let (state, key) = bridged().await;
+    let uuid = "3b9b7c2e-4f5a-4d3e-9a1b-2c3d4e5f6a7b";
+    let mail = delivery(uuid, "abuse@n3xu5.art");
+    signed(
+        &state,
+        &key,
+        "/internal/mail/role",
+        "nonce-log-aaaaaaaaaaaa",
+        &mail,
+    )
+    .await;
+    let cal = token(&state, "root", "openid calendar").await;
+    let root = token(&state, "root", "openid inbox").await;
+    call(&state, &cal, "get_role_mail", json!({"id": 1})).await;
+    for _ in 0..3 {
+        call(&state, &root, "list_role_mail", json!({})).await;
+        call(&state, &root, "get_role_mail", json!({"id": 1})).await;
+    }
+    let log: Vec<(String, String)> = sqlx::query_as("SELECT admin, did FROM admin_log")
+        .fetch_all(&state.db().await)
+        .await
+        .unwrap();
+    let said = |did: &str| ("root".to_string(), format!("{did} through a connector"));
+    assert_eq!(log, [said("listed role mail"), said("opened role mail 1")]);
+}
+
+/// Anyone on the internet can write to abuse@, so what is kept of it has a ceiling.
+#[tokio::test]
+async fn strangers_cannot_fill_the_disk() {
+    let (state, key) = bridged_with("[limits.mail]\nrole_mail_total_bytes = 100000").await;
+    let path = "/internal/mail/role";
+    let mut mail = delivery("4b9b7c2e-4f5a-4d3e-9a1b-2c3d4e5f6a7b", "abuse@n3xu5.art");
+    mail["text"] = json!("é".repeat(200_000));
+    let r = signed(&state, &key, path, "nonce-full-aaaaaaaaaaa", &mail).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let kept: String = sqlx::query_scalar("SELECT body FROM role_mail")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert!(kept.len() < 66_000 && kept.ends_with("[cut: the message was longer than 64 KiB]"));
+    mail["key"] = json!("role/5b9b7c2e-4f5a-4d3e-9a1b-2c3d4e5f6a7b");
+    let r = signed(&state, &key, path, "nonce-full-bbbbbbbbbbb", &mail).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    mail["key"] = json!("role/6b9b7c2e-4f5a-4d3e-9a1b-2c3d4e5f6a7b");
+    let r = signed(&state, &key, path, "nonce-full-ccccccccccc", &mail).await;
+    assert_eq!(r.status, StatusCode::INSUFFICIENT_STORAGE);
+    assert_eq!(keys(&state).await.len(), 2);
 }

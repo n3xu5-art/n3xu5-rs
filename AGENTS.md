@@ -60,9 +60,14 @@ still running, so run it again rather than stopping the task.
   from `reference/`; don't transliterate the 5k-line JS file.
 - **No hardcoded tenant.** Never assume `n3xu5.art`; the tenant comes from `Host` plus config.
 - **OpenCode never commits, pushes or deploys.** Claude commits after review and a green gate, and
-  pushes to `origin` = Gitea (`git.n3xu5.art/n0v4p4x/n3xu5-rs`) as it goes (Nova, 2026-11-11).
+  pushes to `origin` = GitHub (`github.com/n3xu5-art/n3xu5-rs`), where pull requests, CI and
+  merging happen (`docs/HYGIENE.md`). Gitea (`git.n3xu5.art/n0v4p4x/n3xu5-rs`) is the mirror the
+  laptop pushes to (Nova, 2026-11-11; the repository moved to public GitHub 2026-12-14).
   Deploys (`deploy/redeploy.sh`, the `email-gate` Worker) wait for the weekly window, Wednesdays
   01:00 US Eastern, and for Nova's go each time.
+- **Code skinny, tests fat** (Nova, 2026-12-24). Write the least code that does the job, and test
+  its behaviour thoroughly, including the ways it can fail. Fat means more behaviour covered, not
+  more lines or the same test again.
 - **Never print or log key material, passwords, session tokens or decrypted user data**, in
   tests or otherwise. Test keys are generated inside the test.
 - `unsafe` is forbidden workspace-wide.

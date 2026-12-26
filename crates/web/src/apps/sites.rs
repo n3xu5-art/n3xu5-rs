@@ -32,26 +32,23 @@ use crate::site_token::{Role, SiteToken};
 use crate::state::AppState;
 use crate::util::json as json_response;
 
-/// A manifest as sent: at most this many bytes of JSON.
-const MAX_MANIFEST_BODY: usize = 8 * 1024 * 1024;
 /// Versions per page.
 const VERSIONS_PAGE: i64 = 100;
 /// Notes per page.
 const NOTES_PAGE: i64 = 50;
-/// An unfinished draft older than this stops counting and is dropped when a new one is made.
-const OPEN_DRAFT_SECS: i64 = 24 * 3600;
-/// Most versions one site holds, whatever their state (RS-137, MEMBER-SITES.md §7). Never
-/// deleted automatically: an owner deletes old ones on the site's page.
-const MAX_VERSIONS: i64 = 200;
-/// A pending request older than this reads as expired.
-const GOLIVE_EXPIRES_SECS: i64 = 14 * 24 * 3600;
+// The operator's (`limits.sites`): a manifest's size; how long an unfinished draft counts
+// before it's dropped when a new one is made; the most versions one site holds, whatever their
+// state (RS-137, MEMBER-SITES.md §7; never deleted automatically: an owner deletes old ones on
+// the site's page); and how long a pending go-live request lasts before it reads as expired.
+const HOUR: i64 = 3600;
+const DAY: i64 = 86_400;
 
-pub fn routes() -> Router<AppState> {
+pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
     Router::new()
         .route("/api/sites/{id}", get(info))
         .route(
             "/api/sites/{id}/drafts",
-            post(new_draft).layer(DefaultBodyLimit::max(MAX_MANIFEST_BODY)),
+            post(new_draft).layer(DefaultBodyLimit::max(limits.sites.max_manifest_bytes)),
         )
         .route("/api/sites/{id}/blobs/{sha256}", put(put_blob))
         .route("/api/sites/{id}/drafts/{v}/finish", post(finish))
@@ -380,7 +377,7 @@ async fn new_draft(
         "DELETE FROM site_versions WHERE site_id = ? AND state = 'open' AND made_at < unixepoch() - ?",
     )
     .bind(token.site_id)
-    .bind(OPEN_DRAFT_SECS)
+    .bind(state.0.config.limits.sites.open_draft_hours.saturating_mul(HOUR))
     .execute(&mut *tx)
     .await?;
     let open: i64 = sqlx::query_scalar(
@@ -392,17 +389,21 @@ async fn new_draft(
     if open >= state.0.config.sites.open_drafts {
         return Err(refuse(
             StatusCode::TOO_MANY_REQUESTS,
-            "This site has too many unfinished drafts. Finish or close one, or wait a day.",
+            &format!(
+                "This site has too many unfinished drafts. Finish or close one, or wait {} hours.",
+                state.0.config.limits.sites.open_draft_hours
+            ),
         ));
     }
     let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM site_versions WHERE site_id = ?")
         .bind(token.site_id)
         .fetch_one(&mut *tx)
         .await?;
-    if total >= MAX_VERSIONS {
+    let most = state.0.config.limits.sites.max_versions;
+    if total >= most {
         return Err(refuse(
             StatusCode::CONFLICT,
-            "This site has 200 versions: delete some old ones on its page first",
+            &format!("This site has {most} versions: delete some old ones on its page first"),
         ));
     }
     let version: i64 = sqlx::query_scalar(
@@ -767,8 +768,8 @@ async fn version_files(
 
 // ── golive ───────────────────────────────────────────────────────────────────────────────
 
-/// A site can ask to go live once per this long (the owners' mail is the cost of asking).
-const GOLIVE_COOLDOWN_SECS: i64 = 600;
+// A site can ask to go live once per `limits.sites.golive_cooldown_secs` (the owners' mail is
+// the cost of asking).
 
 #[derive(Deserialize)]
 struct GoliveIn {
@@ -817,10 +818,16 @@ async fn golive(
             .bind(token.site_id)
             .fetch_one(&db)
             .await?;
-    if last.is_some_and(|at| now() - at < GOLIVE_COOLDOWN_SECS) {
+    let cooldown = state.0.config.limits.sites.golive_cooldown_secs;
+    if last.is_some_and(|at| now() - at < cooldown) {
+        let wait = if cooldown >= 120 {
+            format!("{} minutes", (cooldown + 59) / 60)
+        } else {
+            format!("{cooldown} seconds")
+        };
         return Err(refuse(
             StatusCode::TOO_MANY_REQUESTS,
-            "This site asked to go live a moment ago. Wait ten minutes and ask again.",
+            &format!("This site asked to go live a moment ago. Wait {wait} and ask again."),
         ));
     }
     let mut tx = db.begin().await?;
@@ -945,7 +952,17 @@ async fn golive_state(
     .fetch_optional(&db)
     .await?;
     let (version, mut st, asked_at, decided_at) = row.ok_or_else(AppError::not_found)?;
-    if st == "pending" && asked_at < now() - GOLIVE_EXPIRES_SECS {
+    if st == "pending"
+        && asked_at
+            < now()
+                - state
+                    .0
+                    .config
+                    .limits
+                    .sites
+                    .golive_expires_days
+                    .saturating_mul(DAY)
+    {
         st = "expired".into();
     }
     Ok(reply(

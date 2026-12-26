@@ -11,6 +11,8 @@ use n3xu5_web::state::AppState;
 use regex::Regex;
 use tower::ServiceExt;
 
+pub mod friends;
+pub mod node;
 pub mod pgp_key;
 #[allow(unused_imports)] // only the tests that make keys use them
 pub use pgp_key::{TestKey, test_key};
@@ -64,6 +66,11 @@ impl Client {
         Client::with_top(rate_limit, token, "", "").await
     }
 
+    /// As `new`, with more of the server's settings: whole tables, `[limits.sneakernet]` say.
+    pub async fn with_settings(tables: &str) -> (Client, AppState) {
+        Client::with_top(1000, None, "", tables).await
+    }
+
     /// With the password split switched on.
     pub async fn split() -> (Client, AppState) {
         Client::split_with_limit(1000).await
@@ -89,6 +96,11 @@ impl Client {
             "[join]\nopen = true",
         )
         .await
+    }
+
+    /// With `tail` at the end of the config: tables such as `[limits.games]`.
+    pub async fn with_tables(tail: &str) -> (Client, AppState) {
+        Client::with_top(1000, None, "", tail).await
     }
 
     async fn with_top(
@@ -289,6 +301,9 @@ pub fn unix_now() -> u64 {
         .as_secs()
 }
 
+/// `RL_GAME` in the flow tests' seed: room for a whole game played through links.
+pub const GAME_LIMIT: u32 = 10_000;
+
 /// The shared seed with different auth and (optionally) token limits, in a temp file.
 pub fn relaxed_seed_with(limit: u32, token: Option<u32>) -> std::path::PathBuf {
     let mut seed: serde_json::Value = serde_json::from_str(
@@ -296,6 +311,8 @@ pub fn relaxed_seed_with(limit: u32, token: Option<u32>) -> std::path::PathBuf {
     )
     .unwrap();
     seed["rate_limits"]["RL_AUTH"]["limit"] = limit.into();
+    // Every request comes from one client IP, and some tests play whole games through links.
+    seed["rate_limits"]["RL_GAME"] = serde_json::json!({ "limit": GAME_LIMIT, "period": 60 });
     if let Some(token) = token {
         seed["rate_limits"]["RL_TOKEN"] = serde_json::json!({ "limit": token, "period": 60 });
     }
@@ -427,4 +444,48 @@ impl Client {
         let body = to_bytes(res.into_body(), 1 << 26).await.unwrap().to_vec();
         (status, headers, body)
     }
+}
+
+/// Put a signed-in admin on a project's crew, as they do it themselves: being an admin doesn't
+/// open its calendar.
+#[allow(dead_code)]
+pub async fn join_crew(root: &mut Client) {
+    let r = root
+        .send(
+            Request::post("/auth/grant").header("content-type", "application/json"),
+            Body::from(r#"{"handle":"root","scope":"crew:savannah-underground","level":"write"}"#),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+/// Everything the database holds, as one text.
+#[allow(dead_code)]
+pub async fn everything(state: &AppState) -> String {
+    let db = state.db().await;
+    let mut all = String::new();
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    for t in tables {
+        let columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
+            .bind(&t)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        for c in columns {
+            let sql = format!("SELECT COALESCE(CAST(\"{c}\" AS BLOB), x'') FROM \"{t}\"");
+            let cells: Vec<Vec<u8>> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&db)
+                .await
+                .unwrap();
+            for cell in cells {
+                all.push_str(&String::from_utf8_lossy(&cell));
+                all.push('\n');
+            }
+        }
+    }
+    all
 }

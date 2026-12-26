@@ -5,19 +5,48 @@
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::{OriginalUri, State};
+use axum::extract::{FromRequestParts, OriginalUri, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use n3xu5_board::deck::Illegal;
+use n3xu5_board::seat::Seat;
 use n3xu5_board::{CROWNED_DISC, DISC, Game, Move, Outcome, Profile, Rules, Side};
 
 use super::App;
+use crate::ratelimit::Bucket;
 use crate::state::AppState;
+use crate::{AppError, ClientIp};
 
-/// How far ahead the computer looks, and how many positions one request may examine.
-const DEPTH: u32 = 6;
-const BUDGET: u32 = 40_000;
+/// The gate on a game page that computes: replaying a link and the computers' moves are CPU
+/// work for anyone, signed in or not, so each address gets `RL_GAME` (120 a minute by default; audit
+/// 2026-12-23 §3.2). A handler that takes it runs its work through [`off_thread`]. It carries
+/// the operator's game limits (`limits.games`) into that work.
+pub struct Computed(pub crate::limits::GameLimits);
+
+impl FromRequestParts<AppState> for Computed {
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        let ip = parts
+            .extensions
+            .get::<ClientIp>()
+            .map_or("", |c| c.0.as_str());
+        if state.limiters().await.allow(Bucket::Game, ip) {
+            Ok(Computed(state.0.config.limits.games.clone()))
+        } else {
+            Err(AppError::new(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response())
+        }
+    }
+}
+
+/// Run a game page's work on the blocking pool, not on the async workers, so a burst of game
+/// requests can't stall sign-in and mail on the same server (audit 2026-12-23 §3.2).
+pub(super) async fn off_thread(work: impl FnOnce() -> Response + Send + 'static) -> Response {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| {
+        AppError::new(StatusCode::INTERNAL_SERVER_ERROR, "the game page failed").into_response()
+    })
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -26,21 +55,47 @@ pub fn routes() -> Router<AppState> {
         .route("/games/collection", get(super::collection::page))
         .route("/games/commons", get(super::commons::page))
         .route("/games/conquest", get(super::conquest::page))
+        .route(
+            "/games/friends",
+            get(super::friends::list).post(super::friends::create),
+        )
+        .route("/games/friends.mjs", get(super::friends::script))
+        .route(
+            "/games/friends/{id}",
+            get(super::friends::page).post(super::friends::act),
+        )
+        .route("/games/friends/{id}/rev", get(super::friends::rev))
+        .route("/games/late-stage-capitalism", get(super::landlord::page))
         .route("/games/four", get(super::place::four))
         .route("/games/reversi", get(super::place::reversi))
         .route("/games/tictactoe", get(super::place::tictactoe))
         .route("/games/gomoku", get(super::place::gomoku))
 }
 
-async fn list(app: App, State(_): State<AppState>) -> Response {
+async fn list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+    let friends = match &app.session {
+        None => "Playing them needs an account.".to_string(),
+        Some(s) => match super::friends::waiting(&state.db().await, s.user_id.0).await? {
+            0 => "No game is waiting for you.".to_string(),
+            1 => "<strong>One game is waiting for you.</strong>".to_string(),
+            n => format!("<strong>{n} games are waiting for you.</strong>"),
+        },
+    };
     let body = format!(
         "<h1>games</h1>
 <p class=\"sub\">Free to play, with no account.</p>
-<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer</span></a><a href=\"/games/commons\"><strong>Commons</strong><span>build a co-op from a deck of cards, against the computer</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
+<p><a href=\"/games/friends\">Play Conquest, Commons, Collection Deck or Late Stage Capitalism with friends</a>. {friends}</p>
+<div class=\"hub\"><a href=\"/games/checkers\"><strong>checkers</strong><span>against the computer or a friend beside you</span></a><a href=\"/games/collection\"><strong>Collection Deck</strong><span>collection methods against intelligence problems, against the computer or a friend</span></a><a href=\"/games/conquest\"><strong>Conquest</strong><span>area control on a map, against the computer or your friends</span></a><a href=\"/games/commons\"><strong>Commons</strong><span>build a co-op from a deck of cards, against the computer or your friends</span></a><a href=\"/games/late-stage-capitalism\"><strong>Late Stage Capitalism</strong><span>buy land and collect rent on a board of 1904, against the computer or your friends</span></a><a href=\"/games/four\"><strong>four-in-a-row</strong><span>drop discs, four in a line wins, against the computer or a friend</span></a><a href=\"/games/reversi\"><strong>reversi</strong><span>flip the other side's discs, against the computer or a friend</span></a><a href=\"/games/tictactoe\"><strong>tic-tac-toe</strong><span>three in a line, against the computer or a friend</span></a><a href=\"/games/gomoku\"><strong>gomoku</strong><span>five in a line on a big board, against the computer or a friend</span></a><a href=\"https://n0v4-n3xu5.art/games/5dw/\"><strong>Five Dollar Wrench</strong><span>open alpha</span></a></div>
 <p class=\"hint\">{}</p>",
         super::collection::CREDIT_FIRST
     );
-    super::doc("games", &body, StatusCode::OK, app.session.as_ref(), "")
+    Ok(super::doc(
+        "games",
+        &body,
+        StatusCode::OK,
+        app.session.as_ref(),
+        "",
+    ))
 }
 
 pub(super) fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
@@ -50,16 +105,91 @@ pub(super) fn query(uri: &axum::http::Uri, key: &str) -> Option<String> {
         .map(|(_, v)| v)
 }
 
-/// A replayed game's link longer than this is refused before replaying (a long game is a few
-/// thousand). Commons and Conquest share it.
-pub(super) const MAX_G: usize = 24_000;
-
 /// A seat's name in a replayed game: seat 0 is you, the rest are computers.
-pub(super) fn seat_name(seat: n3xu5_board::seat::Seat) -> String {
+pub(super) fn seat_name(seat: Seat) -> String {
     if seat.0 == 0 {
         "you".to_string()
     } else {
         format!("computer {}", seat.0)
+    }
+}
+
+/// Who is looking at a game's page, and how their moves travel: in the link (against the
+/// computer) or in a form (with friends, [`super::friends`]).
+pub(super) struct Eyes {
+    pub me: Seat,
+    /// Every seat's name, in turn order.
+    pub names: Vec<String>,
+    /// The page's address, ending in `?` or `&`: ready for one more `key=value`.
+    pub base: String,
+    /// A move is a button of the page's form `mv`, not a link.
+    pub form: bool,
+    /// The computer is playing for them, so there's nothing for them to press.
+    pub away: bool,
+}
+
+impl Eyes {
+    /// Seat 0 of a game against the computer, whose link is `base`.
+    pub fn alone(base: String, seats: u8) -> Eyes {
+        Eyes {
+            me: Seat(0),
+            names: (0..seats).map(|s| seat_name(Seat(s))).collect(),
+            base,
+            form: false,
+            away: false,
+        }
+    }
+
+    /// Whether it's theirs to move, given the seat to act.
+    pub fn to_move(&self, to_act: Option<Seat>) -> bool {
+        to_act == Some(self.me) && !self.away
+    }
+
+    pub fn name(&self, seat: Seat) -> &str {
+        self.names
+            .get(usize::from(seat.0))
+            .map_or("nobody", String::as_str)
+    }
+
+    /// `your` or `@ada's`, as a sentence goes on.
+    pub fn whose(&self, seat: Seat) -> String {
+        if seat == self.me {
+            "your".to_string()
+        } else {
+            format!("{}'s", self.name(seat))
+        }
+    }
+
+    /// This page with one more thing asked of it.
+    pub fn href(&self, key: &str, value: &str) -> String {
+        format!("{}{key}={value}", self.base)
+    }
+
+    /// The page as it was, with nothing asked of it.
+    pub fn plain(&self) -> &str {
+        self.base.trim_end_matches(['?', '&'])
+    }
+
+    /// The control that makes the move `p`.
+    pub fn act(&self, p: &str, text: &str) -> String {
+        let text = super::esc(text);
+        if self.form {
+            format!("<button form=\"mv\" name=\"p\" value=\"{p}\">{text}</button>")
+        } else {
+            format!("<a href=\"{}\">{text}</a>", super::esc(&self.href("p", p)))
+        }
+    }
+
+    /// The first words of a finished game: who won.
+    pub fn over(&self, placing: &n3xu5_board::seat::Placing) -> String {
+        match placing.groups().first().map(Vec::as_slice) {
+            Some([one]) if *one == self.me => "The game is over: you win.".to_string(),
+            Some([one]) => format!("The game is over: {} wins.", self.name(*one)),
+            Some(tied) if tied.contains(&self.me) => {
+                "The game is over: you tie for first.".to_string()
+            }
+            _ => "The game is over: a tie for first.".to_string(),
+        }
     }
 }
 
@@ -68,6 +198,14 @@ pub(super) fn capital(s: &str) -> String {
     let mut c = s.chars();
     c.next()
         .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// `a, b and c`.
+pub(super) fn listed(all: &[String]) -> String {
+    match all.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
+    }
 }
 
 /// A new game's seed, from the OS, else the clock.
@@ -108,13 +246,14 @@ pub(super) enum Replayed<T> {
 /// The part every replayed game's page shares: refuse an over-long link, add the one action in
 /// `?p=` and redirect, else replay `?g=`. The error says why the link was refused.
 pub(super) fn replayed<T, A>(
+    limits: &crate::limits::GameLimits,
     path: &str,
     g: &str,
     p: Option<String>,
     decode_actions: fn(&str) -> Result<Vec<A>, Illegal>,
     replay: fn(&str) -> Result<T, Illegal>,
 ) -> Result<Replayed<T>, &'static str> {
-    if g.len() > MAX_G {
+    if g.len() > limits.max_replay_chars {
         return Err("the link is too long");
     }
     if let Some(p) = p {
@@ -282,7 +421,11 @@ fn side_name(side: Side) -> &'static str {
     if side == Side::First { "Red" } else { "White" }
 }
 
-async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
+async fn checkers(app: App, OriginalUri(uri): OriginalUri, Computed(l): Computed) -> Response {
+    off_thread(move || checkers_now(app, uri, &l)).await
+}
+
+fn checkers_now(app: App, uri: axum::http::Uri, l: &crate::limits::GameLimits) -> Response {
     let two = query(&uri, "two").is_some();
     let mut game = match query(&uri, "s") {
         None => Game::new(Rules::checkers()),
@@ -302,7 +445,7 @@ async fn checkers(app: App, OriginalUri(uri): OriginalUri) -> Response {
         let mut shown = format!("&m1={}", trail(m));
         game.play(m);
         if !two && game.outcome().is_none() {
-            if let Some(reply) = game.best_move(DEPTH, BUDGET) {
+            if let Some(reply) = game.best_move(l.computer_depth, l.computer_budget) {
                 game.play(&reply);
                 shown.push_str(&format!("&m2={}", trail(&reply)));
                 note = if reply.captured.is_empty() {

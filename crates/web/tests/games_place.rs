@@ -165,3 +165,25 @@ async fn the_games_list_has_both() {
         page.body
     );
 }
+
+/// Game pages that compute are limited per address (audit 2026-12-23 §3.2), 120 a minute by
+/// default; the games list, which computes nothing, isn't. The flow tests' seed lifts the limit
+/// to `GAME_LIMIT`, so the test spends that budget first.
+#[tokio::test]
+async fn computing_game_pages_are_limited_per_address() {
+    let game = n3xu5_web::config::RateLimits::default().game;
+    assert_eq!((game.limit, game.period), (120, 60));
+
+    let (_, state) = Client::new().await;
+    let mut guest = Client::on(&state);
+    guest.host = COOP.into();
+    assert_eq!(guest.get("/games/tictactoe").await.status, StatusCode::OK);
+    let limiters = state.limiters().await;
+    while limiters.allow(n3xu5_web::ratelimit::Bucket::Game, "unknown") {}
+    assert_eq!(
+        guest.get("/games/four").await.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "one budget across the games"
+    );
+    assert_eq!(guest.get("/games").await.status, StatusCode::OK);
+}

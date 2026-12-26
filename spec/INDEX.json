@@ -23,7 +23,7 @@
     },
     {
       "id": "licences-and-advisories",
-      "title": "Dependencies carry GPL-3.0-compatible licences and no unreviewed advisories",
+      "title": "Dependencies carry allowed licences and no unreviewed advisories",
       "kind": "standard",
       "status": "active",
       "stage": "rubedo",
@@ -495,6 +495,20 @@
         "D-50"
       ],
       "notes": "The ledger is kept by hand; tree-check catches only the server's desktop crates."
+    },
+    {
+      "id": "code-skinny-tests-fat",
+      "title": "Code skinny, tests fat",
+      "kind": "convention",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "Write the least code that does the job, and test its behaviour thoroughly, including the ways it can fail. Fat means more behaviour covered, not more lines or repeated tests.",
+      "enforced_by": null,
+      "sources": [
+        "AGENTS.md"
+      ],
+      "decisions": [],
+      "notes": "Nova, 2026-12-24. Judged in review; no recipe counts lines."
     }
   ]
 }

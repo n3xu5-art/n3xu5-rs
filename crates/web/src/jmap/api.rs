@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use super::mail::{self, Ctx, Fail};
 use super::message::{self, Chunks};
-use super::session::{self, CORE, MAIL, MAX_CALLS_IN_REQUEST, MAX_SIZE_REQUEST};
+use super::session::{self, CORE, MAIL};
 use super::token;
 use crate::Tenant;
 use crate::error::AppError;
@@ -80,6 +80,7 @@ async fn caller(
         user,
         account: session::account_id(user),
         domain: session::mail_domain(state, t),
+        limits: state.0.config.limits.jmap.clone(),
     }))
 }
 
@@ -120,7 +121,9 @@ async fn run(state: &AppState, t: &Tenant, ctx: &Ctx, req: Request) -> Result<Re
             None,
         ));
     }
-    let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_SIZE_REQUEST as usize).await else {
+    let l = &state.0.config.limits.jmap;
+    let max_size = usize::try_from(l.max_size_request).unwrap_or(usize::MAX);
+    let Ok(body) = axum::body::to_bytes(req.into_body(), max_size).await else {
         return Ok(problem(
             "limit",
             "the request is too large",
@@ -140,7 +143,7 @@ async fn run(state: &AppState, t: &Tenant, ctx: &Ctx, req: Request) -> Result<Re
             None,
         ));
     }
-    if calls.len() as u64 > MAX_CALLS_IN_REQUEST {
+    if calls.len() as u64 > l.max_calls_in_request {
         return Ok(problem(
             "limit",
             "too many method calls",

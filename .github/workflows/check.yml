@@ -7,6 +7,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A deploy branch with no pull request: `gh workflow run check.yml --ref <branch>`.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -118,6 +120,8 @@ jobs:
         run: node crates/web/static-pages/mailcraft.test.mjs
       - name: steps
         run: node scripts/steps-check.mjs
+      - name: media-perf
+        run: python3 -I scripts/media-perf-test.py
       - uses: crate-ci/typos@v1
       # cargo-deny runs as a binary, not EmbarkStudios/cargo-deny-action: that action builds a
       # Docker image from Docker Hub's `rust`, and on 12-16 Docker Hub refused GitHub's runners

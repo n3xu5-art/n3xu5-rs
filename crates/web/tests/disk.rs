@@ -112,3 +112,53 @@ async fn open_sign_ups_get_the_smaller_quota() {
             .unwrap();
     assert_eq!(seeded, None, "existing members keep the default");
 }
+
+/// A Sneakernet post the disk refuses doesn't spend the member's hourly allowance (the
+/// allowance came in #105; the disk was checked after it, so a refusal blocked the member for
+/// up to an hour).
+#[tokio::test]
+async fn a_drop_post_the_disk_refuses_leaves_the_hours_allowance_whole() {
+    let s = state("min_free_bytes = 9223372036854775807").await;
+    let mut alice = member(&s, "alice");
+    let (ct, body) = multipart(
+        &[],
+        "bundle",
+        &[("big.bundle", &vec![7u8; 60 * 1024 * 1024])],
+    );
+    let r = alice
+        .send(
+            Request::post("/sneakernet/drop").header("content-type", ct),
+            Body::from(body),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::INSUFFICIENT_STORAGE, "{}", r.body);
+    // Alice is member 1 in the seed; the whole hour's 64 MiB is still hers.
+    assert!(s.limiters().await.allow_drop_bytes(1, 64 * 1024 * 1024));
+}
+
+/// The same goes for a bundle on its way to a member's inbox, and nothing of it is kept.
+#[tokio::test]
+async fn a_full_disk_keeps_inboxes_empty_too() {
+    let s = state("min_free_bytes = 9223372036854775807").await;
+    let mut alice = member(&s, "alice");
+    let key = sneakernet_bundle::MailboxKey::from_bytes([1; 32]);
+    let r = alice
+        .post("/sneakernet/mailboxes", &[("add", &key.to_string())])
+        .await;
+    assert!(r.body.contains("Registered 1 mailbox."), "{}", r.body);
+    let week = std::time::Duration::from_secs(7 * 86_400);
+    let bundle = sneakernet_bundle::Bundle::new(&key.mailbox(), vec![1], week, true)
+        .unwrap()
+        .encode();
+    let (ct, body) = multipart(&[], "bundle", &[("a.bundle", &bundle)]);
+    let r = alice
+        .send(
+            Request::post("/sneakernet/drop").header("content-type", ct),
+            Body::from(body),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::INSUFFICIENT_STORAGE, "{}", r.body);
+    let r = alice.get("/sneakernet/inbox").await;
+    assert!(r.body.contains("Nothing is waiting for you"), "{}", r.body);
+    assert!(s.limiters().await.allow_drop_bytes(1, 64 * 1024 * 1024));
+}

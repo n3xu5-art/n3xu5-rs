@@ -30,6 +30,16 @@ async fn percent_encoded_dot_segments_never_escape_local_root() {
             Some(&b"p"[..])
         );
     }
+    // Listing a folder whose name holds an escape finds what was written there (SN-4b review:
+    // the walk starts at the prefix's folder, written as keys are).
+    let listed: Vec<String> = store
+        .list(Namespace::Media, "a/%2E%2E/")
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(k, _)| k.as_str().to_string())
+        .collect();
+    assert_eq!(listed, vec!["a/%2E%2E/%2E%2E/escape1.txt".to_string()]);
 
     let mut on_disk = Vec::new();
     let mut stack = vec![base.clone()];

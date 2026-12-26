@@ -96,6 +96,30 @@ async fn the_export_holds_my_data_and_only_mine() {
         ],
     )
     .await;
+    // SN-4b: a mailbox registered by its key, and a bundle for it waiting in the inbox.
+    let mbkey = sneakernet_bundle::MailboxKey::from_bytes([9; 32]);
+    bob.post("/sneakernet/mailboxes", &[("add", &mbkey.to_string())])
+        .await;
+    let bundle = sneakernet_bundle::Bundle::new(
+        &mbkey.mailbox(),
+        b"sealed".to_vec(),
+        std::time::Duration::from_secs(86_400),
+        true,
+    )
+    .unwrap()
+    .encode();
+    let (ct, form) = multipart(&[], "bundle", &[("a.bundle", &bundle)]);
+    bob.send(
+        Request::post("/sneakernet/drop").header("content-type", ct),
+        Body::from(form),
+    )
+    .await;
+    sqlx::raw_sql(
+        "INSERT INTO sealed_events (user_id, body) SELECT id, 'sealed-' || handle FROM users WHERE handle IN ('alice', 'bob')",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
     set_fresh(&state, "bob", true).await;
 
     let (status, headers, body) = get_raw(&state, Some("bob")).await;
@@ -120,6 +144,9 @@ async fn the_export_holds_my_data_and_only_mine() {
         "forum.json",
         "board.json",
         "tickets.json",
+        "sneakernet/mailboxes.json",
+        "watch.json",
+        "games.json",
     ] {
         assert!(
             tar.contains_key(name),
@@ -127,6 +154,20 @@ async fn the_export_holds_my_data_and_only_mine() {
             tar.keys().collect::<Vec<_>>()
         );
     }
+    let calendar = String::from_utf8(tar["calendar.json"].clone()).unwrap();
+    assert!(
+        calendar.contains("sealed-bob") && !calendar.contains("sealed-alice"),
+        "{calendar}"
+    );
+    let sn = String::from_utf8(tar["sneakernet/mailboxes.json"].clone()).unwrap();
+    assert!(sn.contains(&mbkey.mailbox().to_string()), "{sn}");
+    assert!(!sn.contains("snkey:"), "the key is never kept");
+    let inbox: Vec<&String> = tar
+        .keys()
+        .filter(|k| k.starts_with("sneakernet/inbox/"))
+        .collect();
+    assert_eq!(inbox.len(), 1, "{inbox:?}");
+    assert_eq!(tar[inbox[0]], bundle);
     let account = String::from_utf8(tar["account.json"].clone()).unwrap();
     assert!(account.contains("\"handle\": \"bob\""), "{account}");
     for secret in ["pass_hash", "udk_verifier", "totp", "webauthn"] {
@@ -165,6 +206,33 @@ async fn the_export_holds_my_data_and_only_mine() {
             !tar.contains_key(&format!("mail/{id}.pgp")),
             "alice's mail {id}"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_game_with_a_friend_exports_my_moves_and_not_who_i_played() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    for sql in [
+        "INSERT INTO game_tables (id, kind, setup, seats, seed)
+         VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 'conquest', 'ring', 2, 77)",
+        "INSERT INTO game_seats (table_id, seat, user_id)
+         SELECT 'AAAAAAAAAAAAAAAAAAAAAA', handle = 'bob', id FROM users
+          WHERE handle IN ('alice', 'bob')",
+        "INSERT INTO game_moves (table_id, n, seat, action, roll)
+         VALUES ('AAAAAAAAAAAAAAAAAAAAAA', 0, 0, 'p2', 88), ('AAAAAAAAAAAAAAAAAAAAAA', 1, 1, 'p1', 88)",
+    ] {
+        sqlx::query(sql).execute(&db).await.unwrap();
+    }
+    set_fresh(&state, "bob", true).await;
+    let (_, _, body) = get_raw(&state, Some("bob")).await;
+    let games = String::from_utf8(untar(&body)["games.json"].clone()).unwrap();
+    assert!(
+        games.contains("\"p1\"") && games.contains("AAAAAAAAAAAAAAAAAAAAAA"),
+        "{games}"
+    );
+    for theirs in ["p2", "alice", "seed", "roll", "77", "88"] {
+        assert!(!games.contains(theirs), "{theirs}: {games}");
     }
 }
 

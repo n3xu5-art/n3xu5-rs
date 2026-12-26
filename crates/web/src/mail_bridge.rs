@@ -40,8 +40,8 @@ pub const PATH: &str = "/internal/mail";
 pub const RCPT_PATH: &str = "/internal/mail/rcpt";
 /// Mail to a role address (`crate::role_mail`).
 pub const ROLE_PATH: &str = "/internal/mail/role";
-/// Cloudflare Email Routing's own message limit is 25 MiB; base64 and JSON add a third.
-const MAX_BODY: usize = 40 * 1024 * 1024;
+// One bridged letter is bounded by `limits.mail.bridge_max_body_bytes`: by default 40 MiB,
+// since Cloudflare Email Routing's own message limit is 25 MiB and base64 and JSON add a third.
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -116,7 +116,7 @@ pub(crate) async fn resolve(
     }
     Ok(sqlx::query_as(
         "SELECT id, pgp_pubkey, data_pubkey, NULL FROM users
-          WHERE handle = ? COLLATE NOCASE AND disabled = 0",
+          WHERE handle = ? COLLATE NOCASE AND disabled = 0 AND unfinished = 0",
     )
     .bind(handle)
     .fetch_optional(db)
@@ -166,7 +166,9 @@ pub(crate) async fn signed_body(
         return Err(AppError::not_found());
     };
     let (parts, body) = req.into_parts();
-    let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else {
+    let Ok(body) =
+        axum::body::to_bytes(body, state.0.config.limits.mail.bridge_max_body_bytes).await
+    else {
         return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too large"));
     };
     let unauthorized = || AppError::new(StatusCode::UNAUTHORIZED, "unauthorized");

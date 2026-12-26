@@ -3263,6 +3263,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "n3xu5-link"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hyper",
+ "hyper-util",
+ "native-tls",
+ "tokio",
+ "tokio-native-tls",
+]
+
+[[package]]
 name = "n3xu5-member"
 version = "0.0.0"
 dependencies = [
@@ -3359,12 +3372,15 @@ dependencies = [
  "futures-util",
  "getrandom 0.2.17",
  "governor",
+ "hyper",
+ "hyper-util",
  "n3xu5-api",
  "n3xu5-auth",
  "n3xu5-board",
  "n3xu5-client",
  "n3xu5-core",
  "n3xu5-db",
+ "n3xu5-link",
  "n3xu5-oidc-rp",
  "n3xu5-pgp",
  "n3xu5-site",
@@ -5314,10 +5330,11 @@ dependencies = [
 [[package]]
 name = "sneakernet-bundle"
 version = "0.1.0"
-source = "git+https://github.com/n3xu5-art/sneakernet?rev=d4f438c9922373f465a5827199fe008b72382a07#d4f438c9922373f465a5827199fe008b72382a07"
+source = "git+https://github.com/n3xu5-art/sneakernet?rev=866fbaf950c04937f9f60ae4651a6eec4ec81e80#866fbaf950c04937f9f60ae4651a6eec4ec81e80"
 dependencies = [
  "bp7",
  "getrandom 0.4.3",
+ "sha2 0.11.1",
  "thiserror 2.0.21",
 ]
 

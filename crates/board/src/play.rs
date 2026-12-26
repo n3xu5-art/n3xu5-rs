@@ -34,7 +34,7 @@ pub trait Play: Clone + Send {
 // The existing games
 
 use crate::place::{PlaceGame, PlaceMove};
-use crate::{Game, Move, Outcome, Side};
+use crate::{Game, Move, Outcome};
 
 fn placing_of(outcome: Option<Outcome>) -> Option<Placing> {
     outcome.map(Placing::from_outcome)
@@ -113,55 +113,6 @@ impl Play for PlaceGame {
 
     fn engine_action(&self, depth: u32, budget: u32) -> Option<PlaceMove> {
         PlaceGame::best_move(self, depth, budget)
-    }
-}
-
-/// Collection Deck: the human is seat 0, the computer seat 1. Its view is still the whole game;
-/// hidden hands come with the games that need them.
-impl Play for crate::deck::Game {
-    type Action = crate::deck::Action;
-    type View = crate::deck::Game;
-
-    fn seats(&self) -> u8 {
-        2
-    }
-
-    fn to_act(&self) -> Option<Seat> {
-        if crate::deck::Game::outcome(self).is_some() {
-            return None;
-        }
-        Some(Seat::from(if self.turn == crate::deck::HUMAN {
-            Side::First
-        } else {
-            Side::Second
-        }))
-    }
-
-    fn legal(&self) -> Vec<crate::deck::Action> {
-        crate::deck::Game::legal(self)
-    }
-
-    fn apply(&mut self, a: &crate::deck::Action) -> Result<(), Illegal> {
-        crate::deck::Game::apply(self, *a).map(|_note| ())
-    }
-
-    fn view(&self, _seat: Seat) -> crate::deck::Game {
-        self.clone()
-    }
-
-    fn placing(&self) -> Option<Placing> {
-        crate::deck::Game::outcome(self).map(|outcome| {
-            Placing::from_outcome(match outcome {
-                crate::deck::Outcome::Human => Outcome::Won(Side::First),
-                crate::deck::Outcome::Computer => Outcome::Won(Side::Second),
-                crate::deck::Outcome::Draw => Outcome::Draw,
-            })
-        })
-    }
-
-    /// Collection Deck's computer doesn't search (ARENA.md §2): depth and budget are ignored.
-    fn engine_action(&self, _depth: u32, _budget: u32) -> Option<crate::deck::Action> {
-        Some(crate::deck::Game::computer_move(self))
     }
 }
 

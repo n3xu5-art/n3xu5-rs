@@ -84,12 +84,28 @@ impl Map {
         let (vx, vy) = (x0 - PAD, y0 - PAD);
         let (vw, vh) = (x1 - x0 + 2 * PAD, y1 - y0 + 2 * PAD);
 
+        // While some places can be acted on, the rest are drawn quieter, so the ones that do
+        // something stand out.
+        let acting = if self.places.iter().any(|p| p.action.is_some()) {
+            " mp-acting"
+        } else {
+            ""
+        };
         let mut s = String::new();
         let _ = write!(
             s,
-            "<figure class=\"mp\"><svg viewBox=\"{vx} {vy} {vw} {vh}\" role=\"group\" aria-label=\"{}\">",
+            "<figure class=\"mp{acting}\"><svg viewBox=\"{vx} {vy} {vw} {vh}\" role=\"group\" aria-label=\"{}\">",
             esc(&self.title)
         );
+        // Which group each place is in, so a link between groups is drawn as a crossing.
+        let mut group_of: Vec<Option<usize>> = vec![None; self.places.len()];
+        for (gi, g) in self.groups.iter().enumerate() {
+            for &i in &g.places {
+                if let Some(slot) = group_of.get_mut(i) {
+                    *slot = Some(gi);
+                }
+            }
+        }
 
         // Grounds under each group, then the group's name above its highest place.
         for g in &self.groups {
@@ -111,7 +127,7 @@ impl Map {
                     (dx * dx + dy * dy).sqrt()
                 })
                 .fold(0.0_f64, f64::max);
-            let r = far + f64::from(R) + 26.0;
+            let r = far + f64::from(R) + 14.0;
             let top = pts.iter().map(|p| p.1).min().unwrap_or(cy);
             let _ = write!(
                 s,
@@ -126,10 +142,15 @@ impl Map {
             let (Some(p), Some(q)) = (self.places.get(a), self.places.get(b)) else {
                 continue;
             };
+            let between = !self.groups.is_empty() && group_of[a] != group_of[b];
             let _ = write!(
                 s,
-                "<line class=\"mp-link\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"/>",
-                p.x, p.y, q.x, q.y
+                "<line class=\"mp-link{}\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"/>",
+                if between { " mp-across" } else { "" },
+                p.x,
+                p.y,
+                q.x,
+                q.y
             );
         }
 
@@ -243,6 +264,26 @@ mod tests {
         assert!(s.contains("mp-t0 mp-chosen mp-act"));
         assert!(!s.contains("<places>"));
         assert!(!s.contains("a&b"));
+        assert!(
+            s.contains("class=\"mp mp-acting\""),
+            "a place to act on quiets the rest"
+        );
+        assert!(
+            s.contains("class=\"mp-link\""),
+            "a link inside its group is plain"
+        );
+    }
+
+    #[test]
+    fn a_link_out_of_its_group_is_drawn_as_a_crossing() {
+        let mut m = two();
+        m.groups[0].places = vec![0];
+        assert!(m.svg().contains("class=\"mp-link mp-across\""));
+        m.groups.clear();
+        assert!(
+            !m.svg().contains("mp-across"),
+            "with no groups, nothing is a crossing"
+        );
     }
 
     #[test]

@@ -36,7 +36,8 @@ pub async fn open_memory_with(migrator: &Migrator) -> sqlx::Result<SqlitePool> {
 }
 
 /// Open (creating if needed) the database file at `path`, with foreign keys enforced, WAL
-/// journaling, and the baseline applied.
+/// journaling, and the baseline applied. What is deleted is overwritten (`secure_delete`): SQLite
+/// otherwise leaves it readable in the file, and in a cold copy of it, until the space is reused.
 pub async fn open_file(path: &std::path::Path) -> sqlx::Result<SqlitePool> {
     open_file_with(path, &MIGRATOR).await
 }
@@ -50,6 +51,7 @@ pub async fn open_file_with(
         .filename(path)
         .create_if_missing(true)
         .foreign_keys(true)
+        .pragma("secure_delete", "ON")
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
     let pool = SqlitePoolOptions::new().connect_with(options).await?;
     migrator.run(&pool).await?;
@@ -79,6 +81,7 @@ pub async fn open_existing(path: &std::path::Path) -> sqlx::Result<SqlitePool> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(false)
+        .pragma("secure_delete", "ON")
         .foreign_keys(true);
     SqlitePoolOptions::new()
         .max_connections(1)

@@ -1,0 +1,31 @@
+# n3xu5's onion address: Tor, and a small Caddy that decides what it may show. They share one
+# socket and no network. Nothing here publishes a port. Steps: docs/RUNBOOK-onion.md.
+name: onion
+x-common: &common
+  restart: unless-stopped
+  cap_drop: [ ALL ]
+  security_opt: [ "no-new-privileges:true" ]
+  read_only: true
+  logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+services:
+  onion-web:
+    <<: *common
+    image: caddy:2.11.8-alpine
+    container_name: onion-web
+    user: "10002:10002"
+    mem_limit: 128m
+    volumes: [ "./Caddyfile:/etc/caddy/Caddyfile:ro", "./run:/run/onion" ]
+    tmpfs: [ "/config:uid=10002", "/data:uid=10002" ]
+    networks: [ headscale-net ]
+  onion-tor:
+    <<: *common
+    build: .
+    image: localhost/onion-tor
+    container_name: onion-tor
+    depends_on: [ onion-web ]
+    mem_limit: 256m
+    volumes: [ "./torrc:/etc/onion/torrc:ro", "./run:/run/onion", "./tor:/var/lib/onion" ]
+    networks: [ tor-out ]
+networks:
+  headscale-net: { external: true }
+  tor-out: {}

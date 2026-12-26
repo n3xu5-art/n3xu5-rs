@@ -1,17 +1,24 @@
 <h1>privacy</h1>
-<p class="hint">What we hold, who else is involved, and what we'd hand over. Last changed 2026-11-04.</p>
+<p class="hint">What we hold, who else is involved, and what we'd hand over. Last changed 2026-12-30.</p>
 
 <h2>what we can't read</h2>
 <ul>
 <li><strong>Your files and their names, and your mail</strong> are encrypted in your browser. We
 store only the locked versions.</li>
+<li><strong>Private events on your own calendar, if you <a href="/cal/sealed">seal it</a></strong>. We
+see how many there are and roughly how long each one is.</li>
+<li><strong>Support tickets and reports</strong> are sealed as they arrive. You read yours with its private link,
+and admins with their own keys. The words pass through our server when they're sent and when the link is
+used. Tickets from before we began sealing them aren't.</li>
 <li><strong>Your keys and recovery phrase</strong> never leave your browser unlocked.</li>
 </ul>
 
 <h2>what we do hold</h2>
 <ul>
 <li><strong>Your account:</strong> your handle, a hash of your password (not the password), your
-role, and your settings. No email address is required.</li>
+role, your settings, and the week you last signed in, not the day or time. No email address is
+required. Who invited you is forgotten once your account is set up, and a used invite 30 days after it
+was made.</li>
 <li><strong>Your password:</strong> your browser turns it into a value to sign in with and a
 separate key, so our server never receives the password itself. With JavaScript off it does pass
 through our server, and is then forgotten. Unless you turn it off, your password also unlocks your
@@ -23,13 +30,36 @@ it, and of a donation's amount and transaction id if we noted them. It's in your
 <li><strong>Your second factors</strong>, if you add them: passkeys, authenticator secrets (sealed
 with a server key), and an outside email address if you choose email codes.</li>
 <li><strong>Around your encrypted data:</strong> sizes and times of files and mail.</li>
-<li><strong>Things that aren't encrypted:</strong> calendar events, forum posts, project pages,
-support tickets, and your public pages, which are public on purpose.</li>
+<li><strong>Things that aren't encrypted:</strong> calendar events you haven't sealed, forum posts and the
+forum's private messages, project pages, pages you haven't published, site drafts and their review notes,
+code on our git server, and your public pages, which are public on purpose. See
+<a href="#admins">what our admins can see</a>.</li>
+<li><strong>Children's Watch profiles:</strong> a nickname, the limits their adult set, and minutes
+watched on the latest day. Whoever runs the Jellyfin can see the name and what's played.</li>
+<li><strong>Games with friends:</strong> who's playing and every move, until a week after the game
+ends, or a month after the last move if nobody finishes it. Only the players can open a game.</li>
+<li><strong>Sneakernet mailboxes</strong>, if you register any: which ones are yours, and how many
+bundles wait for you, how big, and until when. We can't open them or tell who left them.</li>
 <li><strong>Sessions:</strong> a cookie that keeps you signed in. The sign-in site also remembers
 which look and text size you chose (light, dark, …; larger text) in a cookie, and nothing
 else about you. No tracking or
 advertising cookies, and no analytics.</li>
 </ul>
+
+<h2 id="admins">what our admins can see</h2>
+<p>The admin pages show an account's handle, role, dates, limits, which kinds of second factor it
+has, any donation we noted, and how much it streams through Watch, not what.
+They don't show your files, mail, personal calendar, unpublished pages or drafts, or the calendar of a
+project the admin isn't on. An admin can add themselves to a project, which its list of members then shows. An
+admin of the git server can open private repositories.</p>
+<p><strong>Support tickets and reports</strong> show an admin only what kind they are, until they open one. Each
+opening is written down first, and your private link to the ticket shows you the day. A ticket is deleted 30 days
+after it's closed or resolved, unless the law or a decision about a report needs it kept. <a href="/moderation">How
+many were opened, and how many pages were hidden</a>, is public, month by month.</p>
+<p><strong>After a report</strong>, an admin can hide the page or site it names without looking at it. It says so
+where you manage it, and you can still change or delete it.</p>
+<p><strong>Whoever runs the server itself</strong> could still read anything here that isn't encrypted. That's
+why we keep less of it, for less time, and are encrypting more.</p>
 
 <h2>what we log</h2>
 <p>The sites on this page (sign-in, files, mail, calendar, forum, pages) keep no access logs and
@@ -44,7 +74,8 @@ connection that fails.</p>
 <ul>
 <li><strong>Servers.guru</strong> (the Netherlands) rents us the server.</li>
 <li><strong>Backblaze B2</strong> stores our nightly backups, encrypted before they leave the
-server with a key that isn't on it.</li>
+server with a key that isn't on it. Copies made on the server before an update aren't encrypted, and
+go after two weeks.</li>
 <li><strong>Cloudflare</strong> answers DNS for our domains and, for now, receives incoming mail
 for <code>n3xu5.art</code> addresses and encrypts it to you before passing it on. It sees mail
 briefly in plaintext while doing so; moving that onto our own server is planned.</li>

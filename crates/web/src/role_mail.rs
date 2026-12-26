@@ -5,9 +5,11 @@
 //!   answer is `{"role": "<address>"}` instead of a member. It then POSTs the message's text,
 //!   signed like every bridge request, to `/internal/mail/role`. Attachments are never sent, only
 //!   counted.
-//! - **Not encrypted.** Role mail is addressed to the co-op, not to a member, and admins (and
-//!   Claude, through `/mcp` with the `inbox` scope) read it on the server. That's the trade
-//!   Nova chose on 2026-12-23. It's kept for `role_mail_days` (90 by default), then swept.
+//! - **Not encrypted.** Role mail is addressed to the co-op, not to a member, and Claude reads it
+//!   on the server for an admin, through `/mcp` with the `inbox` scope: that holds no key, so mail
+//!   sealed as tickets are would be closed to it. That's the trade Nova chose on 2026-12-23. So it
+//!   is kept briefly: `limits.retention.role_mail_days` (30), or `role_mail_opened_days` (7) once
+//!   opened. Each reading is written in the admins' log (`/admin/log`).
 //! - **Out:** [`list`] and [`get`], for the MCP tools. Links in what they return are defanged
 //!   (`hxxps://example[.]org`), because abuse reports can point at material nobody should open
 //!   by accident (the same care `alerts.rs` takes).
@@ -26,7 +28,7 @@ use crate::util::json;
 
 use crate::mail_bridge::ROLE_PATH as PATH;
 /// Longest text part kept; a longer one is cut there with a note.
-const MAX_TEXT: usize = 256 * 1024;
+const MAX_TEXT: usize = 64 * 1024;
 const MAX_SUBJECT: usize = 998;
 const MAX_SENDER: usize = 320;
 
@@ -112,9 +114,21 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
     };
     let mut text = clip(&d.text, MAX_TEXT);
     if text.len() < d.text.len() {
-        text.push_str("\n\n[cut: the message was longer than 256 KiB]");
+        text.push_str("\n\n[cut: the message was longer than 64 KiB]");
     }
     let db = state.db().await;
+    let held: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(length(CAST(body AS BLOB)) + length(subject) + length(sender)), 0) FROM role_mail",
+    )
+    .fetch_one(&db)
+    .await?;
+    if held >= state.0.config.limits.mail.role_mail_total_bytes {
+        tracing::error!("role mail is full; new mail to it is refused");
+        return Err(AppError::new(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "no room for more role mail",
+        ));
+    }
     let done = sqlx::query(
         "INSERT OR IGNORE INTO role_mail
            (msg_key, address, sender, subject, sent_at, received_at, auth, body, attachments)
@@ -138,32 +152,36 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
     Ok(json(StatusCode::OK, answer.to_string()))
 }
 
-/// Delete role mail older than `[mail_bridge] role_mail_days`. `n3xu5d` calls it hourly.
-pub async fn purge(state: &AppState) -> Result<u64, sqlx::Error> {
-    let Some(cfg) = state.0.config.mail_bridge.as_ref() else {
-        return Ok(0);
-    };
-    let db = state.db().await;
-    Ok(
-        sqlx::query("DELETE FROM role_mail WHERE received_at < unixepoch() - ? * 86400")
-            .bind(cfg.role_mail_days.max(1))
-            .execute(&db)
-            .await?
-            .rows_affected(),
+/// Delete role mail that has had its time. `n3xu5d` calls it at start and hourly, whether or not
+/// role addresses are still on.
+pub async fn purge(db: &SqlitePool, keep: &crate::limits::Retention) -> Result<u64, sqlx::Error> {
+    let gone = sqlx::query(
+        "DELETE FROM role_mail WHERE received_at < unixepoch() - ?1 * 86400
+            OR opened_at < unixepoch() - ?2 * 86400",
     )
+    .bind(keep.role_mail_days)
+    .bind(keep.role_mail_opened_days)
+    .execute(db)
+    .await?;
+    Ok(gone.rows_affected())
 }
 
 /// Links made unclickable: `https://` → `hxxps://`, and every `.` in what follows → `[.]`
 /// up to the next space. Plain text otherwise as sent.
 pub fn defang(s: &str) -> String {
+    const STARTS: [&str; 4] = ["https://", "http://", "ftp://", "www."];
     let mut out = String::with_capacity(s.len() + 16);
     let mut rest = s;
     loop {
-        let lower = rest.to_ascii_lowercase();
-        let next = ["https://", "http://", "ftp://", "www."]
-            .iter()
-            .filter_map(|p| lower.find(p).map(|i| (i, *p)))
-            .min_by_key(|(i, _)| *i);
+        // Looked for from each place on, never through the whole text again: a stranger's letter can
+        // be nothing but links.
+        let next = rest.char_indices().find_map(|(i, _)| {
+            let here = &rest.as_bytes()[i..];
+            let starts = |p: &&str| {
+                here.len() >= p.len() && here[..p.len()].eq_ignore_ascii_case(p.as_bytes())
+            };
+            STARTS.into_iter().find(starts).map(|p| (i, p))
+        });
         let Some((i, prefix)) = next else {
             out.push_str(rest);
             return out;
@@ -219,10 +237,11 @@ pub async fn list(
     .await
 }
 
-pub async fn get(db: &SqlitePool, id: i64) -> Result<Option<RoleMail>, sqlx::Error> {
+/// One message, whole. From here on it has `role_mail_opened_days` left.
+pub async fn open(db: &SqlitePool, id: i64) -> Result<Option<RoleMail>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, address, sender, subject, sent_at, received_at, auth, body, attachments
-           FROM role_mail WHERE id = ?",
+        "UPDATE role_mail SET opened_at = COALESCE(opened_at, unixepoch()) WHERE id = ?
+         RETURNING id, address, sender, subject, sent_at, received_at, auth, body, attachments",
     )
     .bind(id)
     .fetch_optional(db)
@@ -243,5 +262,14 @@ mod tests {
         assert_eq!(defang("www.example.org."), "www[.]example[.]org[.]");
         assert_eq!(defang("no links. at all."), "no links. at all.");
         assert_eq!(defang("a <http://x.y>"), "a <hxxp://x[.]y>");
+        assert_eq!(defang("é ＷＷＷ. wWw.é.org"), "é ＷＷＷ. wWw[.]é[.]org");
+    }
+
+    #[test]
+    fn a_letter_that_is_all_links_takes_no_time() {
+        let many = "www.a ".repeat(200_000);
+        let at = std::time::Instant::now();
+        assert_eq!(defang(&many), many.replace('.', "[.]"));
+        assert!(at.elapsed().as_secs() < 5);
     }
 }

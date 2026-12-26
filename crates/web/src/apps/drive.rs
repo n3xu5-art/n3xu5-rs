@@ -19,8 +19,8 @@ use crate::error::AppError;
 use crate::state::AppState;
 use crate::util::json;
 
-/// More folders than anyone needs; it only stops a script filling the table.
-pub(super) const MAX_FOLDERS: i64 = 20_000;
+// More folders than anyone needs (`limits.files.max_folders`); it only stops a script filling
+// the table.
 pub(super) const NAME_MSG: &str = "name_ct (base64url IV||ciphertext) required";
 
 pub fn routes() -> Router<AppState> {
@@ -187,7 +187,7 @@ async fn api_create(
         .bind(uid)
         .fetch_one(&db)
         .await?;
-    if count >= MAX_FOLDERS {
+    if count >= state.0.config.limits.files.max_folders {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "too many folders").into_response());
     }
     let id =

@@ -3,7 +3,8 @@
 **Nova, 2026-10-30:** *"We don't want pasted private keys ever, make a more Proton like way to
 accomplish that."*
 
-**Status (2026-11-04): built and checked in a browser** (§5). Nova, 2026-10-30: old accounts
+**Status (2026-11-04): built and checked in a browser** (§5), and live since the 2026-11-04
+redeploy, which "ships D-27 (no pasted keys)" (`docs/TEST-DEPLOY.md`). Nova, 2026-10-30: old accounts
 don't matter, so §2.4's legacy path was dropped entirely. Recovery offers both a phrase and a
 file; "stay unlocked on this device" is offered, off by default.
 

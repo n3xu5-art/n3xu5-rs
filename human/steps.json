@@ -3,6 +3,69 @@
   "version": 1,
   "steps": [
     {
+      "id": "n3xu5-deploy-12-30-signoff",
+      "project": "n3xu5",
+      "kind": "decide",
+      "where": "anywhere",
+      "title": "Answer the confirmations for the 12-30 deploy",
+      "why": "Nothing goes out on Wednesday past an unanswered confirmation. Everything on main ships as one build, with eight migrations, so a no means taking that change out on Tuesday. Claude re-checks the list against main on Tuesday 12-29.",
+      "due": "2026-12-29",
+      "how": [
+        {
+          "text": "Read the running list: every change since the 12-23 deploy, each with its Deploy review line and a flag where it touches sign-in, crypto, migrations, mail or DNS.",
+          "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/deploys/2026-12-30.md"
+        },
+        {
+          "text": "Its first page, \"The night on one page\", has the five questions and the risky changes, riskiest first."
+        },
+        {
+          "text": "Answer the questions in the chat with yes or not yet."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/deploys/2026-12-30.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-deploy-12-30",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Run the weekly deploy, Wednesday 12-30 at 01:00 Eastern",
+      "why": "Production changes only go out in the weekly window and only when you run them. 12-23 is live (887fe0c).",
+      "due": "2026-12-30",
+      "how": [
+        {
+          "text": "Deploy the server. It runs a canary on a copy of live data and takes a backup before it swaps; if either fails nothing changes.",
+          "command": "cd ~/DevOps/Native/n3xu5-rs && deploy/redeploy.sh"
+        },
+        {
+          "text": "Check it from outside. Both lines must say 200.",
+          "command": "curl -s -o /dev/null -w \"site %{http_code}\\n\" https://n3xu5.art/ && curl -s -o /dev/null -w \"sso %{http_code}\\n\" https://sso.n3xu5.art/.well-known/openid-configuration"
+        },
+        {
+          "text": "Sign in as yourself and open mail, files and settings."
+        },
+        {
+          "text": "If it didn't come up, run the one rollback command the deploy printed, then tell Claude what it said. Don't try a second deploy the same night."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/RUNBOOK-weekly-deploy.md"
+      },
+      "waits_on": [
+        "n3xu5-deploy-12-30-signoff"
+      ],
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
+    },
+    {
       "id": "n3xu5-deploy-12-23-signoff",
       "project": "n3xu5",
       "kind": "decide",
@@ -33,7 +96,8 @@
         "repo": "n3xu5-rs",
         "path": "docs/deploys/2026-12-23.md"
       },
-      "status": "open",
+      "status": "done",
+      "done_on": "2026-12-23",
       "added_on": "2026-12-17",
       "added_by": "Claude"
     },
@@ -68,7 +132,8 @@
       "waits_on": [
         "n3xu5-deploy-12-23-signoff"
       ],
-      "status": "open",
+      "status": "done",
+      "done_on": "2026-12-23",
       "added_on": "2026-12-17",
       "added_by": "Claude"
     },
@@ -485,12 +550,39 @@
       "added_by": "Claude"
     },
     {
+      "id": "n3xu5-tickets-spare-key",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Make the tickets' spare key, and try it",
+      "why": "Support tickets and reports are sealed only from then on. It opens them if you ever lose your own keys, so its two halves have to be in your hands and nobody else's.",
+      "how": [
+        {
+          "text": "After the deploy, sign in again and open the page. Press the button, write the twelve words on paper, and save the file to a USB stick.",
+          "link": "https://n3xu5.art/admin/spare-key"
+        },
+        {
+          "text": "Open the page again, give it the file from the stick and the words from the paper. It says it works, and /admin says tickets are sealed. Keep the two in different places."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/design/OPERATOR-BLIND.md"
+      },
+      "waits_on": [
+        "n3xu5-deploy-12-30"
+      ],
+      "status": "open",
+      "added_on": "2026-12-25",
+      "added_by": "Claude"
+    },
+    {
       "id": "n3xu5-role-inbox-on",
       "project": "n3xu5",
       "kind": "do",
       "where": "laptop",
       "title": "Turn on the role inbox for abuse@, security@, webmaster@ and postmaster@ on deploy day",
-      "why": "Deploys and the server's config are yours. Until this is done, mail to those addresses bounces. Role mail is kept unencrypted for admins, which deploy day should weigh.",
+      "why": "Deploys and the server's config are yours. Until this is done, mail to those addresses bounces. It is kept readable on the server so that Claude can read it for you: 30 days, or 7 once opened.",
       "how": [
         {
           "text": "After the deploy, add under [mail_bridge] in /opt/n3xu5d/config.toml on n3xu5-box: role_addresses = [\"abuse\", \"security\", \"webmaster\", \"postmaster\"], then restart n3xu5d."

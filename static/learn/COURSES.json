@@ -5,7 +5,7 @@
       "slug": "how-n3xu5-works",
       "title": "How n3xu5 works",
       "summary": "Follow one request from Caddy through n3xu5d to a page, and meet the crates, tenants, sessions, sign-in, house headers and the gate on the way.",
-      "built_from": "n3xu5-rs@3da3204",
+      "built_from": "n3xu5-rs@3da3204 + checked against f531a63 on 2026-12-23",
       "files": [
         "main.js",
         "styles.css"
@@ -15,7 +15,7 @@
       "slug": "your-keys",
       "title": "Your keys",
       "summary": "How n3xu5 encrypts your mail and files with nothing to set up: the user data key, wrappers, recovery, the password split, what the server can see, and the honest limits.",
-      "built_from": "n3xu5-rs@014e0ec",
+      "built_from": "n3xu5-rs@014e0ec + checked against f531a63 on 2026-12-23",
       "files": [
         "main.js",
         "styles.css"
@@ -25,7 +25,7 @@
       "slug": "sign-in-and-sites",
       "title": "Sign in with n3xu5, and building a site on it",
       "summary": "The sign-in flow step by step and why each check exists, the JavaScript module and its Rust twin, then building a site on n3xu5-site: config, sessions, failure rules, and module or own binary.",
-      "built_from": "n3xu5-rs@014e0ec",
+      "built_from": "n3xu5-rs@014e0ec + checked against f531a63 on 2026-12-23",
       "files": [
         "main.js",
         "styles.css"
@@ -34,8 +34,8 @@
     {
       "slug": "the-standards",
       "title": "The standards",
-      "summary": "Why n3xu5 competes on standards instead of features, how a standard becomes a check that fails the gate, and the rules for one way to do each thing and upstream first.",
-      "built_from": "n3xu5-rs@014e0ec + standards docs 2026-11-12",
+      "summary": "Why n3xu5 competes on standards, how a rule becomes a check that fails the gate, how spec/ writes rules as schemas and state machines that a machine checks, and the rules for one way per job and upstream first.",
+      "built_from": "n3xu5-rs@f531a63 + standards docs 2026-11-12",
       "files": [
         "main.js",
         "styles.css"
@@ -44,8 +44,8 @@
     {
       "slug": "how-work-gets-done",
       "title": "How the work gets done",
-      "summary": "How n3xu5 is built with AI agents safely: briefs, the cheapest model that can finish, the gate, review, and a human go for every deploy.",
-      "built_from": "n3xu5-rs@014e0ec + DevOps WORKFLOW.md 2026-11-12",
+      "summary": "How n3xu5 is built with AI agents safely: briefs, the cheapest model that can finish, the gate, review, the merge rule, the weekly Nigredo/Albedo/Rubedo cycle, and one Wednesday window with Nova's go.",
+      "built_from": "n3xu5-rs@f531a63 + DevOps WORKFLOW.md 2026-11-12",
       "files": [
         "main.js",
         "styles.css"
@@ -55,7 +55,17 @@
       "slug": "forum-and-lemmy",
       "title": "The forum and Lemmy",
       "summary": "Why n3xu5 bridges Lemmy instead of building a forum, what works without JavaScript, the lemmy-ui-leptos plan, and how upstream contributions are prepared.",
-      "built_from": "n3xu5-rs@014e0ec",
+      "built_from": "n3xu5-rs@014e0ec + checked against f531a63 on 2026-12-23",
+      "files": [
+        "main.js",
+        "styles.css"
+      ]
+    },
+    {
+      "slug": "sneakernet",
+      "title": "Sneakernet",
+      "summary": "How Sneakernet carries sealed messages and files without the internet: the bundle, the envelope, bearers, contact cards and safety numbers, the sn program, n3xu5 as a drop, what is planned, and the honest limits.",
+      "built_from": "n3xu5-rs@f531a63 + sneakernet@866fbaf",
       "files": [
         "main.js",
         "styles.css"

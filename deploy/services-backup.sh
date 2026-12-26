@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Everything on the box that the other nightly backups don't cover: Matrix (stopped briefly, for a
 # consistent copy of its database), Element's config, ngircd, Five Dollar Wrench's lobby records, Headscale and RustDesk (their private
-# keys: without them every device has to pair again), and Caddy's config. Installed as
+# keys: without them every device has to pair again), the onion address's key (losing it loses the
+# address), and Caddy's config. Installed as
 # /usr/local/sbin/services-backup.sh, run by services-backup.timer. Same shape as n3xu5d-backup.sh:
 # age-encrypted to /etc/gitea-backup/age-recipient.pub, uploaded to B2, then verified.
 set -Eeuo pipefail
@@ -20,7 +21,7 @@ log "start $STAMP"
 NAME=services-$STAMP.tar
 paths=()
 for p in opt/element/config.json etc/ngircd opt/caddy/Caddyfile; do [ -e "/$p" ] && paths+=("$p"); done
-for p in opt/headscale root/rustdesk-data var/lib/5dw-lobby; do [ -e "/$p" ] && paths+=("$p"); done
+for p in opt/headscale opt/onion/tor/service root/rustdesk-data var/lib/5dw-lobby; do [ -e "/$p" ] && paths+=("$p"); done
 docker stop tuwunel >/dev/null || fail "couldn't stop tuwunel"
 tar -C / --numeric-owner -cf "$TMP/$NAME" opt/tuwunel "${paths[@]}"
 restart_matrix

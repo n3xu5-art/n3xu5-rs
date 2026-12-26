@@ -38,8 +38,7 @@ pub const SCOPE: &str = "jmap";
 pub const CLIENT_ID: &str = "office-mailcraft";
 /// How long a minted token lasts, in seconds.
 pub const TTL: i64 = 600;
-/// Unexpired tokens one member may hold at once.
-pub const MAX_LIVE: i64 = 20;
+// Unexpired tokens one member may hold at once: `limits.jmap.max_live_tokens`.
 /// Longer than any token `idp::new_token` makes (43 characters); anything longer is refused
 /// before it's hashed.
 const MAX_TOKEN_LEN: usize = 128;
@@ -130,7 +129,7 @@ async fn mint(State(state): State<AppState>, req: Request) -> Result<Response, A
     .bind(CLIENT_ID)
     .fetch_one(&db)
     .await?;
-    if live >= MAX_LIVE {
+    if live >= state.0.config.limits.jmap.max_live_tokens {
         return Err(AppError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too many tokens",

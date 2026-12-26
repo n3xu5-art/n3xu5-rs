@@ -1,7 +1,10 @@
 # Office documents on n3xu5: ArtCraft's apps (RS-70, D-23)
 
 **Status (2026-10-30):** the survey is done, and the **first slice is built and checked in a
-browser** (§6). Not deployed. The decision is D-23 in `tasks/00-RESTACK.md`.
+browser** (§6). The decision is D-23 in `tasks/00-RESTACK.md`.
+**Status (2026-12-23):** live. Office documents shipped on 2026-10-30 with `office.n3xu5.art`
+(`docs/TEST-DEPLOY.md`, the fourth redeploy that day); 12 Craft apps one release newer went out
+on 2026-12-16. (Was: not deployed.)
 
 ## 1. What the apps give us (surveyed 2026-10-30, read-only)
 

@@ -1,6 +1,9 @@
 # Sneakernet drops, towers and couriers: when walking is the network (design, 2026-12-17)
 
-**Status:** designed by C on 2026-12-17 from Nova's want of the same day; not built. Recorded as **D-60** in
+**Status (2026-12-23):** designed by C on 2026-12-17 from Nova's want of the same day. Row 80 (SN-10) is built
+(n3xu5-art/sneakernet#1, 12-23; two changes from this text, marked "Changed in building" in §3.5 and §4.1); rows 81 to 85
+are not built. What it stands on is: `sn send --drop` (SN-2c, sneakernet repo) and n3xu5's online drop
+(live 2026-12-23, #84). Recorded as **D-60** in
 `tasks/00-RESTACK.md`; the work is queue rows 80 to 85 (§10). It extends `SNEAKERNET.md` (D-58) and re-decides
 nothing there: same bundle, same envelope, same folder bearer, same blind drop address (`dtn://sn/~drop`, built as
 `sn send --drop`, SN-2c). §3.5 (tiers) and §4 (the two new visible blocks) touch cryptography and are written and
@@ -139,6 +142,12 @@ session-key packets. A courier can't tell a letter from a newsletter. Removing s
 circle key, sent to the rest as private bundles; the guide says that old bundles stay readable to whoever had the
 old key. All three are the one envelope (SPEC §4), so there is still one way.
 
+**Changed in building (SN-10, sneakernet SPEC §4.6):** the "link" is not OpenPGP's symmetric-key packet. That packet looks nothing like
+the nine public-key ones, so a carrier would see which bundles are for a circle by link, against this section's own rule. Instead the 32
+random bytes handed over in person make a Curve25519 key (one labelled SHA-256, clamped), whose packet is the same kind and length as every
+other. The cost: GnuPG opens a circle letter only given the circle's key, not from the bytes alone. A public or circle letter carries its
+signer's key, so a reader who hasn't met them can check it and is told "not met".
+
 ## 4. Two new visible blocks
 
 The bundle profile today refuses any block but the hop count and the payload (SPEC §2.2). A shared drop needs two
@@ -148,7 +157,9 @@ optional, and both refused if malformed. Written and reviewed by C (row 80).
 ### 4.1 Postage
 
 **What:** a nonce such that SHA-256 over the bundle's payload hash, the day and the nonce has at least `d` leading
-zero bits. `d` is the bundle's postage. Checking costs one hash, so a Flipper can check every bundle on a drop.
+zero bits. `d` is the bundle's postage. **Changed in building (SN-10, SPEC §2.7):** the stamp is made over every field a carrier can't
+change without making another bundle (mailbox, day, sequence number, lifetime, tag, payload hash), not the payload and the day alone:
+otherwise one paid bundle sent again with new sequence numbers would be many paid bundles. Checking costs one hash, so a Flipper can check every bundle on a drop.
 
 **Why SHA-256 and not Argon2:** checking must be cheap on a 64 MHz chip with kilobytes free; Argon2 costs as much to
 check as to make. That is a second job, not a second way of doing one (rule 5: Argon2 stays for passwords).

@@ -6,8 +6,10 @@ sign in methods. We're one solution, not the cops."* This note settles what D-49
 account linking, what an upstream provider learns, recovery, and which providers come first.
 
 **Nova's parts** are the real-world ones (§11): registering n3xu5 as an app with each provider
-(her accounts), and the go for each production step in a Wednesday window. Nothing here is live
-until then.
+(her accounts), and the go for each production step in a Wednesday window.
+**Status (2026-12-23):** RS-125 to RS-128 are built and deployed (RS-125 on 2026-12-02, RS-126 to
+RS-128 on 2026-12-16, `9fa86c4`). No provider is configured yet (RS-129, prepared in #68), so
+members see no provider sign-in. (Was: nothing here is live.)
 
 Read with `docs/SSO.md` (the IdP's own flows), `KEYS.md` §6 (keys made silently, one password),
 `PASSWORD-SPLIT.md`, `PROTECTION-MODES.md` and `MEMBER-SITES.md` §4 and §9.

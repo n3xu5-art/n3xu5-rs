@@ -140,6 +140,8 @@ pub mod keys {
 #[derive(Clone)]
 pub struct Store {
     inner: Arc<dyn ObjectStore>,
+    /// Parts one [`Upload`] writes at once ([`Upload::IN_FLIGHT`] unless set).
+    in_flight: usize,
 }
 
 impl Store {
@@ -151,13 +153,22 @@ impl Store {
         let inner = LocalFileSystem::new_with_prefix(root)?;
         Ok(Store {
             inner: Arc::new(inner),
+            in_flight: Upload::IN_FLIGHT,
         })
     }
 
     pub fn memory() -> Store {
         Store {
             inner: Arc::new(InMemory::new()),
+            in_flight: Upload::IN_FLIGHT,
         }
+    }
+
+    /// Let each upload write `parts` parts at once (at least one). More is faster to a far
+    /// store and holds `parts` × [`Upload::PART`] bytes per upload in memory.
+    pub fn with_parts_in_flight(mut self, parts: usize) -> Store {
+        self.in_flight = parts.max(1);
+        self
     }
 
     pub async fn put(&self, ns: Namespace, key: &Key, bytes: Bytes) -> Result<(), StoreError> {
@@ -175,6 +186,7 @@ impl Store {
         Ok(Upload {
             parts: Some(WriteMultipart::new_with_chunk_size(upload, Upload::PART)),
             written: 0,
+            in_flight: self.in_flight,
         })
     }
 
@@ -242,7 +254,14 @@ impl Store {
     }
 
     pub async fn list(&self, ns: Namespace, prefix: &str) -> Result<Vec<(Key, u64)>, StoreError> {
-        let base = Path::from(ns.as_str());
+        // The walk starts at the prefix's folder, so listing one folder doesn't walk the whole
+        // namespace (SN-4b review: one member's inbox, or the drop, among every inbox).
+        let base = match prefix.rsplit_once('/') {
+            // `parse`, as keys are written (`Store::location`), not `from`, which would encode.
+            Some((dir, _)) if !dir.is_empty() => Path::parse(format!("{}/{dir}", ns.as_str()))
+                .unwrap_or_else(|_| Path::from(ns.as_str())),
+            _ => Path::from(ns.as_str()),
+        };
         let namespace_prefix = format!("{}/", ns.as_str());
         let mut queue = VecDeque::from([base]);
         let mut out = Vec::new();
@@ -278,8 +297,9 @@ impl Store {
     }
 }
 
-/// An object being written by [`Store::begin`]. At most [`Upload::IN_FLIGHT`] parts of
-/// [`Upload::PART`] bytes are held at once, so one upload holds about 15 MiB however large it is.
+/// An object being written by [`Store::begin`]. At most the store's parts in flight (by default
+/// [`Upload::IN_FLIGHT`]) of [`Upload::PART`] bytes are held at once, so one upload holds about
+/// 15 MiB by default however large it is.
 ///
 /// Dropped before [`Upload::finish`], it is aborted, so a refused upload keeps nothing on any
 /// store. Local disk removes its staging file on drop by itself, but an S3-style store can't:
@@ -288,18 +308,20 @@ impl Store {
 pub struct Upload {
     parts: Option<WriteMultipart>,
     written: u64,
+    in_flight: usize,
 }
 
 impl Upload {
     /// 5 MiB: the smallest part S3 and R2 take (all but the last).
     pub const PART: usize = 5 * 1024 * 1024;
-    /// Parts written at once; the next `write` waits for one to finish.
+    /// Parts written at once unless the operator sets otherwise
+    /// ([`Store::with_parts_in_flight`]); the next `write` waits for one to finish.
     pub const IN_FLIGHT: usize = 2;
 
-    /// Add `bytes` to the object, waiting first if [`Upload::IN_FLIGHT`] parts are being written.
+    /// Add `bytes` to the object, waiting first if the store's parts in flight are being written.
     pub async fn write(&mut self, bytes: Bytes) -> Result<(), StoreError> {
         let parts = self.parts.as_mut().ok_or(StoreError::UploadEnded)?;
-        parts.wait_for_capacity(Upload::IN_FLIGHT).await?;
+        parts.wait_for_capacity(self.in_flight).await?;
         self.written += bytes.len() as u64;
         parts.put(bytes);
         Ok(())
@@ -465,6 +487,7 @@ mod tests {
             Upload {
                 parts: Some(parts),
                 written: 0,
+                in_flight: Upload::IN_FLIGHT,
             },
             aborted,
         )

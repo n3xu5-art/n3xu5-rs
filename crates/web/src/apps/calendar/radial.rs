@@ -24,7 +24,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use sqlx::SqlitePool;
 
-use super::{Ev, MONTHS, esc, expand, fmt_when, jsdate, project_ids, query_param, visible};
+use super::{Ev, FEED_HINT, MONTHS, esc, expand, fmt_when, jsdate, query_param, visible};
+use crate::access::Caller;
 use crate::error::AppError;
 use crate::session::Session;
 
@@ -759,9 +760,8 @@ pub(super) async fn page(
     let p = place(level, at, sess.week_start);
     let end = period_end(p);
 
-    let mine = project_ids(db, sess.user_id.0, sess.role).await?;
     let (from, to) = (p.start - off_s, end - off_s);
-    let rows = visible(db, &mine, sess.user_id.0, "AND starts_at < ?", &[to]).await?;
+    let rows = visible(db, Caller::of(Some(sess)), "AND starts_at < ?", &[to]).await?;
     let mut hits = Vec::new();
     for ev in &rows {
         let instances = if ev.recurrence.as_deref().is_some_and(|r| !r.is_empty()) {
@@ -869,8 +869,9 @@ pub(super) async fn page(
     let mid = p.start + (end - p.start) / 2 - off_s;
     let body = format!(
         "{STYLE}<h1>calendar — {handle}</h1>
-<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
+{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month\">month</a> <a href=\"/cal/?view=list\">list</a> <a class=\"active\" href=\"{today_href}\">radial</a></div>
+{feed_hint}
 <div class=\"cal-nav\" data-rv-at=\"{mid}\">
   <a href=\"{prev}\" aria-label=\"previous {lname}\">← earlier</a>
   <span class=\"month-label\" id=\"rv-title\">{title_html}</span>
@@ -881,7 +882,9 @@ pub(super) async fn page(
 <p class=\"hint\">{how} the small circle in each slice is its own {grand}, filled where something is on. times are laid out at {zone}.</p>
 <h2>{events_heading}</h2>
 {events}",
+        sealed = super::sealed_cal::banner(db, sess).await?,
         handle = esc(&sess.handle),
+        feed_hint = FEED_HINT,
         today_href = href(Level::Year, now, off),
         prev = href(p.level, prev_t, off),
         next = href(p.level, end, off),

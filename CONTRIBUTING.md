@@ -4,8 +4,10 @@ People and AI agents are both welcome here, under the same rules. This follows A
 approach (`storytold/craft-contrib`): open to anyone, small changes as ordinary pull requests,
 bigger ones as a short written proposal first.
 
-> **Status (2026-10-30):** the repository is still private, on the co-op's own Gitea. This file
-> is written ahead of opening it, so the rules exist before the first outside contribution.
+> **Status (2026-12-23):** the repository is public on GitHub at `n3xu5-art/n3xu5-rs` (Nova's
+> choice, 2026-12-14). Contributions come as GitHub pull requests there, and CI runs on them.
+> (Was, 2026-10-30: still private, on the co-op's own Gitea, with this file written ahead of
+> opening it.)
 
 ## Before anything: upstream first
 

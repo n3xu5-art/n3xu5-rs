@@ -47,12 +47,10 @@ const RESOURCE_METADATA_BARE: &str = "/.well-known/oauth-protected-resource";
 
 /// Protocol versions this server speaks; the newest is offered when the client's isn't here.
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
-/// Longest range `list_events` and `free_busy` look at.
-const MAX_RANGE_SECS: i64 = 366 * 86_400;
+// The longest range `list_events` and `free_busy` look at, and the most occurrences one
+// `list_events` answer carries, are the operator's (`limits.calendar`).
 /// `list_events` and `free_busy` with no `end`: a week from `start`.
 const DEFAULT_RANGE_SECS: i64 = 7 * 86_400;
-/// Most occurrences one `list_events` answer carries.
-const MAX_OCCURRENCES: usize = 500;
 /// Origins a browser-based client may call from. Claude's connectors call from its servers and
 /// send none; a request that names any other origin is refused (MCP: DNS rebinding).
 const ALLOWED_ORIGINS: [&str; 2] = ["https://claude.ai", "https://claude.com"];
@@ -195,7 +193,7 @@ async fn endpoint(State(state): State<AppState>, req: Request) -> Response {
     let Ok(bytes) = axum::body::to_bytes(body, 1 << 20).await else {
         return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "too large").into_response();
     };
-    handle(&db, &sess, grants, &bytes).await
+    handle(&db, &state.0.config.limits, &sess, grants, &bytes).await
 }
 
 fn rpc_response(v: Value) -> Response {
@@ -214,7 +212,13 @@ fn rpc_error(id: Value, code: i64, message: &str) -> Response {
 }
 
 /// One JSON-RPC message from `bytes`, answered.
-pub async fn handle(db: &SqlitePool, sess: &Session, grants: Grants, bytes: &Bytes) -> Response {
+pub async fn handle(
+    db: &SqlitePool,
+    limits: &crate::limits::Limits,
+    sess: &Session,
+    grants: Grants,
+    bytes: &Bytes,
+) -> Response {
     let Ok(msg) = serde_json::from_slice::<Value>(bytes) else {
         return rpc_error(Value::Null, -32700, "parse error");
     };
@@ -237,7 +241,7 @@ pub async fn handle(db: &SqlitePool, sess: &Session, grants: Grants, bytes: &Byt
         "initialize" => Ok(initialize(&params, grants)),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools(grants) })),
-        "tools/call" => call(db, sess, grants, &params).await,
+        "tools/call" => call(db, limits, sess, grants, &params).await,
         _ => return rpc_error(id, -32601, "method not found"),
     };
     match result {
@@ -314,7 +318,7 @@ fn inbox_tools() -> Value {
         {
             "name": "list_role_mail",
             "title": "List the co-op's role mail",
-            "description": "Mail to the co-op's role addresses (abuse@, security@, webmaster@, postmaster@), newest first: id, address, sender, subject, when it arrived, what sender checks said, and the first 300 characters, links defanged. Page with before.",
+            "description": "Mail to the co-op's role addresses (abuse@, security@, webmaster@, postmaster@), newest first: id, address, sender, subject, when it arrived, what sender checks said, and the first 300 characters, links defanged. Page with before. Kept 30 days, unless the operator set otherwise.",
             "inputSchema": {"type": "object", "properties": {
                 "address": {"type": "string", "description": "Only this role address, as listed in the messages (abuse@ and the co-op's mail domain)"},
                 "before": {"type": "integer", "description": "Only messages older than this id, for the next page"},
@@ -325,11 +329,29 @@ fn inbox_tools() -> Value {
         {
             "name": "get_role_mail",
             "title": "Read one role message",
-            "description": "One message by id: its whole text part (attachments are never kept, only counted), links defanged.",
+            "description": "One message by id: its whole text part (attachments are never kept, only counted), links defanged. Opening one starts its last 7 days here, unless the operator set otherwise.",
             "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": true},
         },
     ])
+}
+
+/// Write in the admins' log that role mail was read, before it is. Once a day for the same thing: a
+/// connector asks often.
+async fn read_through_here(db: &SqlitePool, sess: &Session, what: &str) -> Result<(), AppError> {
+    let did = format!("{what} through a connector");
+    let said: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM admin_log
+          WHERE admin = ? AND did = ? AND at >= unixepoch('now', 'start of day'))",
+    )
+    .bind(&sess.handle)
+    .bind(&did)
+    .fetch_one(db)
+    .await?;
+    if !said {
+        crate::apps::admin_tickets::record(db, sess, &did).await?;
+    }
+    Ok(())
 }
 
 fn role_mail_json(m: &crate::role_mail::RoleMail, whole: bool) -> Value {
@@ -496,7 +518,10 @@ fn arg_id(args: &Map<String, Value>) -> Option<i64> {
     .filter(|&n| n > 0)
 }
 
-fn range(args: &Map<String, Value>) -> Result<(i64, i64), String> {
+fn range(
+    args: &Map<String, Value>,
+    l: &crate::limits::CalendarLimits,
+) -> Result<(i64, i64), String> {
     let start = match arg_str(args, "start") {
         Some(s) => parse_instant(s)?,
         None => crate::util::now_secs() as i64,
@@ -508,8 +533,11 @@ fn range(args: &Map<String, Value>) -> Result<(i64, i64), String> {
     if end < start {
         return Err("end is before start".into());
     }
-    if end - start > MAX_RANGE_SECS {
-        return Err("that range is longer than a year: ask for less".into());
+    if end - start > l.max_range_days.saturating_mul(86_400) {
+        return Err(format!(
+            "that range is longer than {} days: ask for less",
+            l.max_range_days
+        ));
     }
     Ok((start, end))
 }
@@ -647,8 +675,23 @@ fn api_body(args: &Map<String, Value>, creating: bool, sess: &Session) -> Result
     Ok(b)
 }
 
+/// What an answer leaves out, so nobody is taken to be free who isn't: `null`, or a line for
+/// whoever reads the answer.
+async fn unseen(db: &SqlitePool, sess: &Session) -> Result<Value, AppError> {
+    Ok(
+        if crate::apps::sealed_cal::is_on(db, sess.user_id.0).await? {
+            "The member keeps their own calendar sealed, so their private events aren't here and may \
+         fall in time shown as free. Say so, and ask them."
+            .into()
+        } else {
+            Value::Null
+        },
+    )
+}
+
 async fn call(
     db: &SqlitePool,
+    limits: &crate::limits::Limits,
     sess: &Session,
     grants: Grants,
     params: &Map<String, Value>,
@@ -673,6 +716,7 @@ async fn call(
                 Some(Value::Number(n)) => n.as_i64(),
                 _ => None,
             };
+            read_through_here(db, sess, "listed role mail").await?;
             let rows = crate::role_mail::list(db, arg_str(args, "address"), before, limit).await?;
             let messages: Vec<Value> = rows.iter().map(|m| role_mail_json(m, false)).collect();
             Ok(ok(json!({ "messages": messages })))
@@ -681,21 +725,22 @@ async fn call(
             let Some(id) = arg_id(args) else {
                 return Ok(tool_err("give the message's id"));
             };
-            match crate::role_mail::get(db, id).await? {
+            read_through_here(db, sess, &format!("opened role mail {id}")).await?;
+            match crate::role_mail::open(db, id).await? {
                 Some(m) => Ok(ok(role_mail_json(&m, true))),
                 None => Ok(tool_err("no message with that id")),
             }
         }
         "list_events" => {
-            let (from, to) = match range(args) {
+            let (from, to) = match range(args, &limits.calendar) {
                 Ok(r) => r,
                 Err(e) => return Ok(tool_err(&e)),
             };
             let all = calendar::occurrences(db, sess, from, to).await?;
-            let truncated = all.len() > MAX_OCCURRENCES;
+            let truncated = all.len() > limits.calendar.max_occurrences;
             let events: Vec<Value> = all
                 .iter()
-                .take(MAX_OCCURRENCES)
+                .take(limits.calendar.max_occurrences)
                 .map(occurrence_json)
                 .collect();
             Ok(ok(json!({
@@ -704,10 +749,11 @@ async fn call(
                 "member_time_zone": zone(sess),
                 "events": events,
                 "truncated": truncated,
+                "not_included": unseen(db, sess).await?,
             })))
         }
         "free_busy" => {
-            let (from, to) = match range(args) {
+            let (from, to) = match range(args, &limits.calendar) {
                 Ok(r) => r,
                 Err(e) => return Ok(tool_err(&e)),
             };
@@ -724,6 +770,7 @@ async fn call(
                 "member_time_zone": zone(sess),
                 "busy": iv(&busy),
                 "free": iv(&free),
+                "not_included": unseen(db, sess).await?,
             })))
         }
         "list_calendars" => {
@@ -743,14 +790,14 @@ async fn call(
         }
         "create_event" => match api_body(args, true, sess) {
             Ok(b) => Ok(tool_reply(
-                from_api(calendar::event_create(db, sess, &b).await).await?,
+                from_api(calendar::event_create(db, limits, sess, &b).await).await?,
             )),
             Err(e) => Ok(tool_err(&e)),
         },
         "update_event" => match api_body(args, false, sess) {
             Ok(b) if b.len() == 1 => Ok(tool_err("give at least one field to change")),
             Ok(b) => Ok(tool_reply(
-                from_api(calendar::event_update(db, sess, &b).await).await?,
+                from_api(calendar::event_update(db, limits, sess, &b).await).await?,
             )),
             Err(e) => Ok(tool_err(&e)),
         },

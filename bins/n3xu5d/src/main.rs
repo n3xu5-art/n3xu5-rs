@@ -112,6 +112,10 @@ async fn keep_less(state: &AppState) {
         Ok(n) => tracing::debug!("{n} rows kept no longer than needed"),
         Err(e) => tracing::warn!(error = %e, "dropping old rows failed"),
     }
+    match n3xu5_web::role_mail::purge(&state.db().await, keep).await {
+        Ok(n) => tracing::debug!("purged {n} old role messages"),
+        Err(e) => tracing::warn!(error = %e, "purging role mail failed"),
+    }
     match n3xu5_web::apps::friends::sweep(&state.db().await, &state.0.config.limits.games).await {
         Ok(n) => tracing::debug!("swept {n} games with friends"),
         Err(e) => tracing::warn!(error = %e, "sweeping games with friends failed"),

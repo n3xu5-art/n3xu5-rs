@@ -575,6 +575,60 @@
       "status": "open",
       "added_on": "2026-12-25",
       "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-role-inbox-on",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Turn on the role inbox for abuse@, security@, webmaster@ and postmaster@ on deploy day",
+      "why": "Deploys and the server's config are yours. Until this is done, mail to those addresses bounces. It is kept readable on the server so that Claude can read it for you: 30 days, or 7 once opened.",
+      "how": [
+        {
+          "text": "After the deploy, add under [mail_bridge] in /opt/n3xu5d/config.toml on n3xu5-box: role_addresses = [\"abuse\", \"security\", \"webmaster\", \"postmaster\"], then restart n3xu5d."
+        },
+        {
+          "text": "Deploy email-gate, which now sends role mail to n3xu5d.",
+          "command": "cd ~/DevOps/Native/n3xu5-rs/workers/email-gate && npx --yes wrangler@4 deploy -c wrangler.toml --var N3XU5D_MAIL_URL:https://n3xu5.art/internal/mail"
+        },
+        {
+          "text": "Send a test message to abuse@n3xu5.art from another account."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/design/ROLE-MAILBOXES.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-inbox-connector",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Connect Claude to the role inbox",
+      "why": "Registering a client prints a secret only you should see, and connectors are added in your Claude account.",
+      "how": [
+        {
+          "text": "Register the client on the box. It prints a client secret once; copy it straight into Claude.",
+          "command": "ssh n3xu5-box 'docker exec n3xu5d n3x oidc client add --db /data/n3xu5.db --id claude-inbox --label \"Claude inbox\" --redirect https://claude.ai/api/mcp/auth_callback --redirect https://claude.com/api/mcp/auth_callback --scope inbox --refresh --require-scope connector:claude'"
+        },
+        {
+          "text": "In Claude, Settings, Plugins (or Connections), Add custom connector: name n3xu5 inbox, URL https://n3xu5.art/mcp, client ID claude-inbox and the secret under Advanced settings. Connect, sign in at sso.n3xu5.art and accept."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/design/ROLE-MAILBOXES.md"
+      },
+      "waits_on": [
+        "n3xu5-role-inbox-on"
+      ],
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
     }
   ]
 }

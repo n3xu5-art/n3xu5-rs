@@ -510,6 +510,8 @@ kept_days = 7                     # and once it's over
 unclaimed_upload_hours = 24
 site_blob_grace_secs = 3600
 group_trash_days = 30
+role_mail_days = 30               # mail to abuse@ and the rest,
+role_mail_opened_days = 7         # and once somebody has opened it
 closed_ticket_days = 30
 used_invite_days = 30
 

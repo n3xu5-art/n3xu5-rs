@@ -342,6 +342,11 @@ pub struct MailBridgeConfig {
     /// How far a request's timestamp may be from now, in seconds.
     #[serde(default = "default_bridge_skew")]
     pub max_skew: i64,
+    /// Role addresses on the email domain whose mail n3xu5d keeps for admins, as local parts
+    /// (`["abuse", "security", "webmaster", "postmaster"]`). Empty (the default): none, and
+    /// those addresses bounce as before (docs/design/ROLE-MAILBOXES.md).
+    #[serde(default)]
+    pub role_addresses: Vec<String>,
 }
 
 fn default_bridge_skew() -> i64 {

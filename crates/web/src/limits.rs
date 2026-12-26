@@ -163,6 +163,9 @@ pub struct MailLimits {
     pub guest_message_max_chars: usize,
     /// One bridged inbound letter, in bytes.
     pub bridge_max_body_bytes: usize,
+    /// Bytes of mail to the role addresses kept at once. Anyone can write to them; past this, new
+    /// mail is refused and its sender hears so.
+    pub role_mail_total_bytes: i64,
     /// Sends each member keeps once the day's site-wide mail is running short (D-54).
     pub share_per_member: u32,
     /// The operator is told when the share was in force on this many days...
@@ -180,6 +183,7 @@ impl Default for MailLimits {
             max_subject_chars: 300,
             guest_message_max_chars: n3xu5_core::policy::GUEST_MESSAGE_MAX,
             bridge_max_body_bytes: 40 * 1024 * 1024,
+            role_mail_total_bytes: 64 * 1024 * 1024,
             share_per_member: 10,
             short_alert_days: 3,
             short_alert_window_days: 7,
@@ -404,6 +408,9 @@ pub struct Retention {
     pub closed_ticket_days: i64,
     /// Days the record of a used or expired invite is kept.
     pub used_invite_days: i64,
+    /// Days mail to a role address (abuse@ and the rest) is kept, and days once it has been opened.
+    pub role_mail_days: i64,
+    pub role_mail_opened_days: i64,
 }
 
 impl Default for Retention {
@@ -414,6 +421,8 @@ impl Default for Retention {
             group_trash_days: 30,
             closed_ticket_days: 30,
             used_invite_days: 30,
+            role_mail_days: 30,
+            role_mail_opened_days: 7,
         }
     }
 }

@@ -64,6 +64,8 @@ async fn plant(state: &AppState) {
            VALUES (1, 1, 1, 1, 'mark-upload-key', 'mark-upload', 1, 'x/6');
          INSERT INTO user_factors (user_id, method, label, secret_sealed, confirmed)
            SELECT id, 'totp', 'mark-factor', CAST('mark-sealed' AS BLOB), 1 FROM users WHERE handle = 'bob';
+         INSERT INTO role_mail (id, msg_key, address, sender, subject, received_at, body)
+           VALUES (1, 'mark-role-key', 'abuse@n3xu5.art', 'mark-role-sender', 'mark-role-subject', unixepoch(), 'mark-role-words');
          INSERT INTO tickets (id, token, user_id, contact, subject)
            SELECT 1, 'mark-link', id, 'mark-contact', 'mark-subject' FROM users WHERE handle = 'bob';
          INSERT INTO ticket_messages (ticket_id, author, body) VALUES (1, 'bob', 'mark-words');

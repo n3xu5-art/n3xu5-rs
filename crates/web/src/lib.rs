@@ -36,6 +36,7 @@ pub mod portal;
 pub mod purge;
 pub mod ratelimit;
 pub mod recover;
+pub mod role_mail;
 pub mod rp;
 pub mod sealed_rows;
 pub mod security;

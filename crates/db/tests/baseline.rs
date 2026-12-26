@@ -311,6 +311,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "instance_keys",        // 0037, the sealing key's fingerprint (review of #67)
     "shares",               // 0038, one sharing model (RS-145)
     "sneakernet_mailboxes", // 0039, SN-4b: mailboxes registered to a member
+    "role_mail",            // 0040, mail to the co-op's role addresses
     "media_links",          // 0041, members' Jellyfin servers (MEDIA-LINKS.md)
     "media_people",
     "media_invites",

@@ -51,9 +51,12 @@ use crate::{ClientIp, Tenant};
 const SCOPES: [&str; 4] = ["openid", "profile", "email", "groups"];
 /// Scopes beyond OIDC's that a client may be allowed (`sso_clients.extra_scopes`, 0036). Only
 /// a client registered with one can ask for it.
-pub const EXTRA_SCOPES: [&str; 1] = [CALENDAR_SCOPE];
+pub const EXTRA_SCOPES: [&str; 2] = [CALENDAR_SCOPE, INBOX_SCOPE];
 /// Read and change the member's calendar through `/mcp` (`crate::mcp`).
 pub const CALENDAR_SCOPE: &str = "calendar";
+/// Read the co-op's role mail through `/mcp` (`crate::role_mail`); it opens anything only for
+/// an admin.
+pub const INBOX_SCOPE: &str = "inbox";
 const CODE_TTL: i64 = 60;
 const ACCESS_TTL: i64 = 3600;
 const ID_TTL: i64 = 600;
@@ -499,6 +502,7 @@ struct ConsentPage<'a> {
     shares_email: bool,
     shares_groups: bool,
     shares_calendar: bool,
+    shares_inbox: bool,
 }
 
 async fn authorize_get(
@@ -688,6 +692,7 @@ async fn authorize(
                 shares_email: scopes.contains(&"email"),
                 shares_groups: scopes.contains(&"groups"),
                 shares_calendar: scopes.contains(&CALENDAR_SCOPE),
+                shares_inbox: scopes.contains(&INBOX_SCOPE),
             }
             .render(),
         );

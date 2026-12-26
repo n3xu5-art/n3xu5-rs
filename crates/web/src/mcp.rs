@@ -560,6 +560,20 @@ fn api_body(args: &Map<String, Value>, creating: bool, sess: &Session) -> Result
     Ok(b)
 }
 
+/// What an answer leaves out, so nobody is taken to be free who isn't: `null`, or a line for
+/// whoever reads the answer.
+async fn unseen(db: &SqlitePool, sess: &Session) -> Result<Value, AppError> {
+    Ok(
+        if crate::apps::sealed_cal::is_on(db, sess.user_id.0).await? {
+            "The member keeps their own calendar sealed, so their private events aren't here and may \
+         fall in time shown as free. Say so, and ask them."
+            .into()
+        } else {
+            Value::Null
+        },
+    )
+}
+
 async fn call(
     db: &SqlitePool,
     limits: &crate::limits::Limits,
@@ -591,6 +605,7 @@ async fn call(
                 "member_time_zone": zone(sess),
                 "events": events,
                 "truncated": truncated,
+                "not_included": unseen(db, sess).await?,
             })))
         }
         "free_busy" => {
@@ -611,6 +626,7 @@ async fn call(
                 "member_time_zone": zone(sess),
                 "busy": iv(&busy),
                 "free": iv(&free),
+                "not_included": unseen(db, sess).await?,
             })))
         }
         "list_calendars" => {

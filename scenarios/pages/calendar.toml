@@ -12,7 +12,7 @@
 path = "/cal"
 as = ["root", "bob"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
@@ -23,7 +23,7 @@ json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 path = "/cal/?view=month&y=2026&m=11"
 as = ["root", "alice", "bob"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
@@ -59,7 +59,7 @@ json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-
 path = "/cal/?view=month&y=2026&m=3"
 as = ["root"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
@@ -95,7 +95,7 @@ json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-
 path = "/cal/?view=month&y=2026&m=1&msg=hi%20%3Cthere%3E"
 as = ["bob"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
@@ -131,7 +131,7 @@ json = '{"project":"savannah-underground","title":"Spring","starts_at":"2030-03-
 path = "/cal/?view=month&y=2026&m=13"
 as = ["root"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"
@@ -142,7 +142,7 @@ json = '{"handle":"root","scope":"crew:savannah-underground","level":"write"}'
 path = "/cal/?view=month&y=abc&m=0"
 as = ["root"]
 # n3xu5d leads to the feed box from the month grid (12-23 hand test); the reference doesn't.
-strip = ['<p class="hint feed-hint">.*?</p>\n']
+strip = ['<p class="hint feed-hint">.*?</p>\n', '\n<p class="hint seal-hint">.*?</p>']
 [[page.setup]]
 method = "POST"
 path = "/auth/grant"

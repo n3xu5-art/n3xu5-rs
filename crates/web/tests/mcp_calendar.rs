@@ -699,3 +699,32 @@ async fn only_calendar_clients_get_the_scope_or_refresh_tokens() {
             .contains(&json!("calendar"))
     );
 }
+
+/// Claude is told what it can't see, so it doesn't call a member free who isn't.
+#[tokio::test]
+async fn a_sealed_calendar_says_so() {
+    let (_, state) = Client::new().await;
+    let tok = token(&state, "bob", "calendar").await;
+    let mut c = coop(&state);
+    let day = json!({ "start": "2030-06-04T00:00:00Z", "end": "2030-06-05T00:00:00Z" });
+    for sealed in [false, true] {
+        if sealed {
+            sqlx::query("INSERT INTO sealed_calendars (user_id) VALUES (?)")
+                .bind(user_id(&state, "bob").await)
+                .execute(&state.db().await)
+                .await
+                .unwrap();
+        }
+        for tool in ["list_events", "free_busy"] {
+            let v = call(&mut c, &tok, tool, day.clone()).await;
+            let note = &v["structuredContent"]["not_included"];
+            assert_eq!(note.is_string(), sealed, "{tool}: {v}");
+        }
+    }
+    let event = json!({ "title": "den-tist", "start": "2030-06-04T14:30:00Z" });
+    let v = call(&mut c, &tok, "create_event", event).await;
+    assert!(
+        v["isError"] == true && v.to_string().contains("/cal/sealed"),
+        "{v}"
+    );
+}

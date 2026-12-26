@@ -272,6 +272,8 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "ticket_openings",
     "report_names",
     "ticket_spare_keys", // 0048
+    "sealed_calendars",  // 0049
+    "sealed_events",     // 0049
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

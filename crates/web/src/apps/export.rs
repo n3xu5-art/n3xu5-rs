@@ -94,7 +94,7 @@ files/         your files: <id>.bin is the encrypted file, index.json lists thei
 mail/          your mail: <id>.pgp is each message (OpenPGP), index.json its encrypted
                summary (sender, subject, date) and flags
 pages/         your public pages as you wrote them (Markdown or HTML), index.json the titles
-calendar.json  events you created, and your RSVPs
+calendar.json  events you created, your sealed ones as stored (see 4 below), and your RSVPs
 forum.json     your forum threads and posts
 board.json     your crew-board posts (encrypted to the crew, as stored)
 upgrades.json  extra storage or pages given to your account, and any donation noted with them
@@ -117,8 +117,9 @@ How to open the encrypted parts with your passphrase (what your browser does on 
 3. udk_pass_wrapped (base64) is 12 bytes of IV followed by AES-256-GCM ciphertext; that key
    opens it to your 32-byte data key. (Your recovery phrase opens udk_recovery_wrapped the
    same way, with udk_recovery_kdf, and your password udk_login_wrapped, with udk_login_kdf.)
-4. Each files/<id>.bin, and each file name in files/index.json (base64url), is 12 bytes of IV
-   then AES-256-GCM ciphertext under the data key.
+4. Each files/<id>.bin, each file name in files/index.json and each sealed event in
+   calendar.json (both base64url), is 12 bytes of IV then AES-256-GCM ciphertext under the data
+   key. An event is JSON, with spaces after it.
 5. data_privkey_wrapped (base64) opens the same way to your mail key, an armored OpenPGP private
    key; mail/<id>.pgp and mail/index.json's summaries are OpenPGP messages to it (gpg can read
    them once you've imported that key).
@@ -176,6 +177,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     .await?;
     let calendar = json!({
         "events": rows_json(&db, "SELECT * FROM events WHERE created_by = ? ORDER BY id", uid).await?,
+        "sealed": rows_json(&db, "SELECT id, body FROM sealed_events WHERE user_id = ? ORDER BY id", uid).await?,
         "my_rsvps": rows_json(&db, "SELECT event_id, stance, rsvp, updated_at FROM event_actions WHERE user_id = ?", uid).await?,
     });
     let forum = json!({

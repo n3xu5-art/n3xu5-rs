@@ -65,6 +65,7 @@ pub mod policy;
 pub mod project;
 pub mod rows;
 pub mod safety;
+pub mod sealed_cal;
 pub mod settings;
 pub mod site_hosts;
 pub mod site_pages;
@@ -90,6 +91,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(admin_members::routes())
         .merge(admin_tickets::routes())
         .merge(spare_key::routes())
+        .merge(sealed_cal::routes())
         .merge(project::routes())
         .merge(calendar::routes())
         .merge(chat::routes())

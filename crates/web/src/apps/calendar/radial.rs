@@ -869,7 +869,7 @@ pub(super) async fn page(
     let mid = p.start + (end - p.start) / 2 - off_s;
     let body = format!(
         "{STYLE}<h1>calendar — {handle}</h1>
-<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
+{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month\">month</a> <a href=\"/cal/?view=list\">list</a> <a class=\"active\" href=\"{today_href}\">radial</a></div>
 {feed_hint}
 <div class=\"cal-nav\" data-rv-at=\"{mid}\">
@@ -882,6 +882,7 @@ pub(super) async fn page(
 <p class=\"hint\">{how} the small circle in each slice is its own {grand}, filled where something is on. times are laid out at {zone}.</p>
 <h2>{events_heading}</h2>
 {events}",
+        sealed = super::sealed_cal::banner(db, sess).await?,
         handle = esc(&sess.handle),
         feed_hint = FEED_HINT,
         today_href = href(Level::Year, now, off),

@@ -12,6 +12,7 @@ use regex::Regex;
 use tower::ServiceExt;
 
 pub mod friends;
+pub mod node;
 pub mod pgp_key;
 #[allow(unused_imports)] // only the tests that make keys use them
 pub use pgp_key::{TestKey, test_key};
@@ -456,4 +457,35 @@ pub async fn join_crew(root: &mut Client) {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+/// Everything the database holds, as one text.
+#[allow(dead_code)]
+pub async fn everything(state: &AppState) -> String {
+    let db = state.db().await;
+    let mut all = String::new();
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    for t in tables {
+        let columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
+            .bind(&t)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        for c in columns {
+            let sql = format!("SELECT COALESCE(CAST(\"{c}\" AS BLOB), x'') FROM \"{t}\"");
+            let cells: Vec<Vec<u8>> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&db)
+                .await
+                .unwrap();
+            for cell in cells {
+                all.push_str(&String::from_utf8_lossy(&cell));
+                all.push('\n');
+            }
+        }
+    }
+    all
 }

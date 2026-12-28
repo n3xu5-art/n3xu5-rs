@@ -153,9 +153,10 @@ impl Default for SiteLimits {
 pub struct MailLimits {
     /// Attachments held for a member's unsent letters.
     pub stash_per_member: usize,
-    /// Bytes of attachments held for everyone's unsent letters (memory).
+    /// Bytes of attachments held for everyone's unsent letters (disk).
     pub stash_total_bytes: usize,
-    /// One letter's attachments, in bytes. Keep at or below the mail relay's own ceiling.
+    /// One letter's attachments, in bytes. Keep at or below the mail relay's own ceiling: it takes
+    /// a letter in one piece, so sending one holds a few times this in memory.
     pub max_attachment_bytes: usize,
     /// Characters in a subject.
     pub max_subject_chars: usize,
@@ -331,13 +332,18 @@ impl Default for JmapLimits {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FileLimits {
-    /// One upload, in bytes. Uploads are held in memory, so going far past a few hundred MB
-    /// waits on streaming them to disk (its own queue row).
+    /// One upload, in bytes. It goes to disk as it arrives, so the disk is what bounds this.
     pub max_upload_bytes: u64,
     /// Files one member (or group) may keep.
     pub max_files: i64,
     /// Folders one member may keep.
     pub max_folders: i64,
+    /// Uploads of any kind arriving at once, the server's all together. Each holds about 3 MiB of
+    /// memory (`limits.store.parts_in_flight`), a Sneakernet post up to 16 MiB more. One past
+    /// this waits up to `upload_idle_secs` for its turn.
+    pub uploads_at_once: usize,
+    /// Seconds an upload may send nothing before it is dropped.
+    pub upload_idle_secs: u64,
 }
 
 impl Default for FileLimits {
@@ -346,6 +352,8 @@ impl Default for FileLimits {
             max_upload_bytes: n3xu5_core::policy::FILES_MAX_UPLOAD,
             max_files: 10_000,
             max_folders: 20_000,
+            uploads_at_once: 16,
+            upload_idle_secs: 60,
         }
     }
 }
@@ -453,7 +461,7 @@ impl Default for CalendarLimits {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StoreLimits {
-    /// Upload parts sent at once to S3 or R2; each holds 5 MiB in memory.
+    /// Parts of one upload written at once; each holds 1 MiB in memory (5 MiB to S3 or R2).
     pub parts_in_flight: usize,
 }
 

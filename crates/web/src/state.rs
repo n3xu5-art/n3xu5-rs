@@ -70,10 +70,15 @@ pub struct Inner {
     pub upstream_client: std::sync::RwLock<crate::upstream::Client>,
     /// Links to members' Jellyfin servers (`[media]`); `None` when they're off.
     pub media: Option<crate::media::Media>,
-    /// Members or group owners with an upload in flight (RS-111, D-47).
-    pub upload_slots: std::sync::Mutex<std::collections::HashSet<i64>>,
-    /// At most four uploads streaming in at once (RS-111, D-47); each holds a few store parts.
+    /// Members or group owners with an upload of some kind in flight (RS-111, D-47).
+    pub upload_slots:
+        std::sync::Mutex<std::collections::HashSet<(crate::apps::uploads::Kind, i64)>>,
+    /// One permit for each upload streaming in, `limits.files.uploads_at_once` in all.
     pub upload_bodies: tokio::sync::Semaphore,
+    /// Bytes that running uploads have declared and not yet sent (`disk::reserve`).
+    pub arriving: std::sync::atomic::AtomicU64,
+    /// Held while one bundle is given its place at the drop or in an inbox; counts the bundles.
+    pub bundles_placed: tokio::sync::Mutex<u64>,
     /// JMAP requests in flight per account, `maxConcurrentRequests` permits each (RS-135).
     /// Idle entries are dropped on the next call.
     pub jmap_gates: std::sync::Mutex<std::collections::HashMap<i64, Arc<tokio::sync::Semaphore>>>,
@@ -405,6 +410,8 @@ impl AppState {
             let (days, last_alert) = crate::ratelimit::load_short(&path);
             live.limiters.restore_short(days, last_alert);
         }
+        let uploads_at_once =
+            (config.limits.files.uploads_at_once).clamp(1, tokio::sync::Semaphore::MAX_PERMITS);
         let state = AppState(Arc::new(Inner {
             config,
             tenants,
@@ -433,7 +440,9 @@ impl AppState {
             origins,
             media,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
-            upload_bodies: tokio::sync::Semaphore::new(4),
+            upload_bodies: tokio::sync::Semaphore::new(uploads_at_once),
+            arriving: std::sync::atomic::AtomicU64::new(0),
+            bundles_placed: tokio::sync::Mutex::new(0),
             jmap_gates: std::sync::Mutex::new(std::collections::HashMap::new()),
         }));
         // The sealing key must be the one this database has used, before anything else is written

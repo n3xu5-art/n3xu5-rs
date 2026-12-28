@@ -13,6 +13,7 @@ use tower::ServiceExt;
 
 pub mod friends;
 pub mod node;
+pub mod on_disk;
 pub mod pgp_key;
 #[allow(unused_imports)] // only the tests that make keys use them
 pub use pgp_key::{TestKey, test_key};

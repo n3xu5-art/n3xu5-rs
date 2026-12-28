@@ -34,7 +34,7 @@ use std::fmt::Write as _;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -43,9 +43,11 @@ use sha2::{Digest, Sha256};
 use sneakernet_bundle::{Bundle, FOLDER_CAP, Mailbox, MailboxKey};
 use tokio::sync::mpsc;
 
+use super::uploads::{Kind, UploadSlot, declared_len, incoming, turn};
 use super::{App, esc};
 use crate::error::AppError;
 use crate::idp::origin_ok;
+use crate::incoming::{Form, Stop};
 use crate::limits::SneakernetLimits;
 use crate::ratelimit::{Bucket, utc_day};
 use crate::state::AppState;
@@ -71,15 +73,10 @@ const FULL: &str = "there's no room for it until some bundles expire";
 const RELEASES: &str = "https://github.com/n3xu5-art/sneakernet/releases";
 const SOURCE: &str = "https://github.com/n3xu5-art/sneakernet";
 
-pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
+pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/sneakernet", get(guide))
-        .route(
-            "/sneakernet/drop",
-            get(drop_page)
-                .post(leave)
-                .layer(DefaultBodyLimit::max(limits.sneakernet.max_post_bytes)),
-        )
+        .route("/sneakernet/drop", get(drop_page).post(leave))
         .route("/sneakernet/drop.tar", get(take_all))
         .route(
             "/sneakernet/mailboxes",
@@ -273,7 +270,13 @@ struct Outcome {
     left: usize,
     already: usize,
     refused: Vec<(String, String)>,
+    /// Files past the most one post may hold, after the first.
+    more: usize,
+    /// The member's hour ran out.
+    spent: bool,
 }
+
+const SPENT: &str = "that's a lot of leaving for one hour; try again later";
 
 fn shown_name(name: &str) -> String {
     let n: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
@@ -284,7 +287,7 @@ async fn leave(
     app: App,
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Result<Response, AppError> {
     let Some(sess) = app.session else {
         return Ok(super::sign_in(&app.site, "/sneakernet/drop"));
@@ -303,40 +306,22 @@ async fn leave(
         )
         .await;
     }
-    // The disk first: a post the disk refuses mustn't spend the member's hour.
-    if let Some(full) = crate::disk::refuse(&state, body.len() as u64) {
-        return Ok(full);
+    let limits = &state.0.config.limits.sneakernet;
+    let member = sess.user_id.0;
+    let most = limits.max_post_bytes as u64;
+    let Some(declared) = declared_len(&headers, &body) else {
+        return Err(AppError::new(
+            StatusCode::LENGTH_REQUIRED,
+            "send the post with its Content-Length",
+        ));
+    };
+    if declared > most {
+        return Err(Stop::TooLong.into());
     }
-    if !state
-        .limiters()
-        .await
-        .allow_drop_bytes(sess.user_id.0, body.len() as u64)
-    {
-        return answer(&state, &sess,
-            "<p class=\"err\" role=\"alert\">That's a lot of leaving for one hour. Try again later.</p>".into(),
-            StatusCode::TOO_MANY_REQUESTS,
-        )
-        .await;
-    }
-    let boundary = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .filter(|ct| ct.to_ascii_lowercase().starts_with("multipart/form-data"))
-        .and_then(|ct| ct.split("boundary=").nth(1))
-        .map(|b| b.trim_matches('"').to_string());
-    let files = boundary
-        .and_then(|b| super::mail_send::multipart(&body, &b))
-        .map(|(_, files)| files)
-        .unwrap_or_default();
-    if files.is_empty() {
-        return answer(
-            &state,
-            &sess,
-            "<p class=\"err\" role=\"alert\">Choose one or more bundle files first.</p>".into(),
-            StatusCode::BAD_REQUEST,
-        )
-        .await;
-    }
+    let mut room = crate::disk::reserve(&state, declared)?;
+    let _slot = UploadSlot::take(&state, Kind::Sneakernet, member)?;
+    let _turn = turn(&state).await?;
+    let mut form = Form::new(&headers, incoming(&state, body, most)).ok();
 
     let store = state.store().await;
     let db = state.db().await;
@@ -344,20 +329,42 @@ async fn leave(
     // Where bundles go: the drop (`None`) or a member's inbox, each with what it holds already.
     let mut places: HashMap<Option<i64>, Place> = HashMap::new();
     let mut owners: HashMap<String, Option<i64>> = HashMap::new();
+    let mut placed = None;
     let mut out = Outcome::default();
-    let limits = &state.0.config.limits.sneakernet;
-    for (i, file) in files.iter().enumerate() {
-        let name = shown_name(&file.filename);
-        if i >= limits.max_files_per_post {
-            out.refused.push((
-                name,
-                format!("only {} files at a time", limits.max_files_per_post),
-            ));
+    let limiters = state.limiters().await;
+    let mut files = 0;
+    // One bundle in memory at a time. Each that came whole is kept, whatever becomes of the rest.
+    loop {
+        let wanted = files < limits.max_files_per_post;
+        let (name, bytes) = match next_file(form.as_mut(), wanted).await {
+            Ok(Some(file)) => file,
+            Ok(None) => break,
+            Err(Stop::Cut) => {
+                files += 1;
+                (out.refused).push(("the rest".into(), "the post stopped before its end".into()));
+                break;
+            }
+            Err(stop) => return Err(stop.into()),
+        };
+        files += 1;
+        let name = shown_name(&name);
+        let Some(bytes) = bytes else {
+            if files > limits.max_files_per_post + 1 {
+                out.more += 1;
+            } else {
+                out.refused.push((
+                    name,
+                    format!("only {} files at a time", limits.max_files_per_post),
+                ));
+            }
             continue;
-        }
-        let bundle = match Bundle::decode(&file.bytes, FOLDER_CAP) {
+        };
+        let size = bytes.len() as u64;
+        let bundle = match Bundle::decode(&bytes, FOLDER_CAP) {
             Ok(b) => b,
             Err(e) => {
+                // It took the line all the same, so it counts toward the hour.
+                limiters.allow_drop_bytes(member, size);
                 out.refused.push((name, format!("not a bundle: {e}")));
                 continue;
             }
@@ -385,13 +392,20 @@ async fn leave(
                 }
             }
         };
+        // One bundle finds its place at a time, whoever leaves it, so posts arriving together can't
+        // each see the same room and fill it twice. What this post saw holds while only it adds.
+        let mut turn = state.0.bundles_placed.lock().await;
+        if placed != Some(*turn) {
+            places.clear();
+        }
         let place = match places.entry(owner) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => {
                 e.insert(Place::open(&store, limits, owner, today).await?)
             }
         };
-        let sha: String = Sha256::digest(&file.bytes)
+        placed = Some(*turn);
+        let sha: String = Sha256::digest(&bytes)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
@@ -399,22 +413,33 @@ async fn leave(
             out.already += 1;
             continue;
         }
-        let size = file.bytes.len() as u64;
         if place.used + size > place.cap {
             out.refused.push((name, FULL.into()));
             continue;
         }
+        // The disk first: a bundle the disk refuses mustn't spend the member's hour.
+        room.used(size)?;
+        if !limiters.allow_drop_bytes(member, size) {
+            out.spent = true;
+            out.refused.push((name, SPENT.into()));
+            continue;
+        }
         let key = Key::parse(&format!("{}{day}/{sha}.bundle", place.prefix))?;
-        store
-            .put(
-                Namespace::Sneakernet,
-                &key,
-                Bytes::copy_from_slice(&file.bytes),
-            )
-            .await?;
+        store.put(Namespace::Sneakernet, &key, bytes.into()).await?;
+        *turn += 1;
+        placed = Some(*turn);
         place.used += size;
         place.shas.insert(sha);
         out.left += 1;
+    }
+    if files == 0 {
+        return answer(
+            &state,
+            &sess,
+            "<p class=\"err\" role=\"alert\">Choose one or more bundle files first.</p>".into(),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
     }
 
     let mut note = String::from("<div role=\"status\">");
@@ -436,15 +461,49 @@ async fn leave(
         for (name, why) in &out.refused {
             let _ = write!(note, "<li>{}: {}</li>", esc(name), esc(why));
         }
+        if out.more > 0 {
+            let _ = write!(
+                note,
+                "<li>and {} more</li>",
+                plural(out.more, "file", "files")
+            );
+        }
         note.push_str("</ul>");
     }
     note.push_str("</div>");
     let status = if out.left + out.already > 0 {
         StatusCode::OK
+    } else if out.spent {
+        StatusCode::TOO_MANY_REQUESTS
     } else {
         StatusCode::BAD_REQUEST
     };
     answer(&state, &sess, note, status).await
+}
+
+/// The post's next file: its name, and its bytes (one past `FOLDER_CAP` at most) if they're
+/// wanted. `None` after the last, and where the post stops being a form.
+async fn next_file(
+    form: Option<&mut Form>,
+    wanted: bool,
+) -> Result<Option<(String, Option<Vec<u8>>)>, Stop> {
+    let Some(form) = form else { return Ok(None) };
+    let read = async {
+        while let Some(part) = form.part().await? {
+            if let Some(name) = part.filename.filter(|n| !n.is_empty()) {
+                let bytes = match wanted {
+                    true => Some(form.take(FOLDER_CAP).await?),
+                    false => None,
+                };
+                return Ok(Some((name, bytes)));
+            }
+        }
+        Ok(None)
+    };
+    match read.await {
+        Err(Stop::Malformed) => Ok(None),
+        other => other,
+    }
 }
 
 /// The drop page again, with what a post did above it.

@@ -457,7 +457,7 @@ open_draft_hours = 24
 
 [limits.mail]
 stash_per_member = 2
-stash_total_bytes = 268435456
+stash_total_bytes = 268435456     # everyone's waiting attachments, on disk
 max_attachment_bytes = 20971520   # Resend takes 40 MB with base64; stay under it
 max_subject_chars = 300
 guest_message_max_chars = 10000   # support, reports, event descriptions
@@ -492,6 +492,8 @@ max_live_tokens = 20
 max_upload_bytes = 104857600      # 100 MiB; the n3x and app clients check this default first
 max_files = 10000
 max_folders = 20000
+uploads_at_once = 16              # of every kind, the server's all together
+upload_idle_secs = 60             # an upload that sends nothing for this long is dropped
 
 [limits.games]
 computer_depth = 6
@@ -521,15 +523,27 @@ max_occurrences = 500
 max_event_text_chars = 200
 
 [limits.store]
-parts_in_flight = 2               # 5 MiB parts per upload held at once
+parts_in_flight = 2               # parts of one upload written at once, 1 MiB each
 
 [limits.security]
 suggest_second_factor_at = 10     # members at which the policy page suggests a second factor
 ```
 
-Uploads are still read whole into memory before they are stored; raising `max_upload_bytes`,
-`max_post_bytes` or `max_attachment_bytes` raises memory use per request to match. Streaming them to
-disk is its own queue row.
+Uploads go to disk as they arrive (row 89), so `max_upload_bytes` and `max_post_bytes` can go as
+high as the disk allows:
+
+- **Memory.** An upload held 13 MiB at most over 2 GiB (`crates/web/tests/upload_memory.rs` measures
+  it), a Sneakernet post up to one bundle (16 MiB) more. `uploads_at_once` times that is the most
+  all of them hold. Sending a letter is the exception: the relay takes it in one piece, so
+  `max_attachment_bytes` stays under what the relay takes.
+- **Disk.** An upload is refused at the start unless all of it fits above `[files] min_free_bytes`,
+  counting what running uploads still have to send, and stopped if something else fills the disk
+  meanwhile.
+- **Cut off.** One that breaks off, goes quiet for `upload_idle_secs`, or was running when the server
+  was killed leaves nothing: what a kill leaves goes at the next start, which logs how many.
+- **Who can send that much.** Drive's page takes `max_upload_bytes` from the server, but a browser
+  still encrypts a file in one piece in its own memory. `n3x` and the desktop app stop at 100 MB
+  whatever is set here.
 
 ## Outbound mail limits (2026-11-11)
 

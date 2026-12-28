@@ -92,8 +92,8 @@ doesn't say which account it is), which provider it is, and when you last used i
 name, email or username there, and we drop its tokens at once.</li>
 <li><strong>Mail you send</strong> passes through our server, which encrypts it when the recipient
 has a key, and is delivered by an outside mail service (Resend), which sees whatever wasn't
-encrypted. Attachments you add wait in the server's memory, unencrypted, for up to an hour between
-the preview and sending, and are then dropped.</li>
+encrypted. Attachments you add wait on our server for up to an hour between the preview and
+sending, encrypted with a key that is only in the server's memory, and are then deleted.</li>
 </ul>
 
 <h2>if someone asks us for your data</h2>

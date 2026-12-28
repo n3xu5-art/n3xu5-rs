@@ -49,7 +49,8 @@ fn check(state: &AppState, incoming: u64) -> Result<(), AppError> {
     if min_free == 0 {
         return Ok(());
     }
-    let Some(avail) = available(&cfg.data_dir) else {
+    let pretend = *(state.0.pretend_free.lock()).unwrap_or_else(|p| p.into_inner());
+    let Some(avail) = pretend.or_else(|| available(&cfg.data_dir)) else {
         tracing::warn!("disk guard: can't read free space for the data directory; allowing");
         return Ok(());
     };

@@ -77,6 +77,8 @@ pub struct Inner {
     pub upload_bodies: tokio::sync::Semaphore,
     /// Bytes that running uploads have declared and not yet sent (`disk::reserve`).
     pub arriving: std::sync::atomic::AtomicU64,
+    /// Test mode: the free space the disk guard sees, in place of the disk's own.
+    pub pretend_free: std::sync::Mutex<Option<u64>>,
     /// Held while one bundle is given its place at the drop or in an inbox; counts the bundles.
     pub bundles_placed: tokio::sync::Mutex<u64>,
     /// JMAP requests in flight per account, `maxConcurrentRequests` permits each (RS-135).
@@ -442,6 +444,7 @@ impl AppState {
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(uploads_at_once),
             arriving: std::sync::atomic::AtomicU64::new(0),
+            pretend_free: std::sync::Mutex::new(None),
             bundles_placed: tokio::sync::Mutex::new(0),
             jmap_gates: std::sync::Mutex::new(std::collections::HashMap::new()),
         }));

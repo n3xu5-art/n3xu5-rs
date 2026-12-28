@@ -4,7 +4,6 @@
 
 mod common;
 
-use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -152,27 +151,21 @@ async fn what_a_killed_server_was_writing_goes_at_the_next_start() {
 
 // ── the disk ─────────────────────────────────────────────────────────────────────────────
 
-fn free() -> u64 {
-    n3xu5_web::disk::available(Path::new(env!("CARGO_TARGET_TMPDIR"))).unwrap()
+/// The server sees `room` free above the floor it keeps.
+fn free(b: &Box, room: usize) {
+    *b.state.0.pretend_free.lock().unwrap() = Some((MIB + room) as u64);
 }
 
-const GIB: u64 = 1 << 30;
-
-/// A floor `room` below what's free now. The margins here are hundreds of MiB, so what other tests
-/// write meanwhile doesn't matter.
-fn floor(room: u64) -> String {
-    format!("min_free_bytes = {}", free() - room)
-}
+const FLOOR: &str = "min_free_bytes = 1048576";
 
 #[tokio::test]
 async fn a_disk_that_fills_while_an_upload_arrives_stops_it() {
-    let b = on_disk(&floor(GIB), "", "").await;
+    let b = on_disk(FLOOR, "", "").await;
+    free(&b, 100 * MIB);
     let (tx, answer) = sending(&b, "bob", &file(), 60 * MIB);
     tx.send(vec![7u8; 8 * MIB].into()).await.unwrap();
     until("some of it is on disk", || !b.files().is_empty()).await;
-    // Something else takes the rest: allocated, not written, so it's instant.
-    let other = std::fs::File::create(b.dir.join("ballast")).unwrap();
-    rustix::fs::fallocate(&other, rustix::fs::FallocateFlags::empty(), 0, 2 * GIB).unwrap();
+    *b.state.0.pretend_free.lock().unwrap() = Some(MIB as u64 - 1);
     while tx.send(vec![7u8; MIB].into()).await.is_ok() {}
     let r = answer.await.unwrap();
     assert_eq!(r.status, StatusCode::INSUFFICIENT_STORAGE, "{}", r.body);
@@ -182,31 +175,32 @@ async fn a_disk_that_fills_while_an_upload_arrives_stops_it() {
 
 #[tokio::test]
 async fn two_uploads_cant_both_be_promised_the_same_room() {
-    let b = on_disk(&floor(2 * GIB), "max_upload_bytes = 4294967296", "").await;
-    let big = 1300 * MIB;
+    let b = on_disk(FLOOR, "", "").await;
+    free(&b, 100 * MIB);
+    let big = 60 * MIB;
     let (tx, first) = sending(&b, "bob", &file(), big);
     tx.send(vec![7u8; MIB].into()).await.unwrap();
     // Refused before a byte of it is read, though the disk still has room for either.
     let (_tx, second) = sending(&b, "alice", &file(), big);
-    assert_eq!(
-        second.await.unwrap().status,
-        StatusCode::INSUFFICIENT_STORAGE
-    );
-    let (tx2, small) = sending(&b, "alice", &file(), 64);
-    tx2.send(vec![7u8; 64].into()).await.unwrap();
-    drop(tx2);
-    assert_eq!(small.await.unwrap().status, StatusCode::OK);
+    let r = second.await.unwrap();
+    assert_eq!(r.status, StatusCode::INSUFFICIENT_STORAGE, "{}", r.body);
+    let mut alice = member(&b.state, "alice");
+    let small = post(&file(), 64);
+    let r = alice.send(small, Body::from(vec![7u8; 64])).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     // The first one's room comes back with it.
     drop(tx);
-    first.await.unwrap();
+    assert_eq!(first.await.unwrap().status, StatusCode::BAD_REQUEST);
     until("the room is back", || {
         b.state.0.arriving.load(Ordering::SeqCst) == 0
     })
     .await;
     let (tx, third) = sending(&b, "alice", &file(), big);
-    tx.send(vec![7u8; MIB].into()).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!third.is_finished(), "it is being taken");
+    for _ in 0..60 {
+        tx.send(vec![7u8; MIB].into()).await.unwrap();
+    }
+    drop(tx);
+    assert_eq!(third.await.unwrap().status, StatusCode::OK);
 }
 
 // ── limits ───────────────────────────────────────────────────────────────────────────────

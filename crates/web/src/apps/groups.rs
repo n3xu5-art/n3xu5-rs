@@ -943,6 +943,14 @@ async fn api_files(
     ))
 }
 
+/// Sealed under a key the group has since changed: the browser fetches the new one and seals again.
+fn stale_key(now: i64) -> Response {
+    json(
+        StatusCode::CONFLICT,
+        format!("{{\"error\":\"stale key_version\",\"key_version\":{now}}}"),
+    )
+}
+
 /// `POST /api/groups/{id}/files?name=&key_version=` — the body is the ciphertext, exactly as
 /// the browser sends it, under the group's **current** key version. Against the owner's quota.
 async fn api_files_upload(
@@ -1024,10 +1032,14 @@ async fn api_files_upload(
     let Some(up) = up.filter(|up| up.written() >= 16) else {
         return Ok(too_big(&state));
     };
-    // They may have left, or been removed, while it streamed in.
+    // While it streamed in, they may have been removed, or someone else, and the key changed.
     let uid = sess.user_id.0;
-    if kind_ok(&db, gid, uid, "shared").await?.is_none() {
-        return Ok(AppError::not_found().into_response());
+    match kind_ok(&db, gid, uid, "shared").await? {
+        None => return Ok(AppError::not_found().into_response()),
+        Some((_, now)) if now.key_version != key_version => {
+            return Ok(stale_key(now.key_version));
+        }
+        Some(_) => {}
     }
     // Keep the check after reading too: the real length is what's stored (RS-111).
     let used = super::files::used(&db, g.owner_id).await?;
@@ -1120,13 +1132,7 @@ async fn api_file_put(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "key_version required").into_response());
     };
     if key_version != g.key_version {
-        return Ok(json(
-            StatusCode::CONFLICT,
-            format!(
-                "{{\"error\":\"stale key_version\",\"key_version\":{}}}",
-                g.key_version
-            ),
-        ));
+        return Ok(stale_key(g.key_version));
     }
     let row: Option<(String, i64, i64)> =
         sqlx::query_as("SELECT r2_key, rev, size FROM group_files WHERE id = ? AND group_id = ? AND deleted_at IS NULL")
@@ -1167,10 +1173,14 @@ async fn api_file_put(
     let Some(up) = up.filter(|up| up.written() >= 16) else {
         return Ok(too_big(&state));
     };
-    // They may have left, or been removed, while it streamed in.
+    // While it streamed in, they may have been removed, or someone else, and the key changed.
     let uid = sess.user_id.0;
-    if kind_ok(&db, gid, uid, "shared").await?.is_none() {
-        return Ok(AppError::not_found().into_response());
+    match kind_ok(&db, gid, uid, "shared").await? {
+        None => return Ok(AppError::not_found().into_response()),
+        Some((_, now)) if now.key_version != key_version => {
+            return Ok(stale_key(now.key_version));
+        }
+        Some(_) => {}
     }
     // Keep the check after reading too: the real length is what's stored (RS-111).
     let used = super::files::used(&db, g.owner_id).await?;

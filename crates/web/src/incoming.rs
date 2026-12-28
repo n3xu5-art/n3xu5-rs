@@ -1,7 +1,7 @@
 //! Request bodies read a piece at a time, so what a request holds in memory doesn't grow with what
 //! it sends: [`Incoming`] is the body with its limits, [`Form`] a `multipart/form-data` one.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::{Body, BodyDataStream, Bytes};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -15,7 +15,8 @@ use crate::error::AppError;
 pub enum Stop {
     /// More came than may.
     TooLong,
-    /// The connection went, or sent nothing for `limits.files.upload_idle_secs`.
+    /// The connection went, or sent nothing for `limits.files.upload_idle_secs`,
+    /// or too little.
     Cut,
     /// It isn't the form it says it is.
     Malformed,
@@ -41,16 +42,23 @@ impl From<Stop> for AppError {
 pub struct Incoming {
     pieces: BodyDataStream,
     left: u64,
+    came: u64,
+    since: Instant,
     idle: Duration,
+    least: u64,
 }
 
 impl Incoming {
-    /// At most `limit` bytes of `body`, which may pause for `idle` at a time.
-    pub fn new(body: Body, limit: u64, idle: Duration) -> Incoming {
+    /// At most `limit` bytes of `body`, which may pause for `idle` at a time and, past the first
+    /// `idle`, comes at `least` bytes a second on average or faster.
+    pub fn new(body: Body, limit: u64, idle: Duration, least: u64) -> Incoming {
         Incoming {
             pieces: body.into_data_stream(),
             left: limit,
+            came: 0,
+            since: Instant::now(),
             idle,
+            least,
         }
     }
 
@@ -64,6 +72,11 @@ impl Incoming {
         self.left = (self.left)
             .checked_sub(piece.len() as u64)
             .ok_or(Stop::TooLong)?;
+        self.came += piece.len() as u64;
+        let ran = self.since.elapsed();
+        if ran > self.idle && self.came < self.least.saturating_mul(ran.as_secs()) {
+            return Err(Stop::Cut);
+        }
         Ok(Some(piece))
     }
 
@@ -241,7 +254,7 @@ mod tests {
             header::CONTENT_TYPE,
             "multipart/form-data; boundary=\"XyZ\"".parse().unwrap(),
         );
-        Form::new(&h, Incoming::new(body(bytes, piece), limit, IDLE))
+        Form::new(&h, Incoming::new(body(bytes, piece), limit, IDLE, 0))
             .ok()
             .unwrap()
     }
@@ -342,11 +355,11 @@ mod tests {
         ] {
             let mut h = HeaderMap::new();
             h.insert(header::CONTENT_TYPE, ct.parse().unwrap());
-            let body = Incoming::new(Body::from("as it was"), 9, IDLE);
+            let body = Incoming::new(Body::from("as it was"), 9, IDLE, 0);
             let body = Form::new(&h, body).err().unwrap();
             assert_eq!(body.all(9).await.unwrap(), b"as it was", "{ct}");
         }
-        let body = Incoming::new(Body::from("longer"), 9, IDLE);
+        let body = Incoming::new(Body::from("longer"), 9, IDLE, 0);
         assert_eq!(body.all(5).await, Err(Stop::TooLong));
     }
 
@@ -363,13 +376,20 @@ mod tests {
             ))
         };
         let idle = Duration::from_millis(500);
-        let mut slow = Incoming::new(pieces(vec![30; 20]), 20, idle);
+        let mut slow = Incoming::new(pieces(vec![30; 20]), 20, idle, 0);
         for _ in 0..20 {
             assert!(slow.next().await.unwrap().is_some());
         }
         assert_eq!(slow.next().await, Ok(None));
-        let mut quiet = Incoming::new(pieces(vec![1, 5000]), 10, idle);
+        let mut quiet = Incoming::new(pieces(vec![1, 5000]), 10, idle, 0);
         assert!(quiet.next().await.unwrap().is_some());
         assert_eq!(quiet.next().await, Err(Stop::Cut));
+        // Never quiet for long, and yet it would take forever: 30 bytes a second at most.
+        let mut trickle = Incoming::new(pieces(vec![30; 100]), 100, idle, 200);
+        let mut came = 0;
+        while let Ok(Some(_)) = trickle.next().await {
+            came += 1;
+        }
+        assert!((5..60).contains(&came), "{came}");
     }
 }

@@ -320,7 +320,7 @@ async fn leave(
     }
     let mut room = crate::disk::reserve(&state, declared)?;
     let _slot = UploadSlot::take(&state, Kind::Sneakernet, member)?;
-    let _turn = turn(&state).await?;
+    let _turn = turn(&state, 1).await?;
     let mut form = Form::new(&headers, incoming(&state, body, most)).ok();
 
     let store = state.store().await;
@@ -425,9 +425,10 @@ async fn leave(
             continue;
         }
         let key = Key::parse(&format!("{}{day}/{sha}.bundle", place.prefix))?;
-        store.put(Namespace::Sneakernet, &key, bytes.into()).await?;
+        // Counted first: if this request ends here, the bundle may still land.
         *turn += 1;
         placed = Some(*turn);
+        store.put(Namespace::Sneakernet, &key, bytes.into()).await?;
         place.used += size;
         place.shas.insert(sha);
         out.left += 1;

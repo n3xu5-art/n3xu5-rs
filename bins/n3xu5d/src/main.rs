@@ -81,7 +81,6 @@ async fn main() -> anyhow::Result<()> {
                     Ok(n) => tracing::debug!("swept {n} expired bundles"),
                     Err(e) => tracing::warn!(error = ?e, "sweeping expired bundles failed"),
                 }
-                n3xu5_web::apps::mail_send::stash_expire();
                 keep_less(&state).await;
                 state.limiters().await.shrink();
             }

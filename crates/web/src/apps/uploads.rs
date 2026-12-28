@@ -100,16 +100,23 @@ pub(super) fn too_big(state: &AppState) -> Response {
 
 /// A request's body, at most `limit` bytes of it.
 pub(super) fn incoming(state: &AppState, body: Body, limit: u64) -> Incoming {
-    Incoming::new(body, limit, idle(state))
+    let least = state.0.config.limits.files.upload_min_bytes_per_sec;
+    Incoming::new(body, limit, idle(state), least)
 }
 
 fn idle(state: &AppState) -> std::time::Duration {
     std::time::Duration::from_secs(state.0.config.limits.files.upload_idle_secs.max(1))
 }
 
-/// A turn among the uploads the server takes at once (`limits.files.uploads_at_once`).
-pub(super) async fn turn(state: &AppState) -> Result<tokio::sync::SemaphorePermit<'_>, AppError> {
-    match tokio::time::timeout(idle(state), state.0.upload_bodies.acquire()).await {
+/// `n` turns among the uploads the server takes at once (`limits.files.uploads_at_once`), or all
+/// there are.
+pub(super) async fn turn(
+    state: &AppState,
+    n: u32,
+) -> Result<tokio::sync::SemaphorePermit<'_>, AppError> {
+    let all = u32::try_from(state.0.config.limits.files.uploads_at_once).unwrap_or(u32::MAX);
+    let turns = state.0.upload_bodies.acquire_many(n.min(all.max(1)));
+    match tokio::time::timeout(idle(state), turns).await {
         Ok(permit) => permit.map_err(|e| AppError::Internal(format!("upload gate: {e}"))),
         Err(_) => Err(AppError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -130,7 +137,7 @@ pub(super) async fn stream_to_store(
     mut room: Room,
     mut see: impl FnMut(&[u8]),
 ) -> Result<Option<Upload>, AppError> {
-    let _turn = turn(state).await?;
+    let _turn = turn(state, 1).await?;
     let mut up = state.store().await.begin(ns, key).await?;
     let mut body = incoming(state, body, declared);
     loop {

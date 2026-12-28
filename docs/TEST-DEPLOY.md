@@ -492,8 +492,9 @@ max_live_tokens = 20
 max_upload_bytes = 104857600      # 100 MiB; the n3x and app clients check this default first
 max_files = 10000
 max_folders = 20000
-uploads_at_once = 16              # of every kind, the server's all together
+uploads_at_once = 64              # of every kind, the server's all together
 upload_idle_secs = 60             # an upload that sends nothing for this long is dropped
+upload_min_bytes_per_sec = 1024   # and one slower than this on average, after that long
 
 [limits.games]
 computer_depth = 6
@@ -540,7 +541,11 @@ high as the disk allows:
   counting what running uploads still have to send, and stopped if something else fills the disk
   meanwhile.
 - **Cut off.** One that breaks off, goes quiet for `upload_idle_secs`, or was running when the server
-  was killed leaves nothing: what a kill leaves goes at the next start, which logs how many.
+  was killed leaves nothing: what a kill leaves goes at the next start, which logs how many. (A kill in
+  the few milliseconds between a whole object and its row leaves that object, unreachable.)
+- **One at a time.** A member runs one upload of a kind at once: files, a letter's attachments, a
+  Sneakernet post. A draft link's uploads take its host's place for files, as they count to the
+  host's quota, so a slow reviewer makes the host wait.
 - **Who can send that much.** Drive's page takes `max_upload_bytes` from the server, but a browser
   still encrypts a file in one piece in its own memory. `n3x` and the desktop app stop at 100 MB
   whatever is set here.

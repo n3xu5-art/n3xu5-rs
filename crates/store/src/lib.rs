@@ -362,7 +362,13 @@ impl Upload {
         let parts = self.parts.as_mut().ok_or(StoreError::UploadEnded)?;
         parts.wait_for_capacity(self.in_flight).await?;
         self.written += bytes.len() as u64;
-        parts.put(bytes);
+        // Kept as it is only if it's of some size: a handle each for tiny pieces would come to many
+        // times what they hold.
+        if bytes.len() < 4096 {
+            parts.write(&bytes);
+        } else {
+            parts.put(bytes);
+        }
         Ok(())
     }
 

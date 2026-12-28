@@ -346,6 +346,9 @@ async fn api_upload(
     };
     let db = state.db().await;
     let uid = sess.user_id.0;
+    // One upload at a time per member (RS-111, D-47), from before the row it replaces is read:
+    // two that read the same one would each delete the same old object, and one new one would stay.
+    let slot = UploadSlot::take(&state, Kind::Quota, uid)?;
     let replaced: Option<(i64, String, i64)> = match &replace {
         None => None,
         Some(id) => {
@@ -395,8 +398,6 @@ async fn api_upload(
             .into_response());
         }
     }
-    // One upload at a time per member (RS-111, D-47).
-    let slot = UploadSlot::take(&state, Kind::Quota, uid)?;
     let key = n3xu5_store::keys::file(uid);
     let ns = Namespace::Files;
     let up = stream_to_store(&state, ns, &key, req.into_body(), declared, room, |_| {}).await?;

@@ -427,19 +427,23 @@ impl Stashing {
         Ok(())
     }
 
+    /// On a task of its own, as `uploads::keep` is: if the request ends meanwhile, the file is
+    /// made first and then goes with the [`Stashed`] nobody took.
     async fn finish(mut self) -> Result<Stashed, AppError> {
-        if !self.plain.is_empty() {
-            self.seal_piece().await?;
-        }
-        // Before the file is there, so that whatever happens meanwhile, it goes with this.
-        let stashed = Stashed {
-            files: self.files,
-            seal: self.seal,
-            key: self.key,
-            store: self.store,
-        };
-        self.up.finish().await?;
-        Ok(stashed)
+        let made = tokio::spawn(async move {
+            if !self.plain.is_empty() {
+                self.seal_piece().await?;
+            }
+            self.up.finish().await?;
+            Ok(Stashed {
+                files: self.files,
+                seal: self.seal,
+                key: self.key,
+                store: self.store,
+            })
+        });
+        made.await
+            .map_err(|e| AppError::Internal(format!("attachments: {e}")))?
     }
 }
 
@@ -461,11 +465,15 @@ fn stash_put(user_id: i64, l: &crate::limits::MailLimits, files: Stashed) -> Str
     stash_make_room(&mut stash, l, user_id, files.size());
     let expires = crate::idp::now_secs() as i64 + 3600;
     stash.insert(token.clone(), (user_id, expires, Arc::new(files)));
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_secs(3601)).await;
+        stash_expire();
+    });
     token
 }
 
-/// Forget the attachments whose hour is over. `n3xu5d` calls this hourly.
-pub fn stash_expire() {
+/// Forget the attachments whose hour is over.
+fn stash_expire() {
     let now = crate::idp::now_secs() as i64;
     let mut stash = STASH.lock().unwrap_or_else(|p| p.into_inner());
     stash.retain(|_, (_, expires, _)| *expires > now);
@@ -535,6 +543,9 @@ fn clean_filename(name: &str) -> String {
 
 /// The words of one letter's form.
 const TEXT_MAX: usize = 2 * 1024 * 1024;
+const PART_COSTS: usize = 100;
+/// How many uploads' turns sending a letter with attachments takes, for the memory it holds.
+const SEND_TURNS: u32 = 8;
 
 /// The compose form, posted either way: its words, and the files that were chosen with it. An `Err`
 /// inside is a note for the member, whose words are still there: the files couldn't be taken.
@@ -551,7 +562,8 @@ async fn read_form(
         return Err(Stop::TooLong.into());
     }
     let _slot = UploadSlot::take(state, Kind::Mail, sess.user_id.0)?;
-    let _turn = turn(state).await?;
+    // Taken with the first file: words alone don't wait for anybody's upload.
+    let mut held = None;
     let mut form = match Form::new(headers, incoming(state, body, limit)) {
         Ok(form) => form,
         Err(body) => return Ok((form_fields(&body.all(TEXT_MAX).await?), Ok(None))),
@@ -566,7 +578,10 @@ async fn read_form(
             Err(Stop::Malformed) => return Ok((Fields::default(), Ok(None))),
             Err(stop) => return Err(stop.into()),
         };
+        // What is kept for a part besides its bytes counts as words too.
+        text += PART_COSTS + part.name.len() + part.filename.as_ref().map_or(0, String::len);
         match part.filename {
+            _ if text > TEXT_MAX => return Err(Stop::TooLong.into()),
             None => {
                 let value = form.take(TEXT_MAX - text).await?;
                 text += value.len();
@@ -578,6 +593,9 @@ async fn read_form(
             // An empty file input sends a part with no filename. Once the files are refused, the
             // rest are only read past, for the words that may follow.
             Some(name) if !name.is_empty() && files.is_ok() => {
+                if held.is_none() {
+                    held = Some(turn(state, 1).await?);
+                }
                 let so_far = files.unwrap_or_default();
                 files = match add_file(state, &mut form, &name, so_far, declared, most).await {
                     Ok(all) => Ok(Some(all)),
@@ -709,7 +727,17 @@ pub async fn compose(
     if !origin_ok(headers) {
         return Ok(super::bad_origin("compose", Some(sess)));
     }
-    let (mut f, files) = read_form(state, sess, headers, body).await?;
+    let (mut f, files) = match read_form(state, sess, headers, body).await {
+        Ok(form) => form,
+        Err(AppError::Status(status, why)) => {
+            let page = format!(
+                "<h1>compose</h1>{}<p class=\"hint\">Your browser's Back button brings your message back.</p>",
+                err_note(&esc(&why))
+            );
+            return Ok(super::doc("compose", &page, status, Some(sess), ""));
+        }
+        Err(e) => return Err(e),
+    };
     if s(&f.to).is_empty() || s(&f.body).is_empty() {
         return Ok(compose_form(&f, &err_note("to and message required"), sess));
     }
@@ -904,10 +932,9 @@ pub async fn send(
             }
         }
     };
-    // The relay takes a letter in one piece, so sending one holds its attachments in memory: as
-    // many letters at once as uploads.
+    // The relay takes a letter in one piece, so sending one holds its attachments in memory.
     let (_turn, attachments) = match attachments {
-        Some(a) => (Some(turn(state).await?), a.read().await?),
+        Some(a) => (Some(turn(state, SEND_TURNS).await?), a.read().await?),
         None => (None, Vec::new()),
     };
     let refs: Vec<&Cert> = keys.iter().collect();

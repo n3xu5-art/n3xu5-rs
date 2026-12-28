@@ -339,11 +339,15 @@ pub struct FileLimits {
     /// Folders one member may keep.
     pub max_folders: i64,
     /// Uploads of any kind arriving at once, the server's all together. Each holds about 3 MiB of
-    /// memory (`limits.store.parts_in_flight`), a Sneakernet post up to 16 MiB more. One past
+    /// memory (`limits.store.parts_in_flight`), a Sneakernet post up to 16 MiB more, and sending a letter with
+    /// attachments takes eight turns for what it holds. One past
     /// this waits up to `upload_idle_secs` for its turn.
     pub uploads_at_once: usize,
     /// Seconds an upload may send nothing before it is dropped.
     pub upload_idle_secs: u64,
+    /// The slowest an upload may be on average, in bytes a second, once it has run for
+    /// `upload_idle_secs`: one that trickles would hold its turn for good. 0: no floor.
+    pub upload_min_bytes_per_sec: u64,
 }
 
 impl Default for FileLimits {
@@ -352,8 +356,9 @@ impl Default for FileLimits {
             max_upload_bytes: n3xu5_core::policy::FILES_MAX_UPLOAD,
             max_files: 10_000,
             max_folders: 20_000,
-            uploads_at_once: 16,
+            uploads_at_once: 64,
             upload_idle_secs: 60,
+            upload_min_bytes_per_sec: 1024,
         }
     }
 }

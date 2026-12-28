@@ -149,6 +149,38 @@ async fn what_a_killed_server_was_writing_goes_at_the_next_start() {
     assert_eq!(clear(&b.state).await.unwrap(), 0);
 }
 
+/// Several devices saving one file at once: the one object left is the one its row names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn replacing_a_file_from_many_places_at_once_leaves_one_object() {
+    let b = on_disk("", "", "").await;
+    let mut bob = member(&b.state, "bob");
+    let r = bob.send(post(&file(), 64), Body::from(vec![0u8; 64])).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let mut tasks = Vec::new();
+    for n in 1..=8u8 {
+        let mut c = member(&b.state, "bob");
+        tasks.push(tokio::spawn(async move {
+            let mut saved = 0;
+            for _ in 0..40 {
+                let req = post(&format!("{}&replace=1", file()), 64);
+                let r = c.send(req, Body::from(vec![n; 64])).await;
+                saved += usize::from(r.status == StatusCode::OK);
+            }
+            saved
+        }));
+    }
+    let mut saved = 0;
+    for t in tasks {
+        saved += t.await.unwrap();
+    }
+    assert!(saved > 8, "{saved} saves is too few to have met");
+    let key: String = sqlx::query_scalar("SELECT r2_key FROM user_files")
+        .fetch_one(&b.state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(b.files(), [b.dir.join("objects/files").join(key)]);
+}
+
 // ── the disk ─────────────────────────────────────────────────────────────────────────────
 
 /// The server sees `room` free above the floor it keeps.
@@ -180,6 +212,10 @@ async fn two_uploads_cant_both_be_promised_the_same_room() {
     let big = 60 * MIB;
     let (tx, first) = sending(&b, "bob", &file(), big);
     tx.send(vec![7u8; MIB].into()).await.unwrap();
+    until("the first has its room", || {
+        b.state.0.arriving.load(Ordering::SeqCst) > 0
+    })
+    .await;
     // Refused before a byte of it is read, though the disk still has room for either.
     let (_tx, second) = sending(&b, "alice", &file(), big);
     let r = second.await.unwrap();
@@ -207,7 +243,12 @@ async fn two_uploads_cant_both_be_promised_the_same_room() {
 
 #[tokio::test]
 async fn a_member_past_the_servers_turns_waits_and_is_then_told() {
-    let b = on_disk("", "uploads_at_once = 1\nupload_idle_secs = 1", "").await;
+    let b = on_disk(
+        "",
+        "uploads_at_once = 1\nupload_idle_secs = 1\nupload_min_bytes_per_sec = 0",
+        "",
+    )
+    .await;
     let (tx, first) = sending(&b, "bob", &file(), 40);
     let trickle = tokio::spawn(async move {
         // Slow, never quiet: 2 seconds in all.
@@ -235,7 +276,7 @@ async fn a_member_past_the_servers_turns_waits_and_is_then_told() {
 
 #[tokio::test]
 async fn a_second_upload_by_one_member_is_refused_while_the_first_runs() {
-    let b = on_disk("", "", "").await;
+    let b = on_disk("", "", MANY_LETTERS).await;
     let (tx, first) = sending(&b, "alice", &file(), 64);
     until("the first is running", || {
         !b.state.0.upload_slots.lock().unwrap().is_empty()
@@ -259,10 +300,12 @@ async fn a_second_upload_by_one_member_is_refused_while_the_first_runs() {
 async fn the_operators_limit_is_the_one_every_page_names() {
     let b = on_disk("", "max_upload_bytes = 2147483648", "").await;
     let mut bob = member(&b.state, "bob");
+    sqlx::query("UPDATE users SET js_enabled = 1")
+        .execute(&b.state.db().await)
+        .await
+        .unwrap();
     let page = bob.get("/drive").await.body;
-    if !page.contains("in-browser decryption") {
-        assert!(page.contains("data-max-upload=\"2147483648\""), "{page}");
-    }
+    assert!(page.contains("data-max-upload=\"2147483648\""), "{page}");
     let r = bob.send(post(&file(), 1 << 31 | 1), Body::empty()).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
     assert!(r.body.contains("16 bytes..2048 MB"), "{}", r.body);
@@ -292,7 +335,7 @@ async fn a_file_whose_folder_went_meanwhile_lands_in_the_root() {
     let (tx, answer) = sending(&b, "bob", &format!("{}&folder={id}", file()), 64);
     tx.send(vec![7u8; 32].into()).await.unwrap();
     until("it is arriving", || {
-        b.state.0.upload_bodies.available_permits() < 16
+        b.state.0.upload_bodies.available_permits() < 64
     })
     .await;
     let gone = serde_json::json!({"kind": "folder", "id": id});
@@ -345,7 +388,7 @@ async fn someone_removed_from_a_group_meanwhile_adds_nothing_to_it() {
     let (tx, answer) = sending(&b, "alice", &path, 64);
     tx.send(vec![7u8; 32].into()).await.unwrap();
     until("it is arriving", || {
-        b.state.0.upload_bodies.available_permits() < 16
+        b.state.0.upload_bodies.available_permits() < 64
     })
     .await;
     sqlx::query("DELETE FROM key_group_members WHERE role = 'member'")
@@ -356,6 +399,29 @@ async fn someone_removed_from_a_group_meanwhile_adds_nothing_to_it() {
     drop(tx);
     let r = answer.await.unwrap();
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    b.nothing_kept().await;
+}
+
+#[tokio::test]
+async fn a_file_sealed_under_a_key_the_group_changed_meanwhile_is_sent_back() {
+    let b = on_disk("", "", "").await;
+    let gid = group(&b).await;
+    let path = format!("/api/groups/{gid}/files?name={NAME}&key_version=1");
+    let (tx, answer) = sending(&b, "bob", &path, 64);
+    tx.send(vec![7u8; 32].into()).await.unwrap();
+    until("it is arriving", || {
+        b.state.0.upload_bodies.available_permits() < 64
+    })
+    .await;
+    sqlx::query("UPDATE groups SET key_version = 2")
+        .execute(&b.state.db().await)
+        .await
+        .unwrap();
+    tx.send(vec![7u8; 32].into()).await.unwrap();
+    drop(tx);
+    let r = answer.await.unwrap();
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.body, r#"{"error":"stale key_version","key_version":2}"#);
     b.nothing_kept().await;
 }
 
@@ -491,7 +557,47 @@ async fn a_file_too_big_to_be_a_bundle_is_passed_over_and_the_next_one_kept() {
     assert!(r.body.contains("Left 1 bundle."), "{}", r.body);
 }
 
+/// Posts whose member goes just as a bundle lands: it counts all the same, so a post already open
+/// can't take the drop past what it holds.
+#[tokio::test]
+async fn bundles_from_posts_that_were_cut_off_count_toward_the_drops_room() {
+    let size = bundle(&[0; 200_000]).len();
+    let cap = format!("[limits.sneakernet]\ndrop_cap_bytes = {}", size * 12 + 10);
+    let b = on_disk("", "", &cap).await;
+    // Bob's post has seen the drop with one bundle in it, and stays open.
+    let own: Vec<Vec<u8>> = (100..112u8).map(|n| bundle(&vec![n; 200_000])).collect();
+    let files: Vec<(&str, &[u8])> = own.iter().map(|o| ("own", o.as_slice())).collect();
+    let (ct, body) = multipart(&[], "bundle", &files);
+    let (tx, fed) = fed();
+    let mut bob = member(&b.state, "bob");
+    let req = post("/sneakernet/drop", body.len()).header("content-type", ct);
+    let answer = tokio::spawn(async move { bob.send(req, fed).await });
+    let first = size + 500;
+    tx.send(Bytes::copy_from_slice(&body[..first]))
+        .await
+        .unwrap();
+    until("the first is there", || b.files().len() == 1).await;
+    let mut alice = member(&b.state, "alice");
+    for n in 0..25u8 {
+        let (ct, one) = multipart(&[], "bundle", &[("one", &bundle(&vec![n; 200_000]))]);
+        let req = post("/sneakernet/drop", one.len()).header("content-type", ct);
+        let wait = Duration::from_micros(1500 * u64::from(n));
+        let _ = tokio::time::timeout(wait, alice.send(req, Body::from(one))).await;
+    }
+    tx.send(Bytes::copy_from_slice(&body[first..]))
+        .await
+        .unwrap();
+    drop(tx);
+    let r = answer.await.unwrap();
+    assert!(r.body.contains("own: there's no room for it"), "{}", r.body);
+    assert!(b.files().len() <= 12, "{} bundles", b.files().len());
+}
+
 // ── a letter's attachments ───────────────────────────────────────────────────────────────
+
+/// The waiting letters are the process's, whichever test they come from: these make no room by
+/// dropping another test's.
+const MANY_LETTERS: &str = "[limits.mail]\nstash_per_member = 100";
 
 fn letter(files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
     let words = [
@@ -509,7 +615,7 @@ async fn compose(c: &mut Client, ct: &str, body: Vec<u8>) -> Res {
 
 #[tokio::test]
 async fn attachments_wait_on_disk_sealed_and_go_once_sent() {
-    let b = on_disk("", "", "").await;
+    let b = on_disk("", "", MANY_LETTERS).await;
     let mut alice = member(&b.state, "alice");
     // Across a sealed piece's edge, an empty one between, and one that ends on an edge.
     let words = b"plain words, over and over. ".repeat(6000);
@@ -551,7 +657,7 @@ async fn attachments_wait_on_disk_sealed_and_go_once_sent() {
 
 #[tokio::test]
 async fn attachments_changed_on_disk_are_not_sent() {
-    let b = on_disk("", "", "").await;
+    let b = on_disk("", "", MANY_LETTERS).await;
     let mut alice = member(&b.state, "alice");
     let (ct, body) = letter(&[("a.bin", &[7u8; 200_000])]);
     let preview = compose(&mut alice, &ct, body).await;
@@ -660,4 +766,71 @@ async fn an_export_carries_big_files_whole() {
         "{:?}",
         files.iter().map(|f| (&f.0, f.1.len())).collect::<Vec<_>>()
     );
+}
+
+/// Wherever a letter is cut off, its attachments are either waiting to be sent or gone.
+#[tokio::test]
+async fn a_letter_cut_off_at_its_end_leaves_no_file_nobody_can_send() {
+    let b = on_disk("", "", "").await;
+    sqlx::query("INSERT INTO crew_emails (address, user_id, forward_to) SELECT 'root@n3xu5.art', id, 'r@example.org' FROM users WHERE handle = 'root'")
+        .execute(&b.state.db().await)
+        .await
+        .unwrap();
+    let mut root = member(&b.state, "root");
+    let (ct, body) = letter(&[("a.bin", &vec![7u8; 2 * MIB])]);
+    for i in 0..40u64 {
+        let cut = Duration::from_micros(2500 * i);
+        let _ = tokio::time::timeout(cut, compose(&mut root, &ct, body.clone())).await;
+        until("the slot is back", || {
+            b.state.0.upload_slots.lock().unwrap().is_empty()
+        })
+        .await;
+    }
+    // A member may have two waiting, so two more push out every one that still counts.
+    for _ in 0..2 {
+        let r = compose(&mut root, &ct, body.clone()).await;
+        assert!(r.body.contains("send this?"), "{}", r.body);
+    }
+    until("only those two are left", || b.files().len() == 2).await;
+}
+
+#[tokio::test]
+async fn a_letter_without_files_waits_for_no_upload_and_one_with_them_is_told_on_a_page() {
+    let b = on_disk("", "uploads_at_once = 1\nupload_idle_secs = 1", "").await;
+    let all = b.state.0.upload_bodies.try_acquire().unwrap();
+    let mut alice = member(&b.state, "alice");
+    let (ct, body) = letter(&[]);
+    let r = compose(&mut alice, &ct, body).await;
+    assert!(r.body.contains("send this?"), "{}", r.body);
+    let (ct, body) = letter(&[("a.txt", b"hello")]);
+    let r = compose(&mut alice, &ct, body).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(r.body.contains("<h1>compose</h1>"), "{}", r.body);
+    assert!(
+        r.body.contains("too many uploads are running"),
+        "{}",
+        r.body
+    );
+    drop(all);
+}
+
+/// Names cost memory as words do, so a form of nothing but names has the same limit.
+#[tokio::test]
+async fn a_forms_names_count_as_words() {
+    let b = on_disk("", "", "").await;
+    let mut alice = member(&b.state, "alice");
+    let long = "x".repeat(10_000);
+    let fields: Vec<(&str, &str)> = (0..300).map(|_| (long.as_str(), "")).collect();
+    let (ct, body) = multipart(&fields, "attach", &[]);
+    assert_eq!(
+        compose(&mut alice, &ct, body).await.status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    let files: Vec<(&str, &[u8])> = (0..30_000).map(|_| ("a", &b""[..])).collect();
+    let (ct, body) = multipart(&[], "attach", &files);
+    assert_eq!(
+        compose(&mut alice, &ct, body).await.status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    until("nothing is left", || b.files().is_empty()).await;
 }

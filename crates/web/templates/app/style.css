@@ -33,6 +33,8 @@ form.bare{background:none;border:0;padding:0;margin:0}
 #msg-subj{font-size:1.1rem;text-transform:none;letter-spacing:0;color:var(--fg);overflow-wrap:anywhere}#msg-body{font-size:.88rem;line-height:1.55;color:var(--fg)}
 .mail-name{display:block;color:var(--fg);text-decoration:none;overflow-wrap:anywhere}.mail-name strong{display:block;font-weight:inherit}.mail-name span{color:var(--dim)}tr.unread .mail-name span{color:var(--fg)}.mail-name:hover span,.mail-name:focus-visible span{color:var(--accent);text-decoration:underline}
 td time[data-short]{white-space:nowrap;color:var(--dim)}table.stack[hidden],.pager[hidden]{display:none!important}
+#msg-body{white-space:pre-wrap;word-break:break-word;margin:0}#msg-read{margin-top:0}#msg-none{display:none}#mail.reading>#mail-list{display:none}tr[aria-current]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+@media (min-width:1000px){.wrap:has(>#mail.open),.wrap:has(>main>#mail.open){max-width:1100px}#mail.open{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:1.2rem;align-items:start}#mail.open>#mail-list{display:block}#mail.open>#mail-read{position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:auto}#mail.open:not(.reading) #msg-none{display:block;text-align:center;padding:6rem 1rem}#mail.open #msg-back{display:none}}
 .pager{display:flex;justify-content:space-between;font-size:.82rem;margin:.6rem 0}
 td.chk{width:1.6rem}td.chk input{width:auto}
 .post{display:grid;grid-template-columns:9.5rem minmax(0,1fr);border:1px solid var(--border);background:var(--bg2);margin:.7rem 0}

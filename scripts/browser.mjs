@@ -184,6 +184,16 @@ async function withScripts() {
     await control(w.REPLY);
     await named(CONTROLS);
     await picture('message');
+    // Beside the list on a wide screen, and in its place on a small one.
+    const at = async (css) => wd('GET', `/element/${await one(css)}/rect`);
+    const [list, read] = [await at('#mail-list'), await at('#msg-read')];
+    if (read.x < list.x + list.width) throw new Error(`the message is not beside the list: ${JSON.stringify([list, read])}`);
+    await wd('POST', '/window/rect', { width: 600, height: 800 });
+    await until('the message alone', async () => !(await shown((await all('#mail-list'))[0])));
+    await picture('message-small');
+    await press('← back to list');
+    await one('#mail-list');
+    await wd('POST', '/window/rect', { width: 1100, height: 800 });
   });
   await step('search, and a link in a message', async () => {
     await go(SITE + '/mail');
@@ -208,6 +218,11 @@ async function withScripts() {
     await wd('POST', `/element/${field}/clear`);
     await type(field, 'Shopping.txt');
     await press('ok', '#drive-dialog button');
+    await sees('Shopping.txt', '#drive-list');
+    await press('actions for Shopping.txt', '.drive-dots');
+    await press(w.MOVE_TO_TRASH, '.drive-menu button');
+    await sees('to the trash.', '#drive-status');
+    await press(w.UNDO, '#drive-status button');
     await sees('Shopping.txt', '#drive-list');
     await press('actions for Shopping.txt', '.drive-dots');
     await press(w.MOVE_TO_TRASH, '.drive-menu button');

@@ -4,6 +4,7 @@ import { showTimes } from '/datefmt.mjs';
 import { whenUnlocked } from '/unlock.mjs';
 import { NO_SUBJECT, SAVE, splitLinks } from '/words.mjs';
 const unlocked = [];   // the data private key, once the shared unlock prompt (/unlock.mjs) opens it
+const mail = document.getElementById('mail');
 const msgRead = document.getElementById('msg-read');
 const msgSubj = document.getElementById('msg-subj');
 const msgMeta = document.getElementById('msg-meta');
@@ -12,6 +13,7 @@ const ready = whenUnlocked().then(async dataKey => {
   unlocked.push(dataKey);
   const dr = await decryptList();
   if (find) find.hidden = false;
+  if (listed) mail.className = 'open'; // From here a message opens in the page: beside the list, or in its place.
   const note = document.getElementById('unlock');
   if (note && dr.total && dr.ok < dr.total) {
     const p = document.createElement('p');
@@ -143,6 +145,8 @@ function parseMsg(text) {
   return { subj, from, date, body: lines.slice(bodyStart).join('\n') };
 }
 let openId = null;
+// The line of the open message, in the search when there is one.
+const chosen = () => (results || document).querySelector('tr[data-id="' + openId + '"]');
 let curBody = '';
 const fmtBtn = document.getElementById('msg-fmt');
 const msgMd = document.getElementById('msg-md');
@@ -158,11 +162,14 @@ fmtBtn.addEventListener('click', () => showFormat(fmtBtn.getAttribute('aria-pres
 async function openMsg(id) {
   openId = id;
   msgRead.hidden = false;
+  mail.classList.add('reading');
+  document.querySelectorAll('tr[aria-current]').forEach((tr) => tr.removeAttribute('aria-current'));
+  chosen()?.setAttribute('aria-current', 'true');
   msgSubj.textContent = 'loading...';
   msgMeta.textContent = '';
   msgBody.textContent = '';
-  msgRead.scrollIntoView({ block: 'start' });
-  msgRead.focus();
+  msgRead.focus({ preventScroll: true });
+  if (msgRead.getBoundingClientRect().top < 0) msgRead.scrollIntoView({ block: 'start' });
   try {
     const res = await fetch('/api/mail/obj?id=' + encodeURIComponent(id));
     if (!res.ok) throw new Error(res.status === 410 ? 'the stored message is missing (410)' : res.status === 404 ? 'message not found' : 'server error ' + res.status);
@@ -237,7 +244,7 @@ document.addEventListener('click', e => {
 });
 document.getElementById('msg-back').addEventListener('click', () => {
   msgRead.hidden = true;
-  const tr = (results || document).querySelector('tr[data-id="'+openId+'"]');
-  const a = tr && tr.querySelector('a');
+  mail.classList.remove('reading');
+  const a = chosen()?.querySelector('a');
   if (a) { a.scrollIntoView({ block: 'center' }); a.focus(); }
 });

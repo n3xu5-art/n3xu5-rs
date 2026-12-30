@@ -43,7 +43,7 @@ request, or a short row of them.
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a message from the app. Done. | app |
 | **W-7** | "delete forever", "empty trash", and more than one message at a time: done. Then oldest first, Markdown, folders to upload, other calendars. | app |
-| **W-8** | Undo on the website, and a chosen message beside the list on a wide screen. | website |
+| **W-8** | Undo on the website, and a chosen message beside the list on a wide screen: done. Then a bar and a stop for uploads. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
 | **W-11** | Files in parts on the website (`DESKTOP.md` §4). Uses the data key: separate review. | website |
@@ -78,7 +78,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "show older messages", "more" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
 | Size of a file | 1 KB is 1,024 bytes | the same | same | | |
 | Light and dark | the member chooses a look in settings, dark if they do not | the same look; before the sign-in, as the computer is set | same | | `/theme.css` |
-| Page for each place, or one window | one page for each place, links at the top | one window, tabs at the top, the list beside the message | on purpose | A window is the habit on a computer. W-8 brings the list beside the message to wide screens | |
+| Page for each place, or one window | one page for each place, links at the top | one window, tabs at the top, the list beside the message | on purpose | A window is the habit on a computer. On a wide screen, both show the list beside the message | |
 | Keyboard | Tab and Enter; Escape closes a menu | the same, and Ctrl+1, 2, 3 for the tabs, Ctrl+N for a new one, F5 | on purpose | Ctrl+1 and Ctrl+N belong to the browser | |
 
 ### 3.2 Sign in, unlock, settings
@@ -104,7 +104,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Search | senders and subjects, in the newest 200 and then older ones by a button; needs scripts, because only the browser can open them | senders and subjects | same | | |
 | Only unread | a tab with a number | a box to tick, the number is on the tab "Mail" | same | | |
 | Oldest first | yes | no | gap | W-7 | |
-| Read a message | opens above the list, and the list goes down | opens beside the list | gap | W-8 | `/api/mail/obj` `/api/mail/read` `Ask::Letter` |
+| Read a message | opens beside the list; on a small screen, or with scripts off, not beside it | opens beside the list | same | | `/api/mail/obj` `/api/mail/read` `Ask::Letter` |
 | Markdown in a message | "render Markdown" shows it | plain text only | gap | W-7 | |
 | Links in a message | in the text, with the whole address | a list of links under the message, with the whole address | same | | `Ask::Link` |
 | Files in a message | save each one | the same | same | | `/api/mail/attachments` `Ask::SaveAttachment` |
@@ -141,7 +141,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Open and edit a document | in the browser, or in the desktop program | download only | gap | after W-11: open it in the desktop program | `OPEN` |
 | Search names | all folders | all folders | same | | |
 | Trash, restore | yes, 30 days | yes, 30 days | same | | `/api/files/del` `/api/drive/trash` `/api/drive/restore` `Ask::Trash` `Ask::Restore` |
-| Undo after trash | only from the trash | yes | gap | W-8 | |
+| Undo after trash | yes | yes | same | | |
 | Delete forever, empty the trash | yes, after a question | the same | same | | `/api/files/purge` `/api/drive/purge` `Ask::Purge` |
 | Shared files | share, people, leave, stop | none | gap | W-10 | `/api/groups` `/api/groups/pubkey` `/api/groups/{id}` `/api/groups/{id}/delete` `/api/groups/{id}/files` `/api/groups/{id}/files/{file}` `/api/groups/{id}/folders` `/api/groups/{id}/leave` `/api/groups/{id}/members` `/api/groups/{id}/members/remove` `/api/groups/{id}/move` `/api/groups/{id}/name` `/api/groups/{id}/purge` `/api/groups/{id}/rename` `/api/groups/{id}/restore` `/api/groups/{id}/trash` `/api/groups/{id}/tree` |
 

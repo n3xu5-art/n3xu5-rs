@@ -24,7 +24,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         } else if app.mail.chosen.is_some() {
             read(app, ui);
         } else {
-            ui.centered_and_justified(|ui| ui.label(dim(ui, "Choose a message to read it here.")));
+            ui.centered_and_justified(|ui| ui.label(dim(ui, words::CHOOSE_A_MESSAGE)));
         }
     });
 }

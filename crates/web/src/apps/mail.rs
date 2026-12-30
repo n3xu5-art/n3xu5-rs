@@ -586,8 +586,8 @@ async fn inbox(
     let js = sess.js_enabled;
     let reader = if js {
         format!(
-            "{}
-<div id=\"msg-read\" class=\"panel\" hidden tabindex=\"-1\"><h2 id=\"msg-subj\"></h2><p class=\"hint\" id=\"msg-meta\"></p><pre id=\"msg-body\" style=\"white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow:auto\"></pre><div id=\"msg-md\" class=\"md-read\" hidden></div>
+            "<p id=\"msg-none\" class=\"hint\">{none}</p>
+<div id=\"msg-read\" class=\"panel\" hidden tabindex=\"-1\"><h2 id=\"msg-subj\"></h2><p class=\"hint\" id=\"msg-meta\"></p><pre id=\"msg-body\"></pre><div id=\"msg-md\" class=\"md-read\" hidden></div>
 <div class=\"mail-tools\">
   <button type=\"button\" id=\"msg-back\">← back to list</button>
   <button type=\"button\" id=\"msg-fmt\" aria-pressed=\"false\">render Markdown</button>
@@ -595,7 +595,7 @@ async fn inbox(
   <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"unread\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">{unread}</button></form>
   <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"trash\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">{trash}</button></form>
 </div></div>",
-            super::unlock_panel(sess),
+            none = words::CHOOSE_A_MESSAGE,
             reply = words::REPLY,
             unread = words::MARK_UNREAD,
             trash = words::MOVE_TO_TRASH,
@@ -620,9 +620,15 @@ async fn inbox(
   <a href=\"{l_trash}\"{on_trash}>{w_trash}{trash_n}</a>
   <a href=\"{l_sort}\">sort: {sort_label}</a>
 </nav>
-{reader}
-{search}{empty}{table}
+{unlock}
+<div id=\"mail\"><div id=\"mail-list\">{search}{empty}{table}</div>
+<div id=\"mail-read\">{reader}</div></div>
 {script}",
+        unlock = if js {
+            super::unlock_panel(sess)
+        } else {
+            String::new()
+        },
         handle = esc(&sess.handle),
         compose = words::COMPOSE,
         inbox = words::INBOX,

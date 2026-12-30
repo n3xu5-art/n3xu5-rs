@@ -36,7 +36,15 @@ const b64urlDecode = (s) => Uint8Array.from(
   (c) => c.charCodeAt(0),
 );
 const date = (t) => new Date(t * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-const say = (text, bad) => { statusEl.textContent = text; statusEl.className = bad ? 'err' : 'hint'; };
+/** One line for the member, with a way back when there is one. */
+const say = (text, bad, undo) => {
+  statusEl.textContent = text;
+  statusEl.className = bad ? 'err' : 'hint';
+  if (!undo) return;
+  const b = el('button', { type: 'button', textContent: w.UNDO });
+  b.addEventListener('click', acting(async () => { b.disabled = true; await undo(); await load(); }));
+  statusEl.append(' ', b);
+};
 
 function el(tag, props = {}, ...children) {
   const e = Object.assign(document.createElement(tag), props);
@@ -371,7 +379,11 @@ function actions(item, kind) {
     [w.MOVE, acting(() => moveDialog(item, kind))],
     [w.MOVE_TO_TRASH, acting(async () => {
       await source.trash(kind, item.id);
-      say('Moved "' + item.name + '" to the trash.');
+      const from = source; // Another drive can be open when they press it.
+      say('Moved "' + item.name + '" to the trash.', false, async () => {
+        await from.restore(kind, item.id);
+        say('"' + item.name + '" is back.');
+      });
       await load();
     })],
   );

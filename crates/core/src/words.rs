@@ -40,6 +40,7 @@ words! {
     INBOX = "inbox";
     UNREAD = "unread";
     SEARCH_MAIL = "search senders and subjects";
+    CHOOSE_A_MESSAGE = "Choose a message to read it here.";
     LOOK_AT_OLDER = "look at older messages";
     ATTACH_FILES = "attach files";
     REPLY = "reply";

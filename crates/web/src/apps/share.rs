@@ -98,7 +98,8 @@ fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Who a thing is open to, widest first. `private` is what to say when nobody else is.
+/// Who a thing is open to, widest first. `private` is what to say when nobody else is. When it names
+/// people who always see the thing ("only the people on bakery"), they are in every answer.
 pub(super) fn audience(shares: &[Share], now: i64, private: &str) -> String {
     let of = |g: &str| {
         shares
@@ -121,6 +122,12 @@ pub(super) fn audience(shares: &[Share], now: i64, private: &str) -> String {
     }
     if of("person") > 0 {
         who.push(count(of("person"), "person", "people"));
+    }
+    if !who.is_empty() && of("members") == 0 {
+        let always = private
+            .strip_prefix("only ")
+            .filter(|p| p.starts_with("the "));
+        who.extend(always.map(String::from));
     }
     match who.split_last() {
         None => private.to_string(),
@@ -382,6 +389,8 @@ async fn sheet(
     let shares = access::shares_on(db, &t.obj).await?;
     let groups = groups(db, me).await?;
     let path = esc(&t.path);
+    // Whoever may write to an event but didn't make it sees how many people it's open to, not who.
+    let names = t.manages() || !matches!(t.obj, ObjectRef::Event(_));
 
     let mut body = format!("<h1>who can see “{}”</h1>", esc(&t.title));
     if !said.ok.is_empty() {
@@ -410,6 +419,12 @@ async fn sheet(
     ));
     if let Some(why) = t.stuck {
         body.push_str(&format!("<p class=\"err\">{why}</p>"));
+    } else if let ObjectRef::Page { user, slug } = &t.obj
+        && safety::hidden(db, *user, slug).await?
+    {
+        body.push_str(
+            "<p class=\"err\">It's hidden after a report, so nobody can open it now.</p>",
+        );
     }
     if let Some(at) = address(state, sess, coop, t, &shares).await? {
         body.push_str(&at);
@@ -418,7 +433,10 @@ async fn sheet(
     // Each share, with the way to stop it.
     let mut rows = String::new();
     let mut stoppable = 0;
-    for s in &shares {
+    for s in shares
+        .iter()
+        .filter(|s| names || s.grantee == "anyone" || s.grantee_id == Some(me))
+    {
         let until = match (s.expires_at, s.accepted_at) {
             (Some(e), _) if e <= now => format!("ended {}", when(e)),
             (Some(e), _) => format!("until {}", when(e)),
@@ -670,11 +688,13 @@ async fn link_refused(db: &SqlitePool, t: &Thing) -> Result<Option<&'static str>
             Some("A site has an address, not a link. Its drafts have links.")
         }
         ObjectRef::SiteVersion(v) => {
-            let state: String = sqlx::query_scalar("SELECT state FROM site_versions WHERE id = ?")
-                .bind(v)
-                .fetch_one(db)
-                .await?;
-            (state != "draft").then_some("Only a finished draft that isn't closed can have a link.")
+            let state: Option<String> =
+                sqlx::query_scalar("SELECT state FROM site_versions WHERE id = ?")
+                    .bind(v)
+                    .fetch_optional(db)
+                    .await?;
+            (state.as_deref() != Some("draft"))
+                .then_some("Only a finished draft that isn't closed can have a link.")
         }
         _ => None,
     })
@@ -763,7 +783,11 @@ async fn sheet_post(
                 access::revoke(&mut tx, &t.obj, &s).await?;
             }
             tx.commit().await?;
-            said.ok = format!("Stopped. Now it's {}.", t.private);
+            said.ok = format!(
+                "Stopped. Now: {}.{}",
+                t.private,
+                unsealed(&db, &sess, &t).await?
+            );
         }
         "public" if t.is_event_or_page() => {
             if matches!(t.obj, ObjectRef::Page { .. })
@@ -895,20 +919,35 @@ async fn stop(db: &SqlitePool, sess: &Session, t: &Thing, token: &str) -> Result
             "The site is offline. Its versions are kept: you can put one back.".into()
         }
         (_, "link") => "That link doesn't work any more.".into(),
-        (_, "person") => format!(
-            "{} can't see it any more.",
+        (ObjectRef::Site(_), "person") => format!(
+            "{} doesn't work on the site any more. The draft links they made have stopped too.",
             s.handle.as_deref().unwrap_or("That person")
+        ),
+        (_, "person") => format!(
+            "You stopped sharing it with {}.",
+            s.handle.as_deref().unwrap_or("them")
         ),
         _ => "Stopped.".into(),
     };
-    if let ObjectRef::Event(_) = t.obj
-        && sealed_cal::is_on(db, sess.user_id.0).await?
-        && access::shares_on(db, &t.obj).await?.is_empty()
-    {
-        said.ok
-            .push_str(" It's private now, but not sealed: open your sealed calendar to finish.");
-    }
+    said.ok.push_str(unsealed(db, sess, t).await?);
     Ok(said)
+}
+
+/// What to add when an event of the member's own calendar has just become private, and their private
+/// events are sealed: this one isn't until their browser does it.
+async fn unsealed(db: &SqlitePool, sess: &Session, t: &Thing) -> Result<&'static str, AppError> {
+    let open = matches!(t.obj, ObjectRef::Event(_))
+        && t.private == "only you"
+        && sealed_cal::is_on(db, sess.user_id.0).await?
+        && !access::shares_on(db, &t.obj)
+            .await?
+            .iter()
+            .any(|s| s.live(now()));
+    Ok(if open {
+        " It's private now, but not sealed: open your sealed calendar to finish."
+    } else {
+        ""
+    })
 }
 
 /// Share with members by handle; on a site, invite them.
@@ -1018,6 +1057,11 @@ async fn link(
     };
     let limits = &state.0.config.limits.shares;
     if !access::add_link(&mut tx, &t.obj, &new, limits, now()).await? {
+        tx.rollback().await?;
+        if let Some(why) = link_refused(db, t).await? {
+            said.err = why.into();
+            return Ok(said);
+        }
         said.err = format!(
             "That's as many links as there can be: {} to one thing, {} of yours in all. Stop one first.",
             limits.links_per_object, limits.links_per_member
@@ -1051,24 +1095,26 @@ async fn overview_page(db: &SqlitePool, sess: &Session, said: &str) -> Result<Re
     let me = sess.user_id.0;
     let now = now();
     // Everything of theirs with a share that works; a site's host isn't one of its shares.
-    let own: Vec<(String, String, String, i64)> = sqlx::query_as(
-        "SELECT * FROM (SELECT 'event' AS kind, CAST(e.id AS TEXT) AS id, e.title AS title, e.id AS n
+    let own: Vec<(String, String, String, i64, String)> = sqlx::query_as(
+        "SELECT * FROM (SELECT 'event' AS kind, CAST(e.id AS TEXT) AS id, e.title AS title, e.id AS n,
+                              e.project AS project
              FROM events e WHERE e.created_by = ?1 AND EXISTS (SELECT 1 FROM shares s
                WHERE s.object_kind = 'event' AND s.object_id = CAST(e.id AS TEXT)
                  AND (s.expires_at IS NULL OR s.expires_at > ?2)) ORDER BY e.starts_at DESC LIMIT ?3)
-         UNION ALL SELECT * FROM (SELECT 'page', p.slug, p.title, p.rowid
+         UNION ALL SELECT * FROM (SELECT 'page', p.slug, p.title, p.rowid, ''
              FROM user_pages p WHERE p.user_id = ?1 AND EXISTS (SELECT 1 FROM shares s
                WHERE s.object_kind = 'page' AND s.object_id = ?1 || ':' || p.slug
                  AND (s.expires_at IS NULL OR s.expires_at > ?2)) ORDER BY p.slug LIMIT ?3)
-         UNION ALL SELECT * FROM (SELECT 'site', CAST(t.id AS TEXT), t.name, t.id
+         UNION ALL SELECT * FROM (SELECT 'site', CAST(t.id AS TEXT), t.name, t.id, ''
              FROM sites t WHERE t.host_user = ?1 AND EXISTS (SELECT 1 FROM shares s
                WHERE s.object_kind = 'site' AND s.object_id = CAST(t.id AS TEXT)
                  AND NOT (s.grantee = 'person' AND s.grantee_id = ?1)) ORDER BY t.name LIMIT ?3)
-         UNION ALL SELECT * FROM (SELECT 'draft', CAST(v.id AS TEXT), t.name || ', version ' || v.id, v.id
-             FROM site_versions v JOIN sites t ON t.id = v.site_id WHERE t.host_user = ?1
-              AND EXISTS (SELECT 1 FROM shares s WHERE s.object_kind = 'site_version'
-                 AND s.object_id = CAST(v.id AS TEXT) AND s.expires_at > ?2) ORDER BY v.id DESC LIMIT ?3)
-         UNION ALL SELECT 'feed', 'me', 'your private calendar feed', 0
+         UNION ALL SELECT * FROM (SELECT 'draft', CAST(v.id AS TEXT), t.name || ', version ' || v.id, v.id, ''
+             FROM site_versions v JOIN sites t ON t.id = v.site_id
+            WHERE EXISTS (SELECT 1 FROM shares s WHERE s.object_kind = 'site_version'
+                 AND s.object_id = CAST(v.id AS TEXT) AND s.expires_at > ?2
+                 AND (t.host_user = ?1 OR s.created_by = ?1)) ORDER BY v.id DESC LIMIT ?3)
+         UNION ALL SELECT 'feed', 'me', 'your private calendar feed', 0, ''
              WHERE EXISTS (SELECT 1 FROM shares s WHERE s.object_kind = 'feed'
                  AND s.object_id = CAST(?1 AS TEXT) AND s.expires_at > ?2)",
     )
@@ -1078,7 +1124,7 @@ async fn overview_page(db: &SqlitePool, sess: &Session, said: &str) -> Result<Re
     .fetch_all(db)
     .await?;
     let mut mine = String::new();
-    for (kind, id, title, n) in &own {
+    for (kind, id, title, n, project) in &own {
         let (obj, id, title) = match kind.as_str() {
             "event" => (ObjectRef::Event(*n), id.as_str(), title.clone()),
             "site" => (ObjectRef::Site(*n), id.as_str(), title.clone()),
@@ -1096,10 +1142,16 @@ async fn overview_page(db: &SqlitePool, sess: &Session, said: &str) -> Result<Re
         if kind == "site" {
             shares.retain(|s| s.grantee_id != Some(me));
         }
+        let private = match kind.as_str() {
+            "event" => event_private(project),
+            "site" => "only its people".into(),
+            "draft" => "only the site's people".into(),
+            _ => "only you".into(),
+        };
         mine.push_str(&format!(
             "<tr><td>{kind}</td><td>{}</td><td>{}</td><td><a href=\"/share/{kind}/{}\">see or stop</a></td></tr>",
             esc(&title),
-            esc(&audience(&shares, now, "only you")),
+            esc(&audience(&shares, now, &private)),
             esc(id)
         ));
     }
@@ -1196,7 +1248,7 @@ async fn leave(
     let said = match access::given_to(&db, sess.user_id.0, token).await? {
         Some((obj, share)) => {
             access::revoke(&mut *db.acquire().await?, &obj, &share).await?;
-            "Removed. You don't see it any more."
+            "Removed. You can still see it if it's public, or shared with every member or a group you're in."
         }
         None => "That was gone already.",
     };
@@ -1241,7 +1293,7 @@ async fn read_page(
     let title = page_title(&page.title, slug);
     let body = format!(
         "<style>.wrap{{max-width:980px}}.shared-page{{width:100%;height:80vh;border:1px solid var(--border);background:#14110F}}</style>\
-         <p class=\"hint\">{} Scripts and forms in it don't run here. {}</p>\
+         <p class=\"hint\">{} Scripts, forms, and pictures from other sites don't work here. {}</p>\
          <iframe class=\"shared-page\" sandbox=\"\" title=\"{}\" srcdoc=\"{}\"></iframe>",
         if mine {
             "Your page, as a member you share it with sees it.".to_string()
@@ -1351,5 +1403,12 @@ mod tests {
             say(&[share("person", None), share("anyone", None)]),
             "public"
         );
+        let crew = |s: &[Share]| audience(s, 100, &event_private("bakery"));
+        assert_eq!(crew(&[]), "only the people on bakery");
+        assert_eq!(
+            crew(&[share("person", None)]),
+            "1 person and the people on bakery"
+        );
+        assert_eq!(crew(&[share("members", None)]), "every member");
     }
 }

@@ -291,7 +291,11 @@ async fn a_new_event_is_private_and_a_stopped_share_closes_every_way_in() {
 
     let token = w.shares(&ObjectRef::Event(ev)).await[0].1.clone();
     let r = w.stop("alice", &thing, &token).await;
-    assert!(r.body.contains("bob can't see it any more."), "{}", r.body);
+    assert!(
+        r.body.contains("You stopped sharing it with bob."),
+        "{}",
+        r.body
+    );
     assert!(r.body.contains("Now: <strong>only you</strong>"));
     assert!(!w.sees_event("bob", ev, "Supper").await);
     // Again, from a page left open.
@@ -984,7 +988,10 @@ async fn the_overview_lists_everything_open_and_nothing_private() {
     for (href, who) in [
         (format!("/share/event/{ev}"), "1 person"),
         ("/share/page/zines".into(), "every member"),
-        (format!("/share/draft/{draft}"), "anyone with the link"),
+        (
+            format!("/share/draft/{draft}"),
+            "anyone with the link and the site's people",
+        ),
         ("/share/feed/me".into(), "anyone with the link"),
         ("/share/site/".into(), "public"),
     ] {
@@ -1075,4 +1082,215 @@ async fn the_old_columns_stay_in_step() {
         let left = w.shares(&obj).await.len();
         assert_eq!(left, usize::from(*what == s), "{what}");
     }
+}
+
+/// Two people at once: a thing deleted or closed after its sheet was opened takes no new share, because
+/// SQLite can give a deleted row's id to someone else's next thing.
+#[tokio::test]
+async fn a_thing_that_is_gone_or_closed_takes_no_new_share() {
+    let w = world().await;
+    let (_, _, draft) = w.site().await;
+    let limits = &w.state.0.config.limits.shares;
+    let mut conn = w.db.acquire().await.unwrap();
+    let link = |hash: &'static str| access::NewLink {
+        hash,
+        label: "",
+        role: access::Role::Comment,
+        expires_at: access::now() + 100,
+        by: w.alice,
+    };
+    let (one, two) = (sha256_hex("one").leak(), sha256_hex("two").leak());
+    let open = ObjectRef::SiteVersion(draft);
+    let made = access::add_link(&mut conn, &open, &link(one), limits, access::now()).await;
+    assert!(made.unwrap());
+    let gone = [
+        ObjectRef::SiteVersion(9999),
+        ObjectRef::Event(9999),
+        ObjectRef::Page {
+            user: w.alice,
+            slug: "gone".into(),
+        },
+        ObjectRef::Feed(9999),
+    ];
+    sqlx::query("UPDATE site_versions SET state = 'closed' WHERE id = ?")
+        .bind(draft)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    for obj in gone.iter().chain([&open]) {
+        let made = access::add_link(&mut conn, obj, &link(two), limits, access::now()).await;
+        assert!(!made.unwrap(), "{obj:?}");
+        for to in [access::Grantee::Members, access::Grantee::Group(9999)] {
+            let made = access::grant(&mut conn, obj, to, access::Role::Read, w.alice).await;
+            assert!(!made.unwrap(), "{obj:?} {to:?}");
+        }
+    }
+    let left: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM shares WHERE object_id IN ('9999', ?1 || ':gone', ?2)",
+    )
+    .bind(w.alice)
+    .bind(draft.to_string())
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Even a link row left behind opens nothing on a draft that isn't open to links.
+#[tokio::test]
+async fn a_closed_draft_answers_no_link_at_all() {
+    let w = world().await;
+    let (_, _, draft) = w.site().await;
+    run(
+        &w.db,
+        &format!("UPDATE site_versions SET state = 'closed' WHERE id = {draft}"),
+    )
+    .await;
+    let secret = "a".repeat(26);
+    run(
+        &w.db,
+        &format!(
+            "INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, expires_at)
+             VALUES ('site_version', '{draft}', 'link', 'comment', '{}', unixepoch() + 100)",
+            sha256_hex(&secret)
+        ),
+    )
+    .await;
+    let r = w.anon(&format!("{secret}.drafts.{COOP}")).get("/").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+/// A link that ended leaves an event private, so it must be sealed, and the page must not say it is.
+#[tokio::test]
+async fn an_ended_link_doesnt_keep_an_event_out_of_the_sealed_calendar() {
+    let w = world().await;
+    let ev = w.event("Supper").await;
+    let sealed = format!(
+        "INSERT INTO sealed_calendars (user_id) VALUES ({})",
+        w.alice
+    );
+    run(&w.db, &sealed).await;
+    share(
+        &mut w.as_("alice"),
+        &format!("event/{ev}"),
+        &[("do", "link")],
+    )
+    .await;
+    let list = w.as_("alice").get("/cal/?view=list").await.body;
+    assert!(!list.contains("Not every private event"), "{list}");
+    run(
+        &w.db,
+        "UPDATE shares SET expires_at = unixepoch() - 1 WHERE object_kind = 'event'",
+    )
+    .await;
+    let list = w.as_("alice").get("/cal/?view=list").await.body;
+    assert!(list.contains("Not every private event"), "{list}");
+}
+
+/// The people on a project's calendar always see its events, so the sheet always says so; and its crew
+/// learn how many others see one, not who or by which link.
+#[tokio::test]
+async fn a_project_events_sheet_counts_its_crew_and_keeps_the_makers_list() {
+    let w = world().await;
+    run(
+        &w.db,
+        &format!(
+            "INSERT OR IGNORE INTO projects (id, name) VALUES ('bakery', 'Bakery');
+             INSERT INTO grants (user_id, scope, level) VALUES ({0}, 'crew:bakery', 'write'),
+                                                               ({1}, 'crew:bakery', 'write');
+             INSERT INTO events (id, project, title, starts_at, uid, created_by)
+             VALUES (900, 'bakery', 'Proofing', unixepoch() + 9999, 'u900', {0});",
+            w.alice, w.bob
+        ),
+    )
+    .await;
+    let mut a = w.as_("alice");
+    share(
+        &mut a,
+        "event/900",
+        &[("do", "people"), ("handles", "carol")],
+    )
+    .await;
+    share(
+        &mut a,
+        "event/900",
+        &[("do", "link"), ("label", "my lawyer")],
+    )
+    .await;
+    let who = "anyone with the link, 1 person and the people on bakery";
+    for (name, sees) in [("alice", true), ("bob", false)] {
+        let body = w.as_(name).get("/share/event/900").await.body;
+        assert_eq!(cap(&body, "Now: <strong>([^<]*)"), who, "{name}");
+        assert_eq!(body.contains("my lawyer"), sees, "{name}");
+        assert_eq!(main(&body).contains("carol"), sees, "{name}");
+    }
+    assert!(a.get("/share").await.body.contains(who));
+}
+
+/// A held page is no different from no page to someone it isn't shared with.
+#[tokio::test]
+async fn a_hold_on_a_private_page_shows_only_to_who_could_read_it() {
+    let w = world().await;
+    w.page("plan", "md", "x").await;
+    share(
+        &mut w.as_("alice"),
+        "page/plan",
+        &[("do", "people"), ("handles", "bob")],
+    )
+    .await;
+    run(
+        &w.db,
+        &format!(
+            "INSERT INTO safety_events (id, category) VALUES (1, 'csam-report');
+             INSERT INTO content_holds (user_id, slug, event_id) VALUES ({}, 'plan', 1);",
+            w.alice
+        ),
+    )
+    .await;
+    let held = StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS;
+    for (who, status) in [("bob", held), ("carol", StatusCode::NOT_FOUND)] {
+        let r = w.as_(who).get("/share/read/alice/plan").await;
+        assert_eq!(r.status, status, "{who}");
+    }
+}
+
+/// Someone taken off a site keeps no way in: the draft links they made end with it, others' don't.
+#[tokio::test]
+async fn leaving_a_site_ends_the_draft_links_you_made() {
+    let w = world().await;
+    let (site, _, draft) = w.site().await;
+    let thing = format!("draft/{draft}");
+    let mut hosts = Vec::new();
+    for who in ["bob", "alice"] {
+        let r = share(&mut w.as_(who), &thing, &[("do", "link")]).await;
+        let secret = cap(&r.body, r"https?://([a-z2-7]{26})\.drafts");
+        hosts.push(format!("{secret}.drafts.{COOP}"));
+    }
+    let overview = w.as_("bob").get("/share").await.body;
+    assert!(overview.contains(&format!("/share/{thing}")), "{overview}");
+    let people = access::shares_on(&w.db, &ObjectRef::Site(site))
+        .await
+        .unwrap();
+    let bob = people.iter().find(|s| s.grantee_id == Some(w.bob)).unwrap();
+    w.stop("alice", &format!("site/{site}"), &bob.token()).await;
+    let mut open = Vec::new();
+    for host in &hosts {
+        let note = Request::post("/_n3xu5/notes")
+            .header("content-type", "application/json")
+            .header("origin", format!("https://{host}"));
+        open.push(w.anon(host).send(note, Body::from("{}")).await.status != StatusCode::NOT_FOUND);
+    }
+    assert_eq!(open, [false, true]);
+}
+
+/// A calendar feed is served through a link, so nothing keeps a copy of it on the way.
+#[tokio::test]
+async fn a_feed_carries_the_headers_of_a_link() {
+    let w = world().await;
+    let feed = feed_link(&mut w.as_("alice")).await;
+    let r = w.anon(COOP).get(&format!("/cal/me/{feed}.ics")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.headers[header::CACHE_CONTROL], "private, no-store");
+    assert_eq!(r.headers[header::REFERRER_POLICY], "no-referrer");
+    assert_eq!(r.headers["x-robots-tag"], "noindex");
 }

@@ -1135,10 +1135,12 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
     let owner = Caller::Member(id);
     let rows = visible(db, owner, "", &[]).await?;
     let v: Vec<String> = rows.iter().map(|e| vevent(e, origin)).collect();
-    Ok(ics(
+    let mut r = ics(
         vcalendar(&v.join("\r\n"), &format!("n3xu5 — {handle}")),
         Some(format!("n3xu5-{handle}.ics")),
-    ))
+    );
+    super::site_hosts::draft_headers(r.headers_mut());
+    Ok(r)
 }
 
 // ── the JSON API ──────────────────────────────────────────────────────────────────────────

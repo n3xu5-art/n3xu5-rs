@@ -240,8 +240,8 @@ pub enum Read {
     No,
 }
 
-/// The one way a page is read, whoever asks and on whichever origin: a report's hold first, then
-/// `access` (RS-145).
+/// The one way a page is read, whoever asks and on whichever origin: `access` first (RS-145), so
+/// that only someone who may read it learns of a report's hold.
 pub async fn read(
     state: &AppState,
     db: &SqlitePool,
@@ -253,14 +253,13 @@ pub async fn read(
         user: user_id,
         slug: slug.to_string(),
     };
-    let readable = access::can(db, reader, &page, Role::Read, access::now()).await?;
+    if !access::can(db, reader, &page, Role::Read, access::now()).await? {
+        return Ok(Read::No);
+    }
     if crate::apps::safety::held(db, user_id, slug).await?
         || crate::apps::safety::hidden(db, user_id, slug).await?
     {
         return Ok(Read::Unavailable);
-    }
-    if !readable {
-        return Ok(Read::No);
     }
     let row: Option<(String, String, String)> = sqlx::query_as(
         "SELECT title, r2_key, format FROM user_pages WHERE user_id = ? AND slug = ?",

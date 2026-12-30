@@ -275,7 +275,8 @@ async fn linked_pages(db: &SqlitePool, where_: &str) -> Result<Vec<(i64, String)
 
 /// Member sites and drafts whose addresses the "where" gives (`shop.bob.n3xu5.art`,
 /// `https://<secret>.drafts.n3xu5.art/x`): `(the site's host, the site)`. A draft is found by its
-/// secret whatever its state, so a closed or expired draft's site is still held.
+/// secret while the link's share is kept, so an ended link still finds its site. One that was
+/// stopped or closed is gone.
 async fn site_addresses(
     state: &AppState,
     db: &SqlitePool,

@@ -394,9 +394,10 @@ are now separate:
 
 - **Step 4 has no migration.** All writers are functions in `access.rs`. A share that an old column can
   hold is still written to the old column, and the mirror puts it in `shares` in the same statement. Thus
-  the build before this one can start on the same data, and it opens nothing. The other shares (every
-  member, a group, a link with a name) go directly into `shares`. The build before this one also reads
-  them from there.
+  the build before this one can start on the same data. It opens nothing that an owner closed. The other
+  shares (every member, a group, a link with a name) go directly into `shares`. The build before this one
+  also reads them from there. After a rollback there are two limits: that build has no control to stop a
+  share with every member or a group, and its draft pages take notes from a read-only link too.
 - **Step 6 changes only those functions.** It drops the old columns and the mirror. It is safe after #82
   has been live for a week, because a rollback in the first week needs the old columns.
 - **The hourly sweep of expired links (§3.4) comes with step 6.** Before that, the sweep of an expired
@@ -436,6 +437,11 @@ connector keep their words. They call the same functions in `access.rs`.
 4. The sheet of a thing that the caller may not manage answers 404. That is the same answer as for a thing that does not exist.
 5. No admin has a way in. An admin who is not the owner gets the 404.
 6. A link is shown one time. The table keeps its SHA-256.
+7. The statement that adds a share also makes sure that the thing still exists and, for a draft, that it is
+   open. SQLite can give the number of a deleted row to a new thing of a different member.
+8. A person who is removed from a site, or who leaves it, loses the draft links that they made there.
+9. If people always see a thing (the crew of a project calendar, the people of a site), the first line of the sheet names them too.
+10. A held page answers 451 only to a person who can read it. All others get the 404.
 
 ### 11.3 Defaults that C chose
 
@@ -448,8 +454,12 @@ Nova can change each of them.
 - All people who work on a site can make draft links. Only an owner changes who works on it. An owner can
   take the site offline from the sheet. The versions stay.
 - A draft link can be read-only. Then it takes no notes and no files.
-- A person who only reads an event sees only their own name in its list of shares.
-- A report that has the link of a page in it finds and holds that page.
+- A person who only reads an event sees only their own name in its list of shares. The crew of its project
+  see how many people it is shared with, but not their names or the names of the links.
+- A report that has the link of a page in it finds and holds that page. After the owner stops the link of a
+  draft, a report with that link does not find the site. The reporter must give the site or the member.
+- Feeds have no limit on requests for each address, because the servers of one calendar company ask for many
+  members' feeds. A person cannot guess a link of 128 random bits.
 
 ### 11.4 What is not in it
 
@@ -458,4 +468,6 @@ Nova can change each of them.
 - **Drive** keeps its own sharing, because its files are encrypted for each group (§5). Links to them are step 5.
 - **A `people` group** (§5) needs a migration. Until then the sheet takes many handles at one time, and it
   offers the groups that the member owns. It names each group by its members, because the server cannot read group names.
+- **`/cal/event/<id>.ics`** answers 403 for a private event and 404 for no event, as the reference does.
+  Rule 3 of §2.3 wants 404 for both. The page parity tests compare this answer, so it also comes with step 6.
 - **iCalendar `CLASS`** (§6) would change the feeds, and the page parity tests compare them. It comes with step 6.

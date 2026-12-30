@@ -277,7 +277,7 @@ async fn draft_of(db: &SqlitePool, secret: &str) -> Result<Option<Draft>, AppErr
            FROM site_versions v
            JOIN sites s ON s.id = v.site_id
            JOIN users u ON u.id = s.host_user
-          WHERE v.id = ? AND u.disabled = 0",
+          WHERE v.id = ? AND v.state = 'draft' AND u.disabled = 0",
     )
     .bind(version)
     .fetch_optional(db)

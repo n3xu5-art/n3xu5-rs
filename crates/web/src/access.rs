@@ -484,7 +484,27 @@ pub enum Grantee {
     Person(i64),
 }
 
-/// Open the object to `to`. `false` when they had it already (their role stays as it was).
+/// The SQL for "the object `?2` can still be shared", asked by the statement that adds the share: it
+/// may have been deleted or closed since the caller looked, and SQLite can give a deleted row's id to
+/// someone else's next thing.
+fn still_there(obj: &ObjectRef) -> &'static str {
+    match obj {
+        ObjectRef::Event(_) => "EXISTS (SELECT 1 FROM events WHERE id = ?2)",
+        ObjectRef::Page { .. } => {
+            "EXISTS (SELECT 1 FROM user_pages WHERE user_id = CAST(?2 AS INTEGER)
+                AND user_id || ':' || slug = ?2)"
+        }
+        ObjectRef::SiteVersion(_) => {
+            "EXISTS (SELECT 1 FROM site_versions WHERE id = ?2 AND state = 'draft')"
+        }
+        ObjectRef::Site(_) => "EXISTS (SELECT 1 FROM sites WHERE id = ?2)",
+        ObjectRef::Feed(_) => "EXISTS (SELECT 1 FROM users WHERE id = ?2)",
+        ObjectRef::Calendar(_) => "EXISTS (SELECT 1 FROM projects WHERE id = ?2)",
+    }
+}
+
+/// Open the object to `to`. `false` when they had it already (their role stays as it was), or when
+/// the object, or the member's own group, is gone.
 /// `role` matters for a site's people only: `Manage` an owner, else an editor. Everyone else
 /// reads. A site is opened to anyone by its approval page alone (`apps::site_pages`, D-53).
 pub async fn grant(
@@ -534,10 +554,14 @@ pub async fn grant(
                 Grantee::Group(g) => ("group", Some(g)),
                 Grantee::Person(p) => ("person", Some(p)),
             };
-            sqlx::query(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO shares (object_kind, object_id, grantee, grantee_id, created_by)
-                 VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            )
+                 SELECT ?1, ?2, ?3, ?4, ?5
+                  WHERE {} AND (?3 != 'group'
+                         OR EXISTS (SELECT 1 FROM groups WHERE id = ?4 AND owner_id = ?5))
+                 ON CONFLICT DO NOTHING",
+                still_there(obj)
+            )))
             .bind(kind)
             .bind(key)
             .bind(grantee)
@@ -560,7 +584,7 @@ pub struct NewLink<'a> {
 }
 
 /// Add a link, unless the object or the member already has as many live ones as the operator
-/// allows (`limits.shares`): then `false`, and nothing is added.
+/// allows (`limits.shares`), or the object was deleted or closed: then `false`, and nothing is added.
 pub async fn add_link(
     db: &mut SqliteConnection,
     obj: &ObjectRef,
@@ -569,14 +593,16 @@ pub async fn add_link(
     now: i64,
 ) -> Result<bool, sqlx::Error> {
     let (kind, id) = obj.key();
-    let done = sqlx::query(
+    let done = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, label, expires_at, created_by)
          SELECT ?1, ?2, 'link', ?3, ?4, ?5, ?6, ?7
-          WHERE (SELECT COUNT(*) FROM shares WHERE object_kind = ?1 AND object_id = ?2
+          WHERE {}
+            AND (SELECT COUNT(*) FROM shares WHERE object_kind = ?1 AND object_id = ?2
                     AND grantee = 'link' AND expires_at > ?8) < ?9
             AND (SELECT COUNT(*) FROM shares WHERE created_by = ?7
                     AND grantee = 'link' AND expires_at > ?8) < ?10",
-    )
+        still_there(obj)
+    )))
     .bind(kind)
     .bind(id)
     .bind(if link.role == Role::Comment {
@@ -605,18 +631,8 @@ pub async fn revoke(
     share: &Share,
 ) -> Result<(), sqlx::Error> {
     match (obj, share.grantee.as_str()) {
-        (ObjectRef::Event(id), "anyone") => {
-            sqlx::query("UPDATE events SET visibility = 'crew' WHERE id = ?")
-                .bind(id)
-                .execute(&mut *db)
-                .await?;
-        }
-        (ObjectRef::Page { user, slug }, "anyone") => {
-            sqlx::query("UPDATE user_pages SET published = 0 WHERE user_id = ? AND slug = ?")
-                .bind(user)
-                .bind(slug)
-                .execute(&mut *db)
-                .await?;
+        (ObjectRef::Event(_) | ObjectRef::Page { .. }, "anyone") => {
+            return set_public(db, obj, false, 0).await;
         }
         (ObjectRef::Site(id), "anyone") => {
             sqlx::query(
@@ -644,6 +660,16 @@ pub async fn revoke(
                 .bind(share.grantee_id)
                 .execute(&mut *db)
                 .await?;
+            // They still have the draft links they made, so those end too.
+            sqlx::query(
+                "DELETE FROM shares WHERE grantee = 'link' AND object_kind = 'site_version'
+                    AND created_by = ?1
+                    AND object_id IN (SELECT CAST(id AS TEXT) FROM site_versions WHERE site_id = ?2)",
+            )
+            .bind(share.grantee_id)
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
         }
         _ => {}
     }
@@ -669,17 +695,30 @@ pub async fn set_public(
         grant(db, obj, Grantee::Anyone, Role::Read, by).await?;
         return Ok(());
     }
+    // Written before anything is read, so two of these at once wait for each other.
+    match obj {
+        ObjectRef::Event(id) => {
+            sqlx::query("UPDATE events SET visibility = 'crew' WHERE id = ?")
+                .bind(id)
+                .execute(&mut *db)
+                .await?;
+        }
+        ObjectRef::Page { user, slug } => {
+            sqlx::query("UPDATE user_pages SET published = 0 WHERE user_id = ? AND slug = ?")
+                .bind(user)
+                .bind(slug)
+                .execute(&mut *db)
+                .await?;
+        }
+        _ => {}
+    }
     let (kind, id) = obj.key();
-    let public: Option<Share> = sqlx::query_as(
-        "SELECT id, grantee, grantee_id, NULL AS handle, role, label, expires_at, created_at, accepted_at
-           FROM shares WHERE object_kind = ? AND object_id = ? AND grantee = 'anyone'",
+    sqlx::query(
+        "DELETE FROM shares WHERE object_kind = ? AND object_id = ? AND grantee = 'anyone'",
     )
     .bind(kind)
     .bind(id)
-    .fetch_optional(&mut *db)
+    .execute(db)
     .await?;
-    match public {
-        Some(s) => revoke(db, obj, &s).await,
-        None => Ok(()),
-    }
+    Ok(())
 }

@@ -101,6 +101,17 @@ async fn ask(db: &SqlitePool, site: i64, version: i64, by: i64) -> i64 {
     .unwrap()
 }
 
+/// How the site's share sheet names `user`'s share.
+async fn token(db: &SqlitePool, site: i64, user: i64) -> String {
+    n3xu5_web::access::shares_on(db, &n3xu5_web::access::ObjectRef::Site(site))
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.grantee_id == Some(user))
+        .unwrap()
+        .token()
+}
+
 async fn live(db: &SqlitePool, site: i64) -> Option<i64> {
     sqlx::query_scalar("SELECT live_version FROM sites WHERE id = ?")
         .bind(site)
@@ -467,15 +478,15 @@ async fn people_invitations_and_deleting_a_site() {
     // Only an owner invites; the invitee accepts on their own page.
     let res = post(
         &mut b,
-        &format!("/sites/{}/people", t.shop),
-        &[("action", "add"), ("handle", "carol"), ("role", "editor")],
+        &format!("/share/site/{}", t.shop),
+        &[("do", "people"), ("handles", "carol"), ("role", "editor")],
     )
     .await;
-    assert!(res.body.contains("Only an owner can do that."));
+    assert!(res.body.contains("You can't do that here."), "{}", res.body);
     let res = post(
         &mut a,
-        &format!("/sites/{}/people", t.shop),
-        &[("action", "add"), ("handle", "root"), ("role", "editor")],
+        &format!("/share/site/{}", t.shop),
+        &[("do", "people"), ("handles", "root"), ("role", "editor")],
     )
     .await;
     assert!(res.body.contains("Invited root"), "{}", res.body);
@@ -498,18 +509,24 @@ async fn people_invitations_and_deleting_a_site() {
     // The host is always an owner; others can be removed, and can leave.
     let res = post(
         &mut a,
-        &format!("/sites/{}/people", t.shop),
-        &[("action", "remove"), ("handle", "alice")],
+        &format!("/share/site/{}", t.shop),
+        &[
+            ("do", "stop"),
+            ("share", &token(&t.db, t.shop, t.alice).await),
+        ],
     )
     .await;
     assert!(res.body.contains("The host is always an owner."));
     let res = post(
         &mut b,
-        &format!("/sites/{}/people", t.shop),
-        &[("action", "remove"), ("handle", "bob")],
+        &format!("/share/site/{}", t.shop),
+        &[
+            ("do", "stop"),
+            ("share", &token(&t.db, t.shop, t.bob).await),
+        ],
     )
     .await;
-    assert!(res.body.contains("You left shop."));
+    assert_eq!(res.location.as_deref(), Some("/sites"), "{}", res.body);
     assert_eq!(
         b.get(&format!("/sites/{}", t.shop)).await.status,
         StatusCode::NOT_FOUND
@@ -567,11 +584,12 @@ async fn pages_work_signed_out_by_sending_to_sign_in_and_back() {
     );
 }
 
-/// §9.1: nothing but the approval handler writes a site's live version.
+/// §9.1: nothing but the approval handler makes a version live. A site's share sheet can take one
+/// offline (`access::revoke`), and nothing else touches `live_version`.
 #[test]
 fn only_the_approval_handler_moves_a_live_version() {
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-    let mut writers = Vec::new();
+    let (mut live, mut offline, mut any) = (Vec::new(), Vec::new(), 0);
     let mut stack = vec![std::path::PathBuf::from(src)];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).unwrap() {
@@ -584,19 +602,20 @@ fn only_the_approval_handler_moves_a_live_version() {
                     .split_whitespace()
                     .collect::<Vec<_>>()
                     .join(" ");
-                if flat.contains("SET live_version") {
-                    writers.push(path.file_name().unwrap().to_string_lossy().into_owned());
-                }
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                let times = |what: &str| flat.matches(what).count();
+                live.extend(std::iter::repeat_n(
+                    name.clone(),
+                    times("SET live_version = ?"),
+                ));
+                offline.extend(std::iter::repeat_n(name, times("SET live_version = NULL")));
+                any += times("SET live_version");
             }
         }
     }
-    assert_eq!(writers, vec!["site_pages.rs".to_string()]);
-    let pages = std::fs::read_to_string(format!("{src}/apps/site_pages.rs")).unwrap();
-    assert_eq!(
-        pages.matches("SET live_version").count(),
-        1,
-        "one statement, in make_live"
-    );
+    assert_eq!(live, vec!["site_pages.rs"], "one statement, in make_live");
+    assert_eq!(offline, vec!["access.rs"], "one statement, in revoke");
+    assert_eq!(any, 2);
 }
 
 #[tokio::test]

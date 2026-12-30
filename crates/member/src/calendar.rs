@@ -169,9 +169,6 @@ const PAD: usize = 512;
 
 impl Unlocked {
     /// What happens between two moments, soonest first.
-    ///
-    /// Until the server lists other people's events for any range, those that began before
-    /// yesterday are missing from a calendar that isn't sealed.
     pub fn calendar(&self, from: i64, to: i64, zone: &TimeZone) -> Result<Calendar> {
         let own = self
             .member
@@ -211,13 +208,13 @@ impl Unlocked {
                 None => unreadable += 1,
             }
         }
-        // Everything else. A sealed calendar's answer has it, each time it happens already.
-        let others = if sealed {
-            rows(&own, "others")
-        } else {
+        // Everything else, each time it happens already.
+        let mut others = rows(&own, "others");
+        if !sealed && others.is_empty() {
+            // An older server lists them elsewhere, and only those from yesterday on.
             let all = self.member.get_json("/api/cal/events")?;
-            all.as_array().cloned().unwrap_or_default()
-        };
+            others = all.as_array().cloned().unwrap_or_default();
+        }
         for row in others {
             let id = row["id"].as_i64().unwrap_or_default();
             if mine.contains(&id) {
@@ -231,7 +228,11 @@ impl Unlocked {
                 .find_map(|k| row[*k].as_str())
                 .filter(|c| !c.starts_with("me:"))
                 .unwrap_or_default();
-            let own = !sealed && row["project"].as_str() == Some(self.own_calendar().as_str());
+            // The member's own, stored as typed because others see it. A repeat is here one time
+            // at a time, without its first, so it can't be changed from here.
+            let own = calendar.is_empty()
+                && (row["mine"] == true || row["project"].as_str() == Some(&self.own_calendar()))
+                && row["repeats"].as_str().unwrap_or_default().is_empty();
             let kept = if own {
                 Kept::Open(id)
             } else {

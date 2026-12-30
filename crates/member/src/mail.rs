@@ -29,6 +29,16 @@ pub struct Opened {
     pub body: String,
 }
 
+/// The most letters that one answer has.
+pub const PAGE: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MailFolder {
+    #[default]
+    Inbox,
+    Trash,
+}
+
 /// What can be done to letters, several at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailAct {
@@ -95,11 +105,25 @@ fn parse(text: &str) -> Opened {
 }
 
 impl Unlocked {
-    /// The inbox, newest first (the server lists at most 200).
-    pub fn letters(&self) -> Result<Vec<Letter>> {
-        let list = self.member.get_json("/api/mail/list")?;
+    /// Letters, newest first, at most [`PAGE`] of them: the newest, or those that come after one.
+    pub fn letters(&self, folder: MailFolder, before: Option<i64>) -> Result<Vec<Letter>> {
+        let trash = folder == MailFolder::Trash;
+        let mut path = "/api/mail/list?".to_string();
+        if trash {
+            path.push_str("view=trash&");
+        }
+        if let Some(id) = before {
+            path.push_str(&format!("before={id}"));
+        }
+        let list = self.member.get_json(&path)?;
         let key = self.mail_key()?;
         let rows = list.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        // An older server answers with the inbox whatever it's asked.
+        if trash && rows.iter().any(|m| m["deleted_at"].is_null()) {
+            return Err(fail(
+                "This server does not show the trash here. Open your mail in the browser to see it.",
+            ));
+        }
         // A key opens a letter's outside only once: the next refresh finds it here.
         let mut known = self.outsides.lock().unwrap_or_else(|e| e.into_inner());
         Ok(rows

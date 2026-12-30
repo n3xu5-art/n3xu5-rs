@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Attachment, Calendar, Drive, Event, File, Folder, Item, Kept, Letter, MailAct, Opened,
-    Progress, address_of, civil, name_of, seconds,
+    Attachment, Calendar, Drive, Event, File, Folder, Item, Kept, Letter, MAIL_PAGE, MailAct,
+    MailFolder, Opened, Progress, address_of, civil, name_of, seconds,
 };
 
 use crate::work::{Answer, Ask, Reply, Trouble, Work};
@@ -60,6 +60,9 @@ pub enum Undo {
 
 #[derive(Default)]
 pub struct Mail {
+    pub folder: MailFolder,
+    /// Older letters are at the server, not here yet.
+    pub more: bool,
     pub letters: Option<Vec<Letter>>,
     pub find: String,
     pub only_unread: bool,
@@ -230,7 +233,7 @@ impl App {
         }
         if self.screen == Screen::Home && self.looked.elapsed() > LOOK_AGAIN {
             self.looked = Instant::now();
-            self.ask(Ask::Letters);
+            self.look_at_mail();
         }
     }
 
@@ -291,17 +294,18 @@ impl App {
             }
             Answer::SignInPage(_) | Answer::Nothing => {}
             Answer::Letters(letters) => {
-                if let Some(id) = self.mail.chosen
-                    && !letters.iter().any(|l| l.id == id)
+                if let Ask::Letters(folder, before) = ask
+                    && *folder == self.mail.folder
                 {
-                    self.close_letter();
+                    self.letters_came(letters, before.is_some());
                 }
-                self.mail.letters = Some(letters);
             }
             Answer::Letter(id, letter, attachments) => {
                 if self.mail.chosen == Some(id) {
                     self.mail.opened = Some((letter, attachments));
-                    if self.letter(id).is_some_and(|l| !l.read) {
+                    if self.mail.folder == MailFolder::Inbox
+                        && self.letter(id).is_some_and(|l| !l.read)
+                    {
                         self.mark_here(&[id], MailAct::Read);
                         self.ask(Ask::Mark(vec![id], MailAct::Read));
                     }
@@ -310,7 +314,7 @@ impl App {
             Answer::Marked(ids, act) => match act {
                 MailAct::Restore => {
                     self.say("The letter is back in your inbox.");
-                    self.ask(Ask::Letters);
+                    self.look_at_mail();
                 }
                 MailAct::Trash => {
                     let text = match ids.len() {
@@ -412,7 +416,7 @@ impl App {
             Ask::SignOut => self.leave(Screen::SignedOut),
             Ask::Letter(id) if self.mail.chosen == Some(*id) => self.close_letter(),
             // A letter hidden or marked before the server agreed is put back as it is there.
-            Ask::Mark(..) => self.ask(Ask::Letters),
+            Ask::Mark(..) => self.look_at_mail(),
             Ask::Upload(_, _, progress) | Ask::Download(_, _, progress) => {
                 if progress.stopped() {
                     self.end_transfer(ask);
@@ -484,12 +488,59 @@ impl App {
 
     pub fn refresh_all(&mut self) {
         self.looked = Instant::now();
-        self.ask(Ask::Letters);
+        self.look_at_mail();
         self.ask(Ask::Drive);
         self.look_at_days();
     }
 
     // ── mail ────────────────────────────────────────────────
+
+    fn look_at_mail(&mut self) {
+        self.ask(Ask::Letters(self.mail.folder, None));
+    }
+
+    pub fn open_mail_folder(&mut self, folder: MailFolder) {
+        if folder != self.mail.folder {
+            self.mail.folder = folder;
+            self.mail.letters = None;
+            self.mail.more = false;
+            self.close_letter();
+            self.look_at_mail();
+        }
+    }
+
+    pub fn older_letters(&mut self) {
+        let last = self.mail.letters.iter().flatten().last().map(|l| l.id);
+        if last.is_some() && !self.busy() {
+            self.ask(Ask::Letters(self.mail.folder, last));
+        }
+    }
+
+    /// Put a page of letters in its place: at the end, or at the top with what was below it kept.
+    fn letters_came(&mut self, page: Vec<Letter>, older: bool) {
+        let whole = page.len() == MAIL_PAGE;
+        let have = self.mail.letters.take().unwrap_or_default();
+        let (mut all, rest) = if older { (have, page) } else { (page, have) };
+        let end = all.last().map(|l| (l.received_at, l.id));
+        let before = all.len();
+        // An older server gives the newest page again, and then nothing here is new.
+        all.extend(
+            rest.into_iter()
+                .filter(|l| end.is_none_or(|end| (l.received_at, l.id) < end) && (older || whole)),
+        );
+        let added = all.len() > before;
+        self.mail.more = if older || !added {
+            whole && (added || !older)
+        } else {
+            self.mail.more
+        };
+        if let Some(id) = self.mail.chosen
+            && !all.iter().any(|l| l.id == id)
+        {
+            self.close_letter();
+        }
+        self.mail.letters = Some(all);
+    }
 
     fn letter(&self, id: i64) -> Option<&Letter> {
         self.mail.letters.as_ref()?.iter().find(|l| l.id == id)
@@ -534,8 +585,7 @@ impl App {
             return;
         };
         match act {
-            MailAct::Trash => letters.retain(|l| !ids.contains(&l.id)),
-            MailAct::Restore => {}
+            MailAct::Trash | MailAct::Restore => letters.retain(|l| !ids.contains(&l.id)),
             MailAct::Read | MailAct::Unread => {
                 for l in letters.iter_mut().filter(|l| ids.contains(&l.id)) {
                     l.read = act == MailAct::Read;

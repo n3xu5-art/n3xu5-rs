@@ -29,7 +29,7 @@ use sha2::{Digest as _, Sha256};
 pub use calendar::{Calendar, Event, Happening, Kept, REPEATS, civil, seconds};
 pub use drive::{Drive, File, Folder, Item, Progress};
 pub use keep::Keep;
-pub use mail::{Letter, MailAct, Opened, address_of, name_of};
+pub use mail::{Letter, MailAct, MailFolder, Opened, PAGE as MAIL_PAGE, address_of, name_of};
 
 /// The public client native apps sign in as.
 const CLIENT_ID: &str = "n3x";

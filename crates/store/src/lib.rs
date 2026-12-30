@@ -14,6 +14,9 @@ use object_store::memory::InMemory;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt, WriteMultipart};
 
+pub mod remote;
+pub mod seal;
+
 /// A stream of an object's bytes, as `get_stream` returns it.
 pub type ChunkStream = BoxStream<'static, Result<Bytes, StoreError>>;
 
@@ -421,6 +424,13 @@ pub enum StoreError {
     /// An [`Upload`] used after it finished or was aborted; the type keeps this from happening.
     #[error("upload already ended")]
     UploadEnded,
+    /// A sealed object that doesn't open: changed, cut, or not the one its key was made for.
+    #[error("a stored object did not open")]
+    Seal,
+    #[error("a file changed length while it was read")]
+    WrongLength,
+    #[error("this server may only read from the remote store")]
+    ReadOnly,
     #[error(transparent)]
     Backend(#[from] object_store::Error),
 }
@@ -432,6 +442,20 @@ impl From<std::io::Error> for StoreError {
 }
 
 impl StoreError {
+    /// Whether it says something of the whole store, and not of one object: a disk that is full, or a
+    /// bucket that refuses or doesn't answer.
+    pub fn is_the_store(&self) -> bool {
+        use object_store::Error::Generic;
+        match self {
+            // One file on this disk that can't be read.
+            StoreError::Backend(Generic { store, .. }) if *store == "LocalFileSystem" => {
+                self.is_full()
+            }
+            StoreError::Backend(_) => true,
+            _ => false,
+        }
+    }
+
     /// Whether the disk had no room left for it.
     pub fn is_full(&self) -> bool {
         let mut e: Option<&(dyn std::error::Error + 'static)> = Some(self);

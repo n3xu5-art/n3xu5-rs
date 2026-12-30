@@ -150,6 +150,7 @@ publishing our own suite:
 
 - Server tree: 393 · 2026-11-12 · the count when D-38 was decided
 - Server tree: 400 · 2026-12-18 · `sneakernet-bundle` (n3xu5-art/sneakernet) for the online drop: it brings `bp7` (n3xu5-art/bp7-rs) and `ciborium`, the one CBOR crate D-58 chose (SNEAKERNET §3), and their small helpers
+- Server tree: 407 · 2026-12-30 · object_store's S3 client, for members' files in B2 (STORAGE.md): request checksums, its XML answers and HTTP/2. It signs with the RustCrypto crates we have (`crates/store/src/remote.rs`), so it brings no second cryptography library
 
 **Decided 2026-11-12, D-38:** no fixed ceiling, growth must be explained (the gate checks); "compatible" means interfaces for others' tools, Rust for ours.
 

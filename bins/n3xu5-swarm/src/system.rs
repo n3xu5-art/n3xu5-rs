@@ -53,12 +53,12 @@ fn in_use() -> Option<(Interface, Ipv4Addr)> {
     Some((interface, ip))
 }
 
-/// The name that a network has each time: the router's own number for a normal network. A VPN has no router, so its name
-/// and our address in it count. Nothing of this leaves the computer.
+/// The name that a network has each time: the router's own number for a normal network. A VPN has no such router, so its
+/// name and our address in it count. Nothing of this leaves the computer.
 fn network(i: &Interface, ip: Ipv4Addr) -> Option<Network> {
     let label = i.friendly_name.clone().unwrap_or_else(|| i.name.clone());
     let id = match &i.gateway {
-        Some(router) if !router.ipv4.is_empty() => {
+        Some(router) if !router.ipv4.is_empty() && !i.is_point_to_point() => {
             // The system does not know the router yet: look again in a moment.
             if router.mac_addr == netdev::MacAddr::zero() {
                 return None;

@@ -103,9 +103,10 @@ const SECTIONS: [(&str, &[Tile]); 3] = [
 ];
 
 /// The quiet row under the apps: (href, name, crew only, admin only).
-const MORE: [(&str, &str, bool, bool); 6] = [
+const MORE: [(&str, &str, bool, bool); 7] = [
     ("/account", "account", false, false),
     ("/settings", "settings", false, false),
+    ("/share", "sharing", false, false),
     ("/support", "support", false, false),
     ("/finances", "co-op finances", false, false),
     ("/board", "old board", false, false),

@@ -573,6 +573,22 @@
       ],
       "decisions": [],
       "notes": "Nova, 2026-12-30: \"important pages like that should also carry formal logical notation clones so they are more easily translated by machines for users needing such\". The check cannot tell if a statement has the meaning of its quote: a second reader does that. The terms page is the trial, and no page of the site shows it."
+    },
+    {
+      "id": "simple-english",
+      "title": "Simple English in all new text",
+      "kind": "convention",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "New text that a person reads follows ASD-STE100 as docs/ENGLISH.md says: 20 words at most in an instruction and 25 in a description, one word for one meaning, active voice, no idioms. Quotes, signed texts, licenses, sent messages and records do not change for style.",
+      "enforced_by": null,
+      "sources": [
+        "docs/ENGLISH.md",
+        "docs/DOCS.md",
+        "AGENTS.md"
+      ],
+      "decisions": [],
+      "notes": "Nova, 2026-12-29. scripts/english-check.py gives warnings on pull requests and stops nothing, so this is a convention."
     }
   ]
 }

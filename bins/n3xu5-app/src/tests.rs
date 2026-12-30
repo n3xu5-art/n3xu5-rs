@@ -219,7 +219,7 @@ fn tab(w: &mut Window, tab: Tab) {
 #[test]
 fn a_new_member_gets_in_with_the_keyboard_alone() {
     let mut w = window();
-    assert_eq!(names(&asked(&mut w)), ["Start"]);
+    assert_eq!(names(&asked(&mut w)), ["Start", "LookForNew"]);
     answer(&mut w, Ask::Start, Answer::SignedOut);
     w.key_press(Key::Tab);
     w.run_steps(1);
@@ -1081,4 +1081,114 @@ fn a_note_is_said_by_a_screen_reader() {
     let node = w.get_by_label("It is done.");
     let live = node.accesskit_node().live();
     assert_eq!(live, egui::accesskit::Live::Polite);
+}
+
+fn fresh(kind: crate::fresh::Kind) -> crate::fresh::Fresh {
+    let file = n3xu5_release::File {
+        name: kind.file_name(),
+        size: 200,
+        sha256: String::new(),
+        pieces: Vec::new(),
+    };
+    crate::fresh::Fresh {
+        list: n3xu5_release::List {
+            number: 1,
+            until: 1,
+            version: "2027.1.6".to_string(),
+            keys: Default::default(),
+            files: vec![file.clone()],
+        },
+        file,
+        kind,
+        state: crate::fresh::State::Offered,
+    }
+}
+
+/// Before the sign-in too: an old app may not be able to sign in any more.
+#[test]
+fn a_new_version_shows_on_each_screen_and_the_person_chooses() {
+    use crate::fresh::Kind;
+    let mut w = window();
+    assert!(names(&asked(&mut w)).contains(&"LookForNew".to_string()));
+    // It is not something to wait for.
+    answer(&mut w, Ask::Start, Answer::SignedOut);
+    assert!(!w.state().busy());
+    let new = fresh(Kind::Windows);
+    answer(&mut w, Ask::LookForNew, Answer::New(Box::new(new.clone())));
+    assert!(says(&w, "n3xu5 2027.1.6 is here."));
+    press(&mut w, "not now");
+    assert!(!says(&w, "2027.1.6"));
+
+    answer(&mut w, Ask::LookForNew, Answer::New(Box::new(new)));
+    asked(&mut w);
+    press(&mut w, "get the new version");
+    let get = asked(&mut w).remove(0);
+    let Ask::GetNew(_, progress) = &get else {
+        panic!("{get:?}");
+    };
+    progress.at(50, 200);
+    settle(&mut w);
+    assert!(says(&w, "on its way: 25%"));
+    press(&mut w, "stop the new version");
+    assert!(progress.stopped());
+    // To stop it is not a fault, and it can start again.
+    refuse(&mut w, get.clone(), Trouble::Said("You stopped it.".into()));
+    assert!(!says(&w, "You stopped it."));
+    press(&mut w, "get the new version");
+    let get = asked(&mut w).remove(0);
+    refuse(&mut w, get, Trouble::Said("A part was changed.".into()));
+    assert!(says(&w, "A part was changed."));
+    press(&mut w, "get the new version");
+    let get = asked(&mut w).remove(0);
+    let at = PathBuf::from("/d/n3xu5.exe");
+    answer(&mut w, get, Answer::NewIsHere(at.clone()));
+    press(&mut w, "open the new version");
+    let open = asked(&mut w).remove(0);
+    assert!(matches!(open, Ask::OpenNew(new, p) if new.kind == Kind::Windows && p == at));
+}
+
+#[test]
+fn a_newer_offer_takes_the_place_of_an_old_one_that_nobody_wanted() {
+    let mut w = window();
+    let offer = |version: &str| {
+        let mut new = fresh(crate::fresh::Kind::Windows);
+        new.list.version = version.to_string();
+        Answer::New(Box::new(new))
+    };
+    answer(&mut w, Ask::LookForNew, offer("2027.1.6"));
+    answer(&mut w, Ask::LookForNew, offer("2027.1.13"));
+    assert!(says(&w, "2027.1.13") && !says(&w, "2027.1.6 "));
+    // Not while one is on its way.
+    press(&mut w, "get the new version");
+    answer(&mut w, Ask::LookForNew, offer("2027.1.20"));
+    assert!(says(&w, "2027.1.13 is on its way"));
+}
+
+#[test]
+fn a_new_appimage_only_asks_to_open_n3xu5_again() {
+    let mut w = window();
+    let new = fresh(crate::fresh::Kind::AppImage("/a/n3xu5".into()));
+    answer(&mut w, Ask::LookForNew, Answer::New(Box::new(new)));
+    press(&mut w, "get the new version");
+    let get = asked(&mut w).pop().unwrap();
+    answer(&mut w, get, Answer::NewIsHere("/a/n3xu5".into()));
+    assert!(says(&w, "Close n3xu5 and open it again."));
+    assert!(!says(&w, "open the new version"));
+    press(&mut w, "put this away");
+    assert!(!says(&w, "2027.1.6"));
+}
+
+#[test]
+fn a_list_with_a_bad_signature_gives_a_warning() {
+    let mut w = window();
+    answer(&mut w, Ask::Start, Answer::SignedOut);
+    let why = n3xu5_release::Trouble::Signature.to_string();
+    refuse(&mut w, Ask::LookForNew, Trouble::Said(why));
+    // Another screen does not take it away: a person must read it.
+    answer(&mut w, Ask::SignIn, Answer::Locked);
+    answer(&mut w, Ask::Unlock(String::new()), Answer::Unlocked(7));
+    assert_eq!(w.state().screen, Screen::Home);
+    assert!(says(&w, "no good signature"));
+    press(&mut w, "close the warning");
+    assert!(!says(&w, "no good signature"));
 }

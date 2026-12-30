@@ -13,10 +13,13 @@ use n3xu5_member::{
     MailFolder, Opened, Progress, Synced, address_of, civil, name_of, seconds,
 };
 
+use crate::fresh::{Fresh, State};
 use crate::work::{Answer, Ask, Reply, Trouble, Work};
 
 /// How often the inbox is looked at while the window is open.
 const LOOK_AGAIN: Duration = Duration::from_secs(120);
+/// How often it looks for a new version of itself.
+const LOOK_FOR_NEW: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
@@ -170,7 +173,12 @@ pub struct App {
     pub mail: Mail,
     pub files: Files,
     pub days: Days,
+    /// A new version of this app.
+    pub fresh: Option<Fresh>,
+    /// The list of new versions is not one to believe. It stays on each screen until the person reads it.
+    pub warning: Option<String>,
     looked: Instant,
+    looked_for_new: Instant,
 }
 
 impl App {
@@ -196,14 +204,18 @@ impl App {
                 editing: None,
                 deleting: None,
             },
+            fresh: None,
+            warning: None,
             looked: Instant::now(),
+            looked_for_new: Instant::now(),
         };
         app.ask(Ask::Start);
+        app.ask(Ask::LookForNew);
         app
     }
 
     pub fn ask(&mut self, ask: Ask) {
-        self.waiting += usize::from(!matches!(ask, Ask::Sync(..)));
+        self.waiting += usize::from(!ask.quiet());
         self.work.ask(ask);
     }
 
@@ -244,6 +256,10 @@ impl App {
         if self.screen == Screen::Home && self.looked.elapsed() > LOOK_AGAIN {
             self.looked = Instant::now();
             self.look_at_mail();
+        }
+        if self.looked_for_new.elapsed() > LOOK_FOR_NEW {
+            self.looked_for_new = Instant::now();
+            self.ask(Ask::LookForNew);
         }
         let due = |s: &SyncFolder| s.running.is_none() && s.next <= Instant::now();
         if self.files.sync.as_ref().is_some_and(due) {
@@ -299,7 +315,7 @@ impl App {
             }
             return;
         }
-        if !matches!(reply.ask, Ask::Sync(..)) {
+        if !reply.ask.quiet() {
             self.waiting = self.waiting.saturating_sub(1);
         }
         if matches!(reply.ask, Ask::Send { .. }) {
@@ -311,7 +327,7 @@ impl App {
         );
         // An answer that was on its way when the member locked or signed out is not for the screen
         // that is there now.
-        if self.screen != Screen::Home && !about_session && !matches!(reply.ask, Ask::Page(_)) {
+        if self.screen != Screen::Home && !about_session && !reply.ask.about_app() {
             return;
         }
         match reply.answer {
@@ -460,6 +476,19 @@ impl App {
                 self.days.deleting = None;
                 self.look_at_days();
             }
+            // What is on its way or here already stays, except when there is a newer one.
+            Answer::New(new) => {
+                let same = |f: &Fresh| f.list.version == new.list.version;
+                let coming = |f: &Fresh| matches!(f.state, State::Coming(_));
+                if !self.fresh.as_ref().is_some_and(|f| same(f) || coming(f)) {
+                    self.fresh = Some(*new);
+                }
+            }
+            Answer::NewIsHere(at) => {
+                if let Some(new) = &mut self.fresh {
+                    new.state = State::Here(at);
+                }
+            }
         }
     }
 
@@ -504,6 +533,18 @@ impl App {
             Ask::Sync(..) => {
                 self.synced(Err(why));
                 return;
+            }
+            Ask::LookForNew => {
+                self.warning = Some(why);
+                return;
+            }
+            Ask::GetNew(_, progress) => {
+                if let Some(new) = &mut self.fresh {
+                    new.state = State::Offered;
+                }
+                if progress.stopped() {
+                    return;
+                }
             }
             // Asked while typing an address, which may not be one yet.
             Ask::CanEncrypt(_) => return,
@@ -571,6 +612,17 @@ impl App {
         self.look_at_mail();
         self.ask(Ask::Drive);
         self.look_at_days();
+    }
+
+    // ── a new version of this app ───────────────────────────
+
+    pub fn get_new(&mut self) {
+        if let Some(new) = &mut self.fresh {
+            let progress = Arc::new(Progress::default());
+            let ask = Ask::GetNew(Box::new(new.clone()), progress.clone());
+            new.state = State::Coming(progress);
+            self.ask(ask);
+        }
     }
 
     // ── mail ────────────────────────────────────────────────

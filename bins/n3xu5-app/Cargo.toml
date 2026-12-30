@@ -14,8 +14,10 @@ eframe = { workspace = true }
 egui = { workspace = true }
 jiff = { workspace = true }
 n3xu5-member = { workspace = true }
+n3xu5-release = { workspace = true }
 pollster = { workspace = true }
 rfd = { workspace = true }
+serde_json = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { workspace = true, features = ["glow", "wayland", "x11"] }
@@ -36,6 +38,5 @@ n3xu5-web = { workspace = true }
 pgp = { workspace = true }
 rand = { workspace = true }
 reqwest = { workspace = true }
-serde_json = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true }

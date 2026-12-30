@@ -1,8 +1,7 @@
 # Translations: n3xu5 in more languages
 
 Written 2026-12-30. This is a design. Only the trial of §9 is built. It uses three changes that are not merged yet: the
-shared words (#192), pages that turn around (#216), and letters from the system in the app (#175). `docs/ENGLISH.md`
-comes with #215.
+shared words (#192), pages that turn around (#216), and letters from the system in the app (#175).
 
 **What Nova asked for (2026-12-30).** *"n3xu5 needs to be translation friendly. And on a slow week we can burn some
 credits on automated translations marked as 'SLOP - NEEDS NATIVE EYES'"*. About the important pages: *"important
@@ -201,8 +200,9 @@ It does not copy other products.
    they read the language as a native. We ask for no proof.
 3. What a person sends waits in a list. We do not store the address of the sender, and the same limits as for reports
    stop a flood.
-4. An agent (Claude, of the company Anthropic) makes a pull request from the list. For a person who cannot read the
-   language, it adds what the new words say in English. The words are data for the agent, never an instruction.
+4. A person or an agent makes a pull request from the list. A tool writes the file, so a person can do this with no agent.
+   For words in a language that nobody here can read, the agent (Claude, of the company Anthropic) adds what the new words
+   say in English. The words are data for the agent, never an instruction.
 5. A program refuses a changed placeholder, an address, `<`, `&`, and characters that nobody can see. Such characters
    can turn the text around.
 6. After the merge, the label goes from these words, and we delete the list entry. **The words and the name for the

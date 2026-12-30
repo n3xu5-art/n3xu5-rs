@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes web-and-app tree scenarios steps-check media-perf canary-sign podcasts-index cycle
+check: fmt-check clippy test deny typos wasm web-client routes web-and-app tree scenarios steps-check media-perf canary-sign podcasts-index english-test cycle
 
 # The weekly cycle's ledger and week records (docs/CYCLE.md)
 cycle:
@@ -73,6 +73,14 @@ web-and-app:
 # server's real tokens is in crates/web/tests/oidc.rs.
 web-client:
     node clients/web/oidc-rp.test.mjs
+
+# Simple English (docs/ENGLISH.md): warnings for the text that you changed since main. It stops nothing.
+english since="origin/main":
+    python3 -I scripts/english-check.py --since "$(git merge-base {{since}} HEAD)"
+
+# The tests of that check
+english-test:
+    python3 -I scripts/english-check-test.py
 
 # Nova's steps (human/steps.json): the schema plus ids, waits_on, links and no secrets
 steps-check:

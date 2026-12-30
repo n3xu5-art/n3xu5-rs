@@ -67,6 +67,11 @@ const shown = (id) => wd('GET', `/element/${id}/displayed`);
 const name = (id) => wd('GET', `/element/${id}/computedlabel`);
 const click = (id) => wd('POST', `/element/${id}/click`);
 const type = (id, words) => wd('POST', `/element/${id}/value`, { text: words });
+const TAB = '\uE004';
+/** Keys for whatever has the keyboard. */
+const keys = (words) => wd('POST', '/actions', {
+  actions: [{ type: 'key', id: 'keyboard', actions: [...words].flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }],
+});
 const go = (url) => wd('POST', '/url', { url });
 const one = (css) => until(css, async () => { for (const e of await all(css)) if (await shown(e)) return e; });
 const CONTROLS = 'button, a[href], summary, input[type=submit]';
@@ -128,9 +133,9 @@ async function both() {
     await type(await one('[name=title]'), 'Tea with Sam');
     const soon = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
     const [y, m, d] = soon.split('-');
-    const starts = await one('[name=starts_at]');
-    await type(starts, `${m}${d}${y}\uE0040500PM`); // As a person types it, with Tab after the year.
-    const typed = await wd('GET', `/element/${starts}/property/value`);
+    // As a person types it: Tab from the title, and Tab after the year.
+    await keys(`${TAB}${m}${d}${y}${TAB}0500PM`);
+    const typed = await wd('GET', `/element/${await one('[name=starts_at]')}/property/value`);
     if (typed !== soon + 'T17:00') throw new Error(`the field for the start holds "${typed}"`);
     await click(await one('form[action="/cal/event"] input[type=submit]'));
     await sees('Tea with Sam');

@@ -441,7 +441,7 @@ Each part is one pull request, with its tests. The page is off until P-9.
 
 P-1 to P-3 do not depend on each other. P-7 comes before P-9, because "Hide my address" must be there on the first day.
 
-**New crates:** `quick-xml` and `flate2` are already in the lock file, but not in our own list. `image` (JPEG and PNG only) is there for the desktop app, and P-8 would be the first use in the server. Each needs a line in the root `Cargo.toml`.
+**New crates:** `quick-xml` and the crate for gzip are already in the lock file, but not in our own list. `image` (JPEG and PNG only) is there for the desktop app, and P-8 would be the first use in the server. Each needs a line in the root `Cargo.toml`.
 
 **The config lines come one deploy after the code,** because an older build does not start with lines that it does not know.
 

@@ -279,15 +279,6 @@ almost exactly. A cache on the box is not in this version.
 
 ## 10. Words for the privacy page
 
-For review. In "who else is involved", the line about Backblaze B2 becomes:
-
-> **Backblaze B2** stores the files you put in Drive and in groups. Your app encrypts them before we receive
-> them, and we encrypt them again. Backblaze sees random names, approximate sizes and times. It does not see your
-> name or what is in a file. When you delete a file, we destroy its key immediately, and Backblaze deletes the
-> data 14 days later. There is one copy of your files there. Our backups hold their keys, not the files, so keep
-> your own copy of anything you can't lose. Backblaze also stores our nightly backups, encrypted before they leave the server with a
-> key that isn't on it.
-
-If a member pays for use, "what our admins can see" also gets:
-
-> If you pay for storage, how much you store, as an average for each month. We keep it for two months.
+The words are not in this design, because Nova must approve them first. The page must say that Backblaze stores the
+files, what it can see, that there is one copy, and what the operator sees of a member who pays for storage. It must
+say this before the first file of a member moves, and before the measurement of §7 is live.

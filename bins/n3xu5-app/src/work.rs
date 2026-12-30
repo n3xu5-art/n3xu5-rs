@@ -66,7 +66,7 @@ pub enum Ask {
     /// Is there a new version of this app?
     LookForNew,
     GetNew(Box<Fresh>, Arc<Progress>),
-    OpenNew(Kind, PathBuf),
+    OpenNew(Box<Fresh>, PathBuf),
 }
 
 impl Ask {
@@ -477,6 +477,10 @@ impl Shared {
             }
             Ask::LookForNew => self.look_for_new()?,
             Ask::GetNew(new, progress) => {
+                // It can wait on the screen for a long time.
+                if new.list.is_late(now()) {
+                    return Err(n3xu5_release::Trouble::Late.into());
+                }
                 let at = new.kind.place(&new.list.version, &downloads()?);
                 if !new.file.is_at(&at) {
                     let gone = |bytes| {
@@ -492,8 +496,13 @@ impl Shared {
                 })?;
                 Answer::NewIsHere(at)
             }
-            Ask::OpenNew(kind, at) => {
-                kind.open(at)
+            Ask::OpenNew(new, at) => {
+                // It was good when it came, and that can be days ago.
+                if !new.file.is_at(at) {
+                    return Err(n3xu5_release::Trouble::Changed.into());
+                }
+                new.kind
+                    .open(at)
                     .map_err(|e| Trouble::Said(format!("The new version did not open: {e}")))?;
                 Answer::Nothing
             }
@@ -508,16 +517,14 @@ impl Shared {
         let Some(kind) = &self.source.kind else {
             return Ok(Answer::Nothing);
         };
+        let before = Trust::kept(self.keep.get(TRUST)?.as_deref());
         let signed = match self.site()?.list() {
             Ok(signed) => signed,
+            Err(_) if before.is_late(now()) => return Err(n3xu5_release::Trouble::Late.into()),
             // With no connection there is no news, and that is not news either.
             Err(_) => return Ok(Answer::Nothing),
         };
-        let kept = self.keep.get(TRUST)?;
-        let before: Trust = kept
-            .and_then(|k| serde_json::from_slice(&k).ok())
-            .unwrap_or_default();
-        let (list, trust) = before.read(&signed, jiff::Timestamp::now().as_second())?;
+        let (list, trust) = before.read(&signed, now())?;
         if trust != before {
             let kept = serde_json::to_vec(&trust).unwrap_or_default();
             self.keep.put(TRUST, &kept)?;
@@ -549,6 +556,10 @@ fn forum(site: &str) -> String {
         Some((scheme, host)) => format!("{scheme}://forum.{host}"),
         None => format!("https://forum.{site}"),
     }
+}
+
+fn now() -> i64 {
+    jiff::Timestamp::now().as_second()
 }
 
 fn size_of(path: &Path) -> Result<u64, Trouble> {
@@ -696,8 +707,8 @@ mod tests {
             assert!(said(look(&app)).contains("no good signature"));
             let key = |n| std::fs::read_to_string(dir.join(format!("keys/{n}.asc"))).unwrap();
             let trust = Trust {
-                number: 0,
                 keys: [key(1), key(2)],
+                ..Trust::default()
             };
             let trust = serde_json::to_vec(&trust).unwrap();
             keep.put(TRUST, &trust).unwrap();
@@ -737,6 +748,20 @@ mod tests {
             // The server gives the list of before: this computer remembers the number.
             std::fs::copy(dir.join("older.asc"), dir.join("site/app/list.asc")).unwrap();
             assert!(said(look(&app)).contains("older than the one"));
+            // It gives nothing at all, and the last good list is too old now.
+            std::fs::remove_file(dir.join("site/app/list.asc")).unwrap();
+            assert_eq!(look(&app), Ok(Answer::Nothing));
+            let kept = keep.get(TRUST).unwrap().unwrap();
+            let mut late: serde_json::Value = serde_json::from_slice(&kept).unwrap();
+            late["until"] = 5.into();
+            keep.put(TRUST, late.to_string().as_bytes()).unwrap();
+            assert!(said(look(&app)).contains("too old"));
+            // An offer that waited for too long, and a file that changed after it came.
+            let mut old = (*new).clone();
+            old.list.until = 5;
+            assert!(said(get(&old, &progress)).contains("too old"));
+            let open = Ask::OpenNew(new.clone(), dir.join("text"));
+            assert!(said(app.answer(&open, &|_| {})).contains("changed on its way"));
             std::fs::remove_dir_all(dir).unwrap();
         });
         done.await.unwrap();

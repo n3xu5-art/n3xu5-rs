@@ -1144,7 +1144,24 @@ fn a_new_version_shows_on_each_screen_and_the_person_chooses() {
     answer(&mut w, get, Answer::NewIsHere(at.clone()));
     press(&mut w, "open the new version");
     let open = asked(&mut w).remove(0);
-    assert!(matches!(open, Ask::OpenNew(Kind::Windows, p) if p == at));
+    assert!(matches!(open, Ask::OpenNew(new, p) if new.kind == Kind::Windows && p == at));
+}
+
+#[test]
+fn a_newer_offer_takes_the_place_of_an_old_one_that_nobody_wanted() {
+    let mut w = window();
+    let offer = |version: &str| {
+        let mut new = fresh(crate::fresh::Kind::Windows);
+        new.list.version = version.to_string();
+        Answer::New(Box::new(new))
+    };
+    answer(&mut w, Ask::LookForNew, offer("2027.1.6"));
+    answer(&mut w, Ask::LookForNew, offer("2027.1.13"));
+    assert!(says(&w, "2027.1.13") && !says(&w, "2027.1.6 "));
+    // Not while one is on its way.
+    press(&mut w, "get the new version");
+    answer(&mut w, Ask::LookForNew, offer("2027.1.20"));
+    assert!(says(&w, "2027.1.13 is on its way"));
 }
 
 #[test]
@@ -1167,6 +1184,11 @@ fn a_list_with_a_bad_signature_gives_a_warning() {
     answer(&mut w, Ask::Start, Answer::SignedOut);
     let why = n3xu5_release::Trouble::Signature.to_string();
     refuse(&mut w, Ask::LookForNew, Trouble::Said(why));
+    // Another screen does not take it away: a person must read it.
+    answer(&mut w, Ask::SignIn, Answer::Locked);
+    answer(&mut w, Ask::Unlock(String::new()), Answer::Unlocked(7));
+    assert_eq!(w.state().screen, Screen::Home);
     assert!(says(&w, "no good signature"));
-    assert_eq!(w.state().screen, Screen::SignedOut);
+    press(&mut w, "close the warning");
+    assert!(!says(&w, "no good signature"));
 }

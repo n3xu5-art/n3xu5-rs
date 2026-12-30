@@ -40,12 +40,15 @@ impl PartialEq for Fresh {
 }
 
 impl Kind {
-    pub fn of_this(appimage: Option<PathBuf>) -> Option<Kind> {
+    /// `exe` is the program that runs. An AppImage gives its two names to each program that it starts, so they count
+    /// only if this program is inside the one that they name.
+    pub fn of_this(appimage: Option<PathBuf>, appdir: Option<PathBuf>, exe: &Path) -> Option<Kind> {
         if cfg!(windows) {
             Some(Kind::Windows)
         } else if cfg!(target_os = "macos") {
             Some(Kind::Mac)
         } else {
+            appdir.filter(|dir| dir.is_absolute() && exe.starts_with(dir))?;
             appimage.map(Kind::AppImage)
         }
     }
@@ -123,7 +126,18 @@ mod tests {
         assert!(image.file_name().starts_with("n3xu5-linux-"));
         // The system updates its own packages.
         #[cfg(target_os = "linux")]
-        assert_eq!(Kind::of_this(None), None);
+        {
+            let of = |dir: Option<&str>, exe: &str| {
+                let old = Some("/home/sam/apps/n3xu5.AppImage".into());
+                Kind::of_this(old, dir.map(PathBuf::from), Path::new(exe))
+            };
+            let inside = "/tmp/.mount_n3x/usr/bin/n3xu5";
+            assert_eq!(Kind::of_this(None, None, Path::new(inside)), None);
+            assert_eq!(of(Some("/tmp/.mount_n3x"), inside), Some(image));
+            // Started from the terminal of another AppImage: that one is not ours to replace.
+            assert_eq!(of(Some("/tmp/.mount_editor"), "/usr/bin/n3xu5"), None);
+            assert_eq!(of(None, inside), None);
+        }
     }
 
     #[cfg(unix)]

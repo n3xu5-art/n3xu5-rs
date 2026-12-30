@@ -149,6 +149,22 @@ fn hint(keys: &str) -> String {
 
 /// The line about a new version of this app, until the person has it or puts it away.
 fn fresh(app: &mut App, ui: &mut Ui) {
+    if let Some(why) = app.warning.clone() {
+        Panel::bottom("warning").show(ui, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button("close the warning").clicked() {
+                    app.warning = None;
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let words = RichText::new(why).color(look::of(ui).bad);
+                    let r = ui.add(egui::Label::new(words).wrap());
+                    ui.ctx().accesskit_node_builder(r.id, |node| {
+                        node.set_live(egui::accesskit::Live::Assertive);
+                    });
+                });
+            });
+        });
+    }
     let Some(new) = app.fresh.clone() else { return };
     let version = &new.list.version;
     let image = matches!(new.kind, Kind::AppImage(_));
@@ -189,7 +205,7 @@ fn fresh(app: &mut App, ui: &mut Ui) {
                         app.fresh = None;
                     }
                     if !image && main_button(ui, "open the new version").clicked() {
-                        app.ask(Ask::OpenNew(new.kind.clone(), at.clone()));
+                        app.ask(Ask::OpenNew(Box::new(new.clone()), at.clone()));
                     }
                 }
             }

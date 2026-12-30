@@ -4,6 +4,7 @@ use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use n3xu5_release::{List, PIECE, Site, Trouble, Trust};
 
@@ -73,8 +74,8 @@ impl Signer {
 
     fn trust(&self, one: &str, two: &str) -> Trust {
         Trust {
-            number: 0,
             keys: [self.public(one), self.public(two)],
+            ..Trust::default()
         }
     }
 
@@ -84,7 +85,9 @@ impl Signer {
         std::fs::create_dir_all(&keys).unwrap();
         std::fs::write(keys.join("1.asc"), self.public(one)).unwrap();
         std::fs::write(keys.join("2.asc"), self.public(two)).unwrap();
+        // Each person has their own shell.
         out(Command::new(format!("{REPO}/packaging/repo/list.sh"))
+            .env("SHELL", "/bin/sh")
             .arg(self.0.join("app/2027.1.6"))
             .arg(&keys)
             .arg((180 * DAY).to_string()))
@@ -157,6 +160,22 @@ fn a_list_is_good_only_as_we_signed_it() {
         Trouble::Late
     );
     assert_eq!(refused(&trust, &"x".repeat(2_000_000)), Trouble::Broken);
+    // Many lines would take minutes to read.
+    let start = Instant::now();
+    let lines = signed.replacen("\n\n", &format!("\n\n{}", "\n".repeat(900_000)), 1);
+    assert_eq!(refused(&trust, &lines), Trouble::Broken);
+    assert!(start.elapsed() < Duration::from_secs(5));
+
+    // What the app keeps: a late list, and an app with other keys in it.
+    assert!(!trust.is_late(i64::MAX) && !kept.is_late(now()));
+    assert!(kept.is_late(now() + 181 * DAY as i64));
+    let json = serde_json::to_string(&kept).unwrap();
+    assert!(json.len() < 2560, "Windows keeps no more in one place");
+    assert_eq!(Trust::kept(Some(json.as_bytes())), kept);
+    let other = with(&json, |v| v["built"][0] = "00".into());
+    for nothing in [Some(other.as_bytes()), Some(b"x".as_slice()), None] {
+        assert_eq!(Trust::kept(nothing), Trust::default());
+    }
 }
 
 #[test]
@@ -214,6 +233,24 @@ fn a_stolen_key_can_be_replaced_and_the_thief_gains_nothing() {
     let (list, new) = trust.read(&s.sign("b", &s.text("b", "c")), now()).unwrap();
     assert_eq!(new.number, list.number);
     assert_eq!(refused(&new, &s.sign("a", &high)), Trouble::Signature);
+    // Nor give the spare back without the signature that makes it good: the spare must still work after that.
+    let bare = |key: &str| {
+        let pgp = out(s
+            .run()
+            .args(["--armor", "--export-options", "export-minimal"])
+            .args(["--export", key]));
+        out(Command::new("bash").args(["-c", "gpg --dearmor <<<\"$1\" | head -c 53 | gpg --enarmor 2>/dev/null | sed 's/ARMORED FILE/PUBLIC KEY BLOCK/'", "-", &pgp]))
+    };
+    let cut = with(&s.text("a", "b"), |v| {
+        v["number"] = u64::MAX.into();
+        v["keys"][1] = bare("b").into();
+    });
+    let (_, after) = trust.read(&s.sign("a", &cut), now()).unwrap();
+    assert_eq!(after.keys, trust.keys);
+    assert!(after.read(&s.sign("b", &s.text("b", "c")), now()).is_ok());
+    // And the spare cannot name a key that is not able to sign, by a mistake of ours.
+    let cut = with(&s.text("b", "c"), |v| v["keys"][1] = bare("c").into());
+    assert_eq!(refused(&trust, &s.sign("b", &cut)), Trouble::Signature);
     // A spare that is the first key too would protect nobody.
     assert_eq!(
         refused(&trust, &s.sign("b", &s.text("b", "b"))),
@@ -319,6 +356,24 @@ fn a_file_comes_whole_or_not_at_all() {
         assert!(done.is_err(), "{what}");
         assert_eq!(left, none, "{what}");
     }
+    // It sends without an end, so a person must be able to stop it in the middle of a piece.
+    let endless = || {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.write_all(b"HTTP/1.1 206 Partial Content\r\n\r\n");
+            while stream.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        at
+    };
+    let site = Site::new(&endless(), |c| c).unwrap();
+    let start = Instant::now();
+    let stop = |_| start.elapsed() > Duration::from_millis(300);
+    assert_eq!(site.save(&list, file, &to, stop), Err(Trouble::Stopped));
+    assert!(start.elapsed() < Duration::from_secs(5));
     let good: Answer = |all, a, b| ("206 Partial Content", all[a..b].to_vec());
     // A person stops it in the middle.
     let (done, left) = get(good, PIECE);

@@ -1,5 +1,6 @@
 //! The signed list of n3xu5's own files (`docs/design/SWARM.md` §13, S-1): which version is the newest, and the hash of
-//! each piece of each file. `packaging/repo/files.sh` makes it and signs it with the key of the packages.
+//! each piece of each file. `packaging/repo/list.sh` writes it, and
+//! `publish.sh` signs it with the key of the packages.
 //!
 //! All that comes from the network is hostile until [`Trust::read`] says yes: the list from a bad server, and each piece
 //! from anywhere.
@@ -20,6 +21,8 @@ pub use site::{SITE, Site};
 pub const PIECE: u64 = 1024 * 1024;
 /// More than a list can need, and little enough to read into memory.
 const LIST_MAX: usize = 1024 * 1024;
+/// To read a signed text takes a time that grows with the square of its lines, and ours has fewer than 100.
+const LINES_MAX: usize = 1000;
 const FILES_MAX: usize = 64;
 const FILE_MAX: u64 = 1024 * 1024 * 1024;
 
@@ -78,27 +81,47 @@ pub struct List {
 pub struct Trust {
     pub number: u64,
     pub keys: [String; 2],
+    /// The end date of the newest list that it saw, or 0.
+    pub until: i64,
+    /// The keys that were in the app when it began to trust. A new app can have others, and then they count.
+    pub built: [String; 2],
 }
 
 impl Default for Trust {
     fn default() -> Trust {
+        let keys = [
+            include_str!("../../../packaging/repo/keys/stable/1.asc").to_string(),
+            include_str!("../../../packaging/repo/keys/stable/2.asc").to_string(),
+        ];
         Trust {
             number: 0,
-            keys: [
-                include_str!("../../../packaging/repo/keys/stable/1.asc").to_string(),
-                include_str!("../../../packaging/repo/keys/stable/2.asc").to_string(),
-            ],
+            until: 0,
+            built: prints(&keys).unwrap_or_default(),
+            keys,
         }
     }
 }
 
 impl Trust {
+    /// What the app kept, as JSON. Without it, or after an update of the app that brought other keys, it starts again.
+    pub fn kept(json: Option<&[u8]>) -> Trust {
+        let new = Trust::default();
+        json.and_then(|j| serde_json::from_slice::<Trust>(j).ok())
+            .filter(|t| t.built == new.built)
+            .unwrap_or(new)
+    }
+
+    /// No good list came since the end date of the last one: somebody can hide the new versions.
+    pub fn is_late(&self, now: i64) -> bool {
+        self.until != 0 && self.until < now
+    }
+
     /// The list, if a key that we trust signed it and it is not older than the last one, and what to trust from now on.
     ///
     /// Only the spare key can name new keys. Such a list also starts the number again: a thief of the first key could
     /// have signed one with a very high number, and then this computer would refuse each good list.
     pub fn read(&self, signed: &str, now: i64) -> Result<(List, Trust)> {
-        if signed.len() > LIST_MAX {
+        if signed.len() > LIST_MAX || signed.lines().count() > LINES_MAX {
             return Err(Trouble::Broken);
         }
         let (signer, text) = (0..2)
@@ -109,14 +132,18 @@ impl Trust {
             .ok_or(Trouble::Signature)?;
         let list: List = serde_json::from_str(&text).map_err(|_| Trouble::Broken)?;
         let (have, new) = (prints(&self.keys)?, prints(&list.keys)?);
+        // The same keys stay as we have them. A thief of the first key could give the spare without a part that it needs.
+        let mut keys = self.keys.clone();
         if have != new {
-            if signer != 1 || new[0] == new[1] {
+            let signs = |k: &String| Cert::from_armored(k).is_ok_and(|c| c.can_sign(now));
+            if signer != 1 || new[0] == new[1] || !list.keys.iter().all(signs) {
                 return Err(Trouble::Signature);
             }
+            keys.clone_from(&list.keys);
         } else if list.number < self.number {
             return Err(Trouble::Older);
         }
-        if list.until < now {
+        if list.is_late(now) {
             return Err(Trouble::Late);
         }
         if !list.whole() {
@@ -124,7 +151,9 @@ impl Trust {
         }
         let trust = Trust {
             number: list.number,
-            keys: list.keys.clone(),
+            until: list.until,
+            keys,
+            built: self.built.clone(),
         };
         Ok((list, trust))
     }
@@ -139,6 +168,10 @@ fn prints(keys: &[String; 2]) -> Result<[String; 2]> {
 }
 
 impl List {
+    pub fn is_late(&self, now: i64) -> bool {
+        self.until < now
+    }
+
     pub fn file(&self, name: &str) -> Option<&File> {
         self.files.iter().find(|f| f.name == name)
     }

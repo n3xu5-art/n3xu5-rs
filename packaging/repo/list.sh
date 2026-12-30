@@ -7,14 +7,14 @@ set -euo pipefail
 FILES="${1:?usage: list.sh <folder of one version> <folder with the public keys> <seconds>}"
 KEYS="${2:?}" VALID="${3:?}"
 sum() { sha256sum | cut -c1-64; }
-export -f sum
 join() { paste -sd, -; }
 key() { awk 'BEGIN { ORS = "\\n" } { sub(/\r$/, "") } 1' "$KEYS/$1.asc"; }
 now="$(date +%s)"
 printf '{"number":%s,"until":%s,"version":"%s",\n"keys":["%s",\n"%s"],\n"files":[\n' \
   "$now" "$((now + VALID))" "$(basename "$FILES")" "$(key 1)" "$(key 2)"
 for file in "$FILES"/n3xu5*; do
-  pieces="$(split -b 1048576 --filter='sum' "$file" | sed 's/.*/"&"/' | join)"
+  pieces="$(split -b 1048576 --filter='sha256sum | cut -c1-64' "$file" | sed 's/.*/"&"/' | join)"
+  [[ "$pieces" =~ ^\"[0-9a-f]{64}\"(,\"[0-9a-f]{64}\")*$ ]] || { echo "no hashes for $file" >&2; exit 1; }
   printf '{"name":"%s","size":%s,"sha256":"%s","pieces":[%s]}\n' "$(basename "$file")" "$(stat -c %s "$file")" "$(sum <"$file")" "$pieces"
 done | sed '$!s/$/,/'
 echo ']}'

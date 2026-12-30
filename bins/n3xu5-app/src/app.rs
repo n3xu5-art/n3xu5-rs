@@ -175,6 +175,8 @@ pub struct App {
     pub days: Days,
     /// A new version of this app.
     pub fresh: Option<Fresh>,
+    /// The list of new versions is not one to believe. It stays on each screen until the person reads it.
+    pub warning: Option<String>,
     looked: Instant,
     looked_for_new: Instant,
 }
@@ -203,6 +205,7 @@ impl App {
                 deleting: None,
             },
             fresh: None,
+            warning: None,
             looked: Instant::now(),
             looked_for_new: Instant::now(),
         };
@@ -254,7 +257,7 @@ impl App {
             self.looked = Instant::now();
             self.look_at_mail();
         }
-        if self.looked_for_new.elapsed() > LOOK_FOR_NEW && self.fresh.is_none() {
+        if self.looked_for_new.elapsed() > LOOK_FOR_NEW {
             self.looked_for_new = Instant::now();
             self.ask(Ask::LookForNew);
         }
@@ -473,7 +476,14 @@ impl App {
                 self.days.deleting = None;
                 self.look_at_days();
             }
-            Answer::New(new) => self.fresh = Some(*new),
+            // What is on its way or here already stays, except when there is a newer one.
+            Answer::New(new) => {
+                let same = |f: &Fresh| f.list.version == new.list.version;
+                let coming = |f: &Fresh| matches!(f.state, State::Coming(_));
+                if !self.fresh.as_ref().is_some_and(|f| same(f) || coming(f)) {
+                    self.fresh = Some(*new);
+                }
+            }
             Answer::NewIsHere(at) => {
                 if let Some(new) = &mut self.fresh {
                     new.state = State::Here(at);
@@ -522,6 +532,10 @@ impl App {
             }
             Ask::Sync(..) => {
                 self.synced(Err(why));
+                return;
+            }
+            Ask::LookForNew => {
+                self.warning = Some(why);
                 return;
             }
             Ask::GetNew(_, progress) => {

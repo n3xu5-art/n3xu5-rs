@@ -90,7 +90,11 @@ fn main() -> std::process::ExitCode {
     let keep = Keep::for_site(&eps.site);
     let source = Source {
         address: var("N3XU5_FILES").unwrap_or_else(|| n3xu5_release::SITE.to_string()),
-        kind: Kind::of_this(var("APPIMAGE").map(Into::into)),
+        kind: Kind::of_this(
+            var("APPIMAGE").map(Into::into),
+            var("APPDIR").map(Into::into),
+            &std::env::current_exe().unwrap_or_default(),
+        ),
         version: VERSION.to_string(),
     };
     let zone = TimeZone::system();

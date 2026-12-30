@@ -20,7 +20,7 @@ packaging/repo/keys.sh /media/$USER/<the stick>
 ```
 
 1. Choose a password for key 1, and then a different one for the spare key. The command asks for each one two times, in the terminal,
-   and it shows nothing while you type or paste. You can go to a password manager. Keep both passwords there or on paper.
+   and it shows nothing while you type or paste. You can go to a password manager; paste with Ctrl+Shift+V. Keep both passwords there or on paper.
 2. Take the stick out, and keep it away from this computer. The secret part of the spare is on it and nowhere else. A copy on a second stick is a good idea.
 3. Send the two files in `packaging/repo/keys/stable/` to GitHub. They are public. The secret parts are not in the repository folder. The push names
    GitHub, because on Nova's laptop `origin` is Gitea:

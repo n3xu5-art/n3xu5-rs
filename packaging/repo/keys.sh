@@ -51,6 +51,7 @@ ask() { # <variable> <question>
     IFS= read -rsp "$2: " "$1" || fail "there was no password"
     echo >&2
     [[ -n "${!1}" ]] || { echo "Without a password, a copy of the file is enough to sign. Try again." >&2; continue; }
+    [[ ! "${!1}" =~ [[:cntrl:]] ]] || { echo "That has a control key in it. In a terminal, paste with Ctrl+Shift+V. Try again." >&2; continue; }
     [[ "$(printf '%s' "${!1}" | wc -c)" -le 200 ]] || { echo "gpg takes 200 characters at most. Try again." >&2; continue; }
     IFS= read -rsp "The same password again: " again || fail "there was no password"
     echo >&2

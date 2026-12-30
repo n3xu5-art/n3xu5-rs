@@ -2,7 +2,8 @@
 
 **Nova, 2026-11-04:** *"figure out where extra storage will go (S3? B2?) and mostly store things there but
 encrypt and obfuscate things before they touch a third party."*
-**Nova, 2026-12-30:** *"let's delimit Lex's account(s), she'll pay for use"*, then *"Build B2 storage"*.
+**Nova, 2026-12-30:** *"let's delimit Lex's account(s), she'll pay for use"*, then *"Build B2 storage"*. On
+the number of copies: *"One copy"*, then *"Two copies as soon as financially viable"*.
 
 **Status:** design. The first two pull requests of §9 are built and wait for a review. No bucket exists. This file replaces the design of 2026-11-04. The
 seal, the opaque names and the padding stay. §9 lists the changes.
@@ -100,8 +101,8 @@ mover does not wait.
 5. Delete the file from the box. Then change the state to `there`.
 
 **If the server stops at any step,** the file is still on the box or fully in B2. At the next start, the server
-deletes each copy that has the state `copying` and starts again with that file. A file starts again from its
-first byte. The parts of a file do not continue after a restart, because a second path costs more than the
+examines each file that was on its way. If the file is on the box, the server removes the unfinished copy and
+starts again from the first byte. If the file is not on the box, the server opens the copy in B2 and keeps it. The parts of a file do not continue after a restart, because a second path costs more than the
 data that it saves.
 
 **The way back.** `home = "server"` makes the mover go in the opposite direction, with the same checks. It stops
@@ -118,7 +119,9 @@ The check in step 3 uses one of the three. All data also uses the traffic of the
 
 ### 5.4 When B2 does not answer
 
-- **Uploads** continue to the disk. The mover tries again each five minutes. If the disk becomes almost full,
+- **Uploads** continue to the disk. The mover tries again after two minutes, and then less and less
+  frequently, up to two hours. Each try can leave a copy that costs money for 14 days. One bad file does not stop
+  the other files. If the disk becomes almost full,
   the disk guard stops the uploads, as today.
 - **Downloads** of files in B2 give a 503 answer with `Retry-After` and a clear sentence. The server never says
   that the file does not exist.
@@ -131,7 +134,7 @@ The check in step 3 uses one of the three. All data also uses the traffic of the
 A delete does these steps:
 
 1. It removes the key and `store_key` from the row, in the same request. SQLite overwrites deleted data
-   (`secure_delete` is on). After this, nobody can open the copy in B2 with the live server.
+   (`secure_delete` is on), and the server empties the write-ahead log after step 2. After this, nobody can open the copy in B2 with the live server.
 2. It hides the object in B2. If this does not work, the row stays with the state `gone`, and the server tries
    again.
 3. B2 deletes the hidden object after 14 days, by a rule on the bucket (`daysFromHidingToDeleting`). The same
@@ -161,6 +164,8 @@ that can only read. `/keys` does not hold a B2 key, so an old version of the scr
 
 ## 6. Backups
 
+**There is one copy of each file in B2** (Nova, 2026-12-30). A second copy is a later setting (§6.1).
+
 The nightly backup becomes small, because it holds the database, the keys and the objects that are still on the
 box. It has the sealed key of each file in B2.
 
@@ -171,6 +176,10 @@ box. It has the sealed key of each file in B2.
 | B2 loses a file, or the B2 account is lost | **The file is lost,** unless there is a second copy (§8, choice 1). |
 | `seal.key` is lost | **All files in B2 are lost.** The key is in each backup. |
 
+**The sequence in the backup is important.** The script must copy `objects/` first, then the database, and then
+the new files in `objects/`. If it copies the database first, a file that moves during the backup can be in
+neither part.
+
 **Two checks each night**, `n3x store check`:
 
 - It lists the bucket and compares the names with the table. A missing file is an alarm, sent in the same way
@@ -178,10 +187,31 @@ box. It has the sealed key of each file in B2.
 - It opens a small random sample of files from B2.
 
 After a restore, the bucket has files that the old database does not know. `n3x store check` lists them, and
-an operator decides.
+an operator decides. The same list shows an object that arrived in B2 after the server hid it, which can occur when
+a connection breaks at the last moment.
 
 **Before the first real file moves,** Nova must complete `docs/RUNBOOK-b2-restore.md`. No person has restored a
 backup that came from B2. After this change, the backup is the only way to the keys of all files.
+
+### 6.1 The second copy, later
+
+Nova wants two copies when the money permits it. The first version does not have this, but nothing in it must
+change for it.
+
+- **The setting:** `second_key_file`, for a second bucket. A bucket at a different company gives the best
+  protection, because it also protects from the loss of the B2 account. The server encrypts each file before it
+  sends it, so the second company also sees only sealed data.
+- **The present files:** the mover copies each sealed object from the first bucket to the second, with the same
+  name and the same key. It reads the copy back and opens it, one file at a time. A new column in
+  `remote_objects` shows which files have a second copy. A stop loses nothing, and the work continues later.
+- **Reads:** if the first bucket does not give a file, the server gets it from the second.
+- **Deletes:** the key goes immediately, as now. The row stays until the two buckets hide the object.
+- **To go back to one copy,** the operator removes the setting, and the mover hides the second copies first.
+- **Cost:** the price of the second bucket, approximately $7 for each TB each month at B2. The copy reads all data
+  one time from the first bucket, and this is in the free downloads.
+
+Backblaze can also copy one bucket to another without our code. Before we use that, we must examine if it also
+copies deletes, and it does not protect from the loss of the account.
 
 ## 7. Cost and measurement
 
@@ -201,14 +231,14 @@ the account page. The operator sees the same number on `/admin/upgrades` and wri
 today. The totals go after two months. There is no payment system.
 
 **The total cost has a limit.** Until now, the disk limited what all accounts could cost. With B2, nothing does.
-`most_bytes` is the operator's limit for all files in B2. At the limit, the mover stops, and the disk guard
+`most_bytes` is the operator's limit for all files in B2. It does not include the padding or hidden objects. At the limit, the mover stops, and the disk guard
 stops uploads when the disk is almost full. The limit of each member stays `users.files_quota`.
 
 ## 8. The choices that are Nova's
 
 | # | Choice | In this design | The other way |
 |---|---|---|---|
-| 1 | Copies in B2 | One | Two buckets in two regions. This protects from a loss in one region, not from the loss of the account. It costs two times as much. |
+| 1 | Copies | **One, decided 2026-12-30.** Two when the money permits it (§6.1) | — |
 | 2 | Time before B2 deletes a hidden file | 14 days | From 1 day. A shorter time gives less protection from a fault or an intruder. |
 | 3 | `most_bytes` | 3 TB, $21 each month at most | Any number |
 | 4 | What a member pays | Not in the code | At cost, 1 TB is approximately $7 each month |
@@ -254,7 +284,8 @@ For review. In "who else is involved", the line about Backblaze B2 becomes:
 > **Backblaze B2** stores the files you put in Drive and in groups. Your app encrypts them before we receive
 > them, and we encrypt them again. Backblaze sees random names, approximate sizes and times. It does not see your
 > name or what is in a file. When you delete a file, we destroy its key immediately, and Backblaze deletes the
-> data 14 days later. Backblaze also stores our nightly backups, encrypted before they leave the server with a
+> data 14 days later. There is one copy of your files there. Our backups hold their keys, not the files, so keep
+> your own copy of anything you can't lose. Backblaze also stores our nightly backups, encrypted before they leave the server with a
 > key that isn't on it.
 
 If a member pays for use, "what our admins can see" also gets:

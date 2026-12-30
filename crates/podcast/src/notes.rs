@@ -2,6 +2,7 @@
 //! line breaks and links; [`plain`] gives one line of text. Both read the text one time from start
 //! to end, so a hostile one costs only its length.
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use crate::web_address;
@@ -13,7 +14,19 @@ enum Piece<'a> {
     Tag(String, bool, &'a str),
 }
 
-struct Pieces<'a>(&'a str);
+/// The text that is left, and how much of its end has no `>`: a `<` there opens nothing.
+struct Pieces<'a>(&'a str, usize);
+
+impl<'a> Pieces<'a> {
+    fn new(s: &'a str) -> Self {
+        Self(s, s.len() - s.rfind('>').map_or(0, |i| i + 1))
+    }
+
+    /// Whether a tag opens at `s`, which is the end of the text and begins with `<`.
+    fn opens(&self, s: &str) -> bool {
+        s.len() > self.1 && is_markup(&s[1..])
+    }
+}
 
 impl<'a> Iterator for Pieces<'a> {
     type Item = Piece<'a>;
@@ -24,11 +37,11 @@ impl<'a> Iterator for Pieces<'a> {
             if s.is_empty() {
                 return None;
             }
-            let Some(rest) = s.strip_prefix('<').filter(|r| is_markup(r)) else {
-                // Up to the next `<` that opens something. A `<` before a space or a digit is text.
+            let Some(rest) = s.strip_prefix('<').filter(|_| self.opens(s)) else {
+                // Up to the next `<` that opens something. All others are text: `a < b`, `vector<int>`.
                 let mut end = s.len();
                 for (i, _) in s.match_indices('<').filter(|(i, _)| *i > 0) {
-                    if is_markup(&s[i + 1..]) {
+                    if self.opens(&s[i..]) {
                         end = i;
                         break;
                     }
@@ -64,14 +77,35 @@ impl<'a> Iterator for Pieces<'a> {
     }
 }
 
-/// After a `<`: a letter, `/` and a letter, `!` or `?` opens a tag.
+/// The names of HTML that feeds use. Anything else in `<…>` is text: an address, a word of a program.
+static TAGS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+    "a abbr address article aside audio b bdi bdo big blockquote body br button caption center cite \
+     code col dd del details dfn div dl dt em embed fieldset figcaption figure font footer form h1 h2 \
+     h3 h4 h5 h6 head header hr html i iframe img input ins kbd label legend li link main mark math \
+     menu meta nav noscript object ol option p picture pre q s samp script section select small \
+     source span strike strong style sub summary sup svg table tbody td template textarea tfoot th \
+     thead time title tr tt u ul var video wbr"
+        .split_whitespace()
+        .collect()
+});
+
+/// After a `<`: the name of a tag, with or without `/`; or `!--`, `!doctype`, `![CDATA[`, `?xml`.
 fn is_markup(rest: &str) -> bool {
-    let mut b = rest.bytes();
-    match b.next() {
-        Some(b'/') => b.next().is_some_and(|b| b.is_ascii_alphabetic()),
-        Some(b) => b.is_ascii_alphabetic() || matches!(b, b'!' | b'?'),
-        None => false,
+    if rest.starts_with(['!', '?']) {
+        return true;
     }
+    let rest = rest.strip_prefix('/').unwrap_or(rest);
+    let mut end = rest.bytes().take(12);
+    let end = end
+        .position(|b| !b.is_ascii_alphanumeric())
+        .unwrap_or(rest.len().min(12));
+    let (Some(name), Some(after)) = (rest.get(..end), rest.get(end..)) else {
+        return false;
+    };
+    let known = TAGS.contains(name.to_ascii_lowercase().as_str());
+    (known && after.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/')))
+        // `<o:p>` and the like come from office programs.
+        || (name.len() == 1 && after.starts_with(":p"))
 }
 
 /// Where a tag ends: the first `>` that is not in quotation marks (after a `=`).
@@ -172,6 +206,28 @@ pub fn entity(name: &str) -> Option<char> {
         "zwnj" => '\u{200c}',
         "zwj" => '\u{200d}',
         "larr" => '←',
+        "thinsp" => '\u{2009}',
+        "ensp" => '\u{2002}',
+        "emsp" => '\u{2003}',
+        "dagger" => '†',
+        "Dagger" => '‡',
+        "permil" => '‰',
+        "prime" => '′',
+        "Prime" => '″',
+        "lsaquo" => '‹',
+        "rsaquo" => '›',
+        "OElig" => 'Œ',
+        "oelig" => 'œ',
+        "Scaron" => 'Š',
+        "scaron" => 'š',
+        "Yuml" => 'Ÿ',
+        "fnof" => 'ƒ',
+        "infin" => '∞',
+        "minus" => '−',
+        "ne" => '≠',
+        "le" => '≤',
+        "ge" => '≥',
+        "hearts" => '♥',
         "rarr" => '→',
         _ => {
             let at = LATIN.iter().position(|n| *n == name)?;
@@ -211,6 +267,11 @@ pub fn unescape(s: &str) -> String {
                 out.push(c);
                 e + 2
             }
+            // The one that people forget to close.
+            None if rest.starts_with("&nbsp") => {
+                out.push('\u{a0}');
+                5
+            }
             None => {
                 out.push('&');
                 1
@@ -232,7 +293,7 @@ fn harmless(c: char) -> bool {
 /// One line of text, for a title or a name: no tags, no line breaks, no more than `max` bytes.
 pub fn plain(s: &str, max: usize) -> String {
     let mut out = String::new();
-    for p in Pieces(s) {
+    for p in Pieces::new(s) {
         match p {
             Piece::Text(t) => out.push_str(&unescape(t)),
             Piece::Tag(n, _, _) if is_block(&n) || n == "br" => out.push(' '),
@@ -307,7 +368,8 @@ struct Page {
     words: bool,
     item: bool,
     in_list: bool,
-    link: bool,
+    /// The link that is open: where it began in the line, and where its words began.
+    link: Option<(usize, usize)>,
 }
 
 impl Page {
@@ -326,7 +388,14 @@ impl Page {
                 continue;
             }
             let end = rest[i..]
-                .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'))
+                .find(|c: char| {
+                    c.is_whitespace()
+                        || !harmless(c)
+                        || matches!(
+                            c,
+                            '<' | '>' | '"' | '“' | '”' | '«' | '»' | '。' | '，' | '\u{200b}'
+                        )
+                })
                 .map_or(rest.len(), |e| i + e);
             // The full stop after an address belongs to the sentence, and so does `)` without `(`.
             let mut at = rest[i..end].trim_end_matches(['.', ',', ';', ':', '!', '?', '\'']);
@@ -349,8 +418,13 @@ impl Page {
     }
 
     fn close_link(&mut self) {
-        if std::mem::take(&mut self.link) {
-            self.line.push_str("</a>");
+        if let Some((began, words)) = self.link.take() {
+            // A link around a picture has no words, and a screen reader would find nothing in it.
+            if self.line[words..].replace("<br>", "").trim().is_empty() {
+                self.line.replace_range(began..words, "");
+            } else {
+                self.line.push_str("</a>");
+            }
         }
     }
 
@@ -393,7 +467,8 @@ impl Page {
 /// It takes HTML, or plain text with line breaks.
 pub fn clean(s: &str) -> String {
     let mut page = Page::default();
-    if !s.match_indices('<').any(|(i, _)| is_markup(&s[i + 1..])) {
+    let pieces = Pieces::new(s);
+    if !s.match_indices('<').any(|(i, _)| pieces.opens(&s[i..])) {
         let text = unescape(s).replace("\r\n", "\n");
         for line in text.split('\n') {
             match line.trim() {
@@ -408,26 +483,30 @@ pub fn clean(s: &str) -> String {
         }
         return page.end();
     }
-    for p in Pieces(s) {
+    for p in Pieces::new(s) {
         match p {
-            Piece::Text(t) if page.link => page.text(&unescape(t)),
+            Piece::Text(t) if page.link.is_some() => page.text(&unescape(t)),
             Piece::Text(t) => page.text_with_links(&unescape(t)),
             Piece::Tag(n, _, _) if n == "br" => page.line.push_str("<br>"),
             Piece::Tag(n, false, inside) if n == "a" => {
                 page.close_link();
                 if let Some(at) = href(inside) {
+                    let began = page.line.len();
                     open_link(&mut page.line, &at);
-                    page.link = true;
+                    page.link = Some((began, page.line.len()));
                 }
             }
             Piece::Tag(n, true, _) if n == "a" => page.close_link(),
-            // A paragraph inside an item stays in the item.
-            Piece::Tag(n, _, _) if n == "p" && page.item => {
+            Piece::Tag(n, closes, _) if n == "li" => page.block(!closes),
+            // A paragraph inside an item stays in the item. The end of the list ends it.
+            Piece::Tag(n, _, _)
+                if page.item && is_block(&n) && !matches!(n.as_str(), "ul" | "ol") =>
+            {
                 if page.words {
                     page.line.push_str("<br>");
                 }
             }
-            Piece::Tag(n, closes, _) if is_block(&n) => page.block(n == "li" && !closes),
+            Piece::Tag(n, _, _) if is_block(&n) => page.block(false),
             Piece::Tag(..) => {}
         }
     }

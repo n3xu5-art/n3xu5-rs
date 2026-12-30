@@ -113,6 +113,84 @@ fn names_count_by_what_they_stand_for() {
 }
 
 #[test]
+fn feeds_that_are_a_little_wrong_are_read() {
+    // All of RSS in a namespace of its own.
+    let f = read(
+        r#"<rss xmlns="http://backend.userland.com/rss2" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>A</title><itunes:author>B</itunes:author>
+        <item><enclosure url="https://a.example/1.mp3" type="audio/mpeg"/></item></channel></rss>"#,
+    );
+    assert_eq!(
+        (f.title.as_str(), f.author.as_str(), f.episodes.len()),
+        ("A", "B", 1)
+    );
+    // What a host adds after the end, also if it is broken.
+    for after in [
+        "<br /><b>Warning</b>: x",
+        "<script>if (a < b) {}</script>",
+        "<rss><channel><title>C</title></channel></rss>",
+        "<",
+        "\0",
+        "</x>",
+    ] {
+        let f = read(&format!(
+            "<rss><channel><title>A</title></channel></rss>\n{after}"
+        ));
+        assert_eq!(f.title, "A", "{after}");
+    }
+    // An empty element does not take a value away.
+    let f = channel(r#"<title>A</title><title/><itunes:author>B</itunes:author><itunes:author></itunes:author><itunes:image href="https://a.example/i.png"/><itunes:image/>"#).unwrap();
+    assert_eq!(
+        (f.title.as_str(), f.author.as_str(), f.image.is_some()),
+        ("A", "B", true)
+    );
+    let e = item(
+        r#"<title>A</title><title/><itunes:image href="https://a.example/i.png"/><itunes:image/><description>x</description><description/>"#,
+    );
+    assert_eq!(
+        (e.title.as_str(), e.notes.as_str(), e.image.is_some()),
+        ("A", "<p>x</p>", true)
+    );
+    // The author without the address.
+    for (x, want) in [
+        ("ada@a.example (Ada Example)", "Ada Example"),
+        ("ada@a.example", ""),
+        ("Ada", "Ada"),
+    ] {
+        assert_eq!(
+            channel(&format!("<managingEditor>{x}</managingEditor>"))
+                .unwrap()
+                .author,
+            want
+        );
+    }
+}
+
+#[test]
+fn one_guid_for_many_episodes_names_none_of_them() {
+    let it = |guid: &str, n: u32| {
+        format!(
+            "<item><guid>{guid}</guid><enclosure url=\"https://a.example/{n}.mp3\" type=\"audio/mpeg\"/></item>"
+        )
+    };
+    let f = channel(&[it("same", 1), it("own", 2), it("same", 3)].concat()).unwrap();
+    let guids: Vec<_> = f.episodes.iter().map(|e| e.guid.as_str()).collect();
+    assert_eq!(
+        guids,
+        ["https://a.example/1.mp3", "own", "https://a.example/3.mp3"]
+    );
+}
+
+/// Each name that an element declares costs time for all that is inside it.
+#[test]
+fn an_element_declares_only_so_many_names() {
+    let with = |n: usize| {
+        let names: String = (0..n).map(|i| format!(" xmlns:a{i}='x'")).collect();
+        channel(&format!("<x{names}/>")).map(|_| ())
+    };
+    assert_eq!((with(60), with(70)), (Ok(()), Err(Bad::Xml)));
+}
+
+#[test]
 fn block_is_for_all_apps_or_for_us() {
     for (x, blocked) in [
         ("<podcast:block>yes</podcast:block>", true),
@@ -144,6 +222,12 @@ fn titles_are_one_line_of_words() {
         ("&nope; &#0; &#xD800;", "&nope; &#0; &#xD800;"),
         ("abc\u{202e}fed\u{2066}", "abcfed"), // turns the direction of the text after it
         ("<b>bold</b> plain", "bold plain"),
+        ("Is x&lt;y a rule? Yes", "Is x<y a rule? Yes"),
+        ("vector&lt;int&gt;", "vector<int>"),
+        (
+            "one&amp;nbsp;two&amp;nbsp three &amp;dagger;&amp;OElig;",
+            "one two three †Œ",
+        ),
     ] {
         let f = channel(&format!("<title>{x}</title>")).unwrap();
         assert_eq!(f.title.trim(), want, "{x}");
@@ -248,9 +332,27 @@ fn dates_in_the_forms_that_feeds_use() {
         "2026-12-30T07:00:00.123-05:00",
         "2026-12-30 12:00:00",
         " Wed, 30 Dec 2026 12:00:00 GMT\n",
+        "Wed, 30 Dec 2026 12:00:00+0000",
+        "Wed, 30 Dec 2026 12:00:00 +00",
+        "Wed, 30 Dec 2026 17:30:00 +5:30",
+        "Wed, 30 Dec 2026 14:00:00 CEST",
+        "Wed, 30 Dec 2026 14:00:00 GMT+2",
+        "Wed, 30 Dec 2026 07:00:00 AM EST",
+        "Wed, 30 Dec 2026 12:00:00 PM",
+        "2026-12-30 12:00:00 UTC",
+        "2026-12-30 12:00",
     ] {
         assert_eq!(dates::published(s), Some(noon), "{s}");
     }
+    assert_eq!(
+        dates::published("30 Dec 2026 01:00:00 PM"),
+        Some(noon + 3600)
+    );
+    assert_eq!(
+        dates::published("30 Dec 2026 12:00:00 AM"),
+        Some(noon - 12 * 3600)
+    );
+    assert_eq!(dates::published("2026-12-30"), Some(noon - 12 * 3600));
     assert_eq!(dates::published("1 Jan 1970 00:00:00 GMT"), Some(0));
     assert_eq!(
         dates::published("29 Feb 2024 00:00:00 GMT"),
@@ -366,6 +468,44 @@ fn notes_keep_words_paragraphs_lists_and_links() {
         ),
         ("https:// http://", "<p>https:// http://</p>".into()),
         ("", String::new()),
+        // What only looks like a tag is text, and its lines stay.
+        (
+            "Use vector<int>\nif a<b & c",
+            "<p>Use vector&lt;int&gt;<br>if a&lt;b &amp; c</p>".into(),
+        ),
+        ("me <me@a.example>", "<p>me &lt;me@a.example&gt;</p>".into()),
+        (
+            "See <https://a.example/x>\n\nnext",
+            format!(
+                "<p>See &lt;{}&gt;</p><p>next</p>",
+                link("https://a.example/x", "https://a.example/x")
+            ),
+        ),
+        ("<o:p>office</o:p>", "<p>office</p>".into()),
+        // Signs that come after an address in a text.
+        (
+            "“https://a.example/x” https://a.example/y\u{200b}",
+            format!(
+                "<p>“{}” {}\u{200b}</p>",
+                link("https://a.example/x", "https://a.example/x"),
+                link("https://a.example/y", "https://a.example/y")
+            ),
+        ),
+        // A link around a picture has no words.
+        (
+            "a <a href=\"https://a.example/\"><img src=x></a>b",
+            "<p>a b</p>".into(),
+        ),
+        (
+            "<ul><li><div>a</div></li><li>b<p>c</p></li></ul>d",
+            "<ul><li>a</li><li>b<br>c</li></ul><p>d</p>".into(),
+        ),
+        (
+            "<ul><li>a</ul><p>b</p>",
+            "<ul><li>a</li></ul><p>b</p>".into(),
+        ),
+        // Turned text and control characters do not come out.
+        ("a\u{202e}b\u{2066}c\u{feff}\u{1}d", "<p>abcd</p>".into()),
     ] {
         assert_eq!(clean(x), want, "{x}");
     }
@@ -588,6 +728,8 @@ fn letters_of_old_feeds() {
     assert_eq!(old("ISO-8859-1", b"\xe9t\xe9 \x96 x").unwrap(), "été – x");
     assert_eq!(old("windows-1252", b"\x80 5").unwrap(), "€ 5");
     assert_eq!(old("utf-8", "Café".as_bytes()).unwrap(), "Café");
+    // The largest text in the letters that grow most.
+    assert!(old("windows-1252", &vec![0x80; 1 << 20]).unwrap().len() <= 500);
     // Wrong bytes cost those letters, not the show.
     assert_eq!(old("UTF-8", b"\xe9t\xe9!").unwrap(), "\u{fffd}t\u{fffd}!");
     assert_eq!(old("shift_jis", b"x").unwrap_err(), Bad::Letters);
@@ -652,6 +794,13 @@ fn addresses_are_http_or_https() {
         web_address(&format!("https://a.example/{}", "x".repeat(5000))),
         None
     );
+    assert_eq!(
+        web_address(&format!("https://a.example/{}", "é".repeat(2000))),
+        None,
+        "too long once it is written out"
+    );
+    let once = web_address(&format!("https://a.example/{}", "é".repeat(500))).unwrap();
+    assert_eq!(web_address(&once).as_ref(), Some(&once));
 }
 
 #[test]
@@ -677,6 +826,11 @@ fn chapters_are_read_and_ordered() {
     for bad in ["", "[]", "{}", "{\"chapters\":3}", "<html>"] {
         assert_eq!(chapters::parse(bad.as_bytes()), None, "{bad}");
     }
+    let many = format!(
+        "{{\"chapters\":[{}7]}}",
+        "{\"startTime\":1,\"title\":\"a\",\"x\":[1,{}]},".repeat(3000)
+    );
+    assert_eq!(chapters::parse(many.as_bytes()).unwrap().len(), 1000);
     let deep = "[".repeat(100_000);
     assert_eq!(chapters::parse(deep.as_bytes()), None);
 }
@@ -700,6 +854,39 @@ fn transcripts_in_vtt_and_srt() {
     let l = transcript::parse(srt).unwrap();
     let got: Vec<_> = l.iter().map(|l| (l.start, l.text.as_str())).collect();
     assert_eq!(got, [(1.25, "One. Two."), (3.0, "Three")]);
+    let of = |s: &str| {
+        let l = transcript::parse(s).unwrap().into_iter();
+        l.map(|l| (l.start, l.who.unwrap_or_default(), l.text))
+            .collect::<Vec<_>>()
+    };
+    let line = |at: f64, who: &str, text: &str| (at, who.to_string(), text.to_string());
+    // No empty line between cues, and a cue that ends with a number of its own.
+    let tight = "1\n00:00:01,000 --> 00:00:02,000\nOne.\n2\n00:00:03,000 --> 00:00:04,000\nThe year 1999\n1999\n\n3\n00:00:05,000 --> 00:00:06,000\n3";
+    assert_eq!(
+        of(tight),
+        [line(1.0, "", "One."), line(3.0, "", "The year 1999 1999 3")]
+    );
+    // Two people in one cue, times for each word, and a cue that names nobody.
+    let two = "WEBVTT\n\n00:01.000 --> 00:02.000\n<v Ada>Yes <00:00:01.500><c>we</c> <00:00:01.700>can <v Bo>no\n\n00:03.000 --> 00:04.000\nmusic";
+    assert_eq!(
+        of(two),
+        [
+            line(1.0, "Ada", "Yes we can"),
+            line(1.0, "Bo", "no"),
+            line(3.0, "", "music")
+        ]
+    );
+    let long = "00:01.000 --> 00:02.000\nx.\n\n".repeat(30_000);
+    assert_eq!(of(&long).len(), 20_000);
+    assert!(
+        of(&format!(
+            "00:01.000 --> 00:02.000\n{}",
+            "word ".repeat(9000)
+        ))[0]
+            .2
+            .len()
+            <= 2000
+    );
     for bad in [
         "",
         "<html>",
@@ -724,6 +911,15 @@ fn names_of_shows_and_episodes_never_change() {
         by_address,
         "ca58b75aa010fcf1b17da6a7758e66ab59b9b96bd4f762fbdbb0cce05d749559"
     );
+    // However the address is written, and wherever its page would open.
+    for same in [
+        "https://A.example/feed",
+        "https://a.example:443/feed",
+        " https://a.example/feed#new ",
+    ] {
+        assert_eq!(show_id(None, same), by_address, "{same}");
+    }
+    assert_ne!(show_id(None, "https://a.example/feed?x"), by_address);
     for not_a_guid in [
         "",
         "1",

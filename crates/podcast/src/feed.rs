@@ -1,6 +1,7 @@
 //! One feed: RSS 2.0, with the names of Apple (`itunes:`), Podcasting 2.0 (`podcast:`) and
 //! `content:encoded`. The parser reads a stream, so the file itself need not be in memory.
 
+use std::collections::HashMap;
 use std::io::BufRead;
 
 use quick_xml::NsReader;
@@ -139,7 +140,11 @@ enum Ns {
 
 /// By the address of the namespace, whatever its prefix. By the prefix if the feed forgot to say
 /// what it stands for.
-fn namespace(r: &ResolveResult<'_>) -> Ns {
+fn namespace(r: &ResolveResult<'_>, prefixed: bool) -> Ns {
+    // Some feeds put all of RSS in a namespace.
+    if !prefixed {
+        return Ns::None;
+    }
     let by = |name: &[u8]| {
         let n = String::from_utf8_lossy(name).to_ascii_lowercase();
         if n == "itunes" || n.contains("www.itunes.com/dtds/podcast") {
@@ -186,6 +191,13 @@ impl Letters {
     }
 }
 
+/// Adds to the text of an element, up to the most that anything here keeps.
+fn add(text: &mut String, letters: Letters, b: &[u8]) {
+    if text.len() < MAX_NOTES {
+        text.push_str(&letters.read(&b[..b.len().min(MAX_NOTES)]));
+    }
+}
+
 /// The attributes of one element that we know, decoded.
 struct Attrs(Vec<(Vec<u8>, String)>);
 
@@ -216,6 +228,22 @@ fn yes(s: &str) -> bool {
         s.trim().to_ascii_lowercase().as_str(),
         "yes" | "true" | "explicit"
     )
+}
+
+/// An element that comes again and is empty doesn't take the value away.
+fn set(at: &mut String, new: String) {
+    if !new.is_empty() {
+        *at = new;
+    }
+}
+
+/// `managingEditor` is an e-mail address, often with a name: `ada@a.example (Ada)`. Only the name.
+fn editor(s: &str) -> String {
+    match s.split_once('(') {
+        Some((_, name)) => name.trim_end().trim_end_matches(')').trim().to_string(),
+        None if s.contains('@') => String::new(),
+        None => s.to_string(),
+    }
 }
 
 fn some(s: String) -> Option<String> {
@@ -350,7 +378,9 @@ impl Reading {
                     };
                 }
             }
-            (Some(i), Ns::Itunes, b"image") => i.ep.image = a.address("href"),
+            (Some(i), Ns::Itunes, b"image") => {
+                i.ep.image = a.address("href").or(i.ep.image.take());
+            }
             (Some(i), Ns::Podcast, b"chapters") => i.ep.chapters = a.address("url"),
             (Some(i), Ns::Podcast, b"transcript") if i.ep.transcripts.len() < MAX_LIST => {
                 if let Some(address) = a.address("url") {
@@ -383,17 +413,17 @@ impl Reading {
             }
             let ep = &mut i.ep;
             match (ns, name) {
-                (Ns::None, b"title") => ep.title = title(text),
-                (Ns::Itunes, b"title") => i.apple_title = title(text),
+                (Ns::None, b"title") => set(&mut ep.title, title(text)),
+                (Ns::Itunes, b"title") => set(&mut i.apple_title, title(text)),
                 (Ns::None, b"guid") => {
                     ep.guid = text.trim().to_string();
                     cut(&mut ep.guid, 2000);
                 }
                 (Ns::None, b"pubDate") => ep.published = dates::published(text),
                 (Ns::None, b"link") => ep.link = web_address(text),
-                (Ns::None, b"description") => i.description = text.to_string(),
-                (Ns::Itunes, b"summary") => i.summary = text.to_string(),
-                (Ns::Content, b"encoded") => i.encoded = text.to_string(),
+                (Ns::None, b"description") => set(&mut i.description, text.to_string()),
+                (Ns::Itunes, b"summary") => set(&mut i.summary, text.to_string()),
+                (Ns::Content, b"encoded") => set(&mut i.encoded, text.to_string()),
                 (Ns::Itunes, b"duration") => ep.duration = dates::duration(text),
                 (Ns::Itunes, b"explicit") => ep.explicit = yes(text),
                 (Ns::Itunes | Ns::Podcast, b"season") => {
@@ -423,14 +453,14 @@ impl Reading {
                 feed.image = feed.image.take().or_else(|| web_address(text))
             }
             (_, b"channel", _) => match (ns, name) {
-                (Ns::None, b"title") => feed.title = title(text),
-                (Ns::Itunes, b"author") => feed.author = title(text),
-                (Ns::None, b"managingEditor") => self.owner = title(text),
+                (Ns::None, b"title") => set(&mut feed.title, title(text)),
+                (Ns::Itunes, b"author") => set(&mut feed.author, title(text)),
+                (Ns::None, b"managingEditor") => self.owner = editor(&title(text)),
                 (Ns::None, b"link") => feed.link = web_address(text).or(feed.link.take()),
                 (Ns::None, b"language") => feed.language = some(plain(text, 35)),
-                (Ns::None, b"description") => self.description = text.to_string(),
-                (Ns::Itunes, b"summary") => self.summary = text.to_string(),
-                (Ns::Content, b"encoded") => self.encoded = text.to_string(),
+                (Ns::None, b"description") => set(&mut self.description, text.to_string()),
+                (Ns::Itunes, b"summary") => set(&mut self.summary, text.to_string()),
+                (Ns::Content, b"encoded") => set(&mut self.encoded, text.to_string()),
                 (Ns::None, b"ttl") => feed.ttl = text.trim().parse().ok(),
                 (Ns::Itunes, b"explicit") => feed.explicit = yes(text),
                 (Ns::Itunes, b"type") => feed.serial = text.trim().eq_ignore_ascii_case("serial"),
@@ -471,6 +501,17 @@ impl Reading {
         if feed.title.is_empty() {
             feed.title = "(no title)".into();
         }
+        // One `guid` for many episodes names none of them. Then the sound does, for all of them, so
+        // that a new episode doesn't take the name of an old one.
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        for e in &feed.episodes {
+            *seen.entry(e.guid.clone()).or_default() += 1;
+        }
+        for e in &mut feed.episodes {
+            if seen[&e.guid] > 1 {
+                e.guid.clone_from(&e.sound.address);
+            }
+        }
         // A stable order: those without a date stay behind the one they came after.
         let mut last = i64::MAX;
         let mut keyed: Vec<(i64, Episode)> = Vec::with_capacity(feed.episodes.len());
@@ -496,6 +537,7 @@ pub fn parse(input: impl BufRead) -> Result<Feed, Bad> {
     let config = xml.config_mut();
     config.expand_empty_elements = true;
     config.allow_dangling_amp = true;
+    xml.resolver_mut().set_max_declarations_per_element(64);
     let mut letters = Letters::Utf8;
     let mut open: Vec<Open> = Vec::new();
     // The element whose text we collect: its depth, its attributes, its text.
@@ -513,14 +555,16 @@ pub fn parse(input: impl BufRead) -> Result<Feed, Bad> {
     };
     let mut buf = Vec::new();
     loop {
+        // One very long text doesn't hold its room until the end.
+        if buf.capacity() > 1 << 20 {
+            buf = Vec::new();
+        }
         buf.clear();
-        let (found, event) = xml
-            .read_resolved_event_into(&mut buf)
-            .map_err(|e| match e {
-                quick_xml::Error::Io(_) => Bad::Read,
-                _ if open.is_empty() => Bad::NotAFeed,
-                _ => Bad::Xml,
-            })?;
+        let event = xml.read_event_into(&mut buf).map_err(|e| match e {
+            quick_xml::Error::Io(_) => Bad::Read,
+            _ if open.is_empty() => Bad::NotAFeed,
+            _ => Bad::Xml,
+        })?;
         match event {
             Event::Decl(d) => {
                 if let Some(Ok(name)) = d.encoding() {
@@ -530,7 +574,16 @@ pub fn parse(input: impl BufRead) -> Result<Feed, Bad> {
             // A feed has no document type. A page has one, and so has a file that wants to open others.
             Event::DocType(_) => return Err(Bad::NotAFeed),
             Event::Start(e) => {
-                let (ns, name) = (namespace(&found), e.local_name().as_ref().to_vec());
+                let name = e.local_name().as_ref().to_vec();
+                // What an element inside a text stands for doesn't matter, and to find out costs
+                // time for each name that the elements around it declare.
+                let ns = match leaf {
+                    Some(_) => Ns::Other,
+                    None => namespace(
+                        &xml.resolver().resolve_element(e.name()).0,
+                        e.name().prefix().is_some(),
+                    ),
+                };
                 if open.is_empty() && !name.eq_ignore_ascii_case(b"rss") {
                     return Err(Bad::NotAFeed);
                 }
@@ -539,7 +592,7 @@ pub fn parse(input: impl BufRead) -> Result<Feed, Bad> {
                 }
                 if leaf.is_some() {
                     // HTML that nobody escaped, inside a description: only its words count.
-                    text.push(' ');
+                    add(&mut text, letters, b" ");
                 } else {
                     match (ns, name.as_slice(), open.len()) {
                         (Ns::None, b"channel", 1) => r.channel = true,
@@ -574,18 +627,21 @@ pub fn parse(input: impl BufRead) -> Result<Feed, Bad> {
                         }
                         r.feed.episodes.push(ep);
                     }
+                } else if open.is_empty() {
+                    // Some hosts add a script or an error of PHP after the feed.
+                    return r.finish();
                 }
             }
-            Event::Text(t) if leaf.is_some() => text.push_str(&letters.read(&t)),
-            Event::CData(t) if leaf.is_some() => text.push_str(&letters.read(&t)),
-            Event::GeneralRef(t) if leaf.is_some() => {
+            Event::Text(t) if leaf.is_some() => add(&mut text, letters, &t),
+            Event::CData(t) if leaf.is_some() => add(&mut text, letters, &t),
+            Event::GeneralRef(t) if leaf.is_some() && text.len() < MAX_NOTES => {
                 let name = letters.read(&t);
                 match entity(&name) {
                     Some(c) => text.push(c),
                     None => text.extend(["&", &name, ";"]),
                 }
             }
-            Event::Eof if open.is_empty() => return r.finish(),
+            Event::Eof if open.is_empty() => return Err(Bad::NotAFeed),
             Event::Eof => return Err(Bad::Read),
             _ => {}
         }

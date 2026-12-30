@@ -554,6 +554,37 @@ The server writes each upload to the disk while the upload arrives (row 89). Thu
   encrypts a file as one piece in its own memory. `n3x` and the desktop app stop at 100 MB, and this
   setting does not change that.
 
+## Members' files in a bucket (2026-12-30)
+
+Without `[files.remote]`, all files stay on the disk. With it, the server moves Drive and group files to an
+S3 bucket. `docs/design/STORAGE.md` gives the full design. Do not set this up before its §9 permits it.
+
+```toml
+[files.remote]
+key_file = "/b2/key.toml"   # outside /data and /keys, so that no backup and no test start has it
+home = "remote"             # "server" brings all files back, as far as the disk has room
+after_secs = 3600           # a file waits this long before it moves
+most_bytes = 0              # the most bytes of files in the bucket; 0 is no limit
+```
+
+The key file:
+
+```toml
+endpoint = "https://s3.REGION.backblazeb2.com"
+region = "REGION"
+bucket = "THE-BUCKET"
+key_id = "THE-KEY-ID"
+key = "THE-KEY"
+read_only = false           # true for each copy of the server: the canary and the restore test
+```
+
+- **A copy of the server must have `read_only = true`,** and a key that can only read. A copy has the names
+  of the live files. With the live key, it can hide them.
+- **The server does not start** if files are in a bucket and `[files.remote]` is not there. To leave the
+  bucket, set `home = "server"` and wait until the table `remote_objects` is empty.
+- **Before you go back to a build without this code,** bring all files back first. An older build cannot find
+  them.
+
 ## Outbound mail limits (2026-11-11)
 
 Webmail and `/api/mail/send` are limited three ways. All three live under `[rate_limits]` in the

@@ -30,7 +30,6 @@ WORK="$(mktemp -d -p "${XDG_RUNTIME_DIR:-/dev/shm}")" # memory, not the disk
 SPARE="" HAD="" # SPARE has a value while the files go to their places
 ASIDE=() LATER="-unfinished-$(date +%s)"
 finish() {
-  trap '' INT TERM HUP
   set +e # do all of it, whatever fails
   for home in "$WORK/1" "$WORK/2"; do gpgconf --homedir "$home" --kill all 2>/dev/null; done
   if [[ -n "$SPARE" ]]; then
@@ -44,6 +43,8 @@ finish() {
   rm -rf -- "${WORK:?}"
 }
 trap finish EXIT
+# Without this, a second Ctrl+C can end bash before it puts all back.
+trap 'trap "" INT TERM HUP; exit 1' INT TERM HUP
 
 ask() { # <variable> <question>
   local again

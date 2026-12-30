@@ -313,3 +313,54 @@ async fn a_stale_or_mismatched_pending_sign_in_starts_no_session() {
     assert_ne!(r.status, StatusCode::OK);
     assert!(!c.jar.contains_key("n3xu5_session"));
 }
+
+/// Each page of a site, signed out, from the list of routes: if it offers to sign in, the link
+/// works, and it brings the member back to that page.
+#[tokio::test]
+async fn every_sign_in_link_works_and_comes_back() {
+    let (mut c, state) = Client::new().await;
+    c.host = COOP.into();
+    let db = state.db().await;
+    let routes = std::fs::read_to_string(format!("{ROOT}/docs/ROUTES-RS.md")).unwrap();
+    let line =
+        regex::Regex::new(r"(?m)^\| (?:GET|ANY) \| `([^`]+)` .*\| (?:site|any) \|$").unwrap();
+    let link = regex::Regex::new(r#"href="([^"]*/login[^"]*)">sign in"#).unwrap();
+    let part = regex::Regex::new(r"\{[^}]*\}").unwrap();
+    let mut offer = Vec::new();
+    for route in line.captures_iter(&routes) {
+        let path = part.replace_all(&route[1], "1").to_string();
+        // The first signs out; `/finances` asks other servers.
+        if path.contains("/logout") || path.starts_with("/__") || path == "/finances" {
+            continue;
+        }
+        let r = c.get(&path).await;
+        let Some(to) = link.captures(&r.body).map(|m| m[1].to_string()) else {
+            continue;
+        };
+        let r = c.get(&to).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{path} leads to {to}");
+        assert!(r.location.unwrap().starts_with("https://sso.n3xu5.art/"));
+        let back: String =
+            sqlx::query_scalar("SELECT return_to FROM rp_logins ORDER BY rowid DESC LIMIT 1")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        offer.push((path, back));
+    }
+    // The list isn't empty by mistake, and these pages come back to themselves.
+    assert!(offer.len() > 20, "{offer:?}");
+    for page in [
+        "/mail",
+        "/settings",
+        "/drive",
+        "/apps",
+        "/cal/sealed",
+        "/sneakernet/inbox",
+        "/spaces/1",
+    ] {
+        assert!(
+            offer.contains(&(page.into(), page.into())),
+            "{page}: {offer:?}"
+        );
+    }
+}

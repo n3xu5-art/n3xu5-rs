@@ -1298,12 +1298,12 @@ pub(crate) async fn event_get(
             children.push(child);
         }
     }
-    // Who else it's shared with is for whoever may change that; a reader finds only themself.
+    // Who else it's shared with is for whoever may change that; anyone else finds only themself.
     let whole = access::can(
         &db,
         Caller::of(Some(sess)),
         &ObjectRef::Event(ev_id),
-        AccessRole::Write,
+        AccessRole::Manage,
         now(),
     )
     .await?;

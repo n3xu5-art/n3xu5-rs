@@ -853,6 +853,7 @@ async fn a_calendars_people_choose_public_and_nothing_more() {
     };
     assert_eq!(shares("alice").await, 1);
     assert_eq!(shares("carol").await, 1);
+    assert_eq!(shares("bob").await, 0, "its crew, who didn't share it");
     assert_eq!(shares("root").await, 0, "a stranger reading a public event");
 }
 

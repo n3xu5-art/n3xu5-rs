@@ -13,6 +13,7 @@ use base64::Engine as _;
 use bytes::Bytes;
 use common::*;
 use n3xu5_store::{Namespace, keys};
+use n3xu5_web::access::{self, ObjectRef};
 use n3xu5_web::session::sha256_hex;
 use n3xu5_web::site_token::SiteToken;
 use n3xu5_web::state::AppState;
@@ -897,6 +898,39 @@ async fn a_full_quota_refuses_before_the_body_is_read() {
         "the body was never read"
     );
     assert_eq!(blob_rows(&db, shop).await, 0);
+}
+
+/// A link is its asker's, not the version's maker's: leaving the site ends the links someone asked for
+/// and no others (SHARING §11.2).
+#[tokio::test]
+async fn a_link_belongs_to_whoever_asked_for_it() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let (carol, bob) = (uid(&db, "carol").await, uid(&db, "bob").await);
+    let shop = site(&db, carol, "shop").await;
+    join(&db, shop, bob, "editor", true).await;
+    let mut host = wc(&state, carol, shop).await;
+    let mut editor = wc(&state, bob, shop).await;
+    let (hers, _) = host.publish(&[("index.html", b"hi")], &[]).await;
+    let (his, _) = editor.publish(&[("index.html", b"yo")], &[]).await;
+    let (third, _) = editor.publish(&[("index.html", b"ok")], &[]).await;
+    editor
+        .post(&format!("/drafts/{hers}/link"), Value::Null)
+        .await;
+    host.post(&format!("/drafts/{his}/link"), Value::Null).await;
+
+    let obj = ObjectRef::Site(shop);
+    let people = access::shares_on(&db, &obj).await.unwrap();
+    let left = people.iter().find(|s| s.grantee_id == Some(bob)).unwrap();
+    let mut conn = db.acquire().await.unwrap();
+    access::revoke(&mut conn, &obj, left).await.unwrap();
+    drop(conn);
+    let mut open = Vec::new();
+    for v in [hers, his, third] {
+        let links = access::shares_on(&db, &ObjectRef::SiteVersion(v)).await;
+        open.push(links.unwrap().len());
+    }
+    assert_eq!(open, [0, 1, 0]);
 }
 
 #[tokio::test]

@@ -159,6 +159,8 @@ struct Thing {
     host: Option<i64>,
     /// Why nothing about it can change now (a report is being dealt with).
     stuck: Option<&'static str>,
+    /// Hidden after a report: its shares stay, and open nothing.
+    hidden: bool,
     back: (String, &'static str),
 }
 
@@ -219,7 +221,7 @@ async fn find(
     let site_stuck = async |site: i64| -> Result<Option<&'static str>, AppError> {
         Ok(safety::site_held(db, site).await?.then_some(STUCK))
     };
-    let mut host = None;
+    let (mut host, mut hidden) = (None, false);
     let (title, private, stuck, back) = match &obj {
         ObjectRef::Event(e) => {
             let (title, project): (String, String) =
@@ -238,6 +240,7 @@ async fn find(
                     .fetch_one(db)
                     .await?;
             let stuck = safety::held(db, *user, slug).await?.then_some(STUCK);
+            hidden = safety::hidden(db, *user, slug).await?;
             let back = ("/account".to_string(), "your pages");
             (page_title(&title, slug), "only you".into(), stuck, back)
         }
@@ -248,6 +251,7 @@ async fn find(
                     .fetch_one(db)
                     .await?;
             host = Some(owner);
+            hidden = safety::site_hidden(db, *s).await?;
             let back = (format!("/sites/{s}"), "the site");
             (name, "only its people".into(), site_stuck(*s).await?, back)
         }
@@ -258,6 +262,7 @@ async fn find(
             .bind(v)
             .fetch_one(db)
             .await?;
+            hidden = safety::site_hidden(db, site).await?;
             (
                 format!("{name}, version {v}"),
                 "only the site's people".into(),
@@ -280,6 +285,7 @@ async fn find(
         role,
         host,
         stuck,
+        hidden,
         back,
     }))
 }
@@ -419,9 +425,7 @@ async fn sheet(
     ));
     if let Some(why) = t.stuck {
         body.push_str(&format!("<p class=\"err\">{why}</p>"));
-    } else if let ObjectRef::Page { user, slug } = &t.obj
-        && safety::hidden(db, *user, slug).await?
-    {
+    } else if t.hidden {
         body.push_str(
             "<p class=\"err\">It's hidden after a report, so nobody can open it now.</p>",
         );
@@ -1113,7 +1117,9 @@ async fn overview_page(db: &SqlitePool, sess: &Session, said: &str) -> Result<Re
              FROM site_versions v JOIN sites t ON t.id = v.site_id
             WHERE EXISTS (SELECT 1 FROM shares s WHERE s.object_kind = 'site_version'
                  AND s.object_id = CAST(v.id AS TEXT) AND s.expires_at > ?2
-                 AND (t.host_user = ?1 OR s.created_by = ?1)) ORDER BY v.id DESC LIMIT ?3)
+                 AND (t.host_user = ?1 OR (s.created_by = ?1 AND EXISTS (SELECT 1 FROM shares w
+                       WHERE w.object_kind = 'site' AND w.object_id = CAST(t.id AS TEXT)
+                         AND w.grantee = 'person' AND w.grantee_id = ?1 AND w.accepted_at IS NOT NULL)))) ORDER BY v.id DESC LIMIT ?3)
          UNION ALL SELECT 'feed', 'me', 'your private calendar feed', 0, ''
              WHERE EXISTS (SELECT 1 FROM shares s WHERE s.object_kind = 'feed'
                  AND s.object_id = CAST(?1 AS TEXT) AND s.expires_at > ?2)",

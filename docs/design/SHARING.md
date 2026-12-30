@@ -439,7 +439,8 @@ connector keep their words. They call the same functions in `access.rs`.
 6. A link is shown one time. The table keeps its SHA-256.
 7. The statement that adds a share also makes sure that the thing still exists and, for a draft, that it is
    open. SQLite can give the number of a deleted row to a new thing of a different member.
-8. A person who is removed from a site, or who leaves it, loses the draft links that they made there.
+8. A person who is removed from a site, or who leaves it, loses the draft links that they made there,
+   also those that WebCraft asked for in their name.
 9. If people always see a thing (the crew of a project calendar, the people of a site), the first line of the sheet names them too.
 10. A held page answers 451 only to a person who can read it. All others get the 404.
 

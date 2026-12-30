@@ -485,8 +485,8 @@ pub enum Grantee {
 }
 
 /// The SQL for "the object `?2` can still be shared", asked by the statement that adds the share: it
-/// may have been deleted or closed since the caller looked, and SQLite can give a deleted row's id to
-/// someone else's next thing.
+/// may have been deleted or closed since the caller looked, and a share left behind would open whatever
+/// gets a deleted row's id next.
 fn still_there(obj: &ObjectRef) -> &'static str {
     match obj {
         ObjectRef::Event(_) => "EXISTS (SELECT 1 FROM events WHERE id = ?2)",
@@ -620,6 +620,21 @@ pub async fn add_link(
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// Say who asked for the link WebCraft was just given: the mirror can only name whoever made the
+/// version, and a link ends with its maker's place on the site.
+pub async fn link_made_by(
+    db: &mut SqliteConnection,
+    hash: &str,
+    by: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE shares SET created_by = ? WHERE grantee = 'link' AND secret_hash = ?")
+        .bind(by)
+        .bind(hash)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Stop one share. It counts from the next request: nothing remembers who could see a thing.

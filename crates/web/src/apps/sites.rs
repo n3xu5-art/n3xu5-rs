@@ -599,7 +599,9 @@ async fn finish(
         ));
     }
     let secret = new_secret();
+    let hash = sha256_hex(&secret);
     let expires = now() + state.0.config.sites.draft_link_days * 86_400;
+    let mut tx = db.begin().await?;
     let done = sqlx::query(
         "UPDATE site_versions SET state = 'draft', secret_hash = ?3, expires_at = ?4,
                 files = (SELECT COUNT(*) FROM site_files WHERE version_id = ?1 AND layer = 'live'),
@@ -609,9 +611,9 @@ async fn finish(
     )
     .bind(v)
     .bind(token.site_id)
-    .bind(sha256_hex(&secret))
+    .bind(&hash)
     .bind(expires)
-    .execute(&db)
+    .execute(&mut *tx)
     .await?;
     if done.rows_affected() == 0 {
         return Err(refuse(
@@ -619,6 +621,8 @@ async fn finish(
             "This draft was just finished.",
         ));
     }
+    crate::access::link_made_by(&mut tx, &hash, token.user_id.0).await?;
+    tx.commit().await?;
     Ok(no_store(reply(
         StatusCode::OK,
         &json!({ "url": draft_url(&state, &secret, domain), "expires": expires }),
@@ -642,16 +646,20 @@ async fn relink(
         ));
     }
     let secret = new_secret();
+    let hash = sha256_hex(&secret);
     let expires = now() + state.0.config.sites.draft_link_days * 86_400;
+    let mut tx = db.begin().await?;
     sqlx::query(
         "UPDATE site_versions SET secret_hash = ?, expires_at = ? WHERE id = ? AND site_id = ?",
     )
-    .bind(sha256_hex(&secret))
+    .bind(&hash)
     .bind(expires)
     .bind(v)
     .bind(token.site_id)
-    .execute(&db)
+    .execute(&mut *tx)
     .await?;
+    crate::access::link_made_by(&mut tx, &hash, token.user_id.0).await?;
+    tx.commit().await?;
     Ok(no_store(reply(
         StatusCode::OK,
         &json!({ "url": draft_url(&state, &secret, domain), "expires": expires }),

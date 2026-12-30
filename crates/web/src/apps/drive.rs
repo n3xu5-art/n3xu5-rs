@@ -51,6 +51,7 @@ const SHELL: &str = "<div class=\"drive\" id=\"drive\">
 </div>
 <nav aria-label=\"drive\"><a href=\"#\" id=\"go-root\">My Drive</a><a href=\"#\" id=\"go-shared\">Shared files</a><a href=\"#\" id=\"go-trash\">Trash</a></nav>
 <p id=\"drive-used\" class=\"hint\"></p>
+<p class=\"hint\"><a href=\"/desktop\">get the desktop app →</a></p>
 </aside>
 <section class=\"drive-main\" id=\"drive-main\" aria-label=\"files\">
 <div class=\"drive-top\"><nav id=\"drive-crumbs\" aria-label=\"folder path\"></nav><input id=\"drive-search\" type=\"search\" placeholder=\"Search\" aria-label=\"search your files\"></div>

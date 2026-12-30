@@ -590,7 +590,7 @@ async fn month(
 
 /// The line on the month and radial views that leads to the feed box. That box is only on the
 /// list view, which phones never land on by themselves (hand test, 12-23).
-const FEED_HINT: &str = "<p class=\"hint feed-hint\"><a href=\"/cal/?view=list#feed\">get these events in your phone or calendar app →</a></p>";
+const FEED_HINT: &str = "<p class=\"hint feed-hint\"><a href=\"/cal/?view=list#feed\">get these events in your phone or calendar app →</a> · <a href=\"/desktop\">get the desktop app →</a></p>";
 
 /// `new_feed`: a feed link just made, shown on this page only.
 async fn list(

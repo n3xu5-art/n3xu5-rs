@@ -67,6 +67,12 @@ computer has none, the app must say so in words and not close.
 **What stays:** the rule that the window never holds key material, that each blocking call runs on its own
 thread, and that the state can be tested with no server and no window.
 
+**Copy and paste:** `eframe` has the clipboard of the system only with its feature `clipboard`. Without it, the
+app pastes only what it copied itself, and it says nothing. Each field takes Ctrl+V (Cmd+V on a Mac),
+Shift+Insert and a menu on the other mouse button. A field of one line drops the line break at the end of
+a paste. A password goes in with each character as it was, and it cannot be copied out. The Linux check of the
+downloads copies from the app and reads the clipboard with a different program.
+
 **What the new window does not do yet:**
 
 - It draws only the letters that its fonts have. Latin, Greek and Cyrillic are there. Chinese, Japanese,

@@ -3,7 +3,9 @@
 use egui::{CentralPanel, Panel, RichText, ScrollArea, TextEdit, Ui, vec2};
 use n3xu5_member::{Letter, MailAct, MailFolder, address_of, civil, name_of};
 
-use super::{dim, field, focus_first, line, line_to, main_button, row, search};
+use super::{
+    ALL, dim, field, focus_first, line, line_to, main_button, row, search, with_clipboard,
+};
 use crate::app::App;
 use crate::look;
 use crate::work::Ask;
@@ -284,8 +286,12 @@ fn write(app: &mut App, ui: &mut Ui) {
         field(ui, "Subject", &mut w.subject);
         let label = ui.label("Letter");
         let room = ui.available_size() - vec2(0.0, 44.0);
-        let edit = TextEdit::multiline(&mut w.body).margin(vec2(10.0, 8.0));
-        let body = ui.add_sized(room, edit).labelled_by(label.id);
+        let id = ui.make_persistent_id("letter");
+        let edit = TextEdit::multiline(&mut w.body)
+            .id(id)
+            .margin(vec2(10.0, 8.0));
+        let body = with_clipboard(ui, id, &ALL, |ui| ui.add_sized(room, edit));
+        let body = body.labelled_by(label.id);
         if focus {
             // The words go above the letter that is answered.
             let mut state = TextEdit::load_state(ui.ctx(), body.id).unwrap_or_default();

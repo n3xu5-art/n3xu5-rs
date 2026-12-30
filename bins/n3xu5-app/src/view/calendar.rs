@@ -7,7 +7,7 @@ use egui::{
 use jiff::civil::Date;
 use n3xu5_member::{Happening, Kept, REPEATS};
 
-use super::{dim, entered, field, focus_first, line, main_button, row};
+use super::{ALL, dim, entered, field, focus_first, line, main_button, row, with_clipboard};
 use crate::app::App;
 use crate::look;
 use crate::work::Ask;
@@ -254,12 +254,12 @@ fn form(app: &mut App, ui: &mut Ui) {
         let r = field(ui, "Place (optional)", &mut e.event.place);
         save |= entered(ui, &r);
         let label = ui.label("Notes (optional)");
-        ui.add(
-            TextEdit::multiline(&mut e.event.notes)
-                .desired_rows(3)
-                .desired_width(f32::INFINITY),
-        )
-        .labelled_by(label.id);
+        let id = ui.make_persistent_id("notes");
+        let edit = TextEdit::multiline(&mut e.event.notes)
+            .id(id)
+            .desired_rows(3)
+            .desired_width(f32::INFINITY);
+        with_clipboard(ui, id, &ALL, |ui| ui.add(edit)).labelled_by(label.id);
         ui.horizontal(|ui| {
             let label = ui.label("Repeats");
             let now = match e.event.repeats.as_str() {

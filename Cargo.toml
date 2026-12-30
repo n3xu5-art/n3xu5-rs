@@ -70,7 +70,7 @@ hkdf = "0.13.0"
 # The desktop app (docs/design/DESKTOP.md §3): egui, for its screen reader support (AccessKit) and its keyboard.
 # OpenGL on Linux, where old computers have it; the app's own Cargo.toml adds wgpu on Windows and Mac. rfd is the
 # system's own file dialogs. jiff is the member's time zone, summer and winter (Unlicense OR MIT).
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts"] }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts"] }
 egui = { version = "0.37", default-features = false }
 egui_kittest = "0.37"
 rfd = "0.17"

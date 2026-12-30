@@ -222,6 +222,16 @@ impl TextSize {
             .unwrap_or(TextSize::Normal)
     }
 
+    /// How much larger than normal, for a window that has no stylesheet.
+    pub fn scale(self) -> f32 {
+        match self {
+            TextSize::Normal => 1.0,
+            TextSize::Small => 0.9,
+            TextSize::Large => 1.15,
+            TextSize::Larger => 1.3,
+        }
+    }
+
     /// The one rule that scales everything: the stylesheet sizes in `rem`.
     pub fn css(self) -> &'static str {
         match self {
@@ -458,6 +468,10 @@ mod tests {
         assert_eq!(TextSize::parse("huge"), TextSize::Normal);
         assert_eq!(TextSize::Normal.css(), "");
         assert_eq!(TextSize::Larger.css(), "html{font-size:130%}");
+        for (size, _) in TextSize::ALL.iter().skip(1) {
+            let rule = format!("html{{font-size:{:.0}%}}", size.scale() * 100.0);
+            assert_eq!(size.css(), rule);
+        }
     }
 
     #[test]

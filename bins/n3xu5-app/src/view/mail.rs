@@ -147,8 +147,11 @@ fn when(app: &App, secs: i64) -> String {
     match civil(secs, &app.zone) {
         None => String::new(),
         Some(t) if t.date() == now => app.clock(secs),
-        Some(t) if t.year() == now.year() => t.strftime("%b %-d").to_string(),
-        Some(t) => t.date().to_string(),
+        Some(t) => match app.day_as_chosen(secs) {
+            Some(day) => day,
+            None if t.year() == now.year() => t.strftime("%b %-d").to_string(),
+            None => app.day_text(secs),
+        },
     }
 }
 
@@ -191,7 +194,8 @@ fn read(app: &mut App, ui: &mut Ui) {
             let received = app.mail.letters.iter().flatten().find(|l| l.id == id);
             let at = received.and_then(|l| civil(l.received_at, &app.zone).map(|t| (l, t)));
             if let Some((l, t)) = at {
-                let day = t.strftime("%A, %B %-d, %Y");
+                let ours = || t.strftime("%A, %B %-d, %Y").to_string();
+                let day = app.day_as_chosen(l.received_at).unwrap_or_else(ours);
                 let text = format!("{day}, {}", app.clock(l.received_at));
                 ui.label(dim(ui, text));
             }

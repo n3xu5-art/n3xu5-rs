@@ -4,7 +4,7 @@ use egui::{
     Align, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui, vec2,
 };
 use n3xu5_core::words::{self, size};
-use n3xu5_member::{Gone, Item, civil};
+use n3xu5_member::{Gone, Item};
 
 use super::{dim, entered, field, focus_first, line, line_to, main_button, row, search};
 use crate::app::{App, Naming, shown_name};
@@ -242,18 +242,15 @@ fn list(app: &mut App, ui: &mut Ui) {
             size: String::new(),
             day: String::new(),
         })
-        .chain(files.iter().map(|f| {
-            let day = civil(f.uploaded_at, &app.zone);
-            Line {
-                item: f.item(),
-                folder: false,
-                name: shown_name(&f.name),
-                size: size(f.size),
-                day: match &f.parts {
-                    Some(p) if !p.finished() => "not finished".to_string(),
-                    _ => day.map_or_else(String::new, |t| t.strftime("%b %-d, %Y").to_string()),
-                },
-            }
+        .chain(files.iter().map(|f| Line {
+            item: f.item(),
+            folder: false,
+            name: shown_name(&f.name),
+            size: size(f.size),
+            day: match &f.parts {
+                Some(p) if !p.finished() => "not finished".to_string(),
+                _ => app.day_text(f.uploaded_at),
+            },
         }))
         .collect();
     let mut what = None;

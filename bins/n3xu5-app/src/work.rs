@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Gone, Item, Keep, Kept, Letter,
-    MailAct, MailFolder, Member, MemberError, Opened, Progress, SignIn, Synced, Unlocked, WHOLE,
-    open_in_browser, safe_file_name, write_new_file,
+    MailAct, MailFolder, Member, MemberError, Opened, Progress, Settings, SignIn, Synced, Unlocked,
+    WHOLE, open_in_browser, safe_file_name, write_new_file,
 };
 
 /// What the window asks for.
@@ -24,6 +24,8 @@ pub enum Ask {
     /// A page of the site, by its path.
     Page(&'static str),
     Forum,
+    /// How the member wants dates, times and colors.
+    Settings,
     /// A web address from a letter.
     Link(String),
     ShowFolder(PathBuf),
@@ -70,6 +72,7 @@ pub enum Answer {
     Unlocked(i64),
     /// The address the browser was sent to, to show in case none opened.
     SignInPage(String),
+    Settings(Settings),
     Letters(Vec<Letter>),
     Letter(i64, Opened, Vec<Attachment>),
     Marked(Vec<i64>, MailAct),
@@ -122,7 +125,7 @@ enum Session {
 struct Shared {
     eps: Endpoints,
     keep: Keep,
-    zone: TimeZone,
+    zone: Mutex<TimeZone>,
     session: Mutex<Option<Session>>,
     signing_in: Mutex<Option<Canceller>>,
     /// One small and one large file at a time are read into memory, so a large one that takes a
@@ -163,7 +166,7 @@ impl Work {
             shared: Arc::new(Inside(Shared {
                 eps,
                 keep,
-                zone,
+                zone: Mutex::new(zone),
                 session: Mutex::new(None),
                 signing_in: Mutex::new(None),
                 uploads: Default::default(),
@@ -317,6 +320,13 @@ impl Shared {
                 open_in_browser(&forum(&self.eps.site))?;
                 Answer::Nothing
             }
+            Ask::Settings => match self.member().ok_or(Trouble::SignedOut)?.settings()? {
+                Some(s) => {
+                    *held(&self.zone) = zone_of(&s.time_zone);
+                    Answer::Settings(s)
+                }
+                None => Answer::Nothing,
+            },
             Ask::Link(url) => {
                 open_in_browser(url)?;
                 Answer::Nothing
@@ -415,12 +425,13 @@ impl Shared {
             Ask::Sync(root, gone, progress) => {
                 let _turn = held(&self.syncs);
                 let today = jiff::Timestamp::now()
-                    .to_zoned_datetime(self.zone.clone())
+                    .to_zoned_datetime(held(&self.zone).clone())
                     .date();
                 Answer::Synced(self.open()?.sync(root, today, *gone, progress)?)
             }
             Ask::Calendar(from, to) => {
-                Answer::Calendar(*from, self.open()?.calendar(*from, *to, &self.zone)?)
+                let zone = held(&self.zone).clone();
+                Answer::Calendar(*from, self.open()?.calendar(*from, *to, &zone)?)
             }
             Ask::SaveEvent(was, event, sealed) => {
                 self.open()?.save_event(*was, event, *sealed)?;
@@ -445,6 +456,14 @@ impl Shared {
 }
 
 /// The forum is one label under the site (`docs/design/CLIENT-AND-TOOLS.md` §4).
+/// The member's zone by its name; the computer's own when they chose none, or one that is not known here.
+pub fn zone_of(name: &str) -> TimeZone {
+    if name.is_empty() {
+        return TimeZone::system();
+    }
+    TimeZone::get(name).unwrap_or_else(|_| TimeZone::system())
+}
+
 fn forum(site: &str) -> String {
     match site.split_once("://") {
         Some((scheme, host)) => format!("{scheme}://forum.{host}"),

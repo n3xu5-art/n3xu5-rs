@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 384 (384 distinct method/path pairs)
+- **Registrations:** 385 (385 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -131,6 +131,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:59` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:41` | site |
 | POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:60` | site |
+| GET | `/api/settings` | `api_settings` | `crates/web/src/apps/settings.rs:31` | site |
 | GET | `/api/sites/{id}` | `info` | `crates/web/src/apps/sites.rs:49` | site |
 | PUT | `/api/sites/{id}/blobs/{sha256}` | `put_blob` | `crates/web/src/apps/sites.rs:54` | site |
 | POST | `/api/sites/{id}/drafts` | `new_draft` | `crates/web/src/apps/sites.rs:50` | site |

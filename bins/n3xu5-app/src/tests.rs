@@ -8,11 +8,11 @@ use egui::accesskit::Role;
 use egui::{Key, Modifiers, OutputCommand, ViewportCommand};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use jiff::civil::{Date, date, time};
+use jiff::civil::{Date, Weekday, date, time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Calendar, Drive, Event, File, Folder, Gone, Happening, Item, Kept, Letter, MailAct, MailFolder,
-    Opened, Synced, seconds,
+    Opened, Settings, Synced, seconds,
 };
 
 use crate::app::{App, Screen, Tab, time_of};
@@ -182,6 +182,7 @@ fn drive() -> Drive {
 fn home() -> Window {
     let mut w = window();
     answer(&mut w, Ask::Start, Answer::Unlocked(7));
+    answer(&mut w, Ask::Settings, Answer::Nothing);
     answer(&mut w, inbox(), Answer::Letters(letters()));
     answer(&mut w, Ask::Drive, Answer::Drive(drive()));
     answer(&mut w, Ask::FindSync, Answer::SyncFolder(None));
@@ -240,7 +241,9 @@ fn a_new_member_gets_in_with_the_keyboard_alone() {
     assert_eq!(w.state().secret, "", "the password is not kept");
     answer(&mut w, Ask::Unlock(String::new()), Answer::Unlocked(7));
     assert_eq!(w.state().screen, Screen::Home);
-    assert!(!w.state().busy() || asked(&mut w).len() == 4);
+    let all = asked(&mut w);
+    assert_eq!(all.len(), 5);
+    assert!(matches!(all[0], Ask::Settings));
 }
 
 /// What the window asked of the system since the last frame: a paste comes back as an event.
@@ -1084,4 +1087,70 @@ fn a_note_is_said_by_a_screen_reader() {
     let node = w.get_by_label("It is done.");
     let live = node.accesskit_node().live();
     assert_eq!(live, egui::accesskit::Live::Polite);
+}
+
+fn settings(theme: &str) -> Settings {
+    Settings {
+        week_start: 1,
+        clock_24h: true,
+        date_format: "dmy".to_string(),
+        time_zone: "Europe/Paris".to_string(),
+        theme: theme.to_string(),
+        text_size: "l".to_string(),
+    }
+}
+
+#[test]
+fn the_display_settings_of_the_website_are_the_apps_too() {
+    let mut w = home();
+    assert_eq!(w.state().clock(at(DAY, 9)), "9:00 AM");
+    assert_eq!(w.state().grid()[0].weekday(), Weekday::Sunday);
+    answer(&mut w, Ask::Settings, Answer::Settings(settings("light")));
+    // 9 in the morning in New York is 15:00 in Paris.
+    assert_eq!(w.state().clock(at(DAY, 9)), "15:00");
+    assert_eq!(w.state().day_text(at(DAY, 20)), "31/12/2026");
+    assert_eq!(w.state().grid()[0], date(2026, 11, 30));
+    assert!(!w.ctx.global_style().visuals.dark_mode);
+    assert!((w.ctx.zoom_factor() - 1.15).abs() < 0.01);
+    let days = asked(&mut w);
+    assert!(
+        matches!(&days[..], [Ask::Calendar(from, _)] if *from == paris(date(2026, 11, 30))),
+        "{days:?}"
+    );
+
+    // The same again changes nothing: a size that a person set by hand stays.
+    w.ctx.set_zoom_factor(1.5);
+    answer(&mut w, Ask::Settings, Answer::Settings(settings("light")));
+    assert!((w.ctx.zoom_factor() - 1.5).abs() < 0.01);
+    assert!(asked(&mut w).is_empty());
+}
+
+fn paris(d: Date) -> i64 {
+    let zone = TimeZone::get("Europe/Paris").unwrap();
+    seconds(d.to_datetime(time(0, 0, 0, 0)), &zone).unwrap()
+}
+
+#[test]
+fn each_look_of_the_website_is_drawn_with_its_own_colors() {
+    let mut w = home();
+    for (name, p) in [
+        ("", n3xu5_core::look::DARK),
+        ("dark", n3xu5_core::look::DARK),
+        ("light", n3xu5_core::look::LIGHT),
+        ("contrast", n3xu5_core::look::CONTRAST),
+        ("winterfest", n3xu5_core::look::WINTERFEST),
+        ("a look from later", n3xu5_core::look::DARK),
+    ] {
+        answer(&mut w, Ask::Settings, Answer::Settings(settings(name)));
+        let [r, g, b, _] = w.ctx.global_style().visuals.panel_fill.to_array();
+        assert_eq!(format!("#{r:02x}{g:02x}{b:02x}"), p.bg, "{name:?}");
+    }
+}
+
+#[test]
+fn a_zone_that_this_computer_does_not_know_is_its_own() {
+    use crate::work::zone_of;
+    assert_eq!(zone_of("Mars/Olympus"), TimeZone::system());
+    assert_eq!(zone_of(""), TimeZone::system());
+    assert_eq!(zone_of("America/New_York"), zone());
 }

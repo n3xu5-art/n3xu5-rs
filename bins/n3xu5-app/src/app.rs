@@ -10,12 +10,13 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Drive, Event, File, Folder, Gone, Item, Kept, Letter, MAIL_PAGE, MailAct,
-    MailFolder, Opened, Progress, Synced, address_of, civil, name_of, seconds,
+    MailFolder, Opened, Progress, Settings, Synced, address_of, civil, name_of, seconds,
 };
 
+use n3xu5_core::look::{TextSize, Theme};
 use n3xu5_core::words;
 
-use crate::work::{Answer, Ask, Reply, Trouble, Work};
+use crate::work::{Answer, Ask, Reply, Trouble, Work, zone_of};
 
 /// How often the inbox is looked at while the window is open.
 const LOOK_AGAIN: Duration = Duration::from_secs(120);
@@ -158,6 +159,14 @@ pub struct App {
     pub zone: TimeZone,
     /// Whether the member's clock has 12 hours.
     pub twelve: bool,
+    /// The day that a week begins on; 0 is Sunday.
+    week_start: i8,
+    /// How the member writes a day, as `/settings` names it.
+    dates: String,
+    /// The look they chose, until the window takes it.
+    pub look: Option<(Theme, TextSize)>,
+    /// What came last, so that a zoom by hand stays until they choose another size.
+    chosen: Option<Settings>,
     pub screen: Screen,
     /// Whose things these are, or were before the window was locked.
     who: Option<i64>,
@@ -181,6 +190,10 @@ impl App {
             work,
             zone,
             twelve,
+            week_start: 0,
+            dates: String::new(),
+            look: None,
+            chosen: None,
             screen: Screen::Starting,
             who: None,
             tab: Tab::Mail,
@@ -351,6 +364,7 @@ impl App {
                 self.refresh_all();
                 self.ask(Ask::FindSync);
             }
+            Answer::Settings(settings) => self.settle(settings),
             Answer::SignInPage(_) | Answer::Nothing => {}
             Answer::Letters(letters) => {
                 if let Ask::Letters(folder, before) = ask
@@ -570,9 +584,43 @@ impl App {
 
     pub fn refresh_all(&mut self) {
         self.looked = Instant::now();
+        self.ask(Ask::Settings);
         self.look_at_mail();
         self.ask(Ask::Drive);
         self.look_at_days();
+    }
+
+    /// Show dates, times and colors as the member chose them on the website.
+    fn settle(&mut self, s: Settings) {
+        if self.chosen.as_ref() == Some(&s) {
+            return;
+        }
+        self.zone = zone_of(&s.time_zone);
+        self.twelve = !s.clock_24h;
+        self.week_start = s.week_start;
+        self.dates.clone_from(&s.date_format);
+        self.look = Some((Theme::parse(&s.theme), TextSize::parse(&s.text_size)));
+        self.chosen = Some(s);
+        // The month begins and ends at other moments now.
+        self.look_at_days();
+    }
+
+    /// A day as the member writes it, or `None` when they left it to us.
+    pub fn day_as_chosen(&self, secs: i64) -> Option<String> {
+        let form = match self.dates.as_str() {
+            "iso" => "%Y-%m-%d",
+            "dmy" => "%-d/%-m/%Y",
+            "mdy" => "%-m/%-d/%Y",
+            "long" => "%-d %B %Y",
+            "unix" => return Some(secs.to_string()),
+            _ => return None,
+        };
+        civil(secs, &self.zone).map(|t| t.strftime(form).to_string())
+    }
+
+    pub fn day_text(&self, secs: i64) -> String {
+        let ours = || civil(secs, &self.zone).map(|t| t.strftime("%b %-d, %Y").to_string());
+        self.day_as_chosen(secs).or_else(ours).unwrap_or_default()
     }
 
     // ── mail ────────────────────────────────────────────────
@@ -915,7 +963,8 @@ impl App {
     /// The days of the month on screen, from the week it begins in to the one it ends in.
     pub fn grid(&self) -> Vec<Date> {
         let first = self.days.month.first_of_month();
-        let back = i64::from(first.weekday().to_sunday_zero_offset());
+        let back = first.weekday().to_sunday_zero_offset() - self.week_start;
+        let back = i64::from(back.rem_euclid(7));
         let start = first.checked_sub(jiff::Span::new().days(back));
         let start = start.unwrap_or(first);
         let shown = back + i64::from(first.days_in_month());

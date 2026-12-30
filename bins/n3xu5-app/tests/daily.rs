@@ -64,6 +64,17 @@ fn a_day_of_mail_files_and_calendar() {
     assert!(matches!(shut, Err(MemberError::WrongPassword)), "{shut:?}");
     let me = member.unlock(server::PASSWORD).unwrap();
 
+    let chosen = || me.member().settings().unwrap().unwrap();
+    assert!(chosen().clock_24h && chosen().theme.is_empty());
+    runtime.block_on(async {
+        let sql = "UPDATE users SET clock_24h = 0, week_start = 6, theme = 'light', time_zone = 'Asia/Tokyo' WHERE id = ?";
+        let set = sqlx::query(sql).bind(me.member().id());
+        set.execute(&state.db().await).await.unwrap();
+    });
+    let now = chosen();
+    assert!(!now.clock_24h && now.week_start == 6 && now.theme == "light");
+    assert_eq!(now.time_zone, "Asia/Tokyo");
+
     mail(&me);
     files(&me);
     calendar(&me);

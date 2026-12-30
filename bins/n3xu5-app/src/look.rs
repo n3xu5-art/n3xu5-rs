@@ -51,12 +51,16 @@ const fn palette(p: look::Palette) -> Palette {
 
 const DARK: Palette = palette(look::DARK);
 const LIGHT: Palette = palette(look::LIGHT);
+const CONTRAST: Palette = palette(look::CONTRAST);
+const WINTERFEST: Palette = palette(look::WINTERFEST);
 
 pub fn of(ui: &egui::Ui) -> &'static Palette {
-    if ui.visuals().dark_mode {
-        &DARK
-    } else {
-        &LIGHT
+    let chosen = ui.data(|d| d.get_temp::<look::Theme>(egui::Id::unique("look")));
+    match chosen {
+        Some(look::Theme::Contrast) => &CONTRAST,
+        Some(look::Theme::Winterfest) => &WINTERFEST,
+        _ if ui.visuals().dark_mode => &DARK,
+        _ => &LIGHT,
     }
 }
 
@@ -99,6 +103,23 @@ fn visuals(p: &Palette, base: Visuals) -> Visuals {
     v.widgets.active.bg_stroke = Stroke::new(2.0, p.accent);
     v.widgets.active.weak_bg_fill = p.accent.gamma_multiply(0.2);
     v
+}
+
+/// The look that the member chose in the website's settings. Until then, and with "follow my device",
+/// it is dark or light as the computer is set.
+pub fn choose(ctx: &egui::Context, theme: look::Theme) {
+    let dark = match theme {
+        look::Theme::Contrast => &CONTRAST,
+        look::Theme::Winterfest => &WINTERFEST,
+        _ => &DARK,
+    };
+    ctx.set_visuals_of(Theme::Dark, visuals(dark, Visuals::dark()));
+    ctx.set_theme(match theme {
+        look::Theme::System => egui::ThemePreference::System,
+        look::Theme::Light => egui::ThemePreference::Light,
+        _ => egui::ThemePreference::Dark,
+    });
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("look"), theme));
 }
 
 pub fn install(ctx: &egui::Context) {

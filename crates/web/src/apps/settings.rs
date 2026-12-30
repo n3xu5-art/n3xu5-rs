@@ -28,6 +28,23 @@ pub fn routes() -> Router<AppState> {
         .route("/settings/", any(page))
         .route("/theme.css", axum::routing::get(theme_css))
         .route("/words.mjs", axum::routing::get(words_module))
+        .route("/api/settings", axum::routing::get(api_settings))
+}
+
+/// How the member wants dates, times and colors, for the desktop app.
+async fn api_settings(app: App) -> Response {
+    let Some(s) = app.session.as_ref() else {
+        return AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response();
+    };
+    let body = serde_json::json!({
+        "week_start": s.week_start,
+        "clock_24h": s.clock_24h,
+        "date_format": s.date_format,
+        "time_zone": s.time_zone,
+        "theme": s.theme.name(),
+        "text_size": s.text_size.name(),
+    });
+    crate::util::json(StatusCode::OK, body.to_string())
 }
 
 /// The shared names (`n3xu5_core::words`) for the website's scripts, and `size`.

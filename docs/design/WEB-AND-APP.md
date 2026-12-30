@@ -40,7 +40,7 @@ request, or a short row of them.
 | **W-2** | The app has the look of the website: square corners and the same buttons (done), and Obel Mono (after #175, which changes the app's fonts). | app |
 | **W-3** | The mail list on the website shows the sender first, in the member's own time, with a search. Links in a message open. Done. | website |
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
-| **W-5** | The settings follow the member into the app. | app, one new route |
+| **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a letter from the app. | app |
 | **W-7** | "delete forever", "empty trash", and more than one message at a time. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen. | website |
@@ -77,7 +77,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Names of places, buttons and labels | small letters (Nova, 2026-12-30); a full sentence has its capitals | the same names, from the same place | same | | |
 | Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "show older messages", "more" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
 | Size of a file | 1 KB is 1,024 bytes | the same | same | | |
-| Light and dark | the member chooses a look in settings, dark if they do not | as the computer is set | gap | W-5 | `/theme.css` |
+| Light and dark | the member chooses a look in settings, dark if they do not | the same look; before the sign-in, as the computer is set | same | | `/theme.css` |
 | Page for each place, or one window | one page for each place, links at the top | one window, tabs at the top, the list beside the message | on purpose | A window is the habit on a computer. W-8 brings the list beside the message to wide screens | |
 | Keyboard | Tab and Enter; Escape closes a menu | the same, and Ctrl+1, 2, 3 for the tabs, Ctrl+N for a new one, F5 | on purpose | Ctrl+1 and Ctrl+N belong to the browser | |
 
@@ -90,9 +90,10 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Make the keys | at the first visit to mail or Drive | sends the member to the browser | gap | D-9 | |
 | Lock | "remove keys from this browser" on the encryption page | "lock" in the account menu | same | | `Ask::Lock` |
 | Sign out | in the top line | in the account menu | same | | `Ask::SignOut` |
-| Settings | `/settings` and the account page | opens the account page in the browser | on purpose | one place for account and security. The app follows the display settings (W-5) | `/settings` `Ask::Page` |
-| Clock, first day of the week, time zone, date | the member's settings | from the computer; on Windows and Mac always 12 hours and Sunday | gap | W-5 | |
-| Text size | a setting | the zoom of the window (Ctrl and +) | gap | W-5 | |
+| Settings | `/settings` and the account page | opens the account page in the browser | on purpose | one place for account and security. The app follows the display settings | `/settings` `/api/settings` `Ask::Page` `Ask::Settings` |
+| Clock, first day of the week, time zone, date | the member's settings | the same settings | same | | |
+| Other calendars and digits | 18 calendars, 11 sets of digits | only the Gregorian calendar and 0 to 9 | gap | no plan yet: the app needs a library for it | |
+| Text size | a setting | the same setting; also the zoom of the window (Ctrl and +) | same | | |
 | Forum | its own site | "forum" opens it in the browser | same | | `Ask::Forum` |
 
 ### 3.3 Mail

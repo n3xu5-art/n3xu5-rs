@@ -453,6 +453,35 @@ pub struct Member {
     id: i64,
 }
 
+/// The display settings from the website's `/settings`. A name that is new here falls back when it
+/// is used, as on the website.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// 0 is Sunday.
+    pub week_start: i8,
+    pub clock_24h: bool,
+    pub date_format: String,
+    /// Empty: the computer's own.
+    pub time_zone: String,
+    pub theme: String,
+    pub text_size: String,
+}
+
+impl Settings {
+    fn read(v: &serde_json::Value) -> Settings {
+        let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+        let day = v["week_start"].as_i64().unwrap_or(0).rem_euclid(7);
+        Settings {
+            week_start: i8::try_from(day).unwrap_or(0),
+            clock_24h: v["clock_24h"].as_bool().unwrap_or(true),
+            date_format: text("date_format"),
+            time_zone: text("time_zone"),
+            theme: text("theme"),
+            text_size: text("text_size"),
+        }
+    }
+}
+
 impl Member {
     /// The member's number at the site, to tell one account from another.
     pub fn id(&self) -> i64 {
@@ -580,6 +609,15 @@ impl Member {
     pub fn can_encrypt(&self, to: &str) -> Result<bool> {
         let reply = self.post_json("/api/mail/preview", serde_json::json!({ "to": to }))?;
         Ok(reply["hasKey"].as_bool().unwrap_or(false))
+    }
+
+    /// How the member wants dates, times and colors. `None` from a server that can't say.
+    pub fn settings(&self) -> Result<Option<Settings>> {
+        match self.get_json("/api/settings") {
+            Ok(v) => Ok(Some(Settings::read(&v))),
+            Err(MemberError::SignedOut) => Err(MemberError::SignedOut),
+            Err(_) => Ok(None),
+        }
     }
 
     pub fn key_info(&self) -> Result<KeyInfo> {

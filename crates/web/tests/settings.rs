@@ -625,3 +625,29 @@ async fn theme_css_without_t_is_private_and_follows_the_member() {
     );
     assert!(!r.body.contains("/theme.css?t="), "{}", r.body);
 }
+
+#[tokio::test]
+async fn the_app_can_ask_for_the_display_settings_and_nothing_else() {
+    let (mut c, state) = Client::new().await;
+    c.host = COOP.into();
+    assert_eq!(
+        c.get("/api/settings").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let mut alice = member(&state, "alice");
+    let r = alice.get("/api/settings").await;
+    let body: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    let mut names: Vec<&String> = body.as_object().unwrap().keys().collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "clock_24h",
+            "date_format",
+            "text_size",
+            "theme",
+            "time_zone",
+            "week_start"
+        ]
+    );
+}

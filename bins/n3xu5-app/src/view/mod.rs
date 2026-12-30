@@ -18,6 +18,10 @@ use crate::look;
 use crate::work::Ask;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
+    if let Some((theme, size)) = app.look.take() {
+        look::choose(ui.ctx(), theme);
+        ui.ctx().set_zoom_factor(size.scale());
+    }
     if app.screen != Screen::Home {
         note(app, ui);
         CentralPanel::default().show(ui, |ui| start::show(app, ui));

@@ -1,7 +1,7 @@
 //! The inbox on the left; the letter, or the one being written, on the right.
 
 use egui::{CentralPanel, Panel, RichText, ScrollArea, TextEdit, Ui, vec2};
-use n3xu5_member::{Letter, MailAct, address_of, civil, name_of};
+use n3xu5_member::{Letter, MailAct, MailFolder, address_of, civil, name_of};
 
 use super::{dim, field, focus_first, line, line_to, main_button, row, search};
 use crate::app::App;
@@ -36,7 +36,14 @@ fn list(app: &mut App, ui: &mut Ui) {
         if main_button(ui, name).clicked() {
             app.write();
         }
-        ui.checkbox(&mut app.mail.only_unread, "Only unread");
+        for (folder, name) in [(MailFolder::Inbox, "Inbox"), (MailFolder::Trash, "Trash")] {
+            if ui
+                .selectable_label(app.mail.folder == folder, name)
+                .clicked()
+            {
+                app.open_mail_folder(folder);
+            }
+        }
     });
     let width = ui.available_width();
     search(
@@ -45,34 +52,55 @@ fn list(app: &mut App, ui: &mut Ui) {
         &mut app.mail.find,
         width,
     );
+    ui.checkbox(&mut app.mail.only_unread, "Only unread");
     let Some(all) = app.mail.letters.as_ref().map(Vec::len) else {
         ui.label(dim(ui, "Your letters are on their way."));
         return;
     };
     let letters = app.found_letters();
+    let (mut open, mut older) = (None, false);
     if letters.is_empty() {
         ui.add_space(12.0);
         ui.label(dim(
             ui,
-            if all == 0 {
+            if all == 0 && app.mail.folder == MailFolder::Trash {
+                "The trash is empty."
+            } else if all == 0 {
                 "Your inbox is empty."
             } else {
                 "No letter matches."
             },
         ));
+        if app.mail.more {
+            ui.label(dim(
+                ui,
+                format!("The app looked at the {all} newest letters."),
+            ));
+            older = ui.button("Look at older letters").clicked();
+        }
+        if older {
+            app.older_letters();
+        }
         return;
     }
-    let mut open = None;
     ui.spacing_mut().item_spacing.y = 2.0;
-    ScrollArea::vertical()
-        .auto_shrink(false)
-        .show_rows(ui, HEIGHT, letters.len(), |ui, range| {
-            for l in &letters[range] {
-                if letter_row(app, ui, l) {
-                    open = Some(l.id);
+    ScrollArea::vertical().auto_shrink(false).show_rows(
+        ui,
+        HEIGHT,
+        letters.len() + usize::from(app.mail.more),
+        |ui, range| {
+            for i in range {
+                match letters.get(i) {
+                    Some(l) if letter_row(app, ui, l) => open = Some(l.id),
+                    Some(_) => {}
+                    None => older = ui.button("Show older letters").clicked(),
                 }
             }
-        });
+        },
+    );
+    if older {
+        app.older_letters();
+    }
     if let Some(id) = open {
         app.open_letter(id);
     }
@@ -133,6 +161,12 @@ fn read(app: &mut App, ui: &mut Ui) {
         return;
     };
     ui.horizontal(|ui| {
+        if app.mail.folder == MailFolder::Trash {
+            if ui.button("Move to inbox").clicked() {
+                app.mark(id, MailAct::Restore);
+            }
+            return;
+        }
         if ui.button("Reply").clicked() {
             app.reply();
         }

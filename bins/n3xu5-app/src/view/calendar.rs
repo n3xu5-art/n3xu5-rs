@@ -205,6 +205,16 @@ fn happening(app: &mut App, ui: &mut Ui, h: &Happening) {
         });
         return;
     };
+    if h.calendar.is_empty() {
+        ui.label(dim(
+            ui,
+            "Other people see this one. Change it in the browser.",
+        ));
+        if ui.link("Open the calendar in the browser").clicked() {
+            app.ask(Ask::Page("/cal"));
+        }
+        return;
+    }
     ui.label(dim(ui, format!("From {}", h.calendar)));
     ui.horizontal(|ui| {
         for (answer, name) in [("going", "Going"), ("maybe", "Maybe"), ("no", "Not going")] {

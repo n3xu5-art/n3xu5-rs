@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Canceller, Drive, Endpoints, Event, Item, Keep, Kept, Letter, MailAct,
-    Member, MemberError, Opened, Progress, SignIn, Unlocked, open_in_browser, safe_file_name,
-    write_new_file,
+    MailFolder, Member, MemberError, Opened, Progress, SignIn, Unlocked, open_in_browser,
+    safe_file_name, write_new_file,
 };
 
 /// What the window asks for.
@@ -27,7 +27,8 @@ pub enum Ask {
     /// A web address from a letter.
     Link(String),
     ShowFolder(PathBuf),
-    Letters,
+    /// Letters, and after which one when it's not the newest.
+    Letters(MailFolder, Option<i64>),
     Letter(i64),
     Mark(Vec<i64>, MailAct),
     SaveAttachment(Attachment),
@@ -303,7 +304,9 @@ impl Shared {
                 show_folder(path)?;
                 Answer::Nothing
             }
-            Ask::Letters => Answer::Letters(self.open()?.letters()?),
+            Ask::Letters(folder, before) => {
+                Answer::Letters(self.open()?.letters(*folder, *before)?)
+            }
             Ask::Letter(id) => {
                 let open = self.open()?;
                 let letter = open.letter(*id)?;

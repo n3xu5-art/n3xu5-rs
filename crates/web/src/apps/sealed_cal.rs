@@ -203,24 +203,22 @@ async fn all(
         .collect();
     let from = q.get("from").copied().unwrap_or(0);
     let to = q.get("to").copied().unwrap_or(0).clamp(from, from + RANGE);
-    let others: Vec<Value> = if on {
-        let still: std::collections::HashSet<i64> = open
-            .iter()
-            .filter_map(|o| o["event"]["id"].as_i64())
-            .collect();
-        calendar::occurrences(&db, sess, from, to)
-            .await?
-            .into_iter()
-            .filter(|o| !still.contains(&o.id))
-            .map(|o| {
-                json!({ "id": o.id, "title": o.title, "location": o.location, "descr": o.descr,
-                        "starts_at": o.starts_at, "ends_at": o.ends_at,
-                        "calendar": if o.project.starts_with("me:") { "" } else { o.project.as_str() } })
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    // Sealed or not: the desktop app shows a whole month from this one answer.
+    let still: std::collections::HashSet<i64> = open
+        .iter()
+        .filter_map(|o| o["event"]["id"].as_i64())
+        .collect();
+    let others: Vec<Value> = calendar::occurrences(&db, sess, from, to)
+        .await?
+        .into_iter()
+        .filter(|o| !still.contains(&o.id))
+        .map(|o| {
+            json!({ "id": o.id, "title": o.title, "location": o.location, "descr": o.descr,
+                    "starts_at": o.starts_at, "ends_at": o.ends_at,
+                    "calendar": if o.project.starts_with("me:") { "" } else { o.project.as_str() },
+                    "mine": o.mine, "repeats": o.recurrence.unwrap_or_default(), "my_rsvp": o.rsvp })
+        })
+        .collect();
     let sealed: Vec<Value> = sealed
         .iter()
         .map(|(id, body)| json!({ "id": id, "body": body }))

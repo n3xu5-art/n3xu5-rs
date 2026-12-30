@@ -668,18 +668,35 @@ async fn api_attachments(
     Ok(json(StatusCode::OK, super::rows::rows_json(&rows)))
 }
 
-async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
+/// The 200 newest letters. For more than the reference gave: `before=<id>` lists the 200 that come
+/// after that one, and `view=trash` the trash, whose rows say when each went there.
+async fn api_list(
+    app: App,
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
-    let rows = sqlx::query(
-        "SELECT id, enc_meta, size, received_at, read FROM mail_objects
-          WHERE user_id = ? AND deleted_at IS NULL AND parent_id IS NULL
-          ORDER BY received_at DESC LIMIT 200",
-    )
-    .bind(sess.user_id.0)
-    .fetch_all(&state.db().await)
-    .await?;
+    let q = crate::util::query_pairs(&uri);
+    let (more, which) = match get_param(&q, "view") {
+        Some("trash") => (", deleted_at", "NOT NULL"),
+        _ => ("", "NULL"),
+    };
+    let before = get_param(&q, "before").and_then(|b| b.parse::<i64>().ok());
+    // Only constants are interpolated.
+    let sql = format!(
+        "SELECT id, enc_meta, size, received_at, read{more} FROM mail_objects
+          WHERE user_id = ?1 AND deleted_at IS {which} AND parent_id IS NULL
+            AND (?2 IS NULL OR (received_at, id) <
+                 (SELECT received_at, id FROM mail_objects WHERE id = ?2 AND user_id = ?1))
+          ORDER BY received_at DESC, id DESC LIMIT 200"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(sess.user_id.0)
+        .bind(before)
+        .fetch_all(&state.db().await)
+        .await?;
     Ok(json(StatusCode::OK, super::rows::rows_json(&rows)))
 }
 

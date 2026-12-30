@@ -42,6 +42,49 @@ async fn bulk_actions_touch_only_your_own_mail() {
 }
 
 #[tokio::test]
+async fn the_list_goes_on_past_two_hundred_and_shows_the_trash() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    let mut bob = member(&state, "bob");
+    let db = state.db().await;
+    // Several come in the same second, so the order needs the id too.
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 449)
+         INSERT INTO mail_objects (user_id, r2_key, enc_meta, size, received_at, read)
+         SELECT 1, 'more/' || i, '', 1, 2000000000 + i / 7, 0 FROM n",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let list = |r: Res| serde_json::from_str::<Vec<serde_json::Value>>(&r.body).unwrap();
+    let mut seen = Vec::new();
+    let mut path = "/api/mail/list".to_string();
+    loop {
+        let rows = list(alice.get(&path).await);
+        let Some(last) = rows.last() else { break };
+        path = format!("/api/mail/list?before={}", last["id"]);
+        assert!(rows.len() <= 200);
+        seen.extend(rows.iter().map(|r| r["id"].as_i64().unwrap()));
+    }
+    let all: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM mail_objects WHERE user_id = 1 AND deleted_at IS NULL AND parent_id IS NULL
+          ORDER BY received_at DESC, id DESC",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert!(all.len() > 450);
+    assert_eq!(seen, all, "each once, and none is missed");
+
+    // Another member's letter is no place to start from.
+    assert!(list(bob.get(&path).await).is_empty());
+
+    let trash = list(alice.get("/api/mail/list?view=trash").await);
+    assert_eq!(trash.len(), 1);
+    assert!(trash[0]["deleted_at"].is_i64());
+}
+
+#[tokio::test]
 async fn sending_encrypts_to_crew_and_styles_plain_markdown() {
     let (_, state) = Client::new().await;
     let (secret, public) = key();

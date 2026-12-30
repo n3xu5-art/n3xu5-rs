@@ -19,6 +19,7 @@ It ends with `SPEC PASS` or `SPEC FAIL` and exits 0 or 1. Needs Python 3.11+ and
 | `INDEX.json` | Every rule written so far, classified as standard, convention, procedure or pipeline, with its stage and the recipe that enforces it. The standards-system template made checkable. |
 | `schema/*.schema.json` | The formats, as JSON Schema 2020-12: the index itself, scenarios, the route contract, the Learn course list, the static and Craft-app manifests, and the behaviour-model format. |
 | `machines/*.json` | Behaviour as finite state machines with JsonLogic rules: the four kinds of rule and their promotions, the nigredo/albedo/rubedo cycle and its exit, and one weekly deploy window. |
+| `pages/*.json` | The copy in logic of an important page, statement by statement (`docs/design/TRANSLATIONS.md` §9). The English page counts. The terms page is the trial. |
 
 `scripts/spec-check.py` checks, in order: every schema is valid; every governed file matches its
 schema; the cross-references hold (a standard's recipe is in the justfile, its files and sources
@@ -27,7 +28,8 @@ hashes, course files exist, Craft-app pins agree with their tags); and every mac
 state by state. For a machine, every invariant must hold in every reachable state, every action
 must fire somewhere (no dead rules), every `reachable` target must be reached (so an invariant
 can't pass by making everything impossible), and a state with no way forward must satisfy
-`terminal`. A failure prints the path of actions that led there.
+`terminal`. A failure prints the path of actions that led there. Last, each copy in `pages/` must quote each word of its page, in
+sequence.
 
 ## Decision: which notation (Claude, 2026-12-14)
 

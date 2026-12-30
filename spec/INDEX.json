@@ -551,6 +551,28 @@
         "D-29"
       ],
       "notes": "Nova, 2026-12-30."
+    },
+    {
+      "id": "logic-copy-follows-the-page",
+      "title": "The logic copy of a page follows the page",
+      "kind": "standard",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "An important page can have a copy in logic, spec/pages/<page>.json. The English page counts, and the copy does not. The copy quotes each word of the page in sequence, so a change of one word of the page without a look at the copy fails.",
+      "enforced_by": {
+        "recipe": "spec",
+        "files": [
+          "scripts/spec-check.py",
+          "spec/pages/terms.json"
+        ],
+        "ci": ".github/workflows/spec.yml"
+      },
+      "schema": "spec/schema/page.schema.json",
+      "sources": [
+        "docs/design/TRANSLATIONS.md"
+      ],
+      "decisions": [],
+      "notes": "Nova, 2026-12-30: \"important pages like that should also carry formal logical notation clones so they are more easily translated by machines for users needing such\". The check cannot tell if a statement has the meaning of its quote: a second reader does that. The terms page is the trial, and no page of the site shows it."
     }
   ]
 }

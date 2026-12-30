@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=n3xu5
+GenericName=Mail, calendar and files
+Comment=Your n3xu5 mail, calendar and files, opened on this computer
+Exec=n3xu5
+Icon=n3xu5
+Terminal=false
+StartupWMClass=art.n3xu5.desktop
+Categories=Network;Office;Email;Calendar;
+Keywords=mail;calendar;files;drive;

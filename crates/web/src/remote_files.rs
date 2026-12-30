@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use futures_util::TryStreamExt as _;
-use n3xu5_store::remote::{Bucket, Name, Remote};
+use n3xu5_store::remote::{Bucket, Name, PATIENCE, Remote};
 use n3xu5_store::seal::ObjectKey;
 use n3xu5_store::{ChunkStream, Key, Namespace, StoreError};
 use serde::Deserialize;
@@ -36,7 +36,8 @@ pub struct RemoteConfig {
     /// moves once. A nearly full disk doesn't wait.
     #[serde(default = "an_hour")]
     pub after_secs: u32,
-    /// The most bytes of files to keep in the bucket, which someone pays for. 0: no limit.
+    /// The most bytes of files to keep in the bucket, which someone pays for. 0: no limit. Padding (at
+    /// most 3.2%) and what waits there to be deleted come on top.
     #[serde(default)]
     pub most_bytes: u64,
 }
@@ -65,11 +66,17 @@ struct KeyFile {
     read_only: bool,
 }
 
-/// The bucket `c` names. The error never quotes the file, which holds the key.
+/// The bucket `c` names. No error quotes the file, which holds the key.
 pub fn connect(c: &RemoteConfig) -> Result<Remote, String> {
     let at = c.key_file.display();
     let text = std::fs::read_to_string(&c.key_file).map_err(|e| format!("{at}: {e}"))?;
-    let k: KeyFile = toml::from_str(&text).map_err(|e| format!("{at}: {}", e.message()))?;
+    let k: KeyFile = toml::from_str(&text).map_err(|e| {
+        let line = text[..e.span().map_or(0, |s| s.start)]
+            .matches('\n')
+            .count()
+            + 1;
+        format!("{at}: line {line} isn't what this file should have")
+    })?;
     Remote::new(&Bucket {
         endpoint: k.endpoint,
         region: k.region,
@@ -77,6 +84,7 @@ pub fn connect(c: &RemoteConfig) -> Result<Remote, String> {
         key_id: k.key_id,
         key: k.key,
         read_only: k.read_only,
+        patience: PATIENCE,
     })
     .map_err(|e| format!("{at}: {e}"))
 }
@@ -129,6 +137,10 @@ pub async fn open(state: &AppState, r2_key: &str) -> Result<Option<(u64, ChunkSt
     Ok(None)
 }
 
+/// How long the bucket may take to begin its answer. A member waits for it, so a clear answer soon is
+/// better than the client's own patience.
+const ANSWER: Duration = Duration::from_secs(20);
+
 async fn fetch(
     state: &AppState,
     name: &str,
@@ -139,14 +151,13 @@ async fn fetch(
     let key: [u8; 32] = (state.0.seal.open(sealed, &aad(name)))
         .and_then(|k| k.try_into().ok())
         .ok_or(StoreError::Seal)?;
-    remote
-        .get(
-            &Name::parse(name)?,
-            &ObjectKey::from_bytes(key),
-            size as u64,
-        )
-        .await?
-        .ok_or_else(|| StoreError::InvalidKey("nothing at that name in the bucket".into()))
+    let (name, key) = (Name::parse(name)?, ObjectKey::from_bytes(key));
+    match tokio::time::timeout(ANSWER, remote.get(&name, &key, size as u64)).await {
+        Ok(found) => {
+            found?.ok_or_else(|| StoreError::InvalidKey("nothing there by that name".into()))
+        }
+        Err(_) => Err(StoreError::Quiet),
+    }
 }
 
 /// Binds a file's sealed key to its name in the bucket.
@@ -159,62 +170,79 @@ fn aad(name: &str) -> Vec<u8> {
 /// The mover, for as long as the server runs. Nothing to do where there is no bucket, or where this
 /// server may only read it.
 pub async fn run(state: AppState) {
-    if state.0.remote.as_ref().is_none_or(Remote::read_only) {
+    let Some(remote) = &state.0.remote else {
+        return;
+    };
+    if remote.read_only() {
+        tracing::info!("the bucket's key file says read_only: no file moves, and none is hidden");
         return;
     }
+    let mut wait = PAUSE;
     loop {
-        let wait = match turn(&state).await {
-            Ok(0) => 60,
-            Ok(n) => {
-                tracing::info!("moved {n} files");
-                60
+        let went_well = match turn(&state).await {
+            Ok(done) => {
+                if done != Done::default() {
+                    tracing::info!("moved {} files; {} failed", done.moved, done.failed);
+                }
+                done.failed == 0
             }
             Err(e) => {
-                tracing::warn!(%e, "moving files stopped; trying again in five minutes");
-                300
+                tracing::warn!(%e, "moving files stopped");
+                false
             }
         };
-        tokio::time::sleep(Duration::from_secs(wait)).await;
+        wait = next_wait(wait, went_well);
+        tokio::time::sleep(wait).await;
     }
 }
 
-/// Failures in a row that end a turn: one file may be the problem, three are the bucket or the disk.
+const PAUSE: Duration = Duration::from_secs(60);
+/// Each try can leave a copy in the bucket that is paid for until its rule deletes it, so what keeps
+/// failing is tried less and less often.
+const LONGEST_PAUSE: Duration = Duration::from_secs(2 * 3600);
+
+fn next_wait(last: Duration, went_well: bool) -> Duration {
+    match went_well {
+        true => PAUSE,
+        false => (last * 2).min(LONGEST_PAUSE),
+    }
+}
+
+/// Failures of the bucket or the disk in a row that end a turn. One file's own fault never does.
 const GIVE_UP: u32 = 3;
 /// Files looked up at a time.
 const BATCH: i64 = 200;
 
+/// What a turn did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Done {
+    pub moved: u64,
+    /// Files and objects it had to leave as they were.
+    pub failed: u64,
+}
+
 /// Finish what a stopped server left, hide what was deleted, and move every file whose time has
-/// come. One at a time, and never two turns at once. Returns how many moved.
-pub async fn turn(state: &AppState) -> Result<u64, SweepError> {
+/// come. One at a time, and never two turns at once.
+pub async fn turn(state: &AppState) -> Result<Done, SweepError> {
     let (Some(remote), Some(config)) = (&state.0.remote, &state.0.config.files.remote) else {
-        return Ok(0);
+        return Ok(Done::default());
     };
     let db = state.db().await;
-    let mover = Mover {
+    let mut mover = Mover {
         state,
         remote,
         config,
         db: &db,
+        done: Done::default(),
+        in_a_row: 0,
     };
-    // Nobody is copying now, so what says so was cut off; the file is still here.
-    sqlx::query(
-        "UPDATE remote_objects SET state = 'gone', store_key = NULL, sealed_key = NULL
-          WHERE state = 'copying'",
-    )
-    .execute(&db)
-    .await?;
-    let both: Vec<(String, String)> =
-        sqlx::query_as("SELECT name, store_key FROM remote_objects WHERE state = 'both'")
-            .fetch_all(&db)
-            .await?;
-    for (name, store_key) in both {
-        mover.leave(&name, &store_key).await?;
+    mover.settle().await?;
+    match config.home {
+        Home::Remote => mover.out().await?,
+        Home::Server => mover.back().await?,
     }
     mover.hide().await?;
-    match config.home {
-        Home::Remote => mover.out().await,
-        Home::Server => mover.back().await,
-    }
+    Ok(mover.done)
 }
 
 struct Mover<'a> {
@@ -222,29 +250,119 @@ struct Mover<'a> {
     remote: &'a Remote,
     config: &'a RemoteConfig,
     db: &'a SqlitePool,
+    done: Done,
+    in_a_row: u32,
 }
 
 impl Mover<'_> {
-    /// Hide what members deleted. Its key is destroyed already; the bucket's own rule deletes it.
-    async fn hide(&self) -> Result<(), SweepError> {
-        let gone: Vec<String> =
-            sqlx::query_scalar("SELECT name FROM remote_objects WHERE state = 'gone'")
-                .fetch_all(self.db)
-                .await?;
-        for name in gone {
-            self.remote.hide(&Name::parse(&name)?).await?;
-            sqlx::query("DELETE FROM remote_objects WHERE name = ? AND state = 'gone'")
-                .bind(&name)
-                .execute(self.db)
-                .await?;
+    /// Count how one file went. Ends the turn where the bucket or the disk is the trouble, and not
+    /// that file: one bad file must not keep the others from moving.
+    fn count(&mut self, what: &str, went: Result<bool, SweepError>) -> Result<(), SweepError> {
+        let e = match went {
+            Ok(moved) => {
+                self.done.moved += u64::from(moved);
+                self.in_a_row = 0;
+                return Ok(());
+            }
+            Err(SweepError::Store(e)) => e,
+            Err(e) => return Err(e),
+        };
+        self.done.failed += 1;
+        self.in_a_row += u32::from(e.is_the_store());
+        if self.in_a_row == GIVE_UP {
+            return Err(e.into());
+        }
+        tracing::warn!(%e, "{what}");
+        Ok(())
+    }
+
+    /// The files that were on their way when the last server stopped, or when the backup was made
+    /// that this database comes from.
+    async fn settle(&mut self) -> Result<(), SweepError> {
+        let rows: Vec<(String, String, Vec<u8>, i64, bool)> = sqlx::query_as(
+            "SELECT name, store_key, sealed_key, size, state = 'both' FROM remote_objects
+              WHERE state IN ('copying', 'both')",
+        )
+        .fetch_all(self.db)
+        .await?;
+        for (name, store_key, sealed, size, checked) in rows {
+            let went = self
+                .settle_one(&name, &store_key, &sealed, size, checked)
+                .await;
+            self.count("a half-moved file stays as it is", went.map(|()| false))?;
         }
         Ok(())
     }
 
+    async fn settle_one(
+        &self,
+        name: &str,
+        store_key: &str,
+        sealed: &[u8],
+        size: i64,
+        checked: bool,
+    ) -> Result<(), SweepError> {
+        let store = self.state.store().await;
+        let here = store
+            .head(Namespace::Files, &Key::parse(store_key)?)
+            .await?;
+        if here.is_some() && (!checked || self.config.home == Home::Server) {
+            self.forget(name).await?;
+            return Ok(());
+        }
+        if !checked {
+            // Not here: this row may hold the only key to the only copy.
+            digest(fetch(self.state, name, sealed, size).await?).await?;
+            self.set(name, "copying", "both").await?;
+        }
+        self.leave(name, store_key).await
+    }
+
+    /// Whether the row was still in the state `from`, and now is in `to`.
+    async fn set(&self, name: &str, from: &str, to: &str) -> Result<bool, sqlx::Error> {
+        let r = sqlx::query("UPDATE remote_objects SET state = ? WHERE name = ? AND state = ?")
+            .bind(to)
+            .bind(name)
+            .bind(from)
+            .execute(self.db)
+            .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Hide what members deleted. Its key is destroyed already; the bucket's own rule deletes it.
+    async fn hide(&mut self) -> Result<(), SweepError> {
+        let gone: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM remote_objects WHERE state = 'gone'")
+                .fetch_all(self.db)
+                .await?;
+        if gone.is_empty() {
+            return Ok(());
+        }
+        for name in gone {
+            let went = self.hide_one(&name).await;
+            self.count("an object isn't hidden yet", went.map(|()| false))?;
+        }
+        // The write-ahead log keeps old pages, and the keys in them, until it starts afresh.
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(self.db)
+            .await?;
+        Ok(())
+    }
+
+    async fn hide_one(&self, name: &str) -> Result<(), SweepError> {
+        self.remote.hide(&Name::parse(name)?).await?;
+        sqlx::query("DELETE FROM remote_objects WHERE name = ? AND state = 'gone'")
+            .bind(name)
+            .execute(self.db)
+            .await?;
+        Ok(())
+    }
+
     /// Everything to the bucket, the oldest first.
-    async fn out(&self) -> Result<u64, SweepError> {
-        let (mut moved, mut failed, mut last) = (0, 0, (i64::MIN, String::new()));
+    async fn out(&mut self) -> Result<(), SweepError> {
+        let mut last = (i64::MIN, String::new());
         loop {
+            self.hide().await?;
             let wait = match crate::disk::nearly_full(self.state) {
                 true => 0,
                 false => self.config.after_secs,
@@ -263,23 +381,16 @@ impl Mover<'_> {
             .fetch_all(self.db)
             .await?;
             let Some(end) = files.last().cloned() else {
-                return Ok(moved);
+                return Ok(());
             };
             last = end;
             for (_, store_key) in files {
-                match self.copy_out(&store_key).await {
-                    Ok(Some(true)) => (moved, failed) = (moved + 1, 0),
-                    Ok(Some(false)) => failed = 0,
-                    Ok(None) => return Ok(moved),
-                    Err(e) => {
-                        failed += 1;
-                        if failed == GIVE_UP {
-                            return Err(e);
-                        }
-                        tracing::warn!(%e, "a file didn't move; it stays here");
-                    }
-                }
-                self.hide().await?;
+                let went = match self.copy_out(&store_key).await {
+                    Ok(None) => return Ok(()),
+                    Ok(Some(moved)) => Ok(moved),
+                    Err(e) => Err(e),
+                };
+                self.count("a file didn't move; it stays here", went)?;
             }
         }
     }
@@ -309,7 +420,8 @@ impl Mover<'_> {
         let begun = sqlx::query(
             "INSERT INTO remote_objects (name, store_key, sealed_key, size) SELECT ?1, ?2, ?3, ?4
               WHERE EXISTS (SELECT 1 FROM user_files WHERE r2_key = ?2
-                            UNION ALL SELECT 1 FROM group_files WHERE r2_key = ?2)",
+                            UNION ALL SELECT 1 FROM group_files WHERE r2_key = ?2)
+             ON CONFLICT DO NOTHING",
         )
         .bind(name.as_str())
         .bind(store_key)
@@ -341,13 +453,7 @@ impl Mover<'_> {
             self.forget(name.as_str()).await?;
             return Err(e.into());
         }
-        let kept = sqlx::query(
-            "UPDATE remote_objects SET state = 'both' WHERE name = ? AND state = 'copying'",
-        )
-        .bind(name.as_str())
-        .execute(self.db)
-        .await?;
-        if kept.rows_affected() == 0 {
+        if !self.set(name.as_str(), "copying", "both").await? {
             return Ok(Some(false));
         }
         self.leave(name.as_str(), store_key).await?;
@@ -360,10 +466,7 @@ impl Mover<'_> {
         store
             .delete(Namespace::Files, &Key::parse(store_key)?)
             .await?;
-        sqlx::query("UPDATE remote_objects SET state = 'there' WHERE name = ? AND state = 'both'")
-            .bind(name)
-            .execute(self.db)
-            .await?;
+        self.set(name, "both", "there").await?;
         Ok(())
     }
 
@@ -380,9 +483,10 @@ impl Mover<'_> {
     }
 
     /// Everything back to the server, as far as the disk has room.
-    async fn back(&self) -> Result<u64, SweepError> {
-        let (mut moved, mut failed, mut last) = (0, 0, String::new());
+    async fn back(&mut self) -> Result<(), SweepError> {
+        let mut last = String::new();
         loop {
+            self.hide().await?;
             let files: Vec<(String, String, Vec<u8>, i64)> = sqlx::query_as(
                 "SELECT name, store_key, sealed_key, size FROM remote_objects
                   WHERE state = 'there' AND name > ? ORDER BY name LIMIT ?",
@@ -392,28 +496,23 @@ impl Mover<'_> {
             .fetch_all(self.db)
             .await?;
             let Some(end) = files.last() else {
-                return Ok(moved);
+                return Ok(());
             };
             last.clone_from(&end.0);
             for (name, store_key, sealed, size) in files {
                 let Ok(_room) = crate::disk::reserve(self.state, size as u64) else {
-                    return Ok(moved);
+                    return Ok(());
                 };
-                match self.copy_back(&name, &store_key, &sealed, size).await {
-                    Ok(()) => (moved, failed) = (moved + 1, 0),
-                    Err(e) => {
-                        failed += 1;
-                        if failed == GIVE_UP {
-                            return Err(e);
-                        }
-                        tracing::warn!(%e, "a file didn't come back; it stays in the bucket");
-                    }
-                }
-                self.hide().await?;
+                let went = self.copy_back(&name, &store_key, &sealed, size).await;
+                self.count(
+                    "a file didn't come back; it stays in the bucket",
+                    went.map(|()| true),
+                )?;
             }
         }
     }
 
+    /// The seal checks each piece as it comes, and the store syncs the file before it has its name.
     async fn copy_back(
         &self,
         name: &str,
@@ -425,20 +524,10 @@ impl Mover<'_> {
         let at = Key::parse(store_key)?;
         let mut there = fetch(self.state, name, sealed, size).await?;
         let mut up = store.begin(Namespace::Files, &at).await?;
-        let mut sent = Sha256::new();
         while let Some(piece) = there.try_next().await? {
-            sent.update(&piece);
             up.write(piece).await?;
         }
         up.finish().await?;
-        let here = store.get_stream(Namespace::Files, &at).await?;
-        // `None`: deleted this moment, and `forget` finds that too.
-        if let Some((_, here)) = here
-            && digest(here).await? != <[u8; 32]>::from(sent.finalize())
-        {
-            store.delete(Namespace::Files, &at).await?;
-            return Err(StoreError::Seal.into());
-        }
         if !self.forget(name).await? {
             // The member deleted it while it came back.
             store.delete(Namespace::Files, &at).await?;
@@ -455,4 +544,24 @@ async fn digest(bytes: ChunkStream) -> Result<[u8; 32], StoreError> {
         })
         .await?;
     Ok(all.finalize().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_keeps_failing_is_tried_less_and_less_often() {
+        let mut wait = PAUSE;
+        let mut tries = 0;
+        let mut day = Duration::ZERO;
+        while day < Duration::from_secs(24 * 3600) {
+            wait = next_wait(wait, false);
+            day += wait;
+            tries += 1;
+        }
+        assert_eq!(wait, LONGEST_PAUSE);
+        assert!(tries < 20, "{tries} in a day");
+        assert_eq!(next_wait(wait, true), PAUSE);
+    }
 }

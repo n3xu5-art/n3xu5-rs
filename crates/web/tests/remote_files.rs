@@ -97,6 +97,13 @@ async fn states(b: &Box) -> Vec<String> {
         .unwrap()
 }
 
+/// One turn, in which nothing fails; how many files moved.
+async fn moved(b: &Box) -> u64 {
+    let done = turn(&b.state).await.unwrap();
+    assert_eq!(done.failed, 0);
+    done.moved
+}
+
 async fn key_of(b: &Box, id: i64) -> String {
     sqlx::query_scalar("SELECT r2_key FROM user_files WHERE id = ?")
         .bind(id)
@@ -128,7 +135,7 @@ async fn files_move_and_a_member_sees_no_difference() {
     ];
     let list = member(&b.state, "bob").get("/api/files").await.body;
 
-    assert_eq!(turn(&b.state).await.unwrap(), 2);
+    assert_eq!(moved(&b).await, 2);
     assert!(
         b.files().is_empty(),
         "nothing is left here: {:?}",
@@ -156,7 +163,7 @@ async fn files_move_and_a_member_sees_no_difference() {
         );
         assert!(name.len() == 32 && !name.contains('/'));
     }
-    assert_eq!(turn(&b.state).await.unwrap(), 0, "and once is enough");
+    assert_eq!(moved(&b).await, 0, "and once is enough");
 }
 
 #[tokio::test]
@@ -179,7 +186,7 @@ async fn a_group_file_moves_and_its_save_and_its_group_take_it_along() {
             .unwrap();
     };
     put("u/1/one.bin").await;
-    assert_eq!(turn(&b.state).await.unwrap(), 1);
+    assert_eq!(moved(&b).await, 1);
     assert!(
         remote_files::open(&b.state, "u/1/one.bin")
             .await
@@ -193,7 +200,7 @@ async fn a_group_file_moves_and_its_save_and_its_group_take_it_along() {
         .await
         .unwrap();
     assert_eq!(states(&b).await, ["gone"]);
-    assert_eq!(turn(&b.state).await.unwrap(), 1);
+    assert_eq!(moved(&b).await, 1);
     assert_eq!(shown_and_hidden(&b2), (1, 1));
 
     sqlx::query("DELETE FROM groups WHERE id = 77")
@@ -210,10 +217,10 @@ async fn a_new_file_waits_unless_the_disk_is_nearly_full() {
     let b2 = FakeB2::start().await;
     let b = with_bucket(&b2, "after_secs = 3600", false).await;
     let id = upload(&b, "bob", "", &file(1, 1000)).await;
-    assert_eq!(turn(&b.state).await.unwrap(), 0);
+    assert_eq!(moved(&b).await, 0);
     assert_eq!(b2.bin.lock().unwrap().asked.len(), 0);
     *b.state.0.pretend_free.lock().unwrap() = Some(3 << 30);
-    assert_eq!(turn(&b.state).await.unwrap(), 1);
+    assert_eq!(moved(&b).await, 1);
     assert!(download(&b, "bob", id).await.2 == file(1, 1000));
 }
 
@@ -225,7 +232,7 @@ async fn the_operators_limit_stops_the_move_and_nothing_else() {
     for i in 0..3 {
         ids.push(upload(&b, "bob", "", &file(i, 1000)).await);
     }
-    assert_eq!(turn(&b.state).await.unwrap(), 2);
+    assert_eq!(moved(&b).await, 2);
     assert_eq!(b.files().len(), 1);
     for (i, id) in ids.iter().enumerate() {
         assert!(download(&b, "bob", *id).await.2 == file(i as u8, 1000));
@@ -279,7 +286,7 @@ async fn a_save_replaces_the_moved_file() {
     upload(&b, "bob", &format!("&replace={id}"), &file(2, 2000)).await;
     assert!(download(&b, "bob", id).await.2 == file(2, 2000));
     assert_eq!(states(&b).await, ["gone"]);
-    assert_eq!(turn(&b.state).await.unwrap(), 1);
+    assert_eq!(moved(&b).await, 1);
     assert!(download(&b, "bob", id).await.2 == file(2, 2000));
     assert_eq!(shown_and_hidden(&b2), (1, 1));
 }
@@ -291,6 +298,15 @@ async fn deleting_an_account_takes_its_files_out_of_the_bucket() {
     let kept = upload(&b, "root", "", &file(9, 500)).await;
     for i in 0..3 {
         upload(&b, "bob", "", &file(i, 1000)).await;
+    }
+    // One in a group bob owns, which goes with him.
+    let last = "(SELECT MAX(id) FROM user_files)";
+    for q in [
+        "INSERT INTO groups (id, owner_id, kind, name_ct) SELECT 77, id, 'shared', 'x' FROM users WHERE handle = 'bob'".to_string(),
+        format!("INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size, updated_at) SELECT 77, 1, r2_key, 'n', size, 0 FROM user_files WHERE id = {last}"),
+        format!("DELETE FROM user_files WHERE id = {last}"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(q)).execute(&b.state.db().await).await.unwrap();
     }
     turn(&b.state).await.unwrap();
     sqlx::query("UPDATE sessions SET auth_time = unixepoch()")
@@ -365,7 +381,7 @@ async fn a_stop_at_any_moment_loses_nothing_and_leaves_nothing() {
             Err(_) => stops += 1,
             Ok(done) => {
                 done.unwrap();
-                if turn(&b.state).await.unwrap() == 0 {
+                if moved(&b).await == 0 {
                     break;
                 }
             }
@@ -412,14 +428,10 @@ async fn a_damaged_copy_is_found_before_the_file_goes() {
     let b = with_bucket(&b2, "", false).await;
     let id = upload(&b, "bob", "", &file(1, 1000)).await;
     b2.fail(Method::PUT, Fault::Damage);
-    assert_eq!(turn(&b.state).await.unwrap(), 0);
+    assert_eq!(turn(&b.state).await.unwrap().failed, 1);
     assert_eq!(b.files().len(), 1);
     assert!(download(&b, "bob", id).await.2 == file(1, 1000));
-    assert_eq!(
-        turn(&b.state).await.unwrap(),
-        1,
-        "and it moves the next time"
-    );
+    assert_eq!(moved(&b).await, 1, "and it moves the next time");
     assert_eq!(shown_and_hidden(&b2), (1, 1));
 }
 
@@ -474,7 +486,7 @@ async fn when_the_bucket_refuses_everything_members_keep_working() {
     assert!(turn(&b.state).await.is_err(), "the hiding waits");
 
     b2.bin.lock().unwrap().faults.clear();
-    assert_eq!(turn(&b.state).await.unwrap(), 5);
+    assert_eq!(moved(&b).await, 5);
     assert!(download(&b, "bob", away).await.2 == file(1, 1000));
     assert_eq!(states(&b).await, vec!["there"; 6]);
     assert_eq!(shown_and_hidden(&b2).0, 6);
@@ -519,6 +531,138 @@ async fn an_export_with_a_file_that_cant_be_read_breaks_off() {
     assert!(export().await.is_err());
 }
 
+#[tokio::test]
+async fn a_restored_backup_keeps_the_files_that_were_on_their_way() {
+    let b2 = FakeB2::start().await;
+    let b = with_bucket(&b2, "", false).await;
+    let id = upload(&b, "bob", "", &file(1, 1000)).await;
+    let lost = upload(&b, "bob", "", &file(2, 1000)).await;
+    turn(&b.state).await.unwrap();
+    // The database was copied while they were being sent, and the disk after they had gone. One of
+    // them never arrived.
+    let db = b.state.db().await;
+    sqlx::query("UPDATE remote_objects SET state = 'copying'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let name: String = sqlx::query_scalar("SELECT name FROM remote_objects WHERE store_key = ?")
+        .bind(key_of(&b, lost).await)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    b2.bin.lock().unwrap().objects.remove(&name);
+    let done = turn(&b.state).await.unwrap();
+    assert_eq!((done.moved, done.failed), (0, 1));
+    assert!(download(&b, "bob", id).await.2 == file(1, 1000));
+    assert_eq!(
+        states(&b).await,
+        ["copying", "there"],
+        "its key is kept, in case"
+    );
+    assert_eq!(shown_and_hidden(&b2), (1, 0));
+}
+
+#[tokio::test]
+async fn bad_files_do_not_keep_the_good_ones_from_moving() {
+    let b2 = FakeB2::start().await;
+    let b = with_bucket(&b2, "", false).await;
+    let mut ids = Vec::new();
+    for i in 0..9 {
+        ids.push(upload(&b, "bob", "", &file(i, 1000)).await);
+    }
+    for _ in 0..4 {
+        b2.fail(Method::PUT, Fault::Damage);
+    }
+    let done = turn(&b.state).await.unwrap();
+    assert_eq!((done.moved, done.failed), (5, 4));
+    assert_eq!(moved(&b).await, 4);
+
+    // And home, with some of them gone from the bucket: the first four it will ask for.
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM remote_objects ORDER BY name LIMIT 4")
+            .fetch_all(&b.state.db().await)
+            .await
+            .unwrap();
+    for name in &names {
+        b2.bin.lock().unwrap().objects.remove(name);
+    }
+    let home = restarted(&b, &b2, "home = \"server\"", false).await;
+    let done = turn(&home.state).await.unwrap();
+    assert_eq!((done.moved, done.failed), (5, 4));
+    assert_eq!(b.files().len(), 5);
+}
+
+/// The seal can't tell this one: the bucket's copy is whole, and the file here isn't what was sent.
+#[tokio::test]
+async fn a_file_that_reads_differently_the_second_time_stays() {
+    let b2 = FakeB2::start().await;
+    let b = with_bucket(&b2, "", false).await;
+    upload(&b, "bob", "", &file(1, 1000)).await;
+    b2.fail(Method::GET, Fault::Slow(Duration::from_millis(400)));
+    let state = b.state.clone();
+    let moving = tokio::spawn(async move { turn(&state).await });
+    while b2.count(&Method::GET) == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    std::fs::write(&b.files()[0], file(2, 1000)).unwrap();
+    assert_eq!(moving.await.unwrap().unwrap().failed, 1);
+    assert_eq!(std::fs::read(&b.files()[0]).unwrap(), file(2, 1000));
+}
+
+#[tokio::test]
+async fn a_deleted_files_key_is_nowhere_on_the_disk() {
+    let b2 = FakeB2::start().await;
+    let b = with_bucket(&b2, "", false).await;
+    let id = upload(&b, "bob", "", &file(1, 1000)).await;
+    turn(&b.state).await.unwrap();
+    let sealed: Vec<u8> = sqlx::query_scalar("SELECT sealed_key FROM remote_objects")
+        .fetch_one(&b.state.db().await)
+        .await
+        .unwrap();
+    let on_disk = || {
+        ["n3xu5.db", "n3xu5.db-wal"].iter().any(|f| {
+            let bytes = std::fs::read(b.dir.join(f)).unwrap_or_default();
+            bytes.windows(sealed.len()).any(|w| w == sealed)
+        })
+    };
+    assert!(on_disk());
+    delete(&b, "bob", id).await;
+    turn(&b.state).await.unwrap();
+    assert!(!on_disk());
+}
+
+/// Files go out and come home again and again while a member reads them.
+#[tokio::test]
+async fn a_member_who_reads_while_files_move_always_gets_the_file() {
+    let b2 = FakeB2::start().await;
+    let away = with_bucket(&b2, "", false).await;
+    let home = restarted(&away, &b2, "home = \"server\"", false).await;
+    let mut ids = Vec::new();
+    for i in 0..3u8 {
+        ids.push((upload(&away, "bob", "", &file(i, 1000)).await, i));
+    }
+    let (out, back) = (away.state.clone(), home.state.clone());
+    let moving = tokio::spawn(async move {
+        for _ in 0..25 {
+            assert_eq!(turn(&out).await.unwrap().moved, 3);
+            assert_eq!(turn(&back).await.unwrap().moved, 3);
+        }
+    });
+    let mut reads = 0;
+    while !moving.is_finished() {
+        for (id, i) in &ids {
+            let (status, _, got) = download(&away, "bob", *id).await;
+            assert!(
+                status == StatusCode::OK && got == file(*i, 1000),
+                "{status} after {reads}"
+            );
+            reads += 1;
+        }
+    }
+    moving.await.unwrap();
+    assert!(reads > 50, "{reads}");
+}
+
 // ── the way back, and copies of the server ────────────────────────────────────────────────
 
 #[tokio::test]
@@ -535,16 +679,39 @@ async fn files_come_home_and_leave_the_bucket() {
     let home = restarted(&b, &b2, "home = \"server\"", false).await;
     // Room for the first only: the guard keeps 2 GiB.
     *home.state.0.pretend_free.lock().unwrap() = Some(2 << 30);
-    assert_eq!(turn(&home.state).await.unwrap(), 0);
+    assert_eq!(moved(&home).await, 0);
     *home.state.0.pretend_free.lock().unwrap() = None;
-    assert_eq!(turn(&home.state).await.unwrap(), 3);
+    assert_eq!(moved(&home).await, 3);
     assert_eq!(b.files().len(), 3);
     assert!(states(&b).await.is_empty());
     assert_eq!(shown_and_hidden(&b2), (0, 4));
     for (i, id) in ids.iter().enumerate() {
         assert!(download(&home, "bob", *id).await.2 == file(i as u8, 1000));
     }
-    assert_eq!(turn(&home.state).await.unwrap(), 0, "and they stay");
+    assert_eq!(moved(&home).await, 0, "and they stay");
+}
+
+#[tokio::test]
+async fn coming_home_keeps_a_file_that_is_still_here() {
+    let b2 = FakeB2::start().await;
+    let b = with_bucket(&b2, "", false).await;
+    let id = upload(&b, "bob", "", &file(1, 1000)).await;
+    turn(&b.state).await.unwrap();
+    let key = Key::parse(&key_of(&b, id).await).unwrap();
+    let store = b.state.store().await;
+    store
+        .put(Namespace::Files, &key, file(1, 1000).into())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE remote_objects SET state = 'both'")
+        .execute(&b.state.db().await)
+        .await
+        .unwrap();
+    // The bucket has lost it, which is why the operator is leaving.
+    b2.bin.lock().unwrap().objects.clear();
+    let home = restarted(&b, &b2, "home = \"server\"", false).await;
+    turn(&home.state).await.unwrap();
+    assert!(download(&home, "bob", id).await.2 == file(1, 1000));
 }
 
 #[tokio::test]
@@ -591,7 +758,7 @@ async fn a_copy_that_may_only_read_reads_and_changes_nothing() {
     )
     .await
     .unwrap();
-    assert!(turn(&copy.state).await.is_err());
+    let _ = turn(&copy.state).await;
     assert_eq!(writes(&b2), before);
     assert!(download(&copy, "bob", kept).await.2 == file(1, 1000));
 }
@@ -627,12 +794,18 @@ async fn a_server_that_lost_its_bucket_setting_or_key_does_not_start() {
         "a server without a bucket is as it was"
     );
     assert!(error(true).await.contains("b2.toml"), "no key file");
-    std::fs::write(&key, "endpoint = \"x\"\nkey = \"the-secret\"\nregio = 1").unwrap();
-    let e = error(true).await;
-    assert!(
-        e.contains("[files.remote]") && !e.contains("the-secret"),
-        "{e}"
-    );
+    for wrong in ["regio = 1", "key = 987654321", "read_only = \"987654321\""] {
+        std::fs::write(&key, format!("endpoint = \"x\"\n{wrong}")).unwrap();
+        let e = error(true).await;
+        assert!(
+            e.contains("b2.toml: line 2") || wrong.starts_with("regio"),
+            "{e}"
+        );
+        assert!(
+            e.contains("[files.remote]") && !e.contains("987654321"),
+            "{e}"
+        );
+    }
     std::fs::write(
         &key,
         format!(

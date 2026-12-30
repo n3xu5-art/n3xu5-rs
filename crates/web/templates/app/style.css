@@ -30,6 +30,9 @@ tr.unread td:first-child{box-shadow:inset 2px 0 var(--accent2)}
 form.bare{background:none;border:0;padding:0;margin:0}
 .mail-tools{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.6rem 0}.mail-tools button{padding:.3rem .8rem;font-size:.78rem}
 .mail-tabs{display:flex;gap:1rem;flex-wrap:wrap;font-size:.8rem;margin:.6rem 0}.mail-tabs a{color:var(--dim);text-decoration:none}.mail-tabs a.on{color:var(--accent);border-bottom:1px solid var(--accent2)}
+#msg-subj{font-size:1.1rem;text-transform:none;letter-spacing:0;color:var(--fg);overflow-wrap:anywhere}#msg-body{font-size:.88rem;line-height:1.55;color:var(--fg)}
+.mail-name{display:block;color:var(--fg);text-decoration:none;overflow-wrap:anywhere}.mail-name strong{display:block;font-weight:inherit}.mail-name span{color:var(--dim)}tr.unread .mail-name span{color:var(--fg)}.mail-name:hover span,.mail-name:focus-visible span{color:var(--accent);text-decoration:underline}
+td time[data-short]{white-space:nowrap;color:var(--dim)}table.stack[hidden],.pager[hidden]{display:none!important}
 .pager{display:flex;justify-content:space-between;font-size:.82rem;margin:.6rem 0}
 td.chk{width:1.6rem}td.chk input{width:auto}
 .post{display:grid;grid-template-columns:9.5rem minmax(0,1fr);border:1px solid var(--border);background:var(--bg2);margin:.7rem 0}

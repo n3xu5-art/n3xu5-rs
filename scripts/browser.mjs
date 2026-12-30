@@ -163,11 +163,20 @@ async function withScripts() {
     await picture('mail');
   });
   await step('read a message', async () => {
-    await press('Dinner on Friday?', 'tr[data-id] a');
+    await press('Rosa Dinner on Friday?', 'tr[data-id] a');
     await sees('I found a new noodle place.', '#msg-body');
     await control(w.REPLY);
     await named(CONTROLS);
     await picture('message');
+  });
+  await step('search, and a link in a message', async () => {
+    await go(SITE + '/mail');
+    await type(await one('#mail-search'), 'library book');
+    await sees('1 found in all 5 messages.', '#mail-found');
+    await picture('search');
+    await press('City Library A book you asked for is here', 'tr[data-id] a');
+    await control('https://library.example/holds?id=7', '#msg-body a');
+    await named(CONTROLS + ', input:not([type=hidden])');
   });
   await step('Drive shows the files', async () => {
     await go(SITE + '/drive');

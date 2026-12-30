@@ -39,6 +39,8 @@ words! {
     COMPOSE = "compose";
     INBOX = "inbox";
     UNREAD = "unread";
+    SEARCH_MAIL = "search senders and subjects";
+    LOOK_AT_OLDER = "look at older messages";
     REPLY = "reply";
     MARK_UNREAD = "mark unread";
     TO = "to";

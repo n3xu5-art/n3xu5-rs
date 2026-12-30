@@ -333,7 +333,7 @@ fn a_size_reads_the_same_in_the_scripts() {
         .collect();
     let script = "return a.sizes.map(t.size)";
     let args = serde_json::json!({ "sizes": sizes });
-    let theirs = common::node::browser("size.mjs", script, &args, "UTC");
+    let theirs = common::node::browser("shared.mjs", script, &args, "UTC");
     let ours: Vec<String> = sizes.iter().map(|&b| n3xu5_core::words::size(b)).collect();
     assert_eq!(theirs, serde_json::json!(ours));
 }

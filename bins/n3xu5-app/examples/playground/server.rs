@@ -192,7 +192,7 @@ const LETTERS: &[(i64, bool, &str, &str, &str)] = &[
         false,
         "City Library <no-reply@library.example>",
         "A book you asked for is here",
-        "Your hold is ready until Saturday.\n\nThe Dispossessed, Ursula K. Le Guin",
+        "Your hold is ready until Saturday (https://library.example/holds?id=7).\n\nThe Dispossessed, Ursula K. Le Guin",
     ),
     (
         27,

@@ -31,8 +31,8 @@ export function asksIn(source) {
 export const wordsIn = (source) => new Set([...source.matchAll(/^ {4}([A-Z][A-Z0-9_]*) = "/gm)].map((m) => m[1]));
 
 /// The names that `source` takes from the shared ones: `words::NAME` in Rust, `w.NAME` or an import in a script.
-export const usedIn = (source) => new Set([...source.matchAll(/\b(?:words::|w\.)([A-Z][A-Z0-9_]*)|import \{ ([A-Z][A-Z0-9_, ]*) \} from '\/words\.mjs'/g)]
-  .flatMap((m) => (m[1] ?? m[2]).split(', ')));
+export const usedIn = (source) => new Set([...source.matchAll(/\b(?:words::|w\.)([A-Z][A-Z0-9_]*)|import \{ ([\w, ]+) \} from '\/words\.mjs'/g)]
+  .flatMap((m) => (m[1] ?? m[2]).split(', ')).filter((name) => name === name.toUpperCase()));
 
 /// The buttons with a name of their own.
 export const ownButtons = (source) => new Set([
@@ -114,7 +114,7 @@ function selfTest() {
   const words = wordsIn('words! {\n    SAVE = "save";\n    SEND = "send";\n}\n');
   const same = 'words::SAVE words::SEND';
   const byName = [
-    ['', same, "import { SAVE } from '/words.mjs'; w.SEND", 0],
+    ['', same, "import { SAVE, size } from '/words.mjs'; w.SEND", 0],
     ['', same, 'words::SAVE', 1],
     ['`SEND`', same, 'words::SAVE', 0],
     ['', 'words::SAVE', 'w.SAVE', 1],

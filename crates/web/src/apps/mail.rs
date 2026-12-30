@@ -54,6 +54,12 @@ fn get_param<'a>(q: &'a [(String, String)], k: &str) -> Option<&'a str> {
     q.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str())
 }
 
+/// A time that `datefmt.mjs` shows as the member chose; UTC without scripts. `short` is for a list.
+fn time(t: i64, short: bool) -> String {
+    let short = if short { " data-short" } else { "" };
+    format!("<time data-unix=\"{t}\"{short}>{} UTC</time>", minute(t))
+}
+
 /// `new Date(t * 1000).toISOString().slice(0, 16).replace('T', ' ')`.
 pub(crate) fn minute(t: i64) -> String {
     let p = super::jsdate::parts(t);
@@ -435,6 +441,7 @@ async fn inbox(
         .iter()
         .map(|m| {
             let d = format!("{} UTC", minute(m.received_at));
+            let at = time(m.received_at, true);
             let em = m
                 .enc_meta
                 .as_deref()
@@ -442,7 +449,7 @@ async fn inbox(
                 .map(|s| base64::engine::general_purpose::STANDARD.encode(s.as_bytes()))
                 .unwrap_or_default();
             format!(
-                "<tr class=\"{}\" data-id=\"{id}\" data-enc=\"{em}\"><td class=\"chk\"><input type=\"checkbox\" name=\"id\" value=\"{id}\" aria-label=\"select message received {d}\"></td><td class=\"subj-col\">{d}</td><td>{} KB</td><td>{}</td><td><a href=\"/mail/dl?id={id}\">download .gpg →</a></td></tr>",
+                "<tr class=\"{}\" data-id=\"{id}\" data-enc=\"{em}\"><td class=\"chk\"><input type=\"checkbox\" name=\"id\" value=\"{id}\" aria-label=\"select message received {d}\"></td><td class=\"subj-col\">an encrypted message, {} KB</td><td>{at}</td><td>{}</td><td><a href=\"/mail/dl?id={id}\">download .gpg →</a></td></tr>",
                 if m.read != 0 { "" } else { "unread" },
                 to_fixed(m.size as f64 / 1024.0, 1),
                 if m.read != 0 { "" } else { "<span class=\"ok\">new</span>" },
@@ -485,7 +492,7 @@ async fn inbox(
     };
     let last = last
         .filter(|&l| l != 0)
-        .map(|l| format!("{} UTC", minute(l)))
+        .map(|l| time(l, false))
         .unwrap_or_default();
     let plural = |n: i64| if n == 1 { "" } else { "s" };
     let summary = if trash {
@@ -599,7 +606,7 @@ async fn inbox(
         String::new()
     } else {
         format!(
-            "<form class=\"bare\" method=\"post\" action=\"/mail/act\">{tools}<table class=\"stack\"><tr><th scope=\"col\" aria-label=\"select\"></th><th scope=\"col\" class=\"subj-col\">received</th><th scope=\"col\">size</th><th scope=\"col\">status</th><th scope=\"col\">open</th></tr>{list}</table></form>{pager}"
+            "<form class=\"bare\" method=\"post\" action=\"/mail/act\">{tools}<table class=\"stack\"><tr><th scope=\"col\" aria-label=\"select\"></th><th scope=\"col\" class=\"subj-col\">message</th><th scope=\"col\">received</th><th scope=\"col\">status</th><th scope=\"col\">open</th></tr>{list}</table></form>{pager}"
         )
     };
     let body = format!(
@@ -613,7 +620,7 @@ async fn inbox(
   <a href=\"{l_sort}\">sort: {sort_label}</a>
 </nav>
 {reader}
-{empty}{table}
+{search}{empty}{table}
 {script}",
         handle = esc(&sess.handle),
         compose = words::COMPOSE,
@@ -646,6 +653,15 @@ async fn inbox(
             "oldest first"
         } else {
             "newest first"
+        },
+        search = if js && !rows.is_empty() {
+            "<div id=\"mail-find\" data-trash=\"{t}\" data-unread=\"{u}\" hidden><input type=\"search\" id=\"mail-search\" aria-label=\"{s}\" placeholder=\"{s}\"><p class=\"hint\" id=\"mail-found\" role=\"status\"></p><button type=\"button\" id=\"mail-older\" hidden>{older}</button></div>"
+                .replace("{t}", if trash { "1" } else { "" })
+                .replace("{u}", if unread_only { "1" } else { "" })
+                .replace("{s}", words::SEARCH_MAIL)
+                .replace("{older}", words::LOOK_AT_OLDER)
+        } else {
+            String::new()
         },
         script = if js {
             "<script src=\"/mail.mjs\" type=\"module\"></script>"

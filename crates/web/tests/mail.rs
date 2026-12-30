@@ -391,3 +391,49 @@ async fn attachments_go_with_the_message_and_are_encrypted_with_it() {
         .await;
     assert!(r.body.contains("add them again"), "{}", r.body);
 }
+
+#[tokio::test]
+async fn the_list_gives_times_that_the_browser_can_turn_into_the_members_own() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    sqlx::query("UPDATE mail_objects SET received_at = 1798658160 WHERE id = 1")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let page = alice.get("/mail").await.body;
+    // Without scripts it stays as it is, and says which zone.
+    let time = "<time data-unix=\"1798658160\" data-short>2026-12-30 19:16 UTC</time>";
+    assert!(page.contains(time), "{page}");
+    assert!(page.contains("<time data-unix=\"1798658160\">2026-12-30 19:16 UTC</time>"));
+}
+
+#[test]
+fn the_links_in_a_message_are_cut_as_the_app_cuts_them() {
+    let body = "See https://a.example/x?y=1&z=2, (https://b.example/p_(q)) and\n\
+                <http://c.example>. Again https://a.example/x?y=1&z=2! Not ftp://d.example, \
+                javascript:alert(1) or https:// alone; (https://e.example/f).";
+    let parts = common::node::browser(
+        "shared.mjs",
+        "return t.splitLinks(a.body)",
+        &serde_json::json!({ "body": body }),
+        "UTC",
+    );
+    let parts: Vec<String> = serde_json::from_value(parts).unwrap();
+    assert_eq!(parts.concat(), body, "nothing is lost");
+    let links: Vec<&str> = parts
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        links,
+        [
+            "https://a.example/x?y=1&z=2",
+            "https://b.example/p_(q)",
+            "http://c.example",
+            "https://a.example/x?y=1&z=2",
+            "https://e.example/f"
+        ]
+    );
+}

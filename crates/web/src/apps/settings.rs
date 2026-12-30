@@ -32,7 +32,7 @@ pub fn routes() -> Router<AppState> {
 
 /// The shared names (`n3xu5_core::words`) for the website's scripts, and `size`.
 async fn words_module() -> Response {
-    let js = words::module() + include_str!("../../static-pages/size.mjs");
+    let js = words::module() + include_str!("../../static-pages/shared.mjs");
     ([(CONTENT_TYPE, "text/javascript; charset=utf-8")], js).into_response()
 }
 

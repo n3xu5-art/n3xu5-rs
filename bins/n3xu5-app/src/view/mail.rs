@@ -52,7 +52,7 @@ fn list(app: &mut App, ui: &mut Ui) {
         }
     });
     let width = ui.available_width();
-    search(ui, "search senders and subjects", &mut app.mail.find, width);
+    search(ui, words::SEARCH_MAIL, &mut app.mail.find, width);
     ui.checkbox(&mut app.mail.only_unread, words::UNREAD);
     let Some(all) = app.mail.letters.as_ref().map(Vec::len) else {
         ui.label(dim(ui, "Your messages are on their way."));
@@ -77,7 +77,7 @@ fn list(app: &mut App, ui: &mut Ui) {
                 ui,
                 format!("The app looked at the {all} newest messages."),
             ));
-            older = ui.button("look at older messages").clicked();
+            older = ui.button(words::LOOK_AT_OLDER).clicked();
         }
         if older {
             app.older_letters();

@@ -51,19 +51,36 @@ function formatter(withTime) {
   return new Intl.DateTimeFormat(locale, options);
 }
 
+// In a list, as in the desktop app: the time for today, else the day, with the year if it's another.
+// A format that the member picked shows every day in full.
+function short(date) {
+  const parts = (t, fields) => new Intl.DateTimeFormat('en', { timeZone, ...fields }).format(t);
+  const day = { year: 'numeric', month: 'numeric', day: 'numeric' };
+  if (parts(date, day) === parts(new Date(), day)) {
+    return new Intl.DateTimeFormat(locale, { timeZone, numberingSystem, hour: 'numeric', minute: '2-digit', hour12 }).format(date);
+  }
+  const thisYear = parts(date, { year: 'numeric' }) === parts(new Date(), { year: 'numeric' });
+  if (dateFormat !== 'auto' || calendar !== 'gregory' || !thisYear) return formatter(false).format(date);
+  return new Intl.DateTimeFormat(locale, { timeZone, numberingSystem, month: 'short', day: 'numeric' }).format(date);
+}
+
 // Every printed time: replace the server's UTC text with the member's skin.
-for (const el of document.querySelectorAll('time[data-unix]')) {
-  const unix = Number(el.dataset.unix);
-  if (!Number.isFinite(unix)) continue;
-  try {
-    el.textContent =
-      dateFormat === 'unix'
-        ? String(unix)
-        : formatter(true).format(new Date(unix * 1000));
-  } catch {
-    // An unknown zone or calendar: keep the server's text.
+export function showTimes(root) {
+  for (const el of root.querySelectorAll('time[data-unix]')) {
+    const unix = Number(el.dataset.unix);
+    if (!Number.isFinite(unix)) continue;
+    try {
+      const date = new Date(unix * 1000);
+      const full = dateFormat === 'unix' ? String(unix) : formatter(true).format(date);
+      const inList = el.hasAttribute('data-short') && dateFormat !== 'unix';
+      el.textContent = inList ? short(date) : full;
+      if (inList) el.title = full;
+    } catch {
+      // An unknown zone or calendar: keep the server's text.
+    }
   }
 }
+showTimes(document);
 
 // Month-grid days: add the chosen calendar's day number beside the Gregorian one.
 if (calendar !== 'gregory' || numberingSystem !== 'latn') {

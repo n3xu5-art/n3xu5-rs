@@ -38,7 +38,7 @@ request, or a short row of them.
 |---|---|---|
 | **W-1** | One source for the words, the colors and the sizes (`crates/core/src/words.rs`, `look.rs`). Both sides read it. The app takes the names of the website, and Drive takes small letters. Done. | both |
 | **W-2** | The app has the look of the website: square corners and the same buttons (done), and Obel Mono (after #175, which changes the app's fonts). | app |
-| **W-3** | The mail list on the website shows the sender first, in the member's own time, with a search. | website |
+| **W-3** | The mail list on the website shows the sender first, in the member's own time, with a search. Links in a message open. Done. | website |
 | **W-4** | Change and delete an event on the website's normal calendar. | website |
 | **W-5** | The settings follow the member into the app. | app, one new route |
 | **W-6** | Files with a letter from the app. | app |
@@ -75,7 +75,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Colors | violet, dark | the same numbers, from the same place | same | | |
 | Shape | square corners, buttons with an edge and no fill | the same; the main button of a screen has a weak color behind it | same | | |
 | Names of places, buttons and labels | small letters (Nova, 2026-12-30); a full sentence has its capitals | the same names, from the same place | same | | |
-| Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "look at older messages", "show older messages", "more" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
+| Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "show older messages", "more" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
 | Size of a file | 1 KB is 1,024 bytes | the same | same | | |
 | Light and dark | the member chooses a look in settings, dark if they do not | as the computer is set | gap | W-5 | `/theme.css` |
 | Page for each place, or one window | one page for each place, links at the top | one window, tabs at the top, the list beside the message | on purpose | A window is the habit on a computer. W-8 brings the list beside the message to wide screens | |
@@ -99,13 +99,13 @@ W-11 use the code that is there now. Their test vectors help that work later.
 
 | | Website | App | State | Next, or why | Code |
 |---|---|---|---|---|---|
-| The list | the date is first, the sender is in the small line, times are UTC, 50 on a page | sender, subject and local time; older ones by a button | gap | W-3 | `/mail` `/api/mail/list` `Ask::Letters` |
-| Search | none | senders and subjects | gap | W-3 | |
+| The list | sender, subject and the member's own time; 50 on a page | sender, subject and local time; older ones by a button | same | | `/mail` `/api/mail/list` `Ask::Letters` |
+| Search | senders and subjects, in the newest 200 and then older ones by a button; needs scripts, because only the browser can open them | senders and subjects | same | | |
 | Only unread | a tab with a number | a box to tick, the number is on the tab "Mail" | same | | |
 | Oldest first | yes | no | gap | W-7 | |
 | Read a message | opens above the list, and the list goes down | opens beside the list | gap | W-8 | `/api/mail/obj` `/api/mail/read` `Ask::Letter` |
 | Markdown in a message | "render Markdown" shows it | plain text only | gap | W-7 | |
-| Links in a message | plain text, nothing to press | a list of links under the message | gap | W-3 | `Ask::Link` |
+| Links in a message | in the text, with the whole address | a list of links under the message, with the whole address | same | | `Ask::Link` |
 | Files in a message | save each one | the same | same | | `/api/mail/attachments` `Ask::SaveAttachment` |
 | Mark unread, trash, restore | one or many; also "mark read" | one | gap | W-7 | `Ask::Mark` |
 | Undo after trash | yes | yes | same | | |

@@ -63,9 +63,10 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
 
 `purge::keep_less`, hourly. The times are `[limits.retention]`'s. The tests are in `tests/purge.rs`.
 
-- A closed or resolved ticket goes, words, contact and all, 30 days after its last change. Two kinds stay:
-  one behind a safety event (preserved, 18 U.S.C. § 2258A(h); **for counsel:** how long), and one whose
-  upheld report still slows a member, who may contest it.
+- A closed or resolved ticket goes, words, contact and all, 30 days after its last change. Three kinds stay:
+  one behind a safety event (preserved, 18 U.S.C. § 2258A(h); **for counsel:** how long), one whose
+  upheld report still slows a member, who may contest it, and a report of an intimate image that nobody
+  has decided on.
 - Used and expired invites go after 30 days, and an account forgets who invited it once it is finished.
 - The words of a deleted post or thread go within the hour.
 - A last sign-in is kept as the Monday of its week.
@@ -96,6 +97,8 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
 - **What a report points at is worked out by machine** when it is sent, so a new handle doesn't dodge it. An
   unpublished page is given only as its member. One button hides a page or site without anyone looking. Its owner is told, and can still change or delete it, and write to us. Reports of child
   abuse keep their own path (CP-11): held at once, preserved, never shown.
+- **Reports of an intimate image** (`apps/intimate.rs`, INTIMATE-IMAGES.md) are hidden at once by machine, and
+  an admin decides in 48 hours. The report is not connected to an account, also if the person is signed in.
 - **A personal calendar can be sealed** (`sealed_cal.rs`, `/cal/sealed`). Each private event is encrypted in the
   member's browser under their data key, times and repeats inside, and the server then takes no private event for
   that calendar in the open. It's a choice, because it costs: no page without JavaScript, no feed for other

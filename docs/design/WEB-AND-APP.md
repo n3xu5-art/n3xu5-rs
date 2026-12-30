@@ -98,6 +98,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Text size | a setting | the zoom of the window (Ctrl and +) | gap | W-5 | |
 | Forum | its own site | opens it in the browser | same | | `Ask::Forum` |
 | A new version | always the newest one | the app says that it is there, and gets it on a press (Windows, Mac, AppImage). Else the system does it | on purpose | a website has no version on the computer | `Ask::LookForNew` `Ask::GetNew` `Ask::OpenNew` |
+| Report a problem or an intimate image | `/report`, linked on the front page and on each page of a member | opens it in the browser, from the account menu | same | the page works with scripts off and with no account | `Ask::Page` |
 
 ### 3.3 Mail
 

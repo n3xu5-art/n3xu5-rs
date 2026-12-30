@@ -155,7 +155,7 @@ fn inside(image: &[u8]) -> String {
     format!("<p>me</p><img src=\"data:image/png;base64,{b}\">")
 }
 
-fn answers<'a>(where_: &'a str) -> Vec<(&'a str, &'a str)> {
+fn answers(where_: &str) -> Vec<(&str, &str)> {
     vec![
         ("where", where_),
         ("who", "me"),

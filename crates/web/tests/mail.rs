@@ -437,3 +437,68 @@ fn the_links_in_a_message_are_cut_as_the_app_cuts_them() {
         ]
     );
 }
+
+#[tokio::test]
+async fn the_app_sends_files_with_a_message_too() {
+    let (_, state) = Client::new().await;
+    let (secret, public) = key();
+    let db = state.db().await;
+    sqlx::query("UPDATE users SET pgp_pubkey = ?, role = 'crew' WHERE handle = 'bob'")
+        .bind(&public)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO crew_emails (address, user_id, forward_to) SELECT 'bob@n3xu5.art', id, 'bob@example.org' FROM users WHERE handle = 'bob'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let mut alice = member(&state, "alice");
+    let mut bob = member(&state, "bob");
+    let attach = async |c: &mut Client, origin: &str, files: &[(&str, &[u8])]| {
+        let (ct, body) = multipart(&[], "attach", files);
+        let post = Request::post("/api/mail/attach")
+            .header("content-type", ct)
+            .header("origin", origin);
+        c.send(post, Body::from(body)).await
+    };
+    let send = async |c: &mut Client, att: &str| {
+        let letter = serde_json::json!({ "to": "bob@n3xu5.art", "body": "see", "att": att });
+        let post = Request::post("/api/mail/send").header("content-type", "application/json");
+        c.send(post, Body::from(letter.to_string())).await
+    };
+    let ours = "https://n3xu5.art";
+    let r = attach(
+        &mut alice,
+        ours,
+        &[("a.txt", b"plain words"), ("b.bin", &[0, 255])],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let att = cap(&r.body, r#""att":"([^"]+)""#);
+
+    // Nobody else can send them, and they go once.
+    assert_eq!(send(&mut bob, &att).await.status, StatusCode::GONE);
+    let r = send(&mut alice, &att).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(send(&mut alice, &att).await.status, StatusCode::GONE);
+    let sent = state.0.mailer.outbox();
+    assert_eq!(sent.len(), 1);
+    let files = &sent[0].attachments;
+    let encrypted = r.body.contains(r#""encrypted":true"#);
+    assert!(encrypted, "{}", r.body);
+    assert_eq!(files[0].filename, "a.txt.pgp");
+    let plain = n3xu5_pgp::decrypt_binary(&files[1].bytes, &secret, PASS).unwrap();
+    assert_eq!(plain, [0, 255]);
+
+    // Another site can't, nor somebody who is not signed in; and there must be a file.
+    let evil = attach(&mut alice, "https://evil.example", &[("a", b"a")]).await;
+    assert_eq!(evil.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        attach(&mut alice, ours, &[]).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    let mut nobody = Client::on(&state);
+    nobody.host = COOP.into();
+    let r = attach(&mut nobody, ours, &[("a", b"a")]).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}

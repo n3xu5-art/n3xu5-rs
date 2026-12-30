@@ -502,7 +502,12 @@ fn a_letter_opens_and_is_read() {
     assert!(says(&w, "Not encrypted"));
     press(&mut w, "send");
     let sent = asked(&mut w);
-    let [Ask::Send { to, subject, body }] = sent.as_slice() else {
+    let [
+        Ask::Send {
+            to, subject, body, ..
+        },
+    ] = sent.as_slice()
+    else {
         panic!("{sent:?}");
     };
     assert_eq!(
@@ -896,24 +901,60 @@ fn a_transfer_shows_how_far_it_is_and_stops() {
     assert!(w.state().files.transfers.is_empty());
 }
 
+#[derive(Debug)]
+struct Dropped(PathBuf);
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
+    }
+}
+
+fn drop_in(w: &mut Window, path: &str) {
+    let file = Arc::new(Dropped(PathBuf::from(path)));
+    w.input_mut().dropped_files.push(file);
+    settle(w);
+}
+
+#[test]
+fn files_go_with_a_message() {
+    let mut w = home();
+    press(&mut w, "compose");
+    asked(&mut w);
+    press(&mut w, "attach files");
+    assert_eq!(names(&asked(&mut w)), ["ChooseAttachments"]);
+    let chosen = ["/x/lease.pdf", "/x/plan.png"].map(PathBuf::from).to_vec();
+    answer(
+        &mut w,
+        Ask::ChooseAttachments,
+        Answer::Chosen(chosen.clone()),
+    );
+    // The same one again is still one, and a file can be dropped on the window.
+    answer(&mut w, Ask::ChooseAttachments, Answer::Chosen(chosen));
+    drop_in(&mut w, "/x/notes.txt");
+    press(&mut w, "take plan.png out of the message");
+    assert!(w.state().mail.writing.as_ref().unwrap().has_words());
+
+    type_in(&mut w, "to", "rosa@example.net");
+    type_in(&mut w, "message", "Here they are.");
+    asked(&mut w);
+    press(&mut w, "send");
+    let sent = asked(&mut w);
+    let Some(Ask::Send { files, .. }) = sent.iter().find(|a| matches!(a, Ask::Send { .. })) else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(files, &["/x/lease.pdf", "/x/notes.txt"].map(PathBuf::from));
+    assert!(!sent.iter().any(|a| matches!(a, Ask::Upload(..))));
+}
+
 #[test]
 fn dropped_files_go_to_the_folder_on_screen() {
-    #[derive(Debug)]
-    struct Dropped(PathBuf);
-    impl egui::DroppedFile for Dropped {
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            Ok(Vec::new())
-        }
-    }
     let mut w = home();
     tab(&mut w, Tab::Files);
     w.state_mut().files.folder = Some(2);
-    let file = Arc::new(Dropped(PathBuf::from("/x/a.bin")));
-    w.input_mut().dropped_files.push(file);
-    settle(&mut w);
+    drop_in(&mut w, "/x/a.bin");
     assert!(matches!(&asked(&mut w)[..], [Ask::Upload(_, Some(2), _)]));
 }
 

@@ -453,6 +453,32 @@ pub struct Member {
     id: i64,
 }
 
+/// What the files of one letter may weigh, as the website says beside its field.
+const ATTACHED_MOST: u64 = 20 * 1024 * 1024;
+
+/// Files as a browser's form sends them (`multipart/form-data`), and its content type.
+fn form_of(files: &[PathBuf]) -> Result<(String, Vec<u8>)> {
+    let size = |p: &PathBuf| std::fs::metadata(p).map_or(0, |m| m.len());
+    if files.iter().map(size).sum::<u64>() > ATTACHED_MOST {
+        return Err(fail(
+            "The files are too large for a message: 20 MB in all is the most. Put them in your drive and share them.",
+        ));
+    }
+    // Long and random, so no file has it inside.
+    let edge = random_token(24);
+    let mut form = Vec::new();
+    for path in files {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let bytes = std::fs::read(path).map_err(|e| fail(format!("{name} does not open: {e}")))?;
+        let name = name.replace('"', "%22").replace(['\r', '\n'], " ");
+        form.extend(format!("--{edge}\r\nContent-Disposition: form-data; name=\"attach\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").bytes());
+        form.extend(bytes);
+        form.extend(b"\r\n");
+    }
+    form.extend(format!("--{edge}--\r\n").bytes());
+    Ok((format!("multipart/form-data; boundary={edge}"), form))
+}
+
 /// The display settings from the website's `/settings`. A name that is new here falls back when it
 /// is used, as on the website.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -595,11 +621,25 @@ impl Member {
     }
 
     /// Send a message. The server encrypts it to the recipient's key when it has one.
-    pub fn send_mail(&self, to: &str, subject: &str, body: &str) -> Result<SendReport> {
-        let reply = self.post_json(
-            "/api/mail/send",
-            serde_json::json!({ "to": to, "subject": subject, "body": body }),
-        )?;
+    /// Send a letter, with these files from this computer.
+    pub fn send_mail(
+        &self,
+        to: &str,
+        subject: &str,
+        body: &str,
+        files: &[PathBuf],
+    ) -> Result<SendReport> {
+        let mut letter = serde_json::json!({ "to": to, "subject": subject, "body": body });
+        if !files.is_empty() {
+            let (kind, form) = form_of(files)?;
+            let request = self.http.post(self.url("/api/mail/attach"));
+            let request = request
+                .header(reqwest::header::CONTENT_TYPE, kind)
+                .body(form);
+            let reply = json_of(self.send("/api/mail/attach", request)?, "/api/mail/attach")?;
+            letter["att"] = reply["att"].clone();
+        }
+        let reply = self.post_json("/api/mail/send", letter)?;
         Ok(SendReport {
             encrypted: reply["encrypted"].as_bool().unwrap_or(false),
         })

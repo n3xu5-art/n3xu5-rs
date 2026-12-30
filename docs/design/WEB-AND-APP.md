@@ -41,7 +41,7 @@ request, or a short row of them.
 | **W-3** | The mail list on the website shows the sender first, in the member's own time, with a search. Links in a message open. Done. | website |
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
-| **W-6** | Files with a letter from the app. | app |
+| **W-6** | Files with a message from the app. Done. | app |
 | **W-7** | "delete forever", "empty trash", and more than one message at a time. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time. | website |
@@ -111,7 +111,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Mark unread, trash, restore | one or many; also "mark read" | one | gap | W-7 | `Ask::Mark` |
 | Undo after trash | yes | yes | same | | |
 | Reply | yes, with the text of the message | the same | same | | |
-| Write | to, subject, text, Markdown, files up to 20 MB; a page to look at it before it goes | to, subject, text; says if it is encrypted while you write | gap | W-6 | `/api/mail/preview` `/api/mail/send` `Ask::CanEncrypt` `Ask::Send` |
+| Write | to, subject, text, Markdown, files up to 20 MB; a page to look at it before it goes | to, subject, text, files up to 20 MB; says if it is encrypted while you write | gap | Markdown and a page to look at it: W-7 | `/api/mail/preview` `/api/mail/attach` `/api/mail/send` `Ask::CanEncrypt` `Ask::ChooseAttachments` `Ask::Send` |
 | A message that is not sent yet | stays only in the page | waits while the member reads others, and the app asks before it closes | gap | D-9, drafts | |
 | Your own keys and `gpg` | `/mail/keys`, and a download of each message as `.gpg` | none | on purpose | for a browser with scripts off. The app opens the message itself | |
 

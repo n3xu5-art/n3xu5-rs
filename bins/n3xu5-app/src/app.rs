@@ -84,12 +84,14 @@ pub struct Writing {
     pub body: String,
     /// The address last asked about, and whether a letter to it is encrypted.
     pub encrypts: Option<(String, bool)>,
+    /// Files that go with it.
+    pub files: Vec<PathBuf>,
 }
 
 impl Writing {
     /// Whether it holds something that somebody would miss.
     pub fn has_words(&self) -> bool {
-        !self.body.trim().is_empty() || !self.subject.trim().is_empty()
+        !self.body.trim().is_empty() || !self.subject.trim().is_empty() || !self.files.is_empty()
     }
 }
 
@@ -437,6 +439,8 @@ impl App {
                 }
                 if let Ask::ChooseFiles(folder) = ask {
                     self.upload(paths, *folder);
+                } else if matches!(ask, Ask::ChooseAttachments) {
+                    self.attach(paths);
                 }
             }
             Answer::DriveChanged => {
@@ -764,6 +768,7 @@ impl App {
             body: format!("\n\n{} wrote:\n{quoted}", name_of(&letter.from)),
             encrypts: None,
             to: to.clone(),
+            files: Vec::new(),
         });
         self.focus = true;
         self.ask(Ask::CanEncrypt(to));
@@ -805,6 +810,22 @@ impl App {
         }
     }
 
+    /// Files that go with the letter being written, each one time.
+    pub fn attach(&mut self, paths: Vec<PathBuf>) {
+        let Some(w) = &mut self.mail.writing else {
+            return;
+        };
+        let folder = paths.iter().any(|p| p.is_dir());
+        for path in paths {
+            if !path.is_dir() && !w.files.contains(&path) {
+                w.files.push(path);
+            }
+        }
+        if folder {
+            self.complain("A folder cannot go with a message. Choose the files in it.");
+        }
+    }
+
     pub fn send(&mut self) {
         let Some(w) = self.mail.writing.clone() else {
             return;
@@ -821,6 +842,7 @@ impl App {
                 to,
                 subject: w.subject.trim().to_string(),
                 body: w.body,
+                files: w.files,
             });
         }
     }

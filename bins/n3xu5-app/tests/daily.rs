@@ -76,6 +76,10 @@ fn a_day_of_mail_files_and_calendar() {
     assert_eq!(now.time_zone, "Asia/Tokyo");
 
     mail(&me);
+    let sent = state.0.mailer.outbox();
+    let with = &sent.last().unwrap().attachments;
+    assert_eq!(with[0].filename, "two words.txt");
+    assert_eq!(with[0].bytes, b"plain\r\n--words");
     files(&me);
     calendar(&me);
     assert!(!today(&me).sealed);
@@ -143,10 +147,14 @@ fn mail(me: &Unlocked) {
     me.mark(&ids, MailAct::Restore).unwrap();
 
     let to = "rosa@example.net";
+    let with = std::env::temp_dir().join(format!("n3xu5-with-{}", std::process::id()));
+    std::fs::create_dir_all(&with).unwrap();
+    let with = with.join("two words.txt");
+    std::fs::write(&with, "plain\r\n--words").unwrap();
     assert!(!me.member().can_encrypt(to).unwrap());
     assert!(
         !me.member()
-            .send_mail(to, "Yes", "At seven.")
+            .send_mail(to, "Yes", "At seven.", std::slice::from_ref(&with))
             .unwrap()
             .encrypted
     );

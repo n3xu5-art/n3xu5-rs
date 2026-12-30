@@ -1,5 +1,7 @@
 //! The member's files: a folder at a time, a trash, and what is on its way.
 
+use std::path::PathBuf;
+
 use egui::{
     Align, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui, vec2,
 };
@@ -42,7 +44,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         way(app, ui);
         list(app, ui);
     });
-    dropped(app, ui);
+    if !app.files.in_trash {
+        let paths = dragged_in(ui, "Drop the files here to upload them");
+        if !paths.is_empty() {
+            app.upload(paths, app.files.folder);
+        }
+    }
     naming(app, ui);
     moving(app, ui);
 }
@@ -359,19 +366,13 @@ fn icon(ui: &Ui, center: egui::Pos2, folder: bool) {
     }
 }
 
-/// Files dragged in from the file manager go to the folder on screen.
-fn dropped(app: &mut App, ui: &mut Ui) {
-    if app.files.in_trash {
-        return;
-    }
+/// The files just dropped on the window. While some are held over it, the window says so.
+pub fn dragged_in(ui: &mut Ui, says: &str) -> Vec<PathBuf> {
     let (over, paths) = ui.input(|i| {
         let dropped = i.raw.dropped_files.iter();
         let paths: Vec<_> = dropped.map(|f| f.path().to_path_buf()).collect();
         (!i.raw.hovered_files.is_empty(), paths)
     });
-    if !paths.is_empty() {
-        app.upload(paths, app.files.folder);
-    }
     if over {
         let p = look::of(ui);
         let rect = ui.ctx().content_rect();
@@ -381,11 +382,12 @@ fn dropped(app: &mut App, ui: &mut Ui) {
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            "Drop the files here to upload them",
+            says,
             egui::FontId::proportional(22.0),
             p.fg,
         );
     }
+    paths
 }
 
 fn naming(app: &mut App, ui: &mut Ui) {

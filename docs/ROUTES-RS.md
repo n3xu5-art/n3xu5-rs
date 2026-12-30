@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 409 (409 distinct method/path pairs)
+- **Registrations:** 410 (410 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -125,12 +125,13 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/groups/{id}/trash` | `api_trash` | `crates/web/src/apps/group_drive.rs:29` | site |
 | GET | `/api/groups/{id}/tree` | `api_tree` | `crates/web/src/apps/group_drive.rs:25` | site |
 | POST | `/api/jmap/token` | `mint` | `crates/web/src/jmap/token.rs:47` | site |
+| POST | `/api/mail/attach` | `api_attach` | `crates/web/src/apps/mail_send.rs:60` | site |
 | GET | `/api/mail/attachments` | `api_attachments` | `crates/web/src/apps/mail.rs:42` | site |
 | GET | `/api/mail/list` | `api_list` | `crates/web/src/apps/mail.rs:39` | site |
 | GET | `/api/mail/obj` | `api_obj` | `crates/web/src/apps/mail.rs:40` | site |
 | POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:59` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:41` | site |
-| POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:60` | site |
+| POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:61` | site |
 | GET | `/api/settings` | `api_settings` | `crates/web/src/apps/settings.rs:31` | site |
 | GET | `/api/sites/{id}` | `info` | `crates/web/src/apps/sites.rs:49` | site |
 | PUT | `/api/sites/{id}/blobs/{sha256}` | `put_blob` | `crates/web/src/apps/sites.rs:54` | site |

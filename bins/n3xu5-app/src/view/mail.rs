@@ -1,5 +1,7 @@
 //! The inbox on the left; the letter, or the one being written, on the right.
 
+use std::path::PathBuf;
+
 use egui::{CentralPanel, Panel, RichText, ScrollArea, TextEdit, Ui, vec2};
 use n3xu5_core::words::{self, size};
 use n3xu5_member::{Letter, MailAct, MailFolder, address_of, civil, name_of};
@@ -253,10 +255,35 @@ fn links_in(body: &str) -> Vec<String> {
     out
 }
 
+/// The files that go with the letter, in one line that scrolls.
+fn attached(ui: &mut Ui, files: &mut Vec<PathBuf>) {
+    if files.is_empty() {
+        return;
+    }
+    let mut out = None;
+    ScrollArea::horizontal().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            for (n, path) in files.iter().enumerate() {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let r = ui.button(format!("{name} ×"));
+                let says = format!("take {name} out of the message");
+                ui.ctx()
+                    .accesskit_node_builder(r.id, |node| node.set_label(says.clone()));
+                if r.on_hover_text(says).clicked() {
+                    out = Some(n);
+                }
+            }
+        });
+    });
+    if let Some(n) = out {
+        files.remove(n);
+    }
+}
+
 fn write(app: &mut App, ui: &mut Ui) {
     let mut focus = std::mem::take(&mut app.focus);
     let sending = app.sending;
-    let (mut check, mut send, mut discard) = (false, false, false);
+    let (mut check, mut send, mut discard, mut attach) = (false, false, false, false);
     let Some(w) = &mut app.mail.writing else {
         return;
     };
@@ -277,7 +304,8 @@ fn write(app: &mut App, ui: &mut Ui) {
         });
         field(ui, words::SUBJECT, &mut w.subject);
         let label = ui.label(words::MESSAGE);
-        let room = ui.available_size() - vec2(0.0, 44.0);
+        let below = 44.0 + if w.files.is_empty() { 0.0 } else { 38.0 };
+        let room = ui.available_size() - vec2(0.0, below);
         let id = ui.make_persistent_id("message");
         let edit = TextEdit::multiline(&mut w.body)
             .id(id)
@@ -296,9 +324,11 @@ fn write(app: &mut App, ui: &mut Ui) {
             let keys = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
             send |= ui.input_mut(|i| i.consume_shortcut(&keys));
         }
+        attached(ui, &mut w.files);
         ui.horizontal(|ui| {
             let name = if sending { "sending" } else { words::SEND };
             send |= main_button(ui, name).clicked();
+            attach = ui.button(words::ATTACH_FILES).clicked();
             discard = ui.button("discard").clicked();
             if sending {
                 ui.spinner();
@@ -307,6 +337,13 @@ fn write(app: &mut App, ui: &mut Ui) {
     });
     if check {
         app.check_address();
+    }
+    if attach {
+        app.ask(Ask::ChooseAttachments);
+    }
+    let paths = super::files::dragged_in(ui, "Drop the files here to send them with the message");
+    if !paths.is_empty() {
+        app.attach(paths);
     }
     if send {
         app.send();

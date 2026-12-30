@@ -40,7 +40,10 @@ pub enum Ask {
         to: String,
         subject: String,
         body: String,
+        files: Vec<PathBuf>,
     },
+    /// The system's window to choose files for a letter.
+    ChooseAttachments,
     Drive,
     NewFolder(String, Option<i64>),
     Rename(Item, String),
@@ -186,11 +189,12 @@ impl Work {
             } => {
                 let (shared, send, wake) = (shared.clone(), send.clone(), wake.clone());
                 // macOS makes this window only on the main thread, and it may be waited for on any.
-                let files = matches!(ask, Ask::ChooseFiles(_)).then(|| {
-                    rfd::AsyncFileDialog::new()
-                        .set_title("Upload files")
-                        .pick_files()
-                });
+                let files =
+                    matches!(ask, Ask::ChooseFiles(_) | Ask::ChooseAttachments).then(|| {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Choose files")
+                            .pick_files()
+                    });
                 let folder = matches!(ask, Ask::ChooseSync(_)).then(|| {
                     rfd::AsyncFileDialog::new()
                         .set_title("Choose the folder on this computer that holds the same files")
@@ -356,8 +360,13 @@ impl Shared {
             Ask::CanEncrypt(to) => {
                 Answer::CanEncrypt(to.clone(), self.open()?.member().can_encrypt(to)?)
             }
-            Ask::Send { to, subject, body } => {
-                let sent = self.open()?.member().send_mail(to, subject, body)?;
+            Ask::Send {
+                to,
+                subject,
+                body,
+                files,
+            } => {
+                let sent = self.open()?.member().send_mail(to, subject, body, files)?;
                 Answer::Sent {
                     encrypted: sent.encrypted,
                 }
@@ -383,7 +392,7 @@ impl Shared {
                 self.open()?.restore(*item)?;
                 Answer::DriveChanged
             }
-            Ask::ChooseFiles(_) | Ask::ChooseSync(_) => Answer::Nothing,
+            Ask::ChooseFiles(_) | Ask::ChooseAttachments | Ask::ChooseSync(_) => Answer::Nothing,
             Ask::Upload(path, folder, progress) => {
                 let _turn = held(&self.uploads[usize::from(size_of(path)? > WHOLE)]);
                 if progress.stopped() {

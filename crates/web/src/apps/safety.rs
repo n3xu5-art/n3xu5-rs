@@ -235,6 +235,9 @@ pub async fn named(
             }
         }
     }
+    for page in linked_pages(db, where_).await? {
+        add((page.0, page.1, true));
+    }
     for (host, site) in site_addresses(state, db, where_).await? {
         add((host, site_hold_slug(site), true));
     }
@@ -246,9 +249,34 @@ pub async fn named(
     Ok(found)
 }
 
+/// Member pages whose private links the "where" gives (`https://bob.n3xu5.art/s/<secret>`): a link
+/// holds the page it opens, ended or not, while its share is kept. One that was stopped is gone, so
+/// its address only lists the member ([`resolve`]).
+async fn linked_pages(db: &SqlitePool, where_: &str) -> Result<Vec<(i64, String)>, AppError> {
+    let mut out = Vec::new();
+    for raw in where_.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
+        let secret: String = match raw.split_once("/s/") {
+            Some((_, rest)) => rest
+                .chars()
+                .take_while(char::is_ascii_alphanumeric)
+                .collect(),
+            None => continue,
+        };
+        let hash = crate::session::sha256_hex(&secret);
+        let page = crate::access::link_named(db, crate::access::Kind::Page, &hash).await?;
+        if let Some((user, slug)) = page.as_deref().and_then(|p| p.split_once(':'))
+            && let Ok(user) = user.parse()
+        {
+            out.push((user, slug.to_string()));
+        }
+    }
+    Ok(out)
+}
+
 /// Member sites and drafts whose addresses the "where" gives (`shop.bob.n3xu5.art`,
 /// `https://<secret>.drafts.n3xu5.art/x`): `(the site's host, the site)`. A draft is found by its
-/// secret whatever its state, so a closed or expired draft's site is still held.
+/// secret while the link's share is kept, so an ended link still finds its site. One that was
+/// stopped or closed is gone.
 async fn site_addresses(
     state: &AppState,
     db: &SqlitePool,

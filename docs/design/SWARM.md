@@ -6,7 +6,7 @@ throughput, compute, etc, to n3xu5 swarm. This should be an entirely voluntary p
 formalize the co-op there should be some kind of metered repayment system."* Then: *"Bandwidth first"*. Then: *"A volunteered full control machine
 should attempt to be as operator blind as any other n3xu5 feature"*.
 
-**Status:** design. Nothing is built. It comes after the work that makes the website and the app the same. §13 has the first small version. §12 has the questions for a lawyer, and most steps after the first wait for them.
+**Status:** design. Nothing is built. It comes after the work that makes the website and the app the same. §13 has the first small version. §12 has the questions for a lawyer. §13 says for each level what holds it back.
 
 **Words.** The **owner** is the person whose computer helps. The **operator** is a person who runs n3xu5's server. A **node** is the part of the native
 app that helps. A **member** is a person whose files, traffic or work the node helps with.
@@ -72,6 +72,9 @@ have it. Also, Xfinity's rules name public torrent seeds as not permitted (§11)
 | **5. A spare computer** | All of it | Our own system, on an erased computer | Last |
 
 An owner can turn on each level without the others. "Proxy" in Nova's list is level 2. A way out to the open internet is not a level (§6).
+
+**A node works through a VPN,** for example WireGuard. If the owner chose the VPN as the network of the node, the node uses only that. When the VPN stops, the node stops too, and does not change to the normal connection. So the
+other side sees the address of the VPN and not of the home. A VPN does not change what the contract with the provider permits (§11).
 
 **The limits of the owner, for each level.** Our start values are low, and the owner can raise each one to all that the computer has:
 
@@ -298,14 +301,16 @@ The operator can turn off each level for all nodes in the config, and can refuse
 
 ## 11. The owner's internet contract, and repayment
 
-**Some contracts for homes forbid parts of this.** The app cannot know the contract. So before the switch goes on, it says: your provider can stop your
-internet for this, and if another person pays for it, ask that person first.
+**The contract between the owner and their provider is the owner's responsibility** (Nova, 2026-12-30: *"a volunteer's contract with their ISP isn't our domain, it's their responsibility to know that and appropriately wireguard or disable swarm functions"*).
+It does not hold back a release. Our duty is to say it clearly, before the switch goes on:
 
-- [Xfinity](https://www.xfinity.com/policies/residential-acceptable-use-policy) does not permit "running public servers, proxies, or gateways", "hosting public torrent seeds or heavy peer-to-peer (P2P) file-sharing servers", or access for others beyond the address. It can stop the service.
-- [Spectrum](https://www.spectrum.com/policies/internet-use-policy) limits the service to one household, and does not permit an owner to redistribute access. It also names tunnels and proxies.
-- We did not find the section for home internet in AT&T's long terms.
+> Some home internet contracts forbid sharing like this, and a data limit can cost you money. Check your contract first. If another person pays for the internet, ask them too.
 
-A few GB of signed files for members is small, but it is not clearly permitted. A relay for others is nearer to a "proxy". If we pay, it is nearer to a business. **So until the lawyer answers §12, question 1, only testers who read their own contract get a node.** Then members get level 1.
+- This stands directly above the switch, for each level, and not behind a link. The switch is off at the start. The app does not ask the owner to confirm that they read their contract, and does not guess who the provider is.
+- **Examples, for the help page:** [Xfinity](https://www.xfinity.com/policies/residential-acceptable-use-policy) does not permit "running public servers, proxies, or gateways" or "hosting public torrent seeds or heavy peer-to-peer (P2P) file-sharing servers", and can stop the
+  service. [Spectrum](https://www.spectrum.com/policies/internet-use-policy) does not permit an owner to redistribute access.
+- **A VPN** hides the address of the home from the other side, and that is a good reason to use one. It does not change what the contract permits, and the data still counts for a data limit. A VPN company has rules of its own. We never offer a VPN as a way to hide
+  a use that the contract forbids.
 
 **Repayment comes later** (the co-op, a lawyer, crypto only). We promise nothing now, not in the app and not in words. We only keep the way open:
 
@@ -317,13 +322,15 @@ A few GB of signed files for members is small, but it is not clearly permitted. 
 
 ## 12. For the lawyer
 
-1. May a member share public files, or pass sealed traffic for others, on a home contract that forbids "servers" or "proxies"? Does a repayment change the answer?
-2. What must an owner do, and what can they be blamed for, when sealed parts of other people are on their disk?
+These are about n3xu5's own duties and about the terms of programs. The contract between an owner and their internet provider is not one of them (§11).
+
+1. What are n3xu5's own duties when its members pass sealed traffic for each other: notices, illegal content, requests from police?
+2. What are the duties of n3xu5 and of the owner when sealed parts of other people are on the owner's disk?
 3. Do Windows' rule about "a server" and Apple's rule about "time-sharing" and similar services apply to an app that shares files or does small jobs, as many apps do?
 4. Who can lease a Mac under section 3A while n3xu5 is not registered? Is a public test that the owner starts free of all this?
 5. Does "on behalf of any third party" (Adobe) forbid that an owner opens a member's file?
 6. Repayment: tax, the status of the owner, and rules about sending money.
-7. Must an owner protect the addresses that their node sees, as personal data?
+7. The addresses of homes that a node and our meeting point see are personal data. What must n3xu5 say and do for them, and what must the owner do?
 8. Can a person under 18 have a node?
 
 ## 13. The first small version: public files
@@ -337,8 +344,8 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 | **S-2** | **The new version in the app,** from our server only | On a clean Windows and Mac: the app finds, checks and opens the new version. An older or changed list is refused |
 | **S-3** | **The node,** off: the switch, the limits, the text before it, the stop button (§4, §5) | Each limit holds in tests with a false clock: month, hours, battery, a new network, a restart. After "Stop", only the number of the month is on the disk. No request to the router, no packet to the home network |
 | **S-4** | **The meeting point** in n3xu5d, in memory only, and our own iroh relay with a small speed limit, so that it introduces devices and does not carry files | A test looks for a known address and node key on the disk, in all logs and numbers of n3xu5d, the relay and Caddy, and on the admin pages. A record of all packets shows no host except ours and the other side, no request to a router, and no private address |
-| **S-5** | **The two together:** the app gets pieces from up to 3 nodes and from our server | With bad nodes (false data, one byte at a time, silent, endless), the download is correct and not slower than without nodes. Two real homes with different providers |
-| **S-6** | A separate review of S-3 to S-5, the words of the privacy page, a deploy day | Nova approves the words and says yes. The node goes to testers first (§11) |
+| **S-5** | **The two together:** the app gets pieces from up to 3 nodes and from our server | With bad nodes (false data, one byte at a time, silent, endless), the download is correct and not slower than without nodes. Two real homes with different providers. The same through WireGuard: when the VPN stops, no packet goes out on the normal connection |
+| **S-6** | A separate review of S-3 to S-5, the words of the privacy page, a deploy day | Nova approves the words and says yes. The node goes to testers first, to find faults |
 
 `iroh` is a new dependency with many crates. S-3 begins with a look at its size, its licenses and `cargo deny`.
 
@@ -350,22 +357,26 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 
 1. **A direct path between the app and a member's own Jellyfin,** then the sealed relay inside a group, where people know each other.
    **Our server protects a Jellyfin today:** without it, a person who knows the number of a film gets it with no sign-in, and a child's limits do not hold (`MEDIA-LINKS.md` §3 and §11). So this protection must first run at the home end,
-   in `n3xu5-link`. Without it, there is no direct path. The lawyer first (§12, question 1). It works only for a device with our app. A TV and a browser stay with our server.
+   in `n3xu5-link`. Without it, there is no direct path. The relay waits for §12, question 1. The path works only for a device with our app. A TV and a browser stay with our server.
 2. **Tests on real computers** (§9.1), because we lack them and they need no swarm.
 3. **Storage** when §7 permits it, **small jobs**, and **a spare computer** last. Each gets its own design and review.
 
-**What waits for the lawyer, and what does not:**
+**What still holds each level back.** The contract of an owner with their internet provider holds back none of them (§11).
 
-| Work | Waits for (§12) |
-|---|---|
-| S-1 and S-2: the signed list, and the new version in the app | Nothing. No node is necessary. A public release still needs Nova |
-| S-3 to S-6 for testers | Nothing. Each tester reads their own contract first |
-| The node for all members | Questions 1, 3, 7 and 8 |
-| The direct path and the sealed relay | Question 1 |
-| Tests that the owner starts on their own computer | Question 4 |
-| Storage | Questions 1, 2 and 8 |
-| Small jobs, and private work for a trusted person (§8.5) | Questions 3 and 8. If a bought program does the job, question 5 too |
-| Each repayment | Question 6 |
+| Work | A lawyer first? | What else |
+|---|---|---|
+| The signed list and the new version in the app (S-1, S-2) | No. There is no node in it | Nova publishes a release |
+| **Level 1,** public files, for testers | No | S-3 to S-5, a deploy day |
+| **Level 1,** for all members | Two short questions about n3xu5's own duties: the addresses of homes (7) and members under 18 (8) | The words of the privacy page |
+| The direct path between a member's own devices, or to a Jellyfin | No | The protection at the home end (above) |
+| **Level 2,** the sealed relay | Yes: 1, 7 and 8 | The direct path first |
+| Tests that the owner starts on their own computer | No, because the owner uses their own license. A lease of a Mac: 4 | A page with the tests |
+| **Level 3,** storage | Yes: 2, 7 and 8 | 60 owners with sufficient disk (§7) |
+| **Level 4,** small jobs, also private work for a trusted person (§8.5) | Yes: 3 and 8. With a bought program: 5 | Its own design and review |
+| **Level 5,** a spare computer | As the levels that it does. Our own system is on it, so 3 does not count | Its own design and review |
+| Each repayment | Yes: 6 | The co-op |
+
+Question 3 does not hold back level 1. Windows itself has the same function: it can [send its updates to other computers on the internet](https://support.microsoft.com/en-us/windows/delivery-optimization-in-windows-dbcaf188-0cf9-427a-b791-a7c5d740a48c).
 
 ## 14. The decisions
 
@@ -385,6 +396,8 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 | 12 | Counts stay on the owner's computer. No promise of money | Claude, with Nova's rules on money | §11 |
 | 13 | Private work can go to the computer of a trusted person, with a warning | Nova (2026-12-30: "Yes, with a warning") | §8.5 |
 | 14 | Only the member's own data goes there. No files of others, no keys, no passwords | Claude | The other persons did not agree (§8.5) |
+| 15 | The contract with the internet provider is the owner's responsibility. We say it clearly before the switch | Nova | §11 |
+| 16 | A node that uses a VPN stops when the VPN stops | Claude | If not, the address of the home shows without warning (§4) |
 
 **Question for Nova,** not urgent. The design uses the first answer until Nova chooses.
 

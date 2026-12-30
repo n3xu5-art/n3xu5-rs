@@ -201,11 +201,9 @@ async fn a_new_page_is_only_its_owners_until_published() {
 }
 
 #[tokio::test]
-async fn the_account_page_offers_publish_and_says_who_can_read() {
+async fn the_account_page_says_who_can_read_and_leads_to_the_share_sheet() {
     let state = instance("").await;
-    let mut bob = Client::on(&state);
-    bob.host = COOP.into();
-    bob.jar.insert("n3xu5_session".into(), "bob".into());
+    let mut bob = member(&state, "bob");
     let r = bob
         .post(
             "/account/page",
@@ -214,30 +212,34 @@ async fn the_account_page_offers_publish_and_says_who_can_read() {
                 ("title", "z"),
                 ("format", "md"),
                 ("content", "hi"),
+                // The form has no such box any more, and a leftover one publishes nothing.
+                ("publish", "1"),
             ],
         )
         .await;
+    assert!(r.body.contains("page saved: zines"), "{}", r.body);
+    assert!(r.body.contains("<td>only you</td>"), "{}", r.body);
+    assert!(r.body.contains("href=\"/share/page/zines\""), "{}", r.body);
     assert!(
-        r.body.contains("page saved: zines (not public yet"),
+        r.body.contains("href=\"/share/read/bob/zines\""),
+        "a private page opens where its owner can read it: {}",
+        r.body
+    );
+    let r = bob
+        .post("/share/page/zines", &[("do", "public"), ("confirm", "yes")])
+        .await;
+    assert!(r.body.contains("It's public now."), "{}", r.body);
+    let r = bob.get("/account").await;
+    assert!(r.body.contains("<td>public</td>"), "{}", r.body);
+    assert!(
+        r.body
+            .contains(&format!("href=\"https://bob.{COOP}/p/zines\"")),
         "{}",
         r.body
     );
-    assert!(r.body.contains("<td>only you</td>"), "{}", r.body);
-    assert!(r.body.contains(r#"value="publish""#));
+    // Editing it leaves it public.
     let r = bob
-        .post(
-            "/account/page/publish",
-            &[("slug", "zines"), ("value", "1")],
-        )
+        .post("/account/page", &[("slug", "zines"), ("content", "new")])
         .await;
-    assert!(r.body.contains("page published"), "{}", r.body);
     assert!(r.body.contains("<td>public</td>"), "{}", r.body);
-    // The box on the form publishes on save.
-    let r = bob
-        .post(
-            "/account/page",
-            &[("slug", "art"), ("content", "x"), ("publish", "1")],
-        )
-        .await;
-    assert!(r.body.contains("page saved: art<"), "{}", r.body);
 }

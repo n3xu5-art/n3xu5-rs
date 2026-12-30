@@ -367,6 +367,20 @@ pub fn member(state: &AppState, handle: &str) -> Client {
     c
 }
 
+/// Do something on a share sheet that asks first, and say yes.
+pub async fn share(c: &mut Client, thing: &str, form: &[(&str, &str)]) -> Res {
+    let mut sure = form.to_vec();
+    sure.push(("confirm", "yes"));
+    c.post(&format!("/share/{thing}"), &sure).await
+}
+
+/// A new private calendar feed link for this member: its secret.
+pub async fn feed_link(c: &mut Client) -> String {
+    let made = share(c, "feed/me", &[("do", "link"), ("days", "365")]).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    cap(&made.body, r"/cal/me/([a-z2-7]{26})\.ics")
+}
+
 /// A visitor, signed out, on the co-op site of a fresh server.
 pub async fn coop_guest() -> Client {
     let (_, state) = Client::new().await;

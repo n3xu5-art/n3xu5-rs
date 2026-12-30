@@ -155,7 +155,12 @@ async fn resolve(State(state): State<AppState>, mut req: Request, next: Next) ->
                 .then(|| label.to_string())
         });
         if let Some(label) = member_site {
-            return user_pages::serve(&state, &label, req.uri().path()).await;
+            let ip = client_ip(
+                &state,
+                req.headers(),
+                req.extensions().get::<ConnectInfo<SocketAddr>>(),
+            );
+            return user_pages::serve(&state, &label, req.uri().path(), &ip).await;
         }
         // `<name>.<handle>.<coop domain>` and `<secret>.drafts.<coop domain>`: a member's
         // site and a draft of one (MEMBER-SITES.md §2), answered whole by `apps::site_hosts`.
@@ -293,6 +298,9 @@ const AUTH_ROUTES: &[&str] = &[
     "/files/*",
     "/watch",
     "/watch/*",
+    "/share",
+    "/share/*",
+    "/s/*",
 ];
 
 fn auth_routed(path: &str) -> bool {

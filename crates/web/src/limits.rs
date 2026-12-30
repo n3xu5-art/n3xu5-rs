@@ -19,6 +19,7 @@ pub struct Limits {
     pub board: BoardLimits,
     pub groups: GroupLimits,
     pub sites: SiteLimits,
+    pub shares: ShareLimits,
     pub mail: MailLimits,
     pub abuse: AbuseLimits,
     pub sign_in: SignInLimits,
@@ -143,6 +144,25 @@ impl Default for SiteLimits {
             cache_entries: 256,
             golive_expires_days: 14,
             open_draft_hours: 24,
+        }
+    }
+}
+
+/// Sharing (`apps::share`, SHARING.md §4.1).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ShareLimits {
+    /// Links to one thing that work at the same time.
+    pub links_per_object: i64,
+    /// Links one member has working at the same time, to everything together.
+    pub links_per_member: i64,
+}
+
+impl Default for ShareLimits {
+    fn default() -> Self {
+        ShareLimits {
+            links_per_object: 20,
+            links_per_member: 500,
         }
     }
 }

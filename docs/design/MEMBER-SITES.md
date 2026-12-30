@@ -82,6 +82,8 @@ clients are Nova's parents' sites, now drafts on a Cloudflare Worker in `WebDev/
   client needs no new password.
 - An owner adds someone by handle. The person accepts on their own `/sites` page, so nobody is
   added without knowing.
+- Since 2026-12-30, owners do this on the site's share sheet, `/share/site/{id}` (SHARING.md §11). An owner
+  can also take the site offline there. The versions stay.
 - Roles are read **on every request**: removing someone ends their token's use at once.
 
 ## 4. Sign-in and the site token
@@ -130,7 +132,7 @@ All JSON replies and errors follow D-43 (`ApiError`, `{"error": …}`). Times ar
 | `POST /api/sites/{id}/drafts` | editor | body: `{"label": "…", "files": [{"path", "sha256", "size"}], "review": [{"path", "sha256", "size"}]}`. `files` is what goes live; `review` (optional) is the review build's files, served only on the draft host (§6, "the review layer"). Checks every path and type (§6) and the totals against quota, and makes an open draft. Answers `{"version": v, "missing": ["<sha256>", …]}`: the blobs the site doesn't hold yet |
 | `PUT /api/sites/{id}/blobs/{sha256}` | editor | the raw bytes of one missing blob, with `Content-Length`. Refused before reading on a size the draft didn't declare, a full quota or disk (D-47). The hash is checked as it's written, and a mismatch keeps nothing |
 | `POST /api/sites/{id}/drafts/{v}/finish` | editor | refused while a blob is missing. Makes the draft reachable and answers `{"url": "https://<secret>.drafts.n3xu5.art/", "expires": t}`. **The secret is shown this once**; the database keeps its SHA-256 |
-| `POST /api/sites/{id}/drafts/{v}/link` | editor | a new secret for the draft. The old link dies |
+| `POST /api/sites/{id}/drafts/{v}/link` | editor | a new secret for the draft. All the old links of the draft die, also those from its share sheet |
 | `POST /api/sites/{id}/drafts/{v}/close` | editor | the link dies. The version and its notes stay |
 | `GET /api/sites/{id}/versions` | editor | every version: `kind` (`draft`, `live`, `past`), label, who made it, when, files, bytes, `live_from` and `live_until`. Newest first, 100 a page (`?before=v`) |
 | `GET /api/sites/{id}/versions/{v}/files` | editor | the version's manifest, so WebCraft can compare or download |
@@ -149,7 +151,7 @@ files). A new draft that changes one picture uploads one picture.
 |---|---|
 | `GET /…` | the draft's files, served as §6 says |
 | `PUT /_n3xu5/uploads?name=<file>&note=<text>` | a file from a reviewer (a photo for a slot), raw body. `note` is at most 300 characters. Answers `{"key": "<opaque id>"}` |
-| `POST /_n3xu5/notes` | a snapshot (§8). Answers `{"ok": true}` and emails the site's people that notes came, with no content in the mail |
+| `POST /_n3xu5/notes` | a snapshot (§8). Answers `{"ok": true}` and emails the site's people that notes came, with no content in the mail. A read-only link (made on the draft's share sheet) gets 403 here and for uploads |
 
 - **The two addresses are WebCraft's contract** (WC-16b, webcraft `9cbff98`). The provider writes
   them, and the approve link `https://n3xu5.art/sites/{id}/drafts/{v}`, into the draft when it
@@ -167,7 +169,7 @@ files). A new draft that changes one picture uploads one picture.
 | Path | Does |
 |---|---|
 | `GET /sites` | your sites, invitations to accept, and **New site** if you may publish |
-| `GET /sites/{id}` | versions (with **Make live** on each, owners only), open drafts and their links, notes, people |
+| `GET /sites/{id}` | versions (with **Make live** on each, owners only), open drafts, notes, and who can see the site and each draft, with a link to the share sheet |
 | `GET /sites/{id}/approve/{r}` and `GET /sites/{id}/drafts/{v}` | **the approval page:** what goes live, who asked and when, what changed against the live version (files added, changed and removed, in plain words), a link to look at the draft, and **Make this live** and **Not yet** |
 | `POST` on each of those | the action, behind `origin_ok`, with fixed text on refusal |
 

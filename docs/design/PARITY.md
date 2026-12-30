@@ -5,7 +5,10 @@ missing what they take for granted. The bar is **at least** Proton Mail, Proton 
 Signal, on the things a newcomer reaches for in the first week, without giving up anything n3xu5
 already promises (operator-blind, no-JS fallbacks, self-hostable).
 
-Everything below is checked against the port as built. "Have" means it works on n3xu5d today.
+**Checked again on 2026-12-30.** The lines that changed say so. How the website and our own app differ is a different
+list: `WEB-AND-APP.md`.
+
+Everything below was checked against the port as built on 2026-10-30. "Have" means it works on n3xu5d today.
 Priorities: **P1** a newcomer notices within a day; **P2** within a month; **P3** power users.
 
 ## Mail (vs Proton Mail)
@@ -13,10 +16,10 @@ Priorities: **P1** a newcomer notices within a day; **P2** within a month; **P3*
 | Feature | n3xu5 now | Gap | P |
 |---|---|---|---|
 | Encrypted at rest, operator-blind | have (`email-gate`, the RS-41 bridge) | — | — |
-| Read in the browser | have, after pasting a key or a passphrase unlock | unlock should be remembered for the session and offered on every page | P1 |
-| Subject and sender in the list | have, once unlocked (`mail.mjs` decrypts each row's metadata); with JS off, dates and sizes only | the real gap is unlocking again on every visit (see "Unlock once per session") | P1 |
-| **Search** | no | client-side index of decrypted headers (and bodies on opt-in), kept encrypted under the UDK | P1 |
-| **Attachments, in and out** | **no**: `email-gate` keeps only the text body | carry attachments through (encrypted to the same keys) and add them to compose | P1 |
+| Read in the browser | **have** (12-30): the browser keeps the keys on the device, and asks for the password one time on a new one | — | — |
+| Subject and sender in the list | have; with scripts off, dates and sizes only | the sender is in the small line, and times are UTC (`WEB-AND-APP.md`, W-3) | P1 |
+| **Search** | the desktop app only: senders and subjects of the messages that it has | the same on the website; later an index of the text, sealed under the UDK | P1 |
+| **Attachments, in and out** | **have** (12-30) on the website; the desktop app only saves them | send them from the app | P1 |
 | Threads / conversations | no | group by `Message-ID`/`In-Reply-To` from the encrypted metadata | P2 |
 | Folders and labels | inbox and trash only | labels as encrypted metadata, folders as saved label views | P2 |
 | Drafts | no (the preview step is the only pause) | drafts saved encrypted | P1 |
@@ -28,7 +31,7 @@ Priorities: **P1** a newcomer notices within a day; **P2** within a month; **P3*
 | Undo send, schedule send | no | a short send delay with undo; scheduled send | P2 |
 | Filters, auto-reply | no | client-side filters on decrypt; auto-reply (server sees it was set, not mail) | P3 |
 | Your own addresses and aliases | admin assigns them | self-serve aliases within quota; custom domains for projects | P2 |
-| Use from a desktop or phone mail app | no (Proton has its Bridge) | an IMAP/SMTP bridge on the member's device, decrypting locally (the Proton Bridge model) | P3 |
+| Use from a desktop or phone mail app | our own desktop app (12-30), and JMAP on the server (`JMAP.md`) | an IMAP/SMTP bridge on the member's device, decrypting locally (the Proton Bridge model) | P3 |
 | Import and export | no | import mbox/eml (encrypted on the way in), export decrypted locally (RS-50) | P2 |
 
 ## Files (vs Proton Drive)
@@ -37,15 +40,15 @@ Priorities: **P1** a newcomer notices within a day; **P2** within a month; **P3*
 |---|---|---|---|
 | Encrypted files and names | have | — | — |
 | Edit office documents | have (WordCraft, RS-70) | GridCraft, DeckCraft, PdfCraft next; LibreOffice as the desktop option (D-24) | P1 |
-| **Folders** | **no**: a flat list | folders as encrypted metadata (the files-explorer spec's manifest) | P1 |
+| **Folders** | **have** (12-30), on the website and in the app | — | — |
 | Previews (images, PDF, text, audio, video) | no | decrypt and preview in the page | P1 |
-| **Drag and drop upload, progress, big files** | button, folder, and drag and drop; one request for each file; the operator sets the limit; the server writes to disk during the upload | show progress; continue an upload that stopped | P1 |
-| Trash and restore | no: delete is permanent | a trash with a retention window | P1 |
+| **Drag and drop upload, progress, big files** | website: button, folder, and drag and drop, with no bar and a limit for each file. App: a bar, a stop, and files of any size in parts, which continue after a break (12-30) | the same on the website (`WEB-AND-APP.md`, W-8, W-11) | P1 |
+| Trash and restore | **have** (12-30), 30 days | "Delete forever" in the app | P1 |
 | Versions | no (saving over replaces) | keep the last N versions | P2 |
-| **Share with members** | no | group-key folders (files-explorer round 6) | P1 |
+| **Share with members** | **have** (12-30) on the website: shared folders under a group key | the same in the app | P1 |
 | Share links to anyone | no | links carrying the key in the `#fragment` (never sent to the server), optional password and expiry | P2 |
-| Search | no | client-side, on decrypted names and metadata | P2 |
-| Desktop and phone sync | no | a sync client on the shared Rust crates (north star: native clients) | P3 |
+| Search | **have** (12-30), by name, in all folders | search in the text | P2 |
+| Desktop and phone sync | the desktop app keeps one folder the same (12-30), while it is open | more folders; a phone app | P3 |
 | Photos backup | no | phone app later; the same encrypted store | P3 |
 
 ## Chat (vs Signal)
@@ -62,32 +65,30 @@ feel native** rather than rebuilding Signal:
 
 ## Calendar (the settings Nova expected)
 
-The calendar variety is **designed, not built**: `docs/design/TIME.md` (time zones, many
-calendar systems, real moon phases, encrypted calendars). The port still has one calendar
-system (Gregorian), one time zone (UTC) and the reference's fake moon recurrence. So there are
-no settings to find. That's a gap, not a hidden page.
+**Checked again on 2026-12-30:** the settings are there (`/settings`), and a member can seal their own calendar. The month
+page still puts events on days in UTC, and a repeat keeps its UTC time, not its clock time.
 
 | Feature | n3xu5 now | Gap | P |
 |---|---|---|---|
-| **Time zone** (yours, and per event) | UTC only | a member setting plus per-event zones (`jiff`, TIME.md §4) | P1 |
-| Week start, 12/24 h, date format | fixed | member settings | P1 |
-| Other calendar systems shown alongside | no | ICU4X calendars as overlays (TIME.md §3) | P2 |
+| **Time zone** (yours, and per event) | a member setting (12-30) for times in text; the month page is UTC | the month in the member's zone (`WEB-AND-APP.md`, W-9); a zone for each event (`jiff`, TIME.md §4) | P1 |
+| Week start, 12/24 h, date format | **have** (12-30) on the website | the app follows them (`WEB-AND-APP.md`, W-5) | P1 |
+| Other calendar systems shown alongside | **have** (12-30) on the website, by the browser's own calendars | ICU4X calendars as overlays (TIME.md §3) | P2 |
 | Real moon phases, solstices | no (the "moon" rule just repeats monthly) | astronomical rules (TIME.md §3) | P2 |
 | Invites to outsiders, `.ics` import | export feeds only | iTIP invites by mail; import `.ics` | P2 |
 | Reminders | no | device-local first (TIME.md §5) | P2 |
-| Encrypted calendars | no: events are plaintext on the server | TIME.md §5 | P2 |
+| Encrypted calendars | **have** (12-30), if the member turns it on (`/cal/sealed`) | in the same month as the other events | P2 |
 
 ## Everywhere
 
 | Feature | n3xu5 now | Gap | P |
 |---|---|---|---|
-| **A settings page that's easy to find** | settings scattered between the app's account page and the IdP | one "Settings" hub linking each area's settings, with search | P1 |
-| **Themes** (`docs/design/THEMES.md`) | one fixed style per surface | member and admin themes | P1 |
-| Unlock once per session | each page asks again | keep the unlocked key for the tab session in one place (a shared worker or a single app shell) | P1 |
+| **A settings page that's easy to find** | **have** (12-30): `/settings`, a wheel in the top line of each page | search in it | P1 |
+| **Themes** (`docs/design/THEMES.md`) | **have** (12-30): five looks and four text sizes on the website | the app follows them; themes of admins | P1 |
+| Unlock once per session | **have** (12-30): one time for each device | — | — |
 | Onboarding | none | a first-run tour: unlock, recovery choices, second factor, chat | P1 |
 | Mobile layout | partial | a pass on every page at phone width | P1 |
 
-## Order of work (recommendation)
+## Order of work (recommendation of 2026-10-30; steps 1, 3 and most of 4 are done)
 
 1. **Quick wins:** the chat settings (done 10-30), a Settings page (RS-81), files trash (RS-82), calendar week start and clock (RS-83).
 2. **Usable mail:** attachments, drafts, reply all and forward, search, and unlock once per

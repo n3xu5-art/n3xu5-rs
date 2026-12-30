@@ -65,6 +65,8 @@ pub enum MemberError {
         "Your keys are only in the browser that you used first. Open your mail there and enter your password, so that it can open your keys here."
     )]
     OnlyInBrowser,
+    #[error("That did not open your keys. Try again, or use your recovery phrase.")]
+    WrongPassword,
     /// The password has changed since it was last able to open the keys.
     #[error(
         "That did not open your keys. You changed your password, and your keys still use the old one. Enter the old password, or open your mail in a browser and enter the new one there."
@@ -627,8 +629,12 @@ impl Member {
         }
         let udk = match n3xu5_client::unlock(typed, &info) {
             Ok(udk) => udk,
-            Err(n3xu5_client::ClientError::NotOpened) if info.login_stale => {
-                return Err(MemberError::OldPassword);
+            Err(n3xu5_client::ClientError::NotOpened) => {
+                return Err(if info.login_stale {
+                    MemberError::OldPassword
+                } else {
+                    MemberError::WrongPassword
+                });
             }
             Err(e) => return Err(e.into()),
         };
@@ -960,7 +966,7 @@ mod tests {
             );
             let e = unlock_says(settings.leak());
             assert_eq!(matches!(e, MemberError::OldPassword), old, "{e}");
-            assert_eq!(matches!(e, MemberError::Keys(_)), !old, "{e}");
+            assert_eq!(matches!(e, MemberError::WrongPassword), !old, "{e}");
         }
     }
 

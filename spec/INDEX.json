@@ -147,6 +147,25 @@
       ]
     },
     {
+      "id": "web-and-app-parity",
+      "title": "The website and the app do the same daily work",
+      "kind": "standard",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "Each route for mail, calendar, files, groups, shares or settings, and each thing the desktop app asks for, is on a line of docs/design/WEB-AND-APP.md that says what the other side does: the same, different on purpose with the reason, or a gap with the work that closes it.",
+      "enforced_by": {
+        "recipe": "web-and-app",
+        "files": [
+          "scripts/web-and-app.mjs",
+          "docs/design/WEB-AND-APP.md"
+        ],
+        "ci": ".github/workflows/check.yml"
+      },
+      "sources": [
+        "docs/design/WEB-AND-APP.md"
+      ]
+    },
+    {
       "id": "route-contract",
       "title": "Every reference route is ported or dropped by a named decision",
       "kind": "standard",

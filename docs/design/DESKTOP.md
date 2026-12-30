@@ -164,6 +164,8 @@ or 90 must raise it for a member who pays for space.
 more message for each 64 MB, each with a random IV of 96 bits. At 2 TB this is about 65,000 messages with the
 names. The limit for random IVs is 2³².
 
+How the app and the website must feel the same, and the list of what differs: `WEB-AND-APP.md`.
+
 ## 5. Decisions for Nova
 
 None now. The price of 2 TB and the new B2 bucket are in the storage design (#150, `STORAGE.md` §7 and §8).

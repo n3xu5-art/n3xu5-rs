@@ -43,7 +43,10 @@ Compiles for native and wasm32, so PLAN 4.1 (browser crypto in Rust) uses the sa
 Files, mail, calendar and the forum, decrypting locally. The app ships as a signed release, so a
 compromised server can't swap its code, which is the real gain over a web page.
 
-**Toolkit:** `iced`, on its software renderer so no GPU drivers are needed. It's all Rust, as D-28
+**Since 2026-12-30:** what a new member meets, the order of work, and the change of toolkit to `egui` are in
+`DESKTOP.md`.
+
+**Toolkit (until D-2 there):** `iced`, on its software renderer so no GPU drivers are needed. It's all Rust, as D-28
 asks, and it suits forms and lists. `crates/member` holds what the app and `n3x me` share, and the
 session and unlock go in the OS keychain.
 

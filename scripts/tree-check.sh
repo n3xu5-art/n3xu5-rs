@@ -16,6 +16,14 @@ if [ -n "$bad" ]; then
   echo "FAIL: desktop-only crates in the server's tree:"; echo "$bad"; exit 1
 fi
 echo "ok: no desktop-only crate in the server's tree"
+# Swarm is an add-on (SWARM.md §16): the server and the apps have none of its crates. `n3xu5-meet` and `n3xu5-swarm` do.
+for one in n3xu5d n3x n3xu5-app n3xu5-link; do
+  # First the tree and then the search: a tree that cargo cannot make is a failure, not "nothing found".
+  all=$(tree "$one"); [ -n "$all" ] || { echo "FAIL: no tree for $one"; exit 1; }
+  bad=$(echo "$all" | grep -E '^(n3xu5-swarm|n3xu5-meet|quinn|rcgen|netdev|landlock|seccompiler)' || true)
+  if [ -n "$bad" ]; then echo "FAIL: swarm crates in $one:"; echo "$bad"; exit 1; fi
+done
+echo "ok: no swarm crate in the server and in the apps"
 # D-38: growth must be explained. The record is the last "- Server tree: N · date · why" line in SLIM.md.
 have=$(echo "$server" | wc -l)
 rec=$(grep -E '^- Server tree: [0-9]+ · ' docs/design/SLIM.md | tail -1 | sed -E 's/^- Server tree: ([0-9]+).*/\1/')

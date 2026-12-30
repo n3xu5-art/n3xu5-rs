@@ -6,9 +6,9 @@ throughput, compute, etc, to n3xu5 swarm. This should be an entirely voluntary p
 formalize the co-op there should be some kind of metered repayment system."* Then: *"Bandwidth first"*. Then: *"A volunteered full control machine
 should attempt to be as operator blind as any other n3xu5 feature"*. Then: *"Build it as an optional feature of all n3xu5 native products. Default to
 installing plain n3xu5 without swarm capability and treat swarm as a DLC, unless a user specifically opts for the package/installer version that already
-includes swarm functionality"*.
+includes swarm functionality"*. Then: *"Always able to moderate the main federated swarm"*.
 
-**Status:** Nova said to build the first small version (2026-12-30). §13 has its parts, and §16 says how it is an add-on. §12 has the questions for a lawyer. §13 says for each level what holds it back.
+**Status:** Nova said to build the first small version (2026-12-30). The node and the meeting point are built, off and not published. §13 has the parts, and §16 says how it is an add-on. §12 has the questions for a lawyer. §13 says for each level what holds it back.
 
 **Words.** The **owner** is the person whose computer helps. The **operator** is a person who runs n3xu5's server. A **node** is the program
 that helps. It is a part of the **swarm add-on**, not of the app. A **member** is a person whose files, traffic or work the node helps with.
@@ -303,7 +303,36 @@ Levels 1 to 4 run on the owner's Windows or macOS, and there the words about "a 
 | **Illegal content** | Level 1 has only our own files. Level 2 keeps nothing. Level 3: §7 |
 | **Somebody steals the key that signs** | The app holds the two public keys of the packages (`PACKAGES.md` §4). A list that the spare key signed can name new keys, remove the old one, and start the number again. Without the last point, a thief could sign one list with a very high number, and the app would refuse all good lists |
 
-The operator can turn off each level for all nodes in the config, and can refuse one node key.
+### 10.1 Moderation: a rule for each level
+
+**Nova, 2026-12-30:** *"Always able to moderate the main federated swarm."*
+
+The **main swarm** is the one that uses n3xu5's signed list and n3xu5's meeting point. The rule for it is:
+
+> **The operator can always do two things: remove data from the swarm, and refuse a computer. Each level says before its start how, and how long
+> it takes at most. A test proves the time. A level that cannot obey this rule does not start.**
+
+A node that obeys our program does what this table says. It must also obey when it cannot reach us: silence from our server ends the work.
+
+| Level | Remove data | Refuse a computer | At the latest |
+|---|---|---|---|
+| **1. Public files** | Sign a new list without the file. Each node reads the list each hour, stops giving the file, and deletes it | Write the address, or a range of addresses, in the file `refuse` of the meeting point. The node gets no more visitors. `*` refuses all nodes | Data: 1 hour. Computer: 10 seconds. A node with no connection to our server gives nothing after 24 hours |
+| **2. Sealed relay** | We cannot see the content, so we end the connection and not the content. A member who gets bad content reports it, as with a direct message | The permission for a relay ends after 10 minutes. The two devices and the relay need a new one from our server, and the server can say no to each of them | 10 minutes |
+| **3. Storage** | The server deletes the key at once, so nobody can open the parts. Then it tells the nodes to delete | The server gives the node no more parts, does not read from it, and makes its parts again on other nodes (§7) | Data: at once for the key, and 7 days for the parts. Computer: 10 seconds |
+| **4. Small jobs** | The server signs each job. It stops the job, and gives no new job of that kind | The server gives the node no more jobs, and does not use its answers of the last 7 days again before it examines them | 10 minutes. A node asks at that interval if its job is still good |
+| **5. A spare computer** | As the levels that it does | As the levels that it does. The operator can also refuse one version of our own system | As the levels that it does |
+
+**What the operator cannot do,** because it is not possible or because it is private:
+
+- **Nobody can take back a copy.** A bad owner can change the program and keep a file. The others no longer find this node, because it is refused.
+- **A refusal is for an address or for a node, and not for a person.** A node of level 1 has a new name at each start, and the server does not know whose it is. A person can return with a different address. From level 3 on, each owner has one owner number, and
+  the operator refuses that.
+- **The operator does not open sealed data to moderate it.** A report from a person who can read it is the way in, as in each other part of n3xu5.
+- **Private work on the computer of a trusted person** (§8.5) is between two people. Each of the two can end it. The operator can refuse the two devices, and cannot see the job.
+- **Another swarm.** Our programs are free, so another server can have a swarm with its own list and its own meeting point. It is not the main swarm. Its files and nodes never come into ours, because our apps believe only our keys.
+
+**For level 1, this is built and tested:** a file that goes from the list goes from the nodes, a node with an old list gives nothing, and a refused address gets no visitors and must go
+(`bins/n3xu5-swarm/tests/swarm.rs`, `bins/n3xu5-meet/tests/meet.rs`, `scripts/swarm-homes.sh`). If the file `refuse` has a mistake, the last good one counts. If there is no good one, the meeting point refuses all.
 
 ## 11. The owner's internet contract, and repayment
 
@@ -352,6 +381,9 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 | **S-4** | **The meeting point,** a small program of its own (`n3xu5-meet`), in memory only. n3xu5d only gives the pass | A test looks for a known address and node key in all output of the program. A record of all packets shows no host except ours and the other side, no request to a router, and no private address |
 | **S-5** | **The two together:** the add-on gets pieces from up to 3 nodes and from our server | With bad nodes (false data, one byte at a time, silent, endless), the download is correct, and at most 5 seconds slower than without nodes. Through WireGuard: when the VPN stops, no packet goes out on the normal connection. Two real homes with different providers: with the testers |
 | **S-6** | A separate review of S-3 to S-5, the packages and installers (§16), the words of the privacy page, a deploy day | Nova approves the words and says yes. The node goes to testers first, to find faults |
+
+**The state on 2026-12-30:** S-1 and S-2 are merged. S-4, S-5 and the program of S-3 are built, with tests on Linux, Windows and Mac. The window of S-3, the packages and S-6 are not built.
+Nothing of the swarm runs on our server, and nobody can install it.
 
 **Why the meeting point is not in n3xu5d.** It reads packets from strangers on an open port. n3xu5d has the data of all members, so a fault in this reader must not be a fault in n3xu5d. The operator can also stop it without a stop of the website.
 
@@ -411,6 +443,7 @@ Question 3 does not hold back level 1. Windows itself has the same function: it 
 | 14 | Only the member's own data goes there. No files of others, no keys, no passwords | Claude | The other persons did not agree (§8.5) |
 | 15 | The contract with the internet provider is the owner's responsibility. We say it clearly before the switch | Nova | §11 |
 | 16 | A node that uses a VPN stops when the VPN stops | Claude | If not, the address of the home shows without warning (§4) |
+| 17 | The operator can always moderate the main swarm | Nova (2026-12-30) | A rule with a time for each level (§10.1) |
 
 **Question for Nova,** not urgent. The design uses the first answer until Nova chooses.
 
@@ -476,12 +509,16 @@ they talk, and the meeting point brings together only nodes with the same list. 
 
 ### 16.4 What holds the node
 
-It has one folder and no window. It reads no file of the owner.
+The node has two processes. **The keeper** decides if the node may run: it knows the settings, the clock, the battery and the network, and it sends nothing. **The worker** talks to the network. It is in a closed box with one folder, and reads no file of the
+owner. If something changes, for example the network or the battery, the keeper ends the worker in less than one second, and starts a new one if the owner permits it.
 
 | System | How |
 |---|---|
-| **Linux** | Landlock, a part of the kernel. The node can write only its own folder. It can read only that and the folders of the system |
-| **Mac** | `sandbox-exec`, with the same rule |
-| **Windows** | "Low integrity". The node can change nothing of the owner. It can still read, so this is weaker than the other two |
+| **Linux** | Landlock, a part of the kernel, so the kernel must be 5.19 or newer. The worker writes only its own folder. It reads only that and the folders of the system. A second filter (seccomp) stops it from starting a program and from talking to the programs of the desktop |
+| **Mac** | `sandbox-exec`. The worker writes only its own folder, reads nothing else in `/Users` and `/Volumes`, and starts no program |
+| **Windows** | "Low integrity". The two processes can change nothing of the owner. They can still read, so this is weaker than the other two |
+
+**The connection.** The worker binds its sockets to the one connection that the owner chose. The network has the number of its router as its name, so a different network with the same name is a new network.
+Windows and most Linux desktops say if a connection is metered. A Mac does not say it, so there the owner must know it: the node uses only the networks that the owner chose.
 
 If the system refuses this protection, the node does not start, and the window says so.

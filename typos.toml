@@ -30,3 +30,5 @@ signins = "signins"
 DAITA = "DAITA"
 # `&curren;`, HTML's name for ¤ (crates/podcast/src/notes.rs)
 curren = "curren"
+# `whoami /fo`, the form of its answer on Windows (bins/n3xu5-swarm/src/closed.rs)
+fo = "fo"

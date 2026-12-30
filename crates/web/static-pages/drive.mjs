@@ -15,7 +15,7 @@ const statusEl = $('drive-status');
 const crumbsEl = $('drive-crumbs');
 const dialog = $('drive-dialog');
 const search = $('drive-search');
-search.placeholder = w.SEARCH;
+search.placeholder = w.SEARCH_FILES;
 // The editor needs an office host; a site without one still has a working drive.
 const office = $('office') ? await import('/office.mjs') : null;
 $('office')?.setAttribute('hidden', ''); // It only carries the host's address here.

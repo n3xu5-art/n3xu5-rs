@@ -1320,7 +1320,7 @@ fn every_tab_fits_the_smallest_window_in_both_themes() {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
             assert!(screen.contains_rect(node.rect()), "{name} in {theme:?}");
             if key == Key::Num3 {
-                let search = w.get_by_label("search").rect();
+                let search = w.get_by_label("search your files").rect();
                 let buttons = w.get_by_label("trash").rect();
                 assert!(screen.contains_rect(search) && !search.intersects(buttons));
             }

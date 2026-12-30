@@ -590,10 +590,10 @@ async fn inbox(
 <div id=\"msg-read\" class=\"panel\" hidden tabindex=\"-1\"><h2 id=\"msg-subj\" dir=\"auto\"></h2><p class=\"hint\" id=\"msg-meta\"></p><pre id=\"msg-body\" dir=\"auto\"></pre><div id=\"msg-md\" class=\"md-read\" dir=\"auto\" hidden></div>
 <div class=\"mail-tools\">
   <button type=\"button\" id=\"msg-back\">← back to list</button>
-  <button type=\"button\" id=\"msg-fmt\" aria-pressed=\"false\">{markdown}</button>
   <form class=\"bare\" method=\"post\" action=\"/mail/compose\"><input type=\"hidden\" name=\"to\" id=\"rp-to\"><input type=\"hidden\" name=\"subject\" id=\"rp-subject\"><input type=\"hidden\" name=\"body\" id=\"rp-body\"><button type=\"submit\">{reply}</button></form>
   <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"unread\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">{unread}</button></form>
   <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"trash\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">{trash}</button></form>
+  <button type=\"button\" id=\"msg-fmt\" aria-pressed=\"false\">{markdown}</button>
 </div></div>",
             none = words::CHOOSE_A_MESSAGE,
             markdown = words::RENDER_MARKDOWN,

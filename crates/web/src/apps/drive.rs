@@ -78,7 +78,7 @@ async fn page(app: App, State(state): State<AppState>) -> Response {
     let (office, csp) = super::files::office_panel(&state, app.site.domain(), sess, true)
         .unwrap_or_else(|| (String::new(), crate::headers::PAGE_CSP.to_string()));
     let body = format!(
-        "<h1 class=\"drive-title\">drive</h1>{unlock}{office}{SHELL}
+        "<style>.wrap{{max-width:980px}}</style><h1 class=\"drive-title\">drive</h1>{unlock}{office}{SHELL}
 <script src=\"/drive.mjs\" type=\"module\" id=\"drive-module\" data-max-upload=\"{most}\"></script>",
         unlock = super::unlock_panel(sess),
         most = state.0.config.limits.files.max_upload_bytes,

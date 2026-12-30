@@ -1,8 +1,8 @@
 //! A month, the day chosen in it, and the form for an event.
 
 use egui::{
-    Align, CentralPanel, ComboBox, Id, Layout, Modal, Panel, RichText, ScrollArea, TextEdit, Ui,
-    vec2,
+    Align, Button, CentralPanel, ComboBox, Id, Layout, Modal, Panel, RichText, ScrollArea,
+    TextEdit, Ui, vec2,
 };
 use jiff::civil::Date;
 use n3xu5_core::words;
@@ -30,21 +30,46 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     deleting(app, ui);
 }
 
+/// As on the website: the month in the middle, and the months beside it by name.
 fn months(app: &mut App, ui: &mut Ui, today: Date) {
+    let this = app.days.month;
+    let turn = |app: &mut App, ui: &mut Ui, by: i64| {
+        let there = this.saturating_add(jiff::Span::new().months(by));
+        // The website has arrows too: they come with the letters of the system (W-2).
+        let text = there.strftime("%b %Y").to_string();
+        let says = if by < 0 {
+            "previous month"
+        } else {
+            "next month"
+        };
+        let r = ui.add(Button::new(text).frame_when_inactive(false));
+        ui.ctx()
+            .accesskit_node_builder(r.id, |node| node.set_label(says));
+        if r.on_hover_text(says).clicked() {
+            app.turn_month(by);
+        }
+    };
     ui.horizontal(|ui| {
-        if ui.button("previous month").clicked() {
-            app.turn_month(-1);
-        }
-        if ui.button("today").clicked() {
-            app.go_to(today);
-        }
-        if ui.button("next month").clicked() {
-            app.turn_month(1);
-        }
-        ui.heading(app.days.month.strftime("%B %Y").to_string());
-        if app.days.seen.is_none() {
-            ui.spinner();
-        }
+        turn(app, ui, -1);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            turn(app, ui, 1);
+            if app.days.seen.is_none() {
+                ui.spinner();
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let heading = RichText::new(this.strftime("%B %Y").to_string()).heading();
+                let wide = egui::WidgetText::from(heading.clone())
+                    .into_galley(ui, None, f32::INFINITY, egui::TextStyle::Heading)
+                    .size()
+                    .x;
+                ui.add_space(((ui.available_width() - wide - 60.0) / 2.0).max(0.0));
+                ui.label(heading);
+                let r = ui.add(Button::new(words::TODAY).frame_when_inactive(false));
+                if r.clicked() {
+                    app.go_to(today);
+                }
+            });
+        });
     });
 }
 

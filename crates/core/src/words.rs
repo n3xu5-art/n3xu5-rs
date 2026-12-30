@@ -24,7 +24,6 @@ words! {
     UNLOCK = "unlock";
 
     // Everywhere.
-    SEARCH = "search";
     CANCEL = "cancel";
     SAVE = "save";
     CHANGE = "change";
@@ -57,6 +56,7 @@ words! {
     // The calendar.
     JUST_ME = "just me";
     NEW_EVENT = "new event";
+    TODAY = "today";
     TITLE = "title";
     STARTS = "starts";
     ENDS = "ends (optional)";
@@ -69,6 +69,7 @@ words! {
 
     // Drive.
     MY_DRIVE = "my drive";
+    SEARCH_FILES = "search your files";
     UPLOAD_FOLDER = "upload folder";
     NEW_FOLDER = "new folder";
     UPLOAD_FILES = "upload files";

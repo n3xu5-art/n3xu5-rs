@@ -106,18 +106,18 @@ fn bar(app: &mut App, ui: &mut Ui) {
             0 => words::MAIL.to_string(),
             n => format!("{} ({n})", words::MAIL),
         };
-        for (tab, name, keys) in [
+        for (at, name, keys) in [
             (Tab::Mail, mail.as_str(), "Ctrl+1"),
             (Tab::Calendar, words::CALENDAR, "Ctrl+2"),
             (Tab::Files, words::DRIVE, "Ctrl+3"),
         ] {
-            let r = ui.selectable_label(app.tab == tab, name);
+            let r = tab(ui, app.tab == at, name);
             if r.on_hover_text(hint(keys)).clicked() {
-                app.tab = tab;
+                app.tab = at;
             }
         }
         if ui
-            .button("forum")
+            .add(Button::new(dim(ui, "forum")).frame_when_inactive(false))
             .on_hover_text("Opens the forum in your browser")
             .clicked()
         {
@@ -151,6 +151,21 @@ fn bar(app: &mut App, ui: &mut Ui) {
             }
         });
     });
+}
+
+/// One of a row of names, as in the website's menus: a line under the one that is open.
+fn tab(ui: &mut Ui, on: bool, name: &str) -> Response {
+    let p = look::of(ui);
+    let text = RichText::new(name).color(if on { p.accent } else { p.dim });
+    // The keyboard and the mouse still show a frame.
+    let r = ui.add(Button::new(text).frame_when_inactive(false));
+    ui.ctx()
+        .accesskit_node_builder(r.id, |node| node.set_toggled(on.into()));
+    if on {
+        let y = r.rect.bottom() - 2.0;
+        ui.painter().hline(r.rect.x_range(), y, (1.0, p.accent));
+    }
+    r
 }
 
 fn hint(keys: &str) -> String {

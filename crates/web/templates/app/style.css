@@ -68,8 +68,8 @@ table.ck{border-collapse:collapse;width:min(100%,32rem);table-layout:fixed;margi
 .drive-top{display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .drive-top input{max-width:15rem;margin:0}
 .drive-top nav a{color:var(--accent)}
-.drive-table td{vertical-align:middle}.drive-table tr{cursor:default}
-.drive-name{all:unset;cursor:pointer;color:var(--fg);overflow-wrap:anywhere}.drive-name:hover{color:var(--accent);text-decoration:underline}.drive-name:focus-visible{outline:2px solid var(--accent)}
+.drive-table td{vertical-align:middle}.drive-table td+td{white-space:nowrap}.drive-table tr{cursor:default}
+.drive-name{all:unset;cursor:pointer;text-align:start;color:var(--fg);overflow-wrap:anywhere}.drive-name:hover{color:var(--accent);text-decoration:underline}.drive-name:focus-visible{outline:2px solid var(--accent)}
 .drive-act{position:relative;width:2.4rem;text-align:end}.drive-dots{padding:.1rem .5rem;border:0;background:transparent;color:var(--dim)}
 .drive-menu{position:absolute;inset-inline-end:0;z-index:20;display:flex;flex-direction:column;min-width:11rem;background:var(--bg2);border:1px solid var(--border);box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .drive-new .drive-menu{inset-inline-start:0;inset-inline-end:auto}
@@ -140,7 +140,7 @@ table{table-layout:auto;width:100%}
   .cal-grid .cd.today .dn{color:var(--accent)}
   .cal-grid .de{display:inline-block;white-space:normal;margin:.15rem 0 .15rem;margin-inline-start:.3rem;border-inline-start-width:3px}
   .cal-nav{flex-wrap:wrap;gap:.4rem;justify-content:space-between}
-  .cal-nav .month-label{order:-1;width:100%;text-align:center;margin-bottom:.3rem}
+  .cal-nav .cal-now,.cal-nav>.month-label{order:-1;width:100%;text-align:center;margin-bottom:.3rem}
   /* Tables: let cells wrap rather than forcing the page wide. */
   table{font-size:.78rem}
   td,th{padding:.4rem .25rem}

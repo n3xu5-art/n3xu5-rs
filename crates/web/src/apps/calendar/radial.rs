@@ -43,7 +43,7 @@ const DAY_NAMES_LONG: [&str; 7] = [
     "Friday",
     "Saturday",
 ];
-const MONTH_NAMES_LONG: [&str; 12] = [
+pub(super) const MONTH_NAMES_LONG: [&str; 12] = [
     "January",
     "February",
     "March",

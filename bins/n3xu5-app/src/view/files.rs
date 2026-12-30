@@ -177,7 +177,7 @@ fn tools(app: &mut App, ui: &mut Ui) {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let width = ui.available_width().clamp(80.0, 220.0);
-            search(ui, words::SEARCH, &mut app.files.find, width);
+            search(ui, words::SEARCH_FILES, &mut app.files.find, width);
         });
     });
 }

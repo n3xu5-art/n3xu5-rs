@@ -530,7 +530,7 @@ async fn month(
 {FEED_HINT}
 <div class=\"cal-nav\">
   <a href=\"/cal/?view=month&y={prev_y}&m={prev_m}\">← {prev_name} {prev_y}</a>
-  <span class=\"month-label\">{month_name} {y}</span>
+  <span class=\"cal-now\"><span class=\"month-label\">{month_name} {y}</span> <a href=\"/cal/?view=month\">{today}</a></span>
   <a href=\"/cal/?view=month&y={next_y}&m={next_m}\">{next_name} {next_y} →</a>
 </div>
 <div class=\"cal-grid\">
@@ -545,7 +545,8 @@ async fn month(
         sealed = sealed_cal::banner(db, sess).await?,
         handle = esc(&sess.handle),
         prev_name = name(prev_m),
-        month_name = name(m),
+        month_name = radial::MONTH_NAMES_LONG[(m - 1) as usize],
+        today = words::TODAY,
         next_name = name(next_m),
         display = display_form(sess),
     );

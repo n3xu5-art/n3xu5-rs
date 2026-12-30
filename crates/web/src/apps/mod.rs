@@ -61,6 +61,7 @@ pub mod landlord;
 pub mod learn;
 pub mod mail;
 pub mod mail_send;
+pub mod news;
 pub mod place;
 pub mod podcasts;
 pub mod policy;
@@ -108,6 +109,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(policy::routes())
         .merge(canary::routes())
         .merge(learn::routes())
+        .merge(news::routes())
         .merge(safety::routes())
         .merge(sites::routes(limits))
         .merge(site_pages::routes())

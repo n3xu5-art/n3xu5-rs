@@ -72,7 +72,8 @@ def main():
             else:
                 sys.exit("Caddy didn't start:\n" + subprocess.run(["docker", "logs", NAME], capture_output=True, text=True).stderr)
 
-            for p in ["/", "/learn", "/learn/your-keys/", "/learn/your-keys/main.js", "/games", "/games/four?m=334", "/sneakernet",
+            for p in ["/", "/news", "/news.atom", "/news/2027-02-28-a-post", "/learn", "/learn/your-keys/",
+                      "/learn/your-keys/main.js", "/games", "/games/four?m=334", "/sneakernet",
                       "/finances", "/terms", "/privacy", "/credits", "/canary", "/canary.asc", "/canary/key.asc", "/canary/archive",
                       "/canary/archive/2026-12-30T184654Z.asc", "/theme.css",
                       "/datefmt.mjs", "/fonts/ObelMono-1.001-VF.woff2", "/.well-known/security.txt"]:

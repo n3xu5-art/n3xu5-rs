@@ -12,7 +12,7 @@ http:// {
 
 	@public {
 		method GET HEAD
-		path / /learn /learn/* /games /games/* /sneakernet /finances
+		path / /news /news.atom /news/* /learn /learn/* /games /games/* /sneakernet /finances
 		path /terms /privacy /credits /canary /canary.asc /canary/key.asc /canary/archive /canary/archive/*
 		path /theme.css /datefmt.mjs /fonts/* /.well-known/security.txt
 	}

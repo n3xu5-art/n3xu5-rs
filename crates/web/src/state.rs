@@ -142,6 +142,7 @@ const RESERVED_HANDLES: &[&str] = &[
     "moderator",
     "mta-sts",
     "n3xu5",
+    "news",
     "no-reply",
     "noreply",
     "openpgpkey",

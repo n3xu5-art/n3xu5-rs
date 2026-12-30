@@ -334,8 +334,21 @@ fn a_large_file_goes_in_parts_over_a_bad_line() {
     let place = me.new_folder("films", None).unwrap();
     me.move_to(item, Some(place)).unwrap();
     assert_eq!(find().unwrap().folder, Some(place));
+    // What somebody put beside the parts stays when the file goes.
+    let Item::Folder(inside) = item else { panic!() };
+    me.upload("note.txt", b"x", Some(inside), &Default::default())
+        .unwrap();
     me.trash(item).unwrap();
     assert!(find().is_none());
+    let drive = me.drive().unwrap();
+    let note = drive
+        .files
+        .iter()
+        .find(|f| f.name.as_deref() == Some("note.txt"));
+    assert_eq!(
+        note.map(|f| (f.folder, f.trashed)),
+        Some((Some(place), false))
+    );
     me.restore(item).unwrap();
     assert!(find().unwrap().parts.unwrap().finished());
     me.trash(item).unwrap();

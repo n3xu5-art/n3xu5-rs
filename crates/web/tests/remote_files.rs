@@ -365,10 +365,20 @@ async fn a_stop_at_any_moment_loses_nothing_and_leaves_nothing() {
     let all_there = async |when: &str| {
         for (id, bytes) in &ids {
             let (status, _, got) = download(&b, "bob", *id).await;
-            assert!(
-                status == StatusCode::OK && got == *bytes,
-                "file {id} {when}"
-            );
+            if status != StatusCode::OK || got != *bytes {
+                let rows: Vec<(String, Option<String>)> =
+                    sqlx::query_as("SELECT state, store_key FROM remote_objects")
+                        .fetch_all(&b.state.db().await)
+                        .await
+                        .unwrap();
+                let said = String::from_utf8_lossy(&got[..got.len().min(200)]).into_owned();
+                panic!(
+                    "file {id} {when}: {status}, {} of {} bytes, {said:?}; here {:?}; {rows:?}",
+                    got.len(),
+                    bytes.len(),
+                    b.files(),
+                );
+            }
         }
     };
     let mut stops = 0;

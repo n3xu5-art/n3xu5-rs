@@ -30,6 +30,7 @@ pub struct Limiters {
     drop_kib: DefaultKeyedRateLimiter<String>,
     take: DefaultKeyedRateLimiter<String>,
     media_sign_in: DefaultKeyedRateLimiter<String>,
+    podcasts: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -142,6 +143,9 @@ pub enum Bucket {
     /// Keyed by client IP: sign-ins started at a member's Jellyfin link (`RL_MEDIA_SIGN_IN`,
     /// `crate::media`).
     MediaSignIn,
+    /// Keyed by member id: searches and shows opened on the podcast page (`RL_PODCASTS`). In memory
+    /// only.
+    Podcasts,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -168,6 +172,7 @@ impl Limiters {
             drop_kib: limiter(limits.drop_kib),
             take: limiter(limits.drop_take),
             media_sign_in: limiter(limits.media_sign_in),
+            podcasts: limiter(limits.podcasts),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
             share_per_member: crate::limits::MailLimits::default().share_per_member,
@@ -255,6 +260,7 @@ impl Limiters {
             Bucket::Game => &self.game,
             Bucket::Take => &self.take,
             Bucket::MediaSignIn => &self.media_sign_in,
+            Bucket::Podcasts => &self.podcasts,
         };
         l.check_key(&bucket_key(client)).is_ok()
     }
@@ -291,6 +297,7 @@ impl Limiters {
             &self.drop_kib,
             &self.take,
             &self.media_sign_in,
+            &self.podcasts,
         ] {
             l.retain_recent();
             l.shrink_to_fit();

@@ -1,5 +1,5 @@
 //! Each rule of PODCASTS.md §4.3, against a real server on this computer. Names ending in `.test`
-//! lead to it (the resolver below gives its port, which the library uses when an address names
+//! lead to it ([`ToTheTest`] gives its port, which the library uses when an address names
 //! none), and every other name goes through the real resolver.
 
 use std::collections::HashMap;
@@ -83,20 +83,6 @@ fn only_dotted_dns_names_are_hosts() {
         "",
     ] {
         assert!(!public_dns_name(bad), "{bad}");
-    }
-}
-
-/// `*.test` is the server of this test; `private.example` is a name that a stranger pointed at
-/// this computer.
-struct ToTheTest(u16);
-
-impl Resolve for ToTheTest {
-    fn resolve(&self, name: Name) -> Resolving {
-        if name.as_str().ends_with(".test") {
-            let at = SocketAddr::from(([127, 0, 0, 1], self.0));
-            return Box::pin(async move { Ok(Box::new(std::iter::once(at)) as Addrs) });
-        }
-        PublicOnly(vec![]).resolve(name)
     }
 }
 
@@ -231,11 +217,7 @@ impl Test {
         let at = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = at.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(at, app).await.unwrap() });
-        let ours = Ours {
-            domains: vec!["ours.test".into()],
-            addresses: vec![],
-        };
-        let out = Outside::with_resolver(ours, "a-test/1", Arc::new(ToTheTest(port))).unwrap();
+        let out = Outside::stand_in(port, "a-test/1").unwrap();
         Self {
             out,
             seen,

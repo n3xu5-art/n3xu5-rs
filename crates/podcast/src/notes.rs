@@ -285,7 +285,7 @@ pub fn unescape(s: &str) -> String {
 
 /// Characters that a page must not get from a stranger: control characters, and the ones that turn
 /// the direction of the text around them.
-fn harmless(c: char) -> bool {
+pub(crate) fn harmless(c: char) -> bool {
     (!c.is_control() || matches!(c, '\n' | '\t'))
         && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }

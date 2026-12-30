@@ -34,7 +34,7 @@ use serde::Deserialize;
 use crate::config::TenantKind;
 use crate::error::AppError;
 use crate::headers::page_headers;
-use crate::idp::{message, new_token, now_secs};
+use crate::idp::{is_visit, message, new_token, now_secs};
 use crate::session::{sha256_hex, token};
 use crate::state::AppState;
 use crate::util::see_other;
@@ -45,7 +45,7 @@ use crate::{ClientIp, Tenant, oidc};
 /// (`crate::portal`). `/auth/login` (JSON) isn't here: it's
 /// retired with the rest of in-app password handling. Every page that shows
 /// [`crate::apps::sign_in`] needs its first word here, or its "sign in" link is a 404.
-pub const APPS: [&str; 20] = [
+pub const APPS: [&str; 21] = [
     "mail",
     "board",
     "cal",
@@ -66,6 +66,7 @@ pub const APPS: [&str; 20] = [
     "settings",
     "sneakernet",
     "spaces",
+    "podcasts",
 ];
 const PENDING_TTL: i64 = 600;
 
@@ -542,12 +543,15 @@ async fn native(
 /// `/<app>/logout`: end this origin's session. Unlike the reference (back to that app), it
 /// lands on `/sso`, which always exists, and that page says the IdP session may still be open
 /// and links to signing out there too: "sign out everywhere" until back-channel logout
-/// (RS-35) does it for you.
+/// (RS-35) does it for you. A picture or a sound with this address in another page signs nobody out.
 async fn logout(
     _site: RpSite, // only on sites that sign in through an IdP
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Response {
+    if !is_visit(&headers) {
+        return AppError::new(StatusCode::FORBIDDEN, "open this page to sign out").into_response();
+    }
     if let Some(t) = token(&headers, &state.0.cookie_name)
         && let Err(e) = sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
             .bind(sha256_hex(&t))

@@ -174,6 +174,20 @@ impl Resolve for PublicOnly {
     }
 }
 
+/// `*.test` leads to this computer, and every other name goes through [`PublicOnly`]. The HTTP
+/// library uses the port that comes from here if the address names none.
+struct ToTheTest(u16);
+
+impl Resolve for ToTheTest {
+    fn resolve(&self, name: Name) -> Resolving {
+        if name.as_str().ends_with(".test") {
+            let at = SocketAddr::from(([127, 0, 0, 1], self.0));
+            return Box::pin(async move { Ok(Box::new(std::iter::once(at)) as Addrs) });
+        }
+        PublicOnly(vec![]).resolve(name)
+    }
+}
+
 /// The way to servers outside, with every rule above.
 #[derive(Clone)]
 pub struct Outside {
@@ -204,6 +218,16 @@ impl Outside {
             first_byte: FIRST_BYTE,
             whole: WHOLE,
         })
+    }
+
+    /// Test mode only (`AppState::use_podcast_stand_in`): `*.test` is a server on this computer. All
+    /// other rules hold.
+    pub(crate) fn stand_in(port: u16, agent: &str) -> reqwest::Result<Self> {
+        let ours = Ours {
+            domains: vec!["ours.test".into()],
+            addresses: vec![],
+        };
+        Self::with_resolver(ours, agent, Arc::new(ToTheTest(port)))
     }
 
     /// `http` or `https`, a DNS name that isn't ours, port 80 or 443.

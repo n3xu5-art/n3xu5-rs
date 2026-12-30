@@ -4,6 +4,8 @@
 abstaining"*. For an even count, Nova chose *"Reserve votes"*. *"Once we reach or surpass a baker's dozen voting members, a re-vote happens
 quarterly on representative vs direct vs hybrid democracy"*. *"Yes, ranked choice voting is a must across the board"*. After a vote closes, the voting members see who voted how: *"show the user
 handles"*. The reason: *"we exist in the digital world, a computer cannot commit harm, so the reputation vulnerability of handles is sufficient"*.
+About results: *"Keep votes internal if deemed sensitive with specific choices of no more than one year for something to be disclosed, always as soon as practically safe or ethically required. Maybe decided as
+part of the vote process itself. Some votes require the whole community, not just the core/emergency/sensitive team"*. `COMMUNITY-VOTES.md` is about the last sentence.
 
 **Status:** a design. Nothing is built. The build starts after the work in `WEB-AND-APP.md`. §13 has the questions for Nova. A line with **(open)** can change with an answer.
 
@@ -22,7 +24,8 @@ count of opinions: it has no list of voters, no end and no result. It stays as i
 3. **An odd count makes this method almost free of ties.** It does not do that for a plain runoff (§3.3).
 4. **The reserve member votes only after the close, and only if the count is even.** So there is no unopened ballot to protect (§4).
 5. **The server gives no ballot to anybody before the count starts.** §7 says who could still look earlier. After that, the voters see all ballots, and the device of each voter counts again.
-6. **After the count, the voters see each ballot with the handle of its voter.** The public does not see who voted how (§5).
+6. **After the count, the voters see each ballot with the handle of its voter.** The public sees the result, but not who voted how (§5).
+   A sensitive vote becomes public later, after one year at most (§5.3).
 7. **Core has its own list of seats.** Boards and shared folders use the same function without seats (§10).
 
 ## 2. One vote, from start to end
@@ -197,13 +200,43 @@ name and their order were public. In n3xu5 they are not public.
 
 ### 5.2 What the public sees
 
-The question, the choices, the winner and the number of ballots of a core vote **(open)**. It does not see who is on the list, who answered, or who opened or canceled a vote. Only the voters see the handles, the table of pairs and the rounds, because with few voters these numbers
-give the orders back. If all agree, or if there is one ballot, the winner alone can show a vote.
-
-**A vote about a member (open).** The person who opens the vote marks it "inside". The public then sees only that there is a vote, and its number of ballots. It sees the question, the choices and the winner only if that member agrees.
-n3xu5 cannot know what a text is about, so the page asks "is this vote about a member?" before it opens each core vote.
+**The result of each core vote is public,** if the vote is not sensitive (§5.3). The public sees the question, the choices, the winner and the number of ballots. It does not see who is on the list, who answered, or who opened or canceled a vote. Only the voters see the handles, the table of pairs and
+the rounds, because with few voters these numbers give the orders back. If all agree, or if there is one ballot, the winner alone can show a vote.
 
 On boards and in shared folders, the voters of that vote see the handles, and nobody outside the group sees the vote.
+
+### 5.3 Sensitive votes
+
+**Nova's rule:** a sensitive vote can stay internal, but for one year at most, and it becomes public as soon as that is safe, or as ethics require it. The voters choose the time as a part of the vote.
+
+**To open one.** The person marks the vote "sensitive" and chooses the type of reason: a fault that is not repaired, a member, an order or advice about the law, the safety of a person. No other reason is possible. They also write the **public text**: what the public will read later. If
+no private data is in the question, it is the same as the question. The voters see both before they vote.
+
+**The second question.** Each ballot of a sensitive vote has one more question, in order of choice too: "when does it become public?"
+
+- **The choices:** now (it is not sensitive), 1 month, 3 months, 6 months, 12 months after the close. There is no longer one, and n3xu5 has no function to move the date to a later day.
+- **With a tie,** the later date of the two counts. A text that is public cannot come back, but the voters can still make the date earlier.
+- **With no result** (too few ballots, or a canceled vote), it is 12 months.
+
+**Earlier.** These four ways exist:
+
+1. **Each month,** the page asks the voting members: "is the reason still there?" It shows the vote until it is public, so nobody forgets it.
+2. **Each voting member can open the vote "make it public now",** for example when the repair of a fault is live. It has two choices and takes 3 days. The usual rules of §4 count. After a "no", the next one is possible after 30 days.
+3. **If the reason was a member,** that member can ask for it at any time. Then way 2 starts by itself.
+4. **A duty comes before the vote.** If a fault touched the data of members, or if a person is in danger, those people get a warning at once. The date of a vote never delays it.
+
+**The server publishes it by itself on the date.** Nobody must press a button, and no page has a button to stop it. For this, the server must be able to read the public text and the winner, so the operator can too. They could also delete them or stop the server. Two things show that: the line
+below, and the files of the voters.
+
+**What the public sees before the date: that a sensitive vote exists, and its latest date.** The line comes on the first day of the next month:
+
+> One sensitive vote closed in March. It becomes public on 14 September or earlier. Code of the text: 7f3a…
+
+- **There is no exception to this line.** If a vote could be fully hidden, nobody outside core could know that the rule of one year was broken. The line does not say the type of reason, the subject or the day, so it helps an attacker very little. It comes only once a month, so nobody can connect it with one event.
+- **The code** is a SHA-256 of the public text, the choices and a random number. When the text becomes public, the random number does too. Then each person can calculate the code, and see that nobody changed the text in the meantime.
+
+**A vote about a member (our limit, not Nova's words, (open)).** The public text gives the decision and the type of reason, for example "a member lost their seat because they broke a rule". It never has the handle or private details, if that member does not agree. In a small group people can guess who it was, and
+the page says so to the person who writes the text. All other rules are the same, also the year.
 
 ## 6. How a ballot travels, and how a voter checks it
 
@@ -255,7 +288,7 @@ A voter must make their keys first, and that needs scripts or the app one time. 
 
 | | Before the count starts | After that |
 |---|---|---|
-| **See** | the question and choices of a core vote; who is on the list; who answered, abstained or changed, and on which day | the winner of a core vote. In other groups: nothing new |
+| **See** | the question, the choices and the public text of a core vote, also of a sensitive one; who is on the list; who answered, abstained or changed, and on which day | the winner of a core vote. In other groups: nothing new |
 | **Not see** | the ballots, with the three exceptions below. In other groups: also the question and the choices | the ballots. In other groups: also the result |
 | **Change, and the voters can find it** | a false, changed, old or missing ballot; a different question or list for one voter; different ballots for different voters, if they compare the six words | a false result |
 | **Change, and only one person can find it** | the ballot of a person who voted with scripts off, or a false one that says so. That person sees a wrong line beside their handle | |
@@ -277,8 +310,8 @@ For the third way, two rules for people help. The program cannot enforce them:
 [Kudelski Security examined it in 2023](https://docs.drand.love/blog/2023/05/26/tlock-security-assessment). Then an operator who is a voter cannot look early. It needs that network at the close, and it does not protect from a quantum computer. We look at it before core has
 three voting members.
 
-**We looked at a full system, [Belenios](https://hal-univ-tlse3.archives-ouvertes.fr/INRIA/hal-02066930v1).** It is proven, it can do ranked votes, and it keeps a vote secret if enough of its key holders are honest. It is a separate server with its own accounts, it needs scripts, and it
-cannot remove the problem of §5.1. It becomes a good answer when hundreds of members vote with secret ballots.
+**We looked at a full system, [Belenios](https://hal-univ-tlse3.archives-ouvertes.fr/INRIA/hal-02066930v1).** It is proven, it can do ranked votes, and it keeps a vote secret if enough of its key holders are honest. It is a separate server, it needs scripts, and it
+cannot remove the problem of §5.1. It is our choice for votes of the whole community (`COMMUNITY-VOTES.md` §6).
 
 ## 8. How it looks, on the website and in the app
 
@@ -302,8 +335,9 @@ The rules are those of `WEB-AND-APP.md`: the same words on both sides, small let
 
 ```sql
 vote_seats   (user_id, part, since, by_vote)                 -- core only. part: seat or reserve
-votes        (id, group_id, nonce, opened_by, rule, inside, question, question_ct, key_version, choices_n,
-              opens_at, closes_at, reserve_until, state, canceled_by, canceled_day)          -- group_id is empty for core
+votes        (id, group_id, nonce, opened_by, rule, question, question_ct, key_version, choices_n,
+              opens_at, closes_at, reserve_until, state, canceled_by, canceled_day,
+              reason, public_text, text_nonce, public_from)                -- only sensitive votes. group_id is empty for core
 vote_people  (vote_id, user_id, part, key_fpr, answer, answered_day, ballot_no, result)      -- result: what their device calculated
 vote_ballots (vote_id, user_id, sealed)
 ```
@@ -312,7 +346,7 @@ vote_ballots (vote_id, user_id, sealed)
 
 | | Core | Other groups |
 |---|---|---|
-| Question, choices, winner, number of ballots | always, in public, but not for a vote marked "inside" (§5.2). It is the record of what n3xu5 decided, and no deleted account removes it | until the group deletes it |
+| Question, choices, winner, number of ballots | always. In public at once, or on the date of a sensitive vote (§5.3), and then with the public text and the type of reason. It is the record of what n3xu5 decided, and no deleted account removes it | until the group deletes it |
 | Ballots, and who answered | 90 days after the close, then deleted | the same |
 | Ballots of a canceled vote | deleted immediately, unopened | the same |
 | Backups | as all other data (`OPERATOR-BLIND.md` §1) | the same |
@@ -333,7 +367,7 @@ All members of the group are voters. The owner can turn on the rule "odd". Then 
 ## 11. Not in the first version
 
 - **More places with one vote** (for example five representatives). The answer is the single transferable vote, ranked choice for more than one place. It becomes necessary if core chooses the representative form.
-- **A vote of all members of n3xu5.** It needs protection against one person with many accounts, and Belenios or a system like it.
+- **A vote of the whole community:** `COMMUNITY-VOTES.md`.
 - **To give your vote to a different person,** votes with weight, votes with money.
 - **More than half for some decisions,** for example two of three. It is one more number for votes with two choices. Core decides if and where it is necessary.
 - **A vote with no handles.** If a group needs one later, a server that only removes the handles is not enough: an operator who is also a voter can put them back. Look first at blind signatures
@@ -350,6 +384,7 @@ Each part is one pull request, off until all of V-1 to V-4 are live. **V-2 to V-
 | **V-2** | Tables, the list of seats, the life of a vote, the odd rule, the reserve member, the pages with scripts off | Tests for each line of §2 and §4, and for each number of people from 1 to 14 with each number of answers. No route gives a ballot before the count starts, also not to an admin |
 | **V-3** | Sign, seal, open, examine, count and compare in the browser. | A test server that changes, removes or adds a ballot, uses one from an earlier vote with the same question, uses an earlier one of the same voter, puts one below a different handle, or changes the question or the list: the page finds each one. For a false ballot that says "sent with scripts off", it shows that mark on the line. A voter who sends noise or a false result cannot stop the page |
 | **V-4** | Signatures in `crates/pgp` (today it only verifies them), `n3x vote count`, "save the ballots", the export, the deletion after 90 days, the privacy page | The program gives the same result with no network |
+| **V-4b** | Sensitive votes: the second question, the public text, the monthly line, the date | A test clock of 13 months: each sensitive vote is public after 12 months at the latest, with each result of the second question. No route shows the text earlier, also not to an admin who is not a voter. The code of the line fits the text |
 | **V-5** | Votes on boards and in shared folders. | A mark in the question and in a ballot never shows to an admin |
 | **V-6** | Votes in the app, after W-10. New lines in the tables of `WEB-AND-APP.md`, and its line about events says "opinions", not "votes" | `scripts/web-and-app.mjs` passes |
 | **V-7** | The quarterly vote | Before core has 13 seats |
@@ -362,7 +397,13 @@ If the browser gets its cryptography from Rust first (`BROWSER-WASM.md`), V-1 ne
 
 One at a time. The design uses the pick until there is an answer.
 
-**Answered on 2026-12-30:** the voting members see who voted how, with handles (§5). It is the same for a vote about a member, so there is only one kind of vote.
+**Answered on 2026-12-30:**
 
-1. **Does the public see the result of each core vote?** Pick: yes, with no handles of voters. A vote about a member stays inside, if that member does not agree to show it (§5.2).
+- The voting members see who voted how, with handles (§5). It is the same for a vote about a member, so there is only one kind of vote.
+- Results are public. A sensitive vote is public after one year at most, and the voters choose when (§5.3).
+- Some votes belong to the whole community. `COMMUNITY-VOTES.md` §9 has the questions about these.
+
+**Open:**
+
+1. **A vote about a member:** the public gets only the decision and the type of reason (§5.3). Pick: yes.
 2. **The lines with (open) in §4:** the newest person is the reserve member; before the first quarterly vote, the form is "direct"; below 13 seats, the last form stays. Also the reserve members see the ballots.

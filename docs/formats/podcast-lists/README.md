@@ -38,16 +38,18 @@ private shows.
 - **A show** has the name (`id`) that it got when the person followed it: its `podcast:guid`, if that is a UUID, in small letters. If it has none, or if a different show
   in the list has that name, it is `H("n3xu5 show v1", address)`, in hex. The address is the feed address as the URL Standard writes it (WHATWG), without `#` and what follows. The name stays the
   same, also if the feed gets a different `podcast:guid`.
-- **An episode** has the first 16 hex characters of `H("n3xu5 episode v1", show, guid)`: the name of its show, and the `guid` of the episode. If the episode has no `guid`, or if more than one
-  episode has the same one, the address of the sound is in its place.
+- **An episode** has the first 16 hex characters of `H("n3xu5 episode v1", show, guid)`: the name of its show, and the `guid` of the episode.
+  - The `guid` has no spaces at its start and end, no control characters, and none of U+202A to U+202E, U+2066 to U+2069 and U+FEFF. It ends after 2,000 bytes, or before the character that goes over this limit.
+  - If the episode has no `guid`, the address of the sound is in its place, as the URL Standard writes it, with `#` and what follows. This is so for all episodes that share one `guid`.
 - **`H`** is the SHA-256 of all its texts, one after the other, in UTF-8. Before each text comes its length in bytes, as 8 bytes, the largest first.
 
 ## 4. Rules for an app
 
-- **Keep what you do not know.** An app that changes a record keeps all fields that it does not know, in the record and in each item.
+- **Keep what you do not know.** An app that changes a record keeps all fields that it does not know, in the record and in each item. It changes only the fields that it means to change, because a different device can have changed the others.
 - **Order counts.** The first favorite is the newest one. The first item of the queue is the next one.
 - **Two devices.** A save names the version that the app read: the SHA-256, in hex, of the sealed text. If the stored record is a different one, the save is refused. Read the
   record again, make the same change again, and save.
-- **A new podcast key** replaces the old one in one save, together with all records that the old key sealed. The number of the key goes up by one.
+- **A new podcast key** replaces the old one in one save, together with all records that the old key sealed. The number of the key goes up by one. The number inside the record `key` and the number that the server stores for it
+  must be the same. An app never goes back to a key with a lower number.
 - **If a record that was there is missing, stop.** Do not save an empty one without a question to the person.
 - A record does not say when it was changed.

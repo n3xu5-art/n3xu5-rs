@@ -11,7 +11,14 @@ import { WORDS } from '/eff-wordlist.mjs';
 // ever pasted or needed.
 export let udk = null;
 let dataPriv = null;
-export function clearUdk() { udk = null; dataPriv = null; }
+let ownPublic = null;
+export function clearUdk() { udk = null; dataPriv = null; ownPublic = null; }
+// Whose keys these are: the SHA-256 of the member's public key, in hex. Another tab can sign in as
+// somebody else, and a page that says this with what it saves can't write into their account.
+export async function keysOf() {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ownPublic));
+  return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
 
 // AES-GCM helpers for file bodies and names. Every ciphertext is self-describing
 // as IV(12 bytes) || AES-GCM(key, plaintext) — IVs aren't secret and travel inline.
@@ -106,6 +113,7 @@ async function saveKeyless(body) {
 async function openDataKey(info) {
   const armored = new TextDecoder().decode(await decryptBlob(await udkAesGcm(), fromB64(info.data_privkey_wrapped)));
   dataPriv = await readPrivateKey({ armoredKey: armored });
+  ownPublic = info.data_pubkey;
   return dataPriv;
 }
 export const isSetUp = info => !!(info && info.udk_pass_wrapped && info.kdf);
@@ -129,6 +137,7 @@ export async function setUp(passphrase, recoveryPhrase, handle) {
     verifier: await verifier(),
   });
   dataPriv = await readPrivateKey({ armoredKey: kp.privateKey });
+  ownPublic = kp.publicKey;
 }
 
 // Encryption with nothing to set up (D-32): the wrapping passphrase is random and thrown

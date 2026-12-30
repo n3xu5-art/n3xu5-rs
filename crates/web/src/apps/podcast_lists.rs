@@ -3,6 +3,8 @@
 //! and which key sealed a record, and keeps the devices of one member from losing each other's work:
 //!
 //! - A save names the version that it read of each record. If one is different now, nothing is saved.
+//! - Each request says whose keys the browser has. After somebody else signed in, in another tab,
+//!   the old page can't put lists into their account that they can't open.
 //! - All records under the podcast key always have the same key. A new key comes in one save with all
 //!   of them, sealed again, or not at all.
 
@@ -21,7 +23,7 @@ use super::App;
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::ratelimit::Bucket;
-use crate::session::sha256_hex;
+use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
@@ -44,12 +46,15 @@ fn row_name(name: &str) -> Option<String> {
         .then(|| format!("podcasts-{name}"))
 }
 
-async fn module() -> Response {
-    (
+async fn module(State(state): State<AppState>) -> Result<Response, AppError> {
+    if state.0.podcasts.is_none() {
+        return Err(AppError::not_found());
+    }
+    Ok((
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
         include_str!("../../static-pages/podcast-lists.mjs"),
     )
-        .into_response()
+        .into_response())
 }
 
 fn said(status: StatusCode, v: &serde_json::Value) -> Response {
@@ -66,11 +71,31 @@ fn conflict() -> AppError {
     )
 }
 
+/// `X-Keys-Of`: the SHA-256 of the public key that belongs to the data key of the page (`keysOf` in
+/// `/udk.mjs`).
+fn same_keys(sess: &Session, headers: &HeaderMap) -> Result<(), AppError> {
+    let mine = match sess.data_pubkey.as_deref() {
+        None | Some("") => {
+            let why = "you have no encryption keys yet";
+            return Err(AppError::new(StatusCode::BAD_REQUEST, why));
+        }
+        Some(key) => sha256_hex(key),
+    };
+    if headers.get("x-keys-of").is_some_and(|h| h == mine.as_str()) {
+        return Ok(());
+    }
+    Err(AppError::new(
+        StatusCode::FORBIDDEN,
+        "this page was opened with other keys than yours: open it again",
+    ))
+}
+
 /// `{body, version, key_no}`, all `null` if there is no such record.
 async fn read(
     app: App,
     State(state): State<AppState>,
     Path(name): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
         return Err(AppError::new(StatusCode::UNAUTHORIZED, "no session"));
@@ -78,6 +103,7 @@ async fn read(
     let (Some(row), true) = (row_name(&name), state.0.podcasts.is_some()) else {
         return Err(AppError::not_found());
     };
+    same_keys(sess, &headers)?;
     let found: Option<(String, i64)> =
         sqlx::query_as("SELECT body, key_no FROM sealed_records WHERE user_id = ? AND name = ?")
             .bind(sess.user_id.0)
@@ -117,20 +143,23 @@ async fn save(
     body: Body,
 ) -> Result<Response, AppError> {
     let sess = try_r!(super::json_session(&app, &headers));
-    let Some(podcasts) = state.0.config.podcasts.as_ref() else {
+    let (Some(limits), Some(podcasts)) = (&state.0.config.podcasts, &state.0.podcasts) else {
         return Err(AppError::not_found());
     };
     if !origin_ok(&headers) {
         return Err(AppError::new(StatusCode::FORBIDDEN, "bad origin"));
     }
     let uid = sess.user_id.0;
+    same_keys(sess, &headers)?;
     let mine = format!("saves-{uid}");
-    if !state.limiters().await.allow(Bucket::Podcasts, &mine) {
+    let soon = state.limiters().await.allow(Bucket::Podcasts, &mine);
+    // Before the body: a few of them at a time, however slowly they come.
+    let (true, Some(_waits)) = (soon, podcasts.wait(uid, "saves")) else {
         return Err(AppError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            "too many saves in a minute: wait a moment",
+            "too many saves at a time: wait a moment",
         ));
-    }
+    };
     let bad = |why| AppError::new(StatusCode::BAD_REQUEST, why);
     let full = || {
         AppError::new(
@@ -139,12 +168,10 @@ async fn save(
         )
     };
     // Room for the names and versions of all records.
-    let most = podcasts.lists_max_bytes;
+    let most = limits.lists_max_bytes;
     let body = to_bytes(body, most + 4096).await.map_err(|_| full())?;
     let asked: Save = serde_json::from_slice(&body).map_err(|_| bad("not a save of lists"))?;
-    if sess.data_pubkey.as_deref().is_none_or(str::is_empty) {
-        return Err(bad("you have no encryption keys yet"));
-    }
+
     let mut new: HashMap<String, Record> = HashMap::new();
     for r in asked.records {
         let row = row_name(&r.name).ok_or_else(|| bad("no such record"))?;
@@ -191,7 +218,8 @@ async fn save(
     let kept = (old.iter()).filter(|(n, ..)| !new.contains_key(n));
     let size = kept.map(|(_, _, b)| b.len()).sum::<usize>()
         + new.values().map(|r| r.body.len()).sum::<usize>();
-    if size > most {
+    // Lists that were larger before the operator made the limit smaller can still shrink.
+    if size > most && size >= old.iter().map(|(_, _, b)| b.len()).sum() {
         return Err(full());
     }
     let mut now = serde_json::Map::new();

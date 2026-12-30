@@ -12,24 +12,39 @@ use serde_json::{Value, json};
 
 const RECORDS: &str = "/api/podcasts/records";
 
+/// The SHA-256 of `a key`, the public key that bob has here.
+fn keys_of(public: &str) -> String {
+    n3xu5_web::session::sha256_hex(public)
+}
+
 /// Bob and alice have keys; the page is on, with room for `most` bytes of lists.
 async fn world(most: usize) -> AppState {
     let tail = format!("[podcasts]\nlists_max_bytes = {most}");
     let (_, state) = Client::with_tables(&tail).await;
-    sqlx::raw_sql("UPDATE users SET data_pubkey = 'a key' WHERE handle IN ('bob', 'alice')")
-        .execute(&state.db().await)
-        .await
-        .unwrap();
+    sqlx::raw_sql(
+        "UPDATE users SET data_pubkey = 'a key' WHERE handle = 'bob';
+         UPDATE users SET data_pubkey = 'key of alice' WHERE handle = 'alice'",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
     state
 }
 
 async fn put(c: &mut Client, body: &Value) -> Res {
-    let req = Request::put(RECORDS).header("content-type", "application/json");
+    let req = Request::put(RECORDS)
+        .header("content-type", "application/json")
+        .header("x-keys-of", keys_of("a key"));
     c.send(req, Body::from(body.to_string())).await
 }
 
+async fn try_get(c: &mut Client, name: &str) -> Res {
+    let req = Request::get(format!("{RECORDS}/{name}")).header("x-keys-of", keys_of("a key"));
+    c.send(req, Body::empty()).await
+}
+
 async fn get(c: &mut Client, name: &str) -> Value {
-    let r = c.get(&format!("{RECORDS}/{name}")).await;
+    let r = try_get(c, name).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.headers["cache-control"], "no-store");
     serde_json::from_str(&r.body).unwrap()
@@ -65,20 +80,24 @@ async fn browser(at: &str, script: &'static str) -> Value {
     let setup = "
         const data = await crypto.subtle.importKey('raw', new Uint8Array(32).fill(7), 'AES-GCM', false, ['encrypt', 'decrypt']);
         const calls = [];
-        const ask = async (path, body) => {
-          const headers = { cookie: 'n3xu5_session=bob', ...(body && { 'content-type': 'application/json' }) };
-          const r = await fetch(a.at + path, { headers, ...(body && { method: 'PUT', body: JSON.stringify(body) }) });
-          calls.push([body ? 'PUT' : path, r.status]);
-          const j = await r.json();
-          if (!r.ok) throw Object.assign(new Error(j.error), { status: r.status });
-          return j;
+        // The page's own way to the server. `who.name` is signed in in this browser, in all tabs.
+        const who = { name: 'bob' };
+        const real = globalThis.fetch;
+        globalThis.fetch = async (path, init = {}) => {
+          const r = await real(a.at.replace('/api/podcasts/records', '') + path, { ...init, headers: { ...init.headers, cookie: 'n3xu5_session=' + who.name } });
+          calls.push([init.method || path, r.status]);
+          return r;
         };
+        const ask = t.server(a.keys_of);
         const device = (by = ask) => new t.Lists(data, by);
-        const show = n => ({ do: 'put', in: 'shows', item: { id: 's' + n, feed: 'https://a.example/' + n, title: 'Show ' + n } });
+        const show = n => ({ do: 'add', in: 'shows', item: { id: 's' + n, feed: 'https://a.example/' + n, title: 'Show ' + n } });
         const ids = r => (r.shows || []).map(s => s.id).sort().join(' ');
         const fails = p => p.then(() => 'no error', e => e.message);
         ";
-    let (script, args) = (format!("{setup}{script}"), json!({ "at": at }));
+    let (script, args) = (
+        format!("{setup}{script}"),
+        json!({ "at": at, "keys_of": keys_of("a key") }),
+    );
     let run = move || common::node::browser("podcast-lists.mjs", &script, &args, "UTC");
     tokio::task::spawn_blocking(run).await.unwrap()
 }
@@ -90,7 +109,7 @@ async fn only_the_member_and_only_from_this_site() {
     let mut nobody = Client::on(&state);
     nobody.host = COOP.into();
     assert_eq!(
-        nobody.get(&format!("{RECORDS}/key")).await.status,
+        try_get(&mut nobody, "key").await.status,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
@@ -112,15 +131,10 @@ async fn only_the_member_and_only_from_this_site() {
     assert_eq!(put(&mut bob, &first).await.status, StatusCode::OK);
     assert_eq!(get(&mut bob, "library").await["body"], body(2));
     let none = json!({ "body": null, "version": null, "key_no": null });
-    assert_eq!(get(&mut member(&state, "alice"), "library").await, none);
-    for no in ["", "/x", "/podcasts-key", "/KEY"] {
-        assert!(
-            bob.get(&format!("{RECORDS}{no}"))
-                .await
-                .status
-                .is_client_error(),
-            "{no}"
-        );
+    assert_eq!(get(&mut bob, "heard").await, none);
+    for no in ["", "x", "podcasts-key", "KEY"] {
+        let r = try_get(&mut bob, no).await;
+        assert!(r.status.is_client_error(), "{no}");
     }
 
     // Without keys there is nothing to seal with, and without the setting there is no page.
@@ -128,10 +142,7 @@ async fn only_the_member_and_only_from_this_site() {
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
     let (_, off) = Client::with_tables("").await;
     let mut bob = member(&off, "bob");
-    assert_eq!(
-        bob.get(&format!("{RECORDS}/key")).await.status,
-        StatusCode::NOT_FOUND
-    );
+    assert_eq!(try_get(&mut bob, "key").await.status, StatusCode::NOT_FOUND);
     assert_eq!(put(&mut bob, &first).await.status, StatusCode::NOT_FOUND);
 }
 
@@ -253,12 +264,37 @@ async fn the_lists_have_a_limit_and_so_do_the_saves() {
     let mut less = of("private", &was, 5000);
     less["key_no"] = 1.into();
     assert_eq!(put(&mut bob, &less).await.status, StatusCode::OK);
+    // Lists from before the operator made the limit smaller can shrink, and not grow.
+    sqlx::query("UPDATE sealed_records SET body = ? WHERE name = 'podcasts-private'")
+        .bind("A".repeat(9000))
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    for (size, status) in [
+        (9004, StatusCode::PAYLOAD_TOO_LARGE),
+        (8000, StatusCode::OK),
+    ] {
+        let was = get(&mut bob, "private").await["version"].clone();
+        let mut next = of("private", &was, size);
+        next["key_no"] = 1.into();
+        assert_eq!(put(&mut bob, &next).await.status, status, "{size}");
+    }
 
     let mut status = StatusCode::OK;
     for _ in 0..60 {
         status = put(&mut bob, &json!({})).await.status;
     }
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let bob_id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let podcasts = state.0.podcasts.as_ref().unwrap();
+    let four: Vec<_> = (0..4)
+        .map(|_| podcasts.wait(bob_id, "saves").unwrap())
+        .collect();
+    assert!(podcasts.wait(bob_id, "saves").is_none());
+    drop(four);
     // Reading, and the pages, go on.
     get(&mut bob, "key").await;
     assert_eq!(bob.get("/podcasts").await.status, StatusCode::OK);
@@ -274,7 +310,7 @@ async fn devices_that_save_at_the_same_time_lose_nothing() {
         await Promise.all(all.flatMap((d, i) => [0, 1, 2].map(n => d.change({ library: [show(i * 3 + n)] }))));
         const seen = await Promise.all([...all, device()].map(d => d.read('library')));
         // A key change in the middle of saves.
-        await Promise.all([all[0].changeKey(), all[1].change({ library: [show(12)], heard: [{ do: 'put', in: 'episodes', item: 'e1' }] }), all[2].change({ library: [show(13)] })]);
+        await Promise.all([all[0].changeKey(), all[1].change({ library: [show(12)], heard: [{ do: 'add', in: 'episodes', item: 'e1' }] }), all[2].change({ library: [show(13)] })]);
         const after = await device().read('library');
         return { seen: seen.map(ids), after: ids(after), heard: (await all[3].read('heard')).episodes, refused: calls.filter(c => c[1] === 409).length, other: calls.filter(c => ![200, 409].includes(c[1])) };",
     ).await;
@@ -301,7 +337,7 @@ async fn a_key_change_that_stops_at_any_step_loses_nothing() {
     let state = world(1 << 20).await;
     let at = serve(&state).await;
     let got = browser(&at, "
-        await device().change({ library: [show(1)], favorites: [{ do: 'put', in: 'episodes', item: { id: 'f' } }], places: [{ do: 'set', in: 'at', id: 'p', value: [1, 2] }] });
+        await device().change({ library: [show(1)], favorites: [{ do: 'add', in: 'episodes', item: { id: 'f' } }], places: [{ do: 'set', in: 'at', id: 'p', value: [1, 2] }] });
         const out = [];
         // The connection breaks before the n-th request arrives, or after it did its work.
         for (const late of [false, true]) for (let n = 1; n <= 12; n++) {
@@ -387,19 +423,22 @@ fn the_steps() {
         "podcast-lists.mjs",
         "const c = (r, ...s) => t.change(r, s);
          const L = { episodes: ['a', 'b', 'c'], new_field: 1 };
-         const I = { shows: [{ id: 'a', x: 1 }, { id: 'b' }] };
+         const I = { shows: [{ id: 'a', x: 1, theirs: 5 }, { id: 'b' }, null] };
          const at = { in: 'episodes' };
+         const add = (item, more) => ({ do: 'add', ...at, item, ...more });
          return [
-           c({}, { do: 'put', ...at, item: 'a' }),
-           c(L, { do: 'put', ...at, item: 'b' }),
-           c(L, { do: 'put', ...at, item: 'z', first: true, max: 3 }),
+           c({}, add('a')),
+           c(L, add('b')),
+           c(L, add('z', { first: true, max: 3 })),
+           c(L, add('z', { max: 3 })),
            c(L, { do: 'drop', ...at, id: 'b' }, { do: 'drop', ...at, id: 'b' }),
            c(L, { do: 'move', ...at, id: 'c', before: 'a' }),
            c(L, { do: 'move', ...at, id: 'a', before: 'gone' }),
            c(L, { do: 'move', ...at, id: 'gone', before: 'a' }),
            c(L, { do: 'move', ...at, id: 'b', before: 'b' }),
-           c(I, { do: 'put', in: 'shows', item: { id: 'a', x: 2 } }),
-           c({}, { do: 'drop', ...at, id: 'x' }, { do: 'move', ...at, id: 'x', before: 'y' }),
+           c(I, { do: 'add', in: 'shows', item: { id: 'a', x: 2 } }),
+           c(I, { do: 'edit', in: 'shows', id: 'a', fields: { x: 2 } }, { do: 'edit', in: 'shows', id: 'gone', fields: { x: 2 } }),
+           c({}, { do: 'drop', ...at, id: 'x' }, { do: 'move', ...at, id: 'x', before: 'y' }, { do: 'edit', ...at, id: 'x', fields: {} }),
            c({ at: { a: 1 } }, { do: 'set', in: 'at', id: 'b', value: 2 }, { do: 'set', in: 'at', id: 'a', value: null }),
            Object.keys(c({}, { do: 'set', in: 'at', id: '__proto__', value: 1 }).at),
            L,
@@ -408,18 +447,22 @@ fn the_steps() {
         "UTC",
     );
     let l = |e: Value| json!({ "episodes": e, "new_field": 1 });
+    let shows =
+        |x: i64| json!({ "shows": [{ "id": "a", "x": x, "theirs": 5 }, { "id": "b" }, null] });
     assert_eq!(
         got,
         json!([
             { "episodes": ["a"] },
             l(json!(["a", "b", "c"])),
             l(json!(["z", "a", "b"])),
+            l(json!(["b", "c", "z"])),
             l(json!(["a", "c"])),
             l(json!(["c", "a", "b"])),
             l(json!(["b", "c", "a"])),
             l(json!(["a", "b", "c"])),
             l(json!(["a", "b", "c"])),
-            { "shows": [{ "id": "a", "x": 2 }, { "id": "b" }] },
+            shows(1),
+            shows(2),
             { "episodes": [] },
             { "at": { "b": 2 } },
             ["__proto__"],
@@ -494,4 +537,237 @@ fn b64url(s: &str) -> Vec<u8> {
 fn to_b64url(b: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+/// Bob's tab stays open, and alice signs in in the same browser.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_page_never_writes_into_the_account_of_somebody_else() {
+    let state = world(1 << 20).await;
+    let at = serve(&state).await;
+    let got = browser(&at, "
+        const old = device(), fresh = device();
+        await old.change({ library: [show(1)] });
+        who.name = 'alice';
+        const said = [await fails(old.change({ library: [show(2)] })), await fails(old.change({ private: [show(2)] })), await fails(old.changeKey()), await fails(old.startAgain('key')), await fails(fresh.read('library'))];
+        who.name = 'bob';
+        // Back again: nothing was lost, and the same page goes on.
+        return { said, after: ids(await old.change({ library: [show(3)] }).then(r => r.library)) };",
+    ).await;
+    for said in got["said"].as_array().unwrap() {
+        assert!(
+            said.as_str().unwrap().contains("other keys than yours"),
+            "{got}"
+        );
+    }
+    assert_eq!(got["after"], "s1 s3");
+    let theirs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sealed_records WHERE user_id = (SELECT id FROM users WHERE handle = 'alice')",
+    )
+    .fetch_one(&state.db().await)
+    .await
+    .unwrap();
+    assert_eq!(theirs, 0);
+    // Each member has lists of their own.
+    let mut alice = member(&state, "alice");
+    let first = save(0, &[("key", &Value::Null, 1), ("library", &Value::Null, 2)]);
+    assert_eq!(put(&mut alice, &first).await.status, StatusCode::FORBIDDEN);
+    let hers = Request::put(RECORDS)
+        .header("content-type", "application/json")
+        .header("x-keys-of", keys_of("key of alice"));
+    let r = alice.send(hers, Body::from(first.to_string())).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_ne!(
+        get(&mut member(&state, "bob"), "library").await["body"],
+        body(2)
+    );
+}
+
+/// What is stored after the browser saved, opened here with each key.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_record_is_under_the_right_key_and_a_new_key_closes_the_old_one() {
+    let state = world(1 << 20).await;
+    let at = serve(&state).await;
+    let mut bob = member(&state, "bob");
+    let fill = "
+        const d = device();
+        const one = [{ do: 'add', in: 'x', item: { id: 'secret' } }];
+        await d.change({ library: one, favorites: one, places: one, heard: one, private: one });
+        return 0;";
+    browser(&at, fill).await;
+    let data = [7u8; 32];
+    let open = |r: &Value, name: &str, key: &[u8; 32]| {
+        let label = format!("n3xu5 podcasts-{name} v1");
+        open_as(key, label.as_bytes(), &b64url(r["body"].as_str().unwrap()))
+    };
+    let mut keys = Vec::new();
+    for no in 1..=2 {
+        let stored = get(&mut bob, "key").await;
+        let inside: Value = serde_json::from_slice(&open(&stored, "key", &data).unwrap()).unwrap();
+        assert_eq!((&inside["no"], &stored["key_no"]), (&json!(no), &json!(no)));
+        let key: [u8; 32] = b64url(inside["key"].as_str().unwrap()).try_into().unwrap();
+        assert!(!keys.contains(&key) && key != data && key != [0; 32]);
+        let mut seals = Vec::new();
+        for name in ["library", "favorites", "places", "heard", "private"] {
+            let r = get(&mut bob, name).await;
+            let (right, wrong) = if name == "private" {
+                (data, key)
+            } else {
+                (key, data)
+            };
+            let text = open(&r, name, &right).unwrap();
+            assert_eq!(text.len(), 4096, "{name}");
+            assert_eq!(
+                serde_json::from_slice::<Value>(&text).unwrap()["x"][0]["id"],
+                "secret"
+            );
+            assert!(open(&r, name, &wrong).is_err(), "{name}");
+            assert!(
+                keys.iter().all(|old| open(&r, name, old).is_err()),
+                "{name}"
+            );
+            seals.push(b64url(r["body"].as_str().unwrap())[..12].to_vec());
+        }
+        seals.sort();
+        seals.dedup();
+        assert_eq!(seals.len(), 5, "each seal has its own IV");
+        keys.push(key);
+        browser(&at, "await device().changeKey(); return 0;").await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_breaks_off_leaves_the_page_right() {
+    let state = world(1 << 20).await;
+    let at = serve(&state).await;
+    let got = browser(&at, "
+        const whole = globalThis.fetch;
+        let cut = 0;
+        globalThis.fetch = async (...x) => { const r = await whole(...x); return --cut === 0 ? new Response('{\"key_no\"', { status: r.status }) : r; };
+        let d;
+        const out = [];
+        // The first answers that a new member ever gets, then those of a key change.
+        for (const act of [() => d.change({ library: [show(1)] }), () => d.changeKey()]) for (let n = 1; n <= 9; n++) {
+          d = device();
+          cut = n;
+          const ended = await fails(act());
+          cut = 0;
+          out.push([ended === 'no error', ids((await d.change({ library: [show(1)] })).library)]);
+        }
+        return out;",
+    ).await;
+    let all = got.as_array().unwrap();
+    assert!(all.iter().filter(|x| x[0] == false).count() >= 9, "{got}");
+    assert!(all.iter().all(|x| x[1] == "s1"), "{got}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_page_does_with_its_copy_changes_no_list() {
+    let state = world(1 << 20).await;
+    let at = serve(&state).await;
+    let got = browser(
+        &at,
+        "
+        const d = device();
+        const steps = { library: [show(1), show(2)] };
+        const saved = d.change(steps);
+        steps.library[0].item.id = 'other'; steps.library.pop();
+        (await saved).library.shows.length = 0;
+        (await d.read('library')).shows.pop();
+        await d.change({ library: [show(3)] });
+        return ids(await device().read('library'));",
+    )
+    .await;
+    assert_eq!(got, "s1 s2 s3");
+}
+
+/// Something that isn't sealed for the member: a plugin with a fault, or a stolen session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_can_start_again_when_a_record_does_not_open() {
+    let state = world(1 << 20).await;
+    let at = serve(&state).await;
+    let got = browser(&at, "
+        const d = device(), junk = 'A'.repeat(60);
+        const spoil = async name => {
+          const [k, r] = [await ask('/key'), await ask('/' + name)];
+          await ask('', { key_no: k.key_no, records: [{ name, was: r.version, body: junk }] });
+        };
+        const why = p => p.then(() => 'no error', e => e.record);
+        await d.change({ library: [show(1)], places: [{ do: 'set', in: 'at', id: 'p', value: [1, 2] }], private: [show(5)] });
+        await spoil('places');
+        const out = [await why(device().changeKey()), await why(device().read('library'))];
+        await device().startAgain('library'); // It opens, so it stays.
+        await device().startAgain('places');
+        await device().changeKey();
+        out.push(ids(await device().read('library')), await device().read('places'));
+        await d.change({ places: [{ do: 'set', in: 'at', id: 'q', value: [1, 2] }] });
+
+        // The key itself, here an old one in a new place: what it sealed is lost, and the rest is not.
+        const old = await ask('/key');
+        await d.changeKey();
+        const all = [];
+        for (const name of ['library', 'places']) all.push({ name, was: (await ask('/' + name)).version, body: junk });
+        const k = await ask('/key');
+        await ask('', { key_no: k.key_no, records: [{ name: 'key', was: k.version, body: old.body }, ...all] });
+        out.push(await why(device().read('library')), await why(d.change({ library: [show(2)] })));
+        await device().startAgain('key');
+        out.push(ids((await d.change({ library: [show(2)] })).library), ids(await device().read('library')), ids(await device().read('private')), await device().read('places'));
+        await device().startAgain('key'); // It opens now.
+        out.push(ids(await device().read('library')));
+        return out;",
+    ).await;
+    assert_eq!(
+        got,
+        json!([
+            "places",
+            "no error",
+            "s1",
+            {},
+            "key",
+            "key",
+            "s2",
+            "s2",
+            "s5",
+            {},
+            "s2"
+        ])
+    );
+}
+
+/// The other tests have one connection to a database in memory. On a disk there are many.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saves_that_cross_on_a_disk_wait_for_each_other() {
+    let on = common::on_disk::on_disk("", "", "[podcasts]").await;
+    sqlx::raw_sql("UPDATE users SET data_pubkey = 'a key' WHERE handle = 'bob'")
+        .execute(&on.state.db().await)
+        .await
+        .unwrap();
+    let mut bob = member(&on.state, "bob");
+    let first = save(0, &[("key", &Value::Null, 1), ("library", &Value::Null, 0)]);
+    assert_eq!(put(&mut bob, &first).await.status, StatusCode::OK);
+    let mut all = Vec::new();
+    for t in 0..4usize {
+        let state = on.state.clone();
+        all.push(tokio::spawn(async move {
+            let mut c = member(&state, "bob");
+            let mut good = 0;
+            for i in 1..=14 {
+                let was = get(&mut c, "library").await["version"].clone();
+                let r = put(&mut c, &save(1, &[("library", &was, 100 * t + i)])).await;
+                assert!(
+                    r.status == StatusCode::OK || r.status == StatusCode::CONFLICT,
+                    "{} {}",
+                    r.status,
+                    r.body
+                );
+                good += usize::from(r.status == StatusCode::OK);
+            }
+            good
+        }));
+    }
+    // Of saves that name the same version, one works. So there is at least one for each round.
+    let mut good = 0;
+    for a in all {
+        good += a.await.unwrap();
+    }
+    assert!(good >= 14, "{good}");
 }

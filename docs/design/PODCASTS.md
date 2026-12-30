@@ -213,12 +213,16 @@ CREATE TABLE sealed_records (
 - **The seal** is AES-256-GCM, as for Drive. The name of the record is additional data (`n3xu5 podcasts-library v1`), so one record does not
   open as a different one. `encryptBlob` and `decryptBlob` in `udk.mjs` have it as an optional part, and
   `seal_as` in `crates/client` does the same.
-- **Two devices.** A device keeps its changes as small steps: "add show X", "remove favorite Y", "the place of Z is 1234". A save says which
+- **Two devices.** A device keeps its changes as small steps: "add show X", "remove favorite Y", "the place of Z is 1234", "only the title of X". A save says which
   version it read (the SHA-256 of the sealed text). If the record is different now, the server answers 409. The device then reads the new record, does its
-  steps again on it, and saves. If the `key_no` is also different, the device first reads `podcasts-key` again. Thus no clock is necessary, and no change is lost. If two devices have a place for the same episode, the last one that arrives counts.
+  steps again on it, and saves. Each step can be done two times with the same result. Thus no clock is necessary, and no saved change is lost. If two devices have a place for the same episode, the last one that arrives counts.
+- **Two members, one browser.** Each request says whose keys the page has (the SHA-256 of the member's public key). If a different member signed in in another tab, the server refuses it. Without this rule, an open page could put
+  lists into an account that cannot open them.
 - **The first save** works only if there is no record. The server takes no record from a member who has no keys yet, and none under the podcast key before there is one.
 - **All records under the podcast key have the same `key_no`, always.** The server examines this. A save with a new podcast key must have all of these records, sealed again. If not, the answer is 409 and nothing is saved.
   Thus a key change that stops at any step loses nothing: either all of it arrived, or nothing.
+- **A record that does not open** (a plugin with a fault, or somebody with a stolen sign-in) does not close the others. The page can start that record again, empty, after the member says yes. If the podcast key itself does not open, all that it sealed
+  starts again. A record that opens is never replaced in this way.
 - **Missing or old records.** If a record that this page saw before is missing, or if the podcast key has a lower number than before, the page stops and changes nothing.
 - **The name of a show** is the `podcast:guid` that it had when the member followed it. If it had none, or if a different show in the list already has that name, it is the SHA-256 of the feed address. It never changes after that, also when the feed gets a different
   one. An episode is 16 characters of the SHA-256 of that name and the episode's `guid`, or its sound address if it has no `guid`.
@@ -229,8 +233,10 @@ CREATE TABLE sealed_records (
 **What it does not give:**
 
 - A place can be up to 2 minutes old if the browser stops suddenly.
-- A person who controls the server can give back an old record, or say that there is none. This is also true for Drive. An open page never replaces its list with
-  "none" without a question to the member.
+- A person who controls the server can give back an old record, or say that there is none. This is also true for Drive. An open page notices a record that is missing, and a podcast key that is older than the one it knows. **It does not notice** an old list
+  under the same key, and a new page notices none of these. The page then saves on top of the old list, and what is newer is lost. With an old podcast key, this also undoes a "Disconnect" (§11).
+- If a save works and its answer is lost, the page does the same step again. If a different device removed that show in between, it is there again.
+- If a save fails, the page must keep the steps and try again. A page that closes before that loses them (P-5b).
 - **If a member loses all keys, the lists are lost,** and that account cannot start new ones, because its data key cannot be replaced today. The page offers the OPML export as a copy.
 
 **Import and export (OPML).** The browser reads the file of a different app, because it can contain secret addresses. It then finds the shows one at a time.

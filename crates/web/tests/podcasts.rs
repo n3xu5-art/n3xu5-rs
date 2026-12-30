@@ -607,7 +607,9 @@ async fn one_member_cant_fill_the_room_for_reads() {
         .fetch_one(&w.state.db().await)
         .await
         .unwrap();
-    let four: Vec<_> = (0..4).map(|_| podcasts.wait(bob).unwrap()).collect();
+    let four: Vec<_> = (0..4)
+        .map(|_| podcasts.wait(bob, "pages").unwrap())
+        .collect();
     let r = w.as_("bob").get("/podcasts/show/1").await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(

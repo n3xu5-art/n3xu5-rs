@@ -99,6 +99,12 @@ a signed native client takes the server out of it (PASSWORD-SPLIT.md, GROUPS.md 
   abuse keep their own path (CP-11): held at once, preserved, never shown.
 - **Reports of an intimate image** (`apps/intimate.rs`, INTIMATE-IMAGES.md) are hidden at once by machine, and
   an admin decides in 48 hours. The report is not connected to an account, also if the person is signed in.
+- **Was the report true?** (`apps/results.rs`; Nova, 2026-12-30: "for all reports we should statistically track truth
+  vs lie"). An admin picks a result to close a report: true, a mistake, false on purpose, or not known. A wrong report
+  is not always a lie, so a mistake has its own result. A report of child abuse is "not known", unless an authority gives
+  the answer, because nobody here looks. While the ticket exists, its result is beside it and an admin can correct it.
+  When the ticket is deleted, only a number stays, by type and by month: `/admin/safety` shows it. The sender does not
+  see the result.
 - **A personal calendar can be sealed** (`sealed_cal.rs`, `/cal/sealed`). Each private event is encrypted in the
   member's browser under their data key, times and repeats inside, and the server then takes no private event for
   that calendar in the open. It's a choice, because it costs: no page without JavaScript, no feed for other

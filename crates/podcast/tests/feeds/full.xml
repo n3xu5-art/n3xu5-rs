@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up show, in the form that the large hosts write. -->
+<?xml-stylesheet type="text/xsl" href="/style.xsl"?>
+<rss version="2.0"
+  xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+  xmlns:content="http://purl.org/rss/1.0/modules/content/"
+  xmlns:atom="http://www.w3.org/2005/Atom"
+  xmlns:podcast="https://podcastindex.org/namespace/1.0">
+  <channel>
+    <atom:link href="https://trams.example/feed.xml" rel="self" type="application/rss+xml"/>
+    <title>Night Trams &amp; Other Maps</title>
+    <link>https://trams.example/</link>
+    <language>en-gb</language>
+    <ttl>120</ttl>
+    <copyright>© 2026 Ada Example</copyright>
+    <description><![CDATA[<p>A show about maps.</p><p>Two a week.</p>]]></description>
+    <itunes:author>Ada Example</itunes:author>
+    <itunes:owner><itunes:name>Someone Else</itunes:name><itunes:email>not-shown@trams.example</itunes:email></itunes:owner>
+    <image><url>https://trams.example/small.jpg</url><title>not the title</title><link>https://not-the-link.example/</link></image>
+    <itunes:image href="https://trams.example/big.jpg"/>
+    <itunes:category text="Society &amp; Culture"><itunes:category text="Places &amp; Travel"/></itunes:category>
+    <itunes:explicit>false</itunes:explicit>
+    <itunes:type>episodic</itunes:type>
+    <podcast:guid>917393E3-1B1E-5CEF-ACE4-EDAA54E1F810</podcast:guid>
+    <podcast:locked owner="not-shown@trams.example">yes</podcast:locked>
+    <podcast:funding url="https://trams.example/give">Buy us a ticket</podcast:funding>
+    <podcast:person>Ada Example</podcast:person>
+    <podcast:value type="lightning"><podcast:valueRecipient name="x" type="node" address="abc" split="100"/></podcast:value>
+    <item>
+      <title>A trailer</title>
+      <pubDate>Tue, 01 Dec 2026 09:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example/t.mp4" length="0" type="video/mp4"/>
+      <itunes:episodeType>trailer</itunes:episodeType>
+    </item>
+    <item>
+      <title>The last stop</title>
+      <itunes:title>The last stop (Apple)</itunes:title>
+      <guid isPermaLink="false">trams-2</guid>
+      <link>https://trams.example/2</link>
+      <pubDate>Wed, 30 Dec 2026 12:00:00 -0500</pubDate>
+      <description>Short.</description>
+      <content:encoded><![CDATA[<p>We ride <a href="https://trams.example/7" onclick="x()">line 7</a>.<img src="https://spy.example/p.gif"></p>]]></content:encoded>
+      <enclosure url="https://cdn.example/2.mp3?a=1&amp;b=2" length="59600123" type="audio/mpeg"/>
+      <itunes:duration>1:02:05</itunes:duration>
+      <itunes:explicit>yes</itunes:explicit>
+      <itunes:season>2</itunes:season>
+      <itunes:episode>7</itunes:episode>
+      <podcast:chapters url="https://trams.example/2.json" type="application/json+chapters"/>
+      <podcast:transcript url="https://trams.example/2.vtt" type="text/vtt" language="en"/>
+      <podcast:transcript url="javascript:x" type="text/vtt"/>
+      <podcast:person role="guest" href="https://bo.example/" img="https://spy.example/bo.png">Bo Example</podcast:person>
+    </item>
+    <item><title>Only words</title><guid>w</guid></item>
+    <item><title>A paper</title><enclosure url="https://cdn.example/p.pdf" length="5" type="application/pdf"/></item>
+  </channel>
+</rss>

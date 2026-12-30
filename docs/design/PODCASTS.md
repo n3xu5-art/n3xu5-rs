@@ -7,7 +7,7 @@ down the road a bit"*, *"And support podcast publishing thru n3xu5 and in webcra
 prompting them gently for donos"*.
 
 **Status:** the build started on 2026-12-30, after Nova chose "Direct, with a switch" for the sound (§16, choice 1). All parts are off until P-9.
-Built: P-1 (`crates/web/src/net.rs`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
+Built: P-1 (`crates/web/src/net.rs`) and P-2 (`crates/podcast`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
 
 | File | What it is about |
 |---|---|
@@ -144,7 +144,7 @@ The parser (`quick-xml`, already in our tree) goes in a new crate, `crates/podca
 The desktop app uses the same crate.
 
 **What the server reads from a feed:** RSS 2.0, the names of Apple (`itunes:`), and from Podcasting 2.0: `guid`, `transcript`, `chapters`,
-`funding`, `person`, `season`, `episode`, `alternateEnclosure` and `block`. If a feed says with `podcast:block` that apps must not show it in public, the page of the show says so and
+`funding`, `person`, `season`, `episode` and `block`. (`alternateEnclosure`, a second file of the same episode, comes when the player has a choice for it.) If a feed says with `podcast:block` that apps must not show it in public, the page of the show says so and
 does not open. Search cannot know this before the feed is read. P-3 examines if the file has such shows.
 
 **Money:** the page shows the `funding` link of a show. It does not read `podcast:value`, because payments are a different decision.

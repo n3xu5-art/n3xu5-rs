@@ -121,7 +121,7 @@ Swarm does with these descriptions is §5's open design.
    should the first Swarm node give, and to whom: the co-op's own services, members, or the public?
    (This shapes only `n3x-node`'s first "offers"; the library work in §2 to §4 starts either way.)
    **Answered in part, 2026-12-30 (Nova: "Bandwidth first").** The design is `SWARM.md`: first our own signed files, for
-   members. The node is in the native app, off until its owner turns it on. "To whom" is question 2 in `SWARM.md` §14.
+   members. The node is in the native app, off until its owner turns it on. "To whom" is the question in `SWARM.md` §14.
 
 ## 9. Work, in order (briefs after §8.1)
 

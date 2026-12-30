@@ -1,5 +1,5 @@
 -- Reports of an intimate image that the person in it did not permit (docs/design/INTIMATE-IMAGES.md).
--- 0052 belongs to a pull request that was open when this was written. Nothing here needs it.
+-- 0053 belongs to a pull request that was open when this was written. Nothing here needs it.
 
 -- One row for each report: times and a decision, no words, no names and no address. It stays when its
 -- ticket is deleted, for the count on /admin/safety, so `ticket_id` is a number and not a reference.

@@ -1,6 +1,6 @@
 # Reports of intimate images
 
-Written 2026-12-30. The code: `crates/web/src/apps/intimate.rs`, migration 0053. The tests: `crates/web/tests/intimate.rs`.
+Written 2026-12-30. The code: `crates/web/src/apps/intimate.rs`, migration 0054. The tests: `crates/web/tests/intimate.rs`.
 
 **The purpose.** A person sees an intimate image of themselves on n3xu5, real or made by a computer, and did not permit
 it. They can report it with no account. n3xu5 hides it at once, an admin gets an alarm, and it is removed in 48 hours at

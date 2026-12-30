@@ -9,7 +9,7 @@
 //! **Hidden at once** (Nova, 2026-12-30). The machine hides what the addresses serve, before a person
 //! looks: one image if the address is the image's own, else the page or the site. From 36 hours on, or
 //! as soon as an admin says "remove", identical copies are not served either. Both are questions of
-//! time that the database answers at each request (`hidden_now`, `blocked_images` in 0053), so a job
+//! time that the database answers at each request (`hidden_now`, `blocked_images` in 0054), so a job
 //! that stops cannot bring an image back. An admin decides, and can show it again.
 //!
 //! **Nothing is searched.** A copy is found when somebody asks for it: a file by the fingerprint its

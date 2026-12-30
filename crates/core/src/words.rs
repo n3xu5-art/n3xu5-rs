@@ -75,6 +75,7 @@ words! {
 
     // Sentences that both say.
     DELETE_FOREVER = "delete forever";
+    STOP = "stop";
     EMPTY_TRASH = "empty trash";
     TRASH_IS_EMPTY = "The trash is empty.";
     NOTHING_MATCHES = "Nothing matches that.";

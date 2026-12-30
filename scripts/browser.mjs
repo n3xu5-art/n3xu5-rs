@@ -8,6 +8,7 @@
 // (`geckodriver` or `chromedriver`). The playground is `cargo build -p n3xu5-app --example playground`.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const [playground, browser, scripts, pictures] = process.argv.slice(2);
@@ -218,6 +219,13 @@ async function withScripts() {
     await sees('Photos', '#drive-list');
     await named(CONTROLS + ', input:not([type=file])');
     await picture('drive');
+  });
+  await step('upload a file, and see it', async () => {
+    const file = path.join(os.tmpdir(), 'from this computer.txt');
+    fs.writeFileSync(file, 'some words '.repeat(1000));
+    await type((await all('#drive-files'))[0], file);
+    await sees('Uploaded.', '#drive-status');
+    await sees('from this computer.txt', '#drive-list');
   });
   await step('rename a file, move it to the trash, and restore it', async () => {
     await press('actions for notes.txt', '.drive-dots');

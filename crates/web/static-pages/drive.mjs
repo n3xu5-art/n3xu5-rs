@@ -58,6 +58,26 @@ async function post(path, body) {
   if (!r.ok) throw new Error(j.error || 'that didn\'t work (' + r.status + ')');
   return j;
 }
+/** The upload that shows on the page: how far it is, and a way to stop it. */
+let onWay = null;
+class Stopped extends Error {}
+/** Send a file's bytes. `fetch` can't say how many went, so this is the older way. */
+const send = (path, body) => new Promise((ok, no) => {
+  const x = new XMLHttpRequest();
+  const way = onWay;
+  x.open('POST', path);
+  x.upload.onprogress = (e) => way?.moved(e.loaded / (e.total || 1));
+  x.onload = () => {
+    let said = {};
+    try { said = JSON.parse(x.responseText); } catch { /* No reason came. */ }
+    ok({ ok: x.status >= 200 && x.status < 300, status: x.status, said });
+  };
+  x.onerror = () => no(new Error('The connection broke, so this file did not go up.'));
+  x.onabort = () => no(new Stopped());
+  if (way?.stopped) { no(new Stopped()); return; }
+  if (way) way.end = () => x.abort();
+  x.send(body);
+});
 const acting = (fn) => async (...args) => {
   try { await fn(...args); } catch (e) { say(e.message, true); }
 };
@@ -96,8 +116,8 @@ const mine = {
       q.set('replace', String(file.id));
       if (versions.has(file.id)) q.set('if', versions.get(file.id));
     } else if (folder !== null) q.set('folder', String(folder));
-    const r = await fetch('/api/files?' + q, { method: 'POST', body: await encryptBlob(key, bytes) });
-    const j = await r.json().catch(() => ({}));
+    const r = await send('/api/files?' + q, await encryptBlob(key, bytes));
+    const j = r.said;
     if (file && r.status === 409) {
       const keep = await confirmIt('This file changed since you opened it', 'A newer save is already there. Keep yours as a separate copy?', 'keep a copy');
       if (!keep) throw new Error('Not saved: the newer version stays.');
@@ -172,8 +192,8 @@ function sharedSource(group, ring, name, owner) {
       }
       const q = new URLSearchParams({ name: await sealed(text), key_version: group.key_version });
       if (folder !== null) q.set('folder', String(folder));
-      const r = await fetch(base + '/files?' + q, { method: 'POST', body });
-      const j = await r.json().catch(() => ({}));
+      const r = await send(base + '/files?' + q, body);
+      const j = r.said;
       if (r.status === 409 && stale(j)) return await again();
       if (!r.ok) throw new Error(j.error || 'upload failed (' + r.status + ')');
       revs.set(j.id, 1);
@@ -581,14 +601,15 @@ async function moveDialog(item, kind) {
 async function uploadAll(entries) {
   const made = new Map();
   const base = cwd;
+  const [from, here] = [source, liveFolders()]; // They can open another place while it goes.
   const folderFor = async (parts) => {
     let parent = base;
     let path = '';
     for (const part of parts) {
       path += '/' + part;
       if (!made.has(path)) {
-        const seen = liveFolders().find((f) => f.parent_id === parent && f.name === part);
-        made.set(path, seen ? seen.id : await source.newFolder(parent, part));
+        const seen = here.find((f) => f.parent_id === parent && f.name === part);
+        made.set(path, seen ? seen.id : await from.newFolder(parent, part));
       }
       parent = made.get(path);
     }
@@ -596,14 +617,35 @@ async function uploadAll(entries) {
   };
   const big = entries.find(({ file }) => file.size > MAX_FILE);
   if (big) throw new Error('"' + big.file.name + '" is over the ' + w.size(MAX_UPLOAD) + ' limit, so nothing was uploaded.');
+  if (onWay) throw new Error('Wait for the other upload, or stop it.');
+  const whole = entries.reduce((n, { file }) => n + file.size, 0) || 1;
+  const bar = el('progress', { max: 1, value: 0, ariaLabel: 'upload' });
+  const stop = el('button', { type: 'button', textContent: w.STOP });
   let done = 0;
-  for (const { file, path } of entries) {
-    say('Encrypting and uploading ' + (done + 1) + ' of ' + entries.length + ': ' + file.name);
-    const folder = await folderFor(path);
-    await source.upload(file.name, new Uint8Array(await file.arrayBuffer()), null, folder);
-    done += 1;
+  let sent = 0;
+  let size = 0;
+  const way = onWay = { stopped: false, end: () => {}, moved: (part) => { bar.value = (sent + part * size) / whole; } };
+  const row = el('div', { className: 'mail-tools' }, bar, stop);
+  statusEl.after(row);
+  stop.addEventListener('click', () => { way.stopped = true; stop.disabled = true; way.end(); });
+  try {
+    for (const { file, path } of entries) {
+      say('Encrypting and uploading ' + (done + 1) + ' of ' + entries.length + ': ' + file.name);
+      size = file.size;
+      const folder = await folderFor(path);
+      if (way.stopped) throw new Stopped();
+      await from.upload(file.name, new Uint8Array(await file.arrayBuffer()), null, folder);
+      sent += file.size;
+      done += 1;
+    }
+    say(done === 1 ? 'Uploaded.' : 'Uploaded ' + done + ' files.');
+  } catch (e) {
+    if (!(e instanceof Stopped)) throw e;
+    say('Stopped. ' + done + ' of ' + entries.length + (entries.length === 1 ? ' file is' : ' files are') + ' in your drive.');
+  } finally {
+    onWay = null;
+    row.remove();
   }
-  say(done === 1 ? 'Uploaded.' : 'Uploaded ' + done + ' files.');
   await load();
 }
 

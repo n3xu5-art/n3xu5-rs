@@ -505,7 +505,7 @@ pub fn transfers(app: &mut App, ui: &mut Ui) {
                 let (sent, whole) = t.progress.so_far();
                 let verb = if t.up { "Upload" } else { "Download" };
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let button = if t.failed.is_some() { "close" } else { "stop" };
+                    let button = if t.failed.is_some() { "close" } else { words::STOP };
                     if ui.button(button).clicked() {
                         gone = Some((t.id, t.failed.is_some()));
                     }

@@ -141,6 +141,7 @@ async fn the_export_holds_my_data_and_only_mine() {
         "mail/index.json",
         "pages/index.json",
         "calendar.json",
+        "podcasts.json",
         "forum.json",
         "board.json",
         "tickets.json",

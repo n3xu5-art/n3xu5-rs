@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n3xu5.art/formats/podcast-lists/lists.schema.json",
+  "$comment": "CC0 1.0. One definition for each record; see README.md. Fields that are not named here are permitted, and an app keeps them.",
+  "$defs": {
+    "key": {
+      "type": "object",
+      "required": ["key", "no"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The podcast key: 32 bytes, base64url" },
+        "no": { "type": "integer", "minimum": 1, "description": "The number of this key: 1, 2, 3 …" }
+      }
+    },
+    "private": {
+      "type": "object",
+      "properties": {
+        "shows": { "$ref": "#/$defs/shows" },
+        "favorites": { "$ref": "#/$defs/episodes" },
+        "queue": { "$ref": "#/$defs/episodes" },
+        "settings": { "type": "object" }
+      }
+    },
+    "library": {
+      "type": "object",
+      "properties": {
+        "shows": { "$ref": "#/$defs/shows" },
+        "queue": { "$ref": "#/$defs/episodes" }
+      }
+    },
+    "favorites": {
+      "type": "object",
+      "properties": { "episodes": { "$ref": "#/$defs/episodes" } }
+    },
+    "places": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/episodeId" },
+          "additionalProperties": {
+            "type": "array",
+            "prefixItems": [{ "type": "integer", "minimum": 0 }, { "type": "integer", "minimum": 0 }],
+            "minItems": 2,
+            "description": "The place and the length of the episode, in seconds. The length is 0 if it is not known"
+          }
+        }
+      }
+    },
+    "heard": {
+      "type": "object",
+      "properties": {
+        "episodes": { "type": "array", "items": { "$ref": "#/$defs/episodeId" }, "description": "The newest first" }
+      }
+    },
+    "episodeId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "showId": { "type": "string", "pattern": "^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64})$" },
+    "address": { "type": "string", "pattern": "^https?://" },
+    "shows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "feed", "title"],
+        "properties": {
+          "id": { "$ref": "#/$defs/showId" },
+          "feed": { "$ref": "#/$defs/address" },
+          "title": { "type": "string" },
+          "seen": { "type": "integer", "description": "Episodes that came out after this time are new to the person. Seconds since 1970" }
+        }
+      }
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "show", "feed", "title"],
+        "properties": {
+          "id": { "$ref": "#/$defs/episodeId" },
+          "show": { "$ref": "#/$defs/showId", "description": "The show can be one that the person does not follow" },
+          "feed": { "$ref": "#/$defs/address" },
+          "title": { "type": "string" },
+          "show_title": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 417 (417 distinct method/path pairs)
+- **Registrations:** 420 (420 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -131,6 +131,8 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:58` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:40` | site |
 | POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:59` | site |
+| PUT | `/api/podcasts/records` | `save` | `crates/web/src/apps/podcast_lists.rs:30` | site |
+| GET | `/api/podcasts/records/{name}` | `read` | `crates/web/src/apps/podcast_lists.rs:31` | site |
 | GET | `/api/sites/{id}` | `info` | `crates/web/src/apps/sites.rs:49` | site |
 | PUT | `/api/sites/{id}/blobs/{sha256}` | `put_blob` | `crates/web/src/apps/sites.rs:54` | site |
 | POST | `/api/sites/{id}/drafts` | `new_draft` | `crates/web/src/apps/sites.rs:50` | site |
@@ -295,6 +297,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/oidc/userinfo` | `userinfo` | `crates/web/src/oidc.rs:73` | idp |
 | GET | `/password` | `password_page` | `crates/web/src/idp.rs:74` | idp |
 | POST | `/password` | `password_change` | `crates/web/src/idp.rs:74` | idp |
+| GET | `/podcast-lists.mjs` | `module` | `crates/web/src/apps/podcast_lists.rs:29` | site |
 | GET | `/podcasts` | `front` | `crates/web/src/apps/podcasts.rs:39` | site |
 | POST | `/podcasts` | `search` | `crates/web/src/apps/podcasts.rs:39` | site |
 | GET | `/podcasts/blocked` | `blocked` | `crates/web/src/apps/podcasts.rs:42` | site |

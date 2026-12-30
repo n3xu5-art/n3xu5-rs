@@ -15,18 +15,20 @@ export function clearUdk() { udk = null; dataPriv = null; }
 
 // AES-GCM helpers for file bodies and names. Every ciphertext is self-describing
 // as IV(12 bytes) || AES-GCM(key, plaintext) — IVs aren't secret and travel inline.
+// `what` (optional) is what the thing is: sealed with it, it opens only as the same thing.
+const gcm = (iv, what) => ({ name: 'AES-GCM', iv, ...(what && { additionalData: new TextEncoder().encode(what) }) });
 export async function udkAesGcm() {
   return await crypto.subtle.importKey('raw', udk, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
-export async function encryptBlob(key, bytes) {
+export async function encryptBlob(key, bytes, what) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes));
+  const ct = new Uint8Array(await crypto.subtle.encrypt(gcm(iv, what), key, bytes));
   const out = new Uint8Array(12 + ct.length);
   out.set(iv, 0); out.set(ct, 12);
   return out;
 }
-export async function decryptBlob(key, bytes) {
-  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12)));
+export async function decryptBlob(key, bytes, what) {
+  return new Uint8Array(await crypto.subtle.decrypt(gcm(bytes.slice(0, 12), what), key, bytes.slice(12)));
 }
 export function b64urlEncode(bytes) {
   let s = '';

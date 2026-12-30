@@ -629,6 +629,30 @@
       "status": "open",
       "added_on": "2026-12-23",
       "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-packages-keys",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Make the two keys of the package repository",
+      "why": "The keys decide which apps people's computers accept from n3xu5. Thus they must be in your hands, and never on the server, on GitHub or in a chat. The repository cannot start without them.",
+      "how": [
+        {
+          "text": "Get an empty USB stick. In the n3xu5-rs folder, run the command with the folder of the stick. Choose two different passwords and write them on paper.",
+          "command": "packaging/repo/keys.sh /media/$USER/<the stick>"
+        },
+        {
+          "text": "Keep the stick away from the computer. Then tell Claude that the keys are ready. The two public files go to GitHub, and no secret part leaves your hands."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/RUNBOOK-packages.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-30",
+      "added_by": "Claude"
     }
   ]
 }

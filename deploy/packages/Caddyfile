@@ -1,0 +1,16 @@
+# n3xu5's package repository: finished files, and nothing else. The live Caddy has the certificate and sends
+# packages.n3xu5.art here. No key is on the server: the files are signed before they arrive.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	root * /site
+	encode zstd gzip
+	header X-Content-Type-Options nosniff
+	# The lists and the first packages change under their names. A client asks if it has the newest one.
+	header Cache-Control "no-cache"
+	file_server
+}

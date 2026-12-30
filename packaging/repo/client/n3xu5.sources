@@ -1,0 +1,6 @@
+# Where apt gets n3xu5's apps. The package n3xu5-repo owns this file.
+Types: deb
+URIs: @ADDRESS@/apt
+Suites: @CHANNEL@
+Components: main
+Signed-By: /usr/share/keyrings/n3xu5-repo.gpg

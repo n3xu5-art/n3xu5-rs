@@ -1,0 +1,19 @@
+# n3xu5's package repository (docs/RUNBOOK-packages.md). It can read one folder, and it can write nothing.
+# No port is published: the live Caddy reaches it over headscale-net.
+name: packages
+services:
+  packages:
+    image: caddy:2.11.8-alpine
+    container_name: packages
+    restart: unless-stopped
+    user: "10003:10003"
+    cap_drop: [ ALL ]
+    security_opt: [ "no-new-privileges:true" ]
+    read_only: true
+    mem_limit: 128m
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "2" } }
+    volumes: [ "./Caddyfile:/etc/caddy/Caddyfile:ro", "./site:/site:ro" ]
+    tmpfs: [ "/config:uid=10003", "/data:uid=10003" ]
+    networks: [ headscale-net ]
+networks:
+  headscale-net: { external: true }

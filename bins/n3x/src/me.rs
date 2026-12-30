@@ -87,9 +87,7 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             println!("{}", sign_in.url());
             std::io::stdout().flush().ok();
             // Best-effort: there may be no browser, and the URL is printed above anyway.
-            let _ = std::process::Command::new("xdg-open")
-                .arg(sign_in.url())
-                .status();
+            let _ = n3xu5_member::open_in_browser(sign_in.url());
             sign_in.finish()?;
             println!("signed in to {} (kept in {})", eps.site, keep.place());
             Ok(())
@@ -207,13 +205,12 @@ fn signed_in(eps: &Endpoints, keep: Keep) -> Result<Member> {
 
 /// The keys, opened from a kept unlock, or by asking.
 fn unlocked(eps: &Endpoints, keep: Keep) -> Result<Unlocked> {
-    match signed_in(eps, keep)?.remembered() {
-        Ok(open) => Ok(open),
-        Err(member) => {
-            let typed = read_secret("password or recovery phrase: ")?;
-            Ok((*member).unlock(&typed)?)
-        }
+    let member = signed_in(eps, keep)?;
+    if let Some(open) = member.remembered()? {
+        return Ok(open);
     }
+    let typed = read_secret("password or recovery phrase: ")?;
+    Ok(member.unlock(&typed)?)
 }
 
 /// Mail and file names come from strangers: an escape sequence printed as it arrived could rewrite

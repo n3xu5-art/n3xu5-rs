@@ -35,6 +35,26 @@ pub enum MemberError {
     /// The password, phrase or kept unlock didn't open the keys.
     #[error(transparent)]
     Keys(#[from] n3xu5_client::ClientError),
+    /// The session is over: it expired, or it was ended somewhere else. Nothing of it is kept.
+    #[error("Your sign-in has ended. Sign in again.")]
+    SignedOut,
+    /// Nothing answered. What was kept is still there for the next try.
+    #[error("The app cannot reach {0}. Check your connection, then try again.")]
+    Offline(String),
+    /// A browser makes a member's keys the first time they open mail or Drive, and that hasn't
+    /// happened yet, so there is nothing a password could open.
+    #[error("Your keys do not exist yet. Open your mail in a browser one time to make them.")]
+    NoKeys,
+    /// The keys exist, but only on the browser that made them.
+    #[error(
+        "Your keys are only in the browser that you used first. Open your mail there and enter your password, so that it can open your keys here."
+    )]
+    OnlyInBrowser,
+    /// The password has changed since it was last able to open the keys.
+    #[error(
+        "That did not open your keys. You changed your password, and your keys still use the old one. Enter the old password, or open your mail in a browser and enter the new one there."
+    )]
+    OldPassword,
     /// Anything else, already worded for a person.
     #[error("{0}")]
     Failed(String),
@@ -72,11 +92,46 @@ fn base(value: &str) -> String {
     }
 }
 
+/// How long a small answer may take. A file has no such limit ([`Member::transfer`]): how long it
+/// takes is up to its size and the line.
+const ANSWER: Duration = Duration::from_secs(60);
+
 fn http_client() -> Result<reqwest::blocking::Client> {
+    // `timeout` is on a whole request, body and all, so any number here cuts off a file that is
+    // big enough on a line that is slow enough. A dead connection is still noticed: TCP stops
+    // waiting for it by itself (reqwest's keepalive and user timeout).
     reqwest::blocking::Client::builder()
+        .timeout(None)
+        .connect_timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| fail(format!("building the HTTP client: {e}")))
+}
+
+/// Show a web page in the member's own browser. Doesn't wait for it to close.
+pub fn open_in_browser(url: &str) -> Result<()> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err(fail("that is not a web address"));
+    }
+    let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+        ("open", &[])
+    } else if cfg!(windows) {
+        // Not `cmd /c start`, which would read the `&` in an address as its own.
+        ("rundll32", &["url.dll,FileProtocolHandler"])
+    } else {
+        ("xdg-open", &[])
+    };
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| fail(format!("no browser opened ({program}: {e})")))?;
+    // `xdg-open` can stay until the browser it started closes.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 fn random_token(bytes: usize) -> String {
@@ -252,8 +307,9 @@ impl SignIn {
                 ("client_id", CLIENT_ID),
                 ("code_verifier", self.verifier.as_str()),
             ])
+            .timeout(ANSWER)
             .send()
-            .map_err(|e| fail(format!("redeeming the authorization code: {e}")))?;
+            .map_err(|e| unsent(&self.eps.idp, &e))?;
         let tokens = json_of(response, "the token endpoint")?;
         let id_token = tokens["id_token"]
             .as_str()
@@ -264,8 +320,9 @@ impl SignIn {
             .post(format!("{}/auth/native", self.eps.site))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(serde_json::json!({ "id_token": id_token }).to_string())
+            .timeout(ANSWER)
             .send()
-            .map_err(|e| fail(format!("trading the ID token: {e}")))?;
+            .map_err(|e| unsent(&self.eps.site, &e))?;
         let traded = json_of(response, &self.eps.site)?;
         let token = traded["token"]
             .as_str()
@@ -338,6 +395,15 @@ fn check_nonce(id_token: &str, nonce: &str) -> Result<()> {
     Ok(())
 }
 
+/// Why a request got no answer, without the address it went to, which carries sealed names.
+fn unsent(origin: &str, e: &reqwest::Error) -> MemberError {
+    let host = origin.split_once("://").map_or(origin, |(_, h)| h);
+    if e.is_builder() {
+        return fail(format!("{host} is not an address the app can use"));
+    }
+    MemberError::Offline(host.to_string())
+}
+
 fn json_of(response: reqwest::blocking::Response, who: &str) -> Result<serde_json::Value> {
     if !response.status().is_success() {
         return Err(fail(format!("{who} answered {}", response.status())));
@@ -350,7 +416,8 @@ fn json_of(response: reqwest::blocking::Response, who: &str) -> Result<serde_jso
 
 // ── a signed-in member ───────────────────────────────────
 
-/// A member with a session on the site, keys not yet open.
+/// A member with a session on the site, keys not yet open. Cheap to clone: it's one session.
+#[derive(Clone)]
 pub struct Member {
     eps: Endpoints,
     keep: Keep,
@@ -373,57 +440,72 @@ impl Member {
         }))
     }
 
-    fn get(&self, path: &str) -> Result<reqwest::blocking::Response> {
-        let response = self
-            .http
-            .get(format!("{}{path}", self.eps.site))
+    /// Send a request to the site and take its answer, or say what went wrong. A 401 is the end of
+    /// the session, so what was kept of it goes too, and the next start asks for a sign-in.
+    fn send(
+        &self,
+        path: &str,
+        request: reqwest::blocking::RequestBuilder,
+    ) -> Result<reqwest::blocking::Response> {
+        let response = request
             .bearer_auth(&self.token)
             .send()
-            .map_err(|e| fail(format!("GET {path}: {e}")))?;
-        if !response.status().is_success() {
-            return Err(fail(format!("GET {path} answered {}", response.status())));
+            .map_err(|e| unsent(&self.eps.site, &e))?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            self.forget();
+            return Err(MemberError::SignedOut);
         }
-        Ok(response)
+        if status.is_success() {
+            return Ok(response);
+        }
+        let said = response
+            .text()
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v["error"].as_str().map(str::to_string));
+        let page = path.split('?').next().unwrap_or(path);
+        Err(fail(said.unwrap_or_else(|| {
+            format!("n3xu5 answered {status} to {page}")
+        })))
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.eps.site)
     }
 
     fn get_json(&self, path: &str) -> Result<serde_json::Value> {
-        json_of(self.get(path)?, path)
+        json_of(
+            self.send(path, self.http.get(self.url(path)).timeout(ANSWER))?,
+            path,
+        )
     }
 
+    /// A file or a letter, however long it takes.
     fn get_bytes(&self, path: &str) -> Result<Vec<u8>> {
-        Ok(self
-            .get(path)?
-            .bytes()
-            .map_err(|e| fail(format!("reading {path}: {e}")))?
-            .to_vec())
+        let response = self.send(path, self.http.get(self.url(path)))?;
+        let body = response.bytes().map_err(|e| unsent(&self.eps.site, &e))?;
+        Ok(body.to_vec())
     }
 
-    fn post(&self, path: &str, content_type: &str, body: Vec<u8>) -> Result<serde_json::Value> {
-        let response = self
+    /// A file on its way up, however long it takes.
+    fn post_bytes(&self, path: &str, body: Vec<u8>) -> Result<serde_json::Value> {
+        let request = self
             .http
-            .post(format!("{}{path}", self.eps.site))
-            .bearer_auth(&self.token)
-            .header(reqwest::header::CONTENT_TYPE, content_type)
-            .body(body)
-            .send()
-            .map_err(|e| fail(format!("POST {path}: {e}")))?;
-        let status = response.status();
-        let text = response
-            .text()
-            .map_err(|e| fail(format!("reading {path}: {e}")))?;
-        let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        if !status.is_success() {
-            let why = value["error"]
-                .as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("{path} answered {status}"));
-            return Err(fail(why));
-        }
-        Ok(value)
+            .post(self.url(path))
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(body);
+        json_of(self.send(path, request)?, path)
     }
 
     fn post_json(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value> {
-        self.post(path, "application/json", body.to_string().into_bytes())
+        let request = self
+            .http
+            .post(self.url(path))
+            .timeout(ANSWER)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.to_string());
+        json_of(self.send(path, request)?, path)
     }
 
     /// Send a message. The server encrypts it to the recipient's key when it has one.
@@ -451,65 +533,78 @@ impl Member {
             .ok_or_else(|| fail("the session key isn't 32 bytes"))
     }
 
-    /// The unlock kept here, if it still opens. One that doesn't is thrown away.
-    pub fn remembered(self) -> std::result::Result<Unlocked, Box<Member>> {
-        let Ok(Some(blob)) = self.keep.get(UNLOCK) else {
-            return Err(Box::new(self));
+    /// Open the keys with the unlock kept here, if there is one that still opens. One that doesn't
+    /// is thrown away; one that couldn't be tried, with no connection, is kept.
+    pub fn remembered(&self) -> Result<Option<Unlocked>> {
+        let Some(blob) = self.keep.get(UNLOCK)? else {
+            return Ok(None);
         };
-        let udk = self
-            .session_key()
+        let key = self.session_key()?;
+        let udk = n3xu5_client::open_blob(&key, &blob)
             .ok()
-            .and_then(|key| n3xu5_client::open_blob(&key, &blob).ok())
             .and_then(|plain| <[u8; 32]>::try_from(plain).ok());
-        match udk {
-            Some(udk) => self.opened(udk),
-            None => {
-                let _ = self.keep.delete(UNLOCK);
-                Err(Box::new(self))
-            }
-        }
+        let Some(udk) = udk else {
+            let _ = self.keep.delete(UNLOCK);
+            return Ok(None);
+        };
+        Ok(Some(self.opened(self.key_info()?, udk)))
     }
 
     /// Open the keys with a password, recovery phrase or passphrase, and keep the unlock.
-    pub fn unlock(self, typed: &str) -> Result<Unlocked> {
-        let udk = n3xu5_client::unlock(typed, &self.key_info()?)?;
+    pub fn unlock(&self, typed: &str) -> Result<Unlocked> {
+        let info = self.key_info()?;
+        if info.data_privkey_wrapped.is_none() {
+            return Err(MemberError::NoKeys);
+        }
+        let ways = [
+            &info.udk_login_wrapped,
+            &info.udk_recovery_wrapped,
+            &info.udk_pass_wrapped,
+        ];
+        if ways.iter().all(|w| w.is_none()) {
+            return Err(MemberError::OnlyInBrowser);
+        }
+        let udk = match n3xu5_client::unlock(typed, &info) {
+            Ok(udk) => udk,
+            Err(n3xu5_client::ClientError::NotOpened) if info.login_stale => {
+                return Err(MemberError::OldPassword);
+            }
+            Err(e) => return Err(e.into()),
+        };
         let blob = n3xu5_client::seal_blob(&self.session_key()?, &udk)?;
         self.keep.put(UNLOCK, &blob)?;
-        self.opened(udk)
-            .map_err(|_| fail("the key settings can't be read"))
+        Ok(self.opened(info, udk))
     }
 
-    fn opened(self, udk: [u8; 32]) -> std::result::Result<Unlocked, Box<Member>> {
-        match self.key_info() {
-            Ok(info) => Ok(Unlocked {
-                member: self,
-                info,
-                udk,
-            }),
-            Err(_) => Err(Box::new(self)),
+    fn opened(&self, info: KeyInfo, udk: [u8; 32]) -> Unlocked {
+        Unlocked {
+            member: self.clone(),
+            info,
+            udk,
+        }
+    }
+
+    /// Drop what is kept here of this session, now that it's over. A newer sign-in's is left alone.
+    fn forget(&self) {
+        if matches!(self.keep.get(SESSION), Ok(Some(kept)) if kept == self.token.as_bytes()) {
+            let _ = self.keep.delete(UNLOCK);
+            let _ = self.keep.delete(SESSION);
         }
     }
 
     /// Forget the unlock here and on the server, so the next command asks again.
     pub fn lock(&self) -> Result<()> {
         let _ = self.keep.delete(UNLOCK);
-        let response = self
-            .http
-            .post(format!("{}/api/account/session-key/forget", self.eps.site))
-            .bearer_auth(&self.token)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body("{}")
-            .send()
-            .map_err(|e| fail(format!("telling the server to forget the session key: {e}")))?;
-        if !response.status().is_success() {
-            return Err(fail(format!("the server answered {}", response.status())));
-        }
+        self.post_json("/api/account/session-key/forget", serde_json::json!({}))?;
         Ok(())
     }
 
-    /// Sign out here: the session and the unlock are forgotten.
-    pub fn sign_out(self) -> Result<()> {
-        let _ = self.lock();
+    /// Sign out: the session ends on the server, if it can be reached, and is forgotten here.
+    pub fn sign_out(&self) -> Result<()> {
+        let _ = self.keep.delete(UNLOCK);
+        // Every app of the site has this route, and they all end the one session.
+        let request = self.http.post(self.url("/mail/logout")).timeout(ANSWER);
+        let _ = request.bearer_auth(&self.token).send();
         self.keep.delete(SESSION)
     }
 }
@@ -633,10 +728,6 @@ impl Unlocked {
         &self.member
     }
 
-    pub fn into_member(self) -> Member {
-        self.member
-    }
-
     pub fn files(&self) -> Result<Vec<FileEntry>> {
         let list = self.member.get_json("/api/files")?;
         Ok(list["files"]
@@ -666,11 +757,9 @@ impl Unlocked {
     pub fn upload(&self, name: &str, bytes: &[u8]) -> Result<i64> {
         let name_ct = URL_SAFE_NO_PAD.encode(n3xu5_client::seal_blob(&self.udk, name.as_bytes())?);
         let body = n3xu5_client::seal_blob(&self.udk, bytes)?;
-        let reply = self.member.post(
-            &format!("/api/files?name={name_ct}"),
-            "application/octet-stream",
-            body,
-        )?;
+        let reply = self
+            .member
+            .post_bytes(&format!("/api/files?name={name_ct}"), body)?;
         reply["id"]
             .as_i64()
             .ok_or_else(|| fail("the upload reply has no id"))
@@ -883,6 +972,13 @@ mod tests {
     fn fake_site(
         answer: &'static str,
     ) -> (Endpoints, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        site_answering("200 OK", answer)
+    }
+
+    fn site_answering(
+        status: &'static str,
+        answer: &'static str,
+    ) -> (Endpoints, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         use std::sync::{Arc, Mutex};
         let seen = Arc::new(Mutex::new(Vec::new()));
         let record = seen.clone();
@@ -910,7 +1006,7 @@ mod tests {
                 .unwrap()
                 .push(format!("{line}{}", String::from_utf8_lossy(&body)));
             let response = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                 answer.len(),
                 answer
             );
@@ -930,6 +1026,88 @@ mod tests {
             },
             info: KeyInfo::default(),
             udk: [0u8; 32],
+        }
+    }
+
+    fn member(eps: Endpoints) -> Member {
+        unlocked(eps).member
+    }
+
+    fn unlock_says(settings: &'static str) -> MemberError {
+        let (eps, _) = fake_site(settings);
+        member(eps)
+            .unlock("the right password")
+            .err()
+            .expect("nothing here opens")
+    }
+
+    #[test]
+    fn an_unlock_that_cannot_work_says_what_to_do() {
+        // Joined, but no browser has made the keys yet.
+        let e = unlock_says(r#"{"kdf":null,"udk_pass_wrapped":null,"data_privkey_wrapped":null}"#);
+        assert!(matches!(e, MemberError::NoKeys), "{e}");
+        // The browser has them and was never given the password for other devices.
+        let e =
+            unlock_says(r#"{"kdf":null,"udk_pass_wrapped":null,"data_privkey_wrapped":"AAAA"}"#);
+        assert!(matches!(e, MemberError::OnlyInBrowser), "{e}");
+        // The password changed after the keys were wrapped under it.
+        let kdf =
+            r#""login_kdf":{"alg":"argon2id","t":1,"m":8,"p":1,"salt":"AAAAAAAAAAAAAAAAAAAAAA=="}"#;
+        for (stale, old) in [("true", true), ("false", false)] {
+            let settings = format!(
+                r#"{{"data_privkey_wrapped":"AAAA","udk_login_wrapped":"{}",{kdf},"login_stale":{stale}}}"#,
+                STANDARD.encode([0u8; 60])
+            );
+            let e = unlock_says(settings.leak());
+            assert_eq!(matches!(e, MemberError::OldPassword), old, "{e}");
+            assert_eq!(matches!(e, MemberError::Keys(_)), !old, "{e}");
+        }
+    }
+
+    #[test]
+    fn an_ended_session_is_told_apart_and_an_error_keeps_the_path_private() {
+        let (eps, _) = site_answering("401 Unauthorized", r#"{"error":"no session"}"#);
+        let e = member(eps).session_key().expect_err("no session");
+        assert!(matches!(e, MemberError::SignedOut), "{e}");
+
+        let (eps, _) = site_answering("502 Bad Gateway", "<html>");
+        let e = unlocked(eps).upload("a secret name", b"x").err().unwrap();
+        assert_eq!(
+            e.to_string(),
+            "n3xu5 answered 502 Bad Gateway to /api/files"
+        );
+
+        let (eps, _) = site_answering("413 Payload Too Large", r#"{"error":"over quota"}"#);
+        let e = unlocked(eps).upload("big", b"x").err().unwrap();
+        assert_eq!(e.to_string(), "over quota");
+    }
+
+    #[test]
+    fn no_connection_is_said_plainly_and_without_the_address_asked_for() {
+        // A port nothing listens on any more.
+        let gone = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let eps = Endpoints::new(&format!("http://{gone}"), "x");
+        let e = unlocked(eps).upload("a secret name", b"x").err().unwrap();
+        assert!(
+            matches!(&e, MemberError::Offline(host) if *host == gone.to_string()),
+            "{e}"
+        );
+        assert!(!e.to_string().contains("name="), "{e}");
+    }
+
+    #[test]
+    fn only_web_addresses_are_handed_to_the_browser() {
+        for bad in [
+            "file:///etc/passwd",
+            "calc.exe",
+            "--help",
+            "javascript:1",
+            "",
+        ] {
+            assert!(open_in_browser(bad).is_err(), "{bad}");
         }
     }
 

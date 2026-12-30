@@ -99,6 +99,9 @@ pub struct KeyInfo {
     pub udk_recovery_wrapped: Option<String>,
     pub login_kdf: Option<Kdf>,
     pub udk_login_wrapped: Option<String>,
+    /// The password has changed since `udk_login_wrapped` was made, so the old one opens it.
+    #[serde(default)]
+    pub login_stale: bool,
     pub data_privkey_wrapped: Option<String>,
 }
 

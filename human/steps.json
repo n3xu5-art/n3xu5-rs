@@ -629,6 +629,79 @@
       "status": "open",
       "added_on": "2026-12-23",
       "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-security-txt-on",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "laptop",
+      "title": "Turn on /.well-known/security.txt on deploy day",
+      "why": "n3xu5d serves it only once SECURITY_CONTACT is set, and the apex sends a path to n3xu5d only when Cloudflare has a route for it. Both are server and DNS settings, which are yours.",
+      "how": [
+        {
+          "text": "In /opt/n3xu5d/config.toml on n3xu5-box, under [env], add SECURITY_CONTACT = \"mailto:security@n3xu5.art, https://github.com/n3xu5-art/n3xu5-rs/security/advisories/new\" and SECURITY_POLICY = \"https://github.com/n3xu5-art/n3xu5-rs/blob/main/SECURITY.md\", then restart n3xu5d."
+        },
+        {
+          "text": "In Cloudflare, add n3xu5.art/.well-known/security.txt to the routes that reach n3xu5d, like the other paths in AUTH_ROUTES (crates/web/src/lib.rs)."
+        },
+        {
+          "text": "Open https://n3xu5.art/.well-known/security.txt and check it lists the contact."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "crates/web/src/apps/policy.rs"
+      },
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-private-vuln-reporting",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "browser",
+      "title": "Turn on private vulnerability reporting for n3xu5-rs",
+      "why": "SECURITY.md offers GitHub's private reporting, and it is off for n3xu5-rs today (WebCraft uses it). Repository settings are yours.",
+      "how": [
+        {
+          "text": "Open the repository's security settings and turn on Private vulnerability reporting.",
+          "link": "https://github.com/n3xu5-art/n3xu5-rs/settings/security_analysis"
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "SECURITY.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
+    },
+    {
+      "id": "n3xu5-registrar-hardening",
+      "project": "n3xu5",
+      "kind": "do",
+      "where": "browser",
+      "title": "Harden the Porkbun account after the failed sign-ins",
+      "why": "The registrar holds the co-op's domains, and its account saw three failed sign-ins in 2026. Your account's security is yours to change.",
+      "how": [
+        {
+          "text": "Type porkbun.com yourself and sign in. Turn on a security key or passkey as the second factor, and keep backup codes offline."
+        },
+        {
+          "text": "Check the login history and API keys for anything you don't recognise, and that every domain still has its transfer lock on."
+        },
+        {
+          "text": "Make sure the mailbox the account uses has strong two-factor too."
+        }
+      ],
+      "source": {
+        "repo": "n3xu5-rs",
+        "path": "docs/incidents/2026-07-17-registrar-sign-in-attempts.md"
+      },
+      "status": "open",
+      "added_on": "2026-12-23",
+      "added_by": "Claude"
     }
   ]
 }

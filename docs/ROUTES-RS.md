@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 368 (368 distinct method/path pairs)
+- **Registrations:** 369 (369 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -22,6 +22,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/.well-known/oauth-protected-resource` | `resource_metadata` | `crates/web/src/mcp.rs:62` | site |
 | GET | `/.well-known/oauth-protected-resource/mcp` | `resource_metadata` | `crates/web/src/mcp.rs:61` | site |
 | GET | `/.well-known/openid-configuration` | `discovery` | `crates/web/src/oidc.rs:68` | idp |
+| GET | `/.well-known/security.txt` | `security_txt` | `crates/web/src/apps/policy.rs:45` | site |
 | POST | `/__test/reset` | `test_reset` | `crates/web/src/lib.rs:100` | any |
 | ANY | `/account` | `account` | `crates/web/src/apps/account.rs:40` | site |
 | ANY | `/account/` | `account` | `crates/web/src/apps/account.rs:41` | site |

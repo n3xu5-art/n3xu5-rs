@@ -81,6 +81,25 @@ thread, and that the state can be tested with no server and no window.
 - The app shows the mail trash, letters older than the 200 newest, and old events of other people only after the
   server has the change that came with this window. With an older server, the app says so for the trash.
 
+## 3a. The downloads (D-3)
+
+`packaging/desktop/` makes them and `.github/workflows/desktop.yml` runs it. Each download is built on GitHub's
+machines, then opened on a clean machine that did not build it. On Windows and Mac that check reads the window
+through the interface of a screen reader.
+
+| System | Download | Signature |
+|---|---|---|
+| Windows 10 and 11 | an installer for one user, x64 (Windows on ARM runs it too) | none: "More info", "Run anyway" |
+| Mac, macOS 11 and newer | a disk with one app for both kinds of Mac | none that Apple knows: "Open Anyway" in System Settings |
+| Linux, glibc 2.35 and newer | `.deb` and AppImage, x86_64 and aarch64 | none |
+
+A paid signature shows a legal name, so there is none (Nova, 2026-12-24). A build proof takes its place for people
+who want to check: `gh attestation verify <file> -R n3xu5-art/n3xu5-rs`.
+
+The workflow makes a **draft** release, tagged with the date. It never publishes. Nova publishes, or says yes to it.
+
+The icon is a globe from Health Icons, public domain (CC0). It stands in until a person makes a mark for n3xu5.
+
 ## 4. Big files: the shape (design comes before code)
 
 Today a file is one sealed piece: `IV || AES-256-GCM(data key, body)`. A reader must hold all of it before

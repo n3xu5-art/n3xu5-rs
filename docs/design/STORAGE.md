@@ -57,7 +57,7 @@ occurs two times with one key.
 **The key.** The database holds the key of each file, sealed with `seal.key` (`SealKey`) and bound to the name
 in B2. `seal.key` is in `/keys`, outside the data folder. There is no new secret for the data.
 
-**The size.** Zeros fill each file up to the next Padmé size, with a minimum of 64 KiB. This adds 3% at most to
+**The size.** Zeros fill each file up to the next Padmé size, with a minimum of 64 KiB. This adds approximately 3% at most to
 a file above 1 MiB, and approximately 1.1% on average.
 
 | B2 can see | B2 cannot see |

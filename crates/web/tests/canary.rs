@@ -226,6 +226,7 @@ fn every_canary_in_the_repository_is_good() {
                     .any(|k| k.verify_when_signed(&text, i64::MAX).is_ok()),
                 "{name}"
             );
+            assert!(!text.contains("canary note"), "{name} is a note");
             canaries += 1;
         } else {
             assert!(name == "README.md" || name.ends_with(".lost"), "{name}");

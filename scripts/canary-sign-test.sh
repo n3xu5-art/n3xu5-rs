@@ -194,6 +194,11 @@ note "y\nwrong\n$P\n"
 last 0 "SIGNED: it is in $signed" "a note, after a wrong password"
 gpg --verify "$signed" 2>/dev/null && grep -qF -- "$(tail -n4 "$signed")" <<<"$out" || die "the signed note"
 diff <(gpg --decrypt "$signed" 2>/dev/null) static/canary/notes/2026-12-30.txt || die "the text of the note"
+password=old
+export password
+note "y\n$P\n"
+last 0 "SIGNED" "the shell exports a variable with the same name"
+unset password
 note "n\n"
 last 1 "NOT SIGNED: you did not" "a note, and the answer is no"
 note "y\nwrong\n"

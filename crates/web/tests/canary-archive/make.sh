@@ -94,5 +94,7 @@ note 2026-05-12 2026-04-29 | sign two 2026-05-12
 mv 2026-05-12.asc note-2026-05-12.asc
 note 2026-05-13 2026-04-28 | sign two 2026-05-13
 mv 2026-05-13.asc note-2026-05-13.asc
+note 2026-04-09 2026-04-29 | sign one 2026-04-09
+mv 2026-04-09.asc note-2026-04-09.asc
 gpg --batch --quiet --import "$GNUPGHOME/revoke.asc"
 gpg --armor --export one >one.revoked.asc

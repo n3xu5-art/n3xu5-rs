@@ -24,11 +24,13 @@ done
 [ "$(head -n1 "$got")" = "-----BEGIN PGP SIGNED MESSAGE-----" ] && [ "$(tail -n1 "$got")" = "-----END PGP SIGNATURE-----" ] &&
   [ "$(grep -c '^-----' "$got")" = 3 ] && [ -z "$(grep -A1 '^-----BEGIN PGP SIGNATURE' "$got" | tail -n1)" ] ||
   stop "the file is more or less than one signed text"
-! sed -n '/^$/{n;p;q;}' "$got" | grep -q 'canary note' || stop "the file is a note, not a canary"
 gpg --homedir "$work" --batch --quiet --import "$dir"/keys/*.asc
 said=$(gpg --homedir "$work" --batch --status-fd 1 --verify "$got" 2>/dev/null) || said=
 # gpg also accepts a key that expired or that is revoked, but it does not say GOODSIG then.
 grep -q '^\[GNUPG:\] GOODSIG ' <<<"$said" || stop "no key in the archive made a good signature on it"
+# The title is the first paragraph of the signed text, as the page reads it.
+title=$(gpg --homedir "$work" --batch --quiet --decrypt "$got" 2>/dev/null | awk 'NF { $1 = $1; t = t " " $0; next } t { exit } END { print t }')
+[[ "$title" != *"canary note"* ]] || stop "the file is a note, not a canary"
 at=$(awk '$2 == "VALIDSIG" { print $5; exit }' <<<"$said")
 [ "$at" -le "$(date +%s)" ] || stop "its date is still to come: $(date -u -d "@$at")"
 new=$dir/$(date -u -d "@$at" +%Y-%m-%dT%H%M%SZ).asc

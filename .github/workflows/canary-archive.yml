@@ -69,6 +69,7 @@ jobs:
           rm -f "$kept"/static/canary/*.lost
           cp -rn static/canary/. "$kept/static/canary/"
           cp static/canary/keys/*.asc "$kept/static/canary/keys/"
+          cp static/canary/notes/*.txt "$kept/static/canary/notes/"
           scripts/canary-keep.sh https://n3xu5.art "$kept/static/canary"
           cd "$kept"
           git add static/canary

@@ -7,6 +7,7 @@
 # opens one: it uses a password that it has already, or the one we ask for here.
 sign_text() {
   local key=$1 text=$2 out=$3 password
+  export -n password # if the shell of the person exports one, gpg would get ours
   sign() {
     LC_ALL=C gpg --batch --quiet --yes --local-user "$key" --output "$out" "$@" --clearsign "$text" 2>"$out.why"
   }

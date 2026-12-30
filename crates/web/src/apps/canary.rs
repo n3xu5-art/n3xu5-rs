@@ -268,7 +268,7 @@ enum What {
         revoked: bool,
     },
     /// A file that is there and is not a good canary; what it holds, to show.
-    Bad(String),
+    Bad { raw: String, note: bool },
     /// A canary that we know of, whose file is gone (`<date>.lost`).
     Lost,
 }
@@ -315,17 +315,24 @@ fn files(dir: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
     Ok(out)
 }
 
-/// The public keys of the archive and of the live canary, and whether we could read the folder of keys.
-fn certs(config: &Config, cfg: &CanaryConfig) -> (Vec<Cert>, bool) {
+/// The public keys of the archive and of the live canary, and whether we could read the folder of keys. If one copy of a
+/// key is revoked, the copies that do not know it do not count.
+fn certs(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Cert>, bool) {
     let keys = files(&config.static_dir.join("canary/keys"));
     let whole = keys.is_ok();
-    let certs = keys
+    let mut certs: Vec<Cert> = keys
         .unwrap_or_default()
         .into_iter()
         .map(|(_, k)| k)
         .chain(std::fs::read(&cfg.signer))
         .filter_map(|k| Cert::from_armored(std::str::from_utf8(&k).ok()?).ok())
         .collect();
+    let revoked: Vec<String> = certs
+        .iter()
+        .filter(|c| c.revoked(now))
+        .map(Cert::fingerprint)
+        .collect();
+    certs.retain(|c| c.revoked(now) || !revoked.contains(&c.fingerprint()));
     (certs, whole)
 }
 
@@ -343,11 +350,13 @@ struct Note {
     key: String,
 }
 
-/// The notes with a good signature, and the names of the other signed files in their folder.
-fn notes(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Note>, Vec<String>) {
-    let (certs, _) = certs(config, cfg);
+/// The notes with a good signature, the names of the other files in their folder, and whether we could read it.
+fn notes(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Note>, Vec<String>, bool) {
+    let (certs, _) = certs(config, cfg, now);
     let (mut good, mut bad) = (Vec::new(), Vec::new());
-    for (file, raw) in files(&config.static_dir.join("canary/notes")).unwrap_or_default() {
+    let found = files(&config.static_dir.join("canary/notes"));
+    let whole = !matches!(&found, Err(e) if e.kind() != std::io::ErrorKind::NotFound);
+    for (file, raw) in found.unwrap_or_default() {
         let raw = String::from_utf8_lossy(&raw);
         let signed = certs
             .iter()
@@ -366,13 +375,13 @@ fn notes(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Note>, Vec<Strin
             None => bad.push(file),
         }
     }
-    (good, bad)
+    (good, bad, whole)
 }
 
 /// All the canaries that we have, newest first, and whether we could read both folders.
 fn entries(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Entry>, bool) {
     let [ours, since] = folders(config, cfg);
-    let (certs, mut whole) = certs(config, cfg);
+    let (certs, mut whole) = certs(config, cfg, now);
     let mut out: Vec<Entry> = Vec::new();
     let mut add = |file: Option<String>, raw: Vec<u8>| {
         // Only a good canary that is here already is one too many: an empty file is like all other empty files.
@@ -389,7 +398,13 @@ fn entries(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Entry>, bool) 
             .and_then(|f| jsdate::parse(f.get(..10)?))
             .map_or(now, |ms| ms / 1000);
         let (at, what) = match good {
-            Some((s, _)) if is_note(&s.text) => (s.signed_at, What::Bad(text)),
+            Some((s, _)) if is_note(&s.text) => (
+                s.signed_at,
+                What::Bad {
+                    raw: text,
+                    note: true,
+                },
+            ),
             Some((s, c)) => {
                 let (key, revoked) = (c.fingerprint(), c.revoked(now));
                 (
@@ -402,7 +417,13 @@ fn entries(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Entry>, bool) 
                 )
             }
             None if file.as_ref().is_some_and(|f| f.ends_with(".lost")) => (named, What::Lost),
-            None => (named, What::Bad(text)),
+            None => (
+                named,
+                What::Bad {
+                    raw: text,
+                    note: false,
+                },
+            ),
         };
         let differs = file.is_some() && out.iter().any(|e| e.file == file && e.raw != raw);
         out.push(Entry {
@@ -540,8 +561,9 @@ fn alarm(text: &str) -> String {
 
 fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
     let (all, whole) = entries(config, cfg, now);
+    let (mut notes, unread, notes_whole) = notes(config, cfg, now);
     let mut signals = Vec::new();
-    if !whole {
+    if !whole || !notes_whole {
         signals.push(
             "We cannot read a part of the archive at this time, so this page is not complete."
                 .into(),
@@ -550,14 +572,13 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
     if let Some(newest) = newer_than_live(&all, &std::fs::read(&cfg.signed).unwrap_or_default()) {
         signals.push(format!("The <a href=\"/canary\">canary page</a> shows an old canary. The canary of {newest} is newer."));
     }
-    let (mut notes, unread) = notes(config, cfg, now);
     let mut list = String::new();
     let mut compared = false;
     // Bad files are no proof that a canary was on time.
     let mut newer = (now, None);
     for (i, e) in all.iter().enumerate() {
         let date = day(e.at);
-        if !matches!(e.what, What::Bad(_)) {
+        if !matches!(e.what, What::Bad { .. }) {
             let every = e.signed().and_then(|(text, _)| promised(text));
             if let Some((due, by)) = late(e.at, every.unwrap_or(cfg.every_days), newer.0) {
                 let (title, next) = match &newer.1 {
@@ -595,7 +616,7 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
         }
         let name = esc(e.file.as_deref().unwrap_or("canary.asc"));
         let title = match e.what {
-            What::Bad(_) => format!("File {name}"),
+            What::Bad { .. } => format!("File {name}"),
             _ => format!("Canary of {date}"),
         };
         let link = match (&e.file, e.differs) {
@@ -618,11 +639,20 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
                 ));
                 body.push_str("<p>This line has no signature, so it does not prove anything.</p>");
             }
-            What::Bad(raw) => {
-                signal("no good signature");
-                body.push_str(&alarm(
-                    "This file is not a canary with a good signature by one of our keys.",
-                ));
+            What::Bad { raw, note } => {
+                let (short, text) = if *note {
+                    (
+                        "a note in the place of a canary",
+                        "This file is a signed note. It is not a canary.",
+                    )
+                } else {
+                    (
+                        "no good signature",
+                        "This file is not a canary with a good signature by one of our keys.",
+                    )
+                };
+                signal(short);
+                body.push_str(&alarm(text));
                 body.push_str(&format!(
                     "<details><summary>Read the text of {name}</summary><div class=\"panel canary\"><p>{}</p></div></details>",
                     esc(raw)
@@ -1379,6 +1409,17 @@ mod tests {
             text.replace("We forgot", "They forgot").as_bytes(),
         );
         assert!(s.archive("2026-06-20").contains(refused));
+
+        std::fs::remove_dir_all(s.0.join("static/canary/notes")).unwrap();
+        assert!(
+            !s.archive("2026-06-20").contains("not complete"),
+            "no notes at all is normal"
+        );
+        s.write("static/canary/notes", b"a file");
+        assert!(
+            s.archive("2026-06-20")
+                .contains("this page is not complete")
+        );
     }
 
     #[test]
@@ -1399,7 +1440,10 @@ mod tests {
             "the watch sees it: {page}"
         );
         let page = s.archive("2026-05-13");
-        assert!(page.contains(">File 2026-05-12.asc</h2>"), "{page}");
+        assert!(
+            page.contains("File 2026-05-12.asc: a note in the place of a canary</a>"),
+            "{page}"
+        );
         assert!(
             page.contains(">No canary since 2026-04-29</h2>"),
             "it does not end the gap: {page}"
@@ -1421,6 +1465,31 @@ mod tests {
         assert!(
             !s.archive("2026-03-05").contains("revoked"),
             "not before the revocation"
+        );
+
+        // Also when the server has an old copy of the key that does not know it, and then no note by this key shows.
+        s.write("static/canary/keys/one.asc", &fixture("one.revoked.asc"));
+        s.write("keys/signer.asc", &fixture("one.pub.asc"));
+        assert_eq!(
+            s.archive("2026-04-20")
+                .matches(": a revoked key</a>")
+                .count(),
+            2
+        );
+        s.write("static/canary/a.asc", &fixture(WEAKER));
+        s.write("static/canary/b.asc", &fixture(FIRST));
+        s.write("data/canary.asc", &fixture(NEW_KEY));
+        s.write("static/canary/keys/two.asc", &fixture("two.pub.asc"));
+        s.write("static/canary/notes/n.asc", &fixture("note-2026-04-09.asc"));
+        assert!(
+            s.archive("2026-05-20")
+                .contains("We do not show the note n.asc")
+        );
+        s.write("static/canary/keys/one.asc", &fixture("one.pub.asc"));
+        assert!(
+            s.archive("2026-05-20")
+                .contains("We signed a note about this gap on 2026-04-09"),
+            "the key alone made the difference"
         );
     }
 

@@ -1,0 +1,976 @@
+//! The warrant canary (D-29) at `/canary`, and its archive at `/canary/archive`: each signed canary, and what
+//! changed in its words. The archive joins two folders. `static/canary/` is in the public repository and comes with the
+//! build; `canary-archive/`, beside the live canary, has what `scripts/canary-sign.sh` replaced since. A file is never
+//! left out: one that does not verify, or that is not the same in the two folders, shows as exactly that.
+
+use std::path::{Path, PathBuf};
+
+use axum::extract::{Path as UrlPath, State};
+use axum::http::header::CONTENT_TYPE;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Extension, Router};
+use n3xu5_pgp::Cert;
+
+use super::policy::policy;
+use super::{App, esc, jsdate};
+use crate::Tenant;
+use crate::config::{CanaryConfig, Config};
+use crate::error::AppError;
+use crate::state::AppState;
+
+const DAY: i64 = 86_400;
+const REPOSITORY: &str = "https://github.com/n3xu5-art/n3xu5-rs/tree/main/static/canary";
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/canary", get(canary))
+        .route("/canary.asc", get(canary_signed))
+        .route("/canary/key.asc", get(canary_key))
+        .route("/canary/archive", get(archive))
+        .route("/canary/archive/{name}", get(archive_file))
+        .route("/canary/archive/keys/{name}", get(archive_key))
+}
+
+fn day(t: i64) -> String {
+    let p = jsdate::parts(t);
+    format!("{:04}-{:02}-{:02}", p.year, p.month0 + 1, p.day)
+}
+
+// ── The words ──
+
+/// One paragraph or numbered statement, on one line: where the lines break is layout, not words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Block {
+    number: Option<u32>,
+    words: String,
+}
+
+impl Block {
+    fn name(&self) -> String {
+        self.number
+            .map_or("a paragraph".into(), |n| format!("statement {n}"))
+    }
+}
+
+fn blocks(text: &str) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::new();
+    let mut open = false;
+    for line in text.lines().map(str::trim) {
+        let item = line
+            .split_once(". ")
+            .and_then(|(n, rest)| Some((n.parse().ok()?, rest.trim())));
+        match (item, out.last_mut()) {
+            _ if line.is_empty() => open = false,
+            (Some((n, rest)), _) => {
+                out.push(Block {
+                    number: Some(n),
+                    words: rest.into(),
+                });
+                open = true;
+            }
+            (None, Some(last)) if open => {
+                last.words.push(' ');
+                last.words.push_str(line);
+            }
+            (None, _) => {
+                out.push(Block {
+                    number: None,
+                    words: line.into(),
+                });
+                open = true;
+            }
+        }
+    }
+    out
+}
+
+/// What must be different each time (the date in the title, the Bitcoin block), apart from the words. Only these two
+/// exact forms count. All else is words, so that a change there shows.
+fn apart(text: &str) -> (Vec<Block>, String) {
+    let mut words = blocks(text);
+    let mut facts = Vec::new();
+    if let Some(title) = words.first_mut()
+        && let Some((rest, date)) = title.words.rsplit_once(", ")
+        && date.len() == 10
+        && jsdate::parse(date).is_some()
+    {
+        facts.push(format!("the date in the text is {date}"));
+        title.words = rest.to_string();
+    }
+    let block = |b: &Block| {
+        let (height, hash) = b
+            .words
+            .strip_prefix("Latest Bitcoin block at signing: height ")?
+            .split_once(", hash ")?;
+        let ok = height.bytes().all(|c| c.is_ascii_digit())
+            && hash.len() == 64
+            && hash.bytes().all(|c| c.is_ascii_hexdigit());
+        ok.then(|| format!("the Bitcoin block is {height}"))
+    };
+    if let Some(i) = words.iter().position(|b| block(b).is_some()) {
+        facts.extend(block(&words.remove(i)));
+    }
+    (words, facts.join(", and "))
+}
+
+/// The best way to pair two lists in order: the pairs with the largest total of `score`, where 0 is no pair.
+fn pair(n: usize, m: usize, score: impl Fn(usize, usize) -> usize) -> Vec<(usize, usize)> {
+    let scores: Vec<Vec<usize>> = (0..n)
+        .map(|i| (0..m).map(|j| score(i, j)).collect())
+        .collect();
+    let mut best = vec![vec![0; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            best[i][j] = (best[i + 1][j + 1] + scores[i][j])
+                .max(best[i + 1][j])
+                .max(best[i][j + 1]);
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < n && j < m {
+        if scores[i][j] > 0 && best[i][j] == best[i + 1][j + 1] + scores[i][j] {
+            out.push((i, j));
+            (i, j) = (i + 1, j + 1);
+        } else if best[i][j] == best[i + 1][j] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
+
+fn same_words(a: &str, b: &str) -> Vec<(usize, usize)> {
+    let (a, b): (Vec<_>, Vec<_>) = (a.split(' ').collect(), b.split(' ').collect());
+    pair(a.len(), b.len(), |i, j| usize::from(a[i] == b[j]))
+}
+
+/// The words, with each run that is not in `kept` inside `<tag>`.
+fn marked(words: &str, kept: &[usize], tag: &str) -> String {
+    let (mut out, mut inside) = (String::new(), false);
+    for (i, w) in words.split(' ').enumerate() {
+        let new = !kept.contains(&i);
+        if inside && !new {
+            out.push_str(&format!("</{tag}>"));
+        }
+        if i > 0 {
+            out.push(' ');
+        }
+        if new && !inside {
+            out.push_str(&format!("<{tag}>"));
+        }
+        out.push_str(&esc(w));
+        inside = new;
+    }
+    if inside {
+        out.push_str(&format!("</{tag}>"));
+    }
+    out
+}
+
+/// Each change from `old` to `new` as a list item, whole sentences first and marks second, so that it reads aloud.
+fn changes(old: &[Block], new: &[Block]) -> Vec<String> {
+    let pairs = pair(old.len(), new.len(), |i, j| {
+        let (a, b) = (&old[i].words, &new[j].words);
+        let all = a.split(' ').count() + b.split(' ').count();
+        let alike = 2000 * same_words(a, b).len() / all;
+        if alike < 500 { 0 } else { alike }
+    });
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    for (pi, pj) in pairs.into_iter().chain([(old.len(), new.len())]) {
+        for b in &old[i..pi] {
+            out.push(format!(
+                "<li><p class=\"err\"><strong>Removed: {}.</strong></p><p>Before: <del>{}</del></p></li>",
+                b.name(),
+                esc(&b.words)
+            ));
+        }
+        for b in &new[j..pj] {
+            out.push(format!(
+                "<li><p class=\"err\"><strong>Added: {}.</strong></p><p>After: <ins>{}</ins></p></li>",
+                b.name(),
+                esc(&b.words)
+            ));
+        }
+        if let (Some(a), Some(b)) = (old.get(pi), new.get(pj))
+            && a.words != b.words
+        {
+            let (was, is): (Vec<_>, Vec<_>) = same_words(&a.words, &b.words).into_iter().unzip();
+            out.push(format!(
+                "<li><p class=\"err\"><strong>Changed: {}.</strong></p><p>Before: {}</p><p>After: {}</p></li>",
+                a.name(),
+                marked(&a.words, &was, "del"),
+                marked(&b.words, &is, "ins")
+            ));
+        }
+        (i, j) = (pi + 1, pj + 1);
+    }
+    out
+}
+
+/// The signed text to read: paragraphs and a numbered list, with the numbers that were signed.
+fn text_html(text: &str) -> String {
+    let mut out = String::from("<div class=\"panel canary\">");
+    let mut list = false;
+    for b in blocks(text) {
+        if list != b.number.is_some() {
+            out.push_str(if list { "</ol>" } else { "<ol>" });
+            list = !list;
+        }
+        out.push_str(&match b.number {
+            Some(n) => format!("<li value=\"{n}\">{}</li>", esc(&b.words)),
+            None => format!("<p>{}</p>", esc(&b.words)),
+        });
+    }
+    out.push_str(if list { "</ol></div>" } else { "</div>" });
+    out
+}
+
+// ── The archive ──
+
+enum What {
+    Signed {
+        text: String,
+        key: String,
+    },
+    /// A file that is there and is not a good canary; what it holds, to show.
+    Bad(String),
+    /// A canary that we know of, whose file is gone (`<date>.lost`).
+    Lost,
+}
+
+struct Entry {
+    at: i64,
+    /// The name of its file in the archive; none for the live canary when it is only at `/canary.asc`.
+    file: Option<String>,
+    raw: Vec<u8>,
+    what: What,
+    /// Our two folders each have a file of this name, and they are different.
+    differs: bool,
+}
+
+fn folders(config: &Config, cfg: &CanaryConfig) -> [PathBuf; 2] {
+    [
+        config.static_dir.join("canary"),
+        cfg.signed.with_file_name("canary-archive"),
+    ]
+}
+
+/// The files of a folder: name and content. A folder that is not there is an error too.
+fn files(dir: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // A file that can't be read shows as a bad one.
+            out.push((name, std::fs::read(entry.path()).unwrap_or_default()));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// All the canaries that we have, newest first, and whether we could read both folders.
+fn entries(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Entry>, bool) {
+    let [ours, since] = folders(config, cfg);
+    let keys = files(&ours.join("keys")).map(|k| k.into_iter().map(|(_, k)| k).collect::<Vec<_>>());
+    let certs: Vec<Cert> = keys
+        .iter()
+        .flatten()
+        .cloned()
+        .chain(std::fs::read(&cfg.signer))
+        .filter_map(|k| Cert::from_armored(std::str::from_utf8(&k).ok()?).ok())
+        .collect();
+    let mut whole = keys.is_ok();
+    let mut out: Vec<Entry> = Vec::new();
+    let mut add = |file: Option<String>, raw: Vec<u8>| {
+        let lost = file.as_ref().is_some_and(|f| f.ends_with(".lost"));
+        if !lost
+            && (out.iter().any(|e| e.raw == raw)
+                || file.as_ref().is_some_and(|f| !f.ends_with(".asc")))
+        {
+            return;
+        }
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        let good = certs
+            .iter()
+            .find_map(|c| Some((c.verify_when_signed(&text, now).ok()?, c.fingerprint())));
+        let named = file
+            .as_ref()
+            .and_then(|f| jsdate::parse(f.get(..10)?))
+            .map_or(now, |ms| ms / 1000);
+        let (at, what) = match good {
+            _ if lost => (named, What::Lost),
+            Some((s, key)) => (s.signed_at, What::Signed { text: s.text, key }),
+            None => (named, What::Bad(text)),
+        };
+        let differs = file.is_some() && out.iter().any(|e| e.file == file);
+        out.push(Entry {
+            at,
+            file,
+            raw,
+            what,
+            differs,
+        });
+    };
+    for (dir, required) in [(&ours, true), (&since, false)] {
+        match files(dir) {
+            Ok(found) => found
+                .into_iter()
+                .for_each(|(name, raw)| add(Some(name), raw)),
+            // Before the first canary is replaced, the second folder isn't there.
+            Err(e) if !required && e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => whole = false,
+        }
+    }
+    match std::fs::read(&cfg.signed) {
+        Ok(raw) => add(None, raw),
+        Err(_) => whole = false,
+    }
+    out.sort_by_key(|e| std::cmp::Reverse(e.at));
+    (out, whole)
+}
+
+/// The day a canary was due again, if the next one (or today) is later than that, and by how much.
+fn late(from: i64, every: i64, to: i64) -> Option<(String, String)> {
+    let due = from + every * DAY;
+    let days = to.div_euclid(DAY) - due.div_euclid(DAY);
+    (to > due).then(|| {
+        let by = match days {
+            0 => "less than one day".into(),
+            1 => "1 day".into(),
+            n => format!("{n} days"),
+        };
+        (day(due), by)
+    })
+}
+
+/// The signed canary before entry `i`: its day, its words and its key.
+fn before(all: &[Entry], i: usize) -> Option<(String, &str, &str)> {
+    all[i + 1..].iter().find_map(|e| match &e.what {
+        What::Signed { text, key } => Some((day(e.at), text.as_str(), key.as_str())),
+        _ => None,
+    })
+}
+
+fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
+    let (all, whole) = entries(config, cfg, now);
+    let mut signals = Vec::new();
+    let mut list = String::new();
+    // Bad files are no proof that a canary was on time.
+    let mut newer = (now, None);
+    for (i, e) in all.iter().enumerate() {
+        let id = format!("c{i}");
+        let date = day(e.at);
+        if !matches!(e.what, What::Bad(_)) {
+            if let Some((due, by)) = late(e.at, cfg.every_days, newer.0) {
+                let (title, next) = match &newer.1 {
+                    Some(n) => (
+                        format!("No canary from {due} to {n}"),
+                        format!("The next one is of {n}, {by} late."),
+                    ),
+                    None => (
+                        format!("No canary since {due}"),
+                        format!("There is no newer one. It is {by} late."),
+                    ),
+                };
+                signals.push(format!("<a href=\"#late{i}\">{title}</a>"));
+                list.push_str(&format!(
+                    "<section class=\"panel canary\"><h2 id=\"late{i}\">{title}</h2>\n<p class=\"err\"><strong>The canary of {date} was due again by {due}. {next}</strong></p></section>\n"
+                ));
+            }
+            newer = (e.at, Some(date.clone()));
+        }
+        let mut signal = |what: &str| signals.push(format!("<a href=\"#{id}\">{date}: {what}</a>"));
+        let mut body = String::new();
+        if e.differs {
+            signal("our two copies are different");
+            body.push_str("<p class=\"err\"><strong>Our server and our code repository each have a file with this name, and the two are different. This is the one from the server.</strong></p>\n");
+        }
+        let file = e.file.as_deref().map_or("/canary.asc".into(), |f| {
+            format!("/canary/archive/{}", esc(f))
+        });
+        match &e.what {
+            What::Lost => {
+                signal("the signed file is not here");
+                body.push_str("<p class=\"err\"><strong>We signed a canary on this day, but we do not have its signed file.</strong></p>\n<p>This line has no signature, so it does not prove anything.</p>");
+            }
+            What::Bad(raw) => {
+                signal("the signature is not good");
+                body.push_str(&format!(
+                    "<p class=\"err\"><strong>The signature of this file is not good. We show the file as it is.</strong></p>\n<details><summary>Read the file {}</summary><div class=\"panel canary\"><p>{}</p></div></details>",
+                    esc(e.file.as_deref().unwrap_or("canary.asc")),
+                    esc(raw)
+                ));
+            }
+            What::Signed { text, key } => {
+                let p = jsdate::parts(e.at);
+                body.push_str(&format!(
+                    "<p class=\"ok\">The signature is good.</p>\n<p>Signed {date} at {:02}:{:02} UTC by the key <code>{}</code>.</p>\n",
+                    p.hour, p.minute, esc(key)
+                ));
+                let (words, facts) = apart(text);
+                match before(&all, i) {
+                    None => body
+                        .push_str("<p>There is no earlier file to compare the words with.</p>\n"),
+                    Some((of, old, old_key)) => {
+                        if old_key != key {
+                            signal("a different key");
+                            body.push_str(&format!("<p class=\"err\"><strong>This is not the key of the canary of {of}.</strong></p>\n"));
+                        }
+                        let changed = changes(&apart(old).0, &words);
+                        if changed.is_empty() {
+                            body.push_str(&format!(
+                                "<p>The words are the same as in the canary of {of}.</p>\n"
+                            ));
+                        } else {
+                            signal("the words changed");
+                            body.push_str(&format!(
+                                "<p class=\"err\"><strong>The words are not the same as in the canary of {of}.</strong></p>\n<ul>{}</ul>\n",
+                                changed.concat()
+                            ));
+                        }
+                    }
+                }
+                if !facts.is_empty() {
+                    body.push_str(&format!(
+                        "<p class=\"hint\">Different each time: {facts}.</p>\n"
+                    ));
+                }
+                let key_file = format!("canary/keys/{key}.asc");
+                let key_link = if config.static_dir.join(key_file).is_file() {
+                    format!("/canary/archive/keys/{key}.asc")
+                } else {
+                    "/canary/key.asc".into()
+                };
+                body.push_str(&format!(
+                    "<details><summary>Read the full text of {date}</summary>{}</details>\n",
+                    text_html(text)
+                ));
+                // Where the two copies are different, this address gives the other one.
+                if !e.differs {
+                    body.push_str(&format!(
+                        "<p>Files: <a href=\"{file}\">the signed canary of {date}</a> and <a href=\"{key_link}\">its public key</a>.</p>"
+                    ));
+                }
+            }
+        }
+        list.push_str(&format!("<section class=\"panel canary\"><h2 id=\"{id}\">Canary of {date}</h2>\n{body}</section>\n"));
+    }
+    if !whole {
+        signals.push(
+            "We cannot read a part of the archive at this time, so this page is not complete."
+                .into(),
+        );
+    }
+    let signals = if signals.is_empty() {
+        "<p class=\"ok\">The words did not change, and no canary was late.</p>".to_string()
+    } else {
+        format!(
+            "<h2>Look at these</h2>\n<ul class=\"canary\"><li>{}</li></ul>",
+            signals.join("</li><li>")
+        )
+    };
+    format!(
+        "<h1>canary archive</h1>
+<p class=\"sub\">Each <a href=\"/canary\">canary</a> that we signed, with the newest first, and what changed in its words.</p>
+<p>A canary that is late, or that loses a statement, can be a warning. We show each change and we do not explain it. Draw your own conclusions.</p>
+{signals}
+{list}<h2>How to check this page</h2>
+<div class=\"canary\"><p>The same files are in <a href=\"{REPOSITORY}\">our public code repository</a>, where each change has a date. If the two are not the same, do not trust this page.</p>
+<p>To check a signature, download the signed canary and its public key. Then use <code>gpg --import</code> on the key and <code>gpg --verify</code> on the canary. The Bitcoin block shows that nobody signed the text before that block.</p></div>"
+    )
+}
+
+// ── The page of the live canary ──
+
+/// What the canary page says, from the files and the clock. Every failure is shown, never hidden.
+/// `deploy/n3xu5d-watch.sh` looks for "Current", "Overdue", "does not verify" and "can't be read" here.
+fn canary_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
+    let help = "<p><a href=\"/canary/archive\">The archive</a> has the earlier canaries, and shows each change in the words.</p>
+<p class=\"hint\">Check it yourself: download <a href=\"/canary.asc\">the signed canary</a> and <a href=\"/canary/key.asc\">the signing key</a>, then <code>gpg --import key.asc</code> and <code>gpg --verify canary.asc</code>. Compare the key's fingerprint with one you got another way.</p>";
+    let warn = |msg: &str| {
+        format!(
+            "<h1>canary</h1>\n<p class=\"err\" role=\"alert\"><strong>{msg}</strong></p>\n<p>Draw your own conclusions. This page doesn't hide a failed or late canary.</p>\n{help}"
+        )
+    };
+    let (Ok(signed), Ok(key)) = (
+        std::fs::read_to_string(&cfg.signed),
+        std::fs::read_to_string(&cfg.signer),
+    ) else {
+        return warn("The canary can't be read right now.");
+    };
+    let Ok(cert) = Cert::from_armored(&key) else {
+        return warn("The canary's signing key can't be read right now.");
+    };
+    let Ok(v) = cert.verify_clearsigned(&signed, now) else {
+        return warn("The canary's signature does not verify.");
+    };
+    let due = v.signed_at + cfg.every_days * DAY;
+    let state = if now > due {
+        format!(
+            "<p class=\"err\" role=\"alert\"><strong>Overdue.</strong> It was due by {}. Draw your own conclusions.</p>",
+            day(due)
+        )
+    } else {
+        format!(
+            "<p class=\"ok\">Current. The next one is due by {}.</p>",
+            day(due)
+        )
+    };
+    let (all, _) = entries(config, cfg, now);
+    let changed = all
+        .iter()
+        .position(|e| e.raw == signed.as_bytes())
+        .and_then(|i| before(&all, i))
+        .filter(|(_, old, _)| !changes(&apart(old).0, &apart(&v.text).0).is_empty())
+        .map_or(String::new(), |(of, ..)| {
+            format!("\n<p class=\"err\"><strong>The words are not the same as in the canary of {of}.</strong> <a href=\"/canary/archive\">See what changed.</a></p>")
+        });
+    format!(
+        "<h1>canary</h1>\n{state}{changed}\n{}\n<p class=\"hint\">Signed {} by the key <code>{}</code>; the signature was checked just now.</p>\n{help}",
+        text_html(&v.text),
+        day(v.signed_at),
+        esc(&cert.fingerprint()),
+    )
+}
+
+// ── The routes ──
+
+async fn page(
+    state: AppState,
+    t: Tenant,
+    app: Result<App, AppError>,
+    title: &str,
+    body: fn(&Config, &CanaryConfig, i64) -> String,
+) -> Response {
+    let config = &state.0.config;
+    let Some(cfg) = config.canary.as_ref() else {
+        return AppError::not_found().into_response();
+    };
+    let body = body(config, cfg, crate::idp::now_secs() as i64);
+    policy(&state, &t, app, title, &body)
+}
+
+async fn canary(
+    State(state): State<AppState>,
+    Extension(t): Extension<Tenant>,
+    app: Result<App, AppError>,
+) -> Response {
+    page(state, t, app, "canary", canary_body).await
+}
+
+async fn archive(
+    State(state): State<AppState>,
+    Extension(t): Extension<Tenant>,
+    app: Result<App, AppError>,
+) -> Response {
+    page(state, t, app, "canary archive", archive_body).await
+}
+
+/// The first file of `dirs` with exactly this name. The name is only compared, never made into a path.
+fn named(dirs: &[PathBuf], name: &str) -> Option<Vec<u8>> {
+    dirs.iter()
+        .flat_map(|d| files(d).unwrap_or_default())
+        .find(|(n, _)| n == name && n.ends_with(".asc"))
+        .map(|(_, bytes)| bytes)
+}
+
+fn text_file(bytes: Option<Vec<u8>>) -> Response {
+    match bytes {
+        Some(b) => ([(CONTENT_TYPE, "text/plain; charset=utf-8")], b).into_response(),
+        None => AppError::not_found().into_response(),
+    }
+}
+
+async fn canary_signed(State(state): State<AppState>) -> Response {
+    text_file(
+        state
+            .0
+            .config
+            .canary
+            .as_ref()
+            .and_then(|c| std::fs::read(&c.signed).ok()),
+    )
+}
+
+async fn canary_key(State(state): State<AppState>) -> Response {
+    text_file(
+        state
+            .0
+            .config
+            .canary
+            .as_ref()
+            .and_then(|c| std::fs::read(&c.signer).ok()),
+    )
+}
+
+async fn archive_file(State(state): State<AppState>, UrlPath(name): UrlPath<String>) -> Response {
+    let config = &state.0.config;
+    text_file(
+        config
+            .canary
+            .as_ref()
+            .and_then(|c| named(&folders(config, c), &name)),
+    )
+}
+
+async fn archive_key(State(state): State<AppState>, UrlPath(name): UrlPath<String>) -> Response {
+    let config = &state.0.config;
+    let keys = config.static_dir.join("canary/keys");
+    text_file(config.canary.as_ref().and_then(|_| named(&[keys], &name)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIRST: &str = "2026-02-01.asc";
+    const SAME: &str = "2026-03-01.asc";
+    const WEAKER: &str = "2026-03-30.asc";
+    const NEW_KEY: &str = "2026-05-10.asc";
+
+    fn at(date: &str) -> i64 {
+        jsdate::parse(date).unwrap() / 1000
+    }
+
+    /// A server with these files: `static/…`, `data/…` and `keys/…`, each from the fixture of that name.
+    struct Site(PathBuf, Config);
+
+    impl Site {
+        fn new(name: &str, put: &[(&str, &str)]) -> Site {
+            let root = std::env::temp_dir().join(format!("canary-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            for dir in ["static/canary/keys", "data", "keys"] {
+                std::fs::create_dir_all(root.join(dir)).unwrap();
+            }
+            let config = Config::from_toml(&format!(
+                "listen = \"127.0.0.1:0\"\nstatic_dir = \"{0}/static\"\n[canary]\nsigned = \"{0}/data/canary.asc\"\nsigner = \"{0}/keys/signer.asc\"\n[[tenant]]\ndomain = \"x.test\"\nkind = \"coop\"\n",
+                root.display()
+            ))
+            .unwrap();
+            let site = Site(root, config);
+            for (to, from) in put {
+                site.write(to, &fixture(from));
+            }
+            site
+        }
+
+        fn write(&self, to: &str, what: &[u8]) {
+            let to = self.0.join(to);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::write(to, what).unwrap();
+        }
+
+        fn cfg(&self) -> &CanaryConfig {
+            self.1.canary.as_ref().unwrap()
+        }
+
+        fn archive(&self, now: &str) -> String {
+            archive_body(&self.1, self.cfg(), at(now))
+        }
+    }
+
+    impl Drop for Site {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/tests/canary-archive/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// The part of the page for the canary of `date`.
+    fn part<'a>(page: &'a str, date: &str) -> &'a str {
+        let from = page
+            .find(&format!(">Canary of {date}</h2>"))
+            .unwrap_or_else(|| panic!("no {date}: {page}"));
+        page[from..].split("</section>").next().unwrap()
+    }
+
+    #[test]
+    fn the_history_shows_each_change_and_each_late_canary() {
+        let s = Site::new(
+            "history",
+            &[
+                ("static/canary/a.asc", FIRST),
+                ("static/canary/keys/one.asc", "one.pub.asc"),
+                ("data/canary-archive/b.asc", SAME),
+                ("data/canary-archive/c.asc", WEAKER),
+                ("data/canary.asc", NEW_KEY),
+                ("keys/signer.asc", "two.pub.asc"),
+            ],
+        );
+        let page = s.archive("2026-05-20");
+        let order: Vec<_> = ["2026-05-10", "2026-03-30", "2026-03-01", "2026-02-01"]
+            .iter()
+            .map(|d| page.find(&format!(">Canary of {d}<")).unwrap())
+            .collect();
+        assert!(order.is_sorted(), "newest first");
+        assert_eq!(
+            page.matches("The signature is good.").count(),
+            4,
+            "a key that expired since is good for its time"
+        );
+
+        let first = part(&page, "2026-02-01");
+        assert!(
+            first.contains("There is no earlier file to compare the words with."),
+            "{first}"
+        );
+        let same = part(&page, "2026-03-01");
+        assert!(
+            same.contains("The words are the same as in the canary of 2026-02-01."),
+            "another layout is no change: {same}"
+        );
+        assert!(
+            same.contains("the date in the text is 2026-03-01, and the Bitcoin block is 102"),
+            "{same}"
+        );
+        assert!(!same.contains("class=\"err\""), "{same}");
+
+        let weaker = part(&page, "2026-03-30");
+        assert!(
+            weaker.contains(
+                "<strong>The words are not the same as in the canary of 2026-03-01.</strong>"
+            ),
+            "{weaker}"
+        );
+        assert!(weaker.contains("Changed: statement 1.</strong></p><p>Before: We have <del>not</del> received any &lt;b&gt;order&lt;/b&gt;"), "{weaker}");
+        assert!(weaker.contains("Removed: statement 3.</strong></p><p>Before: <del>No one has searched our servers.</del>"), "{weaker}");
+        assert!(
+            weaker.contains(
+                "Added: a paragraph.</strong></p><p>After: <ins>Our onion address: abc.onion</ins>"
+            ),
+            "{weaker}"
+        );
+        assert_eq!(
+            weaker.matches("<li><p class=\"err\">").count(),
+            3,
+            "a new number is no change: {weaker}"
+        );
+        assert!(!page.contains("<b>"), "the text can't add markup");
+
+        let new_key = part(&page, "2026-05-10");
+        assert!(
+            new_key.contains("This is not the key of the canary of 2026-03-30."),
+            "{new_key}"
+        );
+        assert!(
+            new_key.contains("href=\"/canary.asc\"")
+                && new_key.contains("href=\"/canary/key.asc\""),
+            "{new_key}"
+        );
+        assert!(
+            page.contains(">No canary from 2026-04-29 to 2026-05-10</h2>"),
+            "{page}"
+        );
+        assert!(
+            page.contains("The next one is of 2026-05-10, 11 days late."),
+            "{page}"
+        );
+        assert_eq!(page.matches("<h2 id=\"late").count(), 1);
+
+        // Everything to look at is at the top too, as a link that has a target.
+        let top = page.split("<section").next().unwrap();
+        for signal in [
+            "2026-05-10: a different key",
+            "2026-03-30: the words changed",
+            "No canary from 2026-04-29",
+        ] {
+            assert!(top.contains(signal), "{signal}: {top}");
+        }
+        for link in top.split("href=\"#").skip(1) {
+            let id = link.split('"').next().unwrap();
+            assert_eq!(page.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
+        }
+        assert!(
+            s.archive("2026-06-10")
+                .contains(">No canary since 2026-06-09</h2>"),
+            "late now"
+        );
+    }
+
+    #[test]
+    fn nothing_to_see_says_so() {
+        let s = Site::new(
+            "quiet",
+            &[
+                ("static/canary/a.asc", FIRST),
+                ("data/canary.asc", SAME),
+                ("keys/signer.asc", "one.pub.asc"),
+            ],
+        );
+        let page = s.archive("2026-03-10");
+        assert!(
+            page.contains("The words did not change, and no canary was late."),
+            "{page}"
+        );
+        assert!(!page.contains("class=\"err\""), "{page}");
+    }
+
+    #[test]
+    fn a_file_in_two_places_shows_once_and_two_versions_of_it_show_twice() {
+        let s = Site::new(
+            "twice",
+            &[
+                ("static/canary/a.asc", FIRST),
+                ("data/canary-archive/other-name.asc", FIRST),
+                ("data/canary-archive/b.asc", SAME),
+                ("data/canary.asc", SAME),
+                ("keys/signer.asc", "one.pub.asc"),
+            ],
+        );
+        let page = s.archive("2026-03-10");
+        assert_eq!(page.matches(">Canary of ").count(), 2, "{page}");
+        s.write(
+            "data/canary-archive/a.asc",
+            &String::from_utf8(fixture(FIRST))
+                .unwrap()
+                .replace("We have not handed", "We handed")
+                .into_bytes(),
+        );
+        let page = s.archive("2026-03-10");
+        assert_eq!(page.matches(">Canary of ").count(), 3, "{page}");
+        assert!(page.contains("our two copies are different"), "{page}");
+        assert!(
+            page.contains("The signature of this file is not good."),
+            "{page}"
+        );
+        assert!(
+            page.contains("The signature is good."),
+            "the good one stays: {page}"
+        );
+    }
+
+    #[test]
+    fn bad_unknown_lost_and_unreadable_files_are_never_left_out() {
+        let s = Site::new(
+            "bad",
+            &[
+                ("data/canary.asc", NEW_KEY),
+                ("keys/signer.asc", "two.pub.asc"),
+                ("static/canary/2026-02-01.asc", FIRST),
+            ],
+        );
+        s.write("static/canary/2026-04-05.lost", b"");
+        s.write("static/canary/2026-04-20.asc", b"\xff<script>");
+        s.write("static/canary/README.md", b"not a canary");
+        let page = s.archive("2026-05-20");
+        assert!(
+            part(&page, "2026-02-01").contains("The signature of this file is not good."),
+            "no key for it: {page}"
+        );
+        let bad = part(&page, "2026-04-20");
+        assert!(
+            bad.contains("The signature of this file is not good.")
+                && bad.contains("&lt;script&gt;"),
+            "{bad}"
+        );
+        assert!(
+            part(&page, "2026-04-05").contains("we do not have its signed file"),
+            "{page}"
+        );
+        assert!(
+            page.contains(">No canary from 2026-05-05 to 2026-05-10</h2>"),
+            "a bad file is no canary, a lost one was: {page}"
+        );
+        assert!(!page.contains("not a canary"));
+        assert!(!page.contains("not complete"), "{page}");
+
+        std::fs::remove_file(s.0.join("data/canary.asc")).unwrap();
+        assert!(
+            s.archive("2026-05-20")
+                .contains("this page is not complete"),
+            "no live canary"
+        );
+        s.write("data/canary.asc", &fixture(NEW_KEY));
+        std::fs::remove_dir_all(s.0.join("static/canary")).unwrap();
+        assert!(
+            s.archive("2026-05-20")
+                .contains("this page is not complete"),
+            "no copy from the repository"
+        );
+    }
+
+    #[test]
+    fn a_canary_dated_after_today_is_not_good() {
+        let s = Site::new(
+            "future",
+            &[
+                ("data/canary.asc", FIRST),
+                ("keys/signer.asc", "one.pub.asc"),
+            ],
+        );
+        assert!(
+            s.archive("2026-01-20")
+                .contains("The signature of this file is not good.")
+        );
+    }
+
+    #[test]
+    fn the_live_page_says_when_the_words_changed() {
+        let s = Site::new(
+            "live",
+            &[
+                ("static/canary/a.asc", SAME),
+                ("data/canary.asc", WEAKER),
+                ("keys/signer.asc", "one.pub.asc"),
+            ],
+        );
+        let page = canary_body(&s.1, s.cfg(), at("2026-04-01"));
+        assert!(
+            page.contains("Current.")
+                && page.contains("The words are not the same as in the canary of 2026-03-01."),
+            "{page}"
+        );
+        s.write("data/canary.asc", &fixture(SAME));
+        s.write("static/canary/a.asc", &fixture(FIRST));
+        let page = canary_body(&s.1, s.cfg(), at("2026-03-10"));
+        assert!(!page.contains("not the same"), "{page}");
+        assert!(page.contains("<ol><li value=\"1\">We have not received any &lt;b&gt;order&lt;/b&gt; that came with an instruction"), "{page}");
+        // The watch on the server reads this page: no word of the archive may look like an alarm to it.
+        assert!(
+            !["Overdue", "does not verify", "can't be read"]
+                .iter()
+                .any(|w| page.contains(w)),
+            "{page}"
+        );
+    }
+
+    #[test]
+    fn the_numbers_are_the_signed_ones_and_only_the_exact_facts_are_apart() {
+        assert!(
+            text_html("1. a\n3. b\n\nc")
+                .contains("<ol><li value=\"1\">a</li><li value=\"3\">b</li></ol><p>c</p>")
+        );
+        let block = format!(
+            "Latest Bitcoin block at signing: height 7, hash {}",
+            "a".repeat(64)
+        );
+        let (words, facts) = apart(&format!("T, 2026-01-02\n\nx\n\n{block}"));
+        assert_eq!(
+            (words.len(), facts.as_str()),
+            (
+                2,
+                "the date in the text is 2026-01-02, and the Bitcoin block is 7"
+            )
+        );
+        let (words, facts) = apart(&format!("T\n\n{block} and we lied\n\n{block}\n\n{block}"));
+        assert_eq!(
+            (words.len(), facts.as_str()),
+            (3, "the Bitcoin block is 7"),
+            "a second one, or more words, is words"
+        );
+        assert!(changes(&blocks(""), &blocks("")).is_empty());
+        assert_eq!(changes(&blocks("a b"), &blocks("")).len(), 1);
+    }
+}

@@ -279,6 +279,19 @@ impl Cert {
         Err(PgpError::BadSignature)
     }
 
+    /// [`Self::verify_clearsigned`] for an archive: was the signature good when it was made? A key or a signature that
+    /// expired since, or a key that was revoked since, does not change the answer. A date after `now` is never good.
+    pub fn verify_when_signed(&self, armored: &str, now: i64) -> Result<SignedText, PgpError> {
+        let (msg, _) =
+            CleartextSignedMessage::from_string(armored).map_err(|_| PgpError::NotAMessage)?;
+        msg.signatures()
+            .iter()
+            .filter_map(|sig| sig.created().map(|t| i64::from(t.as_secs())))
+            .filter(|&made| made <= now)
+            .find_map(|made| self.verify_clearsigned(armored, made).ok())
+            .ok_or(PgpError::BadSignature)
+    }
+
     /// Armored form, for storing (`users.pgp_pubkey`).
     pub fn to_armored(&self) -> String {
         self.0

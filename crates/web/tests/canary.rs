@@ -127,3 +127,95 @@ async fn no_canary_configured_is_a_404() {
     let s = state("").await;
     assert_eq!(page(&s).await.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn the_archive_shows_and_serves_the_files_of_the_repository() {
+    let s = state(&canary_toml(&fixture("good.asc"), 3650)).await;
+    let mut c = Client::on(&s);
+    c.host = COOP.into();
+    let r = c.get("/canary/archive").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains(">Canary of 2026-12-30</h2>"), "{}", r.body);
+    assert!(
+        r.body.contains(">Canary of 2026-11-01</h2>"),
+        "the live one too: {}",
+        r.body
+    );
+    assert!(!r.body.contains("<script"), "it works without scripts");
+    for (link, starts) in [
+        (
+            "/canary/archive/2026-12-30T184654Z.asc",
+            "-----BEGIN PGP SIGNED MESSAGE-----",
+        ),
+        (
+            "/canary/archive/keys/A4BEA877ADB2D1D4A4EED46B8445E40CDA72A613.asc",
+            "-----BEGIN PGP PUBLIC KEY BLOCK-----",
+        ),
+    ] {
+        assert!(r.body.contains(&format!("href=\"{link}\"")), "{link}");
+        assert!(c.get(link).await.body.starts_with(starts), "{link}");
+    }
+    for no in [
+        "/canary/archive/nothing.asc",
+        "/canary/archive/README.md",
+        "/canary/archive/2026-11-04.lost",
+        "/canary/archive/keys",
+        "/canary/archive/..%2fMANIFEST.json",
+        "/canary/archive/keys%2fA4BEA877ADB2D1D4A4EED46B8445E40CDA72A613.asc",
+        "/canary/archive/keys/..%2f2026-12-30T184654Z.asc",
+    ] {
+        assert_eq!(c.get(no).await.status, StatusCode::NOT_FOUND, "{no}");
+    }
+    let mut idp = Client::on(&s);
+    assert_eq!(
+        idp.get("/canary/archive").await.status,
+        StatusCode::OK,
+        "on the IdP too"
+    );
+    let none = state("").await;
+    let mut c = Client::on(&none);
+    c.host = COOP.into();
+    for path in ["/canary/archive", "/canary/archive/2026-12-30T184654Z.asc"] {
+        assert_eq!(c.get(path).await.status, StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+/// `static/canary/`: only signed canaries with a good signature by a key that is there, and days with a lost file.
+#[test]
+fn every_canary_in_the_repository_is_good() {
+    let dir = std::path::PathBuf::from(format!("{ROOT}/static/canary"));
+    let read = |dir: &std::path::Path| {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_type().unwrap().is_file())
+            .map(|e| {
+                let name = e.file_name().into_string().unwrap();
+                (name, std::fs::read_to_string(e.path()).unwrap())
+            })
+            .collect::<Vec<_>>()
+    };
+    let keys: Vec<_> = read(&dir.join("keys"))
+        .into_iter()
+        .map(|(name, key)| {
+            assert!(!key.contains("PRIVATE"), "{name}");
+            let cert = n3xu5_pgp::Cert::from_armored(&key).unwrap();
+            assert_eq!(name, format!("{}.asc", cert.fingerprint()));
+            cert
+        })
+        .collect();
+    let mut canaries = 0;
+    for (name, text) in read(&dir) {
+        if name.ends_with(".asc") {
+            assert!(
+                keys.iter()
+                    .any(|k| k.verify_when_signed(&text, i64::MAX).is_ok()),
+                "{name}"
+            );
+            canaries += 1;
+        } else {
+            assert!(name == "README.md" || name.ends_with(".lost"), "{name}");
+        }
+    }
+    assert!(canaries > 0);
+}

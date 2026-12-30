@@ -37,6 +37,7 @@ pub mod admin_members;
 pub mod admin_tickets;
 pub mod board;
 pub mod calendar;
+pub mod canary;
 pub mod chat;
 pub mod collection;
 pub mod commons;
@@ -104,6 +105,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(settings::routes())
         .merge(share::routes())
         .merge(policy::routes())
+        .merge(canary::routes())
         .merge(learn::routes())
         .merge(safety::routes())
         .merge(sites::routes(limits))

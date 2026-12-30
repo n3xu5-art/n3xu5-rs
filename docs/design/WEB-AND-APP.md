@@ -175,7 +175,8 @@ It also looks at names. Shared names are in `crates/core/src/words.rs`: Rust use
 website imports `REPLY` from `/words.mjs`. The check fails when only one side uses a shared name and no line has it, or
 when a button has a name of its own that is not in this document in quotes. So a new button on one side needs a line.
 On each page of the website, the check fails if the name of a button or a field starts with a capital letter. A question
-is a sentence, so it keeps its capital. Titles of pages are not in this check.
+is a sentence, so it keeps its capital. Titles of pages are not in this check. The
+style sheet does not turn names into capitals.
 
 It reads the app, and the pages for mail, calendar and Drive. It does not see a new field or a new sentence.
 

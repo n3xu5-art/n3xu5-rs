@@ -187,7 +187,7 @@ fn report_form(app: &App, f: &BTreeMap<String, String>, note: &str) -> Response 
             "<h1>report a problem</h1>
 {note}
 <p class=\"hint\">Tell us what breaks the <a href=\"/terms\">terms</a> and where it is. You don't need an account.</p>
-<p class=\"note\"><strong>Did someone publish an intimate image of you, real or made by a computer?</strong> <a href=\"/report/intimate\">Report it here</a>. We hide it at once and remove it in 48 hours.</p>
+<p class=\"note\"><strong>Did someone publish an intimate image of you, real or made by a computer?</strong> <a href=\"/report/intimate\">Report it here</a>. We hide it, and we remove it in 48 hours.</p>
 <p class=\"note\"><strong>Never attach or copy abusive images</strong>, of children above all: sending them is a crime in itself. Give us the address and we'll take it from there.</p>
 <form method=\"post\" action=\"/report\">
   <label>what is it</label><select aria-label=\"what is it\" name=\"kind\" required><option value=\"\"{none}>choose one</option>{options}</select>

@@ -74,7 +74,7 @@ pub fn resolve(member_domains: &[String], where_: &str) -> Vec<Target> {
     for raw in &tokens {
         let tok = raw
             .trim()
-            .trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\''));
+            .trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\'' | '.'));
         if tok.is_empty() {
             continue;
         }
@@ -299,7 +299,7 @@ pub(super) async fn site_addresses(
 ) -> Result<Vec<SiteAt>, AppError> {
     let mut out = Vec::new();
     for raw in where_.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
-        let tok = raw.trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\''));
+        let tok = raw.trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\'' | '.'));
         if tok.is_empty() || tok.contains('@') {
             continue;
         }
@@ -813,6 +813,11 @@ mod tests {
         assert_eq!(
             resolve(&d, "(https://bob.n3xu5.art/p/a) bob.n3xu5.art/p/a"),
             vec![t("bob", "a")]
+        );
+        assert_eq!(
+            resolve(&d, "It is at (https://bob.n3xu5.art/p/a)."),
+            vec![t("bob", "a")],
+            "the end of a sentence isn't part of the address"
         );
         assert!(resolve(&d, "x").is_empty(), "one letter isn't a handle");
         assert_eq!(resolve(&d, "bob"), vec![th("bob")], "a lone handle");

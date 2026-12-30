@@ -810,7 +810,9 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
         } else {
             format!("/share/read/{}/{id}", esc(&sess.handle))
         };
-        let state = if p.hidden {
+        let hidden = p.hidden
+            || crate::user_pages::shows_removed(ctx.state, ctx.db, sess.user_id.0, &p.slug).await?;
+        let state = if hidden {
             "nobody: it is hidden after a report. If the report is wrong, <a href=\"/support\">write to us</a>"
                 .to_string()
         } else {

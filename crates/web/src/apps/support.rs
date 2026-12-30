@@ -263,7 +263,10 @@ async fn thread(
         if js_len(text) > state.0.config.limits.mail.guest_message_max_chars {
             return thread_page(&db, token, &ticket, &too_long_note(&state)).await;
         }
-        let author = app.session.as_ref().map_or("guest", |s| s.handle.as_str());
+        // The report page promises that no account is connected to such a report.
+        let known = !super::intimate::is_one(&db, ticket.id).await?;
+        let author = app.session.as_ref().filter(|_| known);
+        let author = author.map_or("guest", |s| s.handle.as_str());
         sqlx::query("INSERT INTO ticket_messages (ticket_id, author, body) VALUES (?, ?, ?)")
             .bind(ticket.id)
             .bind(author)

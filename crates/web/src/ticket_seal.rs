@@ -13,7 +13,7 @@
 use n3xu5_auth::sealed::SealKey;
 use n3xu5_pgp::{Cert, Format, Payload, encrypt};
 use sha2::Digest as _;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::error::AppError;
 use crate::session::{Session, sha256_hex};
@@ -115,8 +115,22 @@ pub async fn create(
     from: Option<&Session>,
     new: New<'_>,
 ) -> Result<Made, AppError> {
+    let readers = readers(db).await?;
+    let mut tx = db.begin().await?;
+    let made = create_in(&mut tx, readers, from, new).await?;
+    tx.commit().await?;
+    Ok(made)
+}
+
+/// [`create`], as part of a transaction, for what must be stored with its ticket or not at all.
+pub async fn create_in(
+    tx: &mut SqliteConnection,
+    readers: Option<Readers>,
+    from: Option<&Session>,
+    new: New<'_>,
+) -> Result<Made, AppError> {
     let token = crate::idp::new_token();
-    let sealed = match readers(db).await? {
+    let sealed = match readers {
         None => None,
         Some(r) => {
             let raw = SealKey::generate_bytes();
@@ -152,7 +166,6 @@ pub async fn create(
         Some((l, a, h, _)) => (Some(l), Some(a), Some(h)),
         None => (None, None, None),
     };
-    let mut tx = db.begin().await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO tickets (token, user_id, contact, subject, key_link, key_admins, head)
          VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
@@ -172,7 +185,6 @@ pub async fn create(
         .bind(body)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
     Ok(Made {
         id,
         token,

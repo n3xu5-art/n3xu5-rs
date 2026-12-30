@@ -282,6 +282,23 @@ pub(crate) async fn source(
     Ok(page.filter(|p| p.raw_html).map(|p| p.body))
 }
 
+/// Whether a page is not served because it has a copy of a removed image in it, for its owner.
+pub(crate) async fn shows_removed(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+    slug: &str,
+) -> Result<bool, AppError> {
+    use crate::apps::intimate;
+    if !intimate::any_removed(db).await? {
+        return Ok(false);
+    }
+    Ok(match source(state, db, user_id, slug).await? {
+        Some(html) => intimate::shows_removed(db, &html).await?,
+        None => false,
+    })
+}
+
 /// A page from the store. Nothing here asks who reads it: that's [`read`].
 async fn stored(
     state: &AppState,

@@ -43,10 +43,14 @@ we'll rework with what wisdom we've gained at that juncture"*.
 These limits make a false report cost less:
 
 - A report must have a signature, a statement and a contact.
-- It names 5 addresses at most (`limits.abuse.max_auto_holds`).
-- An address hides only what it serves (as D-55). The address of an image hides that image. The address of a page hides
-  that page. The address of a page on a member's site hides that site, because the machine cannot know which image it is.
-- A name, a mail address, or the address of a page that is not public hides nothing. A private link hides its page.
+- It names 5 addresses at most (`limits.abuse.max_auto_holds`). If somebody goes around this limit, the machine hides
+  nothing, and a person decides.
+- An address hides only what it serves (as D-55). The address of an image hides that image, and each later file at the
+  same address. The address of a page hides that page. The address of a page on a member's site hides that site, because
+  the machine cannot know which image it is. If the report also gives the address of an image there, the front page of
+  the site does not count.
+- A name, a mail address, a page that the sender cannot read, or a site that is not published hides nothing, so a guess
+  shows nothing. A private link hides its page. A member who is signed in can report a page for members only.
 - If 20 things are hidden and wait for a decision (`limits.abuse.max_hidden_waiting`), a new report does not hide
   anything for 36 hours, and the alarm says so. One liar cannot hide all of n3xu5 in a minute. The cost: in such an
   attack, a real report also waits, until an admin decides.
@@ -90,22 +94,33 @@ person can keep the promise: open the report, and delete the post, the message o
 This also stops a copy that somebody uploads later. The fingerprint stays when the account of the owner is deleted. If the
 report named only a page of a member's site, there is no fingerprint: the site is hidden, but copies are not found.
 
+**A report must not become a weapon.** Somebody can copy a picture of another member, put it on their own page, and
+report the copy. Then the original is hidden too. Three rules make this harder:
+
+- Only a file that starts as a photo or a video does gets a fingerprint. A copy of a page or a style sheet that is
+  called "image" does not.
+- If a page has more than one image, copies are hidden only after a person decides.
+- The admin sees how many other sites have the same images before the decision.
+
 **What we cannot see:**
 
 - Files, group files and mail are sealed. The server has no fingerprint of what is in them, and we do not want one.
 - An image that somebody changed (smaller, cut, a different format) has a different fingerprint. PDQ and lists of others
   (StopNCII, NCMEC) can help here. They are in CLEAN-WITHOUT-ID.md §7 and are not built.
-- Images inside the HTML files of a site, and images that a page loads from other servers.
+- Images inside the HTML files of a site, images that a page loads from other servers or makes with a script, and SVG
+  drawings.
+- A browser can keep an image from a member's site for 60 seconds after it is hidden.
 - The forum, the chat and the git server.
 
 ## 5. Who sees the report
 
 - The report is a ticket, sealed as each ticket (OPERATOR-BLIND.md §3), after a spare key was tried. An admin must open it to
   read it, and each opening is written down.
-- The ticket has no account on it, also if the person is signed in.
+- The ticket has no account on it, also if the person is signed in or answers on the private link while signed in.
 - The owner of the page learns that the page is hidden after a report. They do not learn who sent it.
 - The report is deleted 30 days after it is closed. A row with its number, its times and the decision stays, for the count.
   For a removed image, the fingerprint and the place stay too. If nothing was removed, the place is deleted with the report.
+- If the owner deletes a site and makes one with the same name, the address stays hidden.
 
 ## 6. Questions for a lawyer
 

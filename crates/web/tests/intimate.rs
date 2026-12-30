@@ -150,6 +150,13 @@ fn sha(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Bytes that start as a GIF does (and that `Client` can read as text).
+fn photo(fill: u8) -> Vec<u8> {
+    let mut b = b"GIF89a".to_vec();
+    b.resize(3000, fill);
+    b
+}
+
 fn inside(image: &[u8]) -> String {
     let b = base64::engine::general_purpose::STANDARD.encode(image);
     format!("<p>me</p><img src=\"data:image/png;base64,{b}\">")
@@ -434,7 +441,7 @@ async fn a_page_is_hidden_at_once_and_an_admin_can_show_it_again() {
 #[tokio::test]
 async fn the_address_of_an_image_hides_that_image_and_nothing_else() {
     let state = instance().await;
-    let (nude, cat) = (vec![7u8; 3000], vec![8u8; 3000]);
+    let (nude, cat) = (photo(7), photo(8));
     let files: &[(&str, &[u8])] = &[
         ("index.html", b"<h1>shop</h1>"),
         ("img/my photo.jpg", &nude),
@@ -517,7 +524,7 @@ async fn the_address_of_an_image_hides_that_image_and_nothing_else() {
 #[tokio::test]
 async fn the_image_inside_a_reported_page_does_not_come_back_elsewhere() {
     let state = instance().await;
-    let nude = vec![9u8; 3000];
+    let nude = photo(9);
     page(&state, "bob", "", &inside(&nude), true).await;
     report(&state, &format!("bob.{COOP}")).await;
     let ticket = on_coop(&state, Some("root"))
@@ -543,8 +550,8 @@ async fn the_image_inside_a_reported_page_does_not_come_back_elsewhere() {
 #[tokio::test]
 async fn a_page_address_on_a_site_hides_the_site_and_the_next_site_starts_clean() {
     let state = instance().await;
-    let shop = site(&state, "bob", "shop", &[("index.html", b"<h1>shop</h1>")]).await;
     site(&state, "bob", "blog", &[("index.html", b"<h1>blog</h1>")]).await;
+    let shop = site(&state, "bob", "shop", &[("index.html", b"<h1>shop</h1>")]).await;
     report(&state, &format!("https://shop.bob.{COOP}/gallery")).await;
     assert_eq!(visit(&state, "shop.bob", "/").await, GONE);
     assert_eq!(visit(&state, "blog.bob", "/").await, StatusCode::OK);
@@ -559,12 +566,21 @@ async fn a_page_address_on_a_site_hides_the_site_and_the_next_site_starts_clean(
         .execute(&db)
         .await
         .unwrap();
-    assert_eq!(count(&state, "intimate_items").await, 0);
     let ticket = on_coop(&state, Some("root"))
         .get("/admin/ticket/1")
         .await
         .body;
-    assert!(ticket.contains("or its owner deleted it"), "{ticket}");
+    assert!(
+        ticket.contains("or its owner deleted it") && ticket.contains("I removed it by hand"),
+        "{ticket}"
+    );
+    // The number goes to somebody else's site, which is not hidden.
+    let next = site(&state, "alice", "other", &[("index.html", b"<h1>x</h1>")]).await;
+    assert_eq!(next, shop);
+    assert_eq!(visit(&state, "other.alice", "/").await, StatusCode::OK);
+    // The same name at the same member is the same address: still hidden.
+    site(&state, "bob", "shop", &[("index.html", b"<h1>shop</h1>")]).await;
+    assert_eq!(visit(&state, "shop.bob", "/").await, GONE);
 }
 
 /// Somebody who only guesses an address hides nothing, and an admin does not learn that the page exists.
@@ -654,7 +670,7 @@ async fn the_alarms_come_in_time_and_stop_with_a_decision() {
 #[tokio::test]
 async fn without_a_decision_the_machine_keeps_the_promise() {
     let state = instance().await;
-    let nude = vec![5u8; 3000];
+    let nude = photo(5);
     site(&state, "bob", "shop", &[("a.jpg", &nude)]).await;
     site(&state, "alice", "copy", &[("b.jpg", &nude)]).await;
     report(&state, &format!("https://shop.bob.{COOP}/a.jpg")).await;
@@ -773,7 +789,7 @@ async fn a_member_who_reports_is_not_named() {
 #[tokio::test]
 async fn the_count_stays_and_the_words_go() {
     let state = instance().await;
-    let nude = vec![4u8; 3000];
+    let nude = photo(4);
     site(&state, "bob", "shop", &[("a.jpg", &nude), ("b.html", b"x")]).await;
     page(&state, "alice", "", "<p>front</p>", true).await;
     report(&state, &format!("https://shop.bob.{COOP}/a.jpg")).await;
@@ -822,4 +838,234 @@ async fn the_count_stays_and_the_words_go() {
     let r = decide(&state, 1, "kept", "permitted").await;
     assert_eq!(r.location.as_deref(), Some("/admin/safety"));
     assert_eq!(visit(&state, "shop.bob", "/a.jpg").await, StatusCode::OK);
+}
+
+/// A file that says it is an image, but is a copy of somebody's page, must not take that page down.
+#[tokio::test]
+async fn a_false_image_blocks_nobody() {
+    let state = instance().await;
+    let html = format!("<h1>news</h1>{}", "x".repeat(3000));
+    let css = "a{}".repeat(1000);
+    let theirs: &[(&str, &[u8])] = &[("index.html", html.as_bytes()), ("s.css", css.as_bytes())];
+    site(&state, "alice", "news", theirs).await;
+    page(
+        &state,
+        "bob",
+        "",
+        &(inside(html.as_bytes()) + &inside(css.as_bytes())),
+        true,
+    )
+    .await;
+    site(
+        &state,
+        "bob",
+        "trick",
+        &[("a.png", html.as_bytes()), ("index.html", b"x")],
+    )
+    .await;
+    report(
+        &state,
+        &format!("https://bob.{COOP}/ https://trick.bob.{COOP}/a.png"),
+    )
+    .await;
+    assert_eq!(visit(&state, "bob", "/").await, GONE);
+    assert_eq!(visit(&state, "trick.bob", "/").await, GONE);
+    decide(&state, 1, "removed", "").await;
+    for path in ["/", "/s.css"] {
+        assert_eq!(
+            visit(&state, "news.alice", path).await,
+            StatusCode::OK,
+            "{path}"
+        );
+    }
+}
+
+/// Many images in a page: with no decision, only the page goes. An admin sees who else has them.
+#[tokio::test]
+async fn copies_of_many_images_wait_for_a_person() {
+    let state = instance().await;
+    let (theirs, other) = (photo(1), photo(2));
+    site(&state, "alice", "zine", &[("cover.jpg", &theirs)]).await;
+    page(&state, "alice", "", &inside(&other), true).await;
+    page(
+        &state,
+        "bob",
+        "",
+        &(inside(&theirs) + &inside(&other)),
+        true,
+    )
+    .await;
+    report(&state, &format!("https://bob.{COOP}/")).await;
+    later(&state, 40).await;
+    assert_eq!(visit(&state, "bob", "/").await, GONE);
+    assert_eq!(
+        visit(&state, "zine.alice", "/cover.jpg").await,
+        StatusCode::OK
+    );
+    let ticket = on_coop(&state, Some("root"))
+        .get("/admin/ticket/1")
+        .await
+        .body;
+    assert!(
+        ticket.contains("Images inside the page: 2. Other sites that have the same images: 1."),
+        "{ticket}"
+    );
+    decide(&state, 1, "removed", "").await;
+    assert_eq!(visit(&state, "zine.alice", "/cover.jpg").await, GONE);
+    // The owner of a page with a copy is told.
+    assert_eq!(visit(&state, "alice", "/").await, GONE);
+    let account = on_coop(&state, Some("alice")).get("/account").await.body;
+    assert!(account.contains("it is hidden after a report"), "{account}");
+}
+
+/// Dots that the address hides (`%2E`) do not make room for more than the page permits.
+#[tokio::test]
+async fn more_than_five_things_are_not_hidden_by_machine() {
+    let state = instance().await;
+    let mut where_ = String::new();
+    for n in 0..6 {
+        site(&state, "bob", &format!("s{n}"), &[("index.html", b"x")]).await;
+        where_ += &format!("https://s{n}%2Ebob%2En3xu5%2Eart/x\n");
+    }
+    let r = report(&state, &where_).await;
+    assert!(
+        r.body.contains("did not hide the address now"),
+        "{}",
+        r.body
+    );
+    assert!(alarms(&state)[0].contains("It is NOT hidden"));
+    later(&state, 47).await;
+    assert_eq!(visit(&state, "s0.bob", "/").await, StatusCode::OK);
+    decide(&state, 1, "removed", "").await;
+    assert_eq!(visit(&state, "s5.bob", "/").await, GONE);
+}
+
+/// A new file at the address of a hidden image is hidden too, and so is each other address in the report.
+#[tokio::test]
+async fn each_address_in_the_report_stays_hidden() {
+    let state = instance().await;
+    let shop = site(
+        &state,
+        "bob",
+        "shop",
+        &[("a.jpg", &photo(1)), ("ok.html", b"ok")],
+    )
+    .await;
+    report(&state, &format!("It is at https://shop.bob.{COOP}/a.jpg.")).await;
+    assert_eq!(
+        visit(&state, "shop.bob", "/a.jpg").await,
+        GONE,
+        "the full stop is not in the address"
+    );
+    assert_eq!(visit(&state, "shop.bob", "/ok.html").await, StatusCode::OK);
+    let db = state.db().await;
+    let sha = sha(b"ok");
+    sqlx::query("UPDATE site_files SET sha256 = ? WHERE path = 'a.jpg'")
+        .bind(&sha)
+        .execute(&db)
+        .await
+        .unwrap();
+    // As a new version does, so that the server does not use its list from before.
+    sqlx::query("UPDATE site_versions SET live_from = 5 WHERE site_id = ?")
+        .bind(shop)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(visit(&state, "shop.bob", "/a.jpg").await, GONE);
+    report(
+        &state,
+        &format!("https://shop.bob.{COOP}/a.jpg https://shop.bob.{COOP}/gallery"),
+    )
+    .await;
+    assert_eq!(
+        visit(&state, "shop.bob", "/ok.html").await,
+        GONE,
+        "the gallery is on the site"
+    );
+}
+
+/// A guess at the name of a site that is not published shows nothing.
+#[tokio::test]
+async fn a_report_does_not_show_that_a_site_exists() {
+    let state = instance().await;
+    let id = site(&state, "bob", "plans", &[("index.html", b"x")]).await;
+    let db = state.db().await;
+    sqlx::query("UPDATE sites SET live_version = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    report(&state, &format!("https://plans.bob.{COOP}/")).await;
+    assert_eq!(visit(&state, "plans.bob", "/").await, StatusCode::NOT_FOUND);
+    assert_eq!(count(&state, "intimate_items").await, 0);
+}
+
+/// A page that its owner shares with members only: a member who can read it can report it.
+#[tokio::test]
+async fn a_page_for_members_is_hidden_for_a_reader_and_not_for_a_guess() {
+    let state = instance().await;
+    page(&state, "bob", "club", "<p>club</p>", false).await;
+    let where_ = format!("https://{COOP}/share/read/bob/club");
+    let db = state.db().await;
+    report(&state, &where_).await;
+    on_coop(&state, Some("alice"))
+        .post("/report/intimate", &answers(&where_))
+        .await;
+    assert_eq!(
+        count(&state, "intimate_items").await,
+        0,
+        "neither of them can read it"
+    );
+    sqlx::query(
+        "INSERT INTO shares (object_kind, object_id, grantee, role)
+         SELECT 'page', id || ':club', 'members', 'read' FROM users WHERE handle = 'bob'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let mut alice = on_coop(&state, Some("alice"));
+    assert_eq!(
+        alice.get("/share/read/bob/club").await.status,
+        StatusCode::OK
+    );
+    alice.post("/report/intimate", &answers(&where_)).await;
+    assert_eq!(alice.get("/share/read/bob/club").await.status, GONE);
+}
+
+/// The sender can be signed in when they answer on their link. The ticket still names no account.
+#[tokio::test]
+async fn an_answer_on_the_link_names_no_account() {
+    let state = instance().await;
+    let r = report(&state, "https://elsewhere.example/x").await;
+    let link = cap(&r.body, r#"href="(/support/t/[^"]+)""#);
+    let r = on_coop(&state, Some("alice"))
+        .post(&format!("{link}/reply"), &[("body", "one more thing")])
+        .await;
+    assert!(r.body.contains("one more thing"), "{}", r.body);
+    let from: Vec<String> = sqlx::query_scalar("SELECT author FROM ticket_messages")
+        .fetch_all(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(from, ["guest", "guest"]);
+}
+
+/// With a real file and many connections, as on the server: each ticket has its 48 hours and its alarm.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_reports_at_the_same_time_are_all_complete() {
+    let state = instance().await;
+    let disk = on_disk::on_disk("", "", "").await;
+    state.0.live.write().await.db = disk.state.db().await;
+    let all: Vec<_> = (0..60)
+        .map(|_| {
+            let state = state.clone();
+            tokio::spawn(async move { report(&state, "https://elsewhere.example/x").await })
+        })
+        .collect();
+    for one in all {
+        one.await.unwrap();
+    }
+    for table in ["tickets", "intimate_reports"] {
+        assert_eq!(count(&state, table).await, 60, "{table}");
+    }
+    assert_eq!(alarms(&state).len(), 60);
 }

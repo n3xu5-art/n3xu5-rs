@@ -24,7 +24,7 @@ share with) has the key.
 |---|---|---|---|---|
 | **Drive, group files, boards, their names** | no | sealed. Sizes, times, who is in which group, who posted | until deleted; Trash 30 days | padding, later (GROUPS.md §3) |
 | **Mail received** | no | sealed, sender and subject too. When each came, its size, read or not | until deleted | the mark of when it was read could go |
-| **Mail sent** | no | not stored. It passes through memory, and Resend sees whatever wasn't encrypted to its reader | attachments an hour, on disk, sealed with a key that is only in memory | — |
+| **Mail sent** | no | not stored. It passes through memory, and Resend sees whatever wasn't encrypted to its reader | attachments: a maximum of one hour, on disk, encrypted with a key that is only in memory | — |
 | **Mail on its way in** | no | not on the box: Cloudflare's worker (`email-gate`) has it in the open while it encrypts it | — | our own mail server (RS-42) |
 | **Role mail** (abuse@ and the rest, #92) | no page; **Claude reads it through the `inbox` connector**, for an admin, and each reading is in `/admin/log` | **plain:** text, sender and subject; no attachments | 30 days, or 7 once opened | sealing it closes it to Claude: §4.1 |
 | **Personal calendars** | no | **sealed, if the member chooses it** (§3): how many private events, roughly how long each is. Otherwise plain: title, place, notes, times. Public and shared events are plain either way | until deleted | — |

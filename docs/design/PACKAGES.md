@@ -3,8 +3,8 @@
 **Nova, 2026-12-30:** *"We should really get a formal repo system set up on n3xu5"*, and then *"Yeah for apt, rpm,
 whatever arch does, etc and so on"*.
 
-**Status:** built and tested, not live. No real key exists. The server, the keys and the first public package each
-wait for a yes from Nova. The steps are in `docs/RUNBOOK-packages.md`.
+**Status:** built and tested, not live. Nova made the two keys on 2026-12-30 (§4). The server and the first public
+package each wait for a yes from Nova. The steps are in `docs/RUNBOOK-packages.md`.
 
 **The goal.** A person adds n3xu5 to a computer one time. After that, the system installs our apps by name and updates
 them with all other programs. One release step serves apt, dnf, zypper and pacman.
@@ -77,7 +77,12 @@ Each computer trusts both from the first day. Thus the loss of key 1 stops nobod
 next `n3xu5-repo` brings a new pair.
 
 The names on the keys are "n3xu5 packages, stable, key 1" and "key 2". They have no name of a person and no mail address.
-The public parts are in `packaging/repo/keys/stable/`. A key has no end date, because a forgotten date stops the updates of
+The public parts are in `packaging/repo/keys/stable/`. Their fingerprints:
+
+- key 1: `E968 9712 CE08 C50E F4F4 0A06 B5DB DE49 CB88 03D0`
+- key 2: `1430 27F4 5CEA 4A3E 7A9C FF9F CB2F 5C40 19D9 451E`
+
+A key has no end date, because a forgotten date stops the updates of
 everybody. The date is on apt's lists instead (§6).
 
 | What goes wrong | What we do | What a person must do |

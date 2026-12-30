@@ -85,8 +85,8 @@ KEYS="$T/file/keys" refuses "all is as it was before" keys "$T/stick" < <(lines 
 # A run that lost its power leaves a key that nobody trusts. The next run puts it to one side and goes on.
 # Here gpg made key 1 and its public part, and stopped at the spare.
 mkdir -p "$N3XU5_PACKAGES/stable/gnupg" "$T/keys"; touch "$T/stick/n3xu5-packages-stable-key-2.asc" "$T/keys/1.asc"
-# No password, two that differ, and the same one for both keys: it asks again each time.
-lines "" "$ONE" wrong "$ONE" "$ONE" "$ONE" "$ONE" "$TWO" "$TWO" | keys "$T/stick" >"$T/out" 2>&1 || die "keys.sh: $(cat "$T/out")"
+# No password, a Ctrl+V that the terminal did not paste, two that differ, and the same one for both keys: it asks again each time.
+lines "" $'\x16' "$ONE" wrong "$ONE" "$ONE" "$ONE" "$ONE" "$TWO" "$TWO" | keys "$T/stick" >"$T/out" 2>&1 || die "keys.sh: $(cat "$T/out")"
 [[ "$(find "$N3XU5_PACKAGES" "$T/stick" -name '*-unfinished-*' | wc -l)" = 2 ]] || die "it did not keep the unfinished keys"
 [[ -z "$(ls -A "$T/run")" ]] || die "a key stays in memory"
 grep -qF -e "$ONE" -e "$TWO" "$T/out" && die "it shows a password"

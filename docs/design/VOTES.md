@@ -319,7 +319,7 @@ For the third way, two rules for people help. The program cannot enforce them:
 three voting members.
 
 **We looked at a full system, [Belenios](https://hal-univ-tlse3.archives-ouvertes.fr/INRIA/hal-02066930v1).** It is proven, it can do ranked votes, and it keeps a vote secret if enough of its key holders are honest. It is a separate server, it needs scripts, and it
-cannot remove the problem of §5.1. It is our choice for votes of the whole community (`COMMUNITY-VOTES.md` §6).
+cannot remove the problem of §5.1. It is a good answer when hundreds of people need a secret vote. Votes of the whole community show handles too (`COMMUNITY-VOTES.md` §6), so nothing needs it now.
 
 ## 8. How it looks, on the website and in the app
 
@@ -404,15 +404,13 @@ The terms say now that "every decision is written down in public". Before V-4b i
 
 ## 13. Questions for Nova
 
-One at a time. The design uses the pick until there is an answer.
-
 **Answered on 2026-12-30:**
 
 - The voting members see who voted how, with handles (§5). It is the same for a vote about a member, so there is only one kind of vote.
 - Results are public. A sensitive vote is public after one year at most, and the voters choose when (§5.3).
-- Some votes belong to the whole community. `COMMUNITY-VOTES.md` §9 has the questions about these.
+- Some votes belong to the whole community. `COMMUNITY-VOTES.md` §9 has the answers about these.
 
-**Open:**
+**The design uses these picks, if Nova does not change them:**
 
 1. **A vote about a member:** the public gets only the decision and the type of reason (§5.3). Pick: yes.
 2. **The lines with (open) in §4:** the newest person is the reserve member; before the first quarterly vote, the form is "direct"; below 13 seats, the last form stays. Also the reserve members see the ballots.

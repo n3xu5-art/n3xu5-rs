@@ -279,6 +279,13 @@ impl Cert {
         Err(PgpError::BadSignature)
     }
 
+    /// Whether the primary key itself can make a signature that [`Self::verify_clearsigned`] believes at `now`.
+    pub fn can_sign(&self, now: i64) -> bool {
+        primary_valid(&self.0, now)
+            && self.0.algorithm().can_sign()
+            && primary_self_signature(&self.0, now).is_some_and(flags_allow_signing)
+    }
+
     /// Whether the owner of the primary key revoked it, with effect at `now`.
     pub fn revoked(&self, now: i64) -> bool {
         primary_revoked(&self.0, now)

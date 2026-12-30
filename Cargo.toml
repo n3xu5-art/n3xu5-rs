@@ -30,6 +30,7 @@ n3xu5-core = { path = "crates/core" }
 n3xu5-api = { path = "crates/api" }
 n3xu5-pgp = { path = "crates/pgp" }
 n3xu5-podcast = { path = "crates/podcast" }
+n3xu5-release = { path = "crates/release" }
 n3xu5-db = { path = "crates/db" }
 n3xu5-store = { path = "crates/store" }
 n3xu5-client = { path = "crates/client" }

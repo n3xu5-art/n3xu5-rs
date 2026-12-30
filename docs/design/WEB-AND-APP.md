@@ -83,7 +83,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Colors | violet, dark | the same numbers, from the same place | same | | |
 | Shape | square corners, buttons with an edge and no fill | the same; the main button of a screen has a weak color behind it | same | | |
 | Names of places, buttons and labels | small letters (Nova, 2026-12-30); a full sentence has its capitals | the same names, from the same place | same | | |
-| Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "show older messages", "more" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
+| Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "show older messages", "more", "not now", "stop the new version", "put this away", "close the warning" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
 | Size of a file | 1 KB is 1,024 bytes | the same | same | | |
 | Text that reads from right to left | the browser puts the letters in the correct sequence; the shared style is ready to turn around | only a line with one such language is correct (see below) | gap | W-12 | |
 | Light and dark | the member chooses a look in settings, dark if they do not | the same look; before the sign-in, as the computer is set | same | | `/theme.css` |
@@ -115,6 +115,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Other calendars and digits | 18 calendars, 11 sets of digits | only the Gregorian calendar and 0 to 9 | gap | no plan yet: the app needs a library for it | |
 | Text size | a setting | the same setting; also the zoom of the window (Ctrl and +) | same | | |
 | Forum | its own site | "forum" opens it in the browser | same | | `Ask::Forum` |
+| A new version | always the newest one | the app says that it is there, and gets it on a press (Windows, Mac, AppImage). Else the system does it | on purpose | a website has no version on the computer | `Ask::LookForNew` `Ask::GetNew` `Ask::OpenNew` |
 
 ### 3.3 Mail
 

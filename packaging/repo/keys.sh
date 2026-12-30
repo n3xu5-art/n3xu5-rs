@@ -28,7 +28,9 @@ file() { echo "$STICK/n3xu5-packages-$CHANNEL-key-$1.asc"; }
 
 WORK="$(mktemp -d -p "${XDG_RUNTIME_DIR:-/dev/shm}")" # memory, not the disk
 SPARE="" HAD="" # SPARE has a value while the files go to their places
+ASIDE=() LATER="-unfinished-$(date +%s)"
 finish() {
+  trap '' INT TERM HUP
   set +e # do all of it, whatever fails
   for home in "$WORK/1" "$WORK/2"; do gpgconf --homedir "$home" --kill all 2>/dev/null; done
   if [[ -n "$SPARE" ]]; then
@@ -38,6 +40,7 @@ finish() {
     [[ ! -d "$WORK/before" ]] || cp -R "$WORK/before/." "$KEYS/"
     echo "It did not finish, so all is as it was before. You can run it again." >&2
   fi
+  for left in "${ASIDE[@]}"; do mv "$left$LATER" "$left"; done
   rm -rf -- "${WORK:?}"
 }
 trap finish EXIT
@@ -48,6 +51,7 @@ ask() { # <variable> <question>
     IFS= read -rsp "$2: " "$1" || fail "there was no password"
     echo >&2
     [[ -n "${!1}" ]] || { echo "Without a password, a copy of the file is enough to sign. Try again." >&2; continue; }
+    [[ "$(printf '%s' "${!1}" | wc -c)" -le 200 ]] || { echo "gpg takes 200 characters at most. Try again." >&2; continue; }
     IFS= read -rsp "The same password again: " again || fail "there was no password"
     echo >&2
     [[ "${!1}" != "$again" ]] || return 0
@@ -71,6 +75,7 @@ place() { # <password of the spare> <number of the spare>
   gpgconf --homedir "$WORK/1" --kill all
   [[ ! -d "$KEYS" ]] || cp -R "$KEYS" "$WORK/before"
   [[ ! -e "$HOME1" ]] || HAD=1
+  [[ ! -e "$(file "$2")" ]] || fail "$(file "$2") is there now: does a second run go at the same time?"
 
   SPARE="$(file "$2")"
   cp "$WORK/spare.asc" "$SPARE"
@@ -80,7 +85,7 @@ place() { # <password of the spare> <number of the spare>
   mkdir -p "$SIGNER"
   cp -R "$WORK/1" "$HOME1"
   install -Dm644 -t "$KEYS" "$WORK/keys/"*
-  SPARE=""
+  SPARE="" ASIDE=()
 }
 
 mkdir "$WORK/keys"
@@ -102,17 +107,25 @@ if [[ "${2:-}" = --replace ]]; then
   echo "Key $n signs now, with the password that it had as the spare. The new spare is $(file $((n + 1)))."
   echo "The old key 1 is in the list of keys that we do not trust."
 else
-  [[ ! -e "$KEYS/1.asc" && ! -e "$SIGNER/site" ]] || fail "there are keys already: look in $HOME1 and $KEYS"
+  # The public part of the spare is the last file that a run writes, so it shows that the run finished.
+  [[ ! -e "$KEYS/2.asc" && ! -e "$SIGNER/site" ]] || fail "there are keys already: look in $HOME1 and $KEYS"
+  if [[ -s "$(file 2)" ]] && gpg --homedir "$HOME1" --list-secret-keys --with-colons 2>/dev/null | grep -q ^sec; then
+    fail "there are two good keys, $HOME1 and $(file 2), but no public parts in $KEYS.
+If the public parts are on a different branch or in a different folder, get them from there. If not, move the two keys away and run this again."
+  fi
   ask one "Choose a password for key 1, which signs each release"
   ask two "Choose a different password for key 2, the spare"
   while [[ "$one" = "$two" ]]; do ask two "That is the password of key 1. Choose a different one"; done
   echo "Making the keys..."
   make "$one" "$WORK/1" 1
   make "$two" "$WORK/2" 2
-  # Keys with no public part in the repository are from a run that stopped. Nobody trusts them, but only a person deletes a key.
+  # What is left of a run that stopped goes to one side. Only a person deletes a key.
+  gpgconf --homedir "$HOME1" --kill all 2>/dev/null || true
   for left in "$HOME1" "$(file 2)"; do
-    [[ ! -e "$left" ]] || { gpgconf --homedir "$HOME1" --kill all 2>/dev/null || true
-      mv "$left" "$left-unfinished-$(date +%s)"; echo "An earlier run did not finish. Its key is now $left-unfinished-…"; }
+    [[ -e "$left" ]] || continue
+    mv "$left" "$left$LATER"
+    ASIDE+=("$left")
+    echo "An earlier run did not finish. What it left is now $left$LATER"
   done
   place "$two" 2
   echo "Done. The spare key is $(file 2). Keep the stick away from this computer."

@@ -112,9 +112,9 @@ unset password
 # ── Signatures ── dnf and pacman also want one on each package. A package from before a change of key gets a new one.
 while read -r file; do
   rpm -qp --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}' "$file" 2>/dev/null | grep -qi "${KEY: -16}" ||
-    rpmsign --define "_gpg_name $KEY" --resign "$file" >/dev/null
+    rpmsign --define "_gpg_name $KEY" --define "_gpg_sign_cmd_extra_args --pinentry-mode error" --resign "$file" >/dev/null
 done < <(find "$RPM" -name '*.rpm')
-sign() { gpg --quiet --yes --local-user "$KEY" --detach-sign "$@"; }
+sign() { gpg --quiet --yes --pinentry-mode error --local-user "$KEY" --detach-sign "$@"; } # never a window
 while read -r file; do
   gpgv --quiet --keyring <(gpg --export "$KEY") "$file.sig" "$file" 2>/dev/null || sign "$file"
 done < <(find "$ARCH" -name '*.zst')
@@ -137,7 +137,7 @@ apt-ftparchive -o $o::MD5=false -o $o::SHA1=false -o $o::SHA512=false -o $o::Rel
   -o $o::Release::Suite="$CHANNEL" -o $o::Release::Codename="$CHANNEL" -o $o::Release::Components=main \
   -o $o::Release::Architectures="amd64 arm64" -o $o::Release::ValidTime="$VALID" -o $o::DoByHash=true -o $o::Release::Acquire-By-Hash=yes \
   release "dists/$CHANNEL" >"$WORK/Release"
-gpg --quiet --yes --local-user "$KEY" --clearsign -o "dists/$CHANNEL/InRelease" "$WORK/Release"
+gpg --quiet --yes --pinentry-mode error --local-user "$KEY" --clearsign -o "dists/$CHANNEL/InRelease" "$WORK/Release"
 for a in x86_64 aarch64; do
   createrepo_c --quiet --no-database --general-compress-type=gz "$RPM/$a"
   sign --armor "$RPM/$a/repodata/repomd.xml"

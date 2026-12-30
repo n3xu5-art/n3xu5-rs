@@ -83,7 +83,8 @@ kill "$pid"; wait "$pid" || true; exec 9>&-; nothing "a person stops it"
 touch "$T/file"
 KEYS="$T/file/keys" refuses "all is as it was before" keys "$T/stick" < <(lines "$ONE" "$ONE" "$TWO" "$TWO"); nothing "no place for the public parts"
 # A run that lost its power leaves a key that nobody trusts. The next run puts it to one side and goes on.
-mkdir -p "$N3XU5_PACKAGES/stable/gnupg"; touch "$T/stick/n3xu5-packages-stable-key-2.asc"
+# Here gpg made key 1 and its public part, and stopped at the spare.
+mkdir -p "$N3XU5_PACKAGES/stable/gnupg" "$T/keys"; touch "$T/stick/n3xu5-packages-stable-key-2.asc" "$T/keys/1.asc"
 # No password, two that differ, and the same one for both keys: it asks again each time.
 lines "" "$ONE" wrong "$ONE" "$ONE" "$ONE" "$ONE" "$TWO" "$TWO" | keys "$T/stick" >"$T/out" 2>&1 || die "keys.sh: $(cat "$T/out")"
 [[ "$(find "$N3XU5_PACKAGES" "$T/stick" -name '*-unfinished-*' | wc -l)" = 2 ]] || die "it did not keep the unfinished keys"
@@ -106,7 +107,9 @@ opens "$N3XU5_PACKAGES/stable/gnupg" "$ONE" || die "key 1 does not open"
 gpgconf --homedir "$N3XU5_PACKAGES/stable/gnupg" --kill all
 rm -- "$T"/stick/*-unfinished-*
 refuses "there are keys already" keys "$T/stick"
-cheap "$N3XU5_PACKAGES/stable/gnupg" "$ONE"
+mv "$T/keys" "$T/keys-on-a-branch"
+refuses "there are two good keys" keys "$T/stick"
+mv "$T/keys-on-a-branch" "$T/keys"
 [[ "$(cat "$T/keys/"?.asc | grep -c 'BEGIN PGP PUBLIC')" = 2 ]] || die "two public keys"
 grep -rq "PRIVATE KEY" "$T/keys" && die "a secret key is in the public folder"
 [[ "$(gpg --homedir "$N3XU5_PACKAGES/stable/gnupg" -K --with-colons 2>/dev/null | grep -c ^sec)" = 1 ]] || die "the spare key stayed on this computer"
@@ -117,6 +120,7 @@ release second 2027.1.13
 publish first n >"$T/out" 2>&1
 grep -qF "$ONE" "$T/out" && die "it shows a password"
 refuses "not the password of key 1" "$HERE/publish.sh" --again < <(lines a b c)
+cheap "$N3XU5_PACKAGES/stable/gnupg" "$ONE"
 [[ -z "$(ls "$T/site")" ]] || die "it sent without a yes"
 
 # This computer looks at the server by its number, because "packages.test" is a name inside the test only.
@@ -247,6 +251,13 @@ mkdir "$T/keys/revoked" # the last step cannot finish
 refuses "all is as it was before\|Is a directory" keys "$T/stick" --replace < <(lines "$TWO" "$THREE" "$THREE")
 rmdir "$T/keys/revoked"
 all | diff "$T/before" - || die "a --replace that stopped changed something"
+# A person stops it two times while the files go to their places.
+printf '#!/bin/sh\ntouch "$T/placing"\nsleep 1\n' >"$T/bin/sync"; chmod +x "$T/bin/sync"
+"$HERE/keys.sh" "$T/stick" --replace < <(lines "$TWO" "$THREE" "$THREE") >/dev/null 2>&1 & pid=$!
+until [[ -e "$T/placing" ]]; do sleep 0.1; done
+kill "$pid"; kill "$pid"; wait "$pid" && die "it did not stop"
+rm "$T/bin/sync"
+all | diff "$T/before" - || die "a --replace that a person stopped changed something"
 lines "$TWO" "$THREE" "$THREE" | keys "$T/stick" --replace >/dev/null 2>&1 || die "keys.sh --replace"
 PASS="$TWO"
 cheap "$N3XU5_PACKAGES/stable/gnupg" "$PASS"

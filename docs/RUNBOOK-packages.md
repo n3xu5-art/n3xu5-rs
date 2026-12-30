@@ -26,8 +26,11 @@ packaging/repo/keys.sh /media/$USER/<the stick>
 
 Do not run this in a chat with Claude, and do not paste a key or a password in a chat.
 
-If the command stops, run it again. It puts all back as it was. If the computer lost its power in the middle, the next run gives the
-unfinished key a name with `unfinished` in it and goes on. You can delete that file and that folder.
+If the command stops, run it again. It puts all back as it was. If gpg or the computer stopped in the middle, the next run gives what is
+left a name with `unfinished` in it and goes on. It says so if it finds two good keys and no public parts. Delete an unfinished key only if
+its public part is on no branch and in no pull request.
+
+To make sure that the stick is good, take it out, put it in again, and run `gpg --show-keys` with the file on it. It must show `sec`.
 
 ## 2. A release that has the packages
 
@@ -92,6 +95,10 @@ packaging/repo/publish.sh --again
 
 The first command asks for the password of the spare, and then for a new password. The spare is key 1 now, with its own password, and the stick has a new spare. Updates operate again immediately. On a new computer,
 use the tag of the last public release in place of `--again`.
+
+If the computer loses its power during `--replace`, the next run can say that there is a newer key on the stick already. Then put all back by hand: if
+there is a folder `gnupg-old-…` in `~/.n3xu5-packages/stable`, move `gnupg` away and give that folder the name `gnupg`. Give the newest
+key on the stick a different name. Run `git checkout packaging/repo/keys`. Then run `--replace` again.
 
 In the same week, bring the new keys to people:
 

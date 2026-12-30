@@ -134,6 +134,10 @@ jobs:
           pattern: n3xu5-*
           path: downloads
           merge-multiple: true
+      - name: Packages for Fedora, openSUSE and Arch, and the package that adds our repository
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+          PATH="$(go env GOPATH)/bin:$PATH" packaging/repo/build.sh downloads
       - name: Build proof
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

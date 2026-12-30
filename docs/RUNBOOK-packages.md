@@ -110,16 +110,8 @@ In the same week, bring the new keys to people:
 **A person had access to the box.** The keys are safe. Start the container again from a clean box, and run `publish.sh --again`. Between
 the break-in and that time, new people could get a bad `n3xu5-repo`. Tell them how to compare it with the one in the GitHub release.
 
-## 6. The change in the workflow
+## 6. The step in the workflow
 
-In `.github/workflows/desktop.yml`, job `draft`, before the step "Build proof":
-
-```yaml
-      - name: Packages for Fedora, openSUSE and Arch, and the package that adds our repository
-        run: |
-          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
-          PATH="$(go env GOPATH)/bin:$PATH" packaging/repo/build.sh downloads
-```
-
-The steps that follow then prove, count and attach the new files with no other change. Without public keys in the repository,
-`build.sh` makes the app packages and leaves out `n3xu5-repo`.
+`.github/workflows/desktop.yml`, job `draft`, runs `build.sh` before the step "Build proof". So each release has the
+`.rpm` and the Arch package, with a proof and a checksum. Without public keys in the repository, `build.sh` makes the app packages
+and leaves out `n3xu5-repo`.

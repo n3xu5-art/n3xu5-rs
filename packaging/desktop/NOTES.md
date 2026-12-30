@@ -9,6 +9,8 @@ n3xu5 for your computer: mail, calendar and files in one window. Your computer o
 | Windows 10 or 11 | `n3xu5-windows-setup.exe` | Windows can say that it protected your PC. Press **More info**, then **Run anyway**. |
 | Mac (macOS 11 or newer) | `n3xu5-macos.dmg` | Drag n3xu5 to Applications and open it. The Mac refuses one time. Open **System Settings**, **Privacy & Security**, and press **Open Anyway**. |
 | Ubuntu, Debian, Mint | `n3xu5-linux-x86_64.deb` | Open the file and press **Install**. |
+| Fedora, openSUSE | `n3xu5-linux-x86_64.rpm` | Open a terminal in the folder of the file. Fedora: `sudo dnf install ./n3xu5-linux-x86_64.rpm`. openSUSE: `sudo zypper install --allow-unsigned-rpm ./n3xu5-linux-x86_64.rpm`. |
+| Arch Linux | `n3xu5-linux-x86_64.pkg.tar.zst` | Open a terminal in the folder of the file: `sudo pacman -U n3xu5-linux-x86_64.pkg.tar.zst`. |
 | Other Linux | `n3xu5-linux-x86_64.AppImage` | In the properties of the file, permit it to run as a program. Then open it. |
 
 On a computer with an ARM processor and Linux, use the files with `aarch64`.

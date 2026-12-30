@@ -14,8 +14,8 @@ use iced::widget::{Space, button, column, row, scrollable, text, text_editor, te
 use iced::{Alignment, Element, Length, Task, Theme};
 
 use n3xu5_member::{
-    Attachment, Canceller, Endpoints, EventEntry, FileEntry, Keep, MailEntry, Member, SignIn,
-    Unlocked, safe_file_name, write_new_file,
+    Attachment, Canceller, Endpoints, EventEntry, FileEntry, Keep, MailEntry, Member, MemberError,
+    SignIn, Unlocked, open_in_browser, safe_file_name, write_new_file,
 };
 
 /// The server's default upload limit (`limits.files.max_upload_bytes`), checked here first to
@@ -99,7 +99,8 @@ enum Message {
     Noop,
     SecretChanged(String),
     Unlock,
-    Unlocked(Routed<()>),
+    Unlocked(Routed<Start>),
+    OpenMailPage,
     HomeLoaded(Routed<HomeData>),
     Refresh,
     SelectTab(Tab),
@@ -339,16 +340,28 @@ impl App {
                 self.notice = None;
                 self.screen = Screen::Unlocking;
                 let typed = std::mem::take(&mut self.secret);
-                let (slot, eps, keep) = (self.session.clone(), self.eps.clone(), self.keep.clone());
+                let slot = self.session.clone();
                 Task::perform(
-                    on_thread(move || unlock_now(&slot, &eps, &keep, &typed)),
+                    on_thread(move || unlock_now(&slot, &typed)),
                     Message::Unlocked,
+                )
+            }
+            Message::OpenMailPage => {
+                let url = format!("{}/mail", self.eps.site);
+                Task::perform(
+                    on_thread(move || open_in_browser(&url).map_err(|e| e.to_string())),
+                    |_| Message::Noop,
                 )
             }
             Message::Unlocked(result) => {
                 self.busy = false;
                 match result {
-                    Ok(()) => {
+                    Ok(Start::SignedOut) => {
+                        self.screen = Screen::SignedOut;
+                        self.error = Some(MemberError::SignedOut.to_string());
+                        Task::none()
+                    }
+                    Ok(_) => {
                         self.screen = Screen::Home;
                         self.busy = true;
                         self.error = None;
@@ -778,6 +791,12 @@ impl App {
                 .on_input(Message::SecretChanged)
                 .on_submit(Message::Unlock),
             button("Unlock").on_press(Message::Unlock),
+            Space::new().height(Length::Fixed(16.0)),
+            row![
+                button("Open my mail in the browser").on_press(Message::OpenMailPage),
+                button("Sign out").on_press(Message::SignOut),
+            ]
+            .spacing(8),
         ]
         .spacing(8)
         .into()
@@ -1043,12 +1062,14 @@ fn boot_task(slot: Slot, eps: Endpoints, keep: Keep) -> Task<Message> {
                 return Ok(Start::SignedOut);
             };
             match member.remembered() {
-                Ok(open) => {
+                Ok(Some(open)) => {
                     *slot_lock(&slot) = Some(Session::Open(Box::new(open)));
                     Ok(Start::Home)
                 }
-                Err(member) => {
-                    *slot_lock(&slot) = Some(Session::Locked(*member));
+                Err(MemberError::SignedOut) => Ok(Start::SignedOut),
+                // With no connection, or an unlock that no longer opens: the password is the way on.
+                Ok(None) | Err(_) => {
+                    *slot_lock(&slot) = Some(Session::Locked(member));
                     Ok(Start::Locked)
                 }
             }
@@ -1061,7 +1082,7 @@ fn start_sign_in(eps: &Endpoints, keep: &Keep, pending: &Pending) -> Routed<Stri
     let sign_in = SignIn::start(eps, keep.clone()).map_err(|e| e.to_string())?;
     let url = sign_in.url().to_string();
     // Best-effort: there may be no browser, and the URL is shown in the window anyway.
-    let _ = std::process::Command::new("xdg-open").arg(&url).status();
+    let _ = open_in_browser(&url);
     *pending_lock(pending) = Some(sign_in);
     Ok(url)
 }
@@ -1088,27 +1109,26 @@ fn forum_url(eps: &Endpoints) -> String {
 fn open_forum(eps: &Endpoints) -> Routed<()> {
     let url = forum_url(eps);
     // Best-effort, exactly like the sign-in page: there may be no browser.
-    let _ = std::process::Command::new("xdg-open").arg(&url).status();
+    let _ = open_in_browser(&url);
     Ok(())
 }
 
-fn unlock_now(slot: &Slot, eps: &Endpoints, keep: &Keep, typed: &str) -> Routed<()> {
+/// Open the keys, or learn that the session is over and only a sign-in helps.
+fn unlock_now(slot: &Slot, typed: &str) -> Routed<Start> {
     let mut guard = slot_lock(slot);
-    let Some(Session::Locked(member)) = guard.take() else {
+    let Some(Session::Locked(member)) = guard.as_ref() else {
         return Err("not signed in".to_string());
     };
     match member.unlock(typed) {
         Ok(open) => {
             *guard = Some(Session::Open(Box::new(open)));
-            Ok(())
+            Ok(Start::Home)
         }
-        Err(error) => {
-            // `unlock` consumes the member, but the session token is kept, so load it back.
-            if let Ok(Some(member)) = Member::load(eps, keep.clone()) {
-                *guard = Some(Session::Locked(member));
-            }
-            Err(error.to_string())
+        Err(MemberError::SignedOut) => {
+            *guard = None;
+            Ok(Start::SignedOut)
         }
+        Err(error) => Err(error.to_string()),
     }
 }
 
@@ -1273,7 +1293,7 @@ fn lock_now(slot: &Slot) -> Routed<()> {
     match session {
         Session::Open(open) => {
             let result = open.member().lock();
-            *guard = Some(Session::Locked((*open).into_member()));
+            *guard = Some(Session::Locked(open.member().clone()));
             result.map_err(|e| e.to_string())
         }
         Session::Locked(member) => {
@@ -1289,7 +1309,7 @@ fn sign_out_now(slot: &Slot) -> Routed<()> {
         return Ok(());
     };
     match session {
-        Session::Open(open) => (*open).into_member().sign_out(),
+        Session::Open(open) => open.member().sign_out(),
         Session::Locked(member) => member.sign_out(),
     }
     .map_err(|e| e.to_string())
@@ -1444,9 +1464,19 @@ mod tests {
     }
 
     #[test]
+    fn unlocking_after_the_session_ended_goes_back_to_sign_in() {
+        let mut app = test_app();
+        app.screen = Screen::Unlocking;
+        let _ = app.update(Message::Unlocked(Ok(Start::SignedOut)));
+        assert_eq!(app.screen, Screen::SignedOut);
+        assert!(app.error.as_deref().unwrap().contains("Sign in again"));
+        assert!(!app.busy);
+    }
+
+    #[test]
     fn a_good_unlock_goes_home() {
         let mut app = test_app();
-        let _ = app.update(Message::Unlocked(Ok(())));
+        let _ = app.update(Message::Unlocked(Ok(Start::Home)));
         assert_eq!(app.screen, Screen::Home);
         assert!(app.busy);
     }

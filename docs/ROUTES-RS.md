@@ -178,9 +178,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/cal/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | GET | `/cal/sealed` | `page` | `crates/web/src/apps/sealed_cal.rs:32` | site |
 | ANY | `/cal/{*rest}` | `web` | `crates/web/src/apps/calendar.rs:51` | site |
-| GET | `/canary` | `canary` | `crates/web/src/apps/policy.rs:42` | site |
-| GET | `/canary.asc` | `canary_signed` | `crates/web/src/apps/policy.rs:43` | site |
-| GET | `/canary/key.asc` | `canary_key` | `crates/web/src/apps/policy.rs:44` | site |
+| GET | `/canary` | `canary` | `crates/web/src/apps/policy.rs:48` | site |
+| GET | `/canary.asc` | `canary_signed` | `crates/web/src/apps/policy.rs:49` | site |
+| GET | `/canary/key.asc` | `canary_key` | `crates/web/src/apps/policy.rs:50` | site |
 | ANY | `/chat` | `page` | `crates/web/src/apps/chat.rs:23` | site |
 | ANY | `/chat/` | `page` | `crates/web/src/apps/chat.rs:24` | site |
 | GET | `/chat/login` | `login` | `crates/web/src/rp.rs:59` | site |
@@ -188,7 +188,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/chat/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/chat/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | ANY | `/chat/{*rest}` | `page` | `crates/web/src/apps/chat.rs:25` | site |
-| GET | `/credits` | `credits` | `crates/web/src/apps/policy.rs:40` | site |
+| GET | `/credits` | `credits` | `crates/web/src/apps/policy.rs:46` | site |
 | GET | `/drive` | `page` | `crates/web/src/apps/drive.rs:28` | site |
 | GET | `/drive.mjs` | `module` | `crates/web/src/apps/drive.rs:30` | site |
 | GET | `/drive/` | `page` | `crates/web/src/apps/drive.rs:29` | site |
@@ -282,7 +282,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/portal/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/portal/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/portal/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
-| GET | `/privacy` | `privacy` | `crates/web/src/apps/policy.rs:39` | site |
+| GET | `/privacy` | `privacy` | `crates/web/src/apps/policy.rs:45` | site |
 | ANY | `/project` | `web` | `crates/web/src/apps/project.rs:29` | site |
 | ANY | `/project/` | `web` | `crates/web/src/apps/project.rs:30` | site |
 | GET | `/project/login` | `login` | `crates/web/src/rp.rs:59` | site |
@@ -300,7 +300,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/recover/pgp/finish` | `pgp_finish` | `crates/web/src/recover.rs:52` | idp |
 | GET | `/recovery` | `settings` | `crates/web/src/recover.rs:47` | idp |
 | POST | `/recovery` | `settings_save` | `crates/web/src/recover.rs:47` | idp |
-| ANY | `/report` | `report` | `crates/web/src/apps/policy.rs:41` | site |
+| ANY | `/report` | `report` | `crates/web/src/apps/policy.rs:47` | site |
 | GET | `/s/{secret}` | `by_link` | `crates/web/src/apps/share.rs:47` | site |
 | GET | `/s/{secret}/event.ics` | `by_link_ics` | `crates/web/src/apps/share.rs:48` | site |
 | GET | `/sealed-cal.mjs` | `module` | `crates/web/src/apps/sealed_cal.rs:33` | site |
@@ -357,7 +357,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/step-up/cancel` | `step_up_cancel` | `crates/web/src/security.rs:41` | idp |
 | ANY | `/support` | `submit` | `crates/web/src/apps/support.rs:29` | site |
 | ANY | `/support/t/{*rest}` | `thread` | `crates/web/src/apps/support.rs:30` | site |
-| GET | `/terms` | `terms` | `crates/web/src/apps/policy.rs:38` | site |
+| GET | `/terms` | `terms` | `crates/web/src/apps/policy.rs:44` | site |
 | GET | `/theme.css` | `theme_css` | `crates/web/src/apps/settings.rs:28` | site |
 | GET | `/tickets.mjs` | `module` | `crates/web/src/apps/admin_tickets.rs:44` | site |
 | GET | `/upstream/join` | `join_form` | `crates/web/src/upstream.rs:341` | idp |

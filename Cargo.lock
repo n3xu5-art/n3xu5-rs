@@ -3896,6 +3896,7 @@ dependencies = [
  "n3xu5-link",
  "n3xu5-oidc-rp",
  "n3xu5-pgp",
+ "n3xu5-podcast",
  "n3xu5-site",
  "n3xu5-store",
  "p256",

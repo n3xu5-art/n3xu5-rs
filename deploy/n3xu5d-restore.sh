@@ -62,6 +62,14 @@ layout() {
   chown -R 10001:10001 "$d/data" "$d/keys"
 }
 
+# The warrant canary and the ones before it (/canary/archive). They are public, and no backup has them.
+bring_canaries() { # <from> <to>
+  local f
+  for f in canary.asc canary-archive; do
+    [ ! -e "$1/$f" ] || cp -a "$1/$f" "$2/$f" || return 1
+  done
+}
+
 answers() { # <ip> <host>: the status code n3xu5d gives that site's front page
   curl -s -o /dev/null -w '%{http_code}' -m 5 -H "Host: $2" "http://$1:8080/"
 }
@@ -133,7 +141,7 @@ canary)
   # Files come and go meanwhile, and one that goes is no failure (tar's exit 1).
   { tar -C "$ROOT/data" --numeric-owner -cf - objects || [ $? -eq 1 ]; } \
     | tar -C "$SCRATCH/restored/data" --numeric-owner -xpf -
-  [ ! -e "$ROOT/data/canary.asc" ] || cp -p "$ROOT/data/canary.asc" "$SCRATCH/restored/data/canary.asc"
+  bring_canaries "$ROOT/data" "$SCRATCH/restored/data"
   cp -a "$ROOT/keys" "$SCRATCH/restored/keys"
   cp -p "$ROOT/config.toml" "$SCRATCH/restored/config.toml"
   chown -R 10001:10001 "$SCRATCH/restored/data" "$SCRATCH/restored/keys"
@@ -163,6 +171,7 @@ rollback)
   mkdir -p "$ROOT/data"
   mv "$SCRATCH/n3xu5d/n3xu5.db" "$ROOT/data/n3xu5.db"
   mv "$SCRATCH/n3xu5d/objects" "$ROOT/data/objects"
+  bring_canaries "$aside" "$ROOT/data" || echo "NOTE: sign the canary again (scripts/canary-sign.sh): it is still in $aside" >&2
   chown -R 10001:10001 "$ROOT/data"
   docker run -d --name n3xu5d --restart unless-stopped --log-opt max-size=5m --log-opt max-file=2 --network "$NET" \
     -v "$ROOT/data:/data" -v "$ROOT/keys:/keys:ro" -v "$ROOT/office:/office:ro" -v "$ROOT/config.toml:/app/config.toml:ro" \

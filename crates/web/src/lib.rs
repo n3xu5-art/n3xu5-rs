@@ -33,6 +33,7 @@ pub mod office;
 pub mod oidc;
 pub mod oidc_keys;
 pub mod passkey;
+pub mod podcasts;
 pub mod portal;
 pub mod purge;
 pub mod ratelimit;

@@ -22,7 +22,7 @@ Tor Browser, Brave ── Tor ── onion-tor ── a socket ── onion-web 
 ```
 
 - **Public pages only:** the home page, `/learn`, `/games`, `/sneakernet`, `/finances`, `/terms`,
-  `/privacy`, `/credits` and the canary. Anything else says where the ordinary address is. The list is
+  `/privacy`, `/credits`, the canary and its archive. Anything else says where the ordinary address is. The list is
   in `deploy/onion/Caddyfile`; a new public page isn't on the onion until it's added there.
 - **Read-only, signed out:** only `GET` and `HEAD` pass, and cookies are dropped both ways.
 - **Kept apart:** the live Caddy isn't touched, no port is opened, and n3xu5d needs no new build. Tor's
@@ -88,7 +88,7 @@ In Brave on a computer (menu, **New private window with Tor**) or Tor Browser, o
    the onion by itself.
 
    ```
-   @onion path / /learn /learn/* /games /games/* /sneakernet /finances /terms /privacy /credits /canary
+   @onion path / /learn /learn/* /games /games/* /sneakernet /finances /terms /privacy /credits /canary /canary/archive
    header @onion Onion-Location http://<the address>{uri}
    ```
 

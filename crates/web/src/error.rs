@@ -37,7 +37,12 @@ impl IntoResponse for AppError {
                 )
             }
         };
-        (status, Json(ApiError { error })).into_response()
+        let mut r = (status, Json(ApiError { error })).into_response();
+        if status == StatusCode::SERVICE_UNAVAILABLE {
+            let a_minute = axum::http::HeaderValue::from_static("60");
+            (r.headers_mut()).insert(axum::http::header::RETRY_AFTER, a_minute);
+        }
+        r
     }
 }
 

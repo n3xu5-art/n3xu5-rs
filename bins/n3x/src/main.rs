@@ -8,6 +8,7 @@ mod admin;
 mod import;
 mod me;
 mod smoke;
+mod store;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -72,6 +73,14 @@ enum Cmd {
     Seal {
         #[command(subcommand)]
         cmd: SealCmd,
+    },
+    /// Members' files in a bucket (`[files.remote]`, `docs/design/STORAGE.md`).
+    Store {
+        #[command(subcommand)]
+        cmd: StoreCmd,
+        /// The server's config file.
+        #[arg(long, global = true, default_value = "/app/config.toml")]
+        config: PathBuf,
     },
     /// A member's own client: sign in, unlock, list and fetch files, read mail (RS-92).
     Me {
@@ -167,6 +176,24 @@ enum DbCmd {
         #[arg(long)]
         out: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum StoreCmd {
+    /// Compare the bucket with the database, and open a few files taken at random. Fails if a file is
+    /// missing or doesn't open. May run beside the server, and with a key that can only read.
+    Check {
+        /// How many files to open.
+        #[arg(long, default_value_t = 5)]
+        sample: u32,
+        /// Hide the objects that no row names, if there are exactly this many. After a restore these
+        /// are the files sent since that backup, and only a newer database can open them. Never use
+        /// it with a copy of the database: beside an old one, members' new files have no row either.
+        #[arg(long, value_name = "COUNT")]
+        hide_strangers: Option<usize>,
+    },
+    /// Try the bucket and its key with an object of our own. No member's file is touched.
+    Try,
 }
 
 #[derive(Subcommand)]
@@ -293,6 +320,18 @@ fn main() -> ExitCode {
         Cmd::Seal {
             cmd: SealCmd::Fingerprint { key_file },
         } => admin::seal_fingerprint(&key_file).map(|()| true),
+        Cmd::Store {
+            cmd:
+                StoreCmd::Check {
+                    sample,
+                    hide_strangers,
+                },
+            config,
+        } => store::check(&config, sample, hide_strangers),
+        Cmd::Store {
+            cmd: StoreCmd::Try,
+            config,
+        } => store::try_out(&config).map(|()| true),
         Cmd::Db {
             cmd: DbCmd::Snapshot { db, out },
         } => admin::db_snapshot(&db, &out).map(|()| true),

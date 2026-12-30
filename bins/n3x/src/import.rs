@@ -64,7 +64,8 @@ pub fn r2(data_dir: &Path, from: &Path) -> Result<bool> {
     })
 }
 
-/// Every object the database refers to exists in the store. Prints what's missing.
+/// Every object the database refers to exists in the store. Prints what's missing. Files in a bucket
+/// (`[files.remote]`) aren't looked for: this knows only the disk.
 pub fn check(db: &Path, data_dir: &Path) -> Result<bool> {
     let store = Store::local(&data_dir.join("objects"))?;
     runtime()?.block_on(async {
@@ -74,7 +75,12 @@ pub fn check(db: &Path, data_dir: &Path) -> Result<bool> {
         for (ns, sql) in [
             (Namespace::Mail, "SELECT r2_key FROM mail_objects"),
             (Namespace::Pages, "SELECT r2_key FROM user_pages"),
-            (Namespace::Files, "SELECT r2_key FROM user_files"),
+            (
+                Namespace::Files,
+                "SELECT r2_key FROM (SELECT r2_key FROM user_files UNION ALL SELECT r2_key FROM group_files) f
+                  WHERE NOT EXISTS (SELECT 1 FROM remote_objects o
+                                     WHERE o.store_key = f.r2_key AND o.state IN ('both', 'there'))",
+            ),
         ] {
             let keys: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
                 .fetch_all(&pool)
@@ -94,4 +100,41 @@ pub fn check(db: &Path, data_dir: &Path) -> Result<bool> {
         println!("{seen} objects referenced, {missing} missing");
         Ok(missing == 0)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_in_a_bucket_is_not_missing_and_one_nowhere_is() {
+        let dir = std::env::temp_dir().join(format!("n3x-check-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("n3xu5.db");
+        let run = |sql: &str| {
+            runtime().unwrap().block_on(async {
+                let pool = n3xu5_db::open_file(&db).await.unwrap();
+                sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                pool.close().await;
+            });
+        };
+        run("INSERT INTO users (id, handle, pass_hash) VALUES (1, 'bob', 'x');
+             INSERT INTO groups (id, owner_id, kind, name_ct) VALUES (7, 1, 'shared', 'x');
+             INSERT INTO user_files (user_id, r2_key, name_ct, size) VALUES (1, 'u/1/a.bin', 'n', 1);
+             INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size)
+               VALUES (7, 1, 'u/1/b.bin', 'n', 1);");
+        assert!(!check(&db, &dir).unwrap(), "neither is anywhere");
+        run("INSERT INTO remote_objects SELECT substr(hex(r2_key) || printf('%032d', 0), 1, 32), r2_key, x'00', 1, 'there'
+               FROM (SELECT r2_key FROM user_files UNION ALL SELECT r2_key FROM group_files)");
+        assert!(check(&db, &dir).unwrap());
+        run("UPDATE remote_objects SET state = 'copying' WHERE store_key = 'u/1/b.bin'");
+        assert!(
+            !check(&db, &dir).unwrap(),
+            "a copy nobody checked doesn't count"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

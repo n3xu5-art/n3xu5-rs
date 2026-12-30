@@ -11,7 +11,7 @@ sudo apt install apt-utils createrepo-c rpm pacman-package-manager makepkg libar
 
 It also needs `gh`, signed in. If `publish.sh` says that it is too old, get it from https://cli.github.com.
 
-## 1. Make the keys (yes, one time)
+## 1. Make the keys (yes, one time): done by Nova on 2026-12-30
 
 Put in a USB stick. Use its folder in this command:
 
@@ -22,7 +22,17 @@ packaging/repo/keys.sh /media/$USER/<the stick>
 1. Choose a password for key 1, and then a different one for the spare key. The command asks for each one two times, in the terminal,
    and it shows nothing while you type or paste. You can go to a password manager. Keep both passwords there or on paper.
 2. Take the stick out, and keep it away from this computer. The secret part of the spare is on it and nowhere else. A copy on a second stick is a good idea.
-3. Send the two files in `packaging/repo/keys/stable/` to GitHub in a pull request. They are public. The secret parts are not in the repository folder.
+3. Send the two files in `packaging/repo/keys/stable/` to GitHub. They are public. The secret parts are not in the repository folder. The push names
+   GitHub, because on Nova's laptop `origin` is Gitea:
+
+   ```bash
+   git switch -c signing-public-keys
+   git add packaging/repo/keys/stable
+   git commit -m "Package repository: the public keys"
+   git push https://github.com/n3xu5-art/n3xu5-rs.git signing-public-keys
+   ```
+
+   Make a pull request from that branch. Until it is merged and you have the new `main`, the two files are only on that branch.
 
 Do not run this in a chat with Claude, and do not paste a key or a password in a chat.
 

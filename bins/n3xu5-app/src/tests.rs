@@ -618,13 +618,13 @@ fn a_letter_shows_as_markdown_when_they_ask() {
     };
     answer(&mut w, Ask::Letter(2), Answer::Letter(2, letter, vec![]));
     assert!(says(&w, "**Bold** and [a place]"));
-    press(&mut w, "render Markdown");
+    press(&mut w, "render markdown");
     assert!(says(&w, "Bold and a place (https://x.example/a)"));
     assert!(!says(&w, "**Bold**"));
     press(&mut w, "show plain text");
     assert!(says(&w, "**Bold**"));
     // The next letter begins as plain text.
-    press(&mut w, "render Markdown");
+    press(&mut w, "render markdown");
     w.state_mut().open_letter(1);
     assert!(!w.state().mail.markdown);
 }

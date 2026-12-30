@@ -127,7 +127,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Only unread | a tab with a number | a box to tick, the number is on the tab "Mail" | same | | |
 | Oldest first | yes | no | gap | W-7 | |
 | Read a message | opens beside the list; on a small screen, or with scripts off, not beside it | opens beside the list | same | | `/api/mail/obj` `/api/mail/read` `Ask::Letter` |
-| Markdown in a message | "render Markdown" shows it | the same; a link also shows its address | same | | |
+| Markdown in a message | "render markdown" shows it | the same; a link also shows its address | same | | |
 | Links in a message | in the text, with the whole address | a list of links under the message, with the whole address | same | | `Ask::Link` |
 | Files in a message | save each one | the same | same | | `/api/mail/attachments` `Ask::SaveAttachment` |
 | Mark read, mark unread, trash, restore | one or many | the same; also "select all", "select none" and "undo" | same | | `Ask::Mark` |

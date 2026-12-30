@@ -758,10 +758,10 @@ schedule, often every few hours.<br>";
 {note}
 {sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a> <a href=\"/cal/?view=radial\">radial</a></div>
-<div class=\"note\">{feed_note}</div>
-{feeds}
 {list}
 {create}
+<div class=\"note\">{feed_note}</div>
+{feeds}
 {display}",
         handle = esc(&sess.handle),
         sealed = sealed_cal::banner(db, sess).await?,

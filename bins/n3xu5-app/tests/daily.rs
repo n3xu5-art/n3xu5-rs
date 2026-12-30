@@ -60,11 +60,8 @@ fn a_day_of_mail_files_and_calendar() {
     let home = std::env::temp_dir().join(format!("n3xu5-daily-{}", std::process::id()));
     let keep = Keep::in_folder(&eps.site, home.clone());
     let member = sign_in(&eps, &keep);
-    let shut = member
-        .unlock("not it")
-        .map(drop)
-        .expect_err("it does not open");
-    assert!(shut.to_string().contains("password"), "{shut}");
+    let shut = member.unlock("not it").map(drop);
+    assert!(matches!(shut, Err(MemberError::WrongPassword)), "{shut:?}");
     let me = member.unlock(server::PASSWORD).unwrap();
 
     mail(&me);

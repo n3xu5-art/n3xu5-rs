@@ -32,6 +32,8 @@ const LARGE: Read = Read {
     at_a_time: 1,
     work: 64,
 };
+/// Feeds that are read from one host at the same time.
+const PER_HOST: usize = 2;
 /// MiB for all feeds that are read or shown at this moment.
 const WORK: u32 = 64;
 
@@ -153,6 +155,8 @@ pub struct Feeds {
     outside: RwLock<Outside>,
     cache: Mutex<Cache>,
     max: usize,
+    /// Reads from one host at a time: publishers with many shows get no flood from us.
+    hosts: Mutex<HashMap<String, Arc<Semaphore>>>,
     small: Semaphore,
     large: Semaphore,
     work: Arc<Semaphore>,
@@ -168,6 +172,7 @@ impl Feeds {
             outside: RwLock::new(outside),
             cache: Mutex::default(),
             max,
+            hosts: Mutex::default(),
             small: Semaphore::new(SMALL.at_a_time),
             large: Semaphore::new(LARGE.at_a_time),
             work: Arc::new(Semaphore::new(WORK as usize)),
@@ -218,8 +223,24 @@ impl Feeds {
         })
     }
 
+    fn host(&self, address: &str) -> Arc<Semaphore> {
+        let host = url::Url::parse(address).ok();
+        let host = host
+            .as_ref()
+            .and_then(url::Url::host_str)
+            .unwrap_or_default();
+        let mut all = lock(&self.hosts);
+        // Those that nobody reads from now.
+        all.retain(|_, s| Arc::strong_count(s) > 1);
+        let new = || Arc::new(Semaphore::new(PER_HOST));
+        all.entry(host.to_string()).or_insert_with(new).clone()
+    }
+
     /// What to keep after a new read. An error keeps the old copy and waits longer each time.
     async fn read(&self, address: &str, old: Kept, now: i64) -> Kept {
+        let host = self.host(address);
+        // Before the places for all: those who wait for one host take none of them.
+        let _one = host.acquire().await;
         let mut answer = self.ask(address, &old, now, &SMALL, &self.small).await;
         if matches!(answer, Err((Trouble::Refused(Refused::Size), _))) {
             answer = self.ask(address, &old, now, &LARGE, &self.large).await;

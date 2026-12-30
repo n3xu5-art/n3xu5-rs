@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 425 (425 distinct method/path pairs)
+- **Registrations:** 429 (429 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -132,6 +132,8 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:58` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:40` | site |
 | POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:59` | site |
+| POST | `/api/podcasts/feeds` | `feed` | `crates/web/src/apps/podcast_mine.rs:34` | site |
+| POST | `/api/podcasts/pass` | `pass` | `crates/web/src/apps/podcast_mine.rs:33` | site |
 | PUT | `/api/podcasts/records` | `save` | `crates/web/src/apps/podcast_lists.rs:32` | site |
 | GET | `/api/podcasts/records/{name}` | `read` | `crates/web/src/apps/podcast_lists.rs:33` | site |
 | GET | `/api/sites/{id}` | `info` | `crates/web/src/apps/sites.rs:49` | site |
@@ -302,16 +304,18 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/password` | `password_page` | `crates/web/src/idp.rs:74` | idp |
 | POST | `/password` | `password_change` | `crates/web/src/idp.rs:74` | idp |
 | GET | `/podcast-lists.mjs` | `module` | `crates/web/src/apps/podcast_lists.rs:31` | site |
-| GET | `/podcasts` | `front` | `crates/web/src/apps/podcasts.rs:39` | site |
-| POST | `/podcasts` | `search` | `crates/web/src/apps/podcasts.rs:39` | site |
-| GET | `/podcasts/blocked` | `blocked` | `crates/web/src/apps/podcasts.rs:42` | site |
-| POST | `/podcasts/blocked` | `block` | `crates/web/src/apps/podcasts.rs:42` | site |
+| GET | `/podcasts` | `front` | `crates/web/src/apps/podcasts.rs:40` | site |
+| POST | `/podcasts` | `search` | `crates/web/src/apps/podcasts.rs:40` | site |
+| GET | `/podcasts.mjs` | `module` | `crates/web/src/apps/podcast_mine.rs:32` | site |
+| GET | `/podcasts/blocked` | `blocked` | `crates/web/src/apps/podcasts.rs:43` | site |
+| POST | `/podcasts/blocked` | `block` | `crates/web/src/apps/podcasts.rs:43` | site |
 | GET | `/podcasts/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | POST | `/podcasts/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | GET | `/podcasts/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
 | POST | `/podcasts/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
-| GET | `/podcasts/show/{id}` | `show` | `crates/web/src/apps/podcasts.rs:40` | site |
-| GET | `/podcasts/show/{id}/{episode}` | `episode` | `crates/web/src/apps/podcasts.rs:41` | site |
+| GET | `/podcasts/my` | `page` | `crates/web/src/apps/podcast_mine.rs:31` | site |
+| GET | `/podcasts/show/{id}` | `show` | `crates/web/src/apps/podcasts.rs:41` | site |
+| GET | `/podcasts/show/{id}/{episode}` | `episode` | `crates/web/src/apps/podcasts.rs:42` | site |
 | GET | `/portal/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | POST | `/portal/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | GET | `/portal/logout` | `logout` | `crates/web/src/rp.rs:80` | site |

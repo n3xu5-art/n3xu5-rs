@@ -151,10 +151,13 @@ async fn save(
     }
     let uid = sess.user_id.0;
     same_keys(sess, &headers)?;
-    let mine = format!("saves-{uid}");
-    let soon = state.limiters().await.allow(Bucket::Podcasts, &mine);
+
+    let soon = state
+        .limiters()
+        .await
+        .allow(Bucket::Podcasts, &format!("saves-{uid}"));
     // Before the body: a few of them at a time, however slowly they come.
-    let (true, Some(_waits)) = (soon, podcasts.wait(uid, "saves")) else {
+    let (true, Some(_waits)) = (soon, podcasts.wait(&uid.to_string(), "saves")) else {
         return Err(AppError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too many saves at a time: wait a moment",

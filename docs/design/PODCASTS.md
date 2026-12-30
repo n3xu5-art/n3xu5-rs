@@ -7,7 +7,7 @@ down the road a bit"*, *"And support podcast publishing thru n3xu5 and in webcra
 prompting them gently for donos"*.
 
 **Status:** the build started on 2026-12-30, after Nova chose "Direct, with a switch" for the sound (§16, choice 1). All parts are off until P-9.
-Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`), P-3 (`crates/web/src/podcasts/index.rs`, `deploy/podcasts-index.sh`), P-4 (`crates/web/src/podcasts/feeds.rs`, `crates/web/src/apps/podcasts.rs`) and P-5a (`crates/web/src/apps/podcast_lists.rs`, `crates/web/static-pages/podcast-lists.mjs`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
+Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`), P-3 (`crates/web/src/podcasts/index.rs`, `deploy/podcasts-index.sh`), P-4 (`crates/web/src/podcasts/feeds.rs`, `crates/web/src/apps/podcasts.rs`), P-5a (`crates/web/src/apps/podcast_lists.rs`, `crates/web/static-pages/podcast-lists.mjs`) and P-5b (`crates/web/src/apps/podcast_mine.rs`, `crates/web/static-pages/podcasts.mjs`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
 
 | File | What it is about |
 |---|---|
@@ -39,7 +39,7 @@ Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`), P-3 (`crates/web/s
 | **Search** | Finds shows by name, author and description. A field also takes the address of a feed | works |
 | **A show** | Picture, description, episodes, a link to give money to the show, "Follow" | works, but "Follow" does not |
 | **An episode** | Notes, player, "Play through n3xu5", chapters, transcript, "Favorite", "Add to queue", "Download" | works, with the player of the browser. "Favorite" and "Add to queue" do not |
-| **New** | The new episodes of all shows that the member follows | no |
+| **New** | The new episodes of all shows that the member follows. An episode with no date in the feed never shows here | no |
 | **My lists** | Shows, favorites, queue, episodes that are not finished | no |
 | **Settings** | Speed, skip times, "Hide my address", "Hide explicit shows", import and export, connected Jellyfins | no |
 
@@ -113,9 +113,9 @@ would show what the members follow.
 - It reads at most 16 feeds of up to 4 MiB at the same time. Only a feed that is larger is read again, with a limit of 32 MiB, one at a time. So slow large feeds do not hold up the others.
 - One member can wait for at most 4 pages at the same time, and open 60 in a minute (`RL_PODCASTS`).
 - If many members open the same show at the same moment, the server reads the feed one time, and all of them get the answer.
-- From P-5b, a page asks for many shows at the same time. Then the server also reads at most 2 feeds from one host and 4 for one IP address, and the page shows each show when it arrives.
+- "My podcasts" asks for each followed show, three at a time. The server reads at most 2 feeds from one host at the same time. One IP address can wait for at most 4 of these answers, and get 600 in a minute (`RL_PODCAST_FEEDS`). The page shows the episodes when they arrive.
 - It says who it is: `n3xu5-podcasts/1` with the address of the site.
-- If a feed moved (301, or `itunes:new-feed-url`), the server follows, and the lists get the new address at the next visit.
+- If a feed moved (301, or `itunes:new-feed-url`), the server follows, and the lists get the new address at the next visit (P-5c).
 - A show that n3xu5 publishes itself (`PODCAST-PUBLISHING.md`) comes from the database and not from the network, because our own host names are not a permitted target.
 
 **In memory only.** The copies are packed and stay in at most `cache_bytes` (128 MiB). The oldest go first. 1,000 episodes with 140 words of notes
@@ -236,7 +236,7 @@ CREATE TABLE sealed_records (
 - A person who controls the server can give back an old record, or say that there is none. This is also true for Drive. An open page notices a record that is missing, and a podcast key that is older than the one it knows. **It does not notice** an old list
   under the same key, and a new page notices none of these. The page then saves on top of the old list, and what is newer is lost. With an old podcast key, this also undoes a "Disconnect" (§11).
 - If a save works and its answer is lost, the page does the same step again. If a different device removed that show in between, it is there again.
-- If a save fails, the page must keep the steps and try again. A page that closes before that loses them (P-5b).
+- If a save fails, the page keeps the steps, says "Not saved yet" and offers "Try again". The browser asks before it closes such a page. A page that closes all the same loses the steps.
 - **If a member loses all keys, the lists are lost,** and that account cannot start new ones, because its data key cannot be replaced today. The page offers the OPML export as a copy.
 
 **Import and export (OPML).** The browser reads the file of a different app, because it can contain secret addresses. It then finds the shows one at a time.
@@ -458,7 +458,7 @@ Each part is one pull request, with its tests. The page is off until P-9.
 | **P-4b** | The pages without JavaScript: search, show, episode, player, block list | §2's third column works, except chapters, transcripts and private feeds, which come later. Nothing goes to a publisher before play |
 | **P-5a** | Sealed records, the podcast key, the public format | Two devices that save at the same time lose nothing. A record does not open under a different name. The browser and `crates/client` open the same test data. A key change that stops at each step loses nothing. **Separate review of the seal and the key change** |
 | **P-5b** | Follow, new, favorites, queue. The pass (§8) and the limits for one host and one IP address, which this page is the first to need | All by keyboard and screen reader. `tests/operator_blind.rs` finds no mark of the test |
-| **P-5c** | Private feeds, OPML | The log has no secret address after a fault. The import of an export gives the same list |
+| **P-5c** | Private feeds, OPML, the new address of a feed that moved | The log has no secret address after a fault. The import of an export gives the same list |
 | **P-6** | The full player: places, speed, timer, chapters, transcripts, phone buttons | A screen reader reads each control. The place moves from one device to a second one |
 | **P-7** | "Hide my address" and saving through n3xu5. Then, in a pull request of its own, save to Drive | A ticket of a different member and an old ticket are refused. A web page as an answer is refused. Nothing is on the disk or in Caddy's log after a stream |
 | **P-8** | Pictures | Very large, broken and false pictures are refused in a short time |

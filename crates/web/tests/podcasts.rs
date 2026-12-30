@@ -608,7 +608,7 @@ async fn one_member_cant_fill_the_room_for_reads() {
         .await
         .unwrap();
     let four: Vec<_> = (0..4)
-        .map(|_| podcasts.wait(bob, "pages").unwrap())
+        .map(|_| podcasts.wait(&format!("m{bob}"), "pages").unwrap())
         .collect();
     let r = w.as_("bob").get("/podcasts/show/1").await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
@@ -881,9 +881,21 @@ async fn neither_the_log_nor_the_database_learns_what_a_member_looks_for() {
     ] {
         c.post("/podcasts", &[("q", q)]).await;
     }
+    let p = pass(&w, "bob").await;
+    let body = |feed: &str| serde_json::json!({ "pass": p, "feed": feed, "show": "its-name", "episode": "its-episode" });
+    for feed in [
+        "http://one.test/feed",
+        "http://two.test/feed",
+        "https://private.test/feed?token=s3cret",
+        "ftp://one.test",
+    ] {
+        ask(&w, body(feed), &[]).await;
+    }
     // Also when something breaks.
     std::fs::write(w.dir.join("index.db"), "not a database").unwrap();
     c.post("/podcasts", &[("q", "bones")]).await;
+    let broken = ask(&w, body("http://one.test/feed"), &[]).await;
+    assert_eq!(broken.status, StatusCode::SERVICE_UNAVAILABLE);
     let log = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(log.contains("the log works"));
     let db = w.state.db().await;
@@ -911,6 +923,8 @@ async fn neither_the_log_nor_the_database_learns_what_a_member_looks_for() {
     }
     assert!(all.contains("bob"), "the tables were read");
     for not in [
+        "its-name",
+        "its-episode",
         "one.test",
         "two.test",
         "gone.test",
@@ -921,4 +935,352 @@ async fn neither_the_log_nor_the_database_learns_what_a_member_looks_for() {
     ] {
         assert!(!all.contains(not), "{not}");
     }
+}
+
+/// A question for a show as `/podcasts.mjs` asks it: no cookie, and the pass that members get.
+async fn ask(w: &World, body: serde_json::Value, headers: &[(&'static str, &str)]) -> Res {
+    let mut c = Client::on(&w.state);
+    c.host = COOP.into();
+    let mut req = Request::post("/api/podcasts/feeds").header("content-type", "application/json");
+    for (n, v) in headers {
+        req = req.header(*n, *v);
+    }
+    c.send(req, body.to_string().into()).await
+}
+
+async fn pass(w: &World, who: &str) -> String {
+    let mut c = w.as_(who);
+    let req = Request::post("/api/podcasts/pass").header("content-type", "application/json");
+    let r = c.send(req, "{}".into()).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    v["pass"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_page_reads_feeds_with_a_pass_that_names_nobody() {
+    use serde_json::{Value, json};
+    let w = world().await;
+    let pass_bob = pass(&w, "bob").await;
+    assert_eq!(pass_bob, pass(&w, "alice").await, "the same for all");
+    let mut nobody = Client::on(&w.state);
+    nobody.host = COOP.into();
+    let req = Request::post("/api/podcasts/pass").header("content-type", "application/json");
+    let r = nobody.send(req, "{}".into()).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+
+    let one = "http://one.test/feed";
+    let r = ask(&w, json!({ "pass": pass_bob, "feed": one }), &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.headers["cache-control"], "no-store");
+    let got: Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(
+        (&got["title"], &got["page"], &got["old"]),
+        (
+            &json!("Rust & Bones"),
+            &json!("/podcasts/show/1"),
+            &json!(false)
+        )
+    );
+    let e = &got["episodes"][0];
+    assert_eq!(e["page"], episode("g2").as_str());
+    assert_eq!(e["id"], episode_id(&show_id(None, one), "g2"));
+    assert_eq!(
+        (&e["duration"], &e["video"], &got["episodes"][1]["video"]),
+        (&json!(3723), &json!(false), &json!(true))
+    );
+    assert!(
+        e["sound"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://sound.example/2.mp3")
+    );
+    // With the name that a member's list has for the show, its episodes have the names of that list.
+    let named = json!({ "pass": pass_bob, "feed": one, "show": "another", "episode": episode_id("another", "g1") });
+    let got: Value = serde_json::from_str(&ask(&w, named, &[]).await.body).unwrap();
+    assert_eq!(got["episodes"].as_array().unwrap().len(), 1);
+    assert_eq!(got["episodes"][0]["page"], episode("g1").as_str());
+    // Only the newest ones, or the one that is asked for.
+    let long = "http://long.test/feed";
+    let got: Value = serde_json::from_str(
+        &ask(&w, json!({ "pass": pass_bob, "feed": long }), &[])
+            .await
+            .body,
+    )
+    .unwrap();
+    assert_eq!(got["episodes"].as_array().unwrap().len(), 100);
+    let last = json!({ "pass": pass_bob, "feed": long, "episode": episode_id(&show_id(None, long), "249") });
+    let got: Value = serde_json::from_str(&ask(&w, last, &[]).await.body).unwrap();
+    assert_eq!(got["episodes"][0]["title"], "Part 249 of it");
+
+    w.asked();
+    let root = |feed: &str| json!({ "pass": pass_bob, "feed": feed });
+    for (body, status) in [
+        (json!({ "pass": "", "feed": one }), StatusCode::UNAUTHORIZED),
+        (
+            json!({ "pass": "0".repeat(64), "feed": one }),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (json!({ "feed": one }), StatusCode::BAD_REQUEST),
+        (root("file:///etc/passwd"), StatusCode::BAD_REQUEST),
+        (
+            root("https://private.test/feed?token=s3cret"),
+            StatusCode::NOT_FOUND,
+        ),
+        (root("http://gone.test/feed"), StatusCode::NOT_FOUND),
+        (root("http://closed.test/feed"), StatusCode::NOT_FOUND),
+        (root("http://two.test/feed"), StatusCode::BAD_GATEWAY),
+    ] {
+        let r = ask(&w, body.clone(), &[]).await;
+        assert_eq!(r.status, status, "{body}: {}", r.body);
+        assert!(!r.body.contains("episodes"));
+    }
+    assert!(w.asked().iter().all(|a| !a.contains("private.test")));
+    let r = ask(&w, root(one), &[("origin", "https://evil.example")]).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    w.as_("root")
+        .post("/podcasts/blocked", &[("show", "1"), ("why", "x")])
+        .await;
+    assert_eq!(ask(&w, root(one), &[]).await.status, StatusCode::NOT_FOUND);
+
+    // One address waits for four answers at most, and members are not in the way of each other.
+    let podcasts = w.state.0.podcasts.as_ref().unwrap();
+    // No address reaches a test, so it is "unknown" here.
+    let one: Vec<_> = (0..4)
+        .map(|_| podcasts.wait("unknown", "feeds").unwrap())
+        .collect();
+    assert_eq!(
+        ask(&w, root(long), &[]).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    drop(one);
+    let other: Vec<_> = (0..4)
+        .map(|_| podcasts.wait("192.0.2.9", "feeds").unwrap())
+        .collect();
+    assert_eq!(ask(&w, root(long), &[]).await.status, StatusCode::OK);
+    drop(other);
+}
+
+#[tokio::test]
+async fn a_pass_is_good_for_two_days() {
+    let w = world().await;
+    let podcasts = w.state.0.podcasts.as_ref().unwrap();
+    let day = 86_400;
+    let noon = 20_000 * day + day / 2;
+    let p = podcasts.pass(noon);
+    for (at, good) in [
+        (noon, true),
+        (noon + day, true),
+        (noon + 2 * day, false),
+        (noon - day, false),
+    ] {
+        assert_eq!(podcasts.pass_ok(&p, at), good, "{at}");
+    }
+    let other = world().await;
+    assert!(
+        !other.state.0.podcasts.as_ref().unwrap().pass_ok(&p, noon),
+        "each server has its own"
+    );
+}
+
+#[tokio::test]
+async fn the_buttons_are_for_a_member_with_keys_and_javascript() {
+    let w = world().await;
+    let db = w.state.db().await;
+    let mut bob = w.as_("bob");
+    let set = |sql: &'static str| sqlx::raw_sql(sql).execute(&db);
+    set("UPDATE users SET data_pubkey = NULL, js_enabled = 1 WHERE handle = 'bob'")
+        .await
+        .unwrap();
+    let r = bob.get("/podcasts/show/1").await;
+    assert!(
+        r.body.contains("one time first")
+            && !r.body.contains("/podcasts.mjs")
+            && !r.body.contains("/unlock.mjs")
+    );
+    set("UPDATE users SET data_pubkey = 'a key' WHERE handle = 'bob'")
+        .await
+        .unwrap();
+    let r = bob.get(&episode("g2")).await;
+    let name = show_id(None, "http://one.test/feed");
+    for has in [
+        "src=\"/podcasts.mjs\"",
+        &format!("data-show=\"{name}\""),
+        "data-feed=\"http://one.test/feed\"",
+        "data-guid=\"g2\"",
+        "data-newest=\"1798538400\"",
+    ] {
+        assert!(r.body.contains(has), "{has}");
+    }
+    let my = bob.get("/podcasts/my").await;
+    assert!(my.body.contains("id=\"pod-list\"") && my.body.contains("<noscript>"));
+    set("UPDATE users SET js_enabled = 0 WHERE handle = 'bob'")
+        .await
+        .unwrap();
+    assert!(
+        !bob.get("/podcasts/show/1")
+            .await
+            .body
+            .contains("/podcasts.mjs")
+    );
+    let my = bob.get("/podcasts/my").await;
+    assert!(my.body.contains("JavaScript is off") && !my.body.contains("pod-list"));
+    let mut nobody = Client::on(&w.state);
+    nobody.host = COOP.into();
+    assert!(
+        nobody
+            .get("/podcasts/my")
+            .await
+            .body
+            .contains("/podcasts/login?return=/podcasts/my")
+    );
+}
+
+/// Runs `script` on `/podcasts.mjs` as `t`, with `a` as its data.
+fn in_browser(script: &str, args: &serde_json::Value) -> serde_json::Value {
+    common::node::browser("podcasts.mjs", script, args, "UTC")
+}
+
+#[test]
+fn the_browser_gives_shows_and_episodes_their_names() {
+    use serde_json::json;
+    let feed = "http://one.test/feed";
+    let odd = "käse \u{1f9c0} & <b>";
+    let args = json!({ "feed": feed, "odd": odd });
+    let got = in_browser(
+        "
+        const d = { show: 'its-name', alt: 'other-name', feed: a.feed, title: 'T', newest: '7' };
+        const follow = shows => t.steps.follow(shows, d).library[0].item;
+        return {
+          ids: [await t.episodeId('its-name', 'g2'), await t.episodeId('ü', a.odd), await t.episodeId('x', 'y'.repeat(2000))],
+          first: follow(), other: follow([{ id: 'its-name', feed: 'http://b.test/' }]).id,
+          again: follow([{ id: 'its-name', feed: a.feed }]).id,
+        };",
+        &args,
+    );
+    let ids = [
+        episode_id("its-name", "g2"),
+        episode_id("ü", odd),
+        episode_id("x", &"y".repeat(2000)),
+    ];
+    assert_eq!(got["ids"], json!(ids));
+    assert_eq!(
+        got["first"],
+        json!({ "id": "its-name", "feed": feed, "title": "T", "seen": 7 })
+    );
+    assert_eq!(
+        (&got["other"], &got["again"]),
+        (&json!("other-name"), &json!("its-name"))
+    );
+}
+
+#[test]
+fn an_episode_is_new_until_it_is_heard_or_all_are_seen() {
+    use serde_json::json;
+    let got = in_browser(
+        "
+        const e = (id, published) => ({ id, published, title: id.toUpperCase() });
+        const shows = [{ id: 's', feed: 'f', title: 'S', seen: 10 }, { id: 'u', feed: 'g', title: 'U' }, { id: 'broken', feed: 'h', title: 'B', seen: 0 }];
+        const feeds = new Map([['s', { episodes: [e('a', 30), e('b', 11), e('c', 10), e('undated', null)] }], ['u', { episodes: [e('d', 20)] }]]);
+        const all = t.fresh(shows, ['b'], feeds);
+        return { ids: all.map(e => e.id), item: all[0].item, none: t.fresh(undefined, undefined, new Map()) };",
+        &json!({}),
+    );
+    assert_eq!(got["ids"], json!(["a", "d"]));
+    assert_eq!(
+        got["item"],
+        json!({ "id": "a", "show": "s", "feed": "f", "title": "A", "show_title": "S" })
+    );
+    assert_eq!(got["none"], json!([]));
+}
+
+/// "Done" with the real lists: not new, not in the queue, and no place in it.
+#[test]
+fn each_button_changes_only_its_own_part() {
+    use serde_json::json;
+    let got = in_browser(
+        "
+        const { change } = await import('./podcast-lists.mjs');
+        const item = id => ({ id, show: 's', feed: 'f', title: id, show_title: 'S' });
+        let all = { library: { shows: [{ id: 's', feed: 'f', title: 'S', seen: 1 }], queue: ['a', 'b', 'c'].map(item), later: 1 }, favorites: { episodes: [item('a')] }, places: { at: { a: { s: 5 }, b: { s: 6 } } }, heard: { episodes: ['z'] } };
+        const seen = [];
+        for (const [name, ...with_] of [['heard', 'a'], ['before', 'c', 'b'], ['before', 'c', null], ['favorite', item('b')], ['favorite', item('b')], ['unfavorite', 'a'], ['queue', item('b')], ['queue', item('d')], ['unqueue', 'c'], ['seen', 's', 9], ['unfollow', 's']]) {
+          for (const [record, steps] of Object.entries(t.steps[name](...with_))) all = { ...all, [record]: change(all[record], steps) };
+          seen.push(name + ' ' + [all.library.queue, all.favorites.episodes].map(l => l.map(e => e.id).join('+')).join(' ') + ' ' + (all.library.shows[0]?.seen ?? '-'));
+        }
+        return { seen, heard: all.heard.episodes, at: all.places.at, later: all.library.later };",
+        &json!({}),
+    );
+    let steps = [
+        "heard b+c a 1",
+        "before c+b a 1",
+        "before b+c a 1",
+        "favorite b+c b+a 1",
+        "favorite b+c b+a 1",
+        "unfavorite b+c b 1",
+        "queue b+c b 1",
+        "queue b+c+d b 1",
+        "unqueue b+d b 1",
+        "seen b+d b 9",
+        "unfollow b+d b -",
+    ];
+    assert_eq!(got["seen"], json!(steps));
+    assert_eq!(
+        (&got["heard"], &got["at"], &got["later"]),
+        (&json!(["a", "z"]), &json!({ "b": { "s": 6 } }), &json!(1))
+    );
+}
+
+/// It asks for feeds without the sign-in, a few at a time, and gets one new pass for all of them.
+#[test]
+fn the_browser_asks_for_feeds_without_the_sign_in() {
+    use serde_json::json;
+    let got = in_browser(
+        "
+        let good = 'old', passes = 0, now = 0, most = 0, busy = 2;
+        const asked = [], waits = [], cookies = new Set();
+        const give = (status, body) => new Response(JSON.stringify(body), { status });
+        globalThis.fetch = async (path, init) => {
+          const body = JSON.parse(init.body);
+          most = Math.max(most, ++now);
+          await new Promise(ok => setTimeout(ok, 2));
+          now--;
+          if (path.endsWith('/pass')) { passes++; return give(200, { pass: good }); }
+          cookies.add(init.credentials);
+          if (body.pass !== good) return give(401, { error: 'old' });
+          if (body.feed === 'busy' && busy-- > 0) return give(429, { error: 'wait' });
+          if (body.feed === 'gone') return give(404, { error: 'not in the list' });
+          if (body.feed === 'always') return give(429, { error: 'wait' });
+          asked.push(body);
+          return give(200, { title: body.feed });
+        };
+        const read = t.feedReader(async ms => { waits.push(ms); });
+        await read({ feed: 'one', show: 's' });
+        good = 'new';
+        const seen = [];
+        await t.each(['a', 'b', 'c', 'd', 'e', 'f', 'g'], async feed => { seen.push((await read({ feed })).title); });
+        const passes_after = passes, most_after = most;
+        await read({ feed: 'busy' });
+        const gone = await read({ feed: 'gone' }).catch(e => e.message);
+        const always = await read({ feed: 'always' }).catch(e => e.status);
+        const feeds = [...asked].map(b => b.feed).join('');
+        return { feeds, first: asked[0], seen: seen.sort().join(''), passes_after, most_after, gone, always, waits, cookies: [...cookies] };",
+        &json!({}),
+    );
+    assert_eq!(
+        got["first"],
+        json!({ "pass": "old", "feed": "one", "show": "s" })
+    );
+    assert_eq!(
+        (&got["seen"], &got["passes_after"], &got["most_after"]),
+        (&json!("abcdefg"), &json!(2), &json!(3))
+    );
+    assert_eq!(
+        (&got["gone"], &got["always"], &got["cookies"]),
+        (&json!("not in the list"), &json!(429), &json!(["omit"]))
+    );
+    assert_eq!(
+        got["waits"],
+        json!([1000, 2000, 1000, 2000, 3000, 4000, 5000])
+    );
 }

@@ -664,6 +664,9 @@ pub struct RateLimits {
     /// Searches and shows opened on the podcast page, per member (PODCASTS.md).
     #[serde(rename = "RL_PODCASTS", default = "default_podcasts_limit")]
     pub podcasts: Limit,
+    /// Shows that "My podcasts" asks for, per client IP: it asks for each show at each visit.
+    #[serde(rename = "RL_PODCAST_FEEDS", default = "default_podcast_feeds_limit")]
+    pub podcast_feeds: Limit,
     /// Outbound mail from a member slowed by abuse reports (`abuse`).
     #[serde(rename = "RL_SLOWED", default = "default_slowed_limit")]
     pub slowed: Limit,
@@ -697,6 +700,14 @@ fn default_drop_take_limit() -> Limit {
 fn default_media_sign_in_limit() -> Limit {
     Limit {
         limit: 20,
+        period: 60,
+    }
+}
+
+/// 600 a minute per client: some people follow hundreds of shows, and look twice.
+fn default_podcast_feeds_limit() -> Limit {
+    Limit {
+        limit: 600,
         period: 60,
     }
 }
@@ -781,6 +792,7 @@ impl Default for RateLimits {
             drop_take: default_drop_take_limit(),
             media_sign_in: default_media_sign_in_limit(),
             podcasts: default_podcasts_limit(),
+            podcast_feeds: default_podcast_feeds_limit(),
             slowed: default_slowed_limit(),
         }
     }

@@ -9,8 +9,6 @@
 
 mod app;
 mod look;
-#[cfg(test)]
-mod tests;
 mod view;
 mod work;
 
@@ -110,3 +108,6 @@ fn main() -> std::process::ExitCode {
     }
     std::process::ExitCode::SUCCESS
 }
+
+#[cfg(test)]
+mod tests;

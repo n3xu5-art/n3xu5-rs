@@ -91,6 +91,12 @@ impl Progress {
         )
     }
 
+    /// How far something is that this crate does not move.
+    pub fn at(&self, done: u64, total: u64) {
+        self.done.store(done, Ordering::Relaxed);
+        self.total.store(total, Ordering::Relaxed);
+    }
+
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }

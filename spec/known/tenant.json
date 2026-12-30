@@ -34,6 +34,12 @@
       "note": "N3XU5_IDP unset"
     },
     {
+      "file": "crates/release/src/site.rs",
+      "contains": "pub const SITE: &str = \"https://packages.n3xu5.art\"",
+      "why": "default",
+      "note": "N3XU5_FILES unset: where the app's own new versions come from, for each tenant"
+    },
+    {
       "file": "crates/site/src/config.rs",
       "contains": "\"https://sso.n3xu5.art\".into()",
       "why": "default",

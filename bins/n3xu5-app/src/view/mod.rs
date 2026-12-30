@@ -14,6 +14,7 @@ use egui::{
 use n3xu5_core::words;
 
 use crate::app::{App, Screen, Tab, Then};
+use crate::fresh::{Kind, State};
 use crate::look;
 use crate::work::Ask;
 
@@ -22,6 +23,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         look::choose(ui.ctx(), theme);
         ui.ctx().set_zoom_factor(size.scale());
     }
+    fresh(app, ui);
     if app.screen != Screen::Home {
         note(app, ui);
         CentralPanel::default().show(ui, |ui| start::show(app, ui));
@@ -149,6 +151,80 @@ fn hint(keys: &str) -> String {
     } else {
         keys.to_string()
     }
+}
+
+/// The line about a new version of this app, until the person has it or puts it away.
+fn fresh(app: &mut App, ui: &mut Ui) {
+    if let Some(why) = app.warning.clone() {
+        Panel::bottom("warning").show(ui, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button("close the warning").clicked() {
+                    app.warning = None;
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let words = RichText::new(why).color(look::of(ui).bad);
+                    let r = ui.add(egui::Label::new(words).wrap());
+                    ui.ctx().accesskit_node_builder(r.id, |node| {
+                        node.set_live(egui::accesskit::Live::Assertive);
+                    });
+                });
+            });
+        });
+    }
+    let Some(new) = app.fresh.clone() else { return };
+    let version = &new.list.version;
+    let image = matches!(new.kind, Kind::AppImage(_));
+    let says = match &new.state {
+        State::Offered => format!("n3xu5 {version} is here. You use {}.", crate::VERSION),
+        State::Coming(progress) => {
+            let (done, all) = progress.so_far();
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(200));
+            format!(
+                "n3xu5 {version} is on its way: {}%",
+                done * 100 / all.max(1)
+            )
+        }
+        State::Here(_) if image => {
+            format!("n3xu5 {version} is in its place. Close n3xu5 and open it again.")
+        }
+        State::Here(_) => format!("n3xu5 {version} is in your Downloads folder, and it is ours."),
+    };
+    Panel::bottom("fresh").show(ui, |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            match &new.state {
+                State::Offered => {
+                    if ui.button("not now").clicked() {
+                        app.fresh = None;
+                    }
+                    if main_button(ui, "get the new version").clicked() {
+                        app.get_new();
+                    }
+                }
+                State::Coming(progress) => {
+                    if ui.button("stop the new version").clicked() {
+                        progress.stop();
+                    }
+                }
+                State::Here(at) => {
+                    if ui.button("put this away").clicked() {
+                        app.fresh = None;
+                    }
+                    if !image && main_button(ui, "open the new version").clicked() {
+                        app.ask(Ask::OpenNew(Box::new(new.clone()), at.clone()));
+                    }
+                }
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let r = ui.add(egui::Label::new(says).wrap());
+                ui.ctx().accesskit_node_builder(r.id, |node| {
+                    if !matches!(new.state, State::Coming(_)) {
+                        node.set_live(egui::accesskit::Live::Polite);
+                    }
+                });
+            });
+        });
+    });
 }
 
 /// The line at the bottom. A screen reader says it when it changes.

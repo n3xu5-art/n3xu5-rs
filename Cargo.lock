@@ -3682,6 +3682,7 @@ dependencies = [
  "n3xu5-core",
  "n3xu5-member",
  "n3xu5-pgp",
+ "n3xu5-release",
  "n3xu5-site",
  "n3xu5-store",
  "n3xu5-web",
@@ -3827,6 +3828,18 @@ dependencies = [
  "sha2 0.11.1",
  "thiserror 2.0.21",
  "url",
+]
+
+[[package]]
+name = "n3xu5-release"
+version = "0.0.0"
+dependencies = [
+ "n3xu5-pgp",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

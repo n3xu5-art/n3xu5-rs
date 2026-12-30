@@ -14,6 +14,9 @@ use object_store::memory::InMemory;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt, WriteMultipart};
 
+pub mod remote;
+pub mod seal;
+
 /// A stream of an object's bytes, as `get_stream` returns it.
 pub type ChunkStream = BoxStream<'static, Result<Bytes, StoreError>>;
 
@@ -421,6 +424,13 @@ pub enum StoreError {
     /// An [`Upload`] used after it finished or was aborted; the type keeps this from happening.
     #[error("upload already ended")]
     UploadEnded,
+    /// A sealed object that doesn't open: changed, cut, or not the one its key was made for.
+    #[error("a stored object did not open")]
+    Seal,
+    #[error("a file changed length while it was read")]
+    WrongLength,
+    #[error("this server may only read from the remote store")]
+    ReadOnly,
     #[error(transparent)]
     Backend(#[from] object_store::Error),
 }

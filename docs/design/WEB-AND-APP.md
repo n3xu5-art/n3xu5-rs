@@ -37,7 +37,7 @@ request, or a short row of them.
 | | Work | Side |
 |---|---|---|
 | **W-1** | One source for the words, the colors and the sizes (`crates/core/src/words.rs`, `look.rs`). Both sides read it. The app takes the names of the website, and Drive takes small letters. Done. | both |
-| **W-2** | The app has the look of the website: Obel Mono, square corners, the same buttons. | app |
+| **W-2** | The app has the look of the website: square corners and the same buttons (done), and Obel Mono (after #175, which changes the app's fonts). | app |
 | **W-3** | The mail list on the website shows the sender first, in the member's own time, with a search. | website |
 | **W-4** | Change and delete an event on the website's normal calendar. | website |
 | **W-5** | The settings follow the member into the app. | app, one new route |
@@ -73,7 +73,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 |---|---|---|---|---|---|
 | Font | Obel Mono on each page (Nova, 2026-11-04) | the font of the toolkit, not Obel Mono | gap | W-2 | |
 | Colors | violet, dark | the same numbers, from the same place | same | | |
-| Shape | square corners, buttons with an edge and no fill | round corners, the main button is full of color | gap | W-2 | |
+| Shape | square corners, buttons with an edge and no fill | the same; the main button of a screen has a weak color behind it | same | | |
 | Names of places, buttons and labels | small letters (Nova, 2026-12-30); a full sentence has its capitals | the same names, from the same place | same | | |
 | Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "look at older messages", "show older messages", "more" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
 | Size of a file | 1 KB is 1,024 bytes | the same | same | | |

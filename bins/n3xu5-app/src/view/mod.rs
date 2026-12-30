@@ -186,16 +186,9 @@ fn note(app: &mut App, ui: &mut Ui) {
     });
 }
 
+/// The button that a person most likely wants: the only one with a color behind it.
 fn main_button(ui: &mut Ui, text: &str) -> Response {
-    let p = look::of(ui);
-    let r = ui.add(Button::new(RichText::new(text).color(p.bg).strong()).fill(p.accent));
-    if r.has_focus() {
-        // The usual edge has the button's own colour.
-        let edge = egui::Stroke::new(2.0, p.fg);
-        let outside = egui::StrokeKind::Outside;
-        ui.painter().rect_stroke(r.rect, 6.0, edge, outside);
-    }
-    r
+    ui.add(Button::new(text).fill(look::of(ui).accent.gamma_multiply(0.2)))
 }
 
 /// A named field on a line of its own.
@@ -244,7 +237,14 @@ fn with_clipboard(
     add: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
     let chosen = TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range());
+    // What a person types is text, and not a button's word.
+    let p = look::of(ui);
+    let button = ui.visuals().widgets.inactive;
+    let field = &mut ui.visuals_mut().widgets.inactive;
+    field.fg_stroke.color = p.fg;
+    field.bg_stroke.color = p.edge;
     let r = add(ui);
+    ui.visuals_mut().widgets.inactive = button;
     let other_button = ui.input(|i| i.pointer.secondary_down() || i.pointer.secondary_released());
     if (other_button || r.context_menu_opened())
         && let Some(chosen) = chosen.filter(|c| !c.is_empty())
@@ -324,11 +324,11 @@ fn row(ui: &mut Ui, height: f32, chosen: bool, says: &str) -> Response {
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 6.0, fill);
+    ui.painter().rect_filled(rect, 0.0, fill);
     if r.has_focus() {
         let edge = egui::Stroke::new(2.0, p.accent);
         let inside = egui::StrokeKind::Inside;
-        ui.painter().rect_stroke(rect, 6.0, edge, inside);
+        ui.painter().rect_stroke(rect, 0.0, edge, inside);
     }
     r
 }

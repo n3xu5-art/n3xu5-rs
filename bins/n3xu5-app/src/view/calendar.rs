@@ -125,7 +125,7 @@ fn day_cell(app: &App, ui: &mut Ui, d: Date, today: Date, size: egui::Vec2) -> b
     let edge = if d == today { p.accent } else { p.border };
     let inside = egui::StrokeKind::Inside;
     if !r.has_focus() {
-        ui.painter().rect_stroke(r.rect, 6.0, (1.0, edge), inside);
+        ui.painter().rect_stroke(r.rect, 0.0, (1.0, edge), inside);
     }
     let rect = r.rect.shrink(6.0);
     let same = d.month() == app.days.month.month();

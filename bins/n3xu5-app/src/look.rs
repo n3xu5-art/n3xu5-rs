@@ -11,6 +11,7 @@ pub struct Palette {
     pub fg: Color32,
     pub dim: Color32,
     pub accent: Color32,
+    pub accent2: Color32,
     pub ok: Color32,
     pub bad: Color32,
 }
@@ -42,6 +43,7 @@ const fn palette(p: look::Palette) -> Palette {
         fg: rgb(p.fg),
         dim: rgb(p.dim),
         accent: rgb(p.accent),
+        accent2: rgb(p.accent2),
         ok: rgb(p.ok),
         bad: rgb(p.bad),
     }
@@ -60,18 +62,19 @@ pub fn of(ui: &egui::Ui) -> &'static Palette {
 
 fn visuals(p: &Palette, base: Visuals) -> Visuals {
     let mut v = base;
-    v.override_text_color = Some(p.fg);
     v.weak_text_color = Some(p.dim);
     v.panel_fill = p.bg;
     v.window_fill = p.bg;
     v.window_stroke = Stroke::new(1.0, p.border);
-    v.extreme_bg_color = p.bg2;
+    v.extreme_bg_color = p.bg;
     v.faint_bg_color = p.bg2;
     v.hyperlink_color = p.accent;
     v.error_fg_color = p.bad;
     v.selection.bg_fill = p.accent.gamma_multiply(0.28);
     v.selection.stroke = Stroke::new(1.0, p.fg);
-    let round = CornerRadius::same(6);
+    v.window_corner_radius = CornerRadius::ZERO;
+    v.menu_corner_radius = CornerRadius::ZERO;
+    // A button is an edge and a word, as on the website.
     for w in [
         &mut v.widgets.noninteractive,
         &mut v.widgets.inactive,
@@ -79,17 +82,20 @@ fn visuals(p: &Palette, base: Visuals) -> Visuals {
         &mut v.widgets.active,
         &mut v.widgets.open,
     ] {
-        w.corner_radius = round;
-        w.fg_stroke = Stroke::new(1.0, p.fg);
-        w.bg_stroke = Stroke::new(1.0, p.edge);
-        w.weak_bg_fill = p.bg2;
+        w.corner_radius = CornerRadius::ZERO;
+        w.fg_stroke = Stroke::new(1.0, p.accent);
+        w.bg_stroke = Stroke::new(1.0, p.accent2);
+        w.weak_bg_fill = Color32::TRANSPARENT;
         w.bg_fill = p.bg2;
         w.expansion = 0.0;
     }
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.fg);
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
     // What has the keyboard, or the pointer, is plain to see.
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0, p.fg);
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent);
     v.widgets.hovered.weak_bg_fill = p.accent.gamma_multiply(0.12);
+    v.widgets.active.fg_stroke = Stroke::new(1.0, p.fg);
     v.widgets.active.bg_stroke = Stroke::new(2.0, p.accent);
     v.widgets.active.weak_bg_fill = p.accent.gamma_multiply(0.2);
     v

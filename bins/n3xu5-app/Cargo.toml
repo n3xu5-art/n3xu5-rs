@@ -10,12 +10,23 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-iced = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+jiff = { workspace = true }
 n3xu5-member = { workspace = true }
+pollster = { workspace = true }
+rfd = { workspace = true }
 
-# Only for `examples/playground.rs`, the test member's server.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { workspace = true, features = ["glow", "wayland", "x11"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+eframe = { workspace = true, features = ["wgpu"] }
+
+# Mostly for `examples/playground`, the test member's server, which `tests/daily.rs` uses too.
 [dev-dependencies]
 axum = { workspace = true }
+egui_kittest = { workspace = true }
 base64 = { workspace = true }
 n3xu5-client = { workspace = true }
 n3xu5-pgp = { workspace = true }
@@ -23,6 +34,7 @@ n3xu5-store = { workspace = true }
 n3xu5-web = { workspace = true }
 pgp = { workspace = true }
 rand = { workspace = true }
+reqwest = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true }

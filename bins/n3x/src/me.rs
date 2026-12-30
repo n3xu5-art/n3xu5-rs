@@ -103,7 +103,8 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             Ok(())
         }
         MeCmd::Files { cmd: None } => {
-            for f in unlocked(&eps, keep)?.files()? {
+            let drive = unlocked(&eps, keep)?.drive()?;
+            for f in drive.files.into_iter().filter(|f| !f.trashed) {
                 let name = f.name.unwrap_or_else(|| "(unreadable)".into());
                 println!("{} {} {}", f.id, f.size, printable(&name));
             }
@@ -112,7 +113,7 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
         MeCmd::Files {
             cmd: Some(FilesCmd::Get { id, path }),
         } => {
-            let plain = unlocked(&eps, keep)?.file(*id)?;
+            let plain = unlocked(&eps, keep)?.download(*id, &Default::default())?;
             write_new(path, &plain)?;
             println!("wrote {}", path.display());
             Ok(())
@@ -134,13 +135,15 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .ok_or_else(|| anyhow!("{} has no file name", path.display()))?;
-            let id = unlocked(&eps, keep)?.upload(name, &bytes)?;
+            let id = unlocked(&eps, keep)?.upload(name, &bytes, None, &Default::default())?;
             println!("uploaded {}", id);
             Ok(())
         }
         MeCmd::Mail { cmd: None } => {
-            for m in unlocked(&eps, keep)?.mail()? {
-                println!("{} {}", m.id, m.size);
+            for m in unlocked(&eps, keep)?.letters()? {
+                let new = if m.read { ' ' } else { '*' };
+                let (from, subject) = (printable(&m.from), printable(&m.subject));
+                println!("{}{new} {from}: {subject}", m.id);
             }
             Ok(())
         }
@@ -148,7 +151,17 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             cmd: Some(MailCmd::Read { id }),
         } => {
             let open = unlocked(&eps, keep)?;
-            print!("{}", printable(&open.message(*id)?));
+            let letter = open.letter(*id)?;
+            for (what, text) in [
+                ("Subject", &letter.subject),
+                ("From", &letter.from),
+                ("Date", &letter.date),
+            ] {
+                if !text.is_empty() {
+                    println!("{what}: {}", printable(text));
+                }
+            }
+            println!("\n{}", printable(&letter.body));
             let attachments = open.attachments(*id)?;
             if !attachments.is_empty() {
                 println!("attachments:");

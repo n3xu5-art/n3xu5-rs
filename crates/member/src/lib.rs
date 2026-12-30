@@ -10,7 +10,10 @@
 //! data key is kept sealed under a key the server holds on the session's row, so it ends with the
 //! session, or at [`Member::lock`].
 
+mod calendar;
+mod drive;
 mod keep;
+mod mail;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read as _, Write as _};
@@ -23,12 +26,17 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use n3xu5_client::KeyInfo;
 use sha2::{Digest as _, Sha256};
 
+pub use calendar::{Calendar, Event, Happening, Kept, REPEATS, civil, seconds};
+pub use drive::{Drive, File, Folder, Item, Progress};
 pub use keep::Keep;
+pub use mail::{Letter, MailAct, Opened, address_of, name_of};
 
 /// The public client native apps sign in as.
 const CLIENT_ID: &str = "n3x";
 const SESSION: &str = "session";
 const UNLOCK: &str = "unlock";
+/// The member's number, which their own calendar is named by.
+const MEMBER: &str = "member";
 
 #[derive(Debug, thiserror::Error)]
 pub enum MemberError {
@@ -92,8 +100,8 @@ fn base(value: &str) -> String {
     }
 }
 
-/// How long a small answer may take. A file has no such limit ([`Member::transfer`]): how long it
-/// takes is up to its size and the line.
+/// How long a small answer may take. A file has no such limit: how long it takes is up to
+/// its size and the line.
 const ANSWER: Duration = Duration::from_secs(60);
 
 fn http_client() -> Result<reqwest::blocking::Client> {
@@ -314,7 +322,7 @@ impl SignIn {
         let id_token = tokens["id_token"]
             .as_str()
             .ok_or_else(|| fail("the token response has no id_token"))?;
-        check_nonce(id_token, &self.nonce)?;
+        let id = check_id_token(id_token, &self.nonce)?;
 
         let response = http
             .post(format!("{}/auth/native", self.eps.site))
@@ -328,12 +336,14 @@ impl SignIn {
             .as_str()
             .ok_or_else(|| fail("the site returned no session token"))?;
         let _ = self.keep.delete(UNLOCK);
+        self.keep.put(MEMBER, id.to_string().as_bytes())?;
         self.keep.put(SESSION, token.as_bytes())?;
         Ok(Member {
             eps: self.eps,
             keep: self.keep,
             http,
             token: token.to_string(),
+            id,
         })
     }
 }
@@ -381,8 +391,9 @@ fn respond(stream: &mut TcpStream, status: u16, line: &str) {
     let _ = stream.flush();
 }
 
-/// The ID token's `nonce` must be this sign-in's. The site verifies the signature.
-fn check_nonce(id_token: &str, nonce: &str) -> Result<()> {
+/// The ID token's `nonce` must be this sign-in's. The site verifies the signature. Gives the
+/// member's number.
+fn check_id_token(id_token: &str, nonce: &str) -> Result<i64> {
     let claims = id_token
         .split('.')
         .nth(1)
@@ -392,12 +403,19 @@ fn check_nonce(id_token: &str, nonce: &str) -> Result<()> {
     if claims["nonce"].as_str() != Some(nonce) {
         return Err(fail("the ID token's nonce doesn't match this sign-in"));
     }
-    Ok(())
+    claims["sub"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| fail("the ID token doesn't say who signed in"))
+}
+
+fn host_of(origin: &str) -> &str {
+    origin.split_once("://").map_or(origin, |(_, h)| h)
 }
 
 /// Why a request got no answer, without the address it went to, which carries sealed names.
 fn unsent(origin: &str, e: &reqwest::Error) -> MemberError {
-    let host = origin.split_once("://").map_or(origin, |(_, h)| h);
+    let host = host_of(origin);
     if e.is_builder() {
         return fail(format!("{host} is not an address the app can use"));
     }
@@ -423,39 +441,58 @@ pub struct Member {
     keep: Keep,
     http: reqwest::blocking::Client,
     token: String,
+    id: i64,
 }
 
 impl Member {
+    /// The member's number at the site, to tell one account from another.
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
     /// The session kept from an earlier sign-in, if any.
     pub fn load(eps: &Endpoints, keep: Keep) -> Result<Option<Member>> {
-        let Some(token) = keep.get(SESSION)? else {
+        // One kept before the member's number was needs a new sign-in, which a day needs anyway.
+        let (Some(token), Some(id)) = (keep.get(SESSION)?, keep.get(MEMBER)?) else {
             return Ok(None);
         };
+        let id = std::str::from_utf8(&id).ok().and_then(|s| s.parse().ok());
+        let id = id.ok_or_else(|| fail("the kept session is damaged"))?;
         let token = String::from_utf8(token).map_err(|_| fail("the kept session is damaged"))?;
         Ok(Some(Member {
             eps: eps.clone(),
             keep,
             http: http_client()?,
             token,
+            id,
         }))
     }
 
-    /// Send a request to the site and take its answer, or say what went wrong. A 401 is the end of
-    /// the session, so what was kept of it goes too, and the next start asks for a sign-in.
-    fn send(
+    /// Send a request to the site as this member. A 401 is the end of the session, so what was kept
+    /// of it goes too, and the next start asks for a sign-in.
+    fn answer(
         &self,
-        path: &str,
         request: reqwest::blocking::RequestBuilder,
     ) -> Result<reqwest::blocking::Response> {
         let response = request
             .bearer_auth(&self.token)
             .send()
             .map_err(|e| unsent(&self.eps.site, &e))?;
-        let status = response.status();
-        if status == reqwest::StatusCode::UNAUTHORIZED {
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             self.forget();
             return Err(MemberError::SignedOut);
         }
+        Ok(response)
+    }
+
+    /// [`Member::answer`], when it's a yes, or what went wrong in words.
+    fn send(
+        &self,
+        path: &str,
+        request: reqwest::blocking::RequestBuilder,
+    ) -> Result<reqwest::blocking::Response> {
+        let response = self.answer(request)?;
+        let status = response.status();
         if status.is_success() {
             return Ok(response);
         }
@@ -488,20 +525,25 @@ impl Member {
         Ok(body.to_vec())
     }
 
-    /// A file on its way up, however long it takes.
-    fn post_bytes(&self, path: &str, body: Vec<u8>) -> Result<serde_json::Value> {
-        let request = self
-            .http
-            .post(self.url(path))
-            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-            .body(body);
-        json_of(self.send(path, request)?, path)
+    fn post_json(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value> {
+        self.json(self.http.post(self.url(path)), path, &body)
     }
 
-    fn post_json(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value> {
-        let request = self
-            .http
-            .post(self.url(path))
+    fn put_json(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value> {
+        self.json(self.http.put(self.url(path)), path, &body)
+    }
+
+    fn delete_json(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value> {
+        self.json(self.http.delete(self.url(path)), path, &body)
+    }
+
+    fn json(
+        &self,
+        request: reqwest::blocking::RequestBuilder,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let request = request
             .timeout(ANSWER)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body.to_string());
@@ -517,6 +559,12 @@ impl Member {
         Ok(SendReport {
             encrypted: reply["encrypted"].as_bool().unwrap_or(false),
         })
+    }
+
+    /// Whether a letter to this address would be encrypted to the person's own key.
+    pub fn can_encrypt(&self, to: &str) -> Result<bool> {
+        let reply = self.post_json("/api/mail/preview", serde_json::json!({ "to": to }))?;
+        Ok(reply["hasKey"].as_bool().unwrap_or(false))
     }
 
     pub fn key_info(&self) -> Result<KeyInfo> {
@@ -581,6 +629,7 @@ impl Member {
             member: self.clone(),
             info,
             udk,
+            outsides: Default::default(),
         }
     }
 
@@ -611,35 +660,8 @@ impl Member {
 
 // ── with the keys open ───────────────────────────────────
 
-pub struct FileEntry {
-    pub id: i64,
-    pub size: i64,
-    /// `None` when the name doesn't decrypt.
-    pub name: Option<String>,
-}
-
-pub struct MailEntry {
-    pub id: i64,
-    pub size: i64,
-}
-
-/// One event in the member's calendar, as the client needs it. `starts_at` and `ends_at` are
-/// epoch seconds (UTC), from the same `SELECT *` rows `/api/cal/events` returns.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EventEntry {
-    pub id: i64,
-    pub title: String,
-    pub starts_at: i64,
-    /// `None` for an event with no end.
-    pub ends_at: Option<i64>,
-    pub project: String,
-    pub visibility: String,
-    /// The member's own answer, when the calendar includes it.
-    pub my_rsvp: Option<String>,
-}
-
 /// One attachment on a message, with its name decrypted from `enc_meta`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attachment {
     pub id: i64,
     /// The sender's file name, or `"attachment"` when its metadata can't be read.
@@ -721,155 +743,13 @@ pub struct Unlocked {
     member: Member,
     info: KeyInfo,
     udk: [u8; 32],
+    /// The sender and subject of each letter opened so far.
+    outsides: std::sync::Mutex<BTreeMap<i64, (String, String)>>,
 }
 
 impl Unlocked {
     pub fn member(&self) -> &Member {
         &self.member
-    }
-
-    pub fn files(&self) -> Result<Vec<FileEntry>> {
-        let list = self.member.get_json("/api/files")?;
-        Ok(list["files"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-            .iter()
-            .map(|f| FileEntry {
-                id: f["id"].as_i64().unwrap_or_default(),
-                size: f["size"].as_i64().unwrap_or_default(),
-                name: f["name_ct"]
-                    .as_str()
-                    .and_then(b64_decode)
-                    .and_then(|blob| n3xu5_client::open_blob(&self.udk, &blob).ok())
-                    .and_then(|plain| String::from_utf8(plain).ok()),
-            })
-            .collect())
-    }
-
-    pub fn file(&self, id: i64) -> Result<Vec<u8>> {
-        let blob = self.member.get_bytes(&format!("/api/files/dl?id={id}"))?;
-        Ok(n3xu5_client::open_blob(&self.udk, &blob)?)
-    }
-
-    /// Add a file: seal its name and its body under the data key, then upload the ciphertext.
-    /// The server only ever sees the sealed bytes.
-    pub fn upload(&self, name: &str, bytes: &[u8]) -> Result<i64> {
-        let name_ct = URL_SAFE_NO_PAD.encode(n3xu5_client::seal_blob(&self.udk, name.as_bytes())?);
-        let body = n3xu5_client::seal_blob(&self.udk, bytes)?;
-        let reply = self
-            .member
-            .post_bytes(&format!("/api/files?name={name_ct}"), body)?;
-        reply["id"]
-            .as_i64()
-            .ok_or_else(|| fail("the upload reply has no id"))
-    }
-
-    pub fn mail(&self) -> Result<Vec<MailEntry>> {
-        let list = self.member.get_json("/api/mail/list")?;
-        Ok(list
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-            .iter()
-            .map(|m| MailEntry {
-                id: m["id"].as_i64().unwrap_or_default(),
-                size: m["size"].as_i64().unwrap_or_default(),
-            })
-            .collect())
-    }
-
-    pub fn message(&self, id: i64) -> Result<String> {
-        let blob = self.member.get_bytes(&format!("/api/mail/obj?id={id}"))?;
-        let key = self.mail_key()?;
-        n3xu5_pgp::decrypt_text(&blob, &key, "").map_err(|_| fail("that message doesn't decrypt"))
-    }
-
-    /// The member's events from now on, soonest first (the calendar includes the last day too).
-    pub fn events(&self) -> Result<Vec<EventEntry>> {
-        let list = self.member.get_json("/api/cal/events")?;
-        Ok(list
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-            .iter()
-            .map(|e| EventEntry {
-                id: e["id"].as_i64().unwrap_or_default(),
-                title: e["title"].as_str().unwrap_or_default().to_string(),
-                starts_at: e["starts_at"].as_i64().unwrap_or_default(),
-                ends_at: e["ends_at"].as_i64(),
-                project: e["project"].as_str().unwrap_or_default().to_string(),
-                visibility: e["visibility"].as_str().unwrap_or_default().to_string(),
-                my_rsvp: e["my_rsvp"].as_str().map(str::to_string),
-            })
-            .collect())
-    }
-
-    /// Answer an event: `going`, `maybe` or `no`. The server keeps it against this member.
-    pub fn rsvp(&self, event_id: i64, stance: &str) -> Result<()> {
-        let reply = self.member.post_json(
-            "/api/cal/action",
-            serde_json::json!({
-                "action": "rsvp",
-                "event_id": event_id,
-                "rsvp": stance,
-            }),
-        )?;
-        if reply["ok"].as_bool() == Some(true) {
-            Ok(())
-        } else {
-            Err(fail("the calendar refused that answer"))
-        }
-    }
-
-    /// A message's attachments, each with its name decrypted from `enc_meta`. One whose metadata
-    /// can't be read is still listed, as `attachment`.
-    pub fn attachments(&self, message_id: i64) -> Result<Vec<Attachment>> {
-        let list = self
-            .member
-            .get_json(&format!("/api/mail/attachments?id={message_id}"))?;
-        let key = self.mail_key()?;
-        Ok(list
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-            .iter()
-            .map(|a| {
-                let meta = a["enc_meta"]
-                    .as_str()
-                    .and_then(|m| n3xu5_pgp::decrypt_text(m.as_bytes(), &key, "").ok())
-                    .and_then(|plain| serde_json::from_str::<serde_json::Value>(&plain).ok());
-                Attachment {
-                    id: a["id"].as_i64().unwrap_or_default(),
-                    name: meta
-                        .as_ref()
-                        .and_then(|m| m["name"].as_str())
-                        .filter(|name| !name.is_empty())
-                        .unwrap_or("attachment")
-                        .to_string(),
-                    kind: meta
-                        .as_ref()
-                        .and_then(|m| m["type"].as_str())
-                        .unwrap_or("")
-                        .to_string(),
-                    size: a["size"].as_i64().unwrap_or_default(),
-                }
-            })
-            .collect())
-    }
-
-    /// Download and decrypt one attachment's bytes.
-    pub fn attachment(&self, id: i64) -> Result<Vec<u8>> {
-        let blob = self.member.get_bytes(&format!("/api/mail/obj?id={id}"))?;
-        let key = self.mail_key()?;
-        n3xu5_pgp::decrypt_binary(&blob, &key, "")
-            .map_err(|_| fail("that attachment doesn't decrypt"))
-    }
-
-    fn mail_key(&self) -> Result<n3xu5_pgp::SecretCert> {
-        let armored = n3xu5_client::data_private_key(&self.udk, &self.info)?;
-        n3xu5_pgp::SecretCert::from_armored(&armored)
-            .map_err(|_| fail("the mail key can't be read"))
     }
 }
 
@@ -1023,9 +903,11 @@ mod tests {
                 keep: Keep::for_site("test"),
                 http: http_client().expect("an HTTP client"),
                 token: "test-token".to_string(),
+                id: 7,
             },
             info: KeyInfo::default(),
             udk: [0u8; 32],
+            outsides: Default::default(),
         }
     }
 
@@ -1071,14 +953,20 @@ mod tests {
         assert!(matches!(e, MemberError::SignedOut), "{e}");
 
         let (eps, _) = site_answering("502 Bad Gateway", "<html>");
-        let e = unlocked(eps).upload("a secret name", b"x").err().unwrap();
+        let e = unlocked(eps)
+            .upload("a secret name", b"x", None, &Default::default())
+            .err()
+            .unwrap();
         assert_eq!(
             e.to_string(),
             "n3xu5 answered 502 Bad Gateway to /api/files"
         );
 
         let (eps, _) = site_answering("413 Payload Too Large", r#"{"error":"over quota"}"#);
-        let e = unlocked(eps).upload("big", b"x").err().unwrap();
+        let e = unlocked(eps)
+            .upload("big", b"x", None, &Default::default())
+            .err()
+            .unwrap();
         assert_eq!(e.to_string(), "over quota");
     }
 
@@ -1090,7 +978,10 @@ mod tests {
             .local_addr()
             .unwrap();
         let eps = Endpoints::new(&format!("http://{gone}"), "x");
-        let e = unlocked(eps).upload("a secret name", b"x").err().unwrap();
+        let e = unlocked(eps)
+            .upload("a secret name", b"x", None, &Default::default())
+            .err()
+            .unwrap();
         assert!(
             matches!(&e, MemberError::Offline(host) if *host == gone.to_string()),
             "{e}"
@@ -1109,44 +1000,5 @@ mod tests {
         ] {
             assert!(open_in_browser(bad).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn events_read_the_calendar_list() {
-        let (eps, seen) = fake_site(
-            r#"[{"id":7,"title":"standup","starts_at":1700000000,"ends_at":1700000600,"project":"coop","visibility":"crew","my_rsvp":"maybe"}]"#,
-        );
-        let events = unlocked(eps).events().expect("the events");
-        assert_eq!(
-            events,
-            vec![EventEntry {
-                id: 7,
-                title: "standup".to_string(),
-                starts_at: 1_700_000_000,
-                ends_at: Some(1_700_000_600),
-                project: "coop".to_string(),
-                visibility: "crew".to_string(),
-                my_rsvp: Some("maybe".to_string()),
-            }]
-        );
-        let request = seen.lock().unwrap().join("");
-        assert!(request.starts_with("GET /api/cal/events "), "{request}");
-    }
-
-    #[test]
-    fn rsvp_posts_the_answer() {
-        let (eps, seen) = fake_site(r#"{"ok":true,"actions":[]}"#);
-        unlocked(eps).rsvp(7, "going").expect("the answer");
-        let request = seen.lock().unwrap().join("");
-        assert!(request.starts_with("POST /api/cal/action "), "{request}");
-        assert!(request.contains("\"event_id\":7"), "{request}");
-        assert!(request.contains("\"rsvp\":\"going\""), "{request}");
-    }
-
-    #[test]
-    fn rsvp_reports_a_refusal() {
-        let (eps, _seen) = fake_site(r#"{"ok":false}"#);
-        let error = unlocked(eps).rsvp(7, "no").expect_err("a refusal");
-        assert!(error.to_string().contains("refused that answer"), "{error}");
     }
 }

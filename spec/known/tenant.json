@@ -23,13 +23,13 @@
     },
     {
       "file": "bins/n3xu5-app/src/main.rs",
-      "contains": "unwrap_or_else(|_| \"n3xu5.art\"",
+      "contains": "unwrap_or_else(|| \"n3xu5.art\"",
       "why": "default",
       "note": "N3XU5_SITE unset"
     },
     {
       "file": "bins/n3xu5-app/src/main.rs",
-      "contains": "unwrap_or_else(|_| \"sso.n3xu5.art\"",
+      "contains": "unwrap_or_else(|| \"sso.n3xu5.art\"",
       "why": "default",
       "note": "N3XU5_IDP unset"
     },

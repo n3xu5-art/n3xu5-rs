@@ -1,12 +1,4 @@
-//! A whole n3xu5 on this computer, with one member who has mail, files and events, to try the
-//! desktop app against. Nothing leaves the computer, and everything is gone when it stops.
-//!
-//! ```text
-//! cargo run -p n3xu5-app --example playground      # then, in another terminal, what it prints
-//! ```
-//!
-//! `--new` starts the member as somebody who has only just joined: no mail, no files, and no keys,
-//! because the browser makes those the first time mail or Drive is opened.
+//! The playground's server and the member's things in it, which `tests/daily.rs` uses too.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -21,38 +13,38 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-const PORT: u16 = 8099;
 /// The seed's own test member (`scenarios/seed.json`).
-const HANDLE: &str = "carol";
-const PASSWORD: &str = "correct-horse-battery";
+pub const HANDLE: &str = "carol";
+pub const PASSWORD: &str = "correct-horse-battery";
 
-type Failure = Box<dyn std::error::Error>;
+pub type Failure = Box<dyn std::error::Error>;
 
-#[tokio::main]
-async fn main() -> Result<(), Failure> {
-    let new = std::env::args().any(|a| a == "--new");
-    let state = AppState::build(config()?).await?;
-    if !new {
+/// Start it, with the member's keys and things when `furnished`. Port 0 takes a free one.
+pub async fn serve(
+    port: u16,
+    furnished: bool,
+) -> Result<(u16, tokio::task::JoinHandle<()>, AppState), Failure> {
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    let port = listener.local_addr()?.port();
+    let state = AppState::build(config(port)?).await?;
+    if furnished {
         furnish(&state).await?;
     }
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
-    println!(
-        "n3xu5 is at http://127.0.0.2:{PORT} until you press Ctrl+C.\n\n  \
-         N3XU5_KEEP=files N3XU5_SITE=http://127.0.0.2:{PORT} N3XU5_IDP=http://127.0.0.1:{PORT} \
-         cargo run -p n3xu5-app\n\nSign in as {HANDLE}, password {PASSWORD}. The same password unlocks."
-    );
-    axum::serve(listener, n3xu5_web::router(state)).await?;
-    Ok(())
+    let router = n3xu5_web::router(state.clone());
+    let running = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    Ok((port, running, state))
 }
 
 /// The IdP on one loopback address and the co-op on another, so `Host` picks the tenant.
-fn config() -> Result<Config, Failure> {
+fn config(port: u16) -> Result<Config, Failure> {
     let mut seed: Value = serde_json::from_str(&std::fs::read_to_string(format!(
         "{ROOT}/scenarios/seed.json"
     ))?)?;
     for client in seed["oidc_clients"].as_array_mut().into_iter().flatten() {
         if client["client_id"] == "n3xu5-apex" {
-            client["redirects"] = json!([format!("http://127.0.0.2:{PORT}/auth/callback")]);
+            client["redirects"] = json!([format!("http://127.0.0.2:{port}/auth/callback")]);
         }
     }
     if let Some(clients) = seed["oidc_clients"].as_array_mut() {
@@ -61,7 +53,10 @@ fn config() -> Result<Config, Failure> {
                             "label": "n3x", "first_party": true}),
         );
     }
-    let path = std::env::temp_dir().join(format!("n3xu5-playground-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "n3xu5-playground-{}-{port}.json",
+        std::process::id()
+    ));
     std::fs::write(&path, seed.to_string())?;
     Ok(Config::from_toml(&format!(
         r#"
@@ -71,16 +66,19 @@ fn config() -> Result<Config, Failure> {
         seed = "{seed}"
         [[tenant]]
         domain = "127.0.0.1"
-        origin = "http://127.0.0.1:{PORT}"
+        origin = "http://127.0.0.1:{port}"
         kind = "idp"
         email_domain = "example.test"
         [[tenant]]
         domain = "127.0.0.2"
-        origin = "http://127.0.0.2:{PORT}"
+        origin = "http://127.0.0.2:{port}"
         kind = "coop"
         idp = "127.0.0.1"
         sso_client = "n3xu5-apex"
         native_client = "n3x"
+        # A member has an address only where mail can arrive. Test mode keeps what is sent.
+        [mail_bridge]
+        public_key = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=" # RFC 8032's first test key
         "#,
         seed = path.display()
     ))?)

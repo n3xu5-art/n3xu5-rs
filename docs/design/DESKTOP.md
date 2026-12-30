@@ -68,6 +68,20 @@ computer has none, the app must say so in words and not close.
 **What stays:** the rule that the window never holds key material, that each blocking call runs on its own
 thread, and that the state can be tested with no server and no window.
 
+**What the new window does not do yet:**
+
+- It draws only the letters that its fonts have. Latin, Greek and Cyrillic are there. Chinese, Japanese,
+  Korean, Arabic, Hebrew and Indic letters show as empty boxes. The app must use the fonts of the system. This
+  comes before we call the app ready for everybody.
+- On Windows and Mac the clock always has 12 hours, and the week always starts on Sunday.
+- The mail trash has Undo, but no list. The server has no route that lists it.
+- On a calendar that is not sealed, events of other people that started before yesterday do not show, repeats
+  included. `/api/cal/events` does not send them.
+- The app repeats an event at the same clock time through a change to summer time, as `/cal/sealed` does. The
+  `/cal` page and the feeds repeat it at the same UTC time, so they are one hour wrong for half of the year.
+
+The last three need a change in the server, in one small pull request for a deploy day.
+
 ## 4. Big files: the shape (design comes before code)
 
 Today a file is one sealed piece: `IV || AES-256-GCM(data key, body)`. A reader must hold all of it before

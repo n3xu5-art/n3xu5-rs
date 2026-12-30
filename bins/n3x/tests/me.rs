@@ -537,7 +537,7 @@ fn the_me_commands_work_against_a_live_instance() {
     assert!(read.status.success(), "{}", stderr(&read));
     let read_text = stdout(&read);
     assert!(
-        read_text.starts_with(MAIL_BODY),
+        read_text.contains(MAIL_BODY),
         "read: {read_text}\nstderr: {}",
         stderr(&read)
     );

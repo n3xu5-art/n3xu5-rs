@@ -60,8 +60,7 @@ const SHELL: &str = "<div class=\"drive\" id=\"drive\">
 </div>
 <input id=\"drive-files\" type=\"file\" multiple hidden>
 <input id=\"drive-folder\" type=\"file\" webkitdirectory hidden>
-<dialog id=\"drive-dialog\" class=\"drive-dialog\"></dialog>
-<script src=\"/drive.mjs\" type=\"module\"></script>";
+<dialog id=\"drive-dialog\" class=\"drive-dialog\"></dialog>";
 
 async fn page(app: App, State(state): State<AppState>) -> Response {
     let Some(sess) = app.session.as_ref() else {
@@ -79,8 +78,10 @@ async fn page(app: App, State(state): State<AppState>) -> Response {
     let (office, csp) = super::files::office_panel(&state, app.site.domain(), sess, true)
         .unwrap_or_else(|| (String::new(), crate::headers::PAGE_CSP.to_string()));
     let body = format!(
-        "<h1 class=\"drive-title\">drive</h1>{unlock}{office}{SHELL}",
+        "<h1 class=\"drive-title\">drive</h1>{unlock}{office}{SHELL}
+<script src=\"/drive.mjs\" type=\"module\" id=\"drive-module\" data-max-upload=\"{most}\"></script>",
         unlock = super::unlock_panel(sess),
+        most = state.0.config.limits.files.max_upload_bytes,
     );
     let mut response = super::doc("drive", &body, StatusCode::OK, Some(sess), "");
     if let Ok(v) = axum::http::HeaderValue::from_str(&csp) {

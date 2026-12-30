@@ -39,7 +39,7 @@ Priorities: **P1** a newcomer notices within a day; **P2** within a month; **P3*
 | Edit office documents | have (WordCraft, RS-70) | GridCraft, DeckCraft, PdfCraft next; LibreOffice as the desktop option (D-24) | P1 |
 | **Folders** | **no**: a flat list | folders as encrypted metadata (the files-explorer spec's manifest) | P1 |
 | Previews (images, PDF, text, audio, video) | no | decrypt and preview in the page | P1 |
-| **Drag and drop upload, progress, big files** | button upload, one shot, 100 MB cap, buffered in RAM | chunked uploads with progress; stream to disk (also the review's memory risk) | P1 |
+| **Drag and drop upload, progress, big files** | button, folder, and drag and drop; one request for each file; the operator sets the limit; the server writes to disk during the upload | show progress; continue an upload that stopped | P1 |
 | Trash and restore | no: delete is permanent | a trash with a retention window | P1 |
 | Versions | no (saving over replaces) | keep the last N versions | P2 |
 | **Share with members** | no | group-key folders (files-explorer round 6) | P1 |

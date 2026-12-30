@@ -28,6 +28,11 @@ clippy:
 test:
     #!/usr/bin/env bash
     set -euo pipefail
+    if [ ! -e reference/workers/auth/src/index.js ]; then
+        echo "test: no ./reference (the old JavaScript site, which is not public): the tests that compare with it do not run"
+        exec cargo nextest run --workspace --features n3xu5-oidc-rp/http --no-tests=pass \
+            -E 'not (package(n3xu5-web) & binary(parity)) and not test(the_patched_reference_email_gate_delivers_end_to_end)'
+    fi
     parity="${PARITY:-}"
     if [ -z "$parity" ]; then
         changed=$( (git diff --name-only HEAD; git ls-files --others --exclude-standard) | sort -u)
@@ -154,7 +159,8 @@ ref-serve:
 serve-test:
     cargo run -q -p n3xu5d -- --config n3xu5d.test.toml
 
-# The scenarios on both servers, each started on a free port and stopped after (in `check`).
+# The scenarios on both servers, each started on a free port and stopped after (in `check`). Without
+# ./reference, on n3xu5d only.
 scenarios:
     scripts/smoke-both.sh
 

@@ -22,6 +22,7 @@
 
 use axum::http::StatusCode;
 use axum::response::Response;
+use jiff::tz::{Offset, TimeZone};
 use sqlx::SqlitePool;
 
 use super::{Ev, FEED_HINT, MONTHS, esc, expand, fmt_when, jsdate, query_param, visible};
@@ -762,16 +763,14 @@ pub(super) async fn page(
 
     let (from, to) = (p.start - off_s, end - off_s);
     let rows = visible(db, Caller::of(Some(sess)), "AND starts_at < ?", &[to]).await?;
+    // Without the setting there is only the distance from UTC that the script gave.
+    let zone = TimeZone::get(&sess.time_zone).unwrap_or_else(|_| {
+        Offset::from_seconds(i32::try_from(off_s).unwrap_or_default())
+            .map_or(TimeZone::UTC, TimeZone::fixed)
+    });
     let mut hits = Vec::new();
     for ev in &rows {
-        let instances = if ev.recurrence.as_deref().is_some_and(|r| !r.is_empty()) {
-            // Instances that began before `from` but run into the period count too.
-            let dur = ev.ends_at.filter(|&e| e != 0).unwrap_or(ev.starts_at) - ev.starts_at;
-            expand(ev, from - dur.max(0), to)
-        } else {
-            vec![ev.clone()]
-        };
-        for inst in instances {
+        for inst in expand(ev, from, to, &zone) {
             let s = inst.starts_at;
             let e = inst.ends_at.filter(|&e| e != 0).unwrap_or(s);
             let h = Hit {
@@ -849,7 +848,7 @@ pub(super) async fn page(
             "<li><a href=\"{}\">{}</a> <span class=\"hint\">{}</span></li>",
             event_href(h, off),
             esc(&h.ev.title),
-            fmt_when(h.start - off_s, sess.clock_24h)
+            fmt_when(h.start - off_s, sess.clock_24h, &zone)
         ));
     }
     if hits.len() > shown.len() {

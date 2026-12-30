@@ -13,6 +13,7 @@ pub mod policy;
 pub mod roles;
 pub mod security;
 pub mod sites;
+pub mod when;
 pub mod words;
 
 pub use error::CoreError;

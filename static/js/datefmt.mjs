@@ -124,6 +124,22 @@ function utcFrom(wall, zone) {
   return new Date(t).toISOString();
 }
 
+// The calendar puts an event on its day in the member's zone. Without the setting, only the browser
+// knows the zone: say it one time, and take it along to the next page.
+if (!prefs.time_zone && document.querySelector('[data-ask-zone]')) {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const here = new URL(location.href);
+  if (zone && zone !== 'UTC' && here.searchParams.get('tz') !== zone) {
+    here.searchParams.set('tz', zone);
+    location.replace(here.href);
+  }
+  for (const a of document.querySelectorAll('a[href^="/cal/?"]')) {
+    const to = new URL(a.href);
+    to.searchParams.set('tz', zone);
+    a.href = to.href;
+  }
+}
+
 // A field that has a time already: the server wrote it in UTC, and a member reads their own zone.
 for (const field of document.querySelectorAll('input[type="datetime-local"][data-unix]')) {
   try {

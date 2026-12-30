@@ -20,7 +20,9 @@ const PORT = 9515;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const children = [];
 const start = (command, args) => {
-  const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'inherit'] });
+  // Not in UTC, so a day in the wrong zone shows.
+  const env = { ...process.env, TZ: 'America/New_York' };
+  const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'inherit'], env });
   child.on('error', (e) => { console.error(command, e.message); process.exit(1); });
   children.push(child);
 };
@@ -78,6 +80,8 @@ const press = async (label, css) => click(await control(label, css));
 const sees = (words, css = 'body') => until(`the words "${words}"`, async () => {
   for (const e of await all(css)) if ((await text(e)).includes(words)) return true;
 });
+/** With scripts, a page of the calendar opens again in the browser's own time zone. */
+const zoned = async () => js && until('the time zone in the address', async () => (await wd('GET', '/url')).includes('tz=America%2FNew_York'));
 const picture = async (what) => {
   if (!pictures) return;
   fs.mkdirSync(pictures, { recursive: true });
@@ -124,6 +128,7 @@ async function both() {
   });
   await step('make an event', async () => {
     await go(SITE + '/cal/?view=list');
+    await zoned();
     await sees('Dinner with Rosa');
     await type(await one('[name=title]'), 'Tea with Sam');
     const soon = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
@@ -135,6 +140,7 @@ async function both() {
     const typed = await wd('GET', `/element/${starts}/property/value`);
     if (typed !== soon + 'T17:00') throw new Error(`the field for the start holds "${typed}"`);
     await click(await one('form[action="/cal/event"] input[type=submit]'));
+    await zoned();
     await sees('Tea with Sam');
     await named(CONTROLS + ', input, textarea, select');
     await picture('calendar-list');
@@ -142,6 +148,7 @@ async function both() {
   await step('change the event, then delete it', async () => {
     // The site shows the month now. An event there opens the list, where it can change.
     await press('Tea with Sam');
+    await zoned();
     await press('change Tea with Sam');
     const title = await one('[name=title]');
     // The day and the time come back as they were typed, in the same zone.
@@ -151,6 +158,7 @@ async function both() {
     await type(title, 'Coffee with Sam');
     await named(CONTROLS + ', input:not([type=hidden]), textarea, select');
     await click(await one('form[action="/cal/change"] input[type=submit]'));
+    await zoned();
     await sees('Coffee with Sam');
     await press('change Coffee with Sam');
     await click(await one('form[action="/cal/delete"] input[type=submit]'));
@@ -159,6 +167,7 @@ async function both() {
   });
   await step('the month', async () => {
     await go(SITE + '/cal');
+    await zoned();
     await sees('Dinner with Rosa');
     await picture('calendar');
   });

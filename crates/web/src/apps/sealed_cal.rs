@@ -184,12 +184,20 @@ fn said(body: impl Into<String>) -> Response {
     r
 }
 
-/// `GET /api/cal/sealed?from=&to=`: whether it's on, everything sealed, what's still in the open to
+/// What the desktop app asks for: the time between, and the zone where its repeats keep their clock time.
+#[derive(serde::Deserialize)]
+struct Between {
+    from: Option<i64>,
+    to: Option<i64>,
+    tz: Option<String>,
+}
+
+/// `GET /api/cal/sealed?from=&to=&tz=`: whether it's on, everything sealed, what's still in the open to
 /// seal, and what else the member sees between the two times.
 async fn all(
     app: App,
     State(state): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, i64>>,
+    Query(q): Query<Between>,
 ) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
         return Err(AppError::new(StatusCode::UNAUTHORIZED, "no session"));
@@ -212,14 +220,17 @@ async fn all(
             json!({ "seen": sha256_hex(&row), "event": serde_json::from_str::<Value>(&row).unwrap_or_default() })
         })
         .collect();
-    let from = q.get("from").copied().unwrap_or(0);
-    let to = q.get("to").copied().unwrap_or(0).clamp(from, from + RANGE);
+    let from = q.from.unwrap_or(0);
+    let to = q.to.unwrap_or(0).clamp(from, from.saturating_add(RANGE));
+    let zone = (q.tz.as_deref())
+        .and_then(|z| jiff::tz::TimeZone::get(z).ok())
+        .unwrap_or_else(|| calendar::zone_set(sess));
     // Sealed or not: the desktop app shows a whole month from this one answer.
     let still: std::collections::HashSet<i64> = open
         .iter()
         .filter_map(|o| o["event"]["id"].as_i64())
         .collect();
-    let others: Vec<Value> = calendar::occurrences(&db, sess, from, to)
+    let others: Vec<Value> = calendar::occurrences(&db, sess, from, to, &zone)
         .await?
         .into_iter()
         .filter(|o| !still.contains(&o.id))

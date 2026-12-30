@@ -44,7 +44,7 @@ request, or a short row of them.
 | **W-6** | Files with a message from the app. Done. | app |
 | **W-7** | "delete forever", "empty trash", and more than one message at a time: done. Then oldest first, Markdown, folders to upload, other calendars. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen: done. Then a bar and a stop for uploads. | website |
-| **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time. | website |
+| **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). Then the sealed events in the same month. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
 | **W-11** | Files in parts on the website (`DESKTOP.md` §4). Uses the data key: separate review. | website |
 
@@ -119,7 +119,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 
 | | Website | App | State | Next, or why | Code |
 |---|---|---|---|---|---|
-| A month | yes, in UTC | yes, in the member's time zone | gap | W-9 | `/cal` `/api/cal/events` `/api/cal/projects` `Ask::Calendar` |
+| A month | yes, in the member's time zone. Without the setting, the browser says it; with scripts off too, it is UTC | yes, in the member's time zone | same | | `/cal` `/api/cal/events` `/api/cal/projects` `Ask::Calendar` |
 | A list, and a round view | yes | the events of the chosen day | on purpose | the round view is an experiment on the website; the day beside the month does the work of the list | |
 | New event | calendar, title, start, end, location, description, chat link, repeats | title, date, times, place, notes, repeats; only on the member's own calendar | gap | W-7 | `/api/cal/event` `Ask::SaveEvent` |
 | Repeats | on each event; also with the new and the full moon | on each event | same | | |

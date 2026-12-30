@@ -2,15 +2,17 @@
 
 **Nova, 2026-12-30:** *"at least for n3xu5 core, that's us, voting members should always be odd, including vote-counts after dropping those
 abstaining"*. For an even count, Nova chose *"Reserve votes"*. *"Once we reach or surpass a baker's dozen voting members, a re-vote happens
-quarterly on representative vs direct vs hybrid democracy"*. *"Yes, ranked choice voting is a must across the board"*.
+quarterly on representative vs direct vs hybrid democracy"*. *"Yes, ranked choice voting is a must across the board"*. After a vote closes, the voting members see who voted how: *"show the user
+handles"*. The reason: *"we exist in the digital world, a computer cannot commit harm, so the reputation vulnerability of handles is sufficient"*.
 
 **Status:** a design. Nothing is built. The build starts after the work in `WEB-AND-APP.md`. §13 has the questions for Nova. A line with **(open)** can change with an answer.
 
 **Words.** A **voting member** has a seat in n3xu5 core. A **reserve member** has no seat, and votes only when n3xu5 asks (§4). A **voter** is a person on the list of one vote. A **choice** is one line
 on the ballot. A **ballot** is the choices of one voter, in order. The **operator** is a person who runs n3xu5's server and can read its disk.
+A **handle** is what a member is called in n3xu5. The vote pages and this document never say "name" for it, because a reader can think of a legal name.
 
 **What exists today.** n3xu5 has no votes, polls or ballots (search of the code, 2026-12-30). A project event has "approve" and "disapprove" (`calendar.rs`). That is a
-count of opinions: it has no list of voters, no end and no result. It stays as it is, and its name must not be "vote".
+count of opinions: it has no list of voters, no end and no result. It stays as it is, and no page must call it a "vote".
 
 ## 1. The answer in short
 
@@ -20,14 +22,14 @@ count of opinions: it has no list of voters, no end and no result. It stays as i
 3. **An odd count makes this method almost free of ties.** It does not do that for a plain runoff (§3.3).
 4. **The reserve member votes only after the close, and only if the count is even.** So there is no unopened ballot to protect (§4).
 5. **The server gives no ballot to anybody before the count starts.** §7 says who could still look earlier. After that, the voters see all ballots, and the device of each voter counts again.
-6. **With 3 voters, no secret vote is possible.** The result shows how people voted. We say so and do not pretend (§5).
+6. **After the count, the voters see each ballot with the handle of its voter.** The public sees no handles (§5).
 7. **Core has its own list of seats.** Boards and shared folders use the same function without seats (§10).
 
 ## 2. One vote, from start to end
 
 | Step | Who | What occurs |
 |---|---|---|
-| **Open** | Any voter of the group | Writes the question, 2 to 10 choices, with "keep it as it is" included, and the closing time. n3xu5 fixes the list of voters. Each person on it must have keys (`KEYS.md`). The page names who has none |
+| **Open** | Any voter of the group | Writes the question, 2 to 10 choices, with "keep it as it is" included, and the closing time. n3xu5 fixes the list of voters. Each person on it must have keys (`KEYS.md`). The page shows the handles of those who have none |
 | **Vote** | Each voter | Sends a ballot, or abstains. Can change it until the close |
 | **Close** | The clock of the server | No more ballots. If each voter answered, the person who opened the vote can close it earlier |
 | **Reserve** | The reserve member | Only with the rule "odd", and only if the number of ballots is even (§4) |
@@ -44,7 +46,7 @@ count of opinions: it has no list of voters, no end and no result. It stays as i
 
 - A person who joins later votes in the next vote.
 - A person who leaves after they sent a ballot: the ballot counts. They cannot change it, and they cannot see the ballots later. If they delete their account, the
-  ballot stays, with "deleted account" in place of the name.
+  ballot stays, with "deleted account" in place of the handle.
 - A person who leaves before they sent one has no ballot. This is the same as no answer.
 - If somebody stole an account, the vote is canceled and starts again. n3xu5 does not remove single ballots, because a person who can do that can change a result.
 
@@ -131,6 +133,9 @@ These rules are the rule "odd". Core always has it. A board or a shared folder c
 - **The best size is an even number of people.** Then there is always a reserve member. With 3 seats and no reserve member, one abstention stops a vote. The page says this before a vote opens.
 - **Who changes the list?** An admin enters the change and the number of the vote that decided it. Each voting member sees each change on the page, with the day. It is a list of its own, so no owner of a group can add or remove a person.
 
+**One line on the page where a person takes a seat:** "The other voting members see your handle beside each of your votes. A handle protects you only if nobody can link it to you in other places. You can make a new account with a new handle for this seat."
+The page also says that one person has only one seat. n3xu5 cannot see if two accounts are one person, so core must know its members.
+
 Only "always odd" and "the reserve member votes" are Nova's words. The other lines are our proposal **(open)**.
 
 ### 4.2 At the close
@@ -159,7 +164,7 @@ The server cannot open a ballot, so it cannot examine it. It refuses only one wi
 
 - That ballot does not count. The voters see which one it is, and why.
 - If the number of valid ballots is then even, the vote has no result, and nothing changes. The reserve member cannot vote any more, because the ballots are open.
-- So one voter can stop a vote in this way. With names (§5.2, kind A), all voters see who it was.
+- So one voter can stop a vote in this way. All voters see the handle of that voter.
 
 ### 4.4 From 13 seats: a vote each quarter
 
@@ -170,40 +175,32 @@ The question is the form of n3xu5 core: representative, direct or hybrid.
 - Below 13 seats, these votes stop, and the last form stays **(open)**.
 - What each form means is not in this document. Core must write it down before the first such vote.
 
-## 5. Open or secret
+## 5. Who sees who voted how
 
-### 5.1 A small group cannot have a secret vote
+**The rule (Nova, 2026-12-30): the voting members and the reserve members see each ballot with the handle of its voter, after the count starts.** Before that, all ballots are closed (§7).
 
-Two choices, and only the numbers are public. How often can at least one voter calculate the vote of each other person? This occurs when all agree, or when one voter is alone against all others.
+### 5.1 Why handles, and not a secret vote
 
-| Voters | 3 | 5 | 7 | 9 | 11 | 13 |
-|---|---|---|---|---|---|---|
-| If each vote were random | 100% | 38% | 13% | 4% | 1% | 0.3% |
+- **A handle is not a legal person.** Pressure after a vote reaches the reputation of a handle. This is Nova's reason, and it is correct only as long as nobody can link the handle to the person in other places. The page says so (§4.1).
+- **A small group cannot have a secret vote.** Two choices, and only the numbers are known. How often can at least one voter calculate the vote of each other person? This occurs when all agree, or when one voter is alone against all others:
 
-With 3 voters it is always possible: 3 to 0 tells all, and with 2 to 1 the one who lost knows the other two. Real voters agree more than random ones, so the true numbers are higher. Also, people talk, and they guess.
+  | Voters | 3 | 5 | 7 | 9 | 11 | 13 |
+  |---|---|---|---|---|---|---|
+  | If each vote were random | 100% | 38% | 13% | 4% | 1% | 0.3% |
 
-**An order shows more than a pick.** Four choices have 24 orders. In a group of 13, most orders are there only one time. If the voters see all orders, a person who knows the others can often name them. If they do not see the
-orders, they cannot count again.
+  Real voters agree more than random ones, so the true numbers are higher. An order of 4 choices shows even more: there are 24 orders, so in a group of 13 most orders are there only one time.
+- **The check is simple and strong.** Each line has a handle and a signature. Each person looks at their own line.
+- **Voting members decide about a service that holds the data of other people.** So the other voting members can know how each handle decided.
 
-### 5.2 The three kinds
+**What it costs.** A voter can feel pressure later, and a ballot proves a vote to a person who pays or threatens. Debian hid the voters [in 2022](https://www.debian.org/vote/2022/vote_001), because some developers were not comfortable when their
+name and their order were public. In n3xu5 they are not public.
 
-| | **A. Names for the voters** | **B. No names** | **C. All in public** |
-|---|---|---|---|
-| Before the count starts | closed (§7) | closed (§7) | closed (§7) |
-| After that | the voters see who voted how | the voters see the orders, with no names | all people see who voted how |
-| How a voter checks their vote | finds their own name | finds their own code (§6.3) | finds their own name |
-| A false ballot | has no valid signature | only the person who did not vote can see that somebody voted for them | has no valid signature |
-| What it costs | a person can feel pressure later | with few voters, people guess and suspect. Nobody must answer for their vote. The code also proves a vote to a person who pays or threatens | the most pressure, also from outside |
+### 5.2 What the public sees
 
-Others chose in different ways. Debian changed from A to B [in 2022](https://www.debian.org/vote/2022/vote_001), because some developers were not comfortable with their name beside their order in public. But Debian has many more voters than 13.
-
-**Our pick for core: A (open).** With 3 to 13 voters, B promises something that it cannot give. Voting members decide about a service that holds the data of other people, so the other voting members can know how they decided. It is
-also the kind with the simplest and strongest check: a name and a signature on each line. Ballots stay closed until the end, so nobody follows the first ones.
-
-**The public** sees the question, the choices, the winner and the number of ballots of a core vote **(open)**. Only the voters see the names, the table of pairs and the rounds, because with few voters these numbers
+The question, the choices, the winner and the number of ballots of a core vote **(open)**. It does not see who opened or canceled a vote. Only the voters see the handles, the table of pairs and the rounds, because with few voters these numbers
 give the orders back. If all agree, or if there is one ballot, the winner alone can show a vote.
 
-**Other groups** choose A or B for each vote, if B is built (§12). For B, the page says how many voters there are, and that few voters can guess.
+On boards and in shared folders, the members of the group see the handles, and nobody else sees the vote.
 
 ## 6. How a ballot travels, and how a voter checks it
 
@@ -212,11 +209,11 @@ already seals the key of a support ticket to more than one person in this way (`
 
 ### 6.1 What is in it
 
-- **The order,** and a random **check code**.
+- **The order.**
 - **The seal of the vote:** a SHA-256 of a random number of this vote, its opening and closing time, the question, the choices, the rules, and the list of people with the fingerprint of each key, as the voter saw them. If the server shows a
   different question to one voter, the devices find it. A ballot from an earlier vote does not fit, also if the question is the same.
 - **The number of the ballot** (1, then 2 after a change), so the voter finds it if the server gives out an earlier ballot in place of the last one.
-- **Kind A: the name of the voter, and the voter's OpenPGP signature** with their data key. The other devices verify it.
+- **The account and the handle of the voter, and the voter's OpenPGP signature** with their data key. The other devices verify it.
 
 All ballots have the same size.
 
@@ -232,29 +229,20 @@ All ballots have the same size.
 
 | Question | How |
 |---|---|
-| Is my vote there and correct? | Kind A: my name, my order. Kind B: my check code, my order. The page shows the code after "send my vote", and the voter keeps it |
-| Did somebody vote in my name? | The list shows who sent a ballot. In kind A, that ballot has no valid signature |
+| Is my vote there and correct? | I look at the line with my handle. The device also compares it with the ballot that it sent |
+| Did somebody vote in my place? | The list shows the handles of those who sent a ballot. A false ballot has no valid signature |
 | Do we all have the same ballots? | The page shows six words that come from all ballots. The voters compare them in a call or a chat outside n3xu5. If they are the same, the server gave the same ballots to all |
 | Is the count correct? | "save the ballots" gives a file. `n3x vote count` counts it again on a computer that never speaks to our server. A person can also do it with a pencil |
 
-In kind A, the signature decides if a line is correct, so a voter cannot say later "that was not my vote". A second vote about the same question is a new vote, with the usual rules.
+The signature decides if a line is correct, so a voter cannot say later "that was not my vote". A second vote about the same question is a new vote, with the usual rules.
 
-### 6.4 Kind B
-
-It works as the two envelopes of a vote by post do. Estonia uses [the same idea](https://courses.cs.ut.ee/2025/infsec/fall/Main/E-voting) for its internet votes. The server knows whose envelope it is, but cannot open it. When the count starts, it copies
-the ballots in a random order to new rows, and deletes the names, the old rows and the days. The voters open them, but do not know whose they are.
-
-**The operator and one voter together can put the names back,** if the operator keeps the old rows, or takes them from a backup. In core, one person can be both. There is also no signature, because it would show the name. So in core, B
-protects a voter from the others only as far as they trust the operator.
-
-### 6.5 Scripts off
+### 6.4 Scripts off
 
 | | How |
 |---|---|
 | Read the question and the result | A normal page |
 | Vote | A form with one list for each place: "1st place", "2nd place". If a choice is there two times or not at all, the page comes back with the reason. With two choices: two buttons |
 | Abstain, change a ballot | A button |
-| The check code | The voter writes their own, so the server cannot give the same one to two voters |
 | The seal | **The server seals the ballot when it arrives, and it has no signature.** So the ballot is open in its memory for a moment. One sentence above the button says so. The list shows "sent with scripts off" for the voters, and the voter confirms the line to the others |
 | Count again | "save the ballots", then `n3x vote count`, which asks for the passphrase. A form takes its result. If all voters have scripts off, this is the only way to a result |
 
@@ -266,13 +254,13 @@ A voter must make their keys first, and that needs scripts or the app one time. 
 |---|---|---|
 | **See** | the question and choices of a core vote; who is on the list; who answered, abstained or changed, and on which day | the winner of a core vote. In other groups: nothing new |
 | **Not see** | the ballots, with the three exceptions below. In other groups: also the question and the choices | the ballots. In other groups: also the result |
-| **Change, and the voters can find it** | in kind A: a false, changed, old or missing ballot. In both kinds: a different question or list for one voter; different ballots for different voters, if they compare the six words | a false result |
-| **Change, and only one person can find it** | in kind B: a ballot for a person who did not answer. In both kinds: the ballot of a person with scripts off | |
+| **Change, and the voters can find it** | a false, changed, old or missing ballot; a different question or list for one voter; different ballots for different voters, if they compare the six words | a false result |
+| **Change, and only one person can find it** | the ballot of a person who voted with scripts off, or a false one that says so. That person sees a wrong line beside their handle | |
 | **Change, and nobody can stop it** | close the function, lose the database, cancel a vote | delete the ballots. The files that the voters saved stay |
 
 **Three ways to see a ballot too early:**
 
-1. **It was sent with scripts off** (§6.5).
+1. **It was sent with scripts off** (§6.4).
 2. **The operator changes the code or the keys.** The server gives the browser its code and the public keys of the others (`OPERATOR-BLIND.md` §1, `GROUPS.md` §3). Members can compare the fingerprints outside n3xu5. The app is safer, because its code
    comes from a release.
 3. **The operator is also a voter.** They have the ballots on the server and a key that opens them. No trace shows a look. This is true for core as long as a voting member runs the server.
@@ -291,13 +279,13 @@ cannot remove the problem of §5.1. It becomes a good answer when hundreds of me
 
 ## 8. How it looks, on the website and in the app
 
-The rules are those of `WEB-AND-APP.md`: the same words on both sides, small letters for buttons and names, and the keyboard and a screen reader reach all. The words go into the one source of W-1.
+The rules are those of `WEB-AND-APP.md`: the same words on both sides, small letters for buttons and labels, and the keyboard and a screen reader reach all. The words go into the one source of W-1.
 
 | Place | What is there |
 |---|---|
 | **votes** (`/votes`) | Core: the open vote first, then the results. All people can read it. A voting member also has the buttons |
 | **votes**, on a board and in a shared folder | The same page, for the group |
-| **one vote** | The question, the choices, the time that is left in the member's own time zone, who answered, and the buttons |
+| **one vote** | One line that says who sees the handles. The question, the choices, the time that is left in the member's own time zone, who answered, and the buttons |
 | **the result** | The winner in one sentence. For the voters, also the ballots, the table of pairs, and each round if there was a circle |
 
 - **Buttons:** open a vote, send my vote, change my vote, abstain, close now, cancel the vote, save the ballots.
@@ -311,13 +299,13 @@ The rules are those of `WEB-AND-APP.md`: the same words on both sides, small let
 
 ```sql
 vote_seats   (user_id, part, since, by_vote)                 -- core only. part: seat or reserve
-votes        (id, group_id, nonce, opened_by, rule, names, question, question_ct, key_version, choices_n,
+votes        (id, group_id, nonce, opened_by, rule, question, question_ct, key_version, choices_n,
               opens_at, closes_at, reserve_until, state, canceled_by, canceled_day)          -- group_id is empty for core
 vote_people  (vote_id, user_id, part, key_fpr, answer, answered_day, ballot_no, result)      -- result: what their device calculated
-vote_ballots (id, vote_id, user_id, sealed)                  -- kind B: replaced by rows with no user_id when the count starts
+vote_ballots (vote_id, user_id, sealed)
 ```
 
-`question` is in the open for core. For other groups, the group key seals `question_ct` and `result`. Core is not a row in `groups`, because a group has an owner, a sealed name, and goes away with its owner's account.
+`question` is in the open for core. For other groups, the group key seals `question_ct` and `result`. Core is not a row in `groups`, because a group has an owner, a sealed title, and goes away with its owner's account.
 
 | | Core | Other groups |
 |---|---|---|
@@ -345,6 +333,8 @@ All members of the group are voters. The owner can turn on the rule "odd". Then 
 - **A vote of all members of n3xu5.** It needs protection against one person with many accounts, and Belenios or a system like it.
 - **To give your vote to a different person,** votes with weight, votes with money.
 - **More than half for some decisions,** for example two of three. It is one more number for votes with two choices. Core decides if and where it is necessary.
+- **A vote with no handles.** If a group needs one later, a server that only removes the handles is not enough: an operator who is also a voter can put them back. Look first at blind signatures
+  ([RFC 9474](https://www.rfc-editor.org/info/rfc9474)) and at Belenios (§7). In a small group, the numbers of §5.1 stay true.
 - **A random draw after a tie,** and the seal with a set time (§7).
 
 ## 12. The parts of the build
@@ -355,9 +345,9 @@ Each part is one pull request, off until all of V-1 to V-4 are live. **V-2 to V-
 |---|---|---|
 | **V-1** | The count in `crates/core` (no IO, WebAssembly), the same count in `static/js/votes.mjs`, and one file with examples for both in `spec/` | Both give the same result for all 7,776 votes of 5 voters with 3 choices, and for random ones up to 10 choices. The two examples of §3.2 and the circle of §3.4 are in the file |
 | **V-2** | Tables, the list of seats, the life of a vote, the odd rule, the reserve member, the pages with scripts off | Tests for each line of §2 and §4, and for each number of people from 1 to 14 with each number of answers. No route gives a ballot before the count starts, also not to an admin |
-| **V-3** | Sign, seal, open, examine, count and compare in the browser. Kind A only | A test server that changes, removes or adds a ballot, uses one from an earlier vote with the same question, uses an earlier one of the same voter, puts one below a different name, or changes the question or the list: the page finds each one. A voter who sends noise or a false result cannot stop the page |
+| **V-3** | Sign, seal, open, examine, count and compare in the browser. | A test server that changes, removes or adds a ballot, uses one from an earlier vote with the same question, uses an earlier one of the same voter, puts one below a different handle, or changes the question or the list: the page finds each one. A voter who sends noise or a false result cannot stop the page |
 | **V-4** | Signatures in `crates/pgp` (today it only verifies them), `n3x vote count`, "save the ballots", the export, the deletion after 90 days, the privacy page | The program gives the same result with no network |
-| **V-5** | Votes on boards and in shared folders. Kind B, if somebody asks for it | A mark in the question and in a ballot never shows to an admin |
+| **V-5** | Votes on boards and in shared folders. | A mark in the question and in a ballot never shows to an admin |
 | **V-6** | Votes in the app, after W-10. New lines in the tables of `WEB-AND-APP.md`, and its line about events says "opinions", not "votes" | `scripts/web-and-app.mjs` passes |
 | **V-7** | The quarterly vote | Before core has 13 seats |
 
@@ -369,7 +359,7 @@ If the browser gets its cryptography from Rust first (`BROWSER-WASM.md`), V-1 ne
 
 One at a time. The design uses the pick until there is an answer.
 
-1. **Do the voting members see who voted how, after the close?** Pick: yes (§5.2, kind A).
-2. **A vote about a person,** for example a new voting member or a removal: the same, or with no names? Pick: the same. With no names, a small group guesses, and that can be worse.
-3. **Does the public see the winner of each core vote?** Pick: yes, with no names. A vote about a person can stay inside.
-4. **The lines with (open) in §4:** the newest person is the reserve member; before the first quarterly vote, the form is "direct"; below 13 seats, the last form stays.
+**Answered on 2026-12-30:** the voting members see who voted how, with handles (§5). It is the same for a vote about a member, so there is only one kind of vote.
+
+1. **Does the public see the result of each core vote?** Pick: yes, with no handles of voters. A vote about a member stays inside, if that member does not agree to show it.
+2. **The lines with (open) in §4:** the newest person is the reserve member; before the first quarterly vote, the form is "direct"; below 13 seats, the last form stays.

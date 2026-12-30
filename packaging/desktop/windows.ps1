@@ -16,6 +16,8 @@ $env:N3XU5_APP_VERSION = $Version
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
 cargo build --release --locked -p n3xu5-app --target x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
+python "$PSScriptRoot\licences.py" "$Root\target\LICENSES.txt"
+if ($LASTEXITCODE -ne 0) { throw 'the licence texts were not written' }
 $Iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
 if (-not $Iscc) { $Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
 & $Iscc "/DVersion=$Version" "/DProgram=$Root\target\x86_64-pc-windows-msvc\release\n3xu5-app.exe" "/DDist=$Root\dist" "$PSScriptRoot\windows.iss"

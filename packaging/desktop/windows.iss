@@ -24,6 +24,7 @@ Source: "{#Program}"; DestDir: "{app}"; DestName: "n3xu5.exe"; Flags: ignorevers
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\n3xu5"; Filename: "{app}\n3xu5.exe"; IconFilename: "{app}\icon.ico"

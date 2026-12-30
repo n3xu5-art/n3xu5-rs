@@ -31,6 +31,7 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns -o "$APP/Contents/Resources/n3xu5.icns" "$ICONS"
 cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$APP/Contents/Resources/"
+(cd "$ROOT" && python3 "$HERE/licences.py" "$APP/Contents/Resources/LICENSES.txt")
 sed "s/@VERSION@/$VERSION/" "$HERE/Info.plist" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$APP"

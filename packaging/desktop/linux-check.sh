@@ -13,6 +13,7 @@ if [[ -z "${INSIDE:-}" ]]; then
   INSIDE=1 exec xvfb-run -a -s "-screen 0 1280x800x24" "$0" "$DOWNLOADS" "$PICTURES"
 fi
 sudo apt-get install -y --no-install-recommends "$DOWNLOADS"/n3xu5-*.deb
+grep -q "SIL OPEN FONT" /usr/share/doc/n3xu5/LICENSES.txt # the licences of the libraries and fonts inside
 HOME="$(mktemp -d)"
 export HOME N3XU5_KEEP=files
 unset WAYLAND_DISPLAY

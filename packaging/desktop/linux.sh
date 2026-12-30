@@ -24,7 +24,8 @@ TREE="$WORK/tree"
 install -Dm755 "$ROOT/target/release/n3xu5-app" "$TREE/usr/bin/n3xu5"
 install -Dm644 "$HERE/n3xu5.desktop" "$TREE/usr/share/applications/art.n3xu5.desktop.desktop"
 install -Dm644 "$HERE/icon.png" "$TREE/usr/share/icons/hicolor/512x512/apps/n3xu5.png"
-install -Dm644 -t "$TREE/usr/share/doc/n3xu5" "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE"
+(cd "$ROOT" && python3 "$HERE/licences.py" "$WORK/LICENSES.txt")
+install -Dm644 -t "$TREE/usr/share/doc/n3xu5" "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$WORK/LICENSES.txt"
 desktop-file-validate "$TREE/usr/share/applications/art.n3xu5.desktop.desktop"
 
 # ── .deb ──

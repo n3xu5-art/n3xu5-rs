@@ -19,6 +19,13 @@ mkdir -p "$WORK" "$DIST"
 
 (cd "$ROOT" && N3XU5_APP_VERSION="$VERSION" cargo build --release --locked -p n3xu5-app)
 
+# `Depends` below names the packages of these. A new one here needs its package there.
+NEEDS="$(objdump -p "$ROOT/target/release/n3xu5-app" | awk '$1 == "NEEDED" && $2 !~ /^ld-/ { print $2 }' | sort | xargs)"
+[[ "$NEEDS" == "libc.so.6 libcrypto.so.3 libgcc_s.so.1 libm.so.6 libssl.so.3" ]] || {
+  echo "error: the app needs other libraries than before: $NEEDS" >&2
+  exit 1
+}
+
 # The files where a Linux system expects them, the same for both downloads.
 TREE="$WORK/tree"
 install -Dm755 "$ROOT/target/release/n3xu5-app" "$TREE/usr/bin/n3xu5"
@@ -39,7 +46,7 @@ Architecture: $(dpkg --print-architecture)
 Maintainer: n3xu5 <n0v4@n3xu5.art>
 Section: net
 Priority: optional
-Depends: libc6 (>= 2.35), libgcc-s1, libegl1, libgl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
+Depends: libc6 (>= 2.35), libgcc-s1, libssl3t64 | libssl3, libegl1, libgl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
 Recommends: xdg-utils, xdg-desktop-portal
 Homepage: https://n3xu5.art
 Description: Your n3xu5 mail, calendar and files

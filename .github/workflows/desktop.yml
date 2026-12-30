@@ -145,4 +145,4 @@ jobs:
             [ "$draft" = true ] || { echo "::error::$tag is published already"; exit 1; }
             gh release delete "$tag" --yes
           fi
-          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "n3xu5 desktop $VERSION" --notes-file packaging/desktop/NOTES.md downloads/*
+          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "n3xu5 desktop $VERSION (early test version)" --notes-file packaging/desktop/NOTES.md downloads/*

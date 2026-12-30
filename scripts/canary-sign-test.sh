@@ -210,6 +210,6 @@ last 1 "NOT SIGNED: the first line" "a text that is not a note"
 # The words are the ones of the newest canary in the archive. A change of the words is a signal to readers, so it is
 # never an accident: Nova approves it, and this line changes with it.
 words() { sed '1,/^$/d; /^-----BEGIN PGP SIGNATURE/,$d; s/^\(n3xu5 warrant canary\), .*/\1/; /^Latest Bitcoin block/d' "$1" | tr -s '[:space:]' ' '; }
-newest=$(find static/canary -name '2*.asc' | sort | tail -n1)
+newest=$(find static/canary -maxdepth 1 -name '2*.asc' | sort | tail -n1)
 diff <(words "$newest") <(words "$t/box/canary.asc") || die "the words are not the same as in $newest"
 echo "canary-sign: ok"

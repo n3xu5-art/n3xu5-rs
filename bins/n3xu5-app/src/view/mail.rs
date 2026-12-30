@@ -223,6 +223,23 @@ fn read(app: &mut App, ui: &mut Ui) {
         return;
     };
     ui.horizontal(|ui| {
+        let acts: &[_] = match app.mail.folder {
+            MailFolder::Trash => &[(words::RESTORE, MailAct::Restore)],
+            MailFolder::Inbox => {
+                if ui.button(words::REPLY).clicked() {
+                    app.reply();
+                }
+                &[
+                    (words::MARK_UNREAD, MailAct::Unread),
+                    (words::MOVE_TO_TRASH, MailAct::Trash),
+                ]
+            }
+        };
+        for (name, act) in acts {
+            if ui.button(*name).clicked() {
+                app.mark(vec![id], *act);
+            }
+        }
         let name = if app.mail.markdown {
             words::SHOW_PLAIN_TEXT
         } else {
@@ -230,21 +247,6 @@ fn read(app: &mut App, ui: &mut Ui) {
         };
         if ui.button(name).clicked() {
             app.mail.markdown = !app.mail.markdown;
-        }
-        if app.mail.folder == MailFolder::Trash {
-            if ui.button(words::RESTORE).clicked() {
-                app.mark(vec![id], MailAct::Restore);
-            }
-            return;
-        }
-        if ui.button(words::REPLY).clicked() {
-            app.reply();
-        }
-        if ui.button(words::MARK_UNREAD).clicked() {
-            app.mark(vec![id], MailAct::Unread);
-        }
-        if ui.button(words::MOVE_TO_TRASH).clicked() {
-            app.mark(vec![id], MailAct::Trash);
         }
     });
     ui.add_space(4.0);

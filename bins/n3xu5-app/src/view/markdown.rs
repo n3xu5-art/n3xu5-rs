@@ -148,6 +148,10 @@ pub fn show(ui: &mut Ui, text: &str) {
                 f.color = p.accent;
             }
             f.italics = r.em;
+            // Not by color alone: strong words have the same one.
+            if r.link {
+                f.underline = egui::Stroke::new(1.0, p.accent);
+            }
             job.append(&r.text, 0.0, f);
         }
         ui.horizontal_top(|ui| {

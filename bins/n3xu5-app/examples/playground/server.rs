@@ -206,7 +206,7 @@ const LETTERS: &[(i64, bool, &str, &str, &str)] = &[
         true,
         "Rent Office <office@rent.example>",
         "Your lease for 2027",
-        "Please read the attached lease and tell us by the end of the month.",
+        "# Your lease\n\nPlease **read the lease** and tell us by the *end of the month*:\n\n- the names of all who live there\n- if you keep the parking place\n\n1. Sign it.\n2. Send it to [the office](https://rent.example/office).\n\n> We will come on Monday.\n\n```\nDoor code: ask us\n```",
     ),
     (
         400,

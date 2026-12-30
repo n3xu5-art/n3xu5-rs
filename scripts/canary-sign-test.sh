@@ -181,6 +181,32 @@ run keep "$P\ny\n"
 last 0 UPLOADED "the server cannot keep the old one"
 grep -q '^NOTE: the server did not keep' <<<"$out" && gpg --verify "$t/box/canary.asc" 2>/dev/null || die "it says so"
 
+# canary-note.sh signs a note with the same prompt, and sends nothing.
+note() { # <what the person types> [text file]
+  : >"$t/hosts"; rm -rf "$t/home"; mkdir "$t/home"
+  gpgconf --kill gpg-agent
+  code=0
+  out=$(printf "$1" | HOME="$t/home" scripts/canary-note.sh "$KEY" "${2:-static/canary/notes/2026-12-30.txt}" 2>&1) || code=$?
+  [ ! -e "$t/window" ] && ! grep -qF "$PASS" <<<"$out" && ! grep -qF "$PASS" "$t/seen" && [ ! -s "$t/hosts" ] || die "a note: a window, the password, or the server"
+}
+signed=$t/home/n3xu5-canary-note-2026-12-30.asc
+note "y\nwrong\n$P\n"
+last 0 "SIGNED: it is in $signed" "a note, after a wrong password"
+gpg --verify "$signed" 2>/dev/null && grep -qF -- "$(tail -n4 "$signed")" <<<"$out" || die "the signed note"
+diff <(gpg --decrypt "$signed" 2>/dev/null) static/canary/notes/2026-12-30.txt || die "the text of the note"
+password=old
+export password
+note "y\n$P\n"
+last 0 "SIGNED" "the shell exports a variable with the same name"
+unset password
+note "n\n"
+last 1 "NOT SIGNED: you did not" "a note, and the answer is no"
+note "y\nwrong\n"
+last 1 "NOT SIGNED: there was no password" "a note with no password"
+note "y\n$P\n" static/canary/README.md
+last 1 "NOT SIGNED: the first line" "a text that is not a note"
+[ -z "$(ls "$t/home")" ] || die "a file stays after no signature"
+
 # The words are the ones of the newest canary in the archive. A change of the words is a signal to readers, so it is
 # never an accident: Nova approves it, and this line changes with it.
 words() { sed '1,/^$/d; /^-----BEGIN PGP SIGNATURE/,$d; s/^\(n3xu5 warrant canary\), .*/\1/; /^Latest Bitcoin block/d' "$1" | tr -s '[:space:]' ' '; }

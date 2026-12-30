@@ -7,6 +7,7 @@ between two of them.
 | --- | --- |
 | `<time>.asc` | A signed canary. The name is the time of the signature, in UTC. |
 | `<date>.lost` | We signed a canary on this day, but we do not have the signed file. If you have it, please tell us. |
+| `notes/<date>.asc` | A signed note about a gap between two canaries. `notes/<date>.txt` is its text, before the signature. |
 | `keys/<fingerprint>.asc` | A public key that signed a canary. An old key stays here, so that old signatures can be checked. |
 
 Rules:
@@ -18,6 +19,8 @@ Rules:
   workflow adds it to the branch `canaries`. Our server cannot add a different text, because it does not have the private key.
 - If the workflow gives a warning about a new file, open a pull request from `canaries` to `main`. Do this before the next deploy,
   because the site shows the files of `main`.
+- A note is not a canary. The page shows it at a gap only if its signature is good and its text names the three days: the canary
+  before the gap, the day that the next one was due, and the day that it came. The gap stays. `scripts/canary-note.sh` signs one.
 - A new signing key comes in a pull request of its own, before the first canary that it signs.
 - Never put a private key here.
 

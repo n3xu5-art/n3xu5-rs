@@ -298,9 +298,17 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
             return;
         }
         for (ns, key, name) in objects {
-            let found = match Key::parse(&key) {
-                Ok(k) => store.get_stream(ns, &k).await.ok().flatten(),
-                Err(_) => None,
+            let found = match (ns, Key::parse(&key)) {
+                (Namespace::Files, _) => match crate::remote_files::open(&state, &key).await {
+                    Ok(found) => found,
+                    // It exists and can't be read now, so this archive would only look whole.
+                    Err(_) => {
+                        let _ = tx.send(Err(std::io::Error::other("storage"))).await;
+                        return;
+                    }
+                },
+                (_, Ok(k)) => store.get_stream(ns, &k).await.ok().flatten(),
+                (_, Err(_)) => None,
             };
             // A missing object is noted in place of its data, so the archive says what's absent.
             let Some((size, mut data)) = found else {

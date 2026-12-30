@@ -36,6 +36,8 @@ pub enum Fault {
     Cut(usize),
     /// Wait before answering.
     Slow(Duration),
+    /// Say it went well, and store one bit wrong.
+    Damage,
 }
 
 #[derive(Default)]
@@ -142,6 +144,17 @@ async fn answer(State(b2): State<FakeB2>, req: Request) -> Response {
         Some(Fault::DoneBut(s)) => {
             b2.serve(&parts.method, &parts.uri, &parts.headers, body, None);
             return refuse(StatusCode::from_u16(s).unwrap(), "InternalError");
+        }
+        Some(Fault::Damage) => {
+            let mut wrong = body.to_vec();
+            wrong[0] ^= 1;
+            return b2.serve(
+                &parts.method,
+                &parts.uri,
+                &parts.headers,
+                wrong.into(),
+                None,
+            );
         }
         Some(Fault::Slow(d)) => tokio::time::sleep(d).await,
         Some(Fault::Cut(n)) => {

@@ -28,6 +28,7 @@ by the Wednesday window. Before choosing work, read it and this week's record,
 | Path | What | Rule |
 |---|---|---|
 | `crates/core`, `crates/api` | domain types, route contract | **No IO, no async, no tokio/sqlx/axum.** Must build for `wasm32-unknown-unknown` (`just wasm`) |
+| `crates/podcast` | podcast feeds, notes, chapters, transcripts | **No IO.** Must build for wasm32. All it reads is hostile: new code gets a test with a bad file |
 | `crates/pgp` | OpenPGP via rPGP | must build for wasm32; crypto changes are re-verified line by line by Claude |
 | `crates/db`, `store`, `auth`, `web` | server-side libraries | IO allowed |
 | `bins/n3xu5d`, `bins/n3x` | the server, the CLI | thin: wiring and config, no business logic |

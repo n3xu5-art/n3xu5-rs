@@ -16,7 +16,10 @@
 set -euo pipefail
 key=${1:?usage: scripts/canary-sign.sh <signing key fingerprint> [--first-time]}
 first=${2:-}
-VPS=${VPS:-n3xu5-vps}
+VPS=${VPS:-n3xu5-box}
+stop() { echo "NOT UPLOADED: $1. The site still shows the canary it had before." >&2; exit 1; }
+# Before the signature, so that a wrong or dead server costs nothing.
+ssh -o ConnectTimeout=15 "$VPS" test -d /opt/n3xu5d/data || stop "cannot reach n3xu5d's folder on $VPS"
 work=$(mktemp -d)
 trap 'rm -rf -- "${work:?}"' EXIT
 
@@ -55,9 +58,13 @@ read -r -p "Upload this canary to $VPS? [y/N] " ok
 
 if [ "$first" = --first-time ]; then
   gpg --armor --export "$key" >"$work/canary-signer.asc"
-  scp -q "$work/canary-signer.asc" "$VPS:/opt/n3xu5d/keys/canary-signer.asc"
-  ssh "$VPS" 'chown 10001:10001 /opt/n3xu5d/keys/canary-signer.asc && chmod 0644 /opt/n3xu5d/keys/canary-signer.asc'
+  scp -q "$work/canary-signer.asc" "$VPS:/opt/n3xu5d/keys/canary-signer.asc" || stop "the public key did not go up"
+  ssh "$VPS" 'chown 10001:10001 /opt/n3xu5d/keys/canary-signer.asc && chmod 0644 /opt/n3xu5d/keys/canary-signer.asc' \
+    || stop "the server did not take the public key"
 fi
-scp -q "$work/canary.asc" "$VPS:/opt/n3xu5d/data/canary.asc.new"
-ssh "$VPS" 'cd /opt/n3xu5d/data && chown 10001:10001 canary.asc.new && chmod 0644 canary.asc.new && mv canary.asc.new canary.asc'
-echo "uploaded. Check https://n3xu5.art/canary"
+scp -q "$work/canary.asc" "$VPS:/opt/n3xu5d/data/canary.asc.new" || stop "the canary did not go up"
+ssh "$VPS" 'cd /opt/n3xu5d/data && chown 10001:10001 canary.asc.new && chmod 0644 canary.asc.new && mv canary.asc.new canary.asc' \
+  || stop "the server did not put the canary in place"
+ssh "$VPS" cat /opt/n3xu5d/data/canary.asc | cmp -s - "$work/canary.asc" \
+  || { echo "NOT SURE: the canary on $VPS is not the one you signed. Run this again." >&2; exit 1; }
+echo "UPLOADED: $VPS has the canary you signed. Check that https://n3xu5.art/canary says Current."

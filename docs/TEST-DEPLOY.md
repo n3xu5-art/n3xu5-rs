@@ -86,7 +86,7 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
   - **To roll back:** `docker rm -f n3xu5d`, then the step-4 `docker run` with
     `localhost/n3xu5d:prev`.
   - **To redeploy:** `just image`, then tag the running image `:prev`, then
-    `podman save localhost/n3xu5d:test | gzip | ssh n3xu5-vps docker load`, then recreate the
+    `podman save localhost/n3xu5d:test | gzip | ssh n3xu5-box docker load`, then recreate the
     container as in step 4. **Compress it:** the first attempt this time sent the 108 MB
     uncompressed over a link with heavy packet loss and stalled at about 2 KB/s. Compressed,
     over a recovered link, it took 14 s.
@@ -230,7 +230,7 @@ files must be readable by it (`chown 10001` + `600`).
 
 0. **N:** `sudo apt install podman` on the laptop (once).
 1. **Build:** `just image` builds the `localhost/n3xu5d:test` image, which goes to the VPS with
-   `podman save localhost/n3xu5d:test | ssh n3xu5-vps docker load`.
+   `podman save localhost/n3xu5d:test | ssh n3xu5-box docker load`.
 2. **N: keys, on the VPS,** never copied anywhere:
    - `openssl rand -hex 32 > /opt/n3xu5d/keys/seal.key` (the sealing key for TOTP seeds and
      email addresses);
@@ -454,6 +454,10 @@ cache_files = 250000
 cache_entries = 256
 golive_expires_days = 14          # also how long a publishing request can be approved
 open_draft_hours = 24
+
+[limits.shares]                   # links that work at the same time
+links_per_object = 20
+links_per_member = 500
 
 [limits.mail]
 stash_per_member = 2

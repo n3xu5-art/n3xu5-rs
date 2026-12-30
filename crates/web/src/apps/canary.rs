@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/canary/archive", get(archive))
         .route("/canary/archive/{name}", get(archive_file))
         .route("/canary/archive/server/{name}", get(archive_server_file))
+        .route("/canary/archive/notes/{name}", get(archive_note))
         .route("/canary/archive/keys/{name}", get(archive_key))
 }
 
@@ -314,18 +315,64 @@ fn files(dir: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
     Ok(out)
 }
 
-/// All the canaries that we have, newest first, and whether we could read both folders.
-fn entries(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Entry>, bool) {
-    let [ours, since] = folders(config, cfg);
-    let keys = files(&ours.join("keys")).map(|k| k.into_iter().map(|(_, k)| k).collect::<Vec<_>>());
-    let certs: Vec<Cert> = keys
-        .iter()
-        .flatten()
-        .cloned()
+/// The public keys of the archive and of the live canary, and whether we could read the folder of keys.
+fn certs(config: &Config, cfg: &CanaryConfig) -> (Vec<Cert>, bool) {
+    let keys = files(&config.static_dir.join("canary/keys"));
+    let whole = keys.is_ok();
+    let certs = keys
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, k)| k)
         .chain(std::fs::read(&cfg.signer))
         .filter_map(|k| Cert::from_armored(std::str::from_utf8(&k).ok()?).ok())
         .collect();
-    let mut whole = keys.is_ok();
+    (certs, whole)
+}
+
+/// A signed note about a gap (`scripts/canary-note.sh`). The same key signs it, so it must never count as a canary.
+fn is_note(text: &str) -> bool {
+    blocks(text)
+        .first()
+        .is_some_and(|title| title.words.contains("canary note"))
+}
+
+struct Note {
+    file: String,
+    at: i64,
+    text: String,
+    key: String,
+}
+
+/// The notes with a good signature, and the names of the other signed files in their folder.
+fn notes(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Note>, Vec<String>) {
+    let (certs, _) = certs(config, cfg);
+    let (mut good, mut bad) = (Vec::new(), Vec::new());
+    for (file, raw) in files(&config.static_dir.join("canary/notes")).unwrap_or_default() {
+        let raw = String::from_utf8_lossy(&raw);
+        let signed = certs
+            .iter()
+            .filter(|c| !c.revoked(now))
+            .find_map(|c| Some((c.verify_when_signed(&raw, now).ok()?, c.fingerprint())))
+            .filter(|(s, _)| is_note(&s.text));
+        match signed {
+            Some((s, key)) => good.push(Note {
+                file,
+                at: s.signed_at,
+                text: s.text,
+                key,
+            }),
+            // The `.txt` files are the texts to sign.
+            None if file.ends_with(".txt") => {}
+            None => bad.push(file),
+        }
+    }
+    (good, bad)
+}
+
+/// All the canaries that we have, newest first, and whether we could read both folders.
+fn entries(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Entry>, bool) {
+    let [ours, since] = folders(config, cfg);
+    let (certs, mut whole) = certs(config, cfg);
     let mut out: Vec<Entry> = Vec::new();
     let mut add = |file: Option<String>, raw: Vec<u8>| {
         // Only a good canary that is here already is one too many: an empty file is like all other empty files.
@@ -342,6 +389,7 @@ fn entries(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Entry>, bool) 
             .and_then(|f| jsdate::parse(f.get(..10)?))
             .map_or(now, |ms| ms / 1000);
         let (at, what) = match good {
+            Some((s, _)) if is_note(&s.text) => (s.signed_at, What::Bad(text)),
             Some((s, c)) => {
                 let (key, revoked) = (c.fingerprint(), c.revoked(now));
                 (
@@ -502,6 +550,7 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
     if let Some(newest) = newer_than_live(&all, &std::fs::read(&cfg.signed).unwrap_or_default()) {
         signals.push(format!("The <a href=\"/canary\">canary page</a> shows an old canary. The canary of {newest} is newer."));
     }
+    let (mut notes, unread) = notes(config, cfg, now);
     let mut list = String::new();
     let mut compared = false;
     // Bad files are no proof that a canary was on time.
@@ -522,9 +571,24 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
                     ),
                 };
                 signals.push(format!("<a href=\"#late{i}\">{title}</a>"));
+                let mut body = alarm(&format!(
+                    "The canary of {date} was due again by {due}. {next}"
+                ));
+                // A note is about this gap only if its signed text names the three days. Its file name proves nothing.
+                let days = [Some(&date), Some(&due), newer.1.as_ref()];
+                let here = |n: &mut Note| {
+                    days.iter()
+                        .all(|d| d.is_some_and(|d| n.text.contains(d.as_str())))
+                };
+                for n in notes.extract_if(.., here) {
+                    let p = jsdate::parts(n.at);
+                    body.push_str(&format!(
+                        "<p>We signed a note about this gap on {} at {:02}:{:02} UTC, with the key <code>{}</code>. The gap stays.</p>\n{}\n<p>File: <a href=\"/canary/archive/notes/{}\">the signed note</a>.</p>",
+                        day(n.at), p.hour, p.minute, esc(&n.key), text_html(&n.text), esc(&n.file)
+                    ));
+                }
                 list.push_str(&format!(
-                    "<section class=\"panel canary\"><h2 id=\"late{i}\">{title}</h2>\n{}</section>\n",
-                    alarm(&format!("The canary of {date} was due again by {due}. {next}"))
+                    "<section class=\"panel canary\"><h2 id=\"late{i}\">{title}</h2>\n{body}</section>\n"
                 ));
             }
             newer = (e.at, Some(date.clone()));
@@ -611,6 +675,12 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
             "<section class=\"panel canary\"><h2 id=\"c{i}\">{title}</h2>\n{body}</section>\n"
         ));
     }
+    for file in unread.into_iter().chain(notes.into_iter().map(|n| n.file)) {
+        signals.push(format!(
+            "We do not show the note {}: it has no good signature, or it is not about a gap on this page.",
+            esc(&file)
+        ));
+    }
     let signals = match (signals.is_empty(), compared) {
         (false, _) => format!(
             "<h2>Look at these</h2>\n<ul class=\"canary\"><li>{}</li></ul>",
@@ -624,7 +694,7 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
     format!(
         "<h1>canary archive</h1>
 <p class=\"sub\">Each signed <a href=\"/canary\">canary</a> that we have, with the newest first, and what changed in its words.</p>
-<p>A canary that is late, or that loses a statement, can be a warning. We show each change and we do not explain it. Draw your own conclusions.</p>
+<p>A canary that is late, or that loses a statement, can be a warning. We show each change and each gap. A signed note can give a reason for a gap, but it does not remove the gap. Draw your own conclusions.</p>
 {signals}
 {list}<h2>How to check this page</h2>
 <div class=\"canary\"><p>Each day, GitHub copies a new canary from this site to <a href=\"{REPOSITORY}\">our public code repository</a>. If a canary is there and not here, or if it is different there, do not trust this page.</p>
@@ -657,6 +727,9 @@ fn canary_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
     let Ok(v) = cert.verify_clearsigned(&signed, now) else {
         return warn("The canary's signature does not verify.");
     };
+    if is_note(&v.text) {
+        return warn("The canary can't be read right now: the file in its place is a note.");
+    }
     let due = v.signed_at + cfg.every_days * DAY;
     let state = if now > due {
         format!(
@@ -781,6 +854,12 @@ async fn archive_server_file(
     let config = &state.0.config;
     let server = |c| named(&folders(config, c)[1..], &name);
     text_file(config.canary.as_ref().and_then(server))
+}
+
+async fn archive_note(State(state): State<AppState>, UrlPath(name): UrlPath<String>) -> Response {
+    let config = &state.0.config;
+    let notes = config.static_dir.join("canary/notes");
+    text_file(config.canary.as_ref().and_then(|_| named(&[notes], &name)))
 }
 
 async fn archive_key(State(state): State<AppState>, UrlPath(name): UrlPath<String>) -> Response {
@@ -1229,6 +1308,101 @@ mod tests {
         assert!(
             page.contains("This is an old canary. The archive has a newer one, of 2026-03-01."),
             "{page}"
+        );
+    }
+
+    #[test]
+    fn a_signed_note_shows_at_its_gap_and_changes_nothing_else() {
+        let site = |name: &str, note: &str| {
+            let s = Site::new(
+                name,
+                &[
+                    ("static/canary/a.asc", WEAKER),
+                    ("static/canary/keys/one.asc", "one.pub.asc"),
+                    ("data/canary.asc", NEW_KEY),
+                    ("keys/signer.asc", "two.pub.asc"),
+                ],
+            );
+            s.write("static/canary/notes/n.txt", b"the text to sign");
+            let without = s.archive("2026-06-20");
+            s.write("static/canary/notes/n.asc", &fixture(note));
+            (s, without)
+        };
+        let (s, without) = site("note", "note-2026-05-12.asc");
+        let page = s.archive("2026-06-20");
+        let gap = page
+            .split("<h2 id=\"late")
+            .skip(1)
+            .find(|p| p.contains("from 2026-04-29 to 2026-05-10"))
+            .unwrap();
+        let gap = gap.split("</section>").next().unwrap();
+        assert!(
+            gap.contains("The next one is of 2026-05-10, 11 days late."),
+            "the gap stays: {gap}"
+        );
+        assert!(
+            gap.contains("We signed a note about this gap on 2026-05-12 at 12:00 UTC"),
+            "{gap}"
+        );
+        assert!(
+            gap.contains("<p>We forgot &lt;b&gt;it&lt;/b&gt;.</p>")
+                && gap.contains("href=\"/canary/archive/notes/n.asc\""),
+            "{gap}"
+        );
+        assert_eq!(
+            page.matches("We forgot").count(),
+            1,
+            "at one place only: {page}"
+        );
+        // All else is as it was: the same list at the top, and late now since 30 days after the canary, not after the note.
+        let top = |p: &str| p.split("<section").next().unwrap().to_string();
+        assert_eq!(top(&page), top(&without));
+        assert!(page.contains(">No canary since 2026-06-09</h2>"), "{page}");
+
+        // Not shown: about a different gap, not signed, a canary, or changed.
+        let refused = "We do not show the note n.asc";
+        for (i, other) in ["note-2026-05-13.asc", "one.pub.asc", FIRST]
+            .iter()
+            .enumerate()
+        {
+            let (s, _) = site(&format!("note{i}"), other);
+            let page = s.archive("2026-06-20");
+            assert!(
+                page.contains(refused) && !page.contains("We signed a note"),
+                "{other}: {page}"
+            );
+        }
+        let (s, _) = site("note-changed", "note-2026-05-12.asc");
+        let text = String::from_utf8(fixture("note-2026-05-12.asc")).unwrap();
+        s.write(
+            "static/canary/notes/n.asc",
+            text.replace("We forgot", "They forgot").as_bytes(),
+        );
+        assert!(s.archive("2026-06-20").contains(refused));
+    }
+
+    #[test]
+    fn a_note_is_never_a_canary() {
+        let s = Site::new(
+            "note-as-canary",
+            &[
+                ("static/canary/a.asc", WEAKER),
+                ("static/canary/2026-05-12.asc", "note-2026-05-12.asc"),
+                ("static/canary/keys/one.asc", "one.pub.asc"),
+                ("data/canary.asc", "note-2026-05-12.asc"),
+                ("keys/signer.asc", "two.pub.asc"),
+            ],
+        );
+        let page = canary_body(&s.1, s.cfg(), at("2026-05-13"));
+        assert!(
+            page.contains("can't be read right now") && !page.contains("Current"),
+            "the watch sees it: {page}"
+        );
+        let page = s.archive("2026-05-13");
+        assert!(page.contains(">File 2026-05-12.asc</h2>"), "{page}");
+        assert!(
+            page.contains(">No canary since 2026-04-29</h2>"),
+            "it does not end the gap: {page}"
         );
     }
 

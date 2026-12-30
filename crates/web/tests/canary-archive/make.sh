@@ -88,5 +88,11 @@ printf 'Test canary\n\nWe state:\n\n1. All is well.\n' | sign one 2026-03-06
 again() { printf 'Test canary, 2026-03-08\n\nWe state:\n\n1. All is well.\n\n'; block 108; }
 again | sign one 2026-03-08
 again | gpg --batch --quiet --yes --faked-system-time 20260308T120400! --local-user one --clearsign --output 2026-03-08-again.asc -
+# Notes about a gap: one names the days of the gap in the test, and one names a different day.
+note() { printf 'Test canary note, %s\n\nThe canary of 2026-03-30 was due by %s. The next one was of 2026-05-10.\n\nWe forgot <b>it</b>.\n' "$1" "$2"; }
+note 2026-05-12 2026-04-29 | sign two 2026-05-12
+mv 2026-05-12.asc note-2026-05-12.asc
+note 2026-05-13 2026-04-28 | sign two 2026-05-13
+mv 2026-05-13.asc note-2026-05-13.asc
 gpg --batch --quiet --import "$GNUPGHOME/revoke.asc"
 gpg --armor --export one >one.revoked.asc

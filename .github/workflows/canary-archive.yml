@@ -21,7 +21,7 @@ concurrency:
   group: canary-archive-${{ github.ref }}
 
 jobs:
-  # A pull request only adds: a signed canary does not change or go, and a key does not go. (A key can change: a new last
+  # A pull request only adds: a signed canary or note does not change or go, and a key does not go. (A key can change: a new last
   # day, or a revocation. A test makes sure that it is the same key.) A `.lost` line goes only when its file is here.
   only-added:
     if: github.event_name == 'pull_request'
@@ -37,7 +37,7 @@ jobs:
           scripts/canary-keep-test.sh
       - run: |
           gone() { git diff --name-only --no-renames --diff-filter="$1" HEAD^1 HEAD -- ":(glob)static/canary/$2"; }
-          bad=$(gone a '*.asc'; gone D 'keys/*')
+          bad=$(gone a '*.asc'; gone a 'notes/*.asc'; gone D 'keys/*')
           for lost in $(gone D '*.lost'); do
             compgen -G "${lost%.lost}T*.asc" >/dev/null || bad+=" $lost"
           done

@@ -279,6 +279,26 @@ impl Cert {
         Err(PgpError::BadSignature)
     }
 
+    /// Whether the owner of the primary key revoked it, with effect at `now`.
+    pub fn revoked(&self, now: i64) -> bool {
+        primary_revoked(&self.0, now)
+    }
+
+    /// [`Self::verify_clearsigned`] for an archive: was the signature good at the time that it says it was made? A key or
+    /// a signature that expired since does not change the answer. A date after `now` is never good. A revocation with a
+    /// later date does not change it either, so ask [`Self::revoked`] too: a thief of the key can choose the date. gpg's
+    /// ready-made revocation has the date of the key itself, so after that one no signature is good.
+    pub fn verify_when_signed(&self, armored: &str, now: i64) -> Result<SignedText, PgpError> {
+        let (msg, _) =
+            CleartextSignedMessage::from_string(armored).map_err(|_| PgpError::NotAMessage)?;
+        msg.signatures()
+            .iter()
+            .filter_map(|sig| sig.created().map(|t| i64::from(t.as_secs())))
+            .filter(|&made| made <= now)
+            .find_map(|made| self.verify_clearsigned(armored, made).ok())
+            .ok_or(PgpError::BadSignature)
+    }
+
     /// Armored form, for storing (`users.pgp_pubkey`).
     pub fn to_armored(&self) -> String {
         self.0

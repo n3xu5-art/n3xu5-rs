@@ -191,3 +191,6 @@ form>select+p{margin-top:1rem}
   .fta>ol{grid-area:1/1/-1/-1;margin:0;grid-template:subgrid/subgrid;grid-auto-flow:row;gap:0}.fta>ol>li{grid-area:var(--r)/var(--c);margin:0 -1px -1px 0;overflow-wrap:break-word}.fta>ol>li b{display:block}
   .fta-mid{grid-area:2/2/-2/-2;padding:0 1.4rem;align-self:center;z-index:1}
 }}
+/* The canary and its archive: the text at reading size, with no box that scrolls. Marks are never the only sign of a change. */
+.canary{overflow-wrap:anywhere;line-height:1.55}p+.canary{margin-top:.8rem}.canary p,.canary li{margin:0 0 .7rem}.canary ol,.canary ul,ul.canary{margin:0 0 .7rem 1.6rem}.canary h2{margin-top:0}.canary ul ul,.canary details{margin:.5rem 0}.canary summary{cursor:pointer;color:var(--accent)}
+.canary del{color:var(--bad)}.canary ins{color:var(--ok)}

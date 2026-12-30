@@ -15,6 +15,7 @@ mod drive;
 mod keep;
 mod mail;
 mod parts;
+mod sync;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read as _, Write as _};
@@ -32,6 +33,7 @@ pub use drive::{Drive, File, Folder, Item, Progress};
 pub use keep::Keep;
 pub use mail::{Letter, MailAct, MailFolder, Opened, PAGE as MAIL_PAGE, address_of, name_of};
 pub use parts::{PART, Parts, WHOLE};
+pub use sync::{Gone, Synced};
 
 /// The public client native apps sign in as.
 const CLIENT_ID: &str = "n3x";

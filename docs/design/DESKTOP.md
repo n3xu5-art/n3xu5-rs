@@ -46,7 +46,7 @@ Each line is one small pull request or a short row of them. Do them in this orde
 | **D-5** | Sealed calendars in the app: read, add, change. | keep private events private |
 | **D-6** | **Big files** (§4): a file goes in parts, a break continues where it stopped, and memory use stays small. | send a file of many GB |
 | **D-7** | Room for 2 TB. **Not this work:** rows 89 (#148, uploads go to disk) and 90 (#150, sealed files in B2) do the server side. The app uses what they give. | keep 2 TB |
-| **D-8** | Folder sync, on top of D-6. | work in a normal folder |
+| **D-8** | Folder sync (§6), on top of D-6. | work in a normal folder |
 | **D-9** | Sent mail, files in letters, import, sessions that last longer on a member's own computer, and keys made in the app. | leave Proton |
 
 D-1 to D-4 give a build that a tester can use.
@@ -126,3 +126,36 @@ names. The limit for random IVs is 2³².
 ## 5. Decisions for Nova
 
 None now. The price of 2 TB and the new B2 bucket are in the storage design (#150, `STORAGE.md` §7 and §8).
+
+## 6. Folder sync
+
+A member opens a folder in Files, presses "Sync this folder", and chooses a folder on the computer. From then
+on both hold the same, as long as the app is open. The app syncs one folder at this time. It can be "My files",
+which is all of them. The code is `crates/member/src/sync.rs`.
+
+**One pass** compares three things: the files here, the files in Drive, and what both were after the last pass.
+It runs each minute, and less often when the member has thousands of files, because the list of all files comes
+each time.
+
+- A change on one side goes to the other side. A change wins over a deletion.
+- A change on both sides keeps both files. The one from this computer gets a name such as
+  `notes (other copy 2027-01-02).txt`. If the content is the same, nothing happens.
+- A file that got a new name or a new folder does not travel again.
+- Large files go in parts (§4), so a break or a restart continues.
+
+**Nothing is lost by it:**
+
+- What goes from Drive is in the Drive trash. What goes from the computer, or gets a newer version, is in
+  `.n3xu5/removed` in the folder, by day. Both keep it for 30 days.
+- When more than 10 files, and more than a quarter of them all, are gone from one side, the app asks: remove them
+  from the other side too, or bring them back.
+- `.n3xu5/state.json` marks the folder. If it is not there, for example because the disk is not connected, the
+  sync stops. It also stops when the folder in Drive is in the trash.
+- A name from Drive that could lead out of the folder, or that the computer cannot have, stays in Drive, and the
+  app says so.
+
+**What it does not do yet:** run when the app is closed, sync more than one folder, show files that are not on
+the computer, or keep empty folders. Two members cannot sync a group folder.
+
+`state.json` has the names, sizes and times of the files. They are in the same folder as the files, so it
+tells nobody more than the folder does.

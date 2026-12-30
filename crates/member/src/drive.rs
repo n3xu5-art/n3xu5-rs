@@ -46,6 +46,8 @@ pub struct File {
     pub size: i64,
     pub uploaded_at: i64,
     pub trashed: bool,
+    /// Another one after each change of what is in it.
+    pub version: String,
     /// Kept in parts, as a folder with this `id`.
     pub parts: Option<Parts>,
 }
@@ -147,6 +149,7 @@ impl Unlocked {
                     size: (f["size"].as_i64().unwrap_or_default() - SEAL).max(0),
                     uploaded_at: f["uploaded_at"].as_i64().unwrap_or_default(),
                     trashed: !f["deleted_at"].is_null(),
+                    version: f["version"].as_str().unwrap_or_default().to_string(),
                     parts: None,
                 })
                 .collect(),

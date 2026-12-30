@@ -96,6 +96,7 @@ pub(crate) fn gather(drive: &mut Drive) {
                 size: size.unwrap_or(have),
                 uploaded_at: newest,
                 trashed: folder.trashed,
+                version: parts.list.map(|id| id.to_string()).unwrap_or_default(),
                 parts: Some(parts),
             });
         }
@@ -194,14 +195,16 @@ impl Unlocked {
         path: &Path,
         folder: Option<i64>,
         progress: &Arc<Progress>,
-    ) -> Result<()> {
+    ) -> Result<Item> {
         let cannot = |e| cannot_read(path, &e);
         if std::fs::metadata(path).map_err(cannot)?.len() > WHOLE {
-            return self.upload_in_parts(path, folder, progress, PART);
+            return self
+                .upload_in_parts(path, folder, progress, PART)
+                .map(Item::Folder);
         }
         let bytes = std::fs::read(path).map_err(cannot)?;
         self.upload(name_of(path)?, &bytes, folder, progress)
-            .map(drop)
+            .map(Item::File)
     }
 
     /// Save a file as a new one in `dir`, whichever way it's kept.
@@ -222,7 +225,7 @@ impl Unlocked {
         folder: Option<i64>,
         progress: &Arc<Progress>,
         part: u64,
-    ) -> Result<()> {
+    ) -> Result<i64> {
         let cannot = |e| cannot_read(path, &e);
         let name = name_of(path)?;
         let mut file = std::fs::File::open(path).map_err(cannot)?;
@@ -270,7 +273,7 @@ impl Unlocked {
             self.send_file(&list_name(size), list.as_bytes(), Some(home), progress)
         })?;
         progress.done.store(size, Ordering::Relaxed);
-        Ok(())
+        Ok(home)
     }
 
     /// The folder of an upload that isn't finished, and the parts in it, or a new folder.
@@ -427,6 +430,7 @@ mod tests {
             size: 10,
             uploaded_at: id,
             trashed,
+            version: String::new(),
             parts: None,
         }
     }

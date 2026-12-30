@@ -29,7 +29,7 @@ use n3xu5_client::KeyInfo;
 use sha2::{Digest as _, Sha256};
 
 pub use calendar::{Calendar, Event, Happening, Kept, REPEATS};
-pub use drive::{Drive, File, Folder, Item, Progress};
+pub use drive::{Drive, File, Folder, Going, Item, Progress};
 pub use keep::Keep;
 pub use mail::{Letter, MailAct, MailFolder, Opened, PAGE as MAIL_PAGE, address_of, name_of};
 pub use n3xu5_core::when::{civil, seconds};

@@ -49,7 +49,7 @@ request, or a short row of them.
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a message from the app. Done. | app |
-| **W-7** | "delete forever", "empty trash", and more than one message at a time: done. Then oldest first, Markdown, folders to upload, other calendars. | app |
+| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload: done. Then oldest first, Markdown, other calendars. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen, and a bar and a stop for uploads. Done. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). Then the sealed events in the same month. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
@@ -156,7 +156,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Folders, names, sizes, dates | yes | yes | same | | `/drive` `/api/drive/list` `Ask::Drive` |
 | A page for a browser with scripts off | yes; mail and Drive say so when scripts are off | none | on purpose | the app has no scripts | `/files` `/api/files/trash` `/api/files/restore` |
 | New folder, rename, move | yes; also by dragging a row | yes, from the menu | same | | `/api/drive/folders` `/api/drive/rename` `/api/drive/move` `Ask::NewFolder` `Ask::Rename` `Ask::Move` |
-| Upload | files and folders, by a button or a drop; a bar and a stop for all of them | files only, by a button or a drop; a bar and a stop for each | gap | W-7 for folders in the app | `/api/files` `Ask::ChooseFiles` `Ask::Upload` |
+| Upload | files and folders, by a button or a drop; a bar and a stop for all of them | the same; a bar and a stop for each file, and "stop all uploads" | same | | `/api/files` `Ask::ChooseFiles` `Ask::ChooseFolder` `Ask::UploadFolder` `Ask::Upload` |
 | Files larger than one upload | refused, with the limit | go in parts, and continue after a break | gap | W-11 | |
 | Download | yes; not a file in parts | yes, into Downloads, and "open the folder" | gap | W-11 | `/api/files/dl` `Ask::Download` `Ask::ShowFolder` |
 | Open and edit a document | in the browser, or in the desktop program | download only | gap | after W-11: open it in the desktop program | `OPEN` |

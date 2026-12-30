@@ -11,8 +11,8 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use jiff::civil::{Date, Weekday, date, time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Calendar, Drive, Event, File, Folder, Gone, Happening, Item, Kept, Letter, MailAct, MailFolder,
-    Opened, Settings, Synced, seconds,
+    Calendar, Drive, Event, File, Folder, Going, Gone, Happening, Item, Kept, Letter, MailAct,
+    MailFolder, Opened, Settings, Synced, seconds,
 };
 
 use crate::app::{App, Screen, Tab, time_of};
@@ -908,6 +908,63 @@ fn the_trash_shows_a_folder_and_not_what_went_with_it() {
     w.get_all_by_label("restore").next().unwrap().click();
     settle(&mut w);
     assert_eq!(names(&asked(&mut w)), ["Restore(Folder(4))"]);
+}
+
+#[test]
+fn a_folder_goes_up_a_few_files_at_a_time() {
+    let mut w = home();
+    tab(&mut w, Tab::Files);
+    press(&mut w, "upload folder");
+    let ask = asked(&mut w).remove(0);
+    assert_eq!(names(std::slice::from_ref(&ask)), ["ChooseFolder(None)"]);
+    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    answer(&mut w, ask, Answer::Chosen(vec![here.clone()]));
+    let make = asked(&mut w).remove(0);
+    assert!(matches!(&make, Ask::UploadFolder(p, None) if *p == here));
+    let files = (0..100).map(|n| (here.join(format!("{n}.txt")), Some(7)));
+    let going = Going {
+        files: files.collect(),
+        left: 2,
+    };
+    answer(&mut w, make, Answer::FolderMade(going));
+    assert!(says(&w, "2 things in the folder cannot go up"));
+    assert!(says(&w, "100 files are on their way."));
+    let up = asked(&mut w);
+    assert_eq!(names(&up[8..]), ["Drive"]);
+    let into_seven = |a: &Ask| matches!(a, Ask::Upload(_, Some(7), _));
+    assert!(up[..8].iter().all(into_seven));
+
+    // One ends, one fails, one is stopped: each makes room for one more.
+    answer(&mut w, up[0].clone(), Answer::Uploaded);
+    let next = asked(&mut w);
+    assert!(matches!(&next[..], [Ask::Upload(p, ..)] if p.ends_with("8.txt")));
+    refuse(&mut w, up[1].clone(), Trouble::Said("No space.".into()));
+    let next = asked(&mut w);
+    assert_eq!(next.iter().filter(|a| into_seven(a)).count(), 1);
+    let id = w.state().files.transfers[1].id;
+    w.state_mut().stop_transfer(id);
+    refuse(
+        &mut w,
+        up[2].clone(),
+        Trouble::Said("You stopped it.".into()),
+    );
+    assert!(asked(&mut w).iter().any(into_seven));
+
+    // One that did not start yet goes away at once. The rest too.
+    let last = w.state().files.transfers.last().unwrap().id;
+    w.state_mut().stop_transfer(last);
+    assert!(w.state().files.transfers.iter().all(|t| t.id != last));
+    press(&mut w, "stop all uploads");
+    assert!(w.state().files.waits.is_empty());
+    assert_eq!(w.state().files.transfers.len(), 8, "those on their way");
+    assert!(
+        w.state()
+            .files
+            .transfers
+            .iter()
+            .all(|t| t.progress.stopped())
+    );
+    assert!(asked(&mut w).is_empty());
 }
 
 #[test]

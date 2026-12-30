@@ -1,7 +1,7 @@
 //! What the window knows, and what changes it: the member's clicks and the answers that come in.
 //! Nothing here draws, waits or opens a key, so all of it is tested without a window or a server.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ use n3xu5_core::words;
 use crate::fresh::{Fresh, State};
 use crate::work::{Answer, Ask, Reply, Trouble, Work, zone_of};
 
+/// Uploads that go at one time.
+const AT_ONCE: usize = 8;
 /// How often the inbox is looked at while the window is open.
 const LOOK_AGAIN: Duration = Duration::from_secs(120);
 /// How often it looks for a new version of itself.
@@ -121,6 +123,8 @@ pub struct Files {
     /// The question before something goes forever: one thing and its name, or all.
     pub purging: Option<Option<(Item, String)>>,
     pub transfers: Vec<Transfer>,
+    /// Uploads that start when others end.
+    pub waits: VecDeque<Ask>,
     next: u64,
 }
 
@@ -460,7 +464,7 @@ impl App {
                 if let (Ask::ChooseSync(folder), Some(root)) = (ask, paths.first()) {
                     self.ask(Ask::StartSync(root.clone(), *folder));
                 }
-                if let Ask::ChooseFiles(folder) = ask {
+                if let Ask::ChooseFiles(folder) | Ask::ChooseFolder(folder) = ask {
                     self.upload(paths, *folder);
                 } else if matches!(ask, Ask::ChooseAttachments) {
                     self.attach(paths);
@@ -484,6 +488,22 @@ impl App {
             Answer::Uploaded => {
                 let name = self.end_transfer(ask);
                 self.say(format!("{name} is in your files."));
+                self.start_waiting();
+                // Many files: the list comes again when the last of them go up.
+                if self.files.waits.is_empty() {
+                    self.ask(Ask::Drive);
+                }
+            }
+            Answer::FolderMade(going) => {
+                if going.left > 0 {
+                    self.say(format!(
+                        "{} things in the folder cannot go up: links, or names that are no text.",
+                        going.left
+                    ));
+                }
+                for (path, folder) in going.files {
+                    self.send_up(path, folder);
+                }
                 self.ask(Ask::Drive);
             }
             Answer::Saved(path) => {
@@ -545,18 +565,18 @@ impl App {
             // A letter hidden or marked before the server agreed is put back as it is there.
             Ask::Mark(..) => self.look_at_mail(),
             Ask::Upload(_, _, progress) | Ask::Download(_, progress) => {
+                let progress = progress.clone();
                 // The parts that went up show as a file that isn't finished.
                 if matches!(ask, Ask::Upload(..)) && self.files.drive.is_some() {
                     self.ask(Ask::Drive);
                 }
+                let at = |t: &&mut Transfer| Arc::ptr_eq(&t.progress, &progress);
                 if progress.stopped() {
                     self.end_transfer(ask);
-                    return;
-                }
-                let at = |t: &&mut Transfer| Arc::ptr_eq(&t.progress, progress);
-                if let Some(t) = self.files.transfers.iter_mut().find(at) {
+                } else if let Some(t) = self.files.transfers.iter_mut().find(at) {
                     t.failed = Some(why);
                 }
+                self.start_waiting();
                 return;
             }
             Ask::Sync(..) => {
@@ -992,9 +1012,55 @@ impl App {
 
     pub fn upload(&mut self, paths: Vec<PathBuf>, folder: Option<i64>) {
         for path in paths {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let progress = self.transfer(name.into_owned(), true);
-            self.ask(Ask::Upload(path, folder, progress));
+            if path.is_dir() {
+                self.ask(Ask::UploadFolder(path, folder));
+            } else {
+                self.send_up(path, folder);
+            }
+        }
+    }
+
+    fn send_up(&mut self, path: PathBuf, folder: Option<i64>) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let progress = self.transfer(name.into_owned(), true);
+        self.files
+            .waits
+            .push_back(Ask::Upload(path, folder, progress));
+        self.start_waiting();
+    }
+
+    /// Start uploads, but not more than a few at a time: a folder can hold thousands of files.
+    fn start_waiting(&mut self) {
+        let going = |t: &&Transfer| t.up && t.failed.is_none();
+        let all = self.files.transfers.iter().filter(going).count();
+        while all < AT_ONCE + self.files.waits.len()
+            && let Some(next) = self.files.waits.pop_front()
+        {
+            self.ask(next);
+        }
+    }
+
+    /// Stop one, or put a failed one away.
+    pub fn stop_transfer(&mut self, id: u64) {
+        let Some(i) = self.files.transfers.iter().position(|t| t.id == id) else {
+            return;
+        };
+        let t = &self.files.transfers[i];
+        let this = |a: &Ask| matches!(a, Ask::Upload(_, _, p) if Arc::ptr_eq(p, &t.progress));
+        let waits = self.files.waits.iter().position(this);
+        if let Some(w) = waits {
+            self.files.waits.remove(w);
+        }
+        t.progress.stop();
+        if waits.is_some() || t.failed.is_some() {
+            self.files.transfers.remove(i);
+        }
+    }
+
+    pub fn stop_uploads(&mut self) {
+        let up = self.files.transfers.iter().filter(|t| t.up).map(|t| t.id);
+        for id in up.collect::<Vec<_>>() {
+            self.stop_transfer(id);
         }
     }
 

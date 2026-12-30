@@ -673,7 +673,7 @@ function wire() {
   if (canMake('docx')) newItems.push(['document', () => newDocument('Untitled document.docx')]);
   if (canMake('xlsx')) newItems.push(['spreadsheet', () => newDocument('Untitled spreadsheet.xlsx')]);
   if (canMake('pptx')) newItems.push(['presentation', () => newDocument('Untitled presentation.pptx')]);
-  newItems.push([w.UPLOAD_FILES, () => $('drive-files').click()], ['upload folder', () => $('drive-folder').click()]);
+  newItems.push([w.UPLOAD_FILES, () => $('drive-files').click()], [w.UPLOAD_FOLDER, () => $('drive-folder').click()]);
   $('new-btn').addEventListener('click', (e) => {
     e.stopPropagation();
     acting(async () => {

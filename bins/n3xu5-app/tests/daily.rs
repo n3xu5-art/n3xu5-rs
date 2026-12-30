@@ -214,6 +214,39 @@ fn files(me: &Unlocked) {
     me.restore(item).unwrap();
     assert_eq!(find("2027"), Some((Item::Folder(year), None, false)));
 
+    // A folder of this computer: what is there already is used again.
+    let here = std::env::temp_dir().join(format!("n3xu5-folder-{}", std::process::id()));
+    let photos = here.join("photos");
+    std::fs::create_dir_all(photos.join("june").join("empty")).unwrap();
+    std::fs::write(photos.join("a.txt"), "a").unwrap();
+    std::fs::write(photos.join("june").join("b.txt"), "b").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/etc/passwd", photos.join("a link")).unwrap();
+    let going = me.make_folders(&photos, None).unwrap();
+    assert_eq!(going.left, usize::from(cfg!(unix)));
+    let (Item::Folder(top), None, false) = find("photos").unwrap() else {
+        panic!()
+    };
+    let (Item::Folder(june), Some(in_top), false) = find("june").unwrap() else {
+        panic!()
+    };
+    assert_eq!(in_top, top);
+    assert_eq!(find("empty").unwrap().1, Some(june));
+    let mut files = going.files.clone();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            (photos.join("a.txt"), Some(top)),
+            (photos.join("june").join("b.txt"), Some(june)),
+        ]
+    );
+    let folders = me.drive().unwrap().folders.len();
+    assert_eq!(me.make_folders(&photos, None).unwrap(), going);
+    assert_eq!(me.drive().unwrap().folders.len(), folders);
+    assert!(me.make_folders(&here.join("not there"), None).is_err());
+    std::fs::remove_dir_all(&here).unwrap();
+
     // What is not in the trash can't go forever; what is goes with everything in it.
     let _ = me.purge(item);
     assert!(me.purge(Item::Folder(year)).is_err());

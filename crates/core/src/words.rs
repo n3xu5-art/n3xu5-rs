@@ -66,6 +66,7 @@ words! {
 
     // Drive.
     MY_DRIVE = "my drive";
+    UPLOAD_FOLDER = "upload folder";
     NEW_FOLDER = "new folder";
     UPLOAD_FILES = "upload files";
     OPEN = "open";

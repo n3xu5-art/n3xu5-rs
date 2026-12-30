@@ -272,12 +272,12 @@ impl State {
     }
 }
 
-fn cannot(what: &str, path: &Path, e: &std::io::Error) -> MemberError {
+pub(crate) fn cannot(what: &str, path: &Path, e: &std::io::Error) -> MemberError {
     fail(format!("The app cannot {what} {}: {e}", path.display()))
 }
 
 /// Files that systems and programs leave for themselves.
-fn is_litter(name: &str) -> bool {
+pub(crate) fn is_litter(name: &str) -> bool {
     // `film.mkv.0123456789ab.unfinished`, which a download makes.
     let half = name
         .strip_suffix(".unfinished")

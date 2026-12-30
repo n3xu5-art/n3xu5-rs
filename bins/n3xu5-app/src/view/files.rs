@@ -45,7 +45,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         list(app, ui);
     });
     if !app.files.in_trash {
-        let paths = dragged_in(ui, "Drop the files here to upload them");
+        let paths = dragged_in(ui, "Drop files or folders here to upload them");
         if !paths.is_empty() {
             app.upload(paths, app.files.folder);
         }
@@ -156,6 +156,9 @@ fn tools(app: &mut App, ui: &mut Ui) {
             if main_button(ui, words::UPLOAD_FILES).clicked() {
                 app.ask(Ask::ChooseFiles(app.files.folder));
             }
+            if ui.button(words::UPLOAD_FOLDER).clicked() {
+                app.ask(Ask::ChooseFolder(app.files.folder));
+            }
             if ui.button(words::NEW_FOLDER).clicked() {
                 new_folder(app);
             }
@@ -173,7 +176,8 @@ fn tools(app: &mut App, ui: &mut Ui) {
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            search(ui, words::SEARCH, &mut app.files.find, 220.0);
+            let width = ui.available_width().clamp(80.0, 220.0);
+            search(ui, words::SEARCH, &mut app.files.find, width);
         });
     });
 }
@@ -497,10 +501,21 @@ fn moving(app: &mut App, ui: &mut Ui) {
 }
 
 /// What goes up and comes down, on every tab, so that it can always be stopped.
+/// Transfers that have a line of their own.
+const LINES: usize = 30;
+
 pub fn transfers(app: &mut App, ui: &mut Ui) {
     let mut gone = None;
+    let mut stop_all = false;
+    let all = app.files.transfers.len();
+    if all > 3 {
+        ui.horizontal(|ui| {
+            ui.label(format!("{all} files are on their way."));
+            stop_all = ui.button("stop all uploads").clicked();
+        });
+    }
     ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-        for t in &app.files.transfers {
+        for t in app.files.transfers.iter().take(LINES) {
             ui.horizontal(|ui| {
                 let (sent, whole) = t.progress.so_far();
                 let verb = if t.up { "Upload" } else { "Download" };
@@ -511,7 +526,7 @@ pub fn transfers(app: &mut App, ui: &mut Ui) {
                         words::STOP
                     };
                     if ui.button(button).clicked() {
-                        gone = Some((t.id, t.failed.is_some()));
+                        gone = Some(t.id);
                     }
                     let part = sent as f32 / whole.max(1) as f32;
                     if t.failed.is_none() && whole > 0 {
@@ -542,14 +557,11 @@ pub fn transfers(app: &mut App, ui: &mut Ui) {
             });
         }
     });
-    match gone {
-        Some((id, true)) => app.files.transfers.retain(|t| t.id != id),
-        Some((id, false)) => {
-            if let Some(t) = app.files.transfers.iter().find(|t| t.id == id) {
-                t.progress.stop();
-            }
-        }
-        None => {}
+    if let Some(id) = gone {
+        app.stop_transfer(id);
+    }
+    if stop_all {
+        app.stop_uploads();
     }
     // The bars move by themselves only while something does.
     if app.files.transfers.iter().any(|t| t.failed.is_none()) {

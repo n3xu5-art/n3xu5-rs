@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Gone, Item, Keep, Kept, Letter,
-    MailAct, MailFolder, Member, MemberError, Opened, Progress, Settings, SignIn, Synced, Unlocked,
-    WHOLE, open_in_browser, safe_file_name, write_new_file,
+    Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Going, Gone, Item, Keep, Kept,
+    Letter, MailAct, MailFolder, Member, MemberError, Opened, Progress, Settings, SignIn, Synced,
+    Unlocked, WHOLE, open_in_browser, safe_file_name, write_new_file,
 };
 use n3xu5_release::{Site, Trust};
 
@@ -57,6 +57,9 @@ pub enum Ask {
     Purge(Option<Item>),
     /// The system's window to choose files in, for a folder.
     ChooseFiles(Option<i64>),
+    ChooseFolder(Option<i64>),
+    /// Make a folder of this computer in Drive. Its files come back, to go up one by one.
+    UploadFolder(PathBuf, Option<i64>),
     Upload(PathBuf, Option<i64>, Arc<Progress>),
     Download(File, Arc<Progress>),
     /// A folder on this computer to hold what this one in Drive holds.
@@ -112,6 +115,7 @@ pub enum Answer {
     DriveChanged,
     Chosen(Vec<PathBuf>),
     Uploaded,
+    FolderMade(Going),
     Saved(PathBuf),
     SyncFolder(Option<PathBuf>),
     Synced(Synced),
@@ -238,11 +242,14 @@ impl Work {
                             .set_title("Choose files")
                             .pick_files()
                     });
-                let folder = matches!(ask, Ask::ChooseSync(_)).then(|| {
-                    rfd::AsyncFileDialog::new()
-                        .set_title("Choose the folder on this computer that holds the same files")
-                        .pick_folder()
-                });
+                let title = match &ask {
+                    Ask::ChooseSync(_) => {
+                        Some("Choose the folder on this computer that holds the same files")
+                    }
+                    Ask::ChooseFolder(_) => Some("Choose a folder to upload"),
+                    _ => None,
+                };
+                let folder = title.map(|t| rfd::AsyncFileDialog::new().set_title(t).pick_folder());
                 std::thread::spawn(move || {
                     let tell = |answer| {
                         let _ = send.send(Reply {
@@ -443,7 +450,13 @@ impl Shared {
                 }
                 Answer::DriveChanged
             }
-            Ask::ChooseFiles(_) | Ask::ChooseAttachments | Ask::ChooseSync(_) => Answer::Nothing,
+            Ask::ChooseFiles(_)
+            | Ask::ChooseFolder(_)
+            | Ask::ChooseAttachments
+            | Ask::ChooseSync(_) => Answer::Nothing,
+            Ask::UploadFolder(path, folder) => {
+                Answer::FolderMade(self.open()?.make_folders(path, *folder)?)
+            }
             Ask::Upload(path, folder, progress) => {
                 let _turn = held(&self.uploads[usize::from(size_of(path)? > WHOLE)]);
                 if progress.stopped() {

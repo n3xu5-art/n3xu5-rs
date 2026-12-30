@@ -55,6 +55,7 @@ pub mod games;
 pub mod group_drive;
 pub mod groups;
 pub mod hub;
+pub mod intimate;
 pub mod invite;
 pub mod js;
 pub mod jsdate;
@@ -109,6 +110,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(settings::routes())
         .merge(share::routes())
         .merge(policy::routes())
+        .merge(intimate::routes())
         .merge(canary::routes())
         .merge(learn::routes())
         .merge(news::routes())

@@ -1,0 +1,42 @@
+# Simple English (docs/ENGLISH.md): warnings for the text that a pull request changes. It stops nothing.
+# WebCraft calls this same workflow, so there is one check and one word list.
+name: english
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: english-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  english:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # On a pull request this is the merge of the branch into main. Its first parent is main.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: n3xu5-art/n3xu5-rs
+          path: .english
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/english-check.py
+            docs/ENGLISH.md
+          sparse-checkout-cone-mode: false
+      # In n3xu5-rs itself, the pull request's own copy: a change of the check shows its own result.
+      - name: Warnings
+        env:
+          OWN: ${{ github.repository == 'n3xu5-art/n3xu5-rs' }}
+        run: |
+          check=.english/scripts/english-check.py
+          if [ "$OWN" = true ]; then check=scripts/english-check.py; fi
+          python3 -I "$check" --since HEAD^1 --github

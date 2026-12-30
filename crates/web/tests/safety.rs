@@ -468,7 +468,7 @@ async fn a_reported_page_is_hidden_without_anyone_looking() {
     // Its owner is told, and unlike a held page it is still theirs to change. That doesn't bring
     // it back.
     let account = as_member(&state, "bob").get("/account").await;
-    assert!(account.body.contains("an admin hid it after a report"));
+    assert!(account.body.contains("it is hidden after a report"));
     let edit = save_page(&state, r#"{"publish":true,"content":"changed"}"#).await;
     assert!(edit.body.contains("\"ok\":true"), "{}", edit.body);
     assert_eq!(

@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 423 (423 distinct method/path pairs)
+- **Registrations:** 425 (425 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -33,6 +33,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/account/{*rest}` | `account` | `crates/web/src/apps/account.rs:43` | site |
 | ANY | `/admin` | `page` | `crates/web/src/apps/admin.rs:35` | site |
 | ANY | `/admin/` | `page` | `crates/web/src/apps/admin.rs:36` | site |
+| POST | `/admin/intimate/{id}` | `decide` | `crates/web/src/apps/intimate.rs:73` | site |
 | GET | `/admin/invites` | `invites` | `crates/web/src/apps/admin_members.rs:37` | site |
 | POST | `/admin/invites/revoke` | `invite_revoke` | `crates/web/src/apps/admin_members.rs:38` | site |
 | GET | `/admin/log` | `log` | `crates/web/src/apps/admin_tickets.rs:43` | site |
@@ -42,7 +43,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/admin/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
 | GET | `/admin/members` | `members` | `crates/web/src/apps/admin_members.rs:34` | site |
 | POST | `/admin/members/act` | `member_act` | `crates/web/src/apps/admin_members.rs:35` | site |
-| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:489` | site |
+| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:510` | site |
 | GET | `/admin/spare-key` | `page` | `crates/web/src/apps/spare_key.rs:27` | site |
 | POST | `/admin/spare-key` | `set` | `crates/web/src/apps/spare_key.rs:27` | site |
 | POST | `/admin/spare-key/challenge` | `challenge` | `crates/web/src/apps/spare_key.rs:28` | site |
@@ -334,6 +335,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/recovery` | `settings` | `crates/web/src/recover.rs:47` | idp |
 | POST | `/recovery` | `settings_save` | `crates/web/src/recover.rs:47` | idp |
 | ANY | `/report` | `report` | `crates/web/src/apps/policy.rs:47` | site |
+| ANY | `/report/intimate` | `page` | `crates/web/src/apps/intimate.rs:72` | site |
 | GET | `/s/{secret}` | `by_link` | `crates/web/src/apps/share.rs:47` | site |
 | GET | `/s/{secret}/event.ics` | `by_link_ics` | `crates/web/src/apps/share.rs:48` | site |
 | GET | `/sealed-cal.mjs` | `module` | `crates/web/src/apps/sealed_cal.rs:33` | site |

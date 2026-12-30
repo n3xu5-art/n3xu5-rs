@@ -216,14 +216,15 @@ async fn serve_live(
     let Some((site_id, live, live_from, files, bytes)) = site else {
         return Ok(not_found());
     };
+    // First, so that a report does not show that a site exists before its owner publishes it.
+    let Some(version) = live else {
+        return Ok(not_found());
+    };
     if super::safety::site_held(&db, site_id).await?
         || super::safety::site_hidden(&db, site_id).await?
     {
         return Ok(held());
     }
-    let Some(version) = live else {
-        return Ok(not_found());
-    };
     let key = CacheKey {
         site: site_id,
         version,
@@ -565,6 +566,9 @@ async fn serve_files(
         Found::Review(i) => (&review.manifest.files[i].path, &review.hex[i]),
         Found::Files(i) => (&files.manifest.files[i].path, &files.hex[i]),
     };
+    if super::intimate::blocked(db, site_id, entry_path, hex).await? {
+        return Ok(held());
+    }
     let ct = SitePath::parse(entry_path)
         .ok()
         .and_then(|p| content_type(&p))

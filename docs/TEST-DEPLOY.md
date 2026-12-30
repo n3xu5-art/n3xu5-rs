@@ -490,6 +490,7 @@ reporters = 3
 window_days = 30
 reporter_min_age_days = 7
 max_auto_holds = 5
+max_hidden_waiting = 20           # hidden after reports of intimate images, with no decision yet
 
 [limits.sign_in]                  # review on deploy day before changing
 email_code_tries = 5

@@ -132,10 +132,18 @@ async fn credits(
     policy(&state, &t, app, "credits", CREDITS)
 }
 
-/// What a report can be about. The first two are the hard exclusions that need the fastest
-/// response; the rest map onto the terms.
-const KINDS: [(&str, &str); 8] = [
+/// An intimate image that the person in it did not permit. It has a page and a limit of 48 hours of its own
+/// ([`super::intimate`]).
+pub(super) const INTIMATE: (&str, &str) = (
+    super::intimate::KIND,
+    "an intimate image that the person in it did not permit, real or made by a computer",
+);
+
+/// What a report can be about. The first three need the fastest response; the rest map onto the
+/// terms.
+const KINDS: [(&str, &str); 9] = [
     ("child-abuse", "sexual material involving a child"),
+    INTIMATE,
     ("trafficking", "human trafficking"),
     ("violence", "threats, calls to violence, violent extremism"),
     ("harassment", "harassment or someone's private information"),
@@ -146,8 +154,8 @@ const KINDS: [(&str, &str); 8] = [
 ];
 
 /// The subject of the ticket a report becomes.
-fn report_subject(kind: &str, label: &str) -> String {
-    let urgent = matches!(kind, "child-abuse" | "trafficking");
+pub(super) fn report_subject(kind: &str, label: &str) -> String {
+    let urgent = matches!(kind, "child-abuse" | "trafficking") || kind == INTIMATE.0;
     format!(
         "abuse report{}: {label}",
         if urgent { " (URGENT)" } else { "" }
@@ -179,6 +187,7 @@ fn report_form(app: &App, f: &BTreeMap<String, String>, note: &str) -> Response 
             "<h1>report a problem</h1>
 {note}
 <p class=\"hint\">Tell us what breaks the <a href=\"/terms\">terms</a> and where it is. You don't need an account.</p>
+<p class=\"note\"><strong>Did someone publish an intimate image of you, real or made by a computer?</strong> <a href=\"/report/intimate\">Report it here</a>. We hide it, and we remove it in 48 hours.</p>
 <p class=\"note\"><strong>Never attach or copy abusive images</strong>, of children above all: sending them is a crime in itself. Give us the address and we'll take it from there.</p>
 <form method=\"post\" action=\"/report\">
   <label>what is it</label><select aria-label=\"what is it\" name=\"kind\" required><option value=\"\"{none}>choose one</option>{options}</select>
@@ -227,6 +236,13 @@ async fn report(
             "<p class=\"err\">choose what it is</p>",
         ));
     };
+    if *kind == INTIMATE.0 {
+        // Its own questions, with what they wrote so far. Nothing is sent yet.
+        let mut f = f.clone();
+        f.insert("about".into(), field("details").to_string());
+        let note = "<p class=\"err\" role=\"alert\">Your report is not sent yet. Please answer these questions too.</p>";
+        return Ok(super::intimate::form(&app, &state, &f, note));
+    }
     if field("where").is_empty() {
         return Ok(report_form(
             &app,

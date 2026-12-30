@@ -145,8 +145,9 @@ pub(super) async fn queue(db: &SqlitePool) -> Result<String, AppError> {
     ))
     .fetch_all(db)
     .await?;
+    let waiting = super::intimate::waiting(db).await?;
     if rows.is_empty() {
-        return Ok("<p class=\"hint\">no open tickets.</p>".into());
+        return Ok(waiting + "<p class=\"hint\">no open tickets.</p>");
     }
     let list: String = rows
         .iter()
@@ -162,7 +163,7 @@ pub(super) async fn queue(db: &SqlitePool) -> Result<String, AppError> {
         })
         .collect();
     Ok(format!(
-        "<table><tr><th>ticket</th><th>status</th><th>last change</th></tr>{list}</table>"
+        "{waiting}<table><tr><th>ticket</th><th>status</th><th>last change</th></tr>{list}</table>"
     ))
 }
 
@@ -268,7 +269,7 @@ async fn page(
     note: &str,
     words: Option<String>,
 ) -> Result<Response, AppError> {
-    let names = points_at(db, t).await?;
+    let names = super::intimate::panel(db, t.id).await? + &points_at(db, t).await?;
     let words = words.unwrap_or_else(|| {
         format!(
             "<form method=\"post\" action=\"/admin/ticket/{}/open\"><input type=\"submit\" value=\"open it →\"></form>
@@ -595,7 +596,7 @@ async fn monthly(app: App, State(state): State<AppState>) -> Result<Response, Ap
         "<h1>moderation, counted</h1>
 <p>Admins see that a ticket or report exists, not its words, until they open it. Each opening is written down first, and so is each page or site they hide after a report. This counts both, up to a year back.</p>
 {table}
-<p class=\"hint\">Not counted here: what is held by machine after a report of child abuse, which nobody looks at. See <a href=\"/privacy\">privacy</a>.</p>"
+<p class=\"hint\">Not counted here: what the machine holds after a report of child abuse, which nobody looks at, and what it hides after a report of an intimate image. See <a href=\"/privacy\">privacy</a>.</p>"
     );
     Ok(super::doc(
         "moderation",

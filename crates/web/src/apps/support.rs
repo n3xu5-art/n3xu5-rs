@@ -291,8 +291,9 @@ async fn thread(
         return Err(AppError::not_found());
     };
     let opened = super::admin_tickets::opened_on(&db, ticket.id).await?;
+    let answer = super::intimate::answer(&db, ticket.id).await?;
     let note = format!(
-        "<p class=\"hint\">{}{} Once this is closed or resolved it's deleted after {} days without a reply, unless the law or a decision about a report needs it kept.</p>",
+        "{answer}<p class=\"hint\">{}{} Once this is closed or resolved it's deleted after {} days without a reply, unless the law or a decision about a report needs it kept.</p>",
         if ticket.sealed() {
             "Sealed: only this link, an admin's own key and the admins' spare key open it. "
         } else {

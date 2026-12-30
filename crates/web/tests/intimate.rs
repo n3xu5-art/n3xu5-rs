@@ -1,0 +1,825 @@
+//! Reports of an intimate image that the person in it did not permit (`apps::intimate`,
+//! docs/design/INTIMATE-IMAGES.md): what the page asks, what is hidden at once, the 48 hours, the copies,
+//! the decision, and that no name goes where it does not belong.
+
+mod common;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use base64::Engine as _;
+use bytes::Bytes;
+use common::*;
+use n3xu5_store::{Namespace, keys};
+use n3xu5_web::config::Config;
+use n3xu5_web::state::AppState;
+use sha2::Digest as _;
+use tower::ServiceExt as _;
+
+const NAME: &str = "Signature-Of-The-Reporter";
+const CONTACT: &str = "contact-of-the-reporter";
+const WORDS: &str = "words-of-the-reporter";
+const GONE: StatusCode = StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS;
+const HOUR: i64 = 3600;
+
+async fn instance_with(limits: &str) -> AppState {
+    let mut seed: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{ROOT}/scenarios/seed.json")).unwrap(),
+    )
+    .unwrap();
+    seed["rate_limits"]["RL_MSG"]["limit"] = 1000.into();
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "n3xu5-intimate-seed-{}-{n}.json",
+        std::process::id()
+    ));
+    std::fs::write(&path, seed.to_string()).unwrap();
+    let config = Config::from_toml(&format!(
+        r#"
+        listen = "127.0.0.1:0"
+        static_dir = "{ROOT}/static"
+        test_mode = true
+        seed = "{seed}"
+        {limits}
+        [alerts]
+        ntfy_url = "https://ntfy.invalid/topic"
+        [[tenant]]
+        domain = "{HOST}"
+        kind = "idp"
+        [[tenant]]
+        domain = "{COOP}"
+        kind = "coop"
+        idp = "{HOST}"
+        sso_client = "n3xu5-apex"
+        user_pages = true
+        "#,
+        seed = path.display()
+    ))
+    .unwrap();
+    let state = AppState::build(config).await.unwrap();
+    std::fs::remove_file(path).unwrap();
+    state
+}
+
+async fn instance() -> AppState {
+    instance_with("").await
+}
+
+fn on_coop(state: &AppState, session: Option<&str>) -> Client {
+    let mut c = Client::on(state);
+    c.host = COOP.into();
+    if let Some(s) = session {
+        c.jar.insert("n3xu5_session".into(), s.into());
+    }
+    c
+}
+
+async fn page(state: &AppState, member: &str, slug: &str, html: &str, public: bool) {
+    let json =
+        serde_json::json!({ "slug": slug, "format": "html", "content": html, "publish": public });
+    let r = on_coop(state, Some(member))
+        .send(
+            Request::post("/api/account/page").header("content-type", "application/json"),
+            Body::from(json.to_string()),
+        )
+        .await;
+    assert!(r.body.contains("\"ok\":true"), "{}", r.body);
+}
+
+async fn visit(state: &AppState, host: &str, path: &str) -> StatusCode {
+    let mut c = Client::on(state);
+    c.host = format!("{host}.{COOP}");
+    c.get(path).await.status
+}
+
+/// A live site of a member with these files. Answers its id.
+async fn site(state: &AppState, member: &str, name: &str, files: &[(&str, &[u8])]) -> i64 {
+    let db = state.db().await;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO sites (host_user, name) SELECT id, ? FROM users WHERE handle = ? RETURNING id",
+    )
+    .bind(name)
+    .bind(member)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO site_people (site_id, user_id, role, accepted_at)
+         SELECT id, host_user, 'owner', 1 FROM sites WHERE id = ?",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .unwrap();
+    let version: i64 = sqlx::query_scalar(
+        "INSERT INTO site_versions (site_id, state, files) VALUES (?, 'draft', ?) RETURNING id",
+    )
+    .bind(id)
+    .bind(files.len() as i64)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    for (path, bytes) in files {
+        let sha = sha(bytes);
+        let key = keys::site_blob(id, &sha).unwrap();
+        let store = state.store().await;
+        store
+            .put(Namespace::Sites, &key, Bytes::copy_from_slice(bytes))
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO site_files (version_id, layer, path, sha256, size) VALUES (?, 'live', ?, ?, ?)")
+            .bind(version).bind(path).bind(&sha).bind(bytes.len() as i64)
+            .execute(&db).await.unwrap();
+        sqlx::query("INSERT OR IGNORE INTO site_blobs (site_id, sha256, size, store_key) VALUES (?, ?, ?, ?)")
+            .bind(id).bind(&sha).bind(bytes.len() as i64).bind(key.as_str())
+            .execute(&db).await.unwrap();
+    }
+    sqlx::query("UPDATE sites SET live_version = ? WHERE id = ?")
+        .bind(version)
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    id
+}
+
+fn sha(bytes: &[u8]) -> String {
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn inside(image: &[u8]) -> String {
+    let b = base64::engine::general_purpose::STANDARD.encode(image);
+    format!("<p>me</p><img src=\"data:image/png;base64,{b}\">")
+}
+
+fn answers<'a>(where_: &'a str) -> Vec<(&'a str, &'a str)> {
+    vec![
+        ("where", where_),
+        ("who", "me"),
+        ("about", WORDS),
+        ("contact", CONTACT),
+        ("statement", "yes"),
+        ("signature", NAME),
+    ]
+}
+
+async fn report(state: &AppState, where_: &str) -> Res {
+    let r = on_coop(state, None)
+        .post("/report/intimate", &answers(where_))
+        .await;
+    assert!(r.body.contains("we have your report"), "{}", r.body);
+    r
+}
+
+async fn decide(state: &AppState, id: i64, what: &str, why: &str) -> Res {
+    on_coop(state, Some("root"))
+        .post(
+            &format!("/admin/intimate/{id}"),
+            &[("do", what), ("why", why)],
+        )
+        .await
+}
+
+/// Make every report this much older.
+async fn later(state: &AppState, hours: i64) {
+    sqlx::query("UPDATE intimate_reports SET at = at - ?1, hide_at = hide_at - ?1, copies_at = copies_at - ?1")
+        .bind(hours * HOUR)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+}
+
+fn alarms(state: &AppState) -> Vec<String> {
+    state.0.alerts_sent.lock().unwrap().clone()
+}
+
+async fn count(state: &AppState, table: &'static str) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_page_is_easy_to_find_and_asks_only_what_it_needs() {
+    let state = instance().await;
+    let mut guest = on_coop(&state, None);
+    for path in ["/", "/report"] {
+        let r = guest.get(path).await;
+        assert!(r.body.contains("href=\"/report/intimate\""), "{path}");
+    }
+    page(&state, "bob", "", "<p>hi</p>", true).await;
+    let mut bob = Client::on(&state);
+    bob.host = format!("bob.{COOP}");
+    assert!(
+        bob.get("/")
+            .await
+            .body
+            .contains("/report\">report a problem")
+    );
+
+    let r = guest.get("/report/intimate").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        !r.body.contains("type=\"file\"") && !r.body.contains("<script"),
+        "{}",
+        r.body
+    );
+    assert!(r.body.contains("Do not send us the image"));
+    assert!(!r.body.contains(" checked"), "nothing is ticked for them");
+    let names: std::collections::BTreeSet<String> =
+        regex::Regex::new(r#"<(?:input|select|textarea)[^>]* name="([a-z]+)""#)
+            .unwrap()
+            .captures_iter(&r.body)
+            .map(|c| c[1].to_string())
+            .collect();
+    let asked = [
+        "about",
+        "child",
+        "contact",
+        "signature",
+        "statement",
+        "where",
+        "who",
+    ];
+    assert!(names.iter().map(String::as_str).eq(asked), "{names:?}");
+}
+
+#[tokio::test]
+async fn an_incomplete_report_is_not_lost_and_not_sent() {
+    let state = instance().await;
+    let mut guest = on_coop(&state, None);
+    for left_out in ["where", "who", "contact", "statement", "signature"] {
+        let all = answers("https://bob.n3xu5.art/<b>");
+        let some: Vec<_> = all.into_iter().filter(|(k, _)| *k != left_out).collect();
+        let r = guest.post("/report/intimate", &some).await;
+        assert!(r.body.contains("not sent yet"), "{left_out}: {}", r.body);
+        assert!(
+            r.body.contains(WORDS),
+            "{left_out}: what they wrote is still there"
+        );
+    }
+    let six = "a.example/1 a.example/2 a.example/3 a.example/4 a.example/5 a.example";
+    let r = guest.post("/report/intimate", &answers(six)).await;
+    assert!(r.body.contains("give 5 addresses at most"), "{}", r.body);
+    let long = "x".repeat(10_001);
+    let r = guest.post("/report/intimate", &answers(&long)).await;
+    assert!(r.body.contains("too long"), "{}", r.body);
+
+    // The usual page brings them here with what they wrote.
+    let r = guest
+        .post(
+            "/report",
+            &[
+                ("kind", "intimate-image"),
+                ("where", "bob.n3xu5.art"),
+                ("details", WORDS),
+                ("contact", CONTACT),
+            ],
+        )
+        .await;
+    for kept in [
+        "not sent yet",
+        "bob.n3xu5.art</textarea>",
+        WORDS,
+        CONTACT,
+        "/report/intimate\">",
+    ] {
+        assert!(r.body.contains(kept), "{kept}: {}", r.body);
+    }
+    // What they wrote comes back as words, not as markup. (`Client` reads entities, so not with it.)
+    let raw = n3xu5_web::router(state.clone())
+        .oneshot(
+            Request::post("/report/intimate")
+                .header("host", COOP)
+                .header("origin", format!("https://{COOP}"))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    "where=%3Cb%3E1&about=%3Cb%3E2&contact=%22%3E%3Cb%3E3&signature=%22%3E%3Cb%3E4&who=%3Cb%3E5",
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let raw = axum::body::to_bytes(raw.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let raw = String::from_utf8_lossy(&raw);
+    assert!(
+        raw.contains("&lt;b&gt;1") && raw.contains("&quot;&gt;&lt;b&gt;4"),
+        "{raw}"
+    );
+    assert!(!raw.contains("<b>"), "{raw}");
+    // Another site's form cannot send one.
+    let r = guest
+        .send(
+            Request::post("/report/intimate")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .header("origin", "https://evil.example"),
+            Body::from("where=bob.n3xu5.art&who=me&contact=x&statement=yes&signature=x"),
+        )
+        .await;
+    assert!(r.body.contains("not sent yet"), "{}", r.body);
+    assert_eq!(count(&state, "tickets").await, 0);
+    assert!(alarms(&state).is_empty());
+}
+
+#[tokio::test]
+async fn a_page_is_hidden_at_once_and_an_admin_can_show_it_again() {
+    let state = instance().await;
+    page(&state, "bob", "", "<p>front</p>", true).await;
+    page(&state, "bob", "zine", "<p>zine</p>", true).await;
+    let r = report(&state, &format!("https://bob.{COOP}/p/zine")).await;
+    let link = cap(&r.body, r#"href="(/support/t/[^"]+)""#);
+    assert!(
+        r.body.contains("report number <strong>1</strong>"),
+        "{}",
+        r.body
+    );
+    assert_eq!(visit(&state, "bob", "/p/zine").await, GONE);
+    assert_eq!(
+        visit(&state, "bob", "/").await,
+        StatusCode::OK,
+        "only what the address serves"
+    );
+
+    // The owner sees it, and can still change it. That does not bring it back.
+    let account = on_coop(&state, Some("bob")).get("/account").await.body;
+    assert!(account.contains("it is hidden after a report"), "{account}");
+    page(&state, "bob", "zine", "<p>other</p>", true).await;
+    assert_eq!(visit(&state, "bob", "/p/zine").await, GONE);
+
+    let mut guest = on_coop(&state, None);
+    assert!(guest.get(&link).await.body.contains("has not decided yet"));
+    let mut root = on_coop(&state, Some("root"));
+    let queue = root.get("/admin").await.body;
+    assert!(
+        queue.contains("limit of 48 hours: <strong>48 hours left")
+            || queue.contains("<strong>47 hours left"),
+        "{queue}"
+    );
+    let ticket = root.get("/admin/ticket/1").await.body;
+    for says in [
+        " hours left",
+        "Pages: 1. Sites: 0. Images: 0.",
+        "hidden until you decide",
+        "bob",
+    ] {
+        assert!(ticket.contains(says), "{says}: {ticket}");
+    }
+
+    // Only an admin decides, from this site, and says why.
+    for (who, status) in [
+        (None, StatusCode::OK),
+        (Some("alice"), StatusCode::FORBIDDEN),
+    ] {
+        let r = on_coop(&state, who)
+            .post(
+                "/admin/intimate/1",
+                &[("do", "kept"), ("why", "not-intimate")],
+            )
+            .await;
+        assert_eq!(r.status, status, "{who:?}");
+    }
+    let r = root
+        .send(
+            Request::post("/admin/intimate/1")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .header("origin", "https://evil.example"),
+            Body::from("do=kept&why=not-intimate"),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    for (what, why) in [("kept", ""), ("kept", "my own words"), ("burn", "")] {
+        assert_eq!(
+            decide(&state, 1, what, why).await.status,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(
+        decide(&state, 9, "removed", "").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(visit(&state, "bob", "/p/zine").await, GONE);
+
+    let r = decide(&state, 1, "kept", "not-intimate").await;
+    assert_eq!(r.location.as_deref(), Some("/admin/ticket/1"));
+    assert_eq!(visit(&state, "bob", "/p/zine").await, StatusCode::OK);
+    let answer = guest.get(&link).await.body;
+    assert!(
+        answer.contains("we did not remove it")
+            && answer.contains("we do not think that it is an intimate image"),
+        "{answer}"
+    );
+    // A decision can change.
+    decide(&state, 1, "removed", "").await;
+    assert_eq!(visit(&state, "bob", "/p/zine").await, GONE);
+    assert!(guest.get(&link).await.body.contains("we removed the image"));
+    let log: Vec<String> = sqlx::query_scalar("SELECT did FROM admin_log ORDER BY id")
+        .fetch_all(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(
+        log,
+        [
+            "show again what report 1 names",
+            "remove what report 1 names"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_address_of_an_image_hides_that_image_and_nothing_else() {
+    let state = instance().await;
+    let (nude, cat) = (vec![7u8; 3000], vec![8u8; 3000]);
+    let files: &[(&str, &[u8])] = &[
+        ("index.html", b"<h1>shop</h1>"),
+        ("img/my photo.jpg", &nude),
+        ("img/again.png", &nude),
+        ("img/cat.jpg", &cat),
+    ];
+    let shop = site(&state, "bob", "shop", files).await;
+    site(
+        &state,
+        "alice",
+        "copy",
+        &[("index.html", b"<h1>x</h1>"), ("a.jpg", &nude)],
+    )
+    .await;
+    page(&state, "alice", "", &inside(&nude), true).await;
+    page(&state, "alice", "cat", &inside(&cat), true).await;
+
+    // The address of the page around it does not make it wider.
+    report(
+        &state,
+        &format!("https://shop.bob.{COOP}/img/my%20photo.jpg, https://shop.bob.{COOP}/"),
+    )
+    .await;
+    let shop_host = "shop.bob";
+    assert_eq!(visit(&state, shop_host, "/img/my%20photo.jpg").await, GONE);
+    assert_eq!(
+        visit(&state, shop_host, "/img/again.png").await,
+        GONE,
+        "the same image, a different name"
+    );
+    assert_eq!(
+        visit(&state, shop_host, "/img/cat.jpg").await,
+        StatusCode::OK
+    );
+    assert_eq!(visit(&state, shop_host, "/").await, StatusCode::OK);
+    let own = on_coop(&state, Some("bob"))
+        .get(&format!("/sites/{shop}"))
+        .await
+        .body;
+    assert!(
+        own.contains("Images of this site that are hidden after a report: 1."),
+        "{own}"
+    );
+    let ticket = on_coop(&state, Some("root"))
+        .get("/admin/ticket/1")
+        .await
+        .body;
+    assert!(
+        ticket.contains("Pages: 0. Sites: 0. Images: 1."),
+        "{ticket}"
+    );
+
+    // Copies of other members wait for the decision: one report must not reach them by itself.
+    assert_eq!(visit(&state, "copy.alice", "/a.jpg").await, StatusCode::OK);
+    assert_eq!(visit(&state, "alice", "/").await, StatusCode::OK);
+    decide(&state, 1, "removed", "").await;
+    assert_eq!(visit(&state, "copy.alice", "/a.jpg").await, GONE);
+    assert_eq!(visit(&state, "alice", "/").await, GONE);
+    assert_eq!(visit(&state, "copy.alice", "/").await, StatusCode::OK);
+    assert_eq!(visit(&state, "alice", "/p/cat").await, StatusCode::OK);
+    // Nor can a new copy come.
+    site(&state, "carol", "new", &[("b.gif", &nude)]).await;
+    assert_eq!(visit(&state, "new.carol", "/b.gif").await, GONE);
+
+    decide(&state, 1, "kept", "permitted").await;
+    for (host, path) in [
+        (shop_host, "/img/my%20photo.jpg"),
+        ("copy.alice", "/a.jpg"),
+        ("alice", "/"),
+        ("new.carol", "/b.gif"),
+    ] {
+        assert_eq!(
+            visit(&state, host, path).await,
+            StatusCode::OK,
+            "{host}{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_image_inside_a_reported_page_does_not_come_back_elsewhere() {
+    let state = instance().await;
+    let nude = vec![9u8; 3000];
+    page(&state, "bob", "", &inside(&nude), true).await;
+    report(&state, &format!("bob.{COOP}")).await;
+    let ticket = on_coop(&state, Some("root"))
+        .get("/admin/ticket/1")
+        .await
+        .body;
+    assert!(
+        ticket.contains("Pages: 1. Sites: 0. Images: 0."),
+        "{ticket}"
+    );
+    decide(&state, 1, "removed", "").await;
+    page(&state, "bob", "again", &inside(&nude), true).await;
+    assert_eq!(visit(&state, "bob", "/p/again").await, GONE);
+    // Not even when the account goes, and its number of rows with it.
+    sqlx::query("DELETE FROM users WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    page(&state, "alice", "", &inside(&nude), true).await;
+    assert_eq!(visit(&state, "alice", "/").await, GONE);
+}
+
+#[tokio::test]
+async fn a_page_address_on_a_site_hides_the_site_and_the_next_site_starts_clean() {
+    let state = instance().await;
+    let shop = site(&state, "bob", "shop", &[("index.html", b"<h1>shop</h1>")]).await;
+    site(&state, "bob", "blog", &[("index.html", b"<h1>blog</h1>")]).await;
+    report(&state, &format!("https://shop.bob.{COOP}/gallery")).await;
+    assert_eq!(visit(&state, "shop.bob", "/").await, GONE);
+    assert_eq!(visit(&state, "blog.bob", "/").await, StatusCode::OK);
+    let own = on_coop(&state, Some("bob"))
+        .get(&format!("/sites/{shop}"))
+        .await
+        .body;
+    assert!(own.contains("This site is hidden after a report"), "{own}");
+    let db = state.db().await;
+    sqlx::query("DELETE FROM sites WHERE id = ?")
+        .bind(shop)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(count(&state, "intimate_items").await, 0);
+    let ticket = on_coop(&state, Some("root"))
+        .get("/admin/ticket/1")
+        .await
+        .body;
+    assert!(ticket.contains("or its owner deleted it"), "{ticket}");
+}
+
+/// Somebody who only guesses an address hides nothing, and an admin does not learn that the page exists.
+#[tokio::test]
+async fn a_name_or_a_private_page_hides_nothing() {
+    let state = instance().await;
+    page(&state, "bob", "", "<p>front</p>", true).await;
+    page(&state, "bob", "secret-plans", "<p>private</p>", false).await;
+    for where_ in [
+        "@bob".to_string(),
+        "bob".into(),
+        format!("bob@{COOP}"),
+        format!("https://bob.{COOP}/p/secret-plans"),
+        "https://elsewhere.example/x".into(),
+    ] {
+        report(&state, &where_).await;
+    }
+    assert_eq!(count(&state, "intimate_items").await, 0);
+    assert_eq!(visit(&state, "bob", "/").await, StatusCode::OK);
+    let mut root = on_coop(&state, Some("root"));
+    for path in ["/admin/ticket/4", "/admin/safety"] {
+        let body = root.get(path).await.body;
+        assert!(!body.contains("secret-plans"), "{path}: {body}");
+        assert!(
+            body.contains("The machine found nothing here"),
+            "{path}: {body}"
+        );
+    }
+    assert!(
+        alarms(&state)
+            .iter()
+            .all(|a| a.contains("Only a person can do it"))
+    );
+}
+
+#[tokio::test]
+async fn the_alarms_come_in_time_and_stop_with_a_decision() {
+    let state = instance().await;
+    page(&state, "bob", "", "<p>front</p>", true).await;
+    report(&state, &format!("https://bob.{COOP}/")).await;
+    let first = alarms(&state);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(
+        first[0].contains("Report #1: 47 hours left")
+            || first[0].contains("Report #1: 48 hours left"),
+        "{first:?}"
+    );
+    assert!(first[0].contains("What it names is hidden"), "{first:?}");
+    let remind = || n3xu5_web::apps::intimate::remind(&state);
+    assert_eq!(remind().await.unwrap(), 0);
+    let mut sent = 1;
+    for hours in [12, 24, 36, 44] {
+        later(&state, if hours == 44 { 8 } else { 12 }).await;
+        assert_eq!(remind().await.unwrap(), 1, "at {hours} hours");
+        assert_eq!(remind().await.unwrap(), 0, "one time only");
+        sent += 1;
+    }
+    let all = alarms(&state);
+    assert_eq!(all.len(), sent);
+    assert!(
+        all[4].contains("3 hours left") || all[4].contains("4 hours left"),
+        "{all:?}"
+    );
+    for leak in [
+        "bob", COOP, NAME, CONTACT, WORDS, "intimate", "image", "sexual",
+    ] {
+        assert!(
+            all.iter().all(|a| !a.contains(leak)),
+            "an alarm says {leak:?}: {all:?}"
+        );
+    }
+    // A server that was off for two days sends one alarm, not four.
+    report(&state, "https://elsewhere.example/x").await;
+    later(&state, 50).await;
+    assert_eq!(remind().await.unwrap(), 1);
+    let queue = on_coop(&state, Some("root")).get("/admin").await.body;
+    assert!(queue.contains("the 48 hours ended 2 hours ago"), "{queue}");
+
+    page(&state, "alice", "", "<p>front</p>", true).await;
+    report(&state, &format!("https://alice.{COOP}/")).await;
+    decide(&state, 3, "removed", "").await;
+    later(&state, 30).await;
+    assert_eq!(remind().await.unwrap(), 0, "decided");
+}
+
+/// Nobody is there: at 36 hours the copies go too, with no job that must run.
+#[tokio::test]
+async fn without_a_decision_the_machine_keeps_the_promise() {
+    let state = instance().await;
+    let nude = vec![5u8; 3000];
+    site(&state, "bob", "shop", &[("a.jpg", &nude)]).await;
+    site(&state, "alice", "copy", &[("b.jpg", &nude)]).await;
+    report(&state, &format!("https://shop.bob.{COOP}/a.jpg")).await;
+    later(&state, 35).await;
+    assert_eq!(visit(&state, "copy.alice", "/b.jpg").await, StatusCode::OK);
+    later(&state, 2).await;
+    assert_eq!(visit(&state, "copy.alice", "/b.jpg").await, GONE);
+    let safety = on_coop(&state, Some("root"))
+        .get("/admin/safety")
+        .await
+        .body;
+    assert!(
+        safety.contains("They wait for you: 1."),
+        "still a person's to decide: {safety}"
+    );
+}
+
+/// One liar cannot hide all of n3xu5 in a minute. What is over the limit waits 36 hours at most.
+#[tokio::test]
+async fn many_hidden_things_make_new_reports_wait() {
+    let state = instance_with("[limits.abuse]\nmax_hidden_waiting = 2").await;
+    for member in ["bob", "alice", "root"] {
+        page(&state, member, "", "<p>front</p>", true).await;
+        report(&state, &format!("https://{member}.{COOP}/")).await;
+        report(&state, &format!("https://{member}.{COOP}/")).await;
+    }
+    assert_eq!(visit(&state, "alice", "/").await, GONE);
+    assert_eq!(visit(&state, "root", "/").await, StatusCode::OK);
+    assert!(
+        alarms(&state)[4].contains("It is NOT hidden"),
+        "{:?}",
+        alarms(&state)
+    );
+    let ticket = on_coop(&state, Some("root"))
+        .get("/admin/ticket/5")
+        .await
+        .body;
+    assert!(ticket.contains("<strong>not hidden</strong>"), "{ticket}");
+    later(&state, 36).await;
+    assert_eq!(visit(&state, "root", "/").await, GONE);
+    later(&state, -36).await;
+    decide(&state, 5, "removed", "").await;
+    assert_eq!(
+        visit(&state, "root", "/").await,
+        GONE,
+        "a decision is at once"
+    );
+    // Showing one again does not undo another report of the same page.
+    decide(&state, 1, "kept", "not-intimate").await;
+    assert_eq!(visit(&state, "bob", "/").await, GONE);
+    decide(&state, 2, "kept", "not-intimate").await;
+    assert_eq!(visit(&state, "bob", "/").await, StatusCode::OK);
+}
+
+/// A child in the image: the page is held and kept too, as any report of child abuse, and a decision
+/// here does not end that.
+#[tokio::test]
+async fn an_image_of_a_child_is_also_held() {
+    let state = instance().await;
+    page(&state, "bob", "", "<p>front</p>", true).await;
+    let where_ = format!("https://bob.{COOP}/");
+    let mut a = answers(&where_);
+    a.push(("child", "yes"));
+    on_coop(&state, None).post("/report/intimate", &a).await;
+    assert_eq!(count(&state, "content_holds").await, 1);
+    assert_eq!(alarms(&state).len(), 2, "{:?}", alarms(&state));
+    decide(&state, 1, "kept", "not-found").await;
+    assert_eq!(visit(&state, "bob", "/").await, GONE);
+}
+
+/// Who reported it stays with the ticket: no account on it, and no name where an admin has not opened it.
+#[tokio::test]
+async fn a_member_who_reports_is_not_named() {
+    let state = instance().await;
+    page(&state, "bob", "", "<p>front</p>", true).await;
+    let where_ = format!("https://bob.{COOP}/");
+    on_coop(&state, Some("alice"))
+        .post("/report/intimate", &answers(&where_))
+        .await;
+    let db = state.db().await;
+    let from: (Option<i64>, String) = sqlx::query_as(
+        "SELECT t.user_id, m.author FROM tickets t JOIN ticket_messages m ON m.ticket_id = t.id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(from, (None, "guest".into()));
+    assert_eq!(count(&state, "report_targets").await, 0);
+    let mut root = on_coop(&state, Some("root"));
+    for path in [
+        "/admin",
+        "/admin/ticket/1",
+        "/admin/safety",
+        "/admin/log",
+        "/admin/members",
+    ] {
+        let body = root.get(path).await.body;
+        for leak in [NAME, CONTACT, WORDS] {
+            assert!(!body.contains(leak), "{path} says {leak}");
+        }
+    }
+    let safety = root.get("/admin/safety").await.body;
+    assert!(!safety.contains("bob"), "the count has no names: {safety}");
+    let opened = root.post("/admin/ticket/1/open", &[]).await.body;
+    for says in [
+        NAME,
+        CONTACT,
+        WORDS,
+        "I believe in good faith",
+        "the person who reports",
+    ] {
+        assert!(opened.contains(says), "{says}: {opened}");
+    }
+}
+
+#[tokio::test]
+async fn the_count_stays_and_the_words_go() {
+    let state = instance().await;
+    let nude = vec![4u8; 3000];
+    site(&state, "bob", "shop", &[("a.jpg", &nude), ("b.html", b"x")]).await;
+    page(&state, "alice", "", "<p>front</p>", true).await;
+    report(&state, &format!("https://shop.bob.{COOP}/a.jpg")).await;
+    report(&state, &format!("https://alice.{COOP}/")).await;
+    report(&state, &format!("https://alice.{COOP}/")).await;
+    later(&state, 5).await;
+    decide(&state, 1, "removed", "").await;
+    decide(&state, 2, "kept", "not-intimate").await;
+    let safety = on_coop(&state, Some("root"))
+        .get("/admin/safety")
+        .await
+        .body;
+    assert!(
+        safety.contains("All: 3. Removed: 1. Shown again: 1. They wait for you: 1. Time to a decision: 5 hours in the middle, 5 hours at most."),
+        "{safety}"
+    );
+    let db = state.db().await;
+    sqlx::query("UPDATE tickets SET status = 'closed', updated_at = 0")
+        .execute(&db)
+        .await
+        .unwrap();
+    n3xu5_web::purge::keep_less(&db, &n3xu5_web::limits::Retention::default())
+        .await
+        .unwrap();
+    let left: Vec<i64> = sqlx::query_scalar("SELECT id FROM tickets")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        left,
+        [3],
+        "one that nobody has decided on stays, though it is closed"
+    );
+    assert_eq!(count(&state, "intimate_reports").await, 3);
+    let named: Vec<i64> = sqlx::query_scalar("SELECT ticket_id FROM intimate_items ORDER BY 1")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(named, [1, 3], "what led to nothing is forgotten");
+    assert_eq!(
+        visit(&state, "shop.bob", "/a.jpg").await,
+        GONE,
+        "removed is removed"
+    );
+    // It can still be shown again, from the page with the count.
+    let r = decide(&state, 1, "kept", "permitted").await;
+    assert_eq!(r.location.as_deref(), Some("/admin/safety"));
+    assert_eq!(visit(&state, "shop.bob", "/a.jpg").await, StatusCode::OK);
+}

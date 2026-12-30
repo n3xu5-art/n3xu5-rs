@@ -127,7 +127,7 @@ fn shell(title: &str, body: &str) -> String {
 {FONT_CSS}</style>
 </head>
 <body><div class=\"wrap\">{body}
-<footer>hosted on <a href=\"https://n3xu5.art\">n3xu5</a> — a co-op.</footer>
+<footer>hosted on <a href=\"https://n3xu5.art\">n3xu5</a> — a co-op. <a href=\"https://n3xu5.art/report\">report a problem</a></footer>
 </div></body></html>",
         esc(title)
     )
@@ -261,6 +261,34 @@ pub async fn read(
     {
         return Ok(Read::Unavailable);
     }
+    Ok(match stored(state, db, user_id, slug).await? {
+        Some(p) if p.raw_html && crate::apps::intimate::shows_removed(db, &p.body).await? => {
+            Read::Unavailable
+        }
+        Some(p) => Read::Page(p),
+        None => Read::No,
+    })
+}
+
+/// A page's HTML as it's stored, for the machine that looks for images in it. `None` for Markdown,
+/// which can hold none.
+pub(crate) async fn source(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+    slug: &str,
+) -> Result<Option<String>, AppError> {
+    let page = stored(state, db, user_id, slug).await?;
+    Ok(page.filter(|p| p.raw_html).map(|p| p.body))
+}
+
+/// A page from the store. Nothing here asks who reads it: that's [`read`].
+async fn stored(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+    slug: &str,
+) -> Result<Option<Page>, AppError> {
     let row: Option<(String, String, String)> = sqlx::query_as(
         "SELECT title, r2_key, format FROM user_pages WHERE user_id = ? AND slug = ?",
     )
@@ -269,10 +297,10 @@ pub async fn read(
     .fetch_optional(db)
     .await?;
     let Some((title, key, format)) = row else {
-        return Ok(Read::No);
+        return Ok(None);
     };
     let Ok(key) = Key::parse(&key) else {
-        return Ok(Read::No);
+        return Ok(None);
     };
     let obj = state
         .store()
@@ -281,12 +309,10 @@ pub async fn read(
         .await
         .ok()
         .flatten();
-    Ok(obj.map_or(Read::No, |o| {
-        Read::Page(Page {
-            title,
-            body: String::from_utf8_lossy(&o).into_owned(),
-            raw_html: format == "html",
-        })
+    Ok(obj.map(|o| Page {
+        title,
+        body: String::from_utf8_lossy(&o).into_owned(),
+        raw_html: format == "html",
     }))
 }
 

@@ -565,6 +565,9 @@ async fn serve_files(
         Found::Review(i) => (&review.manifest.files[i].path, &review.hex[i]),
         Found::Files(i) => (&files.manifest.files[i].path, &files.hex[i]),
     };
+    if super::intimate::blocked(db, site_id, hex).await? {
+        return Ok(held());
+    }
     let ct = SitePath::parse(entry_path)
         .ok()
         .and_then(|p| content_type(&p))

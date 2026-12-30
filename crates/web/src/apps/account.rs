@@ -781,7 +781,7 @@ async fn page_limit(ctx: &Ctx<'_>, user_id: i64) -> Result<i64, AppError> {
 async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Response, AppError> {
     let pages: Vec<PageRow> = sqlx::query_as(
         "SELECT slug, bytes,
-                EXISTS (SELECT 1 FROM hidden_pages h
+                EXISTS (SELECT 1 FROM hidden_now h
                          WHERE h.user_id = user_pages.user_id AND h.slug = user_pages.slug) AS hidden
            FROM user_pages WHERE user_id = ? ORDER BY slug",
     )
@@ -811,7 +811,7 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
             format!("/share/read/{}/{id}", esc(&sess.handle))
         };
         let state = if p.hidden {
-            "nobody: an admin hid it after a report. <a href=\"/support\">write to us</a> about it"
+            "nobody: it is hidden after a report. If the report is wrong, <a href=\"/support\">write to us</a>"
                 .to_string()
         } else {
             esc(&super::share::audience(&shares, access::now(), "only you"))

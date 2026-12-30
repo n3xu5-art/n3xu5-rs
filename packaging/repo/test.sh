@@ -29,13 +29,21 @@ refuses() { # <words that it must say> <command…>
 export N3XU5_PACKAGES="$T/signer" KEYS="$T/keys" ADDRESS=http://packages.test:8080
 mkdir -p "$T"/{bin,stick,releases,site,states,github}
 
+# The .deb of the first public release. The first people installed it by hand, and our repository must update it.
+touch "$T/first.deb"
+if [[ -n "${REAL_DEPS:-}" ]]; then
+  curl -fsSL -o "$T/first.deb" https://github.com/n3xu5-art/n3xu5-rs/releases/download/desktop-2026.12.30/n3xu5-linux-x86_64.deb
+  sha256sum --quiet -c <<<"a95cbb88b47b6091a28a61050212269fddc6d35a7a2a000c9cf512cedf3a0094  $T/first.deb"
+fi
+
 # ── A pretend GitHub: a release is a folder, and the proof says yes to files that "GitHub built". ──
 cat >"$T/bin/gh" <<'S'
 #!/usr/bin/env bash
 case "$1 $2" in
+  "api repos/n3xu5-art/n3xu5-rs") [[ -z "${GH_OUT:-}" ]] ;;
   "api "*) [[ -e "$T/releases/${2##*/}" ]] && { [[ -e "$T/releases/${2##*/}/DRAFT" ]] && echo true || echo false; } ;;
   "release download") mkdir -p "$7"; cp "$T/releases/$3"/n3xu5* "$7/" ;;
-  "attestation verify") [[ "$3" != --help ]] || { echo --source-ref; exit; }; [[ "$*" == *"--source-ref refs/heads/main"*"/desktop.yml"* ]] && ! cmp -s "$3" "$T/forged" ;;
+  "attestation verify") [[ "$3" != --help ]] || { echo "${GH_HELP:---source-ref}"; exit; }; [[ "$*" == *"--source-ref refs/heads/main"*"/desktop.yml"* ]] && ! cmp -s "$3" "$T/forged" ;;
 esac
 S
 chmod +x "$T/bin/gh"
@@ -115,6 +123,13 @@ grep -rq "PRIVATE KEY" "$T/keys" && die "a secret key is in the public folder"
 [[ "$(gpg --homedir "$N3XU5_PACKAGES/stable/gnupg" -K --with-colons 2>/dev/null | grep -c ^sec)" = 1 ]] || die "the spare key stayed on this computer"
 
 echo "── publish"
+"$HERE/publish.sh" --ready | grep -q ^READY || die "this computer is not ready"
+GH_OUT=1 refuses "gh auth login" "$HERE/publish.sh" --ready
+GH_HELP=old refuses "gh is too old" "$HERE/publish.sh" --ready
+mkdir "$T/few" "$T/other-keys"; ln -s /usr/bin/* "$T/few/"; rm "$T/few/createrepo_c"; cp "$T/bin/gh" "$T/few/gh"
+PATH="$T/few" refuses "has no createrepo_c" "$HERE/publish.sh" --ready
+cp "$T/keys/2.asc" "$T/other-keys/1.asc"
+KEYS="$T/other-keys" refuses "is not the public part" "$HERE/publish.sh" --ready
 release first 2027.1.6
 release second 2027.1.13
 publish first n >"$T/out" 2>&1
@@ -282,13 +297,13 @@ bump 1001
 
 # ── Each system ──
 try() { # <system>
-  local system="$1" name site box out
+  local system="$1" name site box out by_hand
   name="n3xu5-test-$$-$(tr -c 'a-z0-9\n' - <<<"$system")"
   site="$T/sites/$name"; mkdir -p "$site"
   box="$name-client"
   serve "$name" "$site"
   docker run -d --name "$box" --network "$name" --label n3xu5-test="$$" -v "$HERE/test-client.sh:/test/client:ro" -v "$site:/test/site:ro" \
-    -v "$T/system.rpm:/test/system.rpm:ro" -v "$T/system.pkg.tar.zst:/test/system.pkg.tar.zst:ro" "$system" sleep 900 >/dev/null
+    -v "$T/first.deb:/test/first.deb:ro" -v "$T/system.rpm:/test/system.rpm:ro" -v "$T/system.pkg.tar.zst:/test/system.pkg.tar.zst:ro" "$system" sleep 900 >/dev/null
   # With REAL_DEPS the system also needs its own repositories.
   [[ -z "${REAL_DEPS:-}" ]] || docker network connect bridge "$box"
   person() { docker exec "$box" /test/client "$ADDRESS" "$@" 2>&1; }
@@ -297,8 +312,12 @@ try() { # <system>
   has() { [[ "$(version "$2")" = "$1" ]] || die "$system has $2 $(version "$2") and not $1, after $3: $out"; }
 
   [[ -n "${REAL_DEPS:-}" ]] && must real || must alone
+  by_hand=""
+  [[ -z "${REAL_DEPS:-}" || ! "$system" =~ debian|ubuntu|kali ]] || by_hand=1
+  if [[ -n "$by_hand" ]]; then must by-hand; has 2026.12.30 n3xu5 "the installation by hand"; fi
   show first "$site"; must add; must install
   has 2027.1.6 n3xu5 "the installation"
+  [[ -z "$by_hand" || "$(docker exec "$box" cat /root/.config/n3xu5/test)" = mine ]] || die "$system: the update changed a person's settings"
   docker exec "$box" n3xu5 --version >/dev/null || die "$system: the app does not run"
   show stolen-key-good "$site"; must upgrade; has 2027.1.7 n3xu5 "a key that is still good"
   for bad in intruder unsigned old-signature expired changed-package; do

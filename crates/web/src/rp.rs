@@ -43,10 +43,29 @@ use crate::{ClientIp, Tenant, oidc};
 /// The reference's login surfaces (`authStep` bases), plus `sso` so the `/sso` hub can send a
 /// signed-out member to sign in and back to the hub, and `portal` for private portals
 /// (`crate::portal`). `/auth/login` (JSON) isn't here: it's
-/// retired with the rest of in-app password handling.
-pub const APPS: [&str; 14] = [
-    "mail", "board", "cal", "chat", "files", "project", "account", "admin", "sso", "portal",
-    "sites", "watch", "games", "share",
+/// retired with the rest of in-app password handling. Every page that shows
+/// [`crate::apps::sign_in`] needs its first word here, or its "sign in" link is a 404.
+pub const APPS: [&str; 20] = [
+    "mail",
+    "board",
+    "cal",
+    "chat",
+    "files",
+    "project",
+    "account",
+    "admin",
+    "sso",
+    "portal",
+    "sites",
+    "watch",
+    "games",
+    "share",
+    "apps",
+    "boards",
+    "drive",
+    "settings",
+    "sneakernet",
+    "spaces",
 ];
 const PENDING_TTL: i64 = 600;
 
@@ -216,6 +235,17 @@ async fn login(
         ),
     );
     res
+}
+
+/// Where "sign in" on the page at `path` leads: the login of its app, and back to that page.
+pub fn login_link(path: &str) -> String {
+    let app = path.trim_start_matches('/').split('/').next().unwrap_or("");
+    debug_assert!(APPS.contains(&app), "{path} has no login");
+    let base = format!("/{app}");
+    if return_ok(&base, path) {
+        return format!("{base}/login?return={path}");
+    }
+    format!("{base}/login")
 }
 
 /// A `return` path for [`login`]: under `base/`, only `[A-Za-z0-9/_-]`, no `//`, at most 200

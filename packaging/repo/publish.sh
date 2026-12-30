@@ -2,14 +2,14 @@
 # Put a release in our package repository, for apt, dnf, zypper and pacman. Run it on the computer that has the key.
 #
 #   packaging/repo/publish.sh <tag of a public release, for example desktop-2027.1.6>
+#   packaging/repo/publish.sh --ready         only look if this computer has all that it needs
 #   packaging/repo/publish.sh --again         sign again what is there: do this before 180 days are over
 #
 # It gets the packages from GitHub, makes sure that GitHub built them from main, makes and signs the lists, and
 # asks before it sends. The server gets only finished files, never a key. docs/RUNBOOK-packages.md
 #
-# Debian needs: apt-utils createrepo-c rpm pacman-package-manager makepkg libarchive-tools rsync gh
 set -euo pipefail
-WHAT="${1:?usage: publish.sh <release tag> | --again}"
+WHAT="${1:?usage: publish.sh <release tag> | --again | --ready}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO=n3xu5-art/n3xu5-rs
 CHANNEL="${CHANNEL:-stable}"
@@ -23,8 +23,18 @@ VALID="${VALID:-$((180 * 24 * 3600))}" # seconds: apt refuses the lists after th
 fail() { echo "NOT SENT: $*" >&2; exit 1; }
 
 export GNUPGHOME="$TREE/gnupg" LC_ALL=C.UTF-8
-KEY="$(gpg --list-secret-keys --with-colons 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+KEY="$(gpg --list-secret-keys --with-colons 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }' || true)"
 [[ -n "$KEY" ]] || fail "there is no key in $GNUPGHOME"
+[[ "$(gpg --show-keys --with-colons "$KEYS/1.asc" 2>/dev/null)" = *":$KEY:"* ]] || fail "$KEYS/1.asc is not the public part of the key in $GNUPGHOME. Get the new main from GitHub."
+for tool in apt-ftparchive createrepo_c rpmsign repo-add bsdtar rsync gh curl; do
+  command -v "$tool" >/dev/null || fail "this computer has no $tool. Run:
+sudo apt install apt-utils createrepo-c rpm pacman-package-manager makepkg libarchive-tools rsync gh curl"
+done
+if [[ "$WHAT" != --again ]]; then
+  gh attestation verify --help 2>/dev/null | grep -- --source-ref >/dev/null || fail "this gh is too old. docs/RUNBOOK-packages.md says how to get a new one."
+  gh api "repos/$REPO" --jq .name >/dev/null || fail "gh is not signed in. Run: gh auth login"
+fi
+[[ "$WHAT" != --ready ]] || { echo "READY: this computer has all that it needs."; exit 0; }
 WORK="$(mktemp -d)"
 trap 'gpgconf --kill gpg-agent; rm -rf -- "${WORK:?}"' EXIT # the agent forgets the password
 mkdir -p "$APT" "$RPM"/{x86_64,aarch64} "$ARCH"/{x86_64,aarch64}
@@ -54,7 +64,6 @@ add() { # <file> <folder> <name>
   fi
 }
 if [[ "$WHAT" != --again ]]; then
-  gh attestation verify --help 2>/dev/null | grep -q -- --source-ref || fail "this gh is too old: get the one from https://cli.github.com"
   [[ "$(gh api "repos/$REPO/releases/tags/$WHAT" --jq .draft)" = false ]] || fail "$WHAT is not a public release"
   gh release download "$WHAT" -R "$REPO" -D "$WORK/in" -p '*.deb' -p '*.rpm' -p '*.pkg.tar.zst'
   for file in "$WORK"/in/*; do

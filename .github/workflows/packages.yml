@@ -14,20 +14,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  packages:
+  server:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck --severity=warning deploy/packages/*.sh
+      - run: deploy/packages/start-test.sh
+
+  packages:
+    name: packages (signed on ${{ matrix.signer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { signer: "debian:13", systems: "" }
+          - { signer: "kalilinux/kali-rolling", systems: "kalilinux/kali-rolling fedora:43 archlinux:base" } # as Nova's laptop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: shellcheck --severity=warning packaging/repo/*.sh
       - run: GOBIN="$RUNNER_TEMP" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
-      # The side that signs runs on Debian 13, as Nova's computer does. It starts the clean systems beside itself,
+      # The side that signs starts the clean systems beside itself,
       # so it has the same folders as this machine. The app's libraries come from each system's own repositories.
       - run: |
           docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD:ro" -v /tmp:/tmp \
-            -v "$RUNNER_TEMP/nfpm:/usr/local/bin/nfpm:ro" -e REAL_DEPS=1 debian:13 bash -c '
+            -v "$RUNNER_TEMP/nfpm:/usr/local/bin/nfpm:ro" -e REAL_DEPS=1 ${{ matrix.signer }} bash -c '
               apt-get update -q && apt-get install -yq --no-install-recommends ca-certificates curl gpg gpg-agent gpgv docker-cli \
                 apt-utils createrepo-c rpm pacman-package-manager makepkg libarchive-tools rsync >/dev/null
-              exec "$0"' "$PWD/packaging/repo/test.sh"
+              exec "$0" "$@"' "$PWD/packaging/repo/test.sh" ${{ matrix.systems }}

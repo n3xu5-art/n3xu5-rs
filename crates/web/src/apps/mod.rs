@@ -14,6 +14,8 @@ use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 
+use n3xu5_core::words;
+
 use crate::error::AppError;
 use crate::headers::page_headers;
 use crate::rp::RpSite;
@@ -134,10 +136,10 @@ impl Nav {
     pub fn new(s: &Session, active: &'static str) -> Nav {
         let mut items: Vec<(&'static str, String)> = [
             ("home", "/hub"),
-            ("mail", "/mail"),
-            ("drive", "/drive"),
+            (words::MAIL, "/mail"),
+            (words::DRIVE, "/drive"),
             ("apps", "/apps"),
-            ("cal", "/cal"),
+            (words::CALENDAR, "/cal"),
         ]
         .map(|(label, href)| (label, href.to_string()))
         .into();
@@ -147,7 +149,7 @@ impl Nav {
         }
         items.push(("games", "/games".to_string()));
         items.push(("learn", "/learn".to_string()));
-        items.push(("account", "/account".to_string()));
+        items.push((words::ACCOUNT, "/account".to_string()));
         Nav {
             items,
             active,
@@ -219,7 +221,7 @@ pub fn doc(
         "webmail" => "mail",
         "crew board" => "board",
         "chat" => "chat",
-        "calendar" => "cal",
+        "calendar" => words::CALENDAR,
         "account" => "account",
         "admin" => "admin",
         "home" => "home",
@@ -227,7 +229,6 @@ pub fn doc(
         "mail" => "mail",
         "files" => "files",
         "board" => "board",
-        "cal" => "cal",
         "project" => "project",
         "finances" => "finances",
         "support" => "support",
@@ -411,22 +412,26 @@ impl App {
 /// Encryption with nothing to set up (D-27, D-32, `/unlock.mjs`). A member with no keys yet
 /// gets them made in the browser; one with keys has them opened from this device without a
 /// prompt, so the form below only ever appears on a device that doesn't hold them.
-pub fn unlock_panel(sess: &Session) -> &'static str {
+pub fn unlock_panel(sess: &Session) -> String {
     if sess.data_pubkey.as_deref().is_none_or(str::is_empty) {
         return "<div class=\"panel\" id=\"unlock\" data-state=\"setup\" role=\"status\"></div>
-<script src=\"/unlock.mjs\" type=\"module\"></script>";
+<script src=\"/unlock.mjs\" type=\"module\"></script>"
+            .to_string();
     }
-    "<div class=\"panel\" id=\"unlock\" data-state=\"locked\" hidden>
+    format!(
+        "<div class=\"panel\" id=\"unlock\" data-state=\"locked\" hidden>
 <div id=\"unlock-form\" hidden>
 <p>This device doesn't have your encryption keys yet.</p>
 <label for=\"unlock-pass\">your password</label>
 <input type=\"password\" id=\"unlock-pass\" autocomplete=\"current-password\">
-<button id=\"unlock-go\" type=\"button\">unlock</button>
+<button id=\"unlock-go\" type=\"button\">{}</button>
 <span id=\"unlock-status\" class=\"hint\" role=\"status\"></span>
 <p class=\"hint\">Your recovery phrase or your own passphrase works here too. If none of them do, sign in on the device you first used.</p>
 </div>
 </div>
-<script src=\"/unlock.mjs\" type=\"module\"></script>"
+<script src=\"/unlock.mjs\" type=\"module\"></script>",
+        words::UNLOCK
+    )
 }
 
 #[cfg(test)]

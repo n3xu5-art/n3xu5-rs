@@ -35,13 +35,13 @@ request, or a short row of them.
 
 | | Work | Side |
 |---|---|---|
-| **W-1** | One source for the words and the colors (`crates/look`). Both sides read it. | both |
-| **W-2** | The app has the look of the website: Obel Mono, square corners, the same buttons, the same names. | app |
+| **W-1** | One source for the words, the colors and the sizes (`crates/core/src/words.rs`, `look.rs`). Both sides read it. The app takes the names of the website, and Drive takes small letters. Done. | both |
+| **W-2** | The app has the look of the website: Obel Mono, square corners, the same buttons. | app |
 | **W-3** | The mail list on the website shows the sender first, in the member's own time, with a search. | website |
 | **W-4** | Change and delete an event on the website's normal calendar. | website |
 | **W-5** | The settings follow the member into the app. | app, one new route |
 | **W-6** | Files with a letter from the app. | app |
-| **W-7** | "Delete forever", "Empty Trash", and more than one message at a time. | app |
+| **W-7** | "delete forever", "empty trash", and more than one message at a time. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
@@ -70,16 +70,12 @@ W-11 use the code that is there now. Their test vectors help that work later.
 
 | | Website | App | State | Next, or why | Code |
 |---|---|---|---|---|---|
-| Letters | Obel Mono on each page (Nova, 2026-11-04) | the font of the toolkit, not Obel Mono | gap | W-2 | |
-| Colors | violet, dark | the same violet; its borders are lighter, and it has a second copy of the numbers | gap | W-1 | |
+| Font | Obel Mono on each page (Nova, 2026-11-04) | the font of the toolkit, not Obel Mono | gap | W-2 | |
+| Colors | violet, dark | the same numbers, from the same place | same | | |
 | Shape | square corners, buttons with an edge and no fill | round corners, the main button is full of color | gap | W-2 | |
-| Names of the three places | mail, cal, drive | Mail, Calendar, Files | gap | W-2 | |
-| What mail holds | messages | letters | gap | W-2 | |
-| Start a message | "compose" | "Write a letter" | gap | W-2 | |
-| The top folder of the files | My Drive | My files | gap | W-2 | |
-| Fields of an event | location, description, chat link | Place, Notes, no chat link | gap | W-2 | |
-| Capital letters | small letters in mail and calendar, capitals in Drive | capitals | gap | W-2. A question for Nova: which one is n3xu5? | |
-| Size of a file | 1 KB is 1,024 bytes | 1 KB is 1,000 bytes, so the same quota reads 10.0 GB and 10.7 GB | gap | W-1 | |
+| Names of places, buttons and labels | small letters (Nova, 2026-12-30); a full sentence has its capitals | the same names, from the same place | same | | |
+| Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "look at older messages", "show older messages", "more" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
+| Size of a file | 1 KB is 1,024 bytes | the same | same | | |
 | Light and dark | the member chooses a look in settings, dark if they do not | as the computer is set | gap | W-5 | `/theme.css` |
 | Page for each place, or one window | one page for each place, links at the top | one window, tabs at the top, the list beside the message | on purpose | A window is the habit on a computer. W-8 brings the list beside the message to wide screens | |
 | Keyboard | Tab and Enter; Escape closes a menu | the same, and Ctrl+1, 2, 3 for the tabs, Ctrl+N for a new one, F5 | on purpose | Ctrl+1 and Ctrl+N belong to the browser | |
@@ -91,12 +87,12 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Sign in | on the sign-in page | opens the same page in the browser, then comes back | on purpose | the password goes to one place only, and passkeys work | `Ask::Start` `Ask::SignIn` |
 | Open the keys | the password, one time on each device; a recovery phrase works too | the same | same | | `Ask::Unlock` |
 | Make the keys | at the first visit to mail or Drive | sends the member to the browser | gap | D-9 | |
-| Lock | "remove keys from this browser" on the encryption page | "Lock" in the account menu | same | | `Ask::Lock` |
+| Lock | "remove keys from this browser" on the encryption page | "lock" in the account menu | same | | `Ask::Lock` |
 | Sign out | in the top line | in the account menu | same | | `Ask::SignOut` |
 | Settings | `/settings` and the account page | opens the account page in the browser | on purpose | one place for account and security. The app follows the display settings (W-5) | `/settings` `Ask::Page` |
 | Clock, first day of the week, time zone, date | the member's settings | from the computer; on Windows and Mac always 12 hours and Sunday | gap | W-5 | |
 | Text size | a setting | the zoom of the window (Ctrl and +) | gap | W-5 | |
-| Forum | its own site | opens it in the browser | same | | `Ask::Forum` |
+| Forum | its own site | "forum" opens it in the browser | same | | `Ask::Forum` |
 
 ### 3.3 Mail
 
@@ -107,10 +103,10 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Only unread | a tab with a number | a box to tick, the number is on the tab "Mail" | same | | |
 | Oldest first | yes | no | gap | W-7 | |
 | Read a message | opens above the list, and the list goes down | opens beside the list | gap | W-8 | `/api/mail/obj` `/api/mail/read` `Ask::Letter` |
-| Markdown in a message | a button shows it | plain text only | gap | W-7 | |
+| Markdown in a message | "render Markdown" shows it | plain text only | gap | W-7 | |
 | Links in a message | plain text, nothing to press | a list of links under the message | gap | W-3 | `Ask::Link` |
 | Files in a message | save each one | the same | same | | `/api/mail/attachments` `Ask::SaveAttachment` |
-| Mark unread, trash, restore | one or many | one | gap | W-7 | `Ask::Mark` |
+| Mark unread, trash, restore | one or many; also "mark read" | one | gap | W-7 | `Ask::Mark` |
 | Undo after trash | yes | yes | same | | |
 | Reply | yes, with the text of the message | the same | same | | |
 | Write | to, subject, text, Markdown, files up to 20 MB; a page to look at it before it goes | to, subject, text; says if it is encrypted while you write | gap | W-6 | `/api/mail/preview` `/api/mail/send` `Ask::CanEncrypt` `Ask::Send` |
@@ -139,19 +135,19 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | New folder, rename, move | yes; also by dragging a row | yes, from the menu | same | | `/api/drive/folders` `/api/drive/rename` `/api/drive/move` `Ask::NewFolder` `Ask::Rename` `Ask::Move` |
 | Upload | files and folders, by a button or a drop; no bar, no stop | files only, by a button or a drop; a bar and a stop | gap | W-7 for folders in the app, W-8 for the bar | `/api/files` `Ask::ChooseFiles` `Ask::Upload` |
 | Files larger than one upload | refused, with the limit | go in parts, and continue after a break | gap | W-11 | |
-| Download | yes; not a file in parts | yes, into Downloads, and "Open the folder" | gap | W-11 | `/api/files/dl` `Ask::Download` `Ask::ShowFolder` |
-| Open and edit a document | in the browser, or in the desktop program | download only | gap | after W-11: open it in the desktop program | |
+| Download | yes; not a file in parts | yes, into Downloads, and "open the folder" | gap | W-11 | `/api/files/dl` `Ask::Download` `Ask::ShowFolder` |
+| Open and edit a document | in the browser, or in the desktop program | download only | gap | after W-11: open it in the desktop program | `OPEN` |
 | Search names | all folders | all folders | same | | |
 | Trash, restore | yes, 30 days | yes, 30 days | same | | `/api/files/del` `/api/drive/trash` `/api/drive/restore` `Ask::Trash` `Ask::Restore` |
 | Undo after trash | only from the trash | yes | gap | W-8 | |
-| Delete forever, empty the trash | yes | no | gap | W-7 | `/api/files/purge` `/api/drive/purge` |
+| Delete forever, empty the trash | "delete forever", "empty trash" | no | gap | W-7 | `/api/files/purge` `/api/drive/purge` |
 | Shared files | share, people, leave, stop | none | gap | W-10 | `/api/groups` `/api/groups/pubkey` `/api/groups/{id}` `/api/groups/{id}/delete` `/api/groups/{id}/files` `/api/groups/{id}/files/{file}` `/api/groups/{id}/folders` `/api/groups/{id}/leave` `/api/groups/{id}/members` `/api/groups/{id}/members/remove` `/api/groups/{id}/move` `/api/groups/{id}/name` `/api/groups/{id}/purge` `/api/groups/{id}/rename` `/api/groups/{id}/restore` `/api/groups/{id}/trash` `/api/groups/{id}/tree` |
 
 ### 3.6 Only in the app, on purpose
 
 | | Website | App | State | Next, or why | Code |
 |---|---|---|---|---|---|
-| Keep a folder the same on the computer | says that the app has it (after a release that members can install) | yes | on purpose | a page cannot read and write a folder when it is closed, and this is the offline copy | `Ask::ChooseSync` `Ask::StartSync` `Ask::FindSync` `Ask::StopSync` `Ask::Sync` |
+| Keep a folder the same on the computer | says that the app has it (after a release that members can install) | "sync this folder", "stop the sync", "make it the same", "bring them back" | on purpose | a page cannot read and write a folder when it is closed, and this is the offline copy | `Ask::ChooseSync` `Ask::StartSync` `Ask::FindSync` `Ask::StopSync` `Ask::Sync` |
 | Code that the server cannot change | the server sends the code each time | the code comes from a release that anybody can check | on purpose | this is why the app is the safer place for secrets | |
 | A small n3xu5 node | says that the app has it | not built. Its switch goes in the account menu, off at the start | on purpose | the design is a task of its own | |
 | Sneakernet | a guide and a drop (`/sneakernet`) | not built | on purpose | a stick or a radio needs a program on the computer | |
@@ -174,5 +170,8 @@ W-11 use the code that is there now. Their test vectors help that work later.
 - a line has a state that is not one of the three, or a **gap** or **on purpose** with an empty column after it;
 - a **same** has nothing for one of the sides.
 
-It cannot see a new button that uses no new route and no new `Ask`. After W-1, a button takes its name from the one
-source, and the check then also looks for a name that only one side uses.
+It also looks at names. Shared names are in `crates/core/src/words.rs`: Rust uses `words::REPLY`, and a script of the
+website imports `REPLY` from `/words.mjs`. The check fails when only one side uses a shared name and no line has it, or
+when a button has a name of its own that is not in this document in quotes. So a new button on one side needs a line.
+
+It reads the app, and the pages for mail, calendar and Drive. It does not see a new field or a new sentence.

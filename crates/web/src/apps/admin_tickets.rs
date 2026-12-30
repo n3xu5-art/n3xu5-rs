@@ -399,6 +399,7 @@ async fn sealed_words(
         // Keys made now wouldn't open what is already sealed.
         unlock = if me.data_pubkey.as_deref().is_none_or(str::is_empty) {
             "<p class=\"hint\">You have no encryption keys yet. <a href=\"/mail/keys\">Your encryption</a> makes them, for tickets from then on.</p>"
+                .to_string()
         } else {
             super::unlock_panel(me)
         },

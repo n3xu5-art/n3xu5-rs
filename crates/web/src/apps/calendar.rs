@@ -26,7 +26,7 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
-use n3xu5_core::policy::js_len;
+use n3xu5_core::{policy::js_len, words};
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteRow;
@@ -520,7 +520,7 @@ async fn month(
     let body = format!(
         "<style>.wrap{{max-width:980px}}</style><h1>calendar — {handle}</h1>
 {note}
-{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
+{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ {new}</a>
 <div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a> <a href=\"/cal/?view=radial&z=month&y={y}&m={m}\">radial</a></div>
 {FEED_HINT}
 <div class=\"cal-nav\">
@@ -534,6 +534,7 @@ async fn month(
 </div>
 <p class=\"hint\">click an event to see details and RSVP · <a href=\"/cal/?view=list\">list view with full details →</a></p>
 {display}",
+        new = words::NEW_EVENT,
         sealed = sealed_cal::banner(db, sess).await?,
         handle = esc(&sess.handle),
         prev_name = name(prev_m),
@@ -600,8 +601,14 @@ async fn list(
         let (stance, rsvp) = me.unwrap_or_default();
         let act = |name: &str, val: &str, cur: Option<&str>| {
             format!(
-                "<form method=\"post\" action=\"/cal/action\" style=\"display:inline\"><input type=\"hidden\" name=\"event_id\" value=\"{}\"><input type=\"hidden\" name=\"{name}\" value=\"{val}\"><input type=\"submit\" value=\"{val}{}\"></form>",
+                "<form method=\"post\" action=\"/cal/action\" style=\"display:inline\"><input type=\"hidden\" name=\"event_id\" value=\"{}\"><input type=\"hidden\" name=\"{name}\" value=\"{val}\"><input type=\"submit\" value=\"{}{}\"></form>",
                 ev.id,
+                match val {
+                    "going" => words::GOING,
+                    "maybe" => words::MAYBE,
+                    "no" => words::NOT_GOING,
+                    vote => vote,
+                },
                 if cur == Some(val) { " ✓" } else { "" }
             )
         };
@@ -667,19 +674,25 @@ async fn list(
         })
         .collect();
     let create = format!(
-        "<h2 id=\"new-event\">new event</h2>
+        "<h2 id=\"new-event\">{new}</h2>
 <form method=\"post\" action=\"/cal/event\">
   <label>calendar</label><select aria-label=\"calendar\" name=\"project\">{opts}</select>
-  <label>title</label><input aria-label=\"title\" name=\"title\" required>
-  <label>starts</label><input aria-label=\"starts\" name=\"starts_at\" type=\"datetime-local\" required>
-  <label>ends (optional)</label><input aria-label=\"ends (optional)\" name=\"ends_at\" type=\"datetime-local\">
-  <label>location</label><input aria-label=\"location\" name=\"location\">
-  <label>description</label><textarea aria-label=\"description\" name=\"descr\"></textarea>
+  <label>{title}</label><input aria-label=\"{title}\" name=\"title\" required>
+  <label>{starts}</label><input aria-label=\"{starts}\" name=\"starts_at\" type=\"datetime-local\" required>
+  <label>{ends}</label><input aria-label=\"{ends}\" name=\"ends_at\" type=\"datetime-local\">
+  <label>{location}</label><input aria-label=\"{location}\" name=\"location\">
+  <label>{descr}</label><textarea aria-label=\"{descr}\" name=\"descr\"></textarea>
   <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\">
   <input type=\"submit\" value=\"create →\"></form>
 <p class=\"hint\">Only you see it, or only the people on the calendar you choose. To share it, use <em>share</em> beside the event.</p>
 <p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>
-<p class=\"hint seal-hint\">Your own can be: <a href=\"/cal/sealed\">seal your calendar →</a></p>"
+<p class=\"hint seal-hint\">Your own can be: <a href=\"/cal/sealed\">seal your calendar →</a></p>",
+        new = words::NEW_EVENT,
+        title = words::TITLE,
+        starts = words::STARTS,
+        ends = words::ENDS,
+        location = words::LOCATION,
+        descr = words::DESCRIPTION,
     );
     let feeds: Vec<String> = mine
         .iter()

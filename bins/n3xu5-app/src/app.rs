@@ -13,6 +13,8 @@ use n3xu5_member::{
     MailFolder, Opened, Progress, Synced, address_of, civil, name_of, seconds,
 };
 
+use n3xu5_core::words;
+
 use crate::work::{Answer, Ask, Reply, Trouble, Work};
 
 /// How often the inbox is looked at while the window is open.
@@ -370,13 +372,13 @@ impl App {
             }
             Answer::Marked(ids, act) => match act {
                 MailAct::Restore => {
-                    self.say("The letter is back in your inbox.");
+                    self.say("The message is back in your inbox.");
                     self.look_at_mail();
                 }
                 MailAct::Trash => {
                     let text = match ids.len() {
-                        1 => "The letter is in the trash.".to_string(),
-                        n => format!("{n} letters are in the trash."),
+                        1 => "The message is in the trash.".to_string(),
+                        n => format!("{n} messages are in the trash."),
                     };
                     self.offer(text, Then::Undo(Undo::Letters(ids)));
                 }
@@ -390,9 +392,9 @@ impl App {
             Answer::Sent { encrypted } => {
                 self.mail.writing = None;
                 self.say(if encrypted {
-                    "The letter is on its way. It is encrypted."
+                    "The message is on its way. It is encrypted."
                 } else {
-                    "The letter is on its way. It is not encrypted, because that address has no key."
+                    "The message is on its way. It is not encrypted, because that address has no key."
                 });
             }
             Answer::Drive(drive) => {
@@ -719,7 +721,7 @@ impl App {
         self.ask(Ask::CanEncrypt(to));
         if let Some(before) = before.filter(Writing::has_words) {
             self.offer(
-                "This reply took the place of the letter that you wrote.",
+                "This reply took the place of the message that you wrote.",
                 Then::Undo(Undo::Writing(before)),
             );
         }
@@ -727,7 +729,7 @@ impl App {
 
     pub fn discard(&mut self) {
         if let Some(w) = self.mail.writing.take().filter(Writing::has_words) {
-            self.offer("The letter is gone.", Then::Undo(Undo::Writing(w)));
+            self.offer("The message is gone.", Then::Undo(Undo::Writing(w)));
         }
     }
 
@@ -763,7 +765,7 @@ impl App {
         if !to.contains('@') || to.contains(char::is_whitespace) || to.contains(',') {
             self.complain("Enter one address, such as rosa@example.net.");
         } else if w.body.trim().is_empty() {
-            self.complain("The letter is empty.");
+            self.complain("The message is empty.");
         } else if !self.sending {
             self.note = None;
             self.sending = true;
@@ -849,7 +851,7 @@ impl App {
             }
         }
         out.sort_by_cached_key(|(_, n): &(_, String)| n.to_lowercase());
-        out.insert(0, (None, "My files".to_string()));
+        out.insert(0, (None, words::MY_DRIVE.to_string()));
         out.retain(|(id, _)| Some(*id) != now);
         out
     }

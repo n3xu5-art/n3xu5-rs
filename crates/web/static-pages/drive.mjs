@@ -3,6 +3,7 @@
 // ciphertext and the tree's shape. A `source` below is one of those two roots.
 import { udkAesGcm, encryptBlob, decryptBlob, b64urlEncode, keyInfo } from '/udk.mjs';
 import { whenUnlocked } from '/unlock.mjs';
+import * as w from '/words.mjs';
 import {
   listGroups, groupDetail, lookUp, createGroup, addMember, removeMember, leaveGroup, deleteGroup,
   openKeys, sealBytes, openBytes, sealText, openText,
@@ -14,6 +15,7 @@ const statusEl = $('drive-status');
 const crumbsEl = $('drive-crumbs');
 const dialog = $('drive-dialog');
 const search = $('drive-search');
+search.placeholder = w.SEARCH;
 // The editor needs an office host; a site without one still has a working drive.
 const office = $('office') ? await import('/office.mjs') : null;
 $('office')?.setAttribute('hidden', ''); // It only carries the host's address here.
@@ -33,8 +35,6 @@ const b64urlDecode = (s) => Uint8Array.from(
   atob(s.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - (s.length % 4)) % 4)),
   (c) => c.charCodeAt(0),
 );
-const size = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB'
-  : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const date = (t) => new Date(t * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 const say = (text, bad) => { statusEl.textContent = text; statusEl.className = bad ? 'err' : 'hint'; };
 
@@ -67,7 +67,7 @@ const mine = {
   async list() {
     const r = await (await fetch('/api/drive/list')).json();
     for (const f of r.files) if (f.version) versions.set(f.id, f.version);
-    $('drive-used').textContent = size(r.used) + ' of ' + size(r.quota) + ' used';
+    $('drive-used').textContent = w.size(r.used) + ' of ' + w.size(r.quota) + ' used';
     const named = (f) => plain(f.name_ct).then((name) => ({ ...f, name }));
     return [await Promise.all(r.folders.map(named)), await Promise.all(r.files.map(named))];
   },
@@ -91,7 +91,7 @@ const mine = {
     const r = await fetch('/api/files?' + q, { method: 'POST', body: await encryptBlob(key, bytes) });
     const j = await r.json().catch(() => ({}));
     if (file && r.status === 409) {
-      const keep = await confirmIt('This file changed since you opened it', 'A newer save is already there. Keep yours as a separate copy?', 'Keep a copy');
+      const keep = await confirmIt('This file changed since you opened it', 'A newer save is already there. Keep yours as a separate copy?', 'keep a copy');
       if (!keep) throw new Error('Not saved: the newer version stays.');
       return await mine.upload(copyName(name), bytes, null, folder);
     }
@@ -154,7 +154,7 @@ function sharedSource(group, ring, name, owner) {
         const j = await r.json().catch(() => ({}));
         if (r.status === 409 && stale(j)) return await again();
         if (r.status === 409) {
-          const keep = await confirmIt('Someone saved a newer version', 'Keep yours as a separate copy?', 'Keep a copy');
+          const keep = await confirmIt('Someone saved a newer version', 'Keep yours as a separate copy?', 'keep a copy');
           if (!keep) throw new Error('Not saved: someone else\'s version stays.');
           return await this.upload(copyName(text), bytes, null, folder);
         }
@@ -252,15 +252,15 @@ function renderCrumbs() {
     if (folder !== undefined) dropTarget(a, folder);
     return a;
   };
-  if (source.shared && view !== 'shared') parts.push(link('Shared files', acting(showShared)), ' / ');
+  if (source.shared && view !== 'shared') parts.push(link('shared files', acting(showShared)), ' / ');
   if (view === 'shared') {
-    parts.push(el('span', { textContent: 'Shared files' }));
+    parts.push(el('span', { textContent: 'shared files' }));
   } else {
-    const rootName = source.shared ? source.name : 'My Drive';
+    const rootName = source.shared ? source.name : w.MY_DRIVE;
     const chain = [];
     for (let f = folders.get(cwd); f; f = folders.get(f.parent_id)) chain.unshift(f);
     if (view === 'trash') {
-      parts.push(source.shared ? link(rootName, () => go(null)) : null, source.shared ? ' / ' : null, el('span', { textContent: 'Trash' }));
+      parts.push(source.shared ? link(rootName, () => go(null)) : null, source.shared ? ' / ' : null, el('span', { textContent: w.TRASH }));
     } else {
       parts.push(chain.length ? link(rootName, () => go(null), null) : el('span', { textContent: rootName }));
       chain.forEach((f, i) => {
@@ -270,9 +270,9 @@ function renderCrumbs() {
   }
   crumbsEl.replaceChildren(...parts.filter((p) => p !== null));
   if (source.shared && view !== 'shared') {
-    const people = el('button', { type: 'button', textContent: 'People', className: 'drive-people' });
+    const people = el('button', { type: 'button', textContent: 'people', className: 'drive-people' });
     people.addEventListener('click', acting(() => peopleDialog(source)));
-    const trash = el('a', { href: '#', textContent: 'Trash', className: 'drive-space-trash' });
+    const trash = el('a', { href: '#', textContent: w.TRASH, className: 'drive-space-trash' });
     trash.addEventListener('click', (e) => { e.preventDefault(); view = 'trash'; render(); });
     crumbsEl.append(' ', people, ' ', trash);
   }
@@ -310,26 +310,26 @@ function menuFor(item, kind) {
 function actions(item, kind) {
   if (view === 'shared') {
     const list = [
-      ['Open', acting(() => openShared(item))],
-      ['People', acting(async () => peopleDialog(sharedSource(item.group, item.ring, item.name, item.owner)))],
+      [w.OPEN, acting(() => openShared(item))],
+      ['people', acting(async () => peopleDialog(sharedSource(item.group, item.ring, item.name, item.owner)))],
     ];
     if (item.owner) {
-      list.push(['Rename', acting(async () => {
-        const name = await askName('Rename', item.name);
+      list.push([w.RENAME, acting(async () => {
+        const name = await askName(w.RENAME, item.name);
         if (!name || name === item.name) return;
         await post('/api/groups/' + item.id + '/name', {
           name_ct: await sealText(item.ring, item.group, name), name_version: item.group.key_version,
         });
         await load();
       })]);
-      list.push(['Delete for everyone', acting(async () => {
-        if (!(await confirmIt('Delete "' + item.name + '" for everyone?', 'Everything in it goes, for everyone. This can\'t be undone.', 'Delete'))) return;
+      list.push(['delete for everyone', acting(async () => {
+        if (!(await confirmIt('Delete "' + item.name + '" for everyone?', 'Everything in it goes, for everyone. This can\'t be undone.', w.DELETE))) return;
         await deleteGroup(item.id);
         await load();
       })]);
     } else {
-      list.push(['Leave', acting(async () => {
-        if (!(await confirmIt('Leave "' + item.name + '"?', 'You won\'t be able to open it any more.', 'Leave'))) return;
+      list.push(['leave', acting(async () => {
+        if (!(await confirmIt('Leave "' + item.name + '"?', 'You won\'t be able to open it any more.', 'leave'))) return;
         await leaveGroup(item.id);
         await load();
       })]);
@@ -338,9 +338,9 @@ function actions(item, kind) {
   }
   if (view === 'trash') {
     return [
-      ['Restore', acting(async () => { await source.restore(kind, item.id); await load(); })],
-      ['Delete forever', acting(async () => {
-        if (!(await confirmIt('Delete "' + item.name + '" forever?', 'It can\'t be recovered.', 'Delete forever'))) return;
+      [w.RESTORE, acting(async () => { await source.restore(kind, item.id); await load(); })],
+      ['delete forever', acting(async () => {
+        if (!(await confirmIt('Delete "' + item.name + '" forever?', 'It can\'t be recovered.', 'delete forever'))) return;
         await source.purge(kind, item.id);
         await load();
       })],
@@ -350,28 +350,28 @@ function actions(item, kind) {
   // Open in desktop app (CONNECTORS.md §2, Stage 0): first when the member has the desktop apps on
   // this computer, or when no in-browser app opens the type; otherwise after the in-browser app.
   const desktop = kind === 'file' && office && office.opensLocally(item.name)
-    ? ['Open in desktop app', acting(() => office.openLocally(item, editorIo(item.folder_id)))]
+    ? ['open in desktop app', acting(() => office.openLocally(item, editorIo(item.folder_id)))]
     : null;
   const app = kind === 'file' && office && office.appFor(item.name);
   const inBrowser = desktop && app
-    ? ['Open in ' + office.LABELS[app], () => openItem(item, kind), office.caveat(item.name, app)]
-    : ['Open', () => openItem(item, kind)];
+    ? ['open in ' + office.LABELS[app], () => openItem(item, kind), office.caveat(item.name, app)]
+    : [w.OPEN, () => openItem(item, kind)];
   if (desktop && office.desktopFirst(item.name)) list.push(desktop, inBrowser);
   else if (desktop) list.push(inBrowser, desktop);
   else list.push(inBrowser);
-  if (kind === 'file') list.push(['Download', acting(() => download(item))]);
-  if (!source.shared) list.push(['Share', acting(() => shareDialog(item, kind))]);
+  if (kind === 'file') list.push([w.DOWNLOAD, acting(() => download(item))]);
+  if (!source.shared) list.push(['share', acting(() => shareDialog(item, kind))]);
   list.push(
-    ['Rename', acting(async () => {
-      const name = await askName('Rename', item.name);
+    [w.RENAME, acting(async () => {
+      const name = await askName(w.RENAME, item.name);
       if (!name || name === item.name) return;
       await source.rename(kind, item, name);
       await load();
     })],
-    ['Move to…', acting(() => moveDialog(item, kind))],
-    ['Move to Trash', acting(async () => {
+    [w.MOVE, acting(() => moveDialog(item, kind))],
+    [w.MOVE_TO_TRASH, acting(async () => {
       await source.trash(kind, item.id);
-      say('Moved "' + item.name + '" to Trash.');
+      say('Moved "' + item.name + '" to the trash.');
       await load();
     })],
   );
@@ -418,7 +418,7 @@ function row(item, kind) {
     'tr', {},
     el('td', {}, name),
     el('td', { textContent: when ? date(when) : '' }),
-    el('td', { textContent: kind === 'file' ? size(item.size) : '' }),
+    el('td', { textContent: kind === 'file' ? w.size(item.size) : '' }),
     el('td', { className: 'drive-act' }, menuFor(item, kind)),
   );
   if (view === 'root') {
@@ -440,10 +440,10 @@ function render() {
     rowsFiles = [];
     rowsFolders.sort(byName);
     if (!rowsFolders.length) {
-      listEl.replaceChildren(el('p', { className: 'drive-empty', textContent: 'Nothing shared yet. Use Share on a file or folder in My Drive.' }));
+      listEl.replaceChildren(el('p', { className: 'drive-empty', textContent: 'Nothing shared yet. Use "share" on one of your own files or folders.' }));
       return;
     }
-    const head = el('tr', {}, ...['Name', 'Owner', '', ''].map((t) => el('th', { scope: 'col', textContent: t })));
+    const head = el('tr', {}, ...[w.NAME, 'owner', '', ''].map((t) => el('th', { scope: 'col', textContent: t })));
     listEl.replaceChildren(el('table', { className: 'drive-table' }, head, ...rowsFolders.map((r) => row(r, 'folder'))));
     return;
   }
@@ -464,21 +464,21 @@ function render() {
   if (!rowsFolders.length && !rowsFiles.length) {
     listEl.replaceChildren(el('p', {
       className: 'drive-empty',
-      textContent: view === 'trash' ? 'Trash is empty.'
-        : q ? 'Nothing matches that.'
-          : 'Nothing here yet. Drop files here, or use + New.',
+      textContent: view === 'trash' ? w.TRASH_IS_EMPTY
+        : q ? w.NOTHING_MATCHES
+          : w.DROP_HERE,
     }));
     return;
   }
-  const head = el('tr', {}, ...['Name', view === 'trash' ? 'Deleted' : 'Modified', 'Size', ''].map((t) => el('th', { scope: 'col', textContent: t })));
+  const head = el('tr', {}, ...[w.NAME, view === 'trash' ? 'deleted' : 'modified', 'size', ''].map((t) => el('th', { scope: 'col', textContent: t })));
   const table = el('table', { className: 'drive-table' }, head, ...rowsFolders.map((f) => row(f, 'folder')), ...rowsFiles.map((f) => row(f, 'file')));
   const parts = [table];
   if (view === 'trash') {
-    parts.push(el('p', { className: 'hint', textContent: 'Items here count toward your storage and are deleted after 30 days.' }));
+    parts.push(el('p', { className: 'hint', textContent: w.KEPT_30_DAYS }));
     if (!source.shared) {
-      const empty = el('button', { type: 'button', textContent: 'Empty Trash' });
+      const empty = el('button', { type: 'button', textContent: 'empty trash' });
       empty.addEventListener('click', acting(async () => {
-        if (!(await confirmIt('Empty Trash?', 'Everything in it will be deleted forever.', 'Empty Trash'))) return;
+        if (!(await confirmIt('Empty the trash?', 'Everything in it will be deleted forever.', 'empty trash'))) return;
         await post('/api/files/purge', { all: true });
         await load();
       }));
@@ -528,7 +528,7 @@ function dialogOpen(build) {
   });
 }
 const buttons = (done, label, get) => {
-  const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+  const cancel = el('button', { type: 'button', textContent: w.CANCEL });
   cancel.addEventListener('click', () => done(null));
   const ok = el('button', { type: 'submit', textContent: label });
   return { cancel, ok, get };
@@ -546,7 +546,7 @@ const askName = (title, value) => dialogOpen((done) => {
     const dot = value.lastIndexOf('.');
     input.setSelectionRange(0, dot > 0 ? dot : value.length);
   });
-  return form(done, title, [input], 'OK', () => input.value.trim());
+  return form(done, title, [input], 'ok', () => input.value.trim());
 });
 const confirmIt = (title, text, label) => dialogOpen((done) => form(done, title, [el('p', { textContent: text })], label, () => true));
 
@@ -556,9 +556,9 @@ async function moveDialog(item, kind) {
   const pathOf = (f) => { const p = []; for (; f; f = folders.get(f.parent_id)) p.unshift(f.name); return p.join(' / '); };
   const choices = liveFolders().filter((f) => !within(f)).map((f) => [f.id, pathOf(f)]).sort((a, b) => a[1].localeCompare(b[1]));
   const picked = await dialogOpen((done) => {
-    const select = el('select', { ariaLabel: 'destination' }, el('option', { value: '', textContent: 'My Drive' }),
+    const select = el('select', { ariaLabel: 'destination' }, el('option', { value: '', textContent: w.MY_DRIVE }),
       ...choices.map(([id, path]) => el('option', { value: String(id), textContent: path })));
-    return form(done, 'Move "' + item.name + '"', [select], 'Move', () => select.value);
+    return form(done, 'Move "' + item.name + '"', [select], w.MOVE, () => select.value);
   });
   if (picked === null) return;
   await source.move(kind, item.id, picked === '' ? null : Number(picked));
@@ -583,7 +583,7 @@ async function uploadAll(entries) {
     return parent;
   };
   const big = entries.find(({ file }) => file.size > MAX_FILE);
-  if (big) throw new Error('"' + big.file.name + '" is over the ' + size(MAX_UPLOAD) + ' limit, so nothing was uploaded.');
+  if (big) throw new Error('"' + big.file.name + '" is over the ' + w.size(MAX_UPLOAD) + ' limit, so nothing was uploaded.');
   let done = 0;
   for (const { file, path } of entries) {
     say('Encrypting and uploading ' + (done + 1) + ' of ' + entries.length + ': ' + file.name);
@@ -608,18 +608,18 @@ const entryFiles = async (entry, path) => {
 
 function wire() {
   const newItems = [
-    ['New folder', acting(async () => {
-      const name = await askName('New folder', 'Untitled folder');
+    [w.NEW_FOLDER, acting(async () => {
+      const name = await askName(w.NEW_FOLDER, '');
       if (!name) return;
       await source.newFolder(cwd, name);
       await load();
     })],
   ];
   const canMake = (ext) => office && office.appFor('x.' + ext);
-  if (canMake('docx')) newItems.push(['Document', () => newDocument('Untitled document.docx')]);
-  if (canMake('xlsx')) newItems.push(['Spreadsheet', () => newDocument('Untitled spreadsheet.xlsx')]);
-  if (canMake('pptx')) newItems.push(['Presentation', () => newDocument('Untitled presentation.pptx')]);
-  newItems.push(['Upload files', () => $('drive-files').click()], ['Upload folder', () => $('drive-folder').click()]);
+  if (canMake('docx')) newItems.push(['document', () => newDocument('Untitled document.docx')]);
+  if (canMake('xlsx')) newItems.push(['spreadsheet', () => newDocument('Untitled spreadsheet.xlsx')]);
+  if (canMake('pptx')) newItems.push(['presentation', () => newDocument('Untitled presentation.pptx')]);
+  newItems.push([w.UPLOAD_FILES, () => $('drive-files').click()], ['upload folder', () => $('drive-folder').click()]);
   $('new-btn').addEventListener('click', (e) => {
     e.stopPropagation();
     acting(async () => {
@@ -685,8 +685,8 @@ async function shareDialog(item, kind) {
     setTimeout(() => input.focus());
     return form(done, 'Share "' + item.name + '"', [
       input,
-      el('p', { className: 'hint', textContent: 'It moves to Shared files, encrypted so only you and these people can read it.' }),
-    ], 'Share', () => input.value);
+      el('p', { className: 'hint', textContent: 'It moves to your shared files, encrypted so only you and these people can read it.' }),
+    ], 'share', () => input.value);
   });
   if (!text) return;
   const { handle: me } = await (await fetch('/auth/session')).json();
@@ -724,8 +724,8 @@ async function shareDialog(item, kind) {
   await loadShared();
   const row = sharedRows.find((r) => r.id === id);
   if (row) await openShared(row);
-  say(trashed ? 'Shared. The original is in Trash for 30 days.'
-    : 'Shared, but the original couldn\'t move to Trash, so it\'s still in My Drive.', !trashed);
+  say(trashed ? 'Shared. The original is in the trash for 30 days.'
+    : 'Shared, but the original couldn\'t move to the trash, so it\'s still in your own files.', !trashed);
 }
 
 async function peopleDialog(src) {
@@ -735,10 +735,10 @@ async function peopleDialog(src) {
     const rows = detail.members.map((m) => {
       const line = el('li', {}, m.handle + (m.role === 'owner' ? ' (owner)' : ''));
       if (owner && m.role !== 'owner') {
-        const remove = el('button', { type: 'button', textContent: 'Remove' });
+        const remove = el('button', { type: 'button', textContent: 'remove' });
         remove.addEventListener('click', acting(async () => {
           done(null);
-          if (!(await confirmIt('Remove ' + m.handle + '?', 'They keep anything they already saved, but can\'t read what comes next.', 'Remove'))) return;
+          if (!(await confirmIt('Remove ' + m.handle + '?', 'They keep anything they already saved, but can\'t read what comes next.', 'remove'))) return;
           say('Removing ' + m.handle + ' and changing the key…');
           await removeMember(group, detail, m.user_id);
           say('Removed ' + m.handle + '.');
@@ -754,7 +754,7 @@ async function peopleDialog(src) {
       body.push(input, el('details', {}, el('summary', { textContent: 'advanced: key fingerprints' }),
         el('p', { className: 'hint', textContent: 'Fingerprints appear here when you add someone. Compare them with that person another way for the strongest protection.' })));
     }
-    return form(done, 'People with access', body, 'Done', () => input.value);
+    return form(done, 'people with access', body, 'done', () => input.value);
   }).then(acting(async (text) => {
     if (!text) return;
     const people = await findMembers(text);

@@ -20,12 +20,20 @@ use crate::idp::origin_ok;
 use crate::session::Session;
 use crate::state::AppState;
 use crate::theme::{TextSize, Theme};
+use n3xu5_core::words;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/settings", any(page))
         .route("/settings/", any(page))
         .route("/theme.css", axum::routing::get(theme_css))
+        .route("/words.mjs", axum::routing::get(words_module))
+}
+
+/// The shared names (`n3xu5_core::words`) for the website's scripts, and `size`.
+async fn words_module() -> Response {
+    let js = words::module() + include_str!("../../static-pages/size.mjs");
+    ([(CONTENT_TYPE, "text/javascript; charset=utf-8")], js).into_response()
 }
 
 const WEEKDAYS: [&str; 7] = [

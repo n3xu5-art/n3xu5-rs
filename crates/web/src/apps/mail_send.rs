@@ -31,6 +31,7 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use n3xu5_auth::sealed::SealKey;
+use n3xu5_core::words;
 use n3xu5_pgp::{Cert, Format, Payload};
 use n3xu5_store::{Key, Namespace, Store, Upload};
 use regex::{Captures, Regex};
@@ -606,17 +607,21 @@ fn s(v: &Option<String>) -> &str {
 fn compose_form(f: &Fields, note: &str, sess: &Session) -> Response {
     let checked = matches!(f.fmt.as_deref(), None | Some("md"));
     let body = format!(
-        "<h1>compose</h1>
+        "<h1>{compose}</h1>
 {note}
 <form method=\"post\" action=\"/mail/compose\" enctype=\"multipart/form-data\">
-  <label for=\"c-to\">to</label><input id=\"c-to\" name=\"to\" type=\"email\" value=\"{to}\" required autocomplete=\"off\">
-  <label for=\"c-subject\">subject</label><input id=\"c-subject\" name=\"subject\" value=\"{subject}\">
-  <label for=\"c-body\">message</label><textarea id=\"c-body\" class=\"compose\" name=\"body\" required>{text}</textarea>
+  <label for=\"c-to\">{l_to}</label><input id=\"c-to\" name=\"to\" type=\"email\" value=\"{to}\" required autocomplete=\"off\">
+  <label for=\"c-subject\">{l_subject}</label><input id=\"c-subject\" name=\"subject\" value=\"{subject}\">
+  <label for=\"c-body\">{l_message}</label><textarea id=\"c-body\" class=\"compose\" name=\"body\" required>{text}</textarea>
   <label class=\"chk\"><input type=\"checkbox\" name=\"fmt\" value=\"md\"{chk}> format with Markdown</label>
   <label for=\"c-files\">attach files (up to 20 MB in all, encrypted too when the message is)</label><input id=\"c-files\" name=\"attach\" type=\"file\" multiple>
   <p class=\"hint\">**bold** *italic* `code` [link](https://…) · # headings · - lists · &gt; quotes. Unencrypted mail goes out as styled HTML plus the plain text; encrypted mail carries your Markdown inside the PGP message (plain text in gpg; rendered in n3xu5 webmail).</p>
   <input type=\"submit\" value=\"preview →\"></form>
 <p class=\"hint\"><a href=\"/mail\">← inbox</a> · encrypted to the recipient if they have a PGP key.</p>",
+        compose = words::COMPOSE,
+        l_to = words::TO,
+        l_subject = words::SUBJECT,
+        l_message = words::MESSAGE,
         to = esc(s(&f.to)),
         subject = esc(s(&f.subject)),
         text = esc(s(&f.body)),
@@ -801,7 +806,11 @@ pub async fn compose(
   <p class=\"hint\">changed your mind? <a href=\"/mail/compose?to={to_q}&amp;subject={subj_q}\">start the message over</a> or <a href=\"/mail\">go back to the inbox</a> (this draft is not saved).</p></form>",
         to = esc(s(&f.to)),
         subj = esc(if subject.is_empty() { "(none)" } else { subject }),
-        submit = if has_key { "encrypt &amp; send →" } else { "send unencrypted →" },
+        submit = if has_key {
+            format!("encrypt &amp; {} →", words::SEND)
+        } else {
+            format!("{} unencrypted →", words::SEND)
+        },
         to_q = super::encode_uri_component(s(&f.to)),
         subj_q = super::encode_uri_component(subject),
     );

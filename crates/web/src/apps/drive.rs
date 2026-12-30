@@ -47,13 +47,13 @@ async fn module() -> Response {
 
 const SHELL: &str = "<div class=\"drive\" id=\"drive\">
 <aside class=\"drive-side\">
-<div class=\"drive-new\"><button id=\"new-btn\" type=\"button\" aria-haspopup=\"true\" aria-expanded=\"false\">+ New</button>
+<div class=\"drive-new\"><button id=\"new-btn\" type=\"button\" aria-haspopup=\"true\" aria-expanded=\"false\">+ new</button>
 </div>
-<nav aria-label=\"drive\"><a href=\"#\" id=\"go-root\">My Drive</a><a href=\"#\" id=\"go-shared\">Shared files</a><a href=\"#\" id=\"go-trash\">Trash</a></nav>
+<nav aria-label=\"drive\"><a href=\"#\" id=\"go-root\">my drive</a><a href=\"#\" id=\"go-shared\">shared files</a><a href=\"#\" id=\"go-trash\">trash</a></nav>
 <p id=\"drive-used\" class=\"hint\"></p>
 </aside>
 <section class=\"drive-main\" id=\"drive-main\" aria-label=\"files\">
-<div class=\"drive-top\"><nav id=\"drive-crumbs\" aria-label=\"folder path\"></nav><input id=\"drive-search\" type=\"search\" placeholder=\"Search\" aria-label=\"search your files\"></div>
+<div class=\"drive-top\"><nav id=\"drive-crumbs\" aria-label=\"folder path\"></nav><input id=\"drive-search\" type=\"search\" aria-label=\"search your files\"></div>
 <p id=\"drive-status\" class=\"hint\" role=\"status\"></p>
 <div id=\"drive-list\"></div>
 </section>

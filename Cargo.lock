@@ -3679,6 +3679,7 @@ dependencies = [
  "egui_kittest",
  "jiff",
  "n3xu5-client",
+ "n3xu5-core",
  "n3xu5-member",
  "n3xu5-pgp",
  "n3xu5-site",

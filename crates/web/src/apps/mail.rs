@@ -18,6 +18,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use base64::Engine as _;
+use n3xu5_core::words;
 use n3xu5_store::{Key, Namespace};
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -464,10 +465,11 @@ async fn inbox(
                 String::new()
             } else {
                 format!(
-                    " · <form class=\"bare\" method=\"post\" action=\"/mail/act\" style=\"display:inline\"><input type=\"hidden\" name=\"action\" value=\"restore\">{}<button type=\"submit\">undo</button></form>",
+                    " · <form class=\"bare\" method=\"post\" action=\"/mail/act\" style=\"display:inline\"><input type=\"hidden\" name=\"action\" value=\"restore\">{}<button type=\"submit\">{}</button></form>",
                     undo.iter()
                         .map(|i| format!("<input type=\"hidden\" name=\"id\" value=\"{i}\">"))
-                        .collect::<String>()
+                        .collect::<String>(),
+                    words::UNDO
                 )
             };
             format!(
@@ -512,7 +514,7 @@ async fn inbox(
     let empty = if !rows.is_empty() {
         String::new()
     } else if trash {
-        "<p class=\"hint\">trash is empty.</p>".into()
+        format!("<p class=\"hint\">{}</p>", words::TRASH_IS_EMPTY)
     } else if unread_only {
         format!(
             "<p class=\"hint\">no unread messages. <a href=\"{}\">show all</a></p>",
@@ -536,9 +538,16 @@ async fn inbox(
             "<div class=\"mail-tools\"><input type=\"hidden\" name=\"view\" value=\"{}\">{}</div>",
             if trash { "trash" } else { "" },
             if trash {
-                "<button type=\"submit\" name=\"action\" value=\"restore\">restore selected</button>"
+                format!(
+                    "<button type=\"submit\" name=\"action\" value=\"restore\">{}</button>",
+                    words::RESTORE
+                )
             } else {
-                "<button type=\"submit\" name=\"action\" value=\"read\">mark read</button><button type=\"submit\" name=\"action\" value=\"unread\">mark unread</button><button type=\"submit\" name=\"action\" value=\"trash\">move to trash</button>"
+                format!(
+                    "<button type=\"submit\" name=\"action\" value=\"read\">mark read</button><button type=\"submit\" name=\"action\" value=\"unread\">{}</button><button type=\"submit\" name=\"action\" value=\"trash\">{}</button>",
+                    words::MARK_UNREAD,
+                    words::MOVE_TO_TRASH
+                )
             }
         )
     };
@@ -574,11 +583,14 @@ async fn inbox(
 <div class=\"mail-tools\">
   <button type=\"button\" id=\"msg-back\">← back to list</button>
   <button type=\"button\" id=\"msg-fmt\" aria-pressed=\"false\">render Markdown</button>
-  <form class=\"bare\" method=\"post\" action=\"/mail/compose\"><input type=\"hidden\" name=\"to\" id=\"rp-to\"><input type=\"hidden\" name=\"subject\" id=\"rp-subject\"><input type=\"hidden\" name=\"body\" id=\"rp-body\"><button type=\"submit\">reply →</button></form>
-  <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"unread\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">mark unread</button></form>
-  <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"trash\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">move to trash</button></form>
+  <form class=\"bare\" method=\"post\" action=\"/mail/compose\"><input type=\"hidden\" name=\"to\" id=\"rp-to\"><input type=\"hidden\" name=\"subject\" id=\"rp-subject\"><input type=\"hidden\" name=\"body\" id=\"rp-body\"><button type=\"submit\">{reply}</button></form>
+  <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"unread\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">{unread}</button></form>
+  <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"trash\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">{trash}</button></form>
 </div></div>",
             super::unlock_panel(sess),
+            reply = words::REPLY,
+            unread = words::MARK_UNREAD,
+            trash = words::MOVE_TO_TRASH,
         )
     } else {
         "<p class=\"hint\">Messages are encrypted to your key: download one and <code>gpg -d n3xu5-mail-&lt;id&gt;.gpg</code> locally. To read them here instead, turn on in-browser decryption in <a href=\"/account\">account</a>.</p>".into()
@@ -593,17 +605,21 @@ async fn inbox(
     let body = format!(
         "<h1>webmail — {handle}</h1>
 {flash}<p class=\"summary\">{summary}</p>
-<a class=\"cta\" href=\"/mail/compose\">compose →</a>
+<a class=\"cta\" href=\"/mail/compose\">{compose}</a>
 <nav class=\"mail-tabs\" aria-label=\"mail views\">
-  <a href=\"{l_inbox}\"{on_inbox}>inbox</a>
-  <a href=\"{l_unread}\"{on_unread}>unread{unread_n}</a>
-  <a href=\"{l_trash}\"{on_trash}>trash{trash_n}</a>
+  <a href=\"{l_inbox}\"{on_inbox}>{inbox}</a>
+  <a href=\"{l_unread}\"{on_unread}>{w_unread}{unread_n}</a>
+  <a href=\"{l_trash}\"{on_trash}>{w_trash}{trash_n}</a>
   <a href=\"{l_sort}\">sort: {sort_label}</a>
 </nav>
 {reader}
 {empty}{table}
 {script}",
         handle = esc(&sess.handle),
+        compose = words::COMPOSE,
+        inbox = words::INBOX,
+        w_unread = words::UNREAD,
+        w_trash = words::TRASH,
         l_inbox = link(Some(""), None, Some(""), Some(String::new())),
         on_inbox = on(!trash && !unread_only),
         l_unread = link(Some(""), None, Some("unread"), Some(String::new())),

@@ -14,6 +14,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use n3xu5_core::words;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
@@ -101,17 +102,25 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
     let l = &state.0.config.limits;
     let form = format!(
         "<form id=\"sc-form\" hidden>
-<h2 id=\"sc-form-head\">new event</h2>
-<label for=\"sc-title\">title</label><input id=\"sc-title\" required maxlength=\"{short}\">
-<label for=\"sc-starts\">starts</label><input id=\"sc-starts\" type=\"datetime-local\" required>
-<label for=\"sc-ends\">ends (optional)</label><input id=\"sc-ends\" type=\"datetime-local\">
-<label for=\"sc-location\">location</label><input id=\"sc-location\" maxlength=\"{short}\">
-<label for=\"sc-descr\">description</label><textarea id=\"sc-descr\" maxlength=\"{long}\"></textarea>
+<h2 id=\"sc-form-head\">{new}</h2>
+<label for=\"sc-title\">{title}</label><input id=\"sc-title\" required maxlength=\"{short}\">
+<label for=\"sc-starts\">{starts}</label><input id=\"sc-starts\" type=\"datetime-local\" required>
+<label for=\"sc-ends\">{ends}</label><input id=\"sc-ends\" type=\"datetime-local\">
+<label for=\"sc-location\">{location}</label><input id=\"sc-location\" maxlength=\"{short}\">
+<label for=\"sc-descr\">{descr}</label><textarea id=\"sc-descr\" maxlength=\"{long}\"></textarea>
 <label for=\"sc-chat\">chat link (optional)</label><input id=\"sc-chat\" type=\"url\" maxlength=\"2000\">
-<label for=\"sc-repeats\">repeats</label><select id=\"sc-repeats\"><option value=\"\">no</option><option>daily</option><option>weekly</option><option>monthly</option><option>yearly</option></select>
-<input type=\"submit\" value=\"save it, sealed →\"> <button type=\"button\" id=\"sc-cancel\">cancel</button></form>",
+<label for=\"sc-repeats\">{repeats}</label><select id=\"sc-repeats\"><option value=\"\">no</option><option>daily</option><option>weekly</option><option>monthly</option><option>yearly</option></select>
+<input type=\"submit\" value=\"save it, sealed →\"> <button type=\"button\" id=\"sc-cancel\">{cancel}</button></form>",
         short = l.calendar.max_event_text_chars,
         long = l.mail.guest_message_max_chars,
+        new = words::NEW_EVENT,
+        title = words::TITLE,
+        starts = words::STARTS,
+        ends = words::ENDS,
+        location = words::LOCATION,
+        descr = words::DESCRIPTION,
+        repeats = words::REPEATS,
+        cancel = words::CANCEL,
     );
     let body = format!(
         "<h1>your sealed calendar</h1>
@@ -133,7 +142,7 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
 <button type=\"button\" id=\"sc-on-go\">seal my calendar →</button>
 </section>
 <section id=\"sc-on\" hidden>
-<div class=\"view-toggle\"><button type=\"button\" id=\"sc-back\">←</button> <strong id=\"sc-month\"></strong> <button type=\"button\" id=\"sc-next\">→</button> <button type=\"button\" id=\"sc-new\">+ new event</button></div>
+<div class=\"view-toggle\"><button type=\"button\" id=\"sc-back\">←</button> <strong id=\"sc-month\"></strong> <button type=\"button\" id=\"sc-next\">→</button> <button type=\"button\" id=\"sc-new\">+ {new}</button></div>
 <p class=\"hint\" id=\"sc-zone\"></p>
 {form}
 <div id=\"sc-list\"></div>
@@ -141,6 +150,7 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
 </section>
 {lost}
 <script src=\"/sealed-cal.mjs\" type=\"module\"></script>",
+        new = words::NEW_EVENT,
         unlock = super::unlock_panel(sess),
         lost = if any {
             "<details><summary>lost your keys?</summary><p>If neither your password nor your recovery phrase opens them, nobody can read your sealed events, us included. You can delete them all and go back to the ordinary calendar.</p><button type=\"button\" id=\"sc-drop\">delete my sealed events and stop sealing →</button></details>"

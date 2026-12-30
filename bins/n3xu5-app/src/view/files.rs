@@ -3,9 +3,9 @@
 use egui::{
     Align, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui, vec2,
 };
+use n3xu5_core::words::{self, size};
 use n3xu5_member::{Gone, Item, civil};
 
-use super::mail::size;
 use super::{dim, entered, field, focus_first, line, line_to, main_button, row, search};
 use crate::app::{App, Naming, shown_name};
 use crate::look;
@@ -98,15 +98,15 @@ fn synced(app: &mut App, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(says).color(color));
         if let Some(n) = gone {
-            if ui.button("Make it the same").clicked() {
+            if ui.button("make it the same").clicked() {
                 app.sync(Gone::Agree(n));
             }
-            if ui.button("Bring them back").clicked() {
+            if ui.button("bring them back").clicked() {
                 app.sync(Gone::PutBack);
             }
         }
         if !left.is_empty() {
-            ui.menu_button(format!("Files that did not sync: {}", left.len()), |ui| {
+            ui.menu_button(format!("files that did not sync: {}", left.len()), |ui| {
                 ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                     for (path, why) in &left {
                         ui.label(format!("{path}: {why}"));
@@ -114,11 +114,11 @@ fn synced(app: &mut App, ui: &mut Ui) {
                 });
             });
         }
-        if ui.button("Open the folder").clicked() {
+        if ui.button("open the folder").clicked() {
             app.ask(Ask::ShowFolder(root));
         }
         if ui
-            .button("Stop the sync")
+            .button("stop the sync")
             .on_hover_text("The files stay on both sides")
             .clicked()
         {
@@ -134,35 +134,32 @@ fn size_of(bytes: u64) -> String {
 fn tools(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         if app.files.in_trash {
-            if ui.button("Back to my files").clicked() {
+            if ui.button(words::MY_DRIVE).clicked() {
                 app.files.in_trash = false;
             }
-            ui.label(dim(
-                ui,
-                "The server deletes these 30 days after you moved them here.",
-            ));
+            ui.label(dim(ui, words::KEPT_30_DAYS));
         } else {
-            if main_button(ui, "Upload files").clicked() {
+            if main_button(ui, words::UPLOAD_FILES).clicked() {
                 app.ask(Ask::ChooseFiles(app.files.folder));
             }
-            if ui.button("New folder").clicked() {
+            if ui.button(words::NEW_FOLDER).clicked() {
                 new_folder(app);
             }
             if app.files.sync.is_none()
                 && ui
-                    .button("Sync this folder")
+                    .button("sync this folder")
                     .on_hover_text("Keep a folder on this computer the same as this one")
                     .clicked()
             {
                 app.ask(Ask::ChooseSync(app.files.folder));
             }
-            if ui.button("Trash").clicked() {
+            if ui.button(words::TRASH).clicked() {
                 app.files.in_trash = true;
                 app.files.find.clear();
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            search(ui, "Search all names", &mut app.files.find, 220.0);
+            search(ui, words::SEARCH, &mut app.files.find, 220.0);
         });
     });
 }
@@ -176,8 +173,8 @@ fn way(app: &mut App, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         let mut go = None;
         if path.is_empty() {
-            ui.strong("My files");
-        } else if ui.link("My files").clicked() {
+            ui.strong(words::MY_DRIVE);
+        } else if ui.link(words::MY_DRIVE).clicked() {
             go = Some(None);
         }
         for (i, (id, name)) in path.iter().enumerate() {
@@ -226,11 +223,11 @@ fn list(app: &mut App, ui: &mut Ui) {
             ui.label(dim(
                 ui,
                 if !app.files.find.trim().is_empty() {
-                    "No name matches."
+                    words::NOTHING_MATCHES
                 } else if app.files.in_trash {
-                    "The trash is empty."
+                    words::TRASH_IS_EMPTY
                 } else {
-                    "This folder is empty. Drop files on the window, or press Upload files."
+                    words::DROP_HERE
                 },
             ));
         });
@@ -253,7 +250,7 @@ fn list(app: &mut App, ui: &mut Ui) {
                 name: shown_name(&f.name),
                 size: size(f.size),
                 day: match &f.parts {
-                    Some(p) if !p.finished() => "Not finished".to_string(),
+                    Some(p) if !p.finished() => "not finished".to_string(),
                     _ => day.map_or_else(String::new, |t| t.strftime("%b %-d, %Y").to_string()),
                 },
             }
@@ -323,27 +320,27 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
             }
         });
         if in_trash {
-            if ui.button("Restore").clicked() {
+            if ui.button(words::RESTORE).clicked() {
                 what = Some(Do::Restore(l.item));
             }
             return;
         }
-        let more = ui.menu_button("More", |ui| {
-            if !folder && ui.button("Download").clicked() {
+        let more = ui.menu_button("more", |ui| {
+            if !folder && ui.button(words::DOWNLOAD).clicked() {
                 what = Some(Do::Download(l.item));
             }
-            if ui.button("Rename").clicked() {
+            if ui.button(words::RENAME).clicked() {
                 what = Some(Do::Rename(l.item, l.name.clone()));
             }
-            if ui.button("Move").clicked() {
+            if ui.button(words::MOVE).clicked() {
                 what = Some(Do::Move(l.item));
             }
-            if ui.button("Move to trash").clicked() {
+            if ui.button(words::MOVE_TO_TRASH).clicked() {
                 what = Some(Do::Trash(l.item));
             }
         });
         ui.ctx().accesskit_node_builder(more.response.id, |node| {
-            node.set_label(format!("More for {}", l.name));
+            node.set_label(format!("actions for {}", l.name));
         });
     });
     what
@@ -399,19 +396,19 @@ fn naming(app: &mut App, ui: &mut Ui) {
         return;
     };
     let (title, button) = match n.item {
-        None => ("New folder", "Make it"),
-        Some(_) => ("Rename", "Rename"),
+        None => (words::NEW_FOLDER, "make it"),
+        Some(_) => (words::RENAME, words::RENAME),
     };
     let (mut done, mut keep) = (false, true);
     let modal = Modal::new(Id::unique("naming")).show(ui.ctx(), |ui| {
         ui.set_width(360.0);
         ui.heading(title);
-        let r = field(ui, "Name", &mut n.name);
+        let r = field(ui, words::NAME, &mut n.name);
         focus_first(&mut app.focus, &r);
         done = entered(ui, &r);
         ui.horizontal(|ui| {
             done |= main_button(ui, button).clicked();
-            keep = !ui.button("Cancel").clicked();
+            keep = !ui.button(words::CANCEL).clicked();
         });
     });
     if keep && !modal.should_close() || done {
@@ -428,7 +425,7 @@ fn moving(app: &mut App, ui: &mut Ui) {
     let mut to = None;
     let modal = Modal::new(Id::unique("moving")).show(ui.ctx(), |ui| {
         ui.set_width(380.0);
-        ui.heading("Move to");
+        ui.heading(words::MOVE);
         if places.is_empty() {
             ui.label("There is no other folder. Make one first.");
         }
@@ -442,7 +439,7 @@ fn moving(app: &mut App, ui: &mut Ui) {
                 }
             }
         });
-        ui.button("Cancel").clicked()
+        ui.button(words::CANCEL).clicked()
     });
     if let Some(folder) = to {
         app.ask(Ask::Move(item, folder));
@@ -461,7 +458,7 @@ pub fn transfers(app: &mut App, ui: &mut Ui) {
                 let (sent, whole) = t.progress.so_far();
                 let verb = if t.up { "Upload" } else { "Download" };
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let button = if t.failed.is_some() { "Close" } else { "Stop" };
+                    let button = if t.failed.is_some() { "close" } else { "stop" };
                     if ui.button(button).clicked() {
                         gone = Some((t.id, t.failed.is_some()));
                     }

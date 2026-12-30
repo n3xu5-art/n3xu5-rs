@@ -3,6 +3,9 @@
 // each be on a line of its tables, so nobody adds a feature to one side without saying what the
 // other side does.
 //
+// It also looks at names: a shared one (crates/core/src/words.rs) is used by both sides or is on a
+// line, and a button with a name of its own is in the document, in quotes.
+//
 //   node scripts/web-and-app.mjs              exit 1 and say what is missing
 //   node scripts/web-and-app.mjs --self-test  the rules, on small samples
 import fs from 'node:fs';
@@ -25,7 +28,38 @@ export function asksIn(source) {
   return new Set([...body.matchAll(/^ {4}([A-Z]\w*)/gm)].map((m) => 'Ask::' + m[1]));
 }
 
-export function check(doc, routes, asks) {
+export const wordsIn = (source) => new Set([...source.matchAll(/^ {4}([A-Z][A-Z0-9_]*) = "/gm)].map((m) => m[1]));
+
+/// The names that `source` takes from the shared ones: `words::NAME` in Rust, `w.NAME` or an import in a script.
+export const usedIn = (source) => new Set([...source.matchAll(/\b(?:words::|w\.)([A-Z][A-Z0-9_]*)|import \{ ([A-Z][A-Z0-9_, ]*) \} from '\/words\.mjs'/g)]
+  .flatMap((m) => (m[1] ?? m[2]).split(', ')));
+
+/// The buttons with a name of their own.
+export const ownButtons = (source) => new Set([
+  /\b(?:menu_)?button\((?:ui, )?"([^"]+)"/g, // The app: ui.button("lock"), main_button(ui, "make it").
+  /<button[^>]*>([^<{]+)</g, // The website's pages.
+  /^\s+(?:const list = |newItems\.push\()?\[+'([^']+)', /gm, // Drive's menus.
+].flatMap((r) => [...source.matchAll(r)].map((m) => m[1].replace(/^[+← ]+|[ →…]+$/g, '')))
+  .filter((name) => /[a-z]{2}/.test(name)));
+
+export function names(doc, words, web, app) {
+  const wrong = [];
+  const [inWeb, inApp] = [usedIn(web), usedIn(app)];
+  for (const name of words) {
+    const [w, a] = [inWeb.has(name), inApp.has(name)];
+    if (w === a && w) continue;
+    if (!w && !a) wrong.push(`the word ${name} is not used`);
+    else if (!doc.includes('`' + name + '`')) wrong.push(`only the ${w ? 'website' : 'app'} uses the word ${name}, and no line names it`);
+  }
+  for (const [side, source] of [['website', web], ['app', app]]) {
+    for (const name of ownButtons(source)) {
+      if (!doc.includes('"' + name + '"')) wrong.push(`the ${side} has a button "${name}", and the document does not name it`);
+    }
+  }
+  return wrong;
+}
+
+export function check(doc, routes, asks, words = new Set()) {
   const wrong = [];
   const named = new Set();
   const lines = doc.split('\n').filter((l) => l.startsWith('| ') && l.split('|').length === 8);
@@ -37,7 +71,7 @@ export function check(doc, routes, asks) {
     if (state === 'same' && [web, app].some((s) => !s || s === 'none')) wrong.push(`"${what}" is "same", but one side has nothing`);
     for (const [, name] of code.matchAll(/`([^`]+)`/g)) {
       named.add(name);
-      if (!routes.has(name) && !asks.has(name)) wrong.push(`"${what}" names ${name}, which is not there`);
+      if (!routes.has(name) && !asks.has(name) && !words.has(name)) wrong.push(`"${what}" names ${name}, which is not there`);
     }
   }
   if (!lines.length) wrong.push('there are no tables');
@@ -70,7 +104,21 @@ function selfTest() {
     const wrong = check(rows.length ? doc(...rows) : '', routes, asks);
     if (wrong.length !== count) throw new Error(`case ${i}: expected ${count}, got ${JSON.stringify(wrong)}`);
   }
-  console.log(`web-and-app: ${cases.length} cases pass`);
+  const words = wordsIn('words! {\n    SAVE = "save";\n    SEND = "send";\n}\n');
+  const same = 'words::SAVE words::SEND';
+  const byName = [
+    ['', same, "import { SAVE } from '/words.mjs'; w.SEND", 0],
+    ['', same, 'words::SAVE', 1],
+    ['`SEND`', same, 'words::SAVE', 0],
+    ['', 'words::SAVE', 'w.SAVE', 1],
+    ['', same + ' <button id="x">+ sort</button>', same + ' ui.button("lock")', 2],
+    ['"sort" "lock" "leave"', same + " <button>sort →</button>\n  ['leave', x]", same + ' main_button(ui, "lock")', 0],
+  ];
+  for (const [i, [text, web, app, count]] of byName.entries()) {
+    const wrong = names(text, words, web, app);
+    if (wrong.length !== count) throw new Error(`name case ${i}: expected ${count}, got ${JSON.stringify(wrong)}`);
+  }
+  console.log(`web-and-app: ${cases.length + byName.length} cases pass`);
 }
 
 if (process.argv.includes('--self-test')) selfTest();
@@ -78,8 +126,15 @@ else {
   const routes = routesIn(read('docs/ROUTES-RS.md'));
   const asks = asksIn(read('bins/n3xu5-app/src/work.rs'));
   if (!routes.size || !asks.size) throw new Error('found no routes or no Ask: the sources moved');
-  const wrong = check(read('docs/design/WEB-AND-APP.md'), routes, asks);
+  const words = wordsIn(read('crates/core/src/words.rs'));
+  if (!words.size) throw new Error('found no words: the source moved');
+  const doc = read('docs/design/WEB-AND-APP.md');
+  const all = (...files) => files.map(read).join('\n');
+  const web = all('crates/web/templates/app/base.html', 'crates/web/templates/app/signin.html', ...['mail', 'mail_send', 'calendar', 'sealed_cal', 'drive', 'mod'].map((f) => `crates/web/src/apps/${f}.rs`),
+    ...['drive', 'sealed-cal'].map((f) => `crates/web/static-pages/${f}.mjs`), 'static/js/mail.mjs');
+  const app = all('bins/n3xu5-app/src/app.rs', ...['mod', 'start', 'mail', 'calendar', 'files'].map((f) => `bins/n3xu5-app/src/view/${f}.rs`));
+  const wrong = [...check(doc, routes, asks, words), ...names(doc, words, web, app)];
   for (const w of wrong) console.error('web-and-app: ' + w);
   if (wrong.length) process.exit(1);
-  console.log(`web-and-app: ${routes.size} routes and ${asks.size} things that the app asks for are all on a line`);
+  console.log(`web-and-app: ${routes.size} routes and ${asks.size} things that the app asks for are all on a line, and ${words.size} words have their place`);
 }

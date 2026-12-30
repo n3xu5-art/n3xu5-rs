@@ -1,6 +1,7 @@
 import { decrypt, readMessage } from '/openpgp.min.mjs';
 import { renderMarkdown } from '/md.mjs';
 import { whenUnlocked } from '/unlock.mjs';
+import { NO_SUBJECT, SAVE } from '/words.mjs';
 const unlocked = [];   // the data private key, once the shared unlock prompt (/unlock.mjs) opens it
 const msgRead = document.getElementById('msg-read');
 const msgSubj = document.getElementById('msg-subj');
@@ -41,7 +42,7 @@ async function decryptList() {
       const cell = tr.querySelector('.subj-col');
       const a = document.createElement('a');
       a.href = '/mail/dl?id=' + tr.getAttribute('data-id');
-      a.textContent = meta.subject || '(no subject)';
+      a.textContent = meta.subject || NO_SUBJECT;
       const sm = document.createElement('div');
       sm.className = 'hint';
       sm.textContent = (meta.from || 'unknown') + ' · ' + cell.textContent;
@@ -91,7 +92,7 @@ async function openMsg(id) {
     const bin = new Uint8Array(await res.arrayBuffer());
     const decrypted = await decrypt({ message: await readMessage({ binaryMessage: bin }), decryptionKeys: unlocked });
     const m = parseMsg(decrypted.data);
-    msgSubj.textContent = m.subj || '(no subject)';
+    msgSubj.textContent = m.subj || NO_SUBJECT;
     msgMeta.textContent = (m.from ? 'from: ' + m.from + ' · ' : '') + (m.date || '');
     msgBody.textContent = m.body;
     curBody = m.body;
@@ -125,7 +126,7 @@ async function showAttachments(id) {
       meta = JSON.parse(d.data);
     } catch {}
     const label = (meta.name || 'attachment') + ' (' + Math.ceil(a.size / 1024) + ' KB)';
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'save ' + label;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = SAVE + ' ' + label;
     b.addEventListener('click', async () => {
       b.disabled = true;
       try {

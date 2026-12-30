@@ -5,6 +5,7 @@ use egui::{
     vec2,
 };
 use jiff::civil::Date;
+use n3xu5_core::words;
 use n3xu5_member::{Happening, Kept, REPEATS};
 
 use super::{ALL, dim, entered, field, focus_first, line, main_button, row, with_clipboard};
@@ -31,13 +32,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
 fn months(app: &mut App, ui: &mut Ui, today: Date) {
     ui.horizontal(|ui| {
-        if ui.button("Previous month").clicked() {
+        if ui.button("previous month").clicked() {
             app.turn_month(-1);
         }
-        if ui.button("Today").clicked() {
+        if ui.button("today").clicked() {
             app.go_to(today);
         }
-        if ui.button("Next month").clicked() {
+        if ui.button("next month").clicked() {
             app.turn_month(1);
         }
         ui.heading(app.days.month.strftime("%B %Y").to_string());
@@ -57,7 +58,7 @@ fn sealed_notes(app: &mut App, ui: &mut Ui) {
                 n => format!("{n} private events are not encrypted yet."),
             });
             if ui
-                .link("Open the calendar in the browser to encrypt them")
+                .link("open the calendar in the browser to encrypt them")
                 .clicked()
             {
                 app.ask(Ask::Page("/cal/sealed"));
@@ -121,11 +122,7 @@ fn day_cell(app: &App, ui: &mut Ui, d: Date, today: Date, size: egui::Vec2) -> b
     ui.set_width(size.x);
     let r = row(ui, size.y, d == app.days.day, &says);
     let p = look::of(ui);
-    let edge = if d == today {
-        p.accent
-    } else {
-        p.border.gamma_multiply(0.4)
-    };
+    let edge = if d == today { p.accent } else { p.border };
     let inside = egui::StrokeKind::Inside;
     if !r.has_focus() {
         ui.painter().rect_stroke(r.rect, 6.0, (1.0, edge), inside);
@@ -162,7 +159,7 @@ fn day(app: &mut App, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.heading(app.days.day.strftime("%A, %B %-d").to_string());
     });
-    if main_button(ui, "New event").clicked() {
+    if main_button(ui, words::NEW_EVENT).clicked() {
         app.new_event();
     }
     let on: Vec<Happening> = app.on(app.days.day).into_iter().cloned().collect();
@@ -196,10 +193,10 @@ fn happening(app: &mut App, ui: &mut Ui, h: &Happening) {
     }
     let Kept::Theirs(id) = h.kept else {
         ui.horizontal(|ui| {
-            if ui.button("Change").clicked() {
+            if ui.button(words::CHANGE).clicked() {
                 app.edit_event(h.kept, e);
             }
-            if ui.button("Delete").clicked() {
+            if ui.button(words::DELETE).clicked() {
                 app.days.deleting = Some((h.kept, e.title.clone(), !e.repeats.is_empty()));
             }
         });
@@ -210,14 +207,18 @@ fn happening(app: &mut App, ui: &mut Ui, h: &Happening) {
             ui,
             "Other people see this one. Change it in the browser.",
         ));
-        if ui.link("Open the calendar in the browser").clicked() {
+        if ui.link("open the calendar in the browser").clicked() {
             app.ask(Ask::Page("/cal"));
         }
         return;
     }
     ui.label(dim(ui, format!("From {}", h.calendar)));
     ui.horizontal(|ui| {
-        for (answer, name) in [("going", "Going"), ("maybe", "Maybe"), ("no", "Not going")] {
+        for (answer, name) in [
+            ("going", words::GOING),
+            ("maybe", words::MAYBE),
+            ("no", words::NOT_GOING),
+        ] {
             let mine = h.answer.as_deref() == Some(answer);
             if ui.selectable_label(mine, name).clicked() && !mine {
                 app.ask(Ask::AnswerEvent(id, answer));
@@ -234,26 +235,26 @@ fn form(app: &mut App, ui: &mut Ui) {
     let modal = Modal::new(Id::unique("event")).show(ui.ctx(), |ui| {
         ui.set_width(420.0);
         ui.heading(if e.was.is_some() {
-            "Change the event"
+            words::CHANGE
         } else {
-            "New event"
+            words::NEW_EVENT
         });
-        let r = field(ui, "Title", &mut e.event.title);
+        let r = field(ui, words::TITLE, &mut e.event.title);
         focus_first(&mut app.focus, &r);
         save = entered(ui, &r);
         ui.columns(3, |c| {
             for (c, (name, value)) in c.iter_mut().zip([
-                ("Date", &mut e.date),
-                ("Starts", &mut e.from),
-                ("Ends (optional)", &mut e.to),
+                ("date", &mut e.date),
+                (words::STARTS, &mut e.from),
+                (words::ENDS, &mut e.to),
             ]) {
                 let r = field(c, name, value);
                 save |= entered(c, &r);
             }
         });
-        let r = field(ui, "Place (optional)", &mut e.event.place);
+        let r = field(ui, words::LOCATION, &mut e.event.place);
         save |= entered(ui, &r);
-        let label = ui.label("Notes (optional)");
+        let label = ui.label(words::DESCRIPTION);
         let id = ui.make_persistent_id("notes");
         let edit = TextEdit::multiline(&mut e.event.notes)
             .id(id)
@@ -261,7 +262,7 @@ fn form(app: &mut App, ui: &mut Ui) {
             .desired_width(f32::INFINITY);
         with_clipboard(ui, id, &ALL, |ui| ui.add(edit)).labelled_by(label.id);
         ui.horizontal(|ui| {
-            let label = ui.label("Repeats");
+            let label = ui.label(words::REPEATS);
             let now = match e.event.repeats.as_str() {
                 "" => "never".to_string(),
                 r => r.to_string(),
@@ -288,8 +289,8 @@ fn form(app: &mut App, ui: &mut Ui) {
             });
         }
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            save |= main_button(ui, "Save").clicked();
-            keep = !ui.button("Cancel").clicked();
+            save |= main_button(ui, words::SAVE).clicked();
+            keep = !ui.button(words::CANCEL).clicked();
         });
     });
     // A click outside by accident does not lose what was typed; Escape and Cancel close it.
@@ -316,10 +317,10 @@ fn deleting(app: &mut App, ui: &mut Ui) {
             format!("This deletes {title}. You cannot undo it.")
         });
         ui.horizontal(|ui| {
-            if ui.button("Keep it").clicked() {
+            if ui.button("keep it").clicked() {
                 close = true;
             }
-            if ui.button("Delete").clicked() {
+            if ui.button(words::DELETE).clicked() {
                 app.ask(Ask::DeleteEvent(kept));
                 close = true;
             }

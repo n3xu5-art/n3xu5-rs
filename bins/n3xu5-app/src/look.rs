@@ -1,12 +1,13 @@
-//! The site's own colours (`crates/web/src/theme.rs`, whose tests check their contrast), light or
-//! dark as the computer is set.
+//! The website's own colors (`n3xu5_core::look`), light or dark as the computer is set.
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Theme, Visuals, vec2};
+use n3xu5_core::look;
 
 pub struct Palette {
     pub bg: Color32,
     pub bg2: Color32,
     pub border: Color32,
+    pub edge: Color32,
     pub fg: Color32,
     pub dim: Color32,
     pub accent: Color32,
@@ -14,31 +15,40 @@ pub struct Palette {
     pub bad: Color32,
 }
 
-const fn hex(rgb: u32) -> Color32 {
-    Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+/// `#rrggbb`, which each preset is (its tests say so). Anything else doesn't compile.
+const fn rgb(text: &str) -> Color32 {
+    const fn digit(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            _ => panic!("not a hex digit"),
+        }
+    }
+    let t = text.as_bytes();
+    assert!(t.len() == 7 && t[0] == b'#');
+    Color32::from_rgb(
+        digit(t[1]) * 16 + digit(t[2]),
+        digit(t[3]) * 16 + digit(t[4]),
+        digit(t[5]) * 16 + digit(t[6]),
+    )
 }
 
-const DARK: Palette = Palette {
-    bg: hex(0x10_0d18),
-    bg2: hex(0x0a_0812),
-    border: hex(0x6b_5a8e),
-    fg: hex(0xe2_d9f3),
-    dim: hex(0x9a_8bb8),
-    accent: hex(0xc0_84fc),
-    ok: hex(0x6e_e7a0),
-    bad: hex(0xf8_7171),
-};
+const fn palette(p: look::Palette) -> Palette {
+    Palette {
+        bg: rgb(p.bg),
+        bg2: rgb(p.bg2),
+        border: rgb(p.border),
+        edge: rgb(p.edge),
+        fg: rgb(p.fg),
+        dim: rgb(p.dim),
+        accent: rgb(p.accent),
+        ok: rgb(p.ok),
+        bad: rgb(p.bad),
+    }
+}
 
-const LIGHT: Palette = Palette {
-    bg: hex(0xfa_f8ff),
-    bg2: hex(0xf0_ecfa),
-    border: hex(0x8f_7fb5),
-    fg: hex(0x1d_1530),
-    dim: hex(0x55_476f),
-    accent: hex(0x6d_28d9),
-    ok: hex(0x16_6534),
-    bad: hex(0xb9_1c1c),
-};
+const DARK: Palette = palette(look::DARK);
+const LIGHT: Palette = palette(look::LIGHT);
 
 pub fn of(ui: &egui::Ui) -> &'static Palette {
     if ui.visuals().dark_mode {
@@ -71,12 +81,12 @@ fn visuals(p: &Palette, base: Visuals) -> Visuals {
     ] {
         w.corner_radius = round;
         w.fg_stroke = Stroke::new(1.0, p.fg);
-        w.bg_stroke = Stroke::new(1.0, p.border);
+        w.bg_stroke = Stroke::new(1.0, p.edge);
         w.weak_bg_fill = p.bg2;
         w.bg_fill = p.bg2;
         w.expansion = 0.0;
     }
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border.gamma_multiply(0.5));
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
     // What has the keyboard, or the pointer, is plain to see.
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent);
     v.widgets.hovered.weak_bg_fill = p.accent.gamma_multiply(0.12);

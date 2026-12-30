@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 382 (382 distinct method/path pairs)
+- **Registrations:** 383 (383 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -80,10 +80,10 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | PUT | `/api/cal/event` | `api_event_update` | `crates/web/src/apps/calendar.rs:53` | site |
 | GET | `/api/cal/events` | `api_events` | `crates/web/src/apps/calendar.rs:52` | site |
 | GET | `/api/cal/projects` | `api_projects` | `crates/web/src/apps/calendar.rs:61` | site |
-| GET | `/api/cal/sealed` | `all` | `crates/web/src/apps/sealed_cal.rs:34` | site |
-| POST | `/api/cal/sealed/out` | `out` | `crates/web/src/apps/sealed_cal.rs:37` | site |
-| POST | `/api/cal/sealed/put` | `put` | `crates/web/src/apps/sealed_cal.rs:36` | site |
-| POST | `/api/cal/sealed/turn` | `turn` | `crates/web/src/apps/sealed_cal.rs:35` | site |
+| GET | `/api/cal/sealed` | `all` | `crates/web/src/apps/sealed_cal.rs:35` | site |
+| POST | `/api/cal/sealed/out` | `out` | `crates/web/src/apps/sealed_cal.rs:38` | site |
+| POST | `/api/cal/sealed/put` | `put` | `crates/web/src/apps/sealed_cal.rs:37` | site |
+| POST | `/api/cal/sealed/turn` | `turn` | `crates/web/src/apps/sealed_cal.rs:36` | site |
 | POST | `/api/cal/share` | `api_share` | `crates/web/src/apps/calendar.rs:62` | site |
 | POST | `/api/cal/unshare` | `api_unshare` | `crates/web/src/apps/calendar.rs:63` | site |
 | POST | `/api/drive/folders` | `api_create` | `crates/web/src/apps/drive.rs:32` | site |
@@ -125,12 +125,12 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/groups/{id}/trash` | `api_trash` | `crates/web/src/apps/group_drive.rs:29` | site |
 | GET | `/api/groups/{id}/tree` | `api_tree` | `crates/web/src/apps/group_drive.rs:25` | site |
 | POST | `/api/jmap/token` | `mint` | `crates/web/src/jmap/token.rs:47` | site |
-| GET | `/api/mail/attachments` | `api_attachments` | `crates/web/src/apps/mail.rs:41` | site |
-| GET | `/api/mail/list` | `api_list` | `crates/web/src/apps/mail.rs:38` | site |
-| GET | `/api/mail/obj` | `api_obj` | `crates/web/src/apps/mail.rs:39` | site |
-| POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:58` | site |
-| POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:40` | site |
-| POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:59` | site |
+| GET | `/api/mail/attachments` | `api_attachments` | `crates/web/src/apps/mail.rs:42` | site |
+| GET | `/api/mail/list` | `api_list` | `crates/web/src/apps/mail.rs:39` | site |
+| GET | `/api/mail/obj` | `api_obj` | `crates/web/src/apps/mail.rs:40` | site |
+| POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:59` | site |
+| POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:41` | site |
+| POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:60` | site |
 | GET | `/api/sites/{id}` | `info` | `crates/web/src/apps/sites.rs:49` | site |
 | PUT | `/api/sites/{id}/blobs/{sha256}` | `put_blob` | `crates/web/src/apps/sites.rs:54` | site |
 | POST | `/api/sites/{id}/drafts` | `new_draft` | `crates/web/src/apps/sites.rs:50` | site |
@@ -176,7 +176,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/cal/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/cal/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/cal/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
-| GET | `/cal/sealed` | `page` | `crates/web/src/apps/sealed_cal.rs:32` | site |
+| GET | `/cal/sealed` | `page` | `crates/web/src/apps/sealed_cal.rs:33` | site |
 | ANY | `/cal/{*rest}` | `web` | `crates/web/src/apps/calendar.rs:51` | site |
 | GET | `/canary` | `canary` | `crates/web/src/apps/canary.rs:27` | site |
 | GET | `/canary.asc` | `canary_signed` | `crates/web/src/apps/canary.rs:28` | site |
@@ -265,13 +265,13 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/login` | `login` | `crates/web/src/idp.rs:72` | idp |
 | POST | `/login/salt` | `salt` | `crates/web/src/split.rs:37` | idp |
 | POST | `/logout` | `logout` | `crates/web/src/idp.rs:73` | idp |
-| ANY | `/mail` | `web` | `crates/web/src/apps/mail.rs:35` | site |
-| ANY | `/mail/` | `web` | `crates/web/src/apps/mail.rs:36` | site |
+| ANY | `/mail` | `web` | `crates/web/src/apps/mail.rs:36` | site |
+| ANY | `/mail/` | `web` | `crates/web/src/apps/mail.rs:37` | site |
 | GET | `/mail/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | POST | `/mail/login` | `login` | `crates/web/src/rp.rs:59` | site |
 | GET | `/mail/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
 | POST | `/mail/logout` | `logout` | `crates/web/src/rp.rs:60` | site |
-| ANY | `/mail/{*rest}` | `web` | `crates/web/src/apps/mail.rs:37` | site |
+| ANY | `/mail/{*rest}` | `web` | `crates/web/src/apps/mail.rs:38` | site |
 | ANY | `/mcp` | `endpoint` | `crates/web/src/mcp.rs:60` | site |
 | GET | `/moderation` | `monthly` | `crates/web/src/apps/admin_tickets.rs:45` | site |
 | GET | `/office.mjs` | `office_module` | `crates/web/src/apps/files.rs:51` | site |
@@ -307,15 +307,15 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/report` | `report` | `crates/web/src/apps/policy.rs:47` | site |
 | GET | `/s/{secret}` | `by_link` | `crates/web/src/apps/share.rs:47` | site |
 | GET | `/s/{secret}/event.ics` | `by_link_ics` | `crates/web/src/apps/share.rs:48` | site |
-| GET | `/sealed-cal.mjs` | `module` | `crates/web/src/apps/sealed_cal.rs:33` | site |
+| GET | `/sealed-cal.mjs` | `module` | `crates/web/src/apps/sealed_cal.rs:34` | site |
 | GET | `/security` | `list` | `crates/web/src/security.rs:38` | idp |
 | GET | `/security/policy` | `policy_page` | `crates/web/src/security.rs:39` | idp |
 | POST | `/security/policy` | `policy_save` | `crates/web/src/security.rs:39` | idp |
 | POST | `/security/policy/delete` | `policy_delete` | `crates/web/src/security.rs:40` | idp |
 | GET | `/security/recovery` | `policy_page` | `crates/web/src/recover.rs:48` | idp |
 | POST | `/security/recovery` | `policy_save` | `crates/web/src/recover.rs:48` | idp |
-| ANY | `/settings` | `page` | `crates/web/src/apps/settings.rs:26` | site |
-| ANY | `/settings/` | `page` | `crates/web/src/apps/settings.rs:27` | site |
+| ANY | `/settings` | `page` | `crates/web/src/apps/settings.rs:27` | site |
+| ANY | `/settings/` | `page` | `crates/web/src/apps/settings.rs:28` | site |
 | GET | `/share` | `overview` | `crates/web/src/apps/share.rs:43` | site |
 | POST | `/share/leave` | `leave` | `crates/web/src/apps/share.rs:44` | site |
 | GET | `/share/login` | `login` | `crates/web/src/rp.rs:59` | site |
@@ -362,7 +362,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/support` | `submit` | `crates/web/src/apps/support.rs:29` | site |
 | ANY | `/support/t/{*rest}` | `thread` | `crates/web/src/apps/support.rs:30` | site |
 | GET | `/terms` | `terms` | `crates/web/src/apps/policy.rs:44` | site |
-| GET | `/theme.css` | `theme_css` | `crates/web/src/apps/settings.rs:28` | site |
+| GET | `/theme.css` | `theme_css` | `crates/web/src/apps/settings.rs:29` | site |
 | GET | `/tickets.mjs` | `module` | `crates/web/src/apps/admin_tickets.rs:44` | site |
 | GET | `/upstream/join` | `join_form` | `crates/web/src/upstream.rs:341` | idp |
 | POST | `/upstream/join` | `join` | `crates/web/src/upstream.rs:341` | idp |
@@ -396,6 +396,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/watch/operator` | `operator` | `crates/web/src/apps/watch.rs:42` | site |
 | POST | `/watch/people` | `people` | `crates/web/src/apps/watch.rs:41` | site |
 | POST | `/watch/server` | `server` | `crates/web/src/apps/watch.rs:40` | site |
+| GET | `/words.mjs` | `words_module` | `crates/web/src/apps/settings.rs:30` | site |
 
 ## Listed for porting, not found here
 

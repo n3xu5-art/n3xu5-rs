@@ -1,6 +1,7 @@
 //! The inbox on the left; the letter, or the one being written, on the right.
 
 use egui::{CentralPanel, Panel, RichText, ScrollArea, TextEdit, Ui, vec2};
+use n3xu5_core::words::{self, size};
 use n3xu5_member::{Letter, MailAct, MailFolder, address_of, civil, name_of};
 
 use super::{
@@ -21,7 +22,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         } else if app.mail.chosen.is_some() {
             read(app, ui);
         } else {
-            ui.centered_and_justified(|ui| ui.label(dim(ui, "Choose a letter to read it here.")));
+            ui.centered_and_justified(|ui| ui.label(dim(ui, "Choose a message to read it here.")));
         }
     });
 }
@@ -31,14 +32,17 @@ fn list(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         let waiting = app.mail.writing.is_some() && app.mail.aside;
         let name = if waiting {
-            "Continue your letter"
+            "continue your message"
         } else {
-            "Write a letter"
+            words::COMPOSE
         };
         if main_button(ui, name).clicked() {
             app.write();
         }
-        for (folder, name) in [(MailFolder::Inbox, "Inbox"), (MailFolder::Trash, "Trash")] {
+        for (folder, name) in [
+            (MailFolder::Inbox, words::INBOX),
+            (MailFolder::Trash, words::TRASH),
+        ] {
             if ui
                 .selectable_label(app.mail.folder == folder, name)
                 .clicked()
@@ -48,15 +52,10 @@ fn list(app: &mut App, ui: &mut Ui) {
         }
     });
     let width = ui.available_width();
-    search(
-        ui,
-        "Search the senders and subjects",
-        &mut app.mail.find,
-        width,
-    );
-    ui.checkbox(&mut app.mail.only_unread, "Only unread");
+    search(ui, "search senders and subjects", &mut app.mail.find, width);
+    ui.checkbox(&mut app.mail.only_unread, words::UNREAD);
     let Some(all) = app.mail.letters.as_ref().map(Vec::len) else {
-        ui.label(dim(ui, "Your letters are on their way."));
+        ui.label(dim(ui, "Your messages are on their way."));
         return;
     };
     let letters = app.found_letters();
@@ -66,19 +65,19 @@ fn list(app: &mut App, ui: &mut Ui) {
         ui.label(dim(
             ui,
             if all == 0 && app.mail.folder == MailFolder::Trash {
-                "The trash is empty."
+                words::TRASH_IS_EMPTY
             } else if all == 0 {
                 "Your inbox is empty."
             } else {
-                "No letter matches."
+                words::NOTHING_MATCHES
             },
         ));
         if app.mail.more {
             ui.label(dim(
                 ui,
-                format!("The app looked at the {all} newest letters."),
+                format!("The app looked at the {all} newest messages."),
             ));
-            older = ui.button("Look at older letters").clicked();
+            older = ui.button("look at older messages").clicked();
         }
         if older {
             app.older_letters();
@@ -95,7 +94,7 @@ fn list(app: &mut App, ui: &mut Ui) {
                 match letters.get(i) {
                     Some(l) if letter_row(app, ui, l) => open = Some(l.id),
                     Some(_) => {}
-                    None => older = ui.button("Show older letters").clicked(),
+                    None => older = ui.button("show older messages").clicked(),
                 }
             }
         },
@@ -112,7 +111,7 @@ const HEIGHT: f32 = 52.0;
 
 fn letter_row(app: &App, ui: &mut Ui, l: &Letter) -> bool {
     let from = or(name_of(&l.from), "(the sender does not open)");
-    let subject = or(&l.subject, "(no subject)");
+    let subject = or(&l.subject, words::NO_SUBJECT);
     let when = when(app, l.received_at);
     let unread = if l.read { "" } else { "Unread. " };
     let says = format!("{unread}{from}. {subject}. {when}");
@@ -158,24 +157,24 @@ fn read(app: &mut App, ui: &mut Ui) {
     let Some((letter, attachments)) = app.mail.opened.clone() else {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Your letter is on its way.");
+            ui.label("Your message is on its way.");
         });
         return;
     };
     ui.horizontal(|ui| {
         if app.mail.folder == MailFolder::Trash {
-            if ui.button("Move to inbox").clicked() {
+            if ui.button(words::RESTORE).clicked() {
                 app.mark(id, MailAct::Restore);
             }
             return;
         }
-        if ui.button("Reply").clicked() {
+        if ui.button(words::REPLY).clicked() {
             app.reply();
         }
-        if ui.button("Mark unread").clicked() {
+        if ui.button(words::MARK_UNREAD).clicked() {
             app.mark(id, MailAct::Unread);
         }
-        if ui.button("Move to trash").clicked() {
+        if ui.button(words::MOVE_TO_TRASH).clicked() {
             app.mark(id, MailAct::Trash);
         }
     });
@@ -184,7 +183,7 @@ fn read(app: &mut App, ui: &mut Ui) {
         .id_salt(id)
         .auto_shrink(false)
         .show(ui, |ui| {
-            ui.heading(or(&letter.subject, "(no subject)"));
+            ui.heading(or(&letter.subject, words::NO_SUBJECT));
             ui.horizontal_wrapped(|ui| {
                 ui.strong(name_of(&letter.from));
                 ui.label(dim(ui, address_of(&letter.from)));
@@ -200,7 +199,7 @@ fn read(app: &mut App, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     ui.label(format!("{} ({})", a.name, size(a.size)));
                     if ui
-                        .button("Save")
+                        .button(words::SAVE)
                         .on_hover_text(format!("Saves {} in your Downloads folder", a.name))
                         .clicked()
                     {
@@ -214,7 +213,7 @@ fn read(app: &mut App, ui: &mut Ui) {
             if !links.is_empty() {
                 ui.add_space(12.0);
                 ui.separator();
-                ui.strong("Links in this letter");
+                ui.strong("links in this message");
                 ui.label(dim(ui, "Look at the address before you open one."));
                 for url in links {
                     if ui
@@ -227,17 +226,6 @@ fn read(app: &mut App, ui: &mut Ui) {
                 }
             }
         });
-}
-
-pub fn size(bytes: i64) -> String {
-    let b = bytes.max(0) as f64;
-    match b {
-        b if b < 1e3 => format!("{b:.0} bytes"),
-        b if b < 1e6 => format!("{:.0} KB", b / 1e3),
-        b if b < 1e9 => format!("{:.1} MB", b / 1e6),
-        b if b < 1e12 => format!("{:.1} GB", b / 1e9),
-        b => format!("{:.2} TB", b / 1e12),
-    }
 }
 
 /// The web addresses in a letter, each once, whole: what is opened is what is read.
@@ -268,9 +256,9 @@ fn write(app: &mut App, ui: &mut Ui) {
     let Some(w) = &mut app.mail.writing else {
         return;
     };
-    ui.heading("Write a letter");
+    ui.heading(words::COMPOSE);
     ui.add_enabled_ui(!sending, |ui| {
-        let to = field(ui, "To", &mut w.to);
+        let to = field(ui, words::TO, &mut w.to);
         // A reply has its address, so the keyboard goes to the words.
         if focus && w.to.is_empty() {
             focus_first(&mut focus, &to);
@@ -279,14 +267,14 @@ fn write(app: &mut App, ui: &mut Ui) {
         let known = w.encrypts.as_ref().filter(|(a, _)| a == w.to.trim());
         let p = look::of(ui);
         ui.label(match known {
-            Some((_, true)) => RichText::new("Encrypted: n3xu5 locks the letter with the recipient's key before it goes out.").color(p.ok),
-            Some((_, false)) => RichText::new("Not encrypted: this address has no key that n3xu5 knows. The mail servers on the way can read the letter.").color(p.fg),
-            None => dim(ui, "The app checks if a letter to this address is encrypted."),
+            Some((_, true)) => RichText::new("Encrypted: n3xu5 locks the message with the recipient's key before it goes out.").color(p.ok),
+            Some((_, false)) => RichText::new("Not encrypted: this address has no key that n3xu5 knows. The mail servers on the way can read the message.").color(p.fg),
+            None => dim(ui, "The app checks if a message to this address is encrypted."),
         });
-        field(ui, "Subject", &mut w.subject);
-        let label = ui.label("Letter");
+        field(ui, words::SUBJECT, &mut w.subject);
+        let label = ui.label(words::MESSAGE);
         let room = ui.available_size() - vec2(0.0, 44.0);
-        let id = ui.make_persistent_id("letter");
+        let id = ui.make_persistent_id("message");
         let edit = TextEdit::multiline(&mut w.body)
             .id(id)
             .margin(vec2(10.0, 8.0));
@@ -305,9 +293,9 @@ fn write(app: &mut App, ui: &mut Ui) {
             send |= ui.input_mut(|i| i.consume_shortcut(&keys));
         }
         ui.horizontal(|ui| {
-            let name = if sending { "Sending" } else { "Send" };
+            let name = if sending { "sending" } else { words::SEND };
             send |= main_button(ui, name).clicked();
-            discard = ui.button("Discard").clicked();
+            discard = ui.button("discard").clicked();
             if sending {
                 ui.spinner();
             }
@@ -342,18 +330,5 @@ mod tests {
                 "https://e.example/f"
             ]
         );
-    }
-
-    #[test]
-    fn sizes_read_like_sizes() {
-        for (bytes, says) in [
-            (-1, "0 bytes"),
-            (999, "999 bytes"),
-            (42_000, "42 KB"),
-            (12_300_000, "12.3 MB"),
-            (2_000_000_000_000, "2.00 TB"),
-        ] {
-            assert_eq!(size(bytes), says);
-        }
     }
 }

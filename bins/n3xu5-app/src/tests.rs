@@ -20,7 +20,7 @@ use crate::look;
 use crate::view;
 use crate::work::{Answer, Ask, Reply, Trouble, Work};
 
-const SECRET: &str = "Password or recovery phrase";
+const SECRET: &str = "password or recovery phrase";
 const DAY: Date = date(2026, 12, 30);
 
 fn zone() -> TimeZone {
@@ -87,7 +87,7 @@ fn press(w: &mut Window, name: &str) {
 
 fn type_in(w: &mut Window, name: &str, text: &str) {
     let role = match name {
-        "Letter" => egui::accesskit::Role::MultilineTextInput,
+        "message" => egui::accesskit::Role::MultilineTextInput,
         _ => egui::accesskit::Role::TextInput,
     };
     w.get_by_role_and_label(role, name).focus();
@@ -229,7 +229,7 @@ fn a_new_member_gets_in_with_the_keyboard_alone() {
     // The address comes before the end of the sign-in, to copy if no browser opened.
     let page = Answer::SignInPage("https://sso.example/authorize".to_string());
     answer(&mut w, Ask::SignIn, page);
-    assert!(w.query_by_label("Copy the address").is_some());
+    assert!(w.query_by_label("copy the address").is_some());
     answer(&mut w, Ask::SignIn, Answer::Locked);
     // The keyboard is in the password already.
     w.event(egui::Event::Text("a good password".to_string()));
@@ -269,7 +269,7 @@ fn key_down(w: &mut Window, modifiers: Modifiers, key: Key) {
 fn paste_from_the_menu(w: &mut Window, role: Role, field: &str, text: &str) {
     w.get_by_role_and_label(role, field).click_secondary();
     w.run_steps(2);
-    w.get_by_label("Paste").click();
+    w.get_by_label("paste").click();
     w.run_steps(1);
     let mut asked = wants(w);
     for _ in 0..3 {
@@ -320,8 +320,8 @@ fn a_password_does_not_go_to_the_clipboard() {
     w.get_by_role_and_label(Role::PasswordInput, SECRET)
         .click_secondary();
     w.run_steps(2);
-    assert!(w.query_by_label("Paste").is_some());
-    assert!(w.query_by_label("Copy").is_none() && w.query_by_label("Cut").is_none());
+    assert!(w.query_by_label("paste").is_some());
+    assert!(w.query_by_label("copy").is_none() && w.query_by_label("cut").is_none());
     w.key_press(Key::Escape);
     w.run_steps(2);
     w.get_by_role_and_label(Role::PasswordInput, SECRET).focus();
@@ -338,18 +338,18 @@ fn a_password_does_not_go_to_the_clipboard() {
 #[test]
 fn each_field_takes_a_paste_from_the_keys_and_from_the_menu() {
     let mut w = home();
-    press(&mut w, "Write a letter");
+    press(&mut w, "compose");
     asked(&mut w);
     for (field, role, many) in [
-        ("To", Role::TextInput, false),
-        ("Subject", Role::TextInput, false),
-        ("Letter", Role::MultilineTextInput, true),
+        ("to", Role::TextInput, false),
+        ("subject", Role::TextInput, false),
+        ("message", Role::MultilineTextInput, true),
     ] {
         let now = |w: &Window| {
             let l = w.state().mail.writing.as_ref().unwrap();
             match field {
-                "To" => l.to.clone(),
-                "Subject" => l.subject.clone(),
+                "to" => l.to.clone(),
+                "subject" => l.subject.clone(),
                 _ => l.body.clone(),
             }
         };
@@ -369,7 +369,7 @@ fn each_field_takes_a_paste_from_the_keys_and_from_the_menu() {
         let all = now(&w);
         w.get_by_role_and_label(role, field).click_secondary();
         w.run_steps(2);
-        w.get_by_label("Copy").click();
+        w.get_by_label("copy").click();
         w.run_steps(3);
         w.event(egui::Event::Copy);
         w.run_steps(1);
@@ -387,17 +387,17 @@ fn each_field_takes_a_paste_from_the_keys_and_from_the_menu() {
 fn a_password_that_does_not_open_the_keys_says_why_and_can_be_typed_again() {
     let mut w = window();
     answer(&mut w, Ask::Start, Answer::Locked);
-    press(&mut w, "Unlock");
+    press(&mut w, "unlock");
     assert!(says(&w, "Enter your password"), "an empty one is not sent");
     asked(&mut w);
     w.state_mut().secret = "wrong".to_string();
-    press(&mut w, "Unlock");
+    press(&mut w, "unlock");
     let why = Trouble::Said("Your keys do not exist yet.".to_string());
     refuse(&mut w, Ask::Unlock(String::new()), why);
     assert_eq!(w.state().screen, Screen::Locked);
     assert!(says(&w, "Your keys do not exist yet."));
     asked(&mut w);
-    press(&mut w, "Open my mail in the browser");
+    press(&mut w, "open my mail in the browser");
     assert_eq!(names(&asked(&mut w)), [r#"Page("/mail")"#]);
 }
 
@@ -406,8 +406,8 @@ fn a_cancelled_sign_in_stays_cancelled() {
     for late in [Ok(Answer::Locked), Err(Trouble::Said("stopped".into()))] {
         let mut w = window();
         answer(&mut w, Ask::Start, Answer::SignedOut);
-        press(&mut w, "Sign in");
-        press(&mut w, "Cancel");
+        press(&mut w, "sign in");
+        press(&mut w, "cancel");
         assert_eq!(w.state().screen, Screen::SignedOut);
         asked(&mut w);
         let came_in = late.is_ok();
@@ -426,8 +426,8 @@ fn a_cancelled_sign_in_stays_cancelled() {
 #[test]
 fn an_ended_session_goes_to_sign_in_and_keeps_only_the_letter_being_written() {
     let mut w = home();
-    press(&mut w, "Write a letter");
-    type_in(&mut w, "Subject", "Half a thought");
+    press(&mut w, "compose");
+    type_in(&mut w, "subject", "Half a thought");
     refuse(&mut w, inbox(), Trouble::SignedOut);
     assert_eq!(w.state().screen, Screen::SignedOut);
     assert!(says(&w, "Your sign-in has ended. Sign in again."));
@@ -450,11 +450,14 @@ fn an_ended_session_goes_to_sign_in_and_keeps_only_the_letter_being_written() {
 
 #[test]
 fn lock_and_sign_out_are_in_the_account_menu() {
-    for name in ["Lock", "Sign out"] {
+    for name in ["lock", "sign out"] {
         let mut w = home();
-        press(&mut w, "Account");
+        press(&mut w, "account");
         press(&mut w, name);
-        assert_eq!(names(&asked(&mut w)), [name.replace("Sign out", "SignOut")]);
+        assert_eq!(
+            names(&asked(&mut w)),
+            [if name == "lock" { "Lock" } else { "SignOut" }]
+        );
     }
 }
 
@@ -463,7 +466,7 @@ fn lock_and_sign_out_are_in_the_account_menu() {
 #[test]
 fn a_letter_opens_and_is_read() {
     let mut w = home();
-    assert!(w.query_by_label("Mail (1)").is_some());
+    assert!(w.query_by_label("mail (1)").is_some());
     // The whole line is said at once.
     w.get_by_label_contains("Unread. Rosa. Dinner on Friday?. ")
         .click();
@@ -477,13 +480,13 @@ fn a_letter_opens_and_is_read() {
     };
     answer(&mut w, Ask::Letter(1), Answer::Letter(1, opened, vec![]));
     assert_eq!(names(&asked(&mut w)), ["Mark([1], Read)"]);
-    assert!(w.query_by_label("Mail").is_some(), "nothing is unread");
+    assert!(w.query_by_label("mail").is_some(), "nothing is unread");
     press(&mut w, "https://noodles.example/menu");
     let link = r#"Link("https://noodles.example/menu")"#;
     assert_eq!(names(&asked(&mut w)), [link]);
 
-    // The reply goes to the address, with the words above the letter that it answers.
-    press(&mut w, "Reply");
+    // The reply goes to the address, with the words above the message that it answers.
+    press(&mut w, "reply");
     w.event(egui::Event::Text("Yes!".to_string()));
     settle(&mut w);
     asked(&mut w);
@@ -494,7 +497,7 @@ fn a_letter_opens_and_is_read() {
         Answer::CanEncrypt(to, false),
     );
     assert!(says(&w, "Not encrypted"));
-    press(&mut w, "Send");
+    press(&mut w, "send");
     let sent = asked(&mut w);
     let [Ask::Send { to, subject, body }] = sent.as_slice() else {
         panic!("{sent:?}");
@@ -511,7 +514,7 @@ fn a_letter_opens_and_is_read() {
     let why = Trouble::Said("the mail relay refused this message".to_string());
     refuse(&mut w, sent[0].clone(), why);
     assert!(w.state().mail.writing.is_some(), "a refused letter is kept");
-    press(&mut w, "Send");
+    press(&mut w, "send");
     let again = asked(&mut w).remove(0);
     answer(&mut w, again, Answer::Sent { encrypted: false });
     assert!(w.state().mail.writing.is_none());
@@ -520,11 +523,11 @@ fn a_letter_opens_and_is_read() {
 #[test]
 fn a_letter_to_nobody_is_not_sent() {
     let mut w = home();
-    press(&mut w, "Write a letter");
-    type_in(&mut w, "Letter", "Hello");
+    press(&mut w, "compose");
+    type_in(&mut w, "message", "Hello");
     for to in ["", "rosa", "rosa@example.net, sam@example.net"] {
         w.state_mut().mail.writing.as_mut().unwrap().to = to.to_string();
-        press(&mut w, "Send");
+        press(&mut w, "send");
         assert!(says(&w, "Enter one address"), "{to:?}");
         assert!(asked(&mut w).iter().all(|a| !matches!(a, Ask::Send { .. })));
     }
@@ -537,11 +540,11 @@ fn trash_is_one_press_and_so_is_undo() {
     let opened = Answer::Letter(1, Opened::default(), vec![]);
     answer(&mut w, Ask::Letter(1), opened);
     asked(&mut w);
-    press(&mut w, "Move to trash");
+    press(&mut w, "move to trash");
     let trash = asked(&mut w).remove(0);
     assert!(!says(&w, "Dinner on Friday?"), "it is gone at once");
     answer(&mut w, trash, Answer::Marked(vec![1], MailAct::Trash));
-    press(&mut w, "Undo");
+    press(&mut w, "undo");
     assert_eq!(names(&asked(&mut w)), ["Mark([1], Restore)"]);
 
     // When the server refuses, the list is read again rather than left wrong.
@@ -556,15 +559,15 @@ fn trash_is_one_press_and_so_is_undo() {
 #[test]
 fn reading_while_writing_loses_nothing() {
     let mut w = home();
-    press(&mut w, "Write a letter");
-    type_in(&mut w, "Subject", "Plans");
+    press(&mut w, "compose");
+    type_in(&mut w, "subject", "Plans");
     w.state_mut().open_letter(2);
     settle(&mut w);
-    press(&mut w, "Continue your letter");
+    press(&mut w, "continue your message");
     assert_eq!(w.state().mail.writing.as_ref().unwrap().subject, "Plans");
-    press(&mut w, "Discard");
+    press(&mut w, "discard");
     assert!(w.state().mail.writing.is_none());
-    press(&mut w, "Undo");
+    press(&mut w, "undo");
     assert_eq!(w.state().mail.writing.as_ref().unwrap().subject, "Plans");
 }
 
@@ -593,7 +596,7 @@ fn letters_are_found_by_sender_and_subject() {
     assert!(!says(&w, "No letter matches"));
     w.state_mut().mail.find = "zebra".to_string();
     settle(&mut w);
-    assert!(says(&w, "No letter matches."));
+    assert!(says(&w, "Nothing matches that."));
 }
 
 #[test]
@@ -611,9 +614,9 @@ fn older_letters_come_a_page_at_a_time() {
     assert!(w.state().mail.more);
     w.state_mut().mail.find = "zebra".to_string();
     settle(&mut w);
-    assert!(says(&w, "the 200 newest letters"));
+    assert!(says(&w, "the 200 newest messages"));
     asked(&mut w);
-    press(&mut w, "Look at older letters");
+    press(&mut w, "look at older messages");
     let older = asked(&mut w).remove(0);
     assert_eq!(
         names(std::slice::from_ref(&older)),
@@ -645,7 +648,7 @@ fn older_letters_come_a_page_at_a_time() {
 #[test]
 fn a_letter_comes_back_from_the_trash() {
     let mut w = home();
-    press(&mut w, "Trash");
+    press(&mut w, "trash");
     let trash = asked(&mut w).remove(0);
     assert_eq!(
         names(std::slice::from_ref(&trash)),
@@ -659,7 +662,7 @@ fn a_letter_comes_back_from_the_trash() {
     let opened = Answer::Letter(1, Opened::default(), vec![]);
     answer(&mut w, Ask::Letter(1), opened);
     asked(&mut w);
-    press(&mut w, "Move to inbox");
+    press(&mut w, "restore");
     assert_eq!(names(&asked(&mut w)), ["Mark([1], Restore)"]);
     assert!(!says(&w, "Dinner on Friday?"));
 }
@@ -690,10 +693,10 @@ fn folders_open_and_the_way_back_is_there() {
     assert!(says(&w, "(the name does not open)"));
     press(&mut w, "Folder. photos");
     press(&mut w, "Folder. Boat");
-    assert!(says(&w, "This folder is empty."));
+    assert!(says(&w, "Nothing here yet."));
     press(&mut w, "photos");
     assert!(says(&w, "cat.jpg"));
-    press(&mut w, "My files");
+    press(&mut w, "my drive");
     assert_eq!(w.state().files.folder, None);
 
     // A search looks in every folder.
@@ -706,21 +709,21 @@ fn folders_open_and_the_way_back_is_there() {
 fn a_folder_made_renamed_and_moved() {
     let mut w = home();
     tab(&mut w, Tab::Files);
-    press(&mut w, "New folder");
+    press(&mut w, "new folder");
     w.event(egui::Event::Text("a/b".to_string()));
     w.run_steps(1);
     w.key_press(Key::Enter);
     settle(&mut w);
     assert!(says(&w, "A name cannot be empty"));
     assert!(asked(&mut w).is_empty());
-    type_in(&mut w, "Name", "Taxes");
-    press(&mut w, "Make it");
+    type_in(&mut w, "name", "Taxes");
+    press(&mut w, "make it");
     assert_eq!(names(&asked(&mut w)), [r#"NewFolder("Taxes", None)"#]);
 
-    press(&mut w, "More for photos");
-    press(&mut w, "Rename");
-    type_in(&mut w, "Name", "Pictures");
-    w.get_all_by_label("Rename").last().unwrap().click();
+    press(&mut w, "actions for photos");
+    press(&mut w, "rename");
+    type_in(&mut w, "name", "Pictures");
+    w.get_all_by_label("rename").last().unwrap().click();
     settle(&mut w);
     assert_eq!(names(&asked(&mut w)), [r#"Rename(Folder(1), "Pictures")"#]);
 
@@ -729,9 +732,9 @@ fn a_folder_made_renamed_and_moved() {
     assert_eq!(places, [(Some(3), "Archive".to_string())]);
     let places = w.state().places(Item::File(11));
     let there: Vec<_> = places.iter().map(|(_, n)| n.as_str()).collect();
-    assert_eq!(there, ["My files", "Archive", "photos / Boat"]);
-    press(&mut w, "More for notes.txt");
-    press(&mut w, "Move");
+    assert_eq!(there, ["my drive", "Archive", "photos / Boat"]);
+    press(&mut w, "actions for notes.txt");
+    press(&mut w, "move");
     press(&mut w, "photos / Boat");
     assert_eq!(names(&asked(&mut w)), ["Move(File(10), Some(2))"]);
 }
@@ -754,16 +757,16 @@ fn a_file_in_parts_is_a_file_in_the_window() {
     answer(&mut w, Ask::Drive, Answer::Drive(drive));
     tab(&mut w, Tab::Files);
     press(&mut w, "Folder. photos");
-    assert!(says(&w, "File. film.mkv. 3.0 GB. Not finished"));
-    press(&mut w, "File. film.mkv. 3.0 GB. Not finished");
+    assert!(says(&w, "File. film.mkv. 2.8 GB. not finished"));
+    press(&mut w, "File. film.mkv. 2.8 GB. not finished");
     assert!(
         matches!(&asked(&mut w)[..], [Ask::Download(f, _)] if f.item() == Item::Folder(10)),
         "a press downloads it and does not open a folder"
     );
     let places = w.state().places(Item::Folder(10));
     assert!(places.iter().all(|(id, _)| *id != Some(1)), "{places:?}");
-    press(&mut w, "More for film.mkv");
-    press(&mut w, "Move to trash");
+    press(&mut w, "actions for film.mkv");
+    press(&mut w, "move to trash");
     assert_eq!(names(&asked(&mut w)), ["Trash(Folder(10))"]);
 }
 
@@ -772,7 +775,7 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
     let mut w = home();
     tab(&mut w, Tab::Files);
     press(&mut w, "Folder. photos");
-    press(&mut w, "Sync this folder");
+    press(&mut w, "sync this folder");
     let ask = asked(&mut w).remove(0);
     assert!(matches!(ask, Ask::ChooseSync(Some(1))));
     let root = PathBuf::from("/x/my photos");
@@ -780,7 +783,7 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
     let ask = asked(&mut w).remove(0);
     assert!(matches!(&ask, Ask::StartSync(at, Some(1)) if *at == root));
     answer(&mut w, ask, Answer::SyncFolder(Some(root)));
-    assert!(!says(&w, "Sync this folder"), "one folder at a time");
+    assert!(!says(&w, "sync this folder"), "one folder at a time");
 
     // A pass starts by itself, and the next one waits for its turn.
     w.state_mut().catch_up();
@@ -802,7 +805,7 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
         &w,
         "my photos is the same here and in your files, but not all of it."
     ));
-    press(&mut w, "Files that did not sync: 1");
+    press(&mut w, "files that did not sync: 1");
     assert!(says(&w, "a:b: Windows cannot."));
     w.key_press(Key::Escape);
     settle(&mut w);
@@ -823,7 +826,7 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
         &w,
         "30 files are gone or different on one side of my photos"
     ));
-    press(&mut w, "Make it the same");
+    press(&mut w, "make it the same");
     let removing = asked(&mut w).remove(0);
     assert!(matches!(removing, Ask::Sync(_, Gone::Agree(30), _)));
 
@@ -834,7 +837,7 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
     w.state_mut().sync(Gone::Ask);
     let running = w.state().files.sync.as_ref().unwrap().running.clone();
     settle(&mut w);
-    press(&mut w, "Stop the sync");
+    press(&mut w, "stop the sync");
     assert!(running.unwrap().stopped());
     assert!(matches!(asked(&mut w).last(), Some(Ask::StopSync)));
 }
@@ -843,10 +846,10 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
 fn the_trash_shows_a_folder_and_not_what_went_with_it() {
     let mut w = home();
     tab(&mut w, Tab::Files);
-    press(&mut w, "Trash");
+    press(&mut w, "trash");
     assert!(says(&w, "gone.txt") && says(&w, "Folder. old"));
     assert!(!says(&w, "in old.txt") && !says(&w, "notes.txt"));
-    w.get_all_by_label("Restore").next().unwrap().click();
+    w.get_all_by_label("restore").next().unwrap().click();
     settle(&mut w);
     assert_eq!(names(&asked(&mut w)), ["Restore(Folder(4))"]);
 }
@@ -865,7 +868,7 @@ fn a_transfer_shows_how_far_it_is_and_stops() {
     );
     assert!(says(&w, "a.bin waits") && says(&w, "b.bin waits"));
     tab(&mut w, Tab::Mail);
-    w.get_all_by_label("Stop").next().unwrap().click();
+    w.get_all_by_label("stop").next().unwrap().click();
     settle(&mut w);
     let Ask::Upload(_, _, progress) = &up[0] else {
         unreachable!()
@@ -885,7 +888,7 @@ fn a_transfer_shows_how_far_it_is_and_stops() {
         Trouble::Said("The app cannot reach x.".into()),
     );
     assert!(says(&w, "Upload of b.bin failed. The app cannot reach x."));
-    w.get_by_label("Close").click();
+    w.get_by_label("close").click();
     settle(&mut w);
     assert!(w.state().files.transfers.is_empty());
 }
@@ -923,18 +926,18 @@ fn a_month_shows_its_days_and_what_happens_on_them() {
     assert!(says(&w, "2:00 PM to 3:00 PM"));
     assert!(says(&w, "2 private events are not encrypted yet."));
     // Somebody else's event is answered, not changed.
-    assert_eq!(w.query_all_by_label("Change").count(), 1);
-    press(&mut w, "Maybe");
+    assert_eq!(w.query_all_by_label("change").count(), 1);
+    press(&mut w, "maybe");
     assert_eq!(names(&asked(&mut w)), [r#"AnswerEvent(6, "maybe")"#]);
 
-    press(&mut w, "Next month");
+    press(&mut w, "next month");
     let next = asked(&mut w);
     let [Ask::Calendar(from, to)] = next[..] else {
         panic!("{next:?}")
     };
     assert_eq!(from, at(date(2026, 12, 27), 0));
     assert_eq!(to, at(date(2027, 2, 7), 0) - 1);
-    press(&mut w, "Previous month");
+    press(&mut w, "previous month");
     // The answer for the month they went past is not shown on this one.
     answer(
         &mut w,
@@ -950,14 +953,14 @@ fn an_event_is_made_with_the_keyboard() {
     tab(&mut w, Tab::Calendar);
     w.key_press_modifiers(Modifiers::COMMAND, Key::N);
     settle(&mut w);
-    press(&mut w, "Save");
+    press(&mut w, "save");
     assert!(says(&w, "The event needs a title."));
-    type_in(&mut w, "Title", "Party");
-    type_in(&mut w, "Starts", "25");
-    press(&mut w, "Save");
+    type_in(&mut w, "title", "Party");
+    type_in(&mut w, "starts", "25");
+    press(&mut w, "save");
     assert!(says(&w, "Enter a time such as"));
-    type_in(&mut w, "Starts", "10 pm");
-    type_in(&mut w, "Ends (optional)", "1am");
+    type_in(&mut w, "starts", "10 pm");
+    type_in(&mut w, "ends (optional)", "1am");
     w.key_press(Key::Enter);
     settle(&mut w);
     let saved = asked(&mut w);
@@ -999,12 +1002,12 @@ fn a_long_event_keeps_its_length_when_only_its_title_changes() {
 fn deleting_an_event_asks_first() {
     let mut w = home();
     tab(&mut w, Tab::Calendar);
-    press(&mut w, "Delete");
+    press(&mut w, "delete");
     assert!(says(&w, "This deletes Dentist. You cannot undo it."));
-    press(&mut w, "Keep it");
+    press(&mut w, "keep it");
     assert!(asked(&mut w).is_empty());
-    press(&mut w, "Delete");
-    w.get_all_by_label("Delete").last().unwrap().click();
+    press(&mut w, "delete");
+    w.get_all_by_label("delete").last().unwrap().click();
     settle(&mut w);
     assert_eq!(names(&asked(&mut w)), ["DeleteEvent(Sealed(5))"]);
 }
@@ -1055,9 +1058,9 @@ fn every_tab_fits_the_smallest_window_in_both_themes() {
         w.ctx.set_theme(theme);
         w.set_size(egui::vec2(720.0, 480.0));
         for (key, name) in [
-            (Key::Num2, "New event"),
-            (Key::Num3, "Upload files"),
-            (Key::Num1, "Write a letter"),
+            (Key::Num2, "new event"),
+            (Key::Num3, "upload files"),
+            (Key::Num1, "compose"),
         ] {
             w.key_press_modifiers(Modifiers::COMMAND, key);
             settle(&mut w);
@@ -1065,8 +1068,8 @@ fn every_tab_fits_the_smallest_window_in_both_themes() {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
             assert!(screen.contains_rect(node.rect()), "{name} in {theme:?}");
             if key == Key::Num3 {
-                let search = w.get_by_label("Search all names").rect();
-                let buttons = w.get_by_label("Trash").rect();
+                let search = w.get_by_label("search").rect();
+                let buttons = w.get_by_label("trash").rect();
                 assert!(screen.contains_rect(search) && !search.intersects(buttons));
             }
         }

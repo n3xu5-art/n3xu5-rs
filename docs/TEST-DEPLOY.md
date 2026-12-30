@@ -625,3 +625,36 @@ too. Abuse reports, not caps, slow a member who sends badly (queue row 39).
   `9fa86c4`, never older. Every member's calendar feed link would then need remaking (#58).
 - **Not done by the agent:** hand tests 3 to 10 of `docs/deploys/2026-12-23.md` are Nova's; the
   `sn` `v0.1.0` tag and making the Gitea `sneakernet` repository public are her steps too.
+
+## 2026-12-30: `main` at `448ab11` (the 12-30 window, main build only)
+
+- **Nova's go:** the deploy of only the main build, and the permanent deletions at the first start
+  (#131), approved in the DevOps session on 12-30. Not done tonight, as `docs/deploys/2026-12-30.md`
+  says: role mail, the security contact page, the tailnet and Gitea, "On the box, once", the onion
+  address, new config keys, the spare key.
+- **Image:** GitHub's, `ghcr.io/n3xu5-art/n3xu5d@sha256:8e993734cb33…f380` (image.yml run 52695609769;
+  the first run failed because it was started before `check` had passed). Checks `check`, `spec`
+  and `Cycle` green on the commit.
+- **Gate:** `scripts/gate.sh laptop` passed at 02:13 ET. Before it, `gate.sh full` failed on two
+  things. (1) `scripts/media-perf-test.py`'s `test_the_server_fetches_what_github_built` fails
+  under the gate's own `nice -n 19` (it records `docker 19 pull` where it expects `docker 0`) and
+  passes at normal priority: a test bug, to be repaired. (2) `review-check.sh`: `360f552` (#128)
+  had no review mark; it was read in full and marked with a `Reviewed-by: C` note (refs/notes/review,
+  pushed to GitHub and Gitea).
+- **Read-only count before:** broken links 0; tickets 0, invites 0, deleted posts with words 2,
+  deleted thread titles 1, who invited whom 0, last sign-ins 4.
+- **Canary** (07:14 UTC, copy of live): sso 303, site 200, `/terms` 200, `/api/files` 401,
+  sso `/join` 200, PASS. The swap then waited for a film to end (`scripts/watching.py`) and began
+  at 08:41 UTC (03:41 ET).
+- **Backup:** cold, `/opt/n3xu5d/snapshots/pre-deploy-n3xu5d-20261230T084142Z.tar` (39 migrations,
+  old image f74660affd14), uploaded and verified as `daily/n3xu5d-20261230T084142Z.tar.age`.
+- **Migrations applied:** 0038, 0039, 0040, 0042, 0044 to 0049; `_sqlx_migrations` now holds 49.
+  `PRAGMA foreign_key_check` on live afterwards: 0. Deleted posts with words 0, deleted thread
+  titles 0 (#131 ran at start).
+- **Checked from outside:** site 200, sso openid-configuration 200, `/terms` 200, `/privacy` 200,
+  `/learn` 200, `/api/files` 401, the front page's line "2026-12-30: we changed our terms and our
+  privacy page", the media link 200. No error in the log.
+- **Rollback:** only the command `redeploy.sh` prints (restore the snapshot above): no older build
+  starts on a database with these migrations.
+- **Not done by the agent:** steps 4 to 7 of tonight's list (sign in, the sharing look as Nova and
+  signed out, joining each project, the spare key) are Nova's.

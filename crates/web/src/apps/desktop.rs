@@ -22,7 +22,7 @@ async fn page(app: App) -> Response {
     let body = format!(
         "<h1>The desktop app</h1>
 <p>Mail, calendar and files in one window on your computer. It opens them there with your keys, and the keys stay on it.</p>
-<p><strong>This is an early version.</strong> Keep a copy of files that you cannot lose. In the app, a file can have 100 MB at this time.</p>
+<p><strong>This is an early version.</strong> Keep a copy of files that you cannot lose. A browser shows a file larger than 96 MB as a folder of parts, so open it with the app.</p>
 <h2>Before you start</h2>
 <p>You need an account (<a href=\"/join\">join</a>). Then <a href=\"/mail\">open your mail</a> in a browser one time, because the browser makes your keys.</p>
 <h2>Windows 10 or 11</h2>

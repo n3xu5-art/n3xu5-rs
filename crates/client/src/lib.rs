@@ -8,7 +8,7 @@
 //!
 //! Everything a blob needs travels with it: `IV (12 bytes) || AES-256-GCM(key, plaintext)`.
 
-use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
@@ -99,6 +99,9 @@ pub struct KeyInfo {
     pub udk_recovery_wrapped: Option<String>,
     pub login_kdf: Option<Kdf>,
     pub udk_login_wrapped: Option<String>,
+    /// The password has changed since `udk_login_wrapped` was made, so the old one opens it.
+    #[serde(default)]
+    pub login_stale: bool,
     pub data_privkey_wrapped: Option<String>,
 }
 
@@ -172,22 +175,45 @@ fn stretch(text: &str, kdf: &Kdf) -> Result<[u8; 32], ClientError> {
 
 /// `decryptBlob`.
 pub fn open_blob(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, ClientError> {
+    open_as(key, b"", blob)
+}
+
+/// Open what [`seal_as`] sealed as the same thing.
+pub fn open_as(key: &[u8; 32], what: &[u8], blob: &[u8]) -> Result<Vec<u8>, ClientError> {
     if blob.len() < IV_LEN {
         return Err(ClientError::NotOpened);
     }
     let (iv, body) = blob.split_at(IV_LEN);
     let iv: [u8; IV_LEN] = iv.try_into().map_err(|_| ClientError::NotOpened)?;
     Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key))
-        .decrypt(&Nonce::from(iv), body)
+        .decrypt(
+            &Nonce::from(iv),
+            Payload {
+                msg: body,
+                aad: what,
+            },
+        )
         .map_err(|_| ClientError::NotOpened)
 }
 
 /// `encryptBlob`.
 pub fn seal_blob(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>, ClientError> {
+    seal_as(key, b"", plain)
+}
+
+/// The same seal, with what the thing is in it (AES-GCM's additional data), so that it doesn't open
+/// as anything else under the same key.
+pub fn seal_as(key: &[u8; 32], what: &[u8], plain: &[u8]) -> Result<Vec<u8>, ClientError> {
     let mut iv = [0u8; IV_LEN];
     getrandom::getrandom(&mut iv).expect("the OS random number generator is required");
     let body = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key))
-        .encrypt(&Nonce::from(iv), plain)
+        .encrypt(
+            &Nonce::from(iv),
+            Payload {
+                msg: plain,
+                aad: what,
+            },
+        )
         .map_err(|_| ClientError::NotOpened)?;
     let mut out = iv.to_vec();
     out.extend_from_slice(&body);

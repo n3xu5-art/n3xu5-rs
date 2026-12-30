@@ -11,7 +11,7 @@ if leaked=$(git grep -l -a 'ed25519v1-secre[t]: type'); then echo "FAIL: a Tor k
 tree() { cargo tree -p "$1" -e normal --prefix none --locked 2>/dev/null | sed 's/ (.*//' | sort -u; }
 server=$(tree n3xu5d)
 echo "dependency trees: n3xu5d $(echo "$server" | wc -l) · n3x $(tree n3x | wc -l) · n3xu5-app $(tree n3xu5-app | wc -l) · locked $(grep -c '^name = ' Cargo.lock)"
-bad=$(echo "$server" | grep -E '^(iced|iced_[a-z_]+|wgpu|winit|zbus|keyring|secret-service|smithay-client-toolkit|cosmic-text) ' || true)
+bad=$(echo "$server" | grep -E '^(eframe|egui|egui_[a-z_]+|egui-[a-z]+|epaint|glow|rfd|wgpu|winit|zbus|keyring|secret-service|smithay-client-toolkit) ' || true)
 if [ -n "$bad" ]; then
   echo "FAIL: desktop-only crates in the server's tree:"; echo "$bad"; exit 1
 fi

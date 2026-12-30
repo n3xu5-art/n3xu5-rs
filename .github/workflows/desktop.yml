@@ -1,0 +1,148 @@
+# The desktop app's downloads (docs/design/DESKTOP.md, D-3): built on GitHub's machines from this source, and each
+# one opened on a clean machine that did not build it.
+#
+#   a pull request that touches the packaging   builds and opens them, and publishes nothing
+#   by hand, on main, with `draft` ticked       also makes a DRAFT release, tagged desktop-<date>
+#
+# Nothing here publishes: a person presses Publish on the draft.
+name: desktop
+
+on:
+  pull_request:
+    paths: [".github/workflows/desktop.yml", "packaging/desktop/**"]
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "Make (or refresh) the draft release. Only on main"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+# No build cache: a download is built from the source alone.
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.day.outputs.version }}
+    steps:
+      - id: day
+        run: echo "version=$(date -u +%Y.%-m.%-d)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build for ${{ matrix.for }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu that GitHub has, so the app runs on anything with glibc 2.35 or newer.
+          - { for: linux-x86_64, runner: ubuntu-22.04, run: packaging/desktop/linux.sh }
+          - { for: linux-aarch64, runner: ubuntu-22.04-arm, run: packaging/desktop/linux.sh }
+          - { for: macos, runner: macos-15-intel, run: packaging/desktop/macos.sh }
+          - { for: windows, runner: windows-2025, run: packaging/desktop/windows.ps1 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Libraries to build with
+        if: startsWith(matrix.for, 'linux')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev desktop-file-utils
+      - name: Toolchain (rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+          if [ "$RUNNER_OS" = Windows ]; then rustup target add x86_64-pc-windows-msvc; fi
+      - run: ${{ matrix.run }} ${{ needs.version.outputs.version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: n3xu5-${{ matrix.for }}
+          path: dist/*
+          if-no-files-found: error
+
+  open:
+    name: Open ${{ matrix.for }} on ${{ matrix.runner }}
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { for: linux-x86_64, runner: ubuntu-24.04, run: packaging/desktop/linux-check.sh }
+          - { for: linux-aarch64, runner: ubuntu-24.04-arm, run: packaging/desktop/linux-check.sh }
+          - { for: macos, runner: macos-15-intel, run: packaging/desktop/macos-check.sh }
+          - { for: macos, runner: macos-15, run: packaging/desktop/macos-check.sh }
+          - { for: windows, runner: windows-2025, run: packaging/desktop/windows-check.ps1 }
+          - { for: windows, runner: windows-11-arm, run: packaging/desktop/windows-check.ps1 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: n3xu5-${{ matrix.for }}
+          path: download
+      - name: A screen with no graphics card
+        if: startsWith(matrix.for, 'linux')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick libgl1-mesa-dri
+      - run: ${{ matrix.run }} download pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: picture-${{ matrix.for }}-${{ matrix.runner }}
+          path: pictures/*
+
+  draft:
+    name: Draft release
+    needs: [version, build, open]
+    if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # The build proof: this workflow's own identity to sign with, and a place to keep what it signed.
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: n3xu5-*
+          path: downloads
+          merge-multiple: true
+      - name: Build proof
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: downloads/*
+      - run: |
+          (cd downloads && sha256sum -- * > SHA256SUMS.txt)
+          tag="desktop-$VERSION"
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            [ "$draft" = true ] || { echo "::error::$tag is published already"; exit 1; }
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "n3xu5 desktop $VERSION" --notes-file packaging/desktop/NOTES.md downloads/*

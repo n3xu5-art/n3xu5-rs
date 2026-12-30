@@ -40,6 +40,8 @@ struct Fixture {
     mail_id: i64,
     attachment_ids: [i64; 2],
     state: AppState,
+    /// The server's own runtime, where its database lives.
+    runtime: tokio::runtime::Handle,
 }
 
 fn now() -> i64 {
@@ -290,6 +292,7 @@ async fn seed_account(state: &AppState) -> Fixture {
         mail_id,
         attachment_ids,
         state: state.clone(),
+        runtime: tokio::runtime::Handle::current(),
     }
 }
 
@@ -534,7 +537,7 @@ fn the_me_commands_work_against_a_live_instance() {
     assert!(read.status.success(), "{}", stderr(&read));
     let read_text = stdout(&read);
     assert!(
-        read_text.starts_with(MAIL_BODY),
+        read_text.contains(MAIL_BODY),
         "read: {read_text}\nstderr: {}",
         stderr(&read)
     );
@@ -637,6 +640,42 @@ fn the_me_commands_work_against_a_live_instance() {
     let copied = n3x(&fixture, &["files"], None);
     assert!(!copied.status.success());
     assert!(!kept.exists(), "a blob that doesn't open is thrown away");
+
+    let unlocked = n3x(&fixture, &["unlock"], Some(PASSWORD));
+    assert!(unlocked.status.success(), "{}", stderr(&unlocked));
+    let sessions = "SELECT COUNT(*) FROM sessions s JOIN users u ON u.id = s.user_id
+                     WHERE u.handle = 'carol' AND s.expires_at > unixepoch()";
+    let count = || in_db(&fixture, sessions);
+    assert_eq!(count(), 1);
+
+    // A session that has ended: the next command says so, and forgets it, so the one after asks
+    // for a sign-in instead of failing the same way for good.
+    in_db(
+        &fixture,
+        "UPDATE sessions SET expires_at = 1 RETURNING user_id",
+    );
+    let ended = n3x(&fixture, &["files"], None);
+    assert!(
+        stderr(&ended).contains("Sign in again"),
+        "{}",
+        stderr(&ended)
+    );
+    assert!(!session.exists() && !kept.exists());
+    let after = n3x(&fixture, &["files"], None);
+    assert!(
+        stderr(&after).contains("not signed in"),
+        "{}",
+        stderr(&after)
+    );
+}
+
+/// One number out of the server's own database.
+fn in_db(fixture: &Fixture, sql: &'static str) -> i64 {
+    let state = fixture.state.clone();
+    fixture
+        .runtime
+        .block_on(async move { sqlx::query_scalar(sql).fetch_one(&state.db().await).await })
+        .unwrap()
 }
 
 /// A sign-in ends when the IdP sends the browser back with a refusal; another program's cancel,

@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
 use clap::Subcommand;
-use n3xu5_member::{Endpoints, Keep, Member, SignIn, Unlocked, safe_file_name, write_new_file};
+use n3xu5_member::{
+    Endpoints, Keep, MailFolder, Member, SignIn, Unlocked, safe_file_name, write_new_file,
+};
 
 /// The server's default upload limit (`limits.files.max_upload_bytes`), checked here first to
 /// save a wasted upload. An operator may set another; the server's answer is the final word.
@@ -87,9 +89,7 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             println!("{}", sign_in.url());
             std::io::stdout().flush().ok();
             // Best-effort: there may be no browser, and the URL is printed above anyway.
-            let _ = std::process::Command::new("xdg-open")
-                .arg(sign_in.url())
-                .status();
+            let _ = n3xu5_member::open_in_browser(sign_in.url());
             sign_in.finish()?;
             println!("signed in to {} (kept in {})", eps.site, keep.place());
             Ok(())
@@ -105,16 +105,21 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             Ok(())
         }
         MeCmd::Files { cmd: None } => {
-            for f in unlocked(&eps, keep)?.files()? {
+            let drive = unlocked(&eps, keep)?.drive()?;
+            for f in drive.files.into_iter().filter(|f| !f.trashed) {
                 let name = f.name.unwrap_or_else(|| "(unreadable)".into());
-                println!("{} {} {}", f.id, f.size, printable(&name));
+                // A file in parts is a folder to the server, so its number is not a file's.
+                let id = f
+                    .parts
+                    .map_or_else(|| f.id.to_string(), |_| "(desktop app)".into());
+                println!("{id} {} {}", f.size, printable(&name));
             }
             Ok(())
         }
         MeCmd::Files {
             cmd: Some(FilesCmd::Get { id, path }),
         } => {
-            let plain = unlocked(&eps, keep)?.file(*id)?;
+            let plain = unlocked(&eps, keep)?.download(*id, &Default::default())?;
             write_new(path, &plain)?;
             println!("wrote {}", path.display());
             Ok(())
@@ -136,13 +141,15 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .ok_or_else(|| anyhow!("{} has no file name", path.display()))?;
-            let id = unlocked(&eps, keep)?.upload(name, &bytes)?;
+            let id = unlocked(&eps, keep)?.upload(name, &bytes, None, &Default::default())?;
             println!("uploaded {}", id);
             Ok(())
         }
         MeCmd::Mail { cmd: None } => {
-            for m in unlocked(&eps, keep)?.mail()? {
-                println!("{} {}", m.id, m.size);
+            for m in unlocked(&eps, keep)?.letters(MailFolder::Inbox, None)? {
+                let new = if m.read { ' ' } else { '*' };
+                let (from, subject) = (printable(&m.from), printable(&m.subject));
+                println!("{}{new} {from}: {subject}", m.id);
             }
             Ok(())
         }
@@ -150,7 +157,17 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             cmd: Some(MailCmd::Read { id }),
         } => {
             let open = unlocked(&eps, keep)?;
-            print!("{}", printable(&open.message(*id)?));
+            let letter = open.letter(*id)?;
+            for (what, text) in [
+                ("Subject", &letter.subject),
+                ("From", &letter.from),
+                ("Date", &letter.date),
+            ] {
+                if !text.is_empty() {
+                    println!("{what}: {}", printable(text));
+                }
+            }
+            println!("\n{}", printable(&letter.body));
             let attachments = open.attachments(*id)?;
             if !attachments.is_empty() {
                 println!("attachments:");
@@ -207,13 +224,12 @@ fn signed_in(eps: &Endpoints, keep: Keep) -> Result<Member> {
 
 /// The keys, opened from a kept unlock, or by asking.
 fn unlocked(eps: &Endpoints, keep: Keep) -> Result<Unlocked> {
-    match signed_in(eps, keep)?.remembered() {
-        Ok(open) => Ok(open),
-        Err(member) => {
-            let typed = read_secret("password or recovery phrase: ")?;
-            Ok((*member).unlock(&typed)?)
-        }
+    let member = signed_in(eps, keep)?;
+    if let Some(open) = member.remembered()? {
+        return Ok(open);
     }
+    let typed = read_secret("password or recovery phrase: ")?;
+    Ok(member.unlock(&typed)?)
 }
 
 /// Mail and file names come from strangers: an escape sequence printed as it arrived could rewrite

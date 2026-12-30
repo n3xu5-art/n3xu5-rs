@@ -92,9 +92,18 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets --features n3xu5-oidc-rp/http -- -D warnings
       - name: tests (without page parity and the reference email gate)
-        run: >
-          cargo nextest run --workspace --features n3xu5-oidc-rp/http --no-tests=pass
-          -E 'not (package(n3xu5-web) & binary(parity)) and not test(the_patched_reference_email_gate_delivers_end_to_end)'
+        shell: bash
+        # A failure also shows beside the check, for people and tools that can't read the log.
+        run: |
+          cargo nextest run --workspace --features n3xu5-oidc-rp/http --no-tests=pass \
+            -E 'not (package(n3xu5-web) & binary(parity)) and not test(the_patched_reference_email_gate_delivers_end_to_end)' \
+            2>&1 | tee "$RUNNER_TEMP/tests.log" || {
+            why=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/tests.log" |
+              grep -E -A6 '^ *(FAIL|TIMEOUT|SIG[A-Z]+) |panicked at' | cut -c1-300 | head -60 || true)
+            why=${why//'%'/%25}
+            echo "::error title=Tests that failed::${why//$'\n'/%0A}"
+            exit 1
+          }
       - name: wasm
         run: cargo build -p n3xu5-core -p n3xu5-api -p n3xu5-pgp -p n3xu5-client --target wasm32-unknown-unknown
       - name: tree

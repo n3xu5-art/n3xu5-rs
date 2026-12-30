@@ -42,6 +42,7 @@ pub mod collection;
 pub mod commons;
 pub mod conquest;
 pub mod craft;
+pub mod desktop;
 pub mod drive;
 mod drive_tree;
 pub mod export;
@@ -84,6 +85,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(drive::routes())
         .merge(group_drive::routes())
         .merge(games::routes())
+        .merge(desktop::routes())
         .merge(sneakernet::routes())
         .merge(board::routes())
         .merge(support::routes())

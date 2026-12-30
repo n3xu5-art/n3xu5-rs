@@ -4,7 +4,7 @@
 #
 #   packaging/desktop/linux-check.sh <folder of downloads> <folder for pictures>
 #
-# Needs xvfb, xdotool, imagemagick and a software graphics driver.
+# Needs xvfb, xdotool, xclip, imagemagick and a software graphics driver.
 set -euo pipefail
 DOWNLOADS="$(cd "$1" && pwd)"
 mkdir -p "$2"
@@ -33,6 +33,13 @@ opens() { # <name> <command>
   sleep 5
   kill -0 "$pid" || { echo "error: $1 stopped after it showed its window" >&2; return 1; }
   import -window root "$PICTURES/$1.png"
+  # The clipboard is the system's: "Sign in", then "Copy the address", and another program has it.
+  xdotool windowfocus --sync "$window" key Tab key Return sleep 3 key Tab key Return sleep 2
+  timeout 10 xclip -selection clipboard -o | grep -q '^https://' || {
+    import -window root "$PICTURES/$1-copy.png"
+    echo "error: what $1 copied is not on the clipboard" >&2
+    return 1
+  }
   kill "$pid"
   wait "$pid" 2>/dev/null || true
   # A window that draws nothing is one or two flat colours.

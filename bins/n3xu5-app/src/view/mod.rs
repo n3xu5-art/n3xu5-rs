@@ -7,8 +7,8 @@ mod mail;
 mod start;
 
 use egui::{
-    Align, Button, CentralPanel, Color32, Frame, Id, Key, KeyboardShortcut, Layout, Margin, Modal,
-    Modifiers, Panel, Response, RichText, TextEdit, Ui, WidgetText, vec2,
+    Align, Button, CentralPanel, Color32, Event, Frame, Id, Key, KeyboardShortcut, Layout, Margin,
+    Modal, Modifiers, Panel, Response, RichText, TextEdit, Ui, ViewportCommand, WidgetText, vec2,
 };
 
 use crate::app::{App, Screen, Tab, Then};
@@ -199,8 +199,82 @@ fn main_button(ui: &mut Ui, text: &str) -> Response {
 /// A named field on a line of its own.
 fn field(ui: &mut Ui, name: &str, value: &mut String) -> Response {
     let label = ui.label(name);
-    ui.add(TextEdit::singleline(value).desired_width(f32::INFINITY))
-        .labelled_by(label.id)
+    let edit = TextEdit::singleline(value).desired_width(f32::INFINITY);
+    one_line(ui, edit, &ALL).labelled_by(label.id)
+}
+
+/// The menu of a field. A password has only the last of it.
+const ALL: [&str; 3] = ["Cut", "Copy", "Paste"];
+
+/// A field of one line. The line break that a password manager or a terminal copies along with
+/// the words is not part of them, and egui would paste it as a space.
+fn one_line(ui: &mut Ui, edit: TextEdit<'_>, menu: &[&str]) -> Response {
+    let id = ui.next_auto_id();
+    ui.skip_ahead_auto_ids(1);
+    let before = ui.ctx().read_response(id).map(|r| r.rect);
+    let here = ui.memory(|m| m.has_focus(id));
+    ui.input_mut(|i| {
+        for event in &mut i.events {
+            match event {
+                Event::Paste(text) if here => cut_line_breaks(text),
+                Event::MiddleClickPaste { pos, text }
+                    if before.is_some_and(|r| r.contains(*pos)) =>
+                {
+                    cut_line_breaks(text);
+                }
+                _ => {}
+            }
+        }
+    });
+    with_clipboard(ui, id, menu, |ui| ui.add(edit.id(id)))
+}
+
+fn cut_line_breaks(text: &mut String) {
+    text.truncate(text.trim_end_matches(['\r', '\n']).len());
+}
+
+/// What the fields of other programs have and egui's don't: Shift+Insert and Ctrl+Insert, and a
+/// menu under the other mouse button, which leaves the chosen words chosen.
+fn with_clipboard(
+    ui: &mut Ui,
+    id: Id,
+    menu: &[&str],
+    add: impl FnOnce(&mut Ui) -> Response,
+) -> Response {
+    let chosen = TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range());
+    let r = add(ui);
+    let other_button = ui.input(|i| i.pointer.secondary_down() || i.pointer.secondary_released());
+    if (other_button || r.context_menu_opened())
+        && let Some(chosen) = chosen.filter(|c| !c.is_empty())
+        && let Some(mut state) = TextEdit::load_state(ui.ctx(), id)
+    {
+        state.cursor.set_char_range(Some(chosen));
+        state.store(ui.ctx(), id);
+    }
+    let ask = |name: &str| {
+        ui.ctx().send_viewport_cmd(match name {
+            "Cut" => ViewportCommand::RequestCut,
+            "Copy" => ViewportCommand::RequestCopy,
+            _ => ViewportCommand::RequestPaste,
+        });
+    };
+    if r.has_focus() {
+        for (held, name) in [(Modifiers::SHIFT, "Paste"), (Modifiers::CTRL, "Copy")] {
+            if ui.input_mut(|i| i.consume_key(held, Key::Insert)) {
+                ask(name);
+            }
+        }
+    }
+    r.context_menu(|ui| {
+        for name in menu {
+            if ui.button(*name).clicked() {
+                r.request_focus();
+                ask(name);
+                ui.close();
+            }
+        }
+    });
+    r
 }
 
 /// Enter was pressed in a field of one line.
@@ -210,11 +284,10 @@ fn entered(ui: &Ui, r: &Response) -> bool {
 
 /// A small field to search with; its name is in it while it's empty.
 fn search(ui: &mut Ui, name: &str, value: &mut String, width: f32) -> Response {
-    let r = ui.add(
-        TextEdit::singleline(value)
-            .hint_text(name)
-            .desired_width(width),
-    );
+    let edit = TextEdit::singleline(value)
+        .hint_text(name)
+        .desired_width(width);
+    let r = one_line(ui, edit, &ALL);
     ui.ctx()
         .accesskit_node_builder(r.id, |node| node.set_label(name));
     r

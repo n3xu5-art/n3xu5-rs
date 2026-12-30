@@ -2,7 +2,7 @@
 
 use egui::{Align, Layout, RichText, TextEdit, Ui, vec2};
 
-use super::{dim, entered, focus_first, main_button};
+use super::{dim, entered, focus_first, main_button, one_line};
 use crate::app::{App, Screen};
 use crate::work::Ask;
 
@@ -76,13 +76,10 @@ fn locked(app: &mut App, ui: &mut Ui) {
     );
     ui.add_space(8.0);
     let label = ui.label("Password or recovery phrase");
-    let r = ui
-        .add(
-            TextEdit::singleline(&mut app.secret)
-                .password(true)
-                .desired_width(f32::INFINITY),
-        )
-        .labelled_by(label.id);
+    let edit = TextEdit::singleline(&mut app.secret)
+        .password(true)
+        .desired_width(f32::INFINITY);
+    let r = one_line(ui, edit, &["Paste"]).labelled_by(label.id);
     focus_first(&mut app.focus, &r);
     let entered = entered(ui, &r);
     ui.add_space(4.0);

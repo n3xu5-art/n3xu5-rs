@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{Key, Modifiers};
+use egui::accesskit::Role;
+use egui::{Key, Modifiers, OutputCommand, ViewportCommand};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use jiff::civil::{Date, date, time};
@@ -19,6 +20,7 @@ use crate::look;
 use crate::view;
 use crate::work::{Answer, Ask, Reply, Trouble, Work};
 
+const SECRET: &str = "Password or recovery phrase";
 const DAY: Date = date(2026, 12, 30);
 
 fn zone() -> TimeZone {
@@ -239,6 +241,146 @@ fn a_new_member_gets_in_with_the_keyboard_alone() {
     answer(&mut w, Ask::Unlock(String::new()), Answer::Unlocked(7));
     assert_eq!(w.state().screen, Screen::Home);
     assert!(!w.state().busy() || asked(&mut w).len() == 4);
+}
+
+/// What the window asked of the system since the last frame: a paste comes back as an event.
+fn wants(w: &Window) -> Vec<ViewportCommand> {
+    let views = w.output().viewport_output.values();
+    views.flat_map(|v| v.commands.clone()).collect()
+}
+
+fn copied(w: &Window) -> Vec<OutputCommand> {
+    w.output().platform_output.commands.clone()
+}
+
+/// Down only: each event is a frame of its own, and the frame of the key going up says nothing.
+fn key_down(w: &mut Window, modifiers: Modifiers, key: Key) {
+    w.event(egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    });
+    w.run_steps(1);
+}
+
+/// The other mouse button on a field, then a line of the menu, and the answer of the system.
+fn paste_from_the_menu(w: &mut Window, role: Role, field: &str, text: &str) {
+    w.get_by_role_and_label(role, field).click_secondary();
+    w.run_steps(2);
+    w.get_by_label("Paste").click();
+    w.run_steps(1);
+    let mut asked = wants(w);
+    for _ in 0..3 {
+        w.run_steps(1);
+        asked.extend(wants(w));
+    }
+    assert_eq!(asked, [ViewportCommand::RequestPaste], "{field}");
+    w.event(egui::Event::Paste(text.to_string()));
+    settle(w);
+}
+
+const HARD: &str = "  xK9$\\~`\"'<>&%{}|^é e\u{301} Ж 漢字 🦊👩\u{200d}🚀 ß\u{a0}-_=+  ";
+
+#[test]
+fn a_password_from_a_password_manager_arrives_as_it_is() {
+    // Each character as it was, spaces at the ends too, and only the line break after it is gone.
+    for (pasted, sent) in [
+        (HARD.to_string(), HARD.to_string()),
+        (format!("{HARD}\n"), HARD.to_string()),
+        (format!("{HARD}\r\n"), HARD.to_string()),
+        ("two words\n\n".to_string(), "two words".to_string()),
+    ] {
+        let mut w = window();
+        answer(&mut w, Ask::Start, Answer::Locked);
+        asked(&mut w);
+        w.event(egui::Event::Paste(pasted.clone()));
+        settle(&mut w);
+        assert_eq!(w.state().secret, sent);
+        // What was there and is selected gives way.
+        w.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        w.run_steps(1);
+        paste_from_the_menu(&mut w, Role::PasswordInput, SECRET, &pasted);
+        w.key_press(Key::Enter);
+        settle(&mut w);
+        let [Ask::Unlock(got)] = &asked(&mut w)[..] else {
+            panic!("the password went out one time");
+        };
+        assert_eq!(*got, sent);
+    }
+}
+
+#[test]
+fn a_password_does_not_go_to_the_clipboard() {
+    let mut w = window();
+    answer(&mut w, Ask::Start, Answer::Locked);
+    w.event(egui::Event::Paste("a good password".to_string()));
+    w.run_steps(1);
+    w.get_by_role_and_label(Role::PasswordInput, SECRET)
+        .click_secondary();
+    w.run_steps(2);
+    assert!(w.query_by_label("Paste").is_some());
+    assert!(w.query_by_label("Copy").is_none() && w.query_by_label("Cut").is_none());
+    w.key_press(Key::Escape);
+    w.run_steps(2);
+    w.get_by_role_and_label(Role::PasswordInput, SECRET).focus();
+    w.run_steps(1);
+    w.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    w.run_steps(1);
+    for event in [egui::Event::Copy, egui::Event::Cut] {
+        w.event(event);
+        w.run_steps(1);
+        assert!(copied(&w).is_empty(), "{:?}", copied(&w));
+    }
+}
+
+#[test]
+fn each_field_takes_a_paste_from_the_keys_and_from_the_menu() {
+    let mut w = home();
+    press(&mut w, "Write a letter");
+    asked(&mut w);
+    for (field, role, many) in [
+        ("To", Role::TextInput, false),
+        ("Subject", Role::TextInput, false),
+        ("Letter", Role::MultilineTextInput, true),
+    ] {
+        let now = |w: &Window| {
+            let l = w.state().mail.writing.as_ref().unwrap();
+            match field {
+                "To" => l.to.clone(),
+                "Subject" => l.subject.clone(),
+                _ => l.body.clone(),
+            }
+        };
+        w.get_by_role_and_label(role, field).focus();
+        w.run_steps(1);
+        key_down(&mut w, Modifiers::SHIFT, Key::Insert);
+        assert_eq!(wants(&w), [ViewportCommand::RequestPaste], "{field}");
+        w.event(egui::Event::Paste("one\n".to_string()));
+        settle(&mut w);
+        let end = if many { "\n" } else { "" };
+        assert_eq!(now(&w), format!("one{end}"));
+        paste_from_the_menu(&mut w, role, field, "é Ж\n");
+        assert!(now(&w).contains(&format!("é Ж{end}")), "{:?}", now(&w));
+        // Out again, with the keys and the menu.
+        w.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        w.run_steps(1);
+        let all = now(&w);
+        w.get_by_role_and_label(role, field).click_secondary();
+        w.run_steps(2);
+        w.get_by_label("Copy").click();
+        w.run_steps(3);
+        w.event(egui::Event::Copy);
+        w.run_steps(1);
+        let copies = copied(&w);
+        assert!(
+            copies.contains(&OutputCommand::CopyText(all.clone())),
+            "{field}: {copies:?}"
+        );
+        key_down(&mut w, Modifiers::CTRL, Key::Insert);
+        assert_eq!(wants(&w), [ViewportCommand::RequestCopy], "{field}");
+    }
 }
 
 #[test]

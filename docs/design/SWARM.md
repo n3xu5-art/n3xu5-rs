@@ -6,7 +6,7 @@ throughput, compute, etc, to n3xu5 swarm. This should be an entirely voluntary p
 formalize the co-op there should be some kind of metered repayment system."* Then: *"Bandwidth first"*. Then: *"A volunteered full control machine
 should attempt to be as operator blind as any other n3xu5 feature"*.
 
-**Status:** design. Nothing is built. §13 has the first small version. §12 has the questions for a lawyer, and most steps after the first wait for them.
+**Status:** design. Nothing is built. It comes after the work that makes the website and the app the same. §13 has the first small version. §12 has the questions for a lawyer, and most steps after the first wait for them.
 
 **Words.** The **owner** is the person whose computer helps. The **operator** is a person who runs n3xu5's server. A **node** is the part of the native
 app that helps. A **member** is a person whose files, traffic or work the node helps with.
@@ -20,7 +20,8 @@ app that helps. A **member** is a person whose files, traffic or work the node h
 5. **One button stops all and removes all.** Nobody asks why, and the account does not show it. Our server or B2 has the first copy of all data, thus nobody loses data.
 6. **A spare computer is erased first and starts our own system.** No person can log in to it: not the operator, and not the owner. Thus each of the
    two sees as little of the other as possible.
-7. **Private work does not go to another person's computer in the open.** The owner can read the memory, and no laptop prevents that.
+7. **Private work goes only to the computer of a person that the member trusts and names,** with a warning before each job (Nova, 2026-12-30). The owner can read it, and no laptop prevents that. The server never chooses
+   a node for private work (§8.5).
 8. **To share one licensed program with many people is mostly not permitted.** Some other uses are (§9).
 
 ## 2. What bandwidth is worth
@@ -67,7 +68,7 @@ have it. Also, Xfinity's rules name public torrent seeds as not permitted (§11)
 | **1. Public files** | Sends signed files of n3xu5 | In the app | First |
 | **2. Sealed relay** | Passes sealed traffic between two devices of members | In the app | Second |
 | **3. Storage** | Keeps sealed parts of files | In the app | After §7 |
-| **4. Small jobs** | Calculates on public input | In the app, in a closed box (WebAssembly) | After level 3 |
+| **4. Small jobs** | Calculates on public input, or for a person that the owner chose (§8.5) | In the app, in a closed box (WebAssembly) | After level 3 |
 | **5. A spare computer** | All of it | Our own system, on an erased computer | Last |
 
 An owner can turn on each level without the others. "Proxy" in Nova's list is level 2. A way out to the open internet is not a level (§6).
@@ -123,9 +124,10 @@ There are two operators here: the admin of n3xu5, and the owner of the computer.
 | **Direct path** | That two devices look for each other, and their addresses, in memory | Not a node of a third person. The two sides see each other's address, the times and the sizes | End-to-end encryption between the two. Both say yes first | Where the other person is connected |
 | **Sealed relay** | That two devices look for each other, in memory. Not what they send | Two addresses, the times and the sizes. Not the content, and no names | The two devices have their own end-to-end encryption inside the relay | That these two addresses talk. In a small group, the owner can guess who |
 | **Storage** | As today: owner, size and time of a file. New, also on the disk and in backups: which node has which part, and which nodes belong together | Random names, sealed parts of one size, and when somebody asks | The member's app seals the file. The server seals it again with a new key for each file (`STORAGE.md` §4), and then cuts it | How much the node keeps. A bad owner can keep a deleted part. Its key is gone from the server at once, and from our backups when the last one ends |
-| **Small jobs** | The job, its result, and which node did it | **Everything in the job** | Only public input is permitted, so there is nothing to hide | — |
+| **Small jobs** | The job, its result, and which node did it | **Everything in the job** | The server gives out only jobs with public input, so there is nothing to hide | — |
+| **Private work for a trusted person** (§8.5) | That two devices look for each other, in memory. Not the job, and not who trusts whom | **Everything in the job** | The job is sealed from the member's device to the computer of the person that they named | The owner can keep a copy. No design prevents this |
 | **A spare computer** | Which jobs it does, and the public address of the home. Not the old disk, not the devices in the home, not a screen | In normal use: nothing, because there is no login. **With tools: everything that a job has in memory** | §8 | §8 |
-| **Remote use of a program** | Who asked for which computer | **Everything:** the screen, the files, the keys that a person types | Nothing hides this. The owner's system shows the screen | Thus only public work, and only as §9 permits |
+| **Remote use of a program** | Who asked for which computer | **Everything:** the screen, the files, the keys that a person types | Nothing hides this. The owner's system shows the screen | Thus only public work, and only as §9 permits. §8.5 is for jobs, not for this |
 
 **No exit to the open internet.** If a node opened websites for others, the owner's address would be in the logs of those websites. Police and copyright owners
 would write to the owner. A person who wants to help with that can run Tor's [Snowflake](https://support.torproject.org/anti-censorship/running-snowflake/): it connects people to Tor and is
@@ -222,20 +224,34 @@ So the machine is blind against a curious owner, a thief and a later buyer. It i
 | Send public files, pass sealed traffic, keep sealed parts | Yes. It never has the keys |
 | Jobs with public input | Yes. Two computers of different owners do the job, and we compare. If they differ, a third one does it |
 | Jobs that make something that people install | No. Our releases stay on GitHub's machines. A node can **build the same release again and compare** (`FEDERATION-TRUST.md` §2.2), and this makes our releases safer |
-| Private work of a member | **No** in this design. §14, question 1, asks if a member can choose a person that they trust |
-
-If Nova permits private work, the member sees this before **each** job, not one time only:
-
-> This work runs on a computer that belongs to another person: *sam*. That person can read everything in it, also if they promise not to.
-> [Cancel] [Run it on sam's computer]
-
-For this, sam must first say to that member which computer it is. In all other cases, nobody sees whose node does the work.
+| Private work of a member | Only on the computer of a person that the member trusts and names (§8.5). The server never sends it to a node that the server chose |
 
 ### 8.4 How the owner takes it back
 
 - **"Give this computer back"** on its own screen destroys the keys and turns it off. No password, no wait, no internet necessary.
 - The power button always works. To pull the plug does no damage to n3xu5.
 - Our installer never sets a password in the firmware, never locks the disk to us and never connects the computer to an account. Any USB stick can install a different system.
+
+### 8.5 Private work on the computer of a trusted person
+
+**Nova, 2026-12-30:** *"Yes, with a warning"*, on the question if members can run private work on a trusted person's computer. It works with level 4 and level 5.
+
+1. **Both say yes, one time.** The owner chooses a member who may send jobs. The member accepts, and chooses the owner by name. The two compare a short number, in person or by voice, as for a Sneakernet contact (`SNEAKERNET.md` §5.3). So our server
+   cannot put a different computer in its place. Each of the two can end this at any time, and the other person's app then says only "not available".
+2. **The warning comes before each job.** It has no "do not show this again":
+
+   > This work runs on a computer that belongs to another person: **sam**. Sam can read everything in it, and can keep a copy. n3xu5 cannot prevent that.
+   > It sends: *budget.ods*, 40 KB.
+   > [Cancel] [Run it on sam's computer]
+
+   "Cancel" has the focus, and a screen reader reads the full text first.
+3. **Only the member's own data.** The app refuses a file that another person shared with the member, a file of a group, mail from other people, and a calendar of other people, because those persons did not agree. It also refuses keys, recovery phrases, passwords and
+   sign-in files that it knows. It cannot find a password that somebody wrote inside a normal file, or a file of another person that the member saved as their own. The warning is the only protection there.
+4. **The server never chooses.** If sam's computer is off, the job waits or the member cancels it. It never goes to a different node.
+5. **The job is sealed to sam's computer.** n3xu5 sees that two devices look for each other, in memory. It does not see the job. The two see each other's address. The list of trusted persons is only on the two devices, and is not a part of the account.
+6. **Sam is protected too.** The job runs in the same closed box as each other job: no network, no files of sam, and sam's own limits. Sam can stop it at any time. After the job, the app deletes the input and the result. It cannot prove this to the member.
+
+**Decided against:** to say yes one time for all jobs. A person forgets such a yes, and then a private file goes away without a thought.
 
 ## 9. Programs that the owner bought
 
@@ -338,6 +354,19 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 2. **Tests on real computers** (§9.1), because we lack them and they need no swarm.
 3. **Storage** when §7 permits it, **small jobs**, and **a spare computer** last. Each gets its own design and review.
 
+**What waits for the lawyer, and what does not:**
+
+| Work | Waits for (§12) |
+|---|---|
+| S-1 and S-2: the signed list, and the new version in the app | Nothing. No node is necessary. A public release still needs Nova |
+| S-3 to S-6 for testers | Nothing. Each tester reads their own contract first |
+| The node for all members | Questions 1, 3, 7 and 8 |
+| The direct path and the sealed relay | Question 1 |
+| Tests that the owner starts on their own computer | Question 4 |
+| Storage | Questions 1, 2 and 8 |
+| Small jobs, and private work for a trusted person (§8.5) | Questions 3 and 8. If a bought program does the job, question 5 too |
+| Each repayment | Question 6 |
+
 ## 14. The decisions
 
 | # | Decision | Who | Why |
@@ -354,11 +383,12 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 | 10 | A spare computer is always erased and has only our system | Claude | It protects the owner and avoids the licenses (§8, §9) |
 | 11 | No shared use of bought programs from far away. Tests on the owner's own computer instead | Claude, from the terms | §9 |
 | 12 | Counts stay on the owner's computer. No promise of money | Claude, with Nova's rules on money | §11 |
+| 13 | Private work can go to the computer of a trusted person, with a warning | Nova (2026-12-30: "Yes, with a warning") | §8.5 |
+| 14 | Only the member's own data goes there. No files of others, no keys, no passwords | Claude | The other persons did not agree (§8.5) |
 
-**Questions for Nova.** The design uses the first answer of each until Nova chooses.
+**Question for Nova,** not urgent. The design uses the first answer until Nova chooses.
 
-1. **May a member send private work to the computer of a person that they trust?** *Now: no.* Nobody can hide it from that person. The other way: yes, for a person that the member names, with the warning of §8.3 each time.
-2. **Who gets help from a node?** *Now: members only,* so that strangers do not see the addresses of owners. The other way: everybody who downloads n3xu5.
+1. **Who gets help from a node?** *Now: members only,* so that strangers do not see the addresses of owners. The other way: everybody who downloads n3xu5.
 
 **Different from `N3X-LIBS.md`:** its §5 gives a node one lasting OpenPGP key, and its §6 lets a node send a signed description of itself. For levels 1 to 4 this file counts: a random key, and no description that another
 person can recognize. The OpenPGP key stays for Sneakernet nodes and towers, which want to be known.

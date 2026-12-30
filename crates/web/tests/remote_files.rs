@@ -794,11 +794,11 @@ async fn a_server_that_lost_its_bucket_setting_or_key_does_not_start() {
         "a server without a bucket is as it was"
     );
     assert!(error(true).await.contains("b2.toml"), "no key file");
-    for wrong in ["regio = 1", "key = 987654321", "read_only = \"987654321\""] {
+    for wrong in ["colour = 1", "key = 987654321", "read_only = \"987654321\""] {
         std::fs::write(&key, format!("endpoint = \"x\"\n{wrong}")).unwrap();
         let e = error(true).await;
         assert!(
-            e.contains("b2.toml: line 2") || wrong.starts_with("regio"),
+            e.contains("b2.toml: line 2") || wrong.starts_with("colour"),
             "{e}"
         );
         assert!(

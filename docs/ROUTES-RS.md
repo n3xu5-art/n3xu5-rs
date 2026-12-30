@@ -128,9 +128,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/api/mail/attachments` | `api_attachments` | `crates/web/src/apps/mail.rs:41` | site |
 | GET | `/api/mail/list` | `api_list` | `crates/web/src/apps/mail.rs:38` | site |
 | GET | `/api/mail/obj` | `api_obj` | `crates/web/src/apps/mail.rs:39` | site |
-| POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:56` | site |
+| POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:58` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:40` | site |
-| POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:57` | site |
+| POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:59` | site |
 | GET | `/api/sites/{id}` | `info` | `crates/web/src/apps/sites.rs:49` | site |
 | PUT | `/api/sites/{id}/blobs/{sha256}` | `put_blob` | `crates/web/src/apps/sites.rs:54` | site |
 | POST | `/api/sites/{id}/drafts` | `new_draft` | `crates/web/src/apps/sites.rs:50` | site |

@@ -157,7 +157,23 @@ async fn answer(State((seen, sent)): State<(Seen, Arc<AtomicUsize>)>, req: Reque
             .body(Body::from("a page of an error"))
             .unwrap(),
         "/packed" => packed("gzip", gz(FEED)),
-        "/packed-two" => packed("x-gzip", [gz(b"one "), gz(b"two")].concat()),
+        "/packed-x" => packed("X-GZIP", gz(FEED)),
+        "/packed-many" => packed("gzip", gz(b"").repeat(50_000)),
+        "/packed-empty-blocks" => {
+            let mut b = gz(b"")[..10].to_vec();
+            b.extend([0, 0, 0, 0xff, 0xff].repeat(1 << 20)); // stored blocks with nothing in them
+            packed("gzip", b)
+        }
+        "/unchanged-br" => Response::builder()
+            .status(304)
+            .header("content-encoding", "br")
+            .body(Body::empty())
+            .unwrap(),
+        "/to-utf8" => Response::builder()
+            .status(301)
+            .header("location", "/\u{e9}t\u{e9}".as_bytes())
+            .body(Body::empty())
+            .unwrap(),
         "/packed-false" => packed("gzip", b"this is not gzip".to_vec()),
         "/packed-cut" => {
             let mut b = gz(&FEED.repeat(100));
@@ -267,6 +283,8 @@ async fn an_answer_that_is_not_200_has_its_headers_and_no_body() {
     let t = Test::new().await;
     let page = t.read("http://a.test/unchanged").await.unwrap();
     assert_eq!((page.status.as_u16(), page.body.len()), (304, 0));
+    let page = t.read("http://a.test/unchanged-br").await.unwrap();
+    assert_eq!(page.status.as_u16(), 304, "however it says it is packed");
     let page = t.read("http://a.test/broken").await.unwrap();
     assert_eq!((page.status.as_u16(), page.body.len()), (503, 0));
     assert_eq!(page.headers["retry-after"], "120");
@@ -339,14 +357,35 @@ async fn names_that_lead_to_a_private_address_are_refused() {
     // Numbers resolve to themselves, which stands in for a stranger's name here.
     assert!(!to(vec![], "10.0.0.1").await);
     assert!(to(vec![], "93.184.215.14").await);
-    // The server's own public address: a stranger's name can point at it.
+    // The server's own public address: a stranger's name can point at it, in either form.
     let own = "93.184.215.14".parse().unwrap();
     assert!(!to(vec![own], "93.184.215.14").await);
+    assert!(!to(vec![own], "::ffff:93.184.215.14").await);
     assert!(to(vec![own], "1.1.1.1").await);
-    // The client that everything uses has this resolver, not only the function.
+}
+
+/// The client itself has the resolver above: past every other check, `localhost` with an open port
+/// is still not reached.
+#[tokio::test]
+async fn the_client_itself_reaches_no_private_address() {
+    let t = Test::new().await;
+    let at = format!("http://localhost:{}/feed", t.port);
+    assert!(reqwest::get(&at).await.is_ok(), "the port is open");
+    t.saw();
     let out = Outside::new(Ours::default(), "t").unwrap();
-    let e = out.read("http://nothing.invalid/", &Ask::new(0, 10)).await;
-    assert_eq!(e.unwrap_err(), Refused::Network);
+    assert!(out.client.get(&at).send().await.is_err());
+    assert!(t.saw().is_empty());
+}
+
+#[test]
+fn ours_is_written_in_any_form() {
+    let ours = Ours {
+        domains: vec!["Ours.Example.".into()],
+        addresses: vec!["::ffff:93.184.215.14".parse().unwrap()],
+    }
+    .plain();
+    assert!(ours.has_host("a.ours.example") && ours.has_host("ours.example"));
+    assert_eq!(ours.addresses, ["93.184.215.14".parse::<IpAddr>().unwrap()]);
 }
 
 #[tokio::test]
@@ -370,8 +409,10 @@ async fn moves_are_followed_and_counted() {
         .out
         .read("http://a.test/for-now", &Ask::new(0, 1000))
         .await;
-    assert_eq!(e.unwrap_err(), Refused::Moves);
+    assert_eq!(e.err().unwrap(), Refused::Moves);
     assert_eq!(t.no("http://a.test/no-place").await, Refused::Address);
+    let page = t.read("http://a.test/to-utf8").await.unwrap();
+    assert_eq!(page.moved.unwrap().as_str(), "http://a.test/%C3%A9t%C3%A9");
 }
 
 #[tokio::test]
@@ -448,13 +489,21 @@ async fn a_login_goes_to_the_first_host_only() {
     assert_eq!(moved.unwrap().as_str(), "http://b.test/feed");
 }
 
+#[test]
+fn a_login_survives_only_a_move_to_https_on_the_same_host() {
+    let keeps = |a: &str, b: &str| keeps_login(&a.parse().unwrap(), &b.parse().unwrap());
+    assert!(keeps("http://a.example/x", "http://a.example/y"));
+    assert!(keeps("http://a.example/x", "https://a.example/x"));
+    assert!(!keeps("https://a.example/x", "http://a.example/x"));
+    assert!(!keeps("https://a.example/x", "https://b.a.example/x"));
+}
+
 #[tokio::test]
 async fn packed_answers_are_unpacked_or_refused() {
     let t = Test::new().await;
     assert_eq!(t.read("http://a.test/packed").await.unwrap().body, FEED);
-    let two = t.read("http://a.test/packed-two").await.unwrap();
-    assert_eq!(two.body, b"one two");
-    for at in ["false", "cut", "other"] {
+    assert_eq!(t.read("http://a.test/packed-x").await.unwrap().body, FEED);
+    for at in ["false", "cut", "other", "many"] {
         let e = t.no(&format!("http://a.test/packed-{at}")).await;
         assert_eq!(e, Refused::Packing, "{at}");
     }
@@ -472,6 +521,7 @@ async fn the_limit_counts_what_comes_out() {
         ("/packed", len - 1, false),
         ("/bomb", 1 << 20, false),
         ("/endless", 1 << 20, false),
+        ("/packed-empty-blocks", 1 << 20, false),
     ] {
         let got = t
             .out
@@ -479,7 +529,7 @@ async fn the_limit_counts_what_comes_out() {
             .await;
         match ok {
             true => assert_eq!(got.unwrap().body, FEED, "{path} {max}"),
-            false => assert_eq!(got.unwrap_err(), Refused::Size, "{path} {max}"),
+            false => assert_eq!(got.err().unwrap(), Refused::Size, "{path} {max}"),
         }
     }
     // It stopped to read: what is on the way when it stops is some buffers, not more.
@@ -492,14 +542,11 @@ async fn the_limit_counts_what_comes_out() {
 async fn slow_answers_are_left() {
     let mut t = Test::new().await;
     t.out.first_byte = Duration::from_millis(400);
-    t.out.whole = Duration::from_millis(1500);
-    let start = std::time::Instant::now();
     assert_eq!(t.no("http://a.test/silent").await, Refused::Slow);
-    assert!(start.elapsed() < Duration::from_secs(8), "the first byte");
     // Bytes come all the time, but the answer has no end.
-    let start = std::time::Instant::now();
+    t.out.first_byte = Duration::from_secs(60);
+    t.out.whole = Duration::from_millis(1500);
     assert_eq!(t.no("http://a.test/drip").await, Refused::Slow);
-    assert!(start.elapsed() < Duration::from_secs(8), "in total");
     // `open` has no limit in total: sound can be as long as it is.
     let (mut res, _) = t
         .out

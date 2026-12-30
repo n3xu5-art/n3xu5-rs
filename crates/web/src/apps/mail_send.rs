@@ -22,6 +22,7 @@
 //!   reference's harness blocks every outbound fetch.
 
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -194,7 +195,10 @@ async fn recipient_keys(
     );
     let fetched = async {
         let outside = Outside::new(Ours::default(), "n3xu5").ok()?;
-        let page = outside.read(&url, &Ask::new(0, WKD_MAX)).await.ok()?;
+        let ask = Ask::new(0, WKD_MAX);
+        // Shorter than a feed gets: somebody waits for this page.
+        let page = tokio::time::timeout(Duration::from_secs(10), outside.read(&url, &ask));
+        let page = page.await.ok()?.ok()?;
         Cert::from_bytes(&page.body).ok()
     }
     .await;

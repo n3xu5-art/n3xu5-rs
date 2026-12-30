@@ -78,6 +78,15 @@ pub struct Ours {
 }
 
 impl Ours {
+    /// One form for each, the one that an address has once it is parsed.
+    fn plain(self) -> Self {
+        let domain = |d: String| d.trim_matches('.').to_ascii_lowercase();
+        Self {
+            domains: self.domains.into_iter().map(domain).collect(),
+            addresses: self.addresses.iter().map(IpAddr::to_canonical).collect(),
+        }
+    }
+
     fn has_host(&self, host: &str) -> bool {
         self.domains.iter().any(|d| {
             host.strip_suffix(d.as_str())
@@ -105,8 +114,8 @@ pub enum Refused {
     Network,
 }
 
-/// One question to a server outside.
-#[derive(Debug, Clone)]
+/// One question to a server outside. No `Debug`, as for [`Page`]: both can hold a secret address.
+#[derive(Clone)]
 pub struct Ask {
     /// How many times the address may move.
     pub moves: usize,
@@ -131,11 +140,11 @@ impl Ask {
 }
 
 /// An answer read to its end.
-#[derive(Debug)]
 pub struct Page {
     pub status: StatusCode,
     pub headers: HeaderMap,
-    /// Where the address moved for good (301 or 308 at each step from the start), if it did.
+    /// Where the address moved for good (301 or 308 at each step from the start), if it did. Worth
+    /// keeping only after a good answer: a move can also lead to an error.
     pub moved: Option<Url>,
     /// Empty unless the status is 200.
     pub body: Vec<u8>,
@@ -155,7 +164,7 @@ impl Resolve for PublicOnly {
         Box::pin(async move {
             let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
                 .await?
-                .filter(|a| is_public(a.ip()) && !ours.contains(&a.ip()))
+                .filter(|a| is_public(a.ip()) && !ours.contains(&a.ip().to_canonical()))
                 .collect();
             if addrs.is_empty() {
                 return Err("no public address".into());
@@ -177,6 +186,7 @@ pub struct Outside {
 impl Outside {
     /// `agent` is what the other server reads as `User-Agent`.
     pub fn new(ours: Ours, agent: &str) -> reqwest::Result<Self> {
+        let ours = ours.plain();
         let resolver = PublicOnly(ours.addresses.clone());
         Self::with_resolver(ours, agent, Arc::new(resolver))
     }
@@ -205,7 +215,8 @@ impl Outside {
     }
 
     /// Asks, follows the moves, and gives the last answer with its body unread, for a body that is
-    /// passed on as it comes. The second value is where the address moved for good.
+    /// passed on as it comes. The second value is where the address moved for good. **The body has
+    /// no limit here, in size or in time:** the caller ends one that sends nothing.
     pub async fn open(
         &self,
         address: &str,
@@ -230,7 +241,7 @@ impl Outside {
             }
             for_good &= matches!(res.status().as_u16(), 301 | 308);
             url = next(&url, res.headers())?;
-            if url.origin() == first.origin() {
+            if keeps_login(&first, &url) {
                 let _ = url.set_username(first.username());
                 let _ = url.set_password(first.password());
             }
@@ -251,21 +262,20 @@ impl Outside {
         let all = async {
             let (mut res, moved) = self.open(address, &ask).await?;
             let status = res.status();
-            let mut body = Unpack::new(res.headers(), ask.max_bytes)?;
+            let headers = std::mem::take(res.headers_mut());
+            let mut body = Vec::new();
             if status == StatusCode::OK {
+                let mut out = Unpack::new(&headers, ask.max_bytes)?;
                 while let Some(chunk) = res.chunk().await.map_err(|_| Refused::Network)? {
-                    body.write(&chunk)?;
+                    out.write(&chunk)?;
                 }
+                body = out.end()?;
             }
             Ok(Page {
                 status,
-                headers: res.headers().clone(),
+                headers,
                 moved,
-                body: if status == StatusCode::OK {
-                    body.end()?
-                } else {
-                    Vec::new()
-                },
+                body,
             })
         };
         tokio::time::timeout(self.whole, all)
@@ -278,6 +288,12 @@ fn has_login(url: &Url) -> bool {
     !url.username().is_empty() || url.password().is_some()
 }
 
+/// The name and password stay for the first host: at the same address, or when it moves from http
+/// to https.
+fn keeps_login(first: &Url, to: &Url) -> bool {
+    first.host() == to.host() && (first.scheme() == to.scheme() || to.scheme() == "https")
+}
+
 /// Where a redirect goes: never from https to http, never with a name and password in it.
 fn next(from: &Url, headers: &HeaderMap) -> Result<Url, Refused> {
     let mut from = from.clone();
@@ -286,7 +302,7 @@ fn next(from: &Url, headers: &HeaderMap) -> Result<Url, Refused> {
     let _ = from.set_password(None);
     let to = headers
         .get(header::LOCATION)
-        .and_then(|v| v.to_str().ok())
+        .and_then(|v| std::str::from_utf8(v.as_bytes()).ok())
         .and_then(|v| from.join(v).ok())
         .ok_or(Refused::Address)?;
     if from.scheme() == "https" && to.scheme() == "http" {
@@ -314,9 +330,17 @@ impl Write for Capped {
     }
 }
 
-enum Unpack {
+/// Unpacks as the bytes come. They are counted on the way in too: a packed file can be endless and
+/// give nothing.
+struct Unpack {
+    how: How,
+    left: usize,
+}
+
+enum How {
     Plain(Capped),
-    Gzip(Box<flate2::write::MultiGzDecoder<Capped>>),
+    /// One gzip file, not many in a row: 20 bytes make an empty one, and each costs a new decoder.
+    Gzip(Box<flate2::write::GzDecoder<Capped>>),
 }
 
 fn packing(e: std::io::Error) -> Refused {
@@ -329,27 +353,30 @@ fn packing(e: std::io::Error) -> Refused {
 impl Unpack {
     fn new(headers: &HeaderMap, max: usize) -> Result<Self, Refused> {
         let out = Capped(Vec::new(), max);
-        match headers.get(header::CONTENT_ENCODING).map(|v| v.as_bytes()) {
-            None | Some(b"" | b"identity") => Ok(Self::Plain(out)),
-            Some(v) if v.eq_ignore_ascii_case(b"gzip") || v.eq_ignore_ascii_case(b"x-gzip") => Ok(
-                Self::Gzip(Box::new(flate2::write::MultiGzDecoder::new(out))),
-            ),
-            Some(_) => Err(Refused::Packing),
-        }
+        let named = headers.get(header::CONTENT_ENCODING);
+        let how = match named.map(|v| v.as_bytes().to_ascii_lowercase()).as_deref() {
+            None | Some(b"" | b"identity") => How::Plain(out),
+            Some(b"gzip" | b"x-gzip") => How::Gzip(Box::new(flate2::write::GzDecoder::new(out))),
+            Some(_) => return Err(Refused::Packing),
+        };
+        // Packing makes what can't be packed a little larger.
+        let left = max.saturating_add(max / 8 + 1024);
+        Ok(Self { how, left })
     }
 
     fn write(&mut self, chunk: &[u8]) -> Result<(), Refused> {
-        match self {
-            Self::Plain(w) => w.write_all(chunk),
-            Self::Gzip(w) => w.write_all(chunk),
+        self.left = self.left.checked_sub(chunk.len()).ok_or(Refused::Size)?;
+        match &mut self.how {
+            How::Plain(w) => w.write_all(chunk),
+            How::Gzip(w) => w.write_all(chunk),
         }
         .map_err(packing)
     }
 
     fn end(self) -> Result<Vec<u8>, Refused> {
-        match self {
-            Self::Plain(w) => Ok(w.0),
-            Self::Gzip(w) => w.finish().map(|w| w.0).map_err(packing),
+        match self.how {
+            How::Plain(w) => Ok(w.0),
+            How::Gzip(w) => w.finish().map(|w| w.0).map_err(packing),
         }
     }
 }

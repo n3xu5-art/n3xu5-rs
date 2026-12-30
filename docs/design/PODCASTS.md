@@ -128,15 +128,15 @@ The one caller of that day, the search for mail keys, refused such addresses its
 |---|---|
 | Address | `http` or `https`, a DNS name, port 80 or 443. No numbers as a host, no name without a dot |
 | Not permitted as a target | our own host names, the public address of the box, and all special ranges. For IPv6, only `2000::/3` is permitted, without 6to4, Teredo and the ranges for documents |
-| Name and password in the address | only for a private feed. They go only to the first host |
+| Name and password in the address | only for a private feed. They go only to the first host. They stay if this host moves from `http` to `https` |
 | Redirects | 5 for a feed, 10 for sound. The server examines each new address with all rules of this table. A redirect from `https` to `http` is refused |
 | Time, for text and pictures | 10 seconds for the first byte, 30 seconds in total |
 | Time, for sound | 10 seconds to connect and 60 seconds with no data. No limit in total |
-| Size | 32 MiB for a feed, 4 MiB for chapters or a transcript, 8 MiB for a picture. The count is after unpacking |
+| Size | 32 MiB for a feed, 4 MiB for chapters or a transcript, 8 MiB for a picture. The count is after unpacking, and also of the packed data, because a packed file can be endless and give nothing |
 | XML | no document types and no external files. A maximum depth of 32. Bad XML gives a clear message, not a stop |
 | Text | The server never passes HTML from a feed to the page. It reads the words, paragraphs and links, and writes new HTML |
 | Each address that the page shows or opens | only `http` or `https`: notes, `funding`, `person`, the page of the episode, chapters, and `htmlUrl` in OPML |
-| Errors | no address of a feed in a log. The HTTP library puts the address in its errors, so the code removes it (`without_url`) |
+| Errors | no address of a feed in a log. The HTTP library puts the address in its errors, so our own errors replace them. This is correct at the usual log level (`info`). At `debug`, the library writes host names, so do not use `RUST_LOG=debug` on the box |
 
 Each request that makes our server connect to a different site is a POST and examines `Origin` (`origin_ok`). A GET never takes a feed address.
 

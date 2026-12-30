@@ -162,12 +162,17 @@ pub(super) fn report_subject(kind: &str, label: &str) -> String {
     )
 }
 
-/// Whether a ticket's subject is exactly one that `/report` writes, so none of it is a person's
-/// words.
-pub(super) fn is_report(subject: &str) -> bool {
+/// The kind of report whose ticket has this subject. It is exactly one that `/report` writes, so none
+/// of it is a person's words.
+pub(super) fn kind_of(subject: &str) -> Option<&'static str> {
     KINDS
         .iter()
-        .any(|(kind, label)| report_subject(kind, label) == subject)
+        .find(|(kind, label)| report_subject(kind, label) == subject)
+        .map(|(kind, _)| *kind)
+}
+
+pub(super) fn is_report(subject: &str) -> bool {
+    kind_of(subject).is_some()
 }
 
 fn report_form(app: &App, f: &BTreeMap<String, String>, note: &str) -> Response {

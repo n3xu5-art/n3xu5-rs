@@ -126,10 +126,12 @@ async function both() {
     await go(SITE + '/cal/?view=list');
     await sees('Dinner with Rosa');
     await type(await one('[name=title]'), 'Tea with Sam');
-    // Chrome takes a date as a person types it, Firefox as the page stores it.
     const soon = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
     const [y, m, d] = soon.split('-');
-    await type(await one('[name=starts_at]'), browser === 'chrome' ? `${m}${d}${y}\uE0040500PM` : soon + 'T17:00');
+    const starts = await one('[name=starts_at]');
+    await type(starts, `${m}${d}${y}\uE0040500PM`); // As a person types it, with Tab after the year.
+    const typed = await wd('GET', `/element/${starts}/property/value`);
+    if (typed !== soon + 'T17:00') throw new Error(`the field for the start holds "${typed}"`);
     await click(await one('form[action="/cal/event"] input[type=submit]'));
     await sees('Tea with Sam');
     await named(CONTROLS + ', input, textarea, select');

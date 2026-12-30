@@ -370,7 +370,7 @@ impl Ask<'_> {
             ));
         }
         b.push_str(&format!(
-            "<details{}><summary>on a TV, or in the Jellyfin app</summary><ol style=\"margin-left:1.4rem\">\
+            "<details{}><summary>on a TV, or in the Jellyfin app</summary><ol style=\"margin-inline-start:1.4rem\">\
              <li>Open Jellyfin there and give it this server address: <code>{}</code></li>\
              <li>Choose <b>Quick Connect</b>. It shows six digits.</li></ol>\
              <label for=\"code\">the six digits</label>\

@@ -612,8 +612,8 @@ fn compose_form(f: &Fields, note: &str, sess: &Session) -> Response {
 {note}
 <form method=\"post\" action=\"/mail/compose\" enctype=\"multipart/form-data\">
   <label for=\"c-to\">{l_to}</label><input id=\"c-to\" name=\"to\" type=\"email\" value=\"{to}\" required autocomplete=\"off\">
-  <label for=\"c-subject\">{l_subject}</label><input id=\"c-subject\" name=\"subject\" value=\"{subject}\">
-  <label for=\"c-body\">{l_message}</label><textarea id=\"c-body\" class=\"compose\" name=\"body\" required>{text}</textarea>
+  <label for=\"c-subject\">{l_subject}</label><input id=\"c-subject\" dir=\"auto\" name=\"subject\" value=\"{subject}\">
+  <label for=\"c-body\">{l_message}</label><textarea id=\"c-body\" dir=\"auto\" class=\"compose\" name=\"body\" required>{text}</textarea>
   <label class=\"chk\"><input type=\"checkbox\" name=\"fmt\" value=\"md\"{chk}> format with Markdown</label>
   <label for=\"c-files\">{attach} (up to 20 MB in all, encrypted too when the message is)</label><input id=\"c-files\" name=\"attach\" type=\"file\" multiple>
   <p class=\"hint\">**bold** *italic* `code` [link](https://…) · # headings · - lists · &gt; quotes. Unencrypted mail goes out as styled HTML plus the plain text; encrypted mail carries your Markdown inside the PGP message (plain text in gpg; rendered in n3xu5 webmail).</p>

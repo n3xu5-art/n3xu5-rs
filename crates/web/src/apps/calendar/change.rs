@@ -22,13 +22,13 @@ pub(super) fn fields(ev: Option<&Ev>) -> String {
         })
         .collect();
     format!(
-        "  <label>{title}</label><input aria-label=\"{title}\" name=\"title\" required value=\"{v_title}\">
+        "  <label>{title}</label><input aria-label=\"{title}\" name=\"title\" dir=\"auto\" required value=\"{v_title}\">
   <label>{starts}</label><input aria-label=\"{starts}\" name=\"starts_at\" type=\"datetime-local\" required{v_starts}>
   <label>{ends}</label><input aria-label=\"{ends}\" name=\"ends_at\" type=\"datetime-local\"{v_ends}>
   <noscript><p class=\"hint\">Scripts are off, so these times are in UTC.</p></noscript>
   <label>{repeats_}</label><select aria-label=\"{repeats_}\" name=\"recurrence\"><option value=\"\">never</option>{repeats}</select>
-  <label>{location}</label><input aria-label=\"{location}\" name=\"location\" value=\"{v_location}\">
-  <label>{descr}</label><textarea aria-label=\"{descr}\" name=\"descr\">{v_descr}</textarea>
+  <label>{location}</label><input aria-label=\"{location}\" name=\"location\" dir=\"auto\" value=\"{v_location}\">
+  <label>{descr}</label><textarea aria-label=\"{descr}\" name=\"descr\" dir=\"auto\">{v_descr}</textarea>
   <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\" value=\"{v_chat}\">",
         title = words::TITLE,
         starts = words::STARTS,
@@ -82,7 +82,7 @@ pub(super) async fn page(
     let title = esc(&ev.title);
     let repeats = ev.recurrence.as_deref().is_some_and(|r| !r.is_empty());
     let body = format!(
-        "<h1>{change}: {title}</h1>
+        "<h1>{change}: <bdi>{title}</bdi></h1>
 <form method=\"post\" action=\"/cal/change\">
   <input type=\"hidden\" name=\"id\" value=\"{id}\">
 {fields}

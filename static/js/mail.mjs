@@ -56,8 +56,10 @@ function nameOf(id, meta) {
   a.className = 'mail-name';
   a.href = '/mail/dl?id=' + id;
   const from = document.createElement('strong');
+  from.dir = 'auto';
   from.textContent = (meta.from || 'unknown').replace(/\s*<[^<>]*>$/, '').replace(/^"(.*)"$/, '$1') || meta.from;
   const subject = document.createElement('span');
+  subject.dir = 'auto';
   subject.textContent = meta.subject || NO_SUBJECT;
   a.append(from, ' ', subject);
   return a;

@@ -66,6 +66,13 @@ export const capitals = (source) => [
   /type=\\?"submit\\?"[^>]*?value=\\?"([A-Z][^"\\]*)/g,
 ].flatMap((r) => [...source.matchAll(r)].map((m) => m[1])).filter((name) => !/^(I|PGP|TV)\b|^Type |\?/.test(name));
 
+/** Places in a style that name the left or the right. `start` and `end` turn around with the language. */
+export const sides = (css) => css.split('\n').filter((l) => !l.includes('.fta>')) // A game board stays as it is.
+  .flatMap((l) => [
+    ...(l.match(/(?:(?:margin|padding|border)-|text-align: ?|float: ?|(?<=[;{ ]))(?:left|right)\b(?!-)/g) || []),
+    ...[...l.matchAll(/(?:margin|padding):[^\s;}]+ ([^\s;}]+) [^\s;}]+ ([^\s;}]+)[;}]/g)].filter((m) => m[1] !== m[2]).map((m) => m[0]),
+  ]);
+
 export function check(doc, routes, asks, words = new Set()) {
   const wrong = [];
   const named = new Set();
@@ -127,7 +134,9 @@ function selfTest() {
   }
   const loud = capitals('<button>Save</button><label for="a">PGP key</label><summary>Who is it for?</summary><input type="submit" value="Go"><button>send</button>');
   if (loud.join() !== 'Save,Go') throw new Error('capitals: ' + loud);
-  console.log(`web-and-app: ${cases.length + byName.length + 1} cases pass`);
+  const turned = sides('a{margin-left:1em;left:0}b{text-align: right;margin:0 0 1em 2em}\nc{margin-inline-start:1em;margin:0 1em 2em 1em;text-align:start}.fta>ol{left:0}');
+  if (turned.length !== 4) throw new Error('sides: ' + turned.join('|'));
+  console.log(`web-and-app: ${cases.length + byName.length + 2} cases pass`);
 }
 
 if (process.argv.includes('--self-test')) selfTest();
@@ -149,6 +158,9 @@ else {
       if (!/\.(rs|html|m?js)$/.test(file) || /min\.m?js$/.test(file) || file.endsWith('media/signin.rs')) continue;
       for (const name of capitals(read(`${dir}/${file}`))) wrong.push(`${dir}/${file}: "${name}" starts with a capital letter; names use small letters`);
     }
+  }
+  for (const file of ['crates/web/templates/app/style.css', 'crates/web/templates/idp/base.html']) {
+    for (const side of sides(read(file))) wrong.push(`${file}: "${side}" does not turn around for a language that reads from right to left; use start and end`);
   }
   for (const w of wrong) console.error('web-and-app: ' + w);
   if (wrong.length) process.exit(1);

@@ -28,6 +28,13 @@ scripts on and with scripts off (§4). Nobody has tried Tor Browser itself.
 4. **Each platform keeps its own habits.** The website works with scripts off and in Tor Browser. The app works with
    the keyboard and a screen reader. A menu, a file window or a key that is strange on a platform does not go there.
 5. **A setting follows the member**, not the device: clock, first day of the week, time zone, look, text size.
+6. **A page turns around with its language.** For a language that reads from right to left, the start of a line, a menu
+   and the sequence of columns are on the right. So a style says start and end, never left and right
+   (`margin-inline-start`, `text-align: start`, `inset-inline-end`), and `<html>` says the language and its direction.
+   What a member writes gets its own direction (`dir="auto"`), because a person can write Hebrew on an English page.
+   These do not turn around: code, numbers, phone numbers, addresses of pages, the controls and the time line of audio
+   and video, game boards, and logos. The check in §4 reads the two shared styles; other pages change when somebody
+   works on them.
 
 ## 2. The plan
 
@@ -47,6 +54,7 @@ request, or a short row of them.
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). Then the sealed events in the same month. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
 | **W-11** | Files in parts on the website (`DESKTOP.md` §4). Uses the data key: separate review. | website |
+| **W-12** | Text that reads from right to left in the app: first the messages and names that the app shows, then the fields, then rows that turn around. The best place for the repair is egui itself, for all apps that use it. | app, and egui |
 
 **Not in this plan:** the functions that no side has (sent mail, drafts, forward, import). They are D-9 in `DESKTOP.md`.
 When one of them comes, it comes to both sides, and the check in §4 asks for its line here.
@@ -77,9 +85,21 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Names of places, buttons and labels | small letters (Nova, 2026-12-30); a full sentence has its capitals | the same names, from the same place | same | | |
 | Buttons that only one side has | "new recovery phrase", "my own passphrase", "stop using my password for this", "use my password", "use it to set a new passphrase", "back to list", "seal my calendar", "stop sealing", "delete my sealed events and stop sealing", "people", "new" | "copy the address", "settings in the browser", "refresh", "close", "close n3xu5", "keep it", "discard", "previous month", "next month", "today", "show older messages", "more" | on purpose | each one belongs to a page or a window that the other side does not have. The website goes to a month or an older page by a link with its name | |
 | Size of a file | 1 KB is 1,024 bytes | the same | same | | |
+| Text that reads from right to left | the browser puts the letters in the correct sequence; the shared style is ready to turn around | only a line with one such language is correct (see below) | gap | W-12 | |
 | Light and dark | the member chooses a look in settings, dark if they do not | the same look; before the sign-in, as the computer is set | same | | `/theme.css` |
 | Page for each place, or one window | one page for each place, links at the top | one window, tabs at the top, the list beside the message | on purpose | A window is the habit on a computer. On a wide screen, both show the list beside the message | |
 | Keyboard | Tab and Enter; Escape closes a menu | the same, and Ctrl+1, 2, 3 for the tabs, Ctrl+N for a new one, F5 | on purpose | Ctrl+1 and Ctrl+N belong to the browser | |
+
+**Right to left in the app.** Measured with egui 0.37 on 2026-12-30, with lines in Hebrew and in Arabic:
+
+- A line that is all Hebrew or all Arabic shows its letters in the correct sequence, and Arabic letters join.
+- A line that has Latin letters or numbers too shows the Hebrew letters **in the wrong sequence**. A person cannot read
+  it. The source of egui says that this part is not made yet.
+- Each line starts at the left. The place of the text cursor was not tried in the window; the count of letters in a line is
+  wrong, so expect faults there.
+- Rows can go from right to left (`Layout::right_to_left`), but nothing turns around by itself, and a grid cannot.
+
+Until W-12, a member who writes or reads such text must use the website.
 
 ### 3.2 Sign in, unlock, settings
 

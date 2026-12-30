@@ -78,12 +78,12 @@ async fn a_repeat_keeps_its_clock_time_and_stays_in_the_list() {
     assert_eq!((on.len(), on[0].as_str()), (42, "1"));
     // The list of a later month holds it, at the same time in winter.
     let list = alice.get("/cal/?view=list&y=2026&m=12").await.body;
-    assert_eq!(list.matches("<strong>Night walk</strong>").count(), 31);
+    assert_eq!(list.matches("dir=\"auto\">Night walk</strong>").count(), 31);
     assert!(list.contains("2026-12-01 23:30 EST") && list.contains("2026-12-31 23:30 EST"));
     assert!(!list.contains("22:30"));
     // The list without a month shows the next time only.
     let next = alice.get("/cal/?view=list").await.body;
-    assert_eq!(next.matches("<strong>Night walk</strong>").count(), 1);
+    assert_eq!(next.matches("dir=\"auto\">Night walk</strong>").count(), 1);
 }
 
 #[tokio::test]

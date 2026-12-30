@@ -419,7 +419,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 function row(item, kind) {
-  const name = el('button', { type: 'button', className: 'drive-name', textContent: (kind === 'folder' ? '▸ ' : '') + item.name });
+  const name = el('button', { type: 'button', className: 'drive-name', dir: 'auto', textContent: (kind === 'folder' ? '▸ ' : '') + item.name });
   name.addEventListener('click', () => { if (view !== 'trash') openItem(item, kind); });
   const when = view === 'trash' ? item.deleted_at : item.uploaded_at;
   if (view === 'shared') {

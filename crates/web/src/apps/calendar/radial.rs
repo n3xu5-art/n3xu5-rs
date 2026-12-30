@@ -695,7 +695,7 @@ const STYLE: &str = "<style>.wrap{max-width:980px}\
 .rv-ev:hover path,.rv-ev:focus-visible path{stroke:var(--fg);stroke-width:2.5}.rv-ev:focus{outline:none}\
 .rv-hand{stroke:var(--ok);stroke-width:2;stroke-linecap:round}\
 .rv-crumbs{font-size:.82rem;color:var(--dim);text-align:center}.rv-crumbs a{color:var(--accent)}\
-.rv-events{font-size:.85rem;margin:.6rem 0 0 1.2rem}.rv-events li{margin:.25rem 0}.rv-events .hint{display:inline}\
+.rv-events{font-size:.85rem;margin:.6rem 0 0;margin-inline-start:1.2rem}.rv-events li{margin:.25rem 0}.rv-events .hint{display:inline}\
 @media (prefers-reduced-motion:no-preference){.rv-seg,.rv-ev path{transition:stroke-width .12s}}\
 </style>";
 

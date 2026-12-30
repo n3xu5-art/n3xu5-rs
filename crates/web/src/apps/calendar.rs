@@ -482,7 +482,7 @@ async fn month(
                     .map(|ev| {
                         let recurring = ev.recurrence.as_deref().is_some_and(|r| !r.is_empty());
                         format!(
-                            "<a class=\"de{}\" href=\"/cal/?view=list&y={}&m={}{}\" title=\"{t}\">{t}</a>",
+                            "<a class=\"de{}\" href=\"/cal/?view=list&y={}&m={}{}\" title=\"{t}\" dir=\"auto\">{t}</a>",
                             if ev.visibility == "public" { " pub" } else { "" },
                             // The day's own month: the grid also shows days of the months beside it.
                             d.year(),
@@ -651,7 +651,7 @@ async fn list(
         };
         list.push_str(&format!(
             "<div class=\"panel event-card\" id=\"e{id}\">
-<div class=\"event-head\"><strong>{title}</strong> {seen_by}{change} <span class=\"hint\">{project}</span></div>
+<div class=\"event-head\"><strong dir=\"auto\">{title}</strong> {seen_by}{change} <span class=\"hint\">{project}</span></div>
 <span class=\"hint\">{when}{ends}{location}</span>
 {descr}
 <p class=\"tally\">👍 {a} · 👎 {d} · going {g}</p>

@@ -587,7 +587,7 @@ async fn inbox(
     let reader = if js {
         format!(
             "<p id=\"msg-none\" class=\"hint\">{none}</p>
-<div id=\"msg-read\" class=\"panel\" hidden tabindex=\"-1\"><h2 id=\"msg-subj\"></h2><p class=\"hint\" id=\"msg-meta\"></p><pre id=\"msg-body\"></pre><div id=\"msg-md\" class=\"md-read\" hidden></div>
+<div id=\"msg-read\" class=\"panel\" hidden tabindex=\"-1\"><h2 id=\"msg-subj\" dir=\"auto\"></h2><p class=\"hint\" id=\"msg-meta\"></p><pre id=\"msg-body\" dir=\"auto\"></pre><div id=\"msg-md\" class=\"md-read\" dir=\"auto\" hidden></div>
 <div class=\"mail-tools\">
   <button type=\"button\" id=\"msg-back\">← back to list</button>
   <button type=\"button\" id=\"msg-fmt\" aria-pressed=\"false\">render Markdown</button>

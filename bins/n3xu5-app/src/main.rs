@@ -18,6 +18,12 @@ use n3xu5_member::{Endpoints, Keep};
 use crate::app::App;
 use crate::work::Work;
 
+/// The day this download was made, or that it wasn't one. `packaging/desktop` sets it.
+pub const VERSION: &str = match option_env!("N3XU5_APP_VERSION") {
+    Some(version) => version,
+    None => "built from source",
+};
+
 struct Window {
     app: App,
     /// The question about closing is on screen.
@@ -71,6 +77,10 @@ fn twelve_hours(set: impl Fn(&str) -> Option<String>) -> bool {
 }
 
 fn main() -> std::process::ExitCode {
+    if std::env::args().any(|a| a == "--version") {
+        println!("n3xu5 {VERSION}");
+        return std::process::ExitCode::SUCCESS;
+    }
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let site = var("N3XU5_SITE").unwrap_or_else(|| "n3xu5.art".to_string());
     let idp = var("N3XU5_IDP").unwrap_or_else(|| "sso.n3xu5.art".to_string());
@@ -81,10 +91,13 @@ fn main() -> std::process::ExitCode {
         .to_zoned_datetime(zone.clone())
         .date();
 
+    let icon = include_bytes!("../../../packaging/desktop/icon.png");
+    let icon = eframe::icon_data::from_png_bytes(icon).unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("n3xu5")
             .with_app_id("art.n3xu5.desktop")
+            .with_icon(icon)
             .with_inner_size([1100.0, 720.0])
             .with_min_inner_size([720.0, 480.0]),
         ..Default::default()
@@ -104,6 +117,14 @@ fn main() -> std::process::ExitCode {
     );
     if let Err(e) = opened {
         eprintln!("n3xu5 could not open its window: {e}");
+        // Somebody who pressed an icon sees no terminal.
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("n3xu5")
+            .set_description(format!(
+                "n3xu5 cannot open its window. Update your graphics driver, then try again.\n\n{e}"
+            ))
+            .show();
         return std::process::ExitCode::FAILURE;
     }
     std::process::ExitCode::SUCCESS

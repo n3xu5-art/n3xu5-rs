@@ -125,6 +125,7 @@ fn bar(app: &mut App, ui: &mut Ui) {
                 if ui.button("Sign out").clicked() {
                     app.ask(Ask::SignOut);
                 }
+                ui.label(dim(ui, format!("n3xu5 {}", crate::VERSION)));
             });
             if ui.button("Refresh").on_hover_text("F5").clicked() {
                 app.refresh_all();

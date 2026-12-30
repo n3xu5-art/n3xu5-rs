@@ -141,6 +141,18 @@ async fn the_archive_shows_and_serves_the_files_of_the_repository() {
         "the live one too: {}",
         r.body
     );
+    assert!(
+        r.body
+            .contains(">No canary from 2026-12-04 to 2026-12-30</h2>"),
+        "{}",
+        r.body
+    );
+    assert!(
+        r.body
+            .contains("The words are the same as in the canary of 2026-11-04."),
+        "{}",
+        r.body
+    );
     assert!(!r.body.contains("<script"), "it works without scripts");
     for (link, starts) in [
         (

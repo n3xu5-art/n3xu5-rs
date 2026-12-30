@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build the Windows download: dist\n3xu5-<version>-windows-setup.exe, an installer for this user only.
+  Build the Windows download: dist\n3xu5-windows-setup.exe, an installer for this user only.
 .DESCRIPTION
   It is made for x64, which Windows 11 on ARM runs too. It has no signature, because one costs money and needs a
   legal name, so Windows asks its owner before it runs the installer.

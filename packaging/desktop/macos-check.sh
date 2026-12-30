@@ -8,7 +8,7 @@
 set -euo pipefail
 WORK="$(mktemp -d)"
 mkdir -p "$2"
-hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$WORK/disk" "$1"/n3xu5-*-macos.dmg
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$WORK/disk" "$1"/n3xu5-macos.dmg
 ditto "$WORK/disk/n3xu5.app" "$WORK/n3xu5.app"
 hdiutil detach "$WORK/disk"
 "$WORK/n3xu5.app/Contents/MacOS/n3xu5" --version

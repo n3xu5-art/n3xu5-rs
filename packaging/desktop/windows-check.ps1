@@ -11,7 +11,7 @@ param([Parameter(Mandatory)] [string] $Downloads, [Parameter(Mandatory)] [string
 $ErrorActionPreference = 'Stop'
 $Pictures = (New-Item -ItemType Directory -Force $Pictures).FullName
 $env:N3XU5_KEEP = 'files'
-$Setup = (Get-Item (Join-Path $Downloads 'n3xu5-*-windows-setup.exe')).FullName
+$Setup = (Get-Item (Join-Path $Downloads 'n3xu5-windows-setup.exe')).FullName
 $Done = Start-Process $Setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER' -Wait -PassThru
 if ($Done.ExitCode -ne 0) { throw "the installer ended with $($Done.ExitCode)" }
 $Shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'n3xu5.lnk'

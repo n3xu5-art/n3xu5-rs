@@ -141,9 +141,8 @@ jobs:
       - run: |
           (cd downloads && sha256sum -- * > SHA256SUMS.txt)
           tag="desktop-$VERSION"
-          sed "s/@VERSION@/$VERSION/g" packaging/desktop/NOTES.md > notes.md
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
             [ "$draft" = true ] || { echo "::error::$tag is published already"; exit 1; }
             gh release delete "$tag" --yes
           fi
-          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "n3xu5 desktop $VERSION" --notes-file notes.md downloads/*
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "n3xu5 desktop $VERSION" --notes-file packaging/desktop/NOTES.md downloads/*

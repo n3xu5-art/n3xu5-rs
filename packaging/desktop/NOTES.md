@@ -8,10 +8,10 @@ your keys.
 
 | Your computer | Download | How to open it the first time |
 |---|---|---|
-| Windows 10 or 11 | `n3xu5-@VERSION@-windows-setup.exe` | Windows can say that it protected your PC. Press **More info**, then **Run anyway**. |
-| Mac (macOS 11 or newer) | `n3xu5-@VERSION@-macos.dmg` | Drag n3xu5 to Applications and open it. The Mac refuses one time. Open **System Settings**, **Privacy & Security**, and press **Open Anyway**. |
-| Ubuntu, Debian, Mint | `n3xu5-@VERSION@-linux-x86_64.deb` | Open the file and press **Install**. |
-| Other Linux | `n3xu5-@VERSION@-linux-x86_64.AppImage` | In the properties of the file, permit it to run as a program. Then open it. |
+| Windows 10 or 11 | `n3xu5-windows-setup.exe` | Windows can say that it protected your PC. Press **More info**, then **Run anyway**. |
+| Mac (macOS 11 or newer) | `n3xu5-macos.dmg` | Drag n3xu5 to Applications and open it. The Mac refuses one time. Open **System Settings**, **Privacy & Security**, and press **Open Anyway**. |
+| Ubuntu, Debian, Mint | `n3xu5-linux-x86_64.deb` | Open the file and press **Install**. |
+| Other Linux | `n3xu5-linux-x86_64.AppImage` | In the properties of the file, permit it to run as a program. Then open it. |
 
 On a computer with an ARM processor and Linux, use the files with `aarch64`.
 

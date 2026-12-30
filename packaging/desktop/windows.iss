@@ -17,7 +17,7 @@ SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\icon.ico
 CloseApplications=yes
 OutputDir={#Dist}
-OutputBaseFilename=n3xu5-{#Version}-windows-setup
+OutputBaseFilename=n3xu5-windows-setup
 
 [Files]
 Source: "{#Program}"; DestDir: "{app}"; DestName: "n3xu5.exe"; Flags: ignoreversion

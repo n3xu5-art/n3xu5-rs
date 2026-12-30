@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the Linux downloads for this machine's kind of processor:
 #
-#   dist/n3xu5-<version>-linux-<arch>.AppImage   one file that runs on most systems
-#   dist/n3xu5-<version>-linux-<arch>.deb        for Debian, Ubuntu, Mint and the like
+#   dist/n3xu5-linux-<arch>.AppImage   one file that runs on most systems
+#   dist/n3xu5-linux-<arch>.deb        for Debian, Ubuntu, Mint and the like
 #
 #   packaging/desktop/linux.sh <version>
 #
@@ -45,7 +45,7 @@ Description: Your n3xu5 mail, calendar and files
  One window for mail, calendar and files on n3xu5. They are opened on this
  computer, with keys that stay on it.
 CONTROL
-dpkg-deb --root-owner-group --build "$DEB" "$DIST/n3xu5-$VERSION-linux-$ARCH.deb"
+dpkg-deb --root-owner-group --build "$DEB" "$DIST/n3xu5-linux-$ARCH.deb"
 
 # ── AppImage ── the tool, and the part that starts the app, are each checked against the file that we know.
 fetch() { # <address> <sha256> <file>
@@ -71,5 +71,5 @@ cp "$HERE/icon.png" "$APPDIR/n3xu5.png"
 ln -s n3xu5.png "$APPDIR/.DirIcon"
 ln -s usr/bin/n3xu5 "$APPDIR/AppRun"
 ARCH="$ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$WORK/appimagetool" --no-appstream --runtime-file "$WORK/runtime" \
-  "$APPDIR" "$DIST/n3xu5-$VERSION-linux-$ARCH.AppImage"
+  "$APPDIR" "$DIST/n3xu5-linux-$ARCH.AppImage"
 ls -lh "$DIST"

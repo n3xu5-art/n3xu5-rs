@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the Mac download, one for Apple silicon and Intel:
 #
-#   dist/n3xu5-<version>-macos.dmg   n3xu5.app, to drag to Applications
+#   dist/n3xu5-macos.dmg   n3xu5.app, to drag to Applications
 #
 #   packaging/desktop/macos.sh <version>
 #
@@ -39,7 +39,7 @@ codesign --verify --strict --verbose=2 "$APP"
 ln -s /Applications "$WORK/disk/Applications"
 # hdiutil says "Resource busy" now and then on a busy machine.
 for try in 1 2 3 4 5; do
-  hdiutil create -ov -volname n3xu5 -srcfolder "$WORK/disk" -format UDZO "$DIST/n3xu5-$VERSION-macos.dmg" && break
+  hdiutil create -ov -volname n3xu5 -srcfolder "$WORK/disk" -format UDZO "$DIST/n3xu5-macos.dmg" && break
   [[ "$try" != 5 ]] || exit 1
   sleep 15
 done

@@ -54,6 +54,12 @@ impl Drop for Folder {
 }
 
 async fn guest(static_dir: &Path) -> Client {
+    let mut c = Client::on(&state(static_dir).await);
+    c.host = COOP.into();
+    c
+}
+
+async fn state(static_dir: &Path) -> AppState {
     let config = Config::from_toml(&format!(
         r#"
         listen = "127.0.0.1:0"
@@ -72,9 +78,7 @@ async fn guest(static_dir: &Path) -> Client {
         static_dir.display()
     ))
     .unwrap();
-    let mut c = Client::on(&AppState::build(config).await.unwrap());
-    c.host = COOP.into();
-    c
+    AppState::build(config).await.unwrap()
 }
 
 /// A GET with the body as it was sent. `Client::get` undoes the escaping, and that is what we look at here.
@@ -255,6 +259,7 @@ async fn a_file_that_is_not_a_good_post_stays_off() {
             ("2027-02-03-é.md", good),
             ("2027-02-04-no-title.md", "Words.\n"),
             ("2027-02-05-empty.md", ""),
+            ("2027-02-05-a-bell.md", "# Title\n\nWords.\x07\n"),
             ("2027-02-06-a-draft.md.txt", good),
         ],
     );
@@ -274,6 +279,35 @@ async fn a_file_that_is_not_a_good_post_stays_off() {
     ] {
         assert_eq!(
             raw(&mut c, path).await.status,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_member_gets_the_same_feed_and_the_sign_in_host_has_no_news() {
+    let f = Folder::new("member", TWO);
+    let s = state(&f.0).await;
+    let mut alice = member(&s, "alice");
+    let r = raw(&mut alice, "/news/2027-02-28-a-new-post").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains("class=\"app-nav\""), "{}", r.body);
+    let feed = raw(&mut alice, "/news.atom").await;
+    assert!(
+        feed.headers["cache-control"]
+            .to_str()
+            .unwrap()
+            .contains("public")
+    );
+    assert_eq!(
+        feed.body,
+        raw(&mut f.guest().await, "/news.atom").await.body
+    );
+    let mut idp = Client::on(&s);
+    for path in ["/news", "/news.atom", "/news/2027-02-28-a-new-post"] {
+        assert_eq!(
+            raw(&mut idp, path).await.status,
             StatusCode::NOT_FOUND,
             "{path}"
         );

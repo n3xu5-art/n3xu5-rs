@@ -39,13 +39,17 @@ impl Post {
             .map(|ms| jsdate::parts(ms / 1000))
             .is_some_and(|p| format!("{:04}-{:02}-{:02}", p.year, p.month0 + 1, p.day) == day);
         let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
+        // XML has no way to write these: one of them breaks the feed for all posts.
+        let clean = !src.contains(|c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t'));
         let (title, text) = src.split_once('\n').unwrap_or((src, ""));
         let title = title.strip_prefix("# ")?.trim();
-        (real && !short.is_empty() && short.bytes().all(plain) && !title.is_empty()).then(|| Post {
-            name: name.into(),
-            title: title.into(),
-            text: text.into(),
-        })
+        (real && clean && !short.is_empty() && short.bytes().all(plain) && !title.is_empty()).then(
+            || Post {
+                name: name.into(),
+                title: title.into(),
+                text: text.into(),
+            },
+        )
     }
 
     fn day(&self) -> &str {

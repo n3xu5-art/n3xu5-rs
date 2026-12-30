@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 417 (417 distinct method/path pairs)
+- **Registrations:** 420 (420 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -287,6 +287,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/mail/{*rest}` | `web` | `crates/web/src/apps/mail.rs:37` | site |
 | ANY | `/mcp` | `endpoint` | `crates/web/src/mcp.rs:60` | site |
 | GET | `/moderation` | `monthly` | `crates/web/src/apps/admin_tickets.rs:45` | site |
+| GET | `/news` | `index` | `crates/web/src/apps/news.rs:22` | site |
+| GET | `/news.atom` | `feed` | `crates/web/src/apps/news.rs:23` | site |
+| GET | `/news/{name}` | `post` | `crates/web/src/apps/news.rs:24` | site |
 | GET | `/office.mjs` | `office_module` | `crates/web/src/apps/files.rs:51` | site |
 | GET | `/oidc/authorize` | `authorize_get` | `crates/web/src/oidc.rs:71` | idp |
 | POST | `/oidc/authorize` | `authorize_post` | `crates/web/src/oidc.rs:71` | idp |

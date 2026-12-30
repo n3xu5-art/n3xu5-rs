@@ -88,7 +88,7 @@ In Brave on a computer (menu, **New private window with Tor**) or Tor Browser, o
    the onion by itself.
 
    ```
-   @onion path / /learn /learn/* /games /games/* /sneakernet /finances /terms /privacy /credits /canary /canary/archive
+   @onion path / /news /news/* /learn /learn/* /games /games/* /sneakernet /finances /terms /privacy /credits /canary /canary/archive
    header @onion Onion-Location http://<the address>{uri}
    ```
 

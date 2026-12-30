@@ -72,7 +72,8 @@ def main():
             else:
                 sys.exit("Caddy didn't start:\n" + subprocess.run(["docker", "logs", NAME], capture_output=True, text=True).stderr)
 
-            for p in ["/", "/learn", "/learn/your-keys/", "/learn/your-keys/main.js", "/games", "/games/four?m=334", "/sneakernet",
+            for p in ["/", "/news", "/news/2027-02-28-a-post", "/learn", "/learn/your-keys/",
+                      "/learn/your-keys/main.js", "/games", "/games/four?m=334", "/sneakernet",
                       "/finances", "/terms", "/privacy", "/credits", "/canary", "/canary.asc", "/canary/key.asc", "/canary/archive",
                       "/canary/archive/2026-12-30T184654Z.asc", "/theme.css",
                       "/datefmt.mjs", "/fonts/ObelMono-1.001-VF.woff2", "/.well-known/security.txt"]:
@@ -82,7 +83,7 @@ def main():
 
             for p in ["/sso/login", "/login", "/admin", "/account", "/mail", "/api/cal/events", "/hub", "/files", "/watch",
                       "/sneakernet/drop", "/sneakernet/drop.tar", "/mcp", "/tls/ask?domain=x", "/join", "/support", "/board",
-                      "/.well-known/openid-configuration", "/learning", "/gamesx", "/learn/../admin", "/learn/%2e%2e/admin",
+                      "/.well-known/openid-configuration", "/learning", "/gamesx", "/news.atom", "/learn/../admin", "/learn/%2e%2e/admin",
                       "//admin", "/games/..%2fadmin", "/learn/..;/admin"]:
                 n = len(seen)
                 s, h, body = ask(sock, p)

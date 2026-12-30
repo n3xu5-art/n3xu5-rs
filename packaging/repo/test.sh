@@ -26,7 +26,7 @@ refuses() { # <words that it must say> <command…>
   grep -q "$words" <<<"$out" || die "it stopped, but not for \"$words\": $out"
 }
 
-export N3XU5_PACKAGES="$T/signer" KEYS="$T/keys" ADDRESS=http://packages.test:8080 GPG="gpg --batch --pinentry-mode loopback --passphrase="
+export N3XU5_PACKAGES="$T/signer" KEYS="$T/keys" ADDRESS=http://packages.test:8080
 mkdir -p "$T"/{bin,stick,releases,site,states,github}
 
 # ── A pretend GitHub: a release is a folder, and the proof says yes to files that "GitHub built". ──
@@ -55,7 +55,10 @@ release() { # <tag> <version of the app>
   "$HERE/build.sh" "$T/releases/$1" >/dev/null
 }
 state() { rm -rf "${T:?}/states/$1"; cp -a "$T/site" "$T/states/$1"; } # keep what the server has now
-publish() { echo y | "$HERE/publish.sh" "$1"; }
+# As a password manager makes them: with spaces, quotes and letters of all kinds.
+ONE=' 1 "a\$b'"'"' ü% ' TWO='2-other' THREE='3' PASS="$ONE"
+lines() { printf '%s\n' "$@"; }
+publish() { lines "$PASS" "${2:-y}" | "$HERE/publish.sh" "$1"; }
 
 # ── The server, as in deploy/packages: one for each system, because each goes through the states at its own speed. ──
 IMAGE="$(sed -n 's/^    image: //p' "$HERE/../../deploy/packages/compose.yml")"
@@ -69,8 +72,44 @@ serve() { # <name> <folder>
 show() { rsync -a --delete "$T/states/$1/" "$2/"; }
 
 echo "── keys"
-"$HERE/keys.sh" "$T/stick" >/dev/null 2>&1
-refuses "there are keys already" "$HERE/keys.sh" "$T/stick"
+keys() { "$HERE/keys.sh" "$@"; }
+nothing() { [[ -z "$(find "$T/stick" "$T/run" -mindepth 1)" && ! -e "$N3XU5_PACKAGES/stable/gnupg" && ! -e "$T/keys/1.asc" ]] || die "it left something: $1"; }
+export XDG_RUNTIME_DIR="$T/run"; mkdir -m 700 "$T/run"
+# It stops at a password, then when a part is in its place and the next one cannot go: nothing stays.
+refuses "there was no password" keys "$T/stick" < <(lines "$ONE" "$ONE" "$TWO"); nothing "no password"
+mkfifo "$T/fifo"; "$HERE/keys.sh" "$T/stick" <"$T/fifo" 2>/dev/null & pid=$!
+exec 9>"$T/fifo"; lines "$ONE" >&9; sleep 1; [[ -n "$(ls -A "$T/run")" ]] || die "it did not wait for a password"
+kill "$pid"; wait "$pid" || true; exec 9>&-; nothing "a person stops it"
+touch "$T/file"
+KEYS="$T/file/keys" refuses "all is as it was before" keys "$T/stick" < <(lines "$ONE" "$ONE" "$TWO" "$TWO"); nothing "no place for the public parts"
+# A run that lost its power leaves a key that nobody trusts. The next run puts it to one side and goes on.
+# Here gpg made key 1 and its public part, and stopped at the spare.
+mkdir -p "$N3XU5_PACKAGES/stable/gnupg" "$T/keys"; touch "$T/stick/n3xu5-packages-stable-key-2.asc" "$T/keys/1.asc"
+# No password, a Ctrl+V that the terminal did not paste, two that differ, and the same one for both keys: it asks again each time.
+lines "" $'\x16' "$ONE" wrong "$ONE" "$ONE" "$ONE" "$ONE" "$TWO" "$TWO" | keys "$T/stick" >"$T/out" 2>&1 || die "keys.sh: $(cat "$T/out")"
+[[ "$(find "$N3XU5_PACKAGES" "$T/stick" -name '*-unfinished-*' | wc -l)" = 2 ]] || die "it did not keep the unfinished keys"
+[[ -z "$(ls -A "$T/run")" ]] || die "a key stays in memory"
+grep -qF -e "$ONE" -e "$TWO" "$T/out" && die "it shows a password"
+opens() { # <gpg home> <password>
+  gpgconf --homedir "$1" --kill all
+  gpg --homedir "$1" --batch --quiet --yes --pinentry-mode loopback --passphrase-fd 3 -o "$T/try" --detach-sign "$T/out" 3< <(printf '%s' "$2") 2>/dev/null
+}
+cheap() { # <gpg home> <password>: a real password costs half a second for each signature, and the test makes hundreds
+  local gpg=(gpg --batch --quiet --yes --pinentry-mode loopback --passphrase-fd 3)
+  "${gpg[@]}" --homedir "$1" -o "$T/key" --export-secret-keys 3< <(printf '%s' "$2")
+  gpgconf --homedir "$1" --kill all; rm -r "$1"; mkdir -m 700 "$1"
+  echo "s2k-count 65536" >"$1/gpg-agent.conf"
+  "${gpg[@]}" --homedir "$1" --import "$T/key" 3< <(printf '%s' "$2")
+  opens "$1" "$2"; gpgconf --homedir "$1" --kill all; rm "$T/key"
+}
+opens "$N3XU5_PACKAGES/stable/gnupg" "$ONE" || die "key 1 does not open"
+! opens "$N3XU5_PACKAGES/stable/gnupg" "" || die "key 1 opens without its password"
+gpgconf --homedir "$N3XU5_PACKAGES/stable/gnupg" --kill all
+rm -- "$T"/stick/*-unfinished-*
+refuses "there are keys already" keys "$T/stick"
+mv "$T/keys" "$T/keys-on-a-branch"
+refuses "there are two good keys" keys "$T/stick"
+mv "$T/keys-on-a-branch" "$T/keys"
 [[ "$(cat "$T/keys/"?.asc | grep -c 'BEGIN PGP PUBLIC')" = 2 ]] || die "two public keys"
 grep -rq "PRIVATE KEY" "$T/keys" && die "a secret key is in the public folder"
 [[ "$(gpg --homedir "$N3XU5_PACKAGES/stable/gnupg" -K --with-colons 2>/dev/null | grep -c ^sec)" = 1 ]] || die "the spare key stayed on this computer"
@@ -78,7 +117,10 @@ grep -rq "PRIVATE KEY" "$T/keys" && die "a secret key is in the public folder"
 echo "── publish"
 release first 2027.1.6
 release second 2027.1.13
-echo n | "$HERE/publish.sh" first >"$T/out"
+publish first n >"$T/out" 2>&1
+grep -qF "$ONE" "$T/out" && die "it shows a password"
+refuses "not the password of key 1" "$HERE/publish.sh" --again < <(lines a b c)
+cheap "$N3XU5_PACKAGES/stable/gnupg" "$ONE"
 [[ -z "$(ls "$T/site")" ]] || die "it sent without a yes"
 
 # This computer looks at the server by its number, because "packages.test" is a name inside the test only.
@@ -96,7 +138,7 @@ state first
 cp -a "$T/keys" "$T/old-keys"
 mkdir -p "$T/thief/stable"; cp -a "$N3XU5_PACKAGES/stable/gnupg" "$T/thief/stable/"
 thief() { # <release> <state>
-  (export N3XU5_PACKAGES="$T/thief" KEYS="$T/old-keys" SEND_TO="$T/states/$2/"; publish "$1" >/dev/null 2>&1 || true)
+  (export N3XU5_PACKAGES="$T/thief" KEYS="$T/old-keys" SEND_TO="$T/states/$2/" PASS="$ONE"; publish "$1" >/dev/null 2>&1 || true)
   [[ -n "$(find "$T/states/$2" -name "n3xu5_$3_amd64.deb")" ]] || die "no $2 to try"
 }
 release early 2027.1.7
@@ -124,14 +166,14 @@ nfpm package -f "$T/path.yaml" -p rpm -t "$T/releases/path/n3xu5-path.rpm" >/dev
 refuses "not a name of a package" "$HERE/publish.sh" path
 [[ -z "$(find "$T" -name 'ESCAPED*')" ]] || die "a package chose its own path"
 mkdir -p "$T/empty/stable"; cp -a "$N3XU5_PACKAGES/stable/gnupg" "$T/empty/stable/"
-N3XU5_PACKAGES="$T/empty" refuses "there is no n3xu5-repo here" "$HERE/publish.sh" --again
+N3XU5_PACKAGES="$T/empty" refuses "there is no n3xu5-repo here" "$HERE/publish.sh" --again <<<"$PASS"
 file="$(find "$N3XU5_PACKAGES" -name 'n3xu5_2027.1.13_amd64.deb')"
 echo x >>"$file"
-refuses "is not the one in the signed list\|is there already" "$HERE/publish.sh" second
+refuses "is not the one in the signed list\|is there already" "$HERE/publish.sh" second <<<"$PASS"
 truncate -s -2 "$file"
 
 echo "── the states of the server"
-again() { echo y | "$HERE/publish.sh" --again; }
+again() { publish --again; }
 show second "$T/site" # after the refusals, the server has what it had
 if VALID=1 again >"$T/out" 2>&1; then die "check.sh takes lists that are too old"; fi
 grep -q "BAD: apt stops on" "$T/out" || die "$(cat "$T/out")"
@@ -144,9 +186,10 @@ again >/dev/null; state second # and it also repairs a file that has the correct
 tree() { find "$1" "${@:2}"; }
 ( export N3XU5_PACKAGES="$T/attacker" KEYS="$T/attacker-keys" SEND_TO="$T/evil/"
   mkdir "$T/attacker-stick" "$T/evil"
-  "$HERE/keys.sh" "$T/attacker-stick" >/dev/null 2>&1
+  lines "$ONE" "$ONE" "$TWO" "$TWO" | keys "$T/attacker-stick" >/dev/null 2>&1
+  cheap "$N3XU5_PACKAGES/stable/gnupg" "$ONE"
   release evil 9999.1.1
-  echo y | "$HERE/publish.sh" evil >/dev/null 2>&1 || true )
+  publish evil >/dev/null 2>&1 || true )
 mv "$T/evil" "$T/states/intruder"
 cp -a "$T/states/intruder" "$T/states/unsigned"
 ( cd "$T/states/unsigned"
@@ -193,15 +236,31 @@ nfpm package -f "$T/system.yaml" -p archlinux -t "$T/system.pkg.tar.zst" >/dev/n
     mkdir "$T/releases/3d-$v"
     printf 'name: n3xu5-3d\nversion: "2027.1.%s"\narch: amd64\ndescription: x\n' "$v" >"$T/3d.yaml"
     nfpm package -f "$T/3d.yaml" -p rpm -t "$T/releases/3d-$v/n3xu5-3d.rpm" >/dev/null
-    echo n | "$HERE/publish.sh" "3d-$v" >/dev/null
+    publish "3d-$v" n >/dev/null 2>&1
   done
   [[ "$(find "$T/careless" -name 'n3xu5-*2027*.x86_64.rpm' | wc -l)" = 5 ]] || die "one app removes the versions of the other"
-  echo y | "$HERE/publish.sh" foreign >/dev/null 2>&1 || true
+  publish foreign >/dev/null 2>&1 || true
   [[ "$(find "$T/states/foreign" -name 'base-files_9999_all.deb' -o -name 'test-system-9999*' | wc -l)" = 3 ]] || die "no foreign package to try" )
 
 # Key 1 is lost. The stick has the spare, and nobody has to do anything. The steps are those of the runbook.
 release third 2027.1.20
-"$HERE/keys.sh" "$T/stick" --replace >/dev/null 2>&1 || die "keys.sh --replace"
+all() { (cd "$T" && find stick keys signer/stable/gnupg* -type f ! -name '*.lock' ! -name random_seed ! -name '*trustdb*' -exec sha256sum {} + | sort -k2); }
+all >"$T/before"
+refuses "not the password of key 2" keys "$T/stick" --replace <<<"$ONE"
+mkdir "$T/keys/revoked" # the last step cannot finish
+refuses "all is as it was before\|Is a directory" keys "$T/stick" --replace < <(lines "$TWO" "$THREE" "$THREE")
+rmdir "$T/keys/revoked"
+all | diff "$T/before" - || die "a --replace that stopped changed something"
+# A person stops it two times while the files go to their places.
+printf '#!/bin/sh\ntouch "$T/placing"\nsleep 1\n' >"$T/bin/sync"; chmod +x "$T/bin/sync"
+"$HERE/keys.sh" "$T/stick" --replace < <(lines "$TWO" "$THREE" "$THREE") >/dev/null 2>&1 & pid=$!
+until [[ -e "$T/placing" ]]; do sleep 0.1; done
+kill "$pid"; kill "$pid"; wait "$pid" && die "it did not stop"
+rm "$T/bin/sync"
+all | diff "$T/before" - || die "a --replace that a person stopped changed something"
+lines "$TWO" "$THREE" "$THREE" | keys "$T/stick" --replace >/dev/null 2>&1 || die "keys.sh --replace"
+PASS="$TWO"
+cheap "$N3XU5_PACKAGES/stable/gnupg" "$PASS"
 grep -rq "PRIVATE KEY" "$T/keys" && die "a secret key is in the public folder"
 refuses "newer key on the stick\|not on this stick" env KEYS="$T/old-keys" "$HERE/keys.sh" "$T/stick" --replace
 publish third >/dev/null; state spare

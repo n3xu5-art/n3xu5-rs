@@ -650,7 +650,8 @@
         "repo": "n3xu5-rs",
         "path": "docs/RUNBOOK-packages.md"
       },
-      "status": "open",
+      "status": "done",
+      "done_on": "2026-12-30",
       "added_on": "2026-12-30",
       "added_by": "Claude"
     }

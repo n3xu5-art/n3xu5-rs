@@ -17,15 +17,20 @@ pub use feed::{Bad, Episode, Feed, Kind, Person, Sound, Support, Transcript, par
 
 use sha2::{Digest, Sha256};
 
+const MAX_ADDRESS: usize = 4096;
+
 /// An address that a page may show, open or send to our server: `http` or `https`, with a host.
 /// `None` for all others (`javascript:`, `data:`, a relative one).
 pub fn web_address(s: &str) -> Option<String> {
     let s = s.trim();
-    if s.len() > 4096 {
+    if s.len() > MAX_ADDRESS {
         return None;
     }
     let url = url::Url::parse(s).ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.has_host()).then(|| url.into())
+    // Writing it in one form can make it longer, and what comes out must pass here again.
+    (matches!(url.scheme(), "http" | "https") && url.has_host())
+        .then(|| url.into())
+        .filter(|s: &String| s.len() <= MAX_ADDRESS)
 }
 
 fn hash(parts: &[&str]) -> String {
@@ -39,7 +44,8 @@ fn hash(parts: &[&str]) -> String {
 }
 
 /// The name of a show in a member's lists (PODCASTS.md §6): its `podcast:guid` if it has a real one
-/// (a UUID), else the SHA-256 of its address. A list keeps the name it first had.
+/// (a UUID), else the SHA-256 of its address, in the form of [`web_address`] and without the part
+/// after `#`. A list keeps the name it first had.
 pub fn show_id(guid: Option<&str>, address: &str) -> String {
     let uuid = |g: &&str| {
         g.len() == 36
@@ -48,10 +54,12 @@ pub fn show_id(guid: Option<&str>, address: &str) -> String {
                 _ => b.is_ascii_hexdigit(),
             })
     };
-    guid.map(str::trim).filter(uuid).map_or_else(
-        || hash(&["n3xu5 show v1", address]),
-        str::to_ascii_lowercase,
-    )
+    if let Some(g) = guid.map(str::trim).filter(uuid) {
+        return g.to_ascii_lowercase();
+    }
+    let address = web_address(address).unwrap_or_else(|| address.trim().to_string());
+    let address = address.split('#').next().unwrap_or_default();
+    hash(&["n3xu5 show v1", address])
 }
 
 /// The name of an episode in a member's lists: 16 characters from the name of its show and its

@@ -12,11 +12,11 @@
 </div>
 <form method="post" action="/factors/email/new">
   {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
-  <label for="address">Email address</label>
+  <label for="address">email address</label>
   <input id="address" name="address" type="email" autocomplete="email" required value="{{ address }}">
-  <label for="label">Name it (optional)</label>
+  <label for="label">name it (optional)</label>
   <input id="label" name="label" maxlength="40" value="{{ label }}" placeholder="e.g. personal mail">
-  <button type="submit">Send a code</button>
+  <button type="submit">send a code</button>
 </form>
 <p><a href="/">Back</a></p>
 {% endblock %}

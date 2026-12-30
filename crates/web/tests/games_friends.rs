@@ -59,7 +59,7 @@ async fn two_people_set_up_join_and_play_to_the_end() {
     assert!(lobby.body.contains("1 of 2 seats taken"), "{}", lobby.body);
     // Opening the link takes nothing; the button does.
     let door = bob.get(&path).await;
-    assert!(door.body.contains("Take a seat"), "{}", door.body);
+    assert!(door.body.contains("take a seat"), "{}", door.body);
     assert!(door.body.contains("@alice"), "{}", door.body);
     assert_eq!(one::<i64>(&db, "SELECT COUNT(*) FROM game_seats").await, 1);
     bob.post(&path, &[("do", "join")]).await;
@@ -773,7 +773,7 @@ async fn an_account_suspended_or_deleted_in_the_lobby_frees_its_seat() {
             zed.post(&path, &[("do", "join")]).await;
             run(&db, &format!("{gone} WHERE handle = '{who}'")).await;
             let door = ivy.get(&path).await;
-            assert!(door.body.contains("Take a seat"), "{}", door.body);
+            assert!(door.body.contains("take a seat"), "{}", door.body);
             let r = ivy.post(&path, &[("do", "join")]).await;
             assert_eq!(r.status, StatusCode::SEE_OTHER, "{gone} {who}: {}", r.body);
             let page = zed.get(&path).await;

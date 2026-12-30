@@ -10,11 +10,11 @@
 </div>
 <form method="post" action="/factors/pgp/new">
   {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
-  <label for="public_key">Your PGP public key</label>
+  <label for="public_key">your PGP public key</label>
   <textarea id="public_key" name="public_key" rows="12" spellcheck="false" autocomplete="off" required placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----">{{ public_key }}</textarea>
-  <label for="label">Name this key (optional)</label>
+  <label for="label">name this key (optional)</label>
   <input id="label" name="label" maxlength="40" value="{{ label }}" placeholder="e.g. laptop key">
-  <button type="submit">Send it a challenge</button>
+  <button type="submit">send it a challenge</button>
 </form>
 <p><a href="/">Back</a></p>
 {% endblock %}

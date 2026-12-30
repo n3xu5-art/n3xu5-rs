@@ -59,7 +59,7 @@ impl Client {
     /// From a fresh password login with a PGP factor: ask for a challenge, return its page.
     async fn pgp_challenge(&mut self) -> Res {
         let v = self.get("/verify").await;
-        assert!(v.body.contains("Use your PGP key"), "{}", v.body);
+        assert!(v.body.contains("use your PGP key"), "{}", v.body);
         self.post("/verify/pgp/challenge", &[]).await
     }
 }

@@ -20,7 +20,7 @@
   on your phone is the quickest.</p>
   {% endif %}
 </div>
-{% if step_up_for.is_some() %}<form method="post" action="/step-up/cancel"><button type="submit">Not now</button></form>{% endif %}
+{% if step_up_for.is_some() %}<form method="post" action="/step-up/cancel"><button type="submit">not now</button></form>{% endif %}
 {% when HomeStage::SecondFactor %}
 <h1>Confirm it's you, <em>{{ handle }}</em></h1>
 <p><a href="/verify">Continue signing in</a></p>
@@ -33,7 +33,7 @@
 {% for f in factors %}
   <form method="post" action="/factors/{{ f.id }}/delete" style="padding:.6rem;margin:.4rem 0">
     <p><b>{{ f.kind }}</b>{% if !f.label.is_empty() %}: {{ f.label }}{% endif %}</p>
-    <button type="submit">Remove</button>
+    <button type="submit">remove</button>
   </form>
 {% endfor %}
 {% if can_passkey %}<p><a href="/factors/passkey/new">+ Add a passkey</a></p>{% endif %}
@@ -42,7 +42,7 @@
 {% if can_email %}<p><a href="/factors/email/new">+ Get codes by email</a></p>{% endif %}
 {% if has_factor %}
 <p class="fine">Recovery codes left: {{ recovery_left }}</p>
-<form method="post" action="/factors/recovery/new"><button type="submit">Make new recovery codes</button></form>
+<form method="post" action="/factors/recovery/new"><button type="submit">make new recovery codes</button></form>
 {% endif %}
 </div>
 {% endif %}
@@ -53,11 +53,11 @@
   <form method="post" action="/upstream/links/{{ l.id }}/delete" style="padding:.6rem;margin:.4rem 0">
     <p><b>{{ l.label }}</b>: linked {{ l.linked }}{% if let Some(u) = l.used %}, last used {{ u }}{% endif %}</p>
     <p class="fine">Anyone who gets into this {{ l.label }} account can sign in here, unless you add a passkey or an app code. Your encrypted mail and files still need this device or your recovery phrase.</p>
-    <button type="submit">Unlink</button>
+    <button type="submit">unlink</button>
   </form>
 {% endfor %}
 {% for p in linkable %}
-  <form method="post" action="/upstream/{{ p.id }}/link" style="margin:.4rem 0"><button type="submit">Link {{ p.label }}</button></form>
+  <form method="post" action="/upstream/{{ p.id }}/link" style="margin:.4rem 0"><button type="submit">link {{ p.label }}</button></form>
 {% endfor %}
 </div>
 {% endif %}

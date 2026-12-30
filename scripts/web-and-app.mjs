@@ -59,6 +59,13 @@ export function names(doc, words, web, app) {
   return wrong;
 }
 
+/// Buttons and fields whose name starts with a capital letter (Nova, 2026-12-30: small letters). A question is a
+/// sentence and keeps its capital.
+export const capitals = (source) => [
+  /<(?:button|summary|label)\b[^>]*>([A-Z][^<{]*)/g,
+  /type=\\?"submit\\?"[^>]*?value=\\?"([A-Z][^"\\]*)/g,
+].flatMap((r) => [...source.matchAll(r)].map((m) => m[1])).filter((name) => !/^(I|PGP|TV)\b|^Type |\?/.test(name));
+
 export function check(doc, routes, asks, words = new Set()) {
   const wrong = [];
   const named = new Set();
@@ -118,7 +125,9 @@ function selfTest() {
     const wrong = names(text, words, web, app);
     if (wrong.length !== count) throw new Error(`name case ${i}: expected ${count}, got ${JSON.stringify(wrong)}`);
   }
-  console.log(`web-and-app: ${cases.length + byName.length} cases pass`);
+  const loud = capitals('<button>Save</button><label for="a">PGP key</label><summary>Who is it for?</summary><input type="submit" value="Go"><button>send</button>');
+  if (loud.join() !== 'Save,Go') throw new Error('capitals: ' + loud);
+  console.log(`web-and-app: ${cases.length + byName.length + 1} cases pass`);
 }
 
 if (process.argv.includes('--self-test')) selfTest();
@@ -134,6 +143,13 @@ else {
     ...['drive', 'sealed-cal'].map((f) => `crates/web/static-pages/${f}.mjs`), 'static/js/mail.mjs');
   const app = all('bins/n3xu5-app/src/app.rs', ...['mod', 'start', 'mail', 'calendar', 'files'].map((f) => `bins/n3xu5-app/src/view/${f}.rs`));
   const wrong = [...check(doc, routes, asks, words), ...names(doc, words, web, app)];
+  // Every page of ours; the sign-in button that we add to Jellyfin's own page follows Jellyfin.
+  for (const dir of ['crates/web/src', 'crates/web/templates', 'crates/web/static-pages', 'static/js']) {
+    for (const file of fs.readdirSync(new URL(dir, root), { recursive: true })) {
+      if (!/\.(rs|html|m?js)$/.test(file) || /min\.m?js$/.test(file) || file.endsWith('media/signin.rs')) continue;
+      for (const name of capitals(read(`${dir}/${file}`))) wrong.push(`${dir}/${file}: "${name}" starts with a capital letter; names use small letters`);
+    }
+  }
   for (const w of wrong) console.error('web-and-app: ' + w);
   if (wrong.length) process.exit(1);
   console.log(`web-and-app: ${routes.size} routes and ${asks.size} things that the app asks for are all on a line, and ${words.size} words have their place`);

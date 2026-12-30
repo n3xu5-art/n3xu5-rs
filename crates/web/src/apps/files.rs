@@ -514,11 +514,7 @@ async fn api_download(
 
 /// A stored file's ciphertext, streamed, as a download.
 pub(super) async fn send_object(state: &AppState, r2_key: &str) -> Result<Response, AppError> {
-    let obj = match Key::parse(r2_key) {
-        Ok(k) => state.store().await.get_stream(Namespace::Files, &k).await?,
-        Err(_) => None,
-    };
-    let Some((size, stream)) = obj else {
+    let Some((size, stream)) = crate::remote_files::open(state, r2_key).await? else {
         return Ok(AppError::new(StatusCode::GONE, "object missing").into_response());
     };
     let mut r = Response::new(Body::from_stream(stream));

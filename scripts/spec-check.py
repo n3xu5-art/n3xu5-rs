@@ -11,6 +11,8 @@
 4. Every behaviour model in spec/machines/ is explored state by state: each invariant holds in
    every reachable state, each action fires somewhere, each `reachable` target is reached, and a
    state with no way forward is one the model allows to be terminal.
+5. The logic copy of a page (spec/pages/*.json) quotes each word of the page, so a change of the
+   page without a change of the copy fails.
 
 Prints one line per check and ends with `SPEC PASS` or `SPEC FAIL`; exits 0 or 1.
 Needs Python 3.11+ and the `jsonschema` package (pinned in .github/workflows/spec.yml).
@@ -18,6 +20,7 @@ Needs Python 3.11+ and the `jsonschema` package (pinned in .github/workflows/spe
 
 from __future__ import annotations
 
+import copy
 import glob
 import hashlib
 import json
@@ -25,6 +28,7 @@ import re
 import sys
 import tomllib
 from collections import deque
+from html.parser import HTMLParser
 from pathlib import Path
 
 try:
@@ -502,6 +506,145 @@ def check_machines() -> None:
             check_machine(p, m)
 
 
+# ── 5: the logic copies of pages ─────────────────────────────────────────────────────────────
+
+class PageText(HTMLParser):
+    """The words of a page as a person reads them, and where its links go.
+
+    An important page has only the tags and attributes that are here. Others can hide words, or show words that are not in
+    the text.
+    """
+
+    TAGS = {
+        "h1": {}, "h2": {"id"}, "p": {"class"}, "ul": {}, "li": {},
+        "a": {"href"}, "strong": {}, "em": {}, "code": {},
+    }
+    INLINE = {"a", "strong", "em", "code"}
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.text, self.links, self.refused = "", [], []
+        self.feed(page)
+        self.close()
+        self.text = " ".join(self.text.split())
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name not in self.TAGS.get(tag, {}) or (name == "class" and value != "hint"):
+                self.refused.append(f"{name}={value!r} on <{tag}>")
+            if name == "href":
+                self.links.append(value)
+        if tag not in self.TAGS:
+            self.refused.append(f"<{tag}>")
+        # A new block starts a new word. A link or a bold word does not.
+        if tag not in self.INLINE:
+            self.text += " "
+
+    def handle_data(self, data):
+        self.text += data
+
+
+def page_problems(copy_: dict, page: str) -> list[str]:
+    """What is wrong with a logic copy that obeys its schema."""
+    read = PageText(page)
+    out = [f"an important page cannot have {r}" for r in read.refused]
+    if read.links != copy_["links"]:
+        out.append(f"the links of the page go to {read.links}")
+    left, used, says = read.text, set(), {}
+    for part in copy_["parts"]:
+        before, quote, after = left.partition(part["quote"])
+        if quote:
+            left = after
+            if before.strip():
+                out.append(f"no part has these words of the page: {before.strip()!r}")
+        else:
+            out.append(f"the page does not have these words in this place: {part['quote']!r}")
+        for s in part.get("says", []):
+            conditions = s.get("if", []) + s.get("unless", [])
+            used |= {s["who"], s["does"], *s.get("what", []), *([s["to"]] if "to" in s else [])}
+            used |= {c["left"] if isinstance(c, dict) else c for c in conditions}
+            same = json.dumps([sorted(v, key=str) if isinstance(v, list) else v
+                               for v in map(s.get, ("who", "does", "what", "to", "if", "unless"))])
+            kinds = says.setdefault(same, set())
+            kinds.add("no fact" if "not" in s else s["kind"])
+            if {"fact", "no fact"} <= kinds or ("prohibition" in kinds and kinds & {"permission", "obligation"}):
+                out.append(f"two statements are opposites: {same}")
+    if left.strip():
+        out.append(f"no part has these words of the page: {left.strip()!r}")
+    words = copy_["words"]
+    out += [f"{w} is not in the words" for w in sorted(used - set(words))]
+    out += [f"no statement uses the word {w}" for w in sorted(set(words) - used)]
+    english = [w["en"] for w in words.values()]
+    out += [f"two words have the same English: {e!r}" for e in sorted(set(english)) if english.count(e) > 1]
+    return out
+
+
+def check_page_check() -> None:
+    """The check itself, on small samples: each must give this number of problems."""
+    page = '<h1>rules</h1><p>We keep <strong>mail</strong>.\nWe do not read it.</p><p><a href="/a">Thanks</a>.</p>'
+    good = {
+        "links": ["/a"],
+        "words": {k: {"en": k} for k in ("we", "keep", "read", "mail")},
+        "parts": [
+            {"quote": "rules", "no_logic": "It is a heading."},
+            {"quote": "We keep mail.", "says": [{"kind": "fact", "who": "we", "does": "keep", "what": ["mail"]}]},
+            {"quote": "We do not read it.", "says": [{"kind": "fact", "not": True, "who": "we", "does": "read", "what": ["mail"]}]},
+            {"quote": "Thanks.", "no_logic": "It is polite."},
+        ],
+    }
+
+    def broken(change) -> dict:
+        c = copy.deepcopy(good)
+        change(c)
+        return c
+
+    opposite = {"kind": "fact", "who": "we", "does": "read", "what": ["mail"]}
+    rules = [{"kind": k, "who": "we", "does": "keep", "what": w} for k, w in
+             (("fact", ["mail", "we"]), ("obligation", ["mail", "we"]), ("prohibition", ["we", "mail"]))]
+    cases = [
+        ("a good copy", good, page, 0),
+        ("the page says more", good, page.replace("</a>.", "</a>. We sell it."), 1),
+        ("the page says something in the middle", good, page.replace("We do", "Usually, we do"), 2),
+        ("one word of the page changed", good, page.replace("mail", "files"), 2),
+        ("a heading changed", good, page.replace("rules", "jokes"), 2),
+        ("only the lines and the tags changed", good,
+         '<h2>rules</h2><ul><li>We keep\nmail.</li><li>We do not <em>read</em> it.</li></ul><p><a href="/a">Thanks.</a></p>', 0),
+        ("a link goes to a different place", good, page.replace("/a", "/b"), 1),
+        ("words that nobody sees", good, page.replace("<p>We", "<p hidden>We"), 1),
+        ("words with a line through them", good, page.replace("strong>", "del>"), 1),
+        ("words that are not text", good, page.replace("<strong>", '<strong title="no">'), 1),
+        ("a part is missing", broken(lambda c: c["parts"].pop()), page, 1),
+        ("the sequence is different", broken(lambda c: c["parts"].reverse()), page, 4),
+        ("a word is not in the list", broken(lambda c: c["words"].pop("mail")), page, 1),
+        ("a word that nothing uses", broken(lambda c: c["words"].update(x={"en": "x"})), page, 1),
+        ("two words with the same English", broken(lambda c: c["words"]["read"].update(en="keep")), page, 1),
+        ("a yes and a no", broken(lambda c: c["parts"][2]["says"].append(opposite)), page, 1),
+        ("must and must not", broken(lambda c: c["parts"][1]["says"].extend(rules)), page, 1),
+    ]
+    for name, c, text, count in cases:
+        got = page_problems(c, text)
+        if len(got) != count:
+            fail(f"the check of the logic copies, {name}: expected {count} problems, got {got}")
+    ok(f"the check of the logic copies: {len(cases)} samples")
+
+
+def check_pages() -> None:
+    print("logic copies of pages (spec/pages/*.json)")
+    check_page_check()
+    for p in sorted((SPEC / "pages").glob("*.json")):
+        c = load_json(p)
+        if not validate("page", p, c):
+            continue
+        if c["page"] != p.stem:
+            fail(f"{rel(p)}: page {c['page']} doesn't match the file name")
+        problems = page_problems(c, (ROOT / c["source"]).read_text(encoding="utf-8"))
+        for problem in problems:
+            fail(f"{rel(p)}: {problem[:300]}")
+        if not problems:
+            says = sum(len(part.get("says", [])) for part in c["parts"])
+            ok(f"{rel(p)}: {says} statements, {len(c['words'])} words, all of the page")
+
+
 def main() -> int:
     check_schemas()
     known = check_decisions()
@@ -514,6 +657,7 @@ def main() -> int:
     check_routes(known)
     check_courses()
     check_manifests()
+    check_pages()
     if failures:
         print(f"SPEC FAIL ({len(failures)} problem{'s' if len(failures) != 1 else ''})")
         return 1

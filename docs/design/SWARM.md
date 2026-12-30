@@ -8,7 +8,7 @@ should attempt to be as operator blind as any other n3xu5 feature"*. Then: *"Bui
 installing plain n3xu5 without swarm capability and treat swarm as a DLC, unless a user specifically opts for the package/installer version that already
 includes swarm functionality"*. Then: *"Always able to moderate the main federated swarm"*.
 
-**Status:** Nova said to build the first small version (2026-12-30). The node and the meeting point are built, off and not published. §13 has the parts, and §16 says how it is an add-on. §12 has the questions for a lawyer. §13 says for each level what holds it back.
+**Status:** Nova said to build the first small version (2026-12-30). The node and the meeting point are built. They are off and not published. §13 has the parts. §16 says how swarm is an add-on. §12 has the questions for a lawyer. §13 says for each level what holds it back.
 
 **Words.** The **owner** is the person whose computer helps. The **operator** is a person who runs n3xu5's server. A **node** is the program
 that helps. It is a part of the **swarm add-on**, not of the app. A **member** is a person whose files, traffic or work the node helps with.
@@ -331,7 +331,7 @@ A node that obeys our program does what this table says. It must also obey when 
 - **Private work on the computer of a trusted person** (§8.5) is between two people. Each of the two can end it. The operator can refuse the two devices, and cannot see the job.
 - **Another swarm.** Our programs are free, so another server can have a swarm with its own list and its own meeting point. It is not the main swarm. Its files and nodes never come into ours, because our apps believe only our keys.
 
-**For level 1, this is built and tested:** a file that goes from the list goes from the nodes, a node with an old list gives nothing, and a refused address gets no visitors and must go
+**For level 1, this is built and tested.** A file that goes from the list goes from the nodes. A node with an old list gives nothing. A refused address must go, and gets no visitors
 (`bins/n3xu5-swarm/tests/swarm.rs`, `bins/n3xu5-meet/tests/meet.rs`, `scripts/swarm-homes.sh`). If the file `refuse` has a mistake, the last good one counts. If there is no good one, the meeting point refuses all.
 
 ## 11. The owner's internet contract, and repayment
@@ -509,8 +509,8 @@ they talk, and the meeting point brings together only nodes with the same list. 
 
 ### 16.4 What holds the node
 
-The node has two processes. **The keeper** decides if the node may run: it knows the settings, the clock, the battery and the network, and it sends nothing. **The worker** talks to the network. It is in a closed box with one folder, and reads no file of the
-owner. If something changes, for example the network or the battery, the keeper ends the worker in less than one second, and starts a new one if the owner permits it.
+The node has two processes. **The keeper** decides if the node can run. It knows the settings, the clock, the battery and the network, and it sends nothing. **The worker** talks to the network. It is in a closed box with one folder, and reads no file of the
+owner. If the network or the battery changes, the keeper ends the worker in approximately one second. It starts a new one if the owner permits it.
 
 | System | How |
 |---|---|

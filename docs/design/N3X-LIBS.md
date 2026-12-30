@@ -92,7 +92,7 @@ server.
 
 **Leaves open, as the stub does:** trust in a node's telemetry or compute, allocation, reputation,
 compensation, and opt-in and exit. Those are wants and the real world first (§8.2), then a design
-of their own. n3x-libs only makes sure that design starts from shared code.
+of their own. n3x-libs only makes sure that design starts from shared code. *2026-12-30: that design is `SWARM.md`.*
 
 ## 6. Decided: a node says what it can do (`n3x-node`, class `mcu`)
 
@@ -120,6 +120,8 @@ Swarm does with these descriptions is §5's open design.
 2. **What is the Swarm for, first?** The stub lists compute, bandwidth and telemetry. Which one
    should the first Swarm node give, and to whom: the co-op's own services, members, or the public?
    (This shapes only `n3x-node`'s first "offers"; the library work in §2 to §4 starts either way.)
+   **Answered in part, 2026-12-30 (Nova: "Bandwidth first").** The design is `SWARM.md`: first our own signed files, for
+   members. The node is in the native app, off until its owner turns it on. "To whom" is the question in `SWARM.md` §14.
 
 ## 9. Work, in order (briefs after §8.1)
 

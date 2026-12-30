@@ -1,0 +1,27 @@
+[package]
+name = "n3xu5-swarm-base"
+description = "What the programs of the swarm add-on share: the owner's settings and limits, the folder of the node, the pass, and the words between devices (docs/design/SWARM.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Connections between devices. The window of swarm and the website do without.
+quic = ["dep:quinn", "dep:rcgen", "dep:rustls"]
+
+[dependencies]
+hmac = { workspace = true }
+quinn = { workspace = true, optional = true }
+rcgen = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+subtle = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["process"] }

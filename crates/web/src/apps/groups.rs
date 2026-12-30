@@ -30,7 +30,9 @@ use sqlx::Row;
 use sqlx::SqlitePool;
 
 use super::App;
-use super::files::{Streamed, b64url_ok, stream_to_store};
+use super::drive_tree::{Owner, live_folder, still_there};
+use super::files::b64url_ok;
+use super::uploads::{Kind, UploadSlot, declared_len, keep, over_quota, stream_to_store, too_big};
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::session::Session;
@@ -301,22 +303,6 @@ fn upload_refused(headers: &HeaderMap) -> Option<Response> {
         None | Some("") | Some("application/octet-stream") if origin_ok(headers) => None,
         _ => Some(AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json only").into_response()),
     }
-}
-
-/// The declared body length: `Content-Length`, else the body's own exact size. `None` is an
-/// unknown size, refused like a too-big body. The body is taken unread (`Body`, not `Bytes`), so
-/// the size, quota, slot and buffer checks all come before any of it is read (RS-111, D-47).
-fn declared_len(headers: &HeaderMap, raw: &Body) -> Option<usize> {
-    use axum::body::HttpBody as _;
-    headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .or_else(|| {
-            raw.size_hint()
-                .exact()
-                .and_then(|n| usize::try_from(n).ok())
-        })
 }
 
 /// The owner's per-member quota, else `[files] default_quota`.
@@ -957,6 +943,14 @@ async fn api_files(
     ))
 }
 
+/// Sealed under a key the group has since changed: the browser fetches the new one and seals again.
+fn stale_key(now: i64) -> Response {
+    json(
+        StatusCode::CONFLICT,
+        format!("{{\"error\":\"stale key_version\",\"key_version\":{now}}}"),
+    )
+}
+
 /// `POST /api/groups/{id}/files?name=&key_version=` — the body is the ciphertext, exactly as
 /// the browser sends it, under the group's **current** key version. Against the owner's quota.
 async fn api_files_upload(
@@ -1000,35 +994,20 @@ async fn api_files_upload(
     // `?folder=<id>`: Drive uploads into the folder on screen (DRIVE.md).
     let folder = match query(&uri, "folder").map(|f| f.parse::<i64>()) {
         None => None,
-        Some(Ok(id))
-            if super::drive_tree::live_folder(&db, super::drive_tree::Owner::Group(gid), id)
-                .await? =>
-        {
-            Some(id)
-        }
+        Some(Ok(id)) if live_folder(&db, Owner::Group(gid), id).await? => Some(id),
         Some(_) => return Ok(AppError::not_found().into_response()),
-    };
-    let too_big = || {
-        AppError::new(
-            StatusCode::BAD_REQUEST,
-            "body must be IV||ciphertext, 16 bytes..100 MB",
-        )
-        .into_response()
     };
     // Refuse on the declared length and the quota before reading the inner body
     // (RS-111, D-47).
-    let max_upload =
-        usize::try_from(state.0.config.limits.files.max_upload_bytes).unwrap_or(usize::MAX);
+    let max_upload = state.0.config.limits.files.max_upload_bytes;
     let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= max_upload) else {
-        return Ok(too_big());
+        return Ok(too_big(&state));
     };
     let used = super::files::used(&db, g.owner_id).await?;
-    if used + declared as i64 > quota_of(&db, &state, g.owner_id).await? {
+    if over_quota(used, 0, declared, quota_of(&db, &state, g.owner_id).await?) {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
-    if let Some(full) = crate::disk::refuse(&state, declared as u64) {
-        return Ok(full);
-    }
+    let room = crate::disk::reserve(&state, declared)?;
     // A group's live-file cap (RS-111, D-47).
     let live: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM group_files WHERE group_id = ? AND deleted_at IS NULL",
@@ -1044,51 +1023,56 @@ async fn api_files_upload(
         )
         .into_response());
     }
-    // One upload at a time per group owner, and at most four uploads streaming in at once (RS-111, D-47).
-    let Some(_slot) = super::files::UploadSlot::take(&state, g.owner_id) else {
-        return Ok(AppError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "one upload at a time, please",
-        )
-        .into_response());
-    };
-    let _permit = state
-        .0
-        .upload_bodies
-        .acquire()
-        .await
-        .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
+    // One upload at a time per group owner (RS-111, D-47).
+    let slot = UploadSlot::take(&state, Kind::Quota, g.owner_id)?;
     // Objects live in the `files` namespace, keyed under the quota they count against.
     let key = n3xu5_store::keys::file(g.owner_id);
-    let Streamed::Read(up) =
-        stream_to_store(&state, Namespace::Files, &key, raw, declared, |_| {}).await?
-    else {
-        return Ok(too_big());
+    let ns = Namespace::Files;
+    let up = stream_to_store(&state, ns, &key, raw, declared, room, |_| {}).await?;
+    let Some(up) = up.filter(|up| up.written() >= 16) else {
+        return Ok(too_big(&state));
     };
-    if up.written() < 16 {
-        return Ok(too_big());
+    // While it streamed in, they may have been removed, or someone else, and the key changed.
+    let uid = sess.user_id.0;
+    match kind_ok(&db, gid, uid, "shared").await? {
+        None => return Ok(AppError::not_found().into_response()),
+        Some((_, now)) if now.key_version != key_version => {
+            return Ok(stale_key(now.key_version));
+        }
+        Some(_) => {}
     }
     // Keep the check after reading too: the real length is what's stored (RS-111).
     let used = super::files::used(&db, g.owner_id).await?;
-    if used + up.written() as i64 > quota_of(&db, &state, g.owner_id).await? {
+    if over_quota(
+        used,
+        0,
+        up.written(),
+        quota_of(&db, &state, g.owner_id).await?,
+    ) {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
-    let size = super::files::finish(up).await?;
-    let id = sqlx::query(
-        "INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size, uploaded_by, updated_by, folder_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(gid)
-    .bind(g.key_version)
-    .bind(key.as_str())
-    .bind(&name)
-    .bind(size)
-    .bind(sess.user_id.0)
-    .bind(sess.user_id.0)
-    .bind(folder)
-    .execute(&db)
+    let r2_key = key.as_str().to_string();
+    let id = keep(&state, ns, &key, up, slot, async move |db, size| {
+        // A big file takes a while: if its folder went meanwhile, it lands beside it.
+        let folder = still_there(&db, Owner::Group(gid), folder).await?;
+        let row = sqlx::query(
+            "INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size, uploaded_by, updated_by, folder_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(gid)
+        .bind(key_version)
+        .bind(&r2_key)
+        .bind(&name)
+        .bind(size)
+        .bind(uid)
+        .bind(uid)
+        .bind(folder)
+        .execute(&db)
+        .await?;
+        Ok(Some(row.last_insert_rowid()))
+    })
     .await?
-    .last_insert_rowid();
+    .unwrap_or_default();
     Ok(json(StatusCode::OK, format!("{{\"ok\":true,\"id\":{id}}}")))
 }
 
@@ -1113,26 +1097,7 @@ async fn api_file_get(
     let Some(r2_key) = r2_key else {
         return Ok(AppError::not_found().into_response());
     };
-    let obj: Option<Bytes> = match Key::parse(&r2_key) {
-        Ok(k) => state
-            .store()
-            .await
-            .get(Namespace::Files, &k)
-            .await
-            .map_err(|e| AppError::Internal(format!("store: {e}")))?,
-        Err(_) => None,
-    };
-    let Some(obj) = obj else {
-        return Ok(AppError::new(StatusCode::GONE, "object missing").into_response());
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (header::CONTENT_DISPOSITION, "attachment"),
-        ],
-        Body::from(obj),
-    )
-        .into_response())
+    super::files::send_object(&state, &r2_key).await
 }
 
 /// `POST /api/groups/{id}/files/{file}?rev=N` — replace the body. A save names the `rev` it
@@ -1167,13 +1132,7 @@ async fn api_file_put(
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "key_version required").into_response());
     };
     if key_version != g.key_version {
-        return Ok(json(
-            StatusCode::CONFLICT,
-            format!(
-                "{{\"error\":\"stale key_version\",\"key_version\":{}}}",
-                g.key_version
-            ),
-        ));
+        return Ok(stale_key(g.key_version));
     }
     let row: Option<(String, i64, i64)> =
         sqlx::query_as("SELECT r2_key, rev, size FROM group_files WHERE id = ? AND group_id = ? AND deleted_at IS NULL")
@@ -1190,83 +1149,83 @@ async fn api_file_put(
             format!("{{\"error\":\"stale rev\",\"rev\":{current}}}"),
         ));
     }
-    let too_big = || {
-        AppError::new(
-            StatusCode::BAD_REQUEST,
-            "body must be IV||ciphertext, 16 bytes..100 MB",
-        )
-        .into_response()
-    };
     // Refuse on the declared length and the quota before reading the inner body
     // (RS-111, D-47).
-    let max_upload =
-        usize::try_from(state.0.config.limits.files.max_upload_bytes).unwrap_or(usize::MAX);
+    let max_upload = state.0.config.limits.files.max_upload_bytes;
     let Some(declared) = declared_len(&headers, &raw).filter(|n| *n <= max_upload) else {
-        return Ok(too_big());
+        return Ok(too_big(&state));
     };
     let used = super::files::used(&db, g.owner_id).await?;
-    if used - old_size + declared as i64 > quota_of(&db, &state, g.owner_id).await? {
+    if over_quota(
+        used,
+        old_size,
+        declared,
+        quota_of(&db, &state, g.owner_id).await?,
+    ) {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
-    if let Some(full) = crate::disk::refuse(&state, declared as u64) {
-        return Ok(full);
-    }
-    // One upload at a time per group owner, and at most four uploads streaming in at once (RS-111, D-47).
-    let Some(_slot) = super::files::UploadSlot::take(&state, g.owner_id) else {
-        return Ok(AppError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "one upload at a time, please",
-        )
-        .into_response());
-    };
-    let _permit = state
-        .0
-        .upload_bodies
-        .acquire()
-        .await
-        .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
+    let room = crate::disk::reserve(&state, declared)?;
+    // One upload at a time per group owner (RS-111, D-47).
+    let slot = UploadSlot::take(&state, Kind::Quota, g.owner_id)?;
     let key = n3xu5_store::keys::file(g.owner_id);
-    let Streamed::Read(up) =
-        stream_to_store(&state, Namespace::Files, &key, raw, declared, |_| {}).await?
-    else {
-        return Ok(too_big());
+    let ns = Namespace::Files;
+    let up = stream_to_store(&state, ns, &key, raw, declared, room, |_| {}).await?;
+    let Some(up) = up.filter(|up| up.written() >= 16) else {
+        return Ok(too_big(&state));
     };
-    if up.written() < 16 {
-        return Ok(too_big());
+    // While it streamed in, they may have been removed, or someone else, and the key changed.
+    let uid = sess.user_id.0;
+    match kind_ok(&db, gid, uid, "shared").await? {
+        None => return Ok(AppError::not_found().into_response()),
+        Some((_, now)) if now.key_version != key_version => {
+            return Ok(stale_key(now.key_version));
+        }
+        Some(_) => {}
     }
     // Keep the check after reading too: the real length is what's stored (RS-111).
     let used = super::files::used(&db, g.owner_id).await?;
-    if used - old_size + up.written() as i64 > quota_of(&db, &state, g.owner_id).await? {
+    if over_quota(
+        used,
+        old_size,
+        up.written(),
+        quota_of(&db, &state, g.owner_id).await?,
+    ) {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
     let new_rev = current + 1;
-    let size = super::files::finish(up).await?;
-    // `rev` in the WHERE: the check above can't see a save landing between it and here, and
-    // two saves must never both win.
-    let saved = sqlx::query(
-        "UPDATE group_files SET name_version = COALESCE(name_version, key_version), r2_key = ?, size = ?, rev = ?, key_version = ?, updated_by = ?, updated_at = unixepoch()
-         WHERE id = ? AND group_id = ? AND rev = ?",
-    )
-    .bind(key.as_str())
-    .bind(size)
-    .bind(new_rev)
-    .bind(g.key_version)
-    .bind(sess.user_id.0)
-    .bind(fid)
-    .bind(gid)
-    .bind(current)
-    .execute(&db)
-    .await?
-    .rows_affected();
-    if saved == 0 {
-        let _ = state.store().await.delete(Namespace::Files, &key).await;
+    let r2_key = key.as_str().to_string();
+    let store = state.store().await;
+    let kept = keep(&state, ns, &key, up, slot, async move |db, size| {
+        // `rev` in the WHERE: the check above can't see a save landing between it and here, and
+        // two saves must never both win.
+        let saved = sqlx::query(
+            "UPDATE group_files SET name_version = COALESCE(name_version, key_version), r2_key = ?, size = ?, rev = ?, key_version = ?, updated_by = ?, updated_at = unixepoch()
+             WHERE id = ? AND group_id = ? AND rev = ?",
+        )
+        .bind(&r2_key)
+        .bind(size)
+        .bind(new_rev)
+        .bind(key_version)
+        .bind(uid)
+        .bind(fid)
+        .bind(gid)
+        .bind(current)
+        .execute(&db)
+        .await?
+        .rows_affected();
+        if saved > 0
+            && let Ok(k) = Key::parse(&old_key)
+        {
+            let _ = store.delete(ns, &k).await;
+        }
+        Ok((saved > 0).then_some(()))
+    })
+    .await?;
+    if kept.is_none() {
         return Ok(json(
             StatusCode::CONFLICT,
             "{\"error\":\"stale rev\"}".to_string(),
         ));
-    }
-    if let Ok(k) = Key::parse(&old_key) {
-        let _ = state.store().await.delete(Namespace::Files, &k).await;
     }
     Ok(json(StatusCode::OK, format!("{{\"rev\":{new_rev}}}")))
 }

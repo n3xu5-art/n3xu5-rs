@@ -116,6 +116,23 @@ pub async fn keep_less(
 // (`limits.retention.unclaimed_upload_hours`; RS-137, MEMBER-SITES.md §7), so a draft link
 // can't park files.
 
+/// What uploads and unsent letters left on the disk when the last server stopped. Only at start,
+/// before any request: later these belong to uploads still running. Returns how many files went.
+pub async fn after_a_restart(state: &crate::state::AppState) -> Result<u64, StoreError> {
+    let objects = state.0.config.data_dir.join("objects");
+    let mut gone = tokio::task::spawn_blocking(move || Store::clear_unfinished(&objects))
+        .await
+        .map_err(std::io::Error::other)
+        .flatten()
+        .map_err(StoreError::from)?;
+    let store = state.store().await;
+    for (key, _) in store.list(Namespace::Stash, "").await? {
+        store.delete(Namespace::Stash, &key).await?;
+        gone += 1;
+    }
+    Ok(gone)
+}
+
 /// Most stored objects one sweep deletes; the rest wait for the next hour.
 const SITE_SWEEP_BATCH: i64 = 1000;
 

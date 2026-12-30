@@ -158,11 +158,12 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
 }
 
 /// The member's private events still stored in the open: on their own calendar, not public and
-/// shared with nobody. `?1` is the member.
+/// shared with nobody (a link that ended opens nothing). `?1` is the member.
 const OPEN: &str = "FROM events e WHERE e.project = 'me:' || ?1 AND e.created_by = ?1
       AND e.visibility != 'public'
       AND NOT EXISTS (SELECT 1 FROM shares s
-                       WHERE s.object_kind = 'event' AND s.object_id = CAST(e.id AS TEXT))";
+                       WHERE s.object_kind = 'event' AND s.object_id = CAST(e.id AS TEXT)
+                         AND (s.expires_at IS NULL OR s.expires_at > unixepoch()))";
 
 fn said(body: impl Into<String>) -> Response {
     let mut r = crate::util::json(StatusCode::OK, body.into());

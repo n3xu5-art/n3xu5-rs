@@ -49,6 +49,9 @@ impl From<sqlx::Error> for AppError {
 
 impl From<n3xu5_store::StoreError> for AppError {
     fn from(e: n3xu5_store::StoreError) -> AppError {
+        if e.is_full() {
+            return crate::disk::full();
+        }
         AppError::Internal(format!("store: {e}"))
     }
 }

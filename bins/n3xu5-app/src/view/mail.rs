@@ -7,7 +7,7 @@ use n3xu5_core::words::{self, size};
 use n3xu5_member::{Letter, MailAct, MailFolder, address_of, civil, name_of};
 
 use super::{
-    ALL, dim, field, focus_first, line, line_to, main_button, row, search, with_clipboard,
+    ALL, dim, field, focus_first, line, line_to, main_button, markdown, row, search, with_clipboard,
 };
 use crate::app::App;
 use crate::look;
@@ -223,6 +223,14 @@ fn read(app: &mut App, ui: &mut Ui) {
         return;
     };
     ui.horizontal(|ui| {
+        let name = if app.mail.markdown {
+            words::SHOW_PLAIN_TEXT
+        } else {
+            words::RENDER_MARKDOWN
+        };
+        if ui.button(name).clicked() {
+            app.mail.markdown = !app.mail.markdown;
+        }
         if app.mail.folder == MailFolder::Trash {
             if ui.button(words::RESTORE).clicked() {
                 app.mark(vec![id], MailAct::Restore);
@@ -270,7 +278,11 @@ fn read(app: &mut App, ui: &mut Ui) {
                 });
             }
             ui.separator();
-            ui.add(egui::Label::new(letter.body.trim_end()).wrap());
+            if app.mail.markdown {
+                markdown::show(ui, &letter.body);
+            } else {
+                ui.add(egui::Label::new(letter.body.trim_end()).wrap());
+            }
             let links = links_in(&letter.body);
             if !links.is_empty() {
                 ui.add_space(12.0);

@@ -2,7 +2,7 @@ import { decrypt, readMessage } from '/openpgp.min.mjs';
 import { renderMarkdown } from '/md.mjs';
 import { showTimes } from '/datefmt.mjs';
 import { whenUnlocked } from '/unlock.mjs';
-import { NO_SUBJECT, SAVE, splitLinks } from '/words.mjs';
+import { NO_SUBJECT, RENDER_MARKDOWN, SAVE, SHOW_PLAIN_TEXT, splitLinks } from '/words.mjs';
 const unlocked = [];   // the data private key, once the shared unlock prompt (/unlock.mjs) opens it
 const mail = document.getElementById('mail');
 const msgRead = document.getElementById('msg-read');
@@ -154,7 +154,7 @@ const fmtBtn = document.getElementById('msg-fmt');
 const msgMd = document.getElementById('msg-md');
 function showFormat(md) {
   fmtBtn.setAttribute('aria-pressed', md ? 'true' : 'false');
-  fmtBtn.textContent = md ? 'show plain text' : 'render Markdown';
+  fmtBtn.textContent = md ? SHOW_PLAIN_TEXT : RENDER_MARKDOWN;
   msgBody.hidden = md;
   msgMd.hidden = !md;
   // renderMarkdown() escapes all input first and emits a fixed tag set, so this is safe.

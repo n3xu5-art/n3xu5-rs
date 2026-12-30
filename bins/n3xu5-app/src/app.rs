@@ -79,6 +79,8 @@ pub struct Mail {
     pub chosen: Option<i64>,
     /// `None` while the chosen letter is on its way.
     pub opened: Option<(Opened, Vec<Attachment>)>,
+    /// The open letter shows as Markdown.
+    pub markdown: bool,
     pub writing: Option<Writing>,
     /// The letter being written waits while another is read.
     pub aside: bool,
@@ -794,12 +796,14 @@ impl App {
         self.mail.aside = true;
         self.mail.chosen = Some(id);
         self.mail.opened = None;
+        self.mail.markdown = false;
         self.ask(Ask::Letter(id));
     }
 
     pub fn close_letter(&mut self) {
         self.mail.chosen = None;
         self.mail.opened = None;
+        self.mail.markdown = false;
     }
 
     fn mark_here(&mut self, ids: &[i64], act: MailAct) {

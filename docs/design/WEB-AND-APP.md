@@ -49,7 +49,7 @@ request, or a short row of them.
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a message from the app. Done. | app |
-| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar: done. Then oldest first, and Markdown. | app |
+| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar, Markdown in a message: done. Then oldest first, and Markdown while you write. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen, and a bar and a stop for uploads. Done. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). Then the sealed events in the same month. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
@@ -126,7 +126,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Only unread | a tab with a number | a box to tick, the number is on the tab "Mail" | same | | |
 | Oldest first | yes | no | gap | W-7 | |
 | Read a message | opens beside the list; on a small screen, or with scripts off, not beside it | opens beside the list | same | | `/api/mail/obj` `/api/mail/read` `Ask::Letter` |
-| Markdown in a message | "render Markdown" shows it | plain text only | gap | W-7 | |
+| Markdown in a message | "render Markdown" shows it | the same; a link also shows its address | same | | |
 | Links in a message | in the text, with the whole address | a list of links under the message, with the whole address | same | | `Ask::Link` |
 | Files in a message | save each one | the same | same | | `/api/mail/attachments` `Ask::SaveAttachment` |
 | Mark read, mark unread, trash, restore | one or many | the same; also "select all", "select none" and "undo" | same | | `Ask::Mark` |

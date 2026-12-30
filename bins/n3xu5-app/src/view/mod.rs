@@ -4,6 +4,7 @@
 mod calendar;
 mod files;
 mod mail;
+mod markdown;
 mod start;
 
 use egui::{

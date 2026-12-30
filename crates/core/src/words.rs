@@ -44,6 +44,8 @@ words! {
     LOOK_AT_OLDER = "look at older messages";
     ATTACH_FILES = "attach files";
     REPLY = "reply";
+    RENDER_MARKDOWN = "render Markdown";
+    SHOW_PLAIN_TEXT = "show plain text";
     MARK_READ = "mark read";
     MARK_UNREAD = "mark unread";
     TO = "to";

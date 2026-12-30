@@ -608,6 +608,28 @@ fn letters_are_found_by_sender_and_subject() {
 }
 
 #[test]
+fn a_letter_shows_as_markdown_when_they_ask() {
+    let mut w = home();
+    w.state_mut().open_letter(2);
+    asked(&mut w);
+    let letter = Opened {
+        body: "**Bold** and [a place](https://x.example/a)".to_string(),
+        ..Opened::default()
+    };
+    answer(&mut w, Ask::Letter(2), Answer::Letter(2, letter, vec![]));
+    assert!(says(&w, "**Bold** and [a place]"));
+    press(&mut w, "render Markdown");
+    assert!(says(&w, "Bold and a place (https://x.example/a)"));
+    assert!(!says(&w, "**Bold**"));
+    press(&mut w, "show plain text");
+    assert!(says(&w, "**Bold**"));
+    // The next letter begins as plain text.
+    press(&mut w, "render Markdown");
+    w.state_mut().open_letter(1);
+    assert!(!w.state().mail.markdown);
+}
+
+#[test]
 fn many_letters_at_a_time() {
     let mut w = home();
     let pick = |w: &mut Window, subject: &str| {

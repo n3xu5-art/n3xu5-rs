@@ -49,8 +49,7 @@ Each line is one small pull request or a short row of them. Do them in this orde
 | **D-8** | Folder sync, on top of D-6. | work in a normal folder |
 | **D-9** | Sent mail, files in letters, import, sessions that last longer on a member's own computer, and keys made in the app. | leave Proton |
 
-D-1 to D-4 give a build that a tester can use. The files in that build must still be smaller than
-100 MB, and the download page must say so.
+D-1 to D-4 give a build that a tester can use.
 
 ## 3. The toolkit changes from `iced` to `egui`
 
@@ -81,19 +80,48 @@ thread, and that the state can be tested with no server and no window.
 - The app shows the mail trash, letters older than the 200 newest, and old events of other people only after the
   server has the change that came with this window. With an older server, the app says so for the trash.
 
-## 4. Big files: the shape (design comes before code)
+## 4. Big files: a folder of parts and a list
 
-Today a file is one sealed piece: `IV || AES-256-GCM(data key, body)`. A reader must hold all of it before
-it can trust one byte. That cannot work for a film or a disk image, so D-6 needs a second file format:
+A file of up to 96 MB goes in one sealed piece, as before. The app and the browser open it. A larger file
+is a Drive folder with the file's name. In the folder:
 
-- a file in parts, each part sealed alone, with its place and "this is the last part" inside the seal, so
-  nobody can move, drop or repeat a part. We take a published construction (STREAM, as `age` uses) and do
-  not make our own;
-- a new key for each file, sealed under the data key;
-- an upload that the server knows by an id. The app asks which parts arrived, and it sends the others;
-- old files stay as they are, and the browser learns to read the new format before the app writes it.
+- **the parts**: 64 MB each. Each part is an ordinary sealed file, `IV || AES-256-GCM(data key, body)`. Its
+  sealed name has its place and the SHA-256 of what is in it;
+- **the list**: a small sealed file that goes up last. It has the size of the file and the SHA-256 of each
+  part, in order.
 
-This is cryptography. A separate reviewer reads it before it merges (`AGENTS.md`).
+The app shows such a folder as one file. The code is `crates/member/src/parts.rs`.
+
+**What this gives:**
+
+- *No new cipher, key or server change.* The seal is the one that each Drive file has now. Quota, trash,
+  restore, move and the B2 design (#150) work with no change.
+- *A break or a stop costs one part at most.* The parts that are there say where to continue. The member
+  uploads the same file to the same folder again, and only the missing parts go. The app needs no record
+  of its own, so this also works after a new installation or on a different computer.
+- *One part in memory*, not the full file. A download writes each part to disk after the check.
+- *Nobody can change, move, repeat or remove a part.* The app checks each part against the list, and the list
+  is sealed. A file with no list is not finished, and the app says so.
+
+**What it does not give:**
+
+- A person who controls the server can give back an older version of a file, or one full file of the member in
+  the place of a different one. This is also true for the small files of today. The fix is one for all files: the
+  number of the file inside the seal.
+- The server sees the number of parts and their size. Today it sees the size of each file.
+- The browser shows a folder with parts in it, not a file. The name of the list tells the member to use the app.
+  `drive.mjs` learns the format in a later change.
+
+An earlier plan here had a new format with a key for each file and the STREAM construction. The seal of #152
+uses that between the server and B2. For a file in parts it gives nothing more to the member, and it needs new
+code in the browser and at the server before the first large file can go.
+
+**For the operator:** 2 TB is about 32,000 parts, and `limits.files.max_files` is 10,000 for each member. Row 89
+or 90 must raise it for a member who pays for space.
+
+**For the reviewer** (`AGENTS.md`: cryptography has a separate review before it merges): the data key seals one
+more message for each 64 MB, each with a random IV of 96 bits. At 2 TB this is about 65,000 messages with the
+names. The limit for random IVs is 2³².
 
 ## 5. Decisions for Nova
 

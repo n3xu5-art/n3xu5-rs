@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Attachment, Calendar, Canceller, Drive, Endpoints, Event, Item, Keep, Kept, Letter, MailAct,
-    MailFolder, Member, MemberError, Opened, Progress, SignIn, Unlocked, open_in_browser,
-    safe_file_name, write_new_file,
+    Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Item, Keep, Kept, Letter,
+    MailAct, MailFolder, Member, MemberError, Opened, Progress, SignIn, Unlocked, WHOLE,
+    open_in_browser, safe_file_name, write_new_file,
 };
 
 /// What the window asks for.
@@ -48,7 +48,7 @@ pub enum Ask {
     /// The system's window to choose files in, for a folder.
     ChooseFiles(Option<i64>),
     Upload(PathBuf, Option<i64>, Arc<Progress>),
-    Download(i64, String, Arc<Progress>),
+    Download(File, Arc<Progress>),
     Calendar(i64, i64),
     SaveEvent(Option<Kept>, Event, bool),
     DeleteEvent(Kept),
@@ -116,8 +116,10 @@ struct Shared {
     zone: TimeZone,
     session: Mutex<Option<Session>>,
     signing_in: Mutex<Option<Canceller>>,
-    /// The server takes one upload at a time from a member.
-    uploads: Mutex<()>,
+    /// One small and one large file at a time are read into memory, so a large one that takes a
+    /// day keeps no small one waiting: the parts take turns with it.
+    uploads: [Mutex<()>; 2],
+    downloads: Mutex<()>,
 }
 
 fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -154,7 +156,8 @@ impl Work {
                 zone,
                 session: Mutex::new(None),
                 signing_in: Mutex::new(None),
-                uploads: Mutex::new(()),
+                uploads: Default::default(),
+                downloads: Default::default(),
             })),
             send,
             receive,
@@ -354,17 +357,16 @@ impl Shared {
             }
             Ask::ChooseFiles(_) => Answer::Nothing,
             Ask::Upload(path, folder, progress) => {
-                let _turn = held(&self.uploads);
+                let _turn = held(&self.uploads[usize::from(size_of(path)? > WHOLE)]);
                 if progress.stopped() {
                     return Err(Trouble::Said("You stopped it.".to_string()));
                 }
-                let (name, bytes) = read_file(path)?;
-                self.open()?.upload(&name, &bytes, *folder, progress)?;
+                self.open()?.send_path(path, *folder, progress)?;
                 Answer::Uploaded
             }
-            Ask::Download(id, name, progress) => {
-                let bytes = self.open()?.download(*id, progress)?;
-                Answer::Saved(save(name, &bytes)?)
+            Ask::Download(file, progress) => {
+                let _turn = file.parts.as_ref().map(|_| held(&self.downloads));
+                Answer::Saved(self.open()?.save_into(file, &downloads()?, progress)?)
             }
             Ask::Calendar(from, to) => {
                 Answer::Calendar(*from, self.open()?.calendar(*from, *to, &self.zone)?)
@@ -399,33 +401,21 @@ fn forum(site: &str) -> String {
     }
 }
 
-/// The server's default limit on one file. A file is still sealed whole, so this is also what
-/// keeps it out of memory; `docs/design/DESKTOP.md` D-6 lifts both.
-pub const MOST_BYTES: u64 = 100 * 1000 * 1000;
-
-fn read_file(path: &Path) -> Result<(String, Vec<u8>), Trouble> {
-    let said = |why: String| Trouble::Said(why);
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
-        said(format!(
-            "The app cannot use the name of {}.",
-            path.display()
-        ))
-    })?;
-    let cannot = |e: std::io::Error| said(format!("The app cannot read {name}: {e}"));
-    let meta = std::fs::metadata(path).map_err(cannot)?;
+fn size_of(path: &Path) -> Result<u64, Trouble> {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let name = name.to_string_lossy();
+    let meta = std::fs::metadata(path)
+        .map_err(|e| Trouble::Said(format!("The app cannot read {name}: {e}")))?;
     if meta.is_dir() {
-        return Err(said(format!("{name} is a folder. Choose the files in it.")));
-    }
-    if meta.len() > MOST_BYTES {
-        return Err(said(format!(
-            "{name} is too large. A file can have 100 MB at this time."
+        return Err(Trouble::Said(format!(
+            "{name} is a folder. Choose the files in it."
         )));
     }
-    Ok((name.to_string(), std::fs::read(path).map_err(cannot)?))
+    Ok(meta.len())
 }
 
-/// Into the member's Downloads, beside whatever is there already.
-fn save(name: &str, bytes: &[u8]) -> Result<PathBuf, Trouble> {
+/// The member's Downloads folder.
+fn downloads() -> Result<PathBuf, Trouble> {
     let home = ["HOME", "USERPROFILE"]
         .iter()
         .find_map(|k| std::env::var_os(k).filter(|v| !v.is_empty()));
@@ -434,7 +424,12 @@ fn save(name: &str, bytes: &[u8]) -> Result<PathBuf, Trouble> {
         .join("Downloads");
     std::fs::create_dir_all(&dir)
         .map_err(|e| Trouble::Said(format!("The app cannot use {}: {e}", dir.display())))?;
-    Ok(write_new_file(&dir, &safe_file_name(name), bytes)?)
+    Ok(dir)
+}
+
+/// Into Downloads, beside whatever is there already.
+fn save(name: &str, bytes: &[u8]) -> Result<PathBuf, Trouble> {
+    Ok(write_new_file(&downloads()?, &safe_file_name(name), bytes)?)
 }
 
 fn show_folder(path: &Path) -> Result<(), Trouble> {
@@ -467,7 +462,7 @@ mod tests {
     fn a_file_that_cannot_go_says_why() {
         let dir = std::env::temp_dir().join(format!("n3xu5-work-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let said = |path: &Path| match read_file(path) {
+        let said = |path: &Path| match size_of(path) {
             Err(Trouble::Said(why)) => why,
             _ => panic!("{} was read", path.display()),
         };
@@ -475,13 +470,8 @@ mod tests {
         assert!(said(&dir.join("gone")).contains("cannot read gone"));
         let big = dir.join("big.bin");
         let file = std::fs::File::create(&big).unwrap();
-        file.set_len(MOST_BYTES + 1).unwrap();
-        assert!(said(&big).contains("too large"));
         file.set_len(3).unwrap();
-        assert_eq!(
-            read_file(&big).unwrap(),
-            ("big.bin".to_string(), vec![0; 3])
-        );
+        assert!(matches!(size_of(&big), Ok(3)));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

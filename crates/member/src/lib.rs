@@ -14,6 +14,7 @@ mod calendar;
 mod drive;
 mod keep;
 mod mail;
+mod parts;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read as _, Write as _};
@@ -30,6 +31,7 @@ pub use calendar::{Calendar, Event, Happening, Kept, REPEATS, civil, seconds};
 pub use drive::{Drive, File, Folder, Item, Progress};
 pub use keep::Keep;
 pub use mail::{Letter, MailAct, MailFolder, Opened, PAGE as MAIL_PAGE, address_of, name_of};
+pub use parts::{PART, Parts, WHOLE};
 
 /// The public client native apps sign in as.
 const CLIENT_ID: &str = "n3x";
@@ -49,6 +51,9 @@ pub enum MemberError {
     /// Nothing answered. What was kept is still there for the next try.
     #[error("The app cannot reach {0}. Check your connection, then try again.")]
     Offline(String),
+    /// It answers, but not to this now: another upload of theirs runs, or too much came at once.
+    #[error("n3xu5 is busy: {0}")]
+    Busy(String),
     /// A browser makes a member's keys the first time they open mail or Drive, and that hasn't
     /// happened yet, so there is nothing a password could open.
     #[error("Your keys do not exist yet. Open your mail in a browser one time to make them.")]
@@ -496,15 +501,21 @@ impl Member {
         if status.is_success() {
             return Ok(response);
         }
+        // What stands in front of a server that is being restarted.
+        if matches!(status.as_u16(), 502..=504) {
+            return Err(MemberError::Offline(host_of(&self.eps.site).to_string()));
+        }
         let said = response
             .text()
             .ok()
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
             .and_then(|v| v["error"].as_str().map(str::to_string));
         let page = path.split('?').next().unwrap_or(path);
-        Err(fail(said.unwrap_or_else(|| {
-            format!("n3xu5 answered {status} to {page}")
-        })))
+        let said = said.unwrap_or_else(|| format!("n3xu5 answered {status} to {page}"));
+        Err(match status.as_u16() {
+            429 => MemberError::Busy(said),
+            _ => fail(said),
+        })
     }
 
     fn url(&self, path: &str) -> String {
@@ -630,6 +641,7 @@ impl Member {
             info,
             udk,
             outsides: Default::default(),
+            uploads: Default::default(),
         }
     }
 
@@ -745,6 +757,8 @@ pub struct Unlocked {
     udk: [u8; 32],
     /// The sender and subject of each letter opened so far.
     outsides: std::sync::Mutex<BTreeMap<i64, (String, String)>>,
+    /// The server takes one upload at a time from a member.
+    uploads: std::sync::Mutex<()>,
 }
 
 impl Unlocked {
@@ -908,6 +922,7 @@ mod tests {
             info: KeyInfo::default(),
             udk: [0u8; 32],
             outsides: Default::default(),
+            uploads: Default::default(),
         }
     }
 
@@ -952,21 +967,24 @@ mod tests {
         let e = member(eps).session_key().expect_err("no session");
         assert!(matches!(e, MemberError::SignedOut), "{e}");
 
-        let (eps, _) = site_answering("502 Bad Gateway", "<html>");
-        let e = unlocked(eps)
-            .upload("a secret name", b"x", None, &Default::default())
-            .err()
-            .unwrap();
+        let upload = |status, body| {
+            let (eps, _) = site_answering(status, body);
+            let sent = unlocked(eps).upload("a secret name", b"x", None, &Default::default());
+            sent.unwrap_err()
+        };
+        // What stands before a server that restarts, and a server that wants one thing at a time:
+        // a large upload waits for both.
+        let e = upload("502 Bad Gateway", "<html>");
+        assert!(matches!(e, MemberError::Offline(_)), "{e}");
+        let e = upload("429 Too Many Requests", r#"{"error":"one at a time"}"#);
+        assert!(matches!(e, MemberError::Busy(_)), "{e}");
+
+        let e = upload("500 Internal Server Error", "<html>");
         assert_eq!(
             e.to_string(),
-            "n3xu5 answered 502 Bad Gateway to /api/files"
+            "n3xu5 answered 500 Internal Server Error to /api/files"
         );
-
-        let (eps, _) = site_answering("413 Payload Too Large", r#"{"error":"over quota"}"#);
-        let e = unlocked(eps)
-            .upload("big", b"x", None, &Default::default())
-            .err()
-            .unwrap();
+        let e = upload("413 Payload Too Large", r#"{"error":"over quota"}"#);
         assert_eq!(e.to_string(), "over quota");
     }
 

@@ -3,7 +3,10 @@
 #[path = "../examples/playground/server.rs"]
 mod server;
 
-use std::sync::Arc;
+use std::io::{Read as _, Write as _};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use n3xu5_member::{
@@ -194,6 +197,148 @@ fn files(me: &Unlocked) {
     me.trash(item).unwrap();
     me.restore(item).unwrap();
     assert_eq!(find("2027"), Some((Item::Folder(year), None, false)));
+}
+
+/// A connection to `port` that breaks after each of `breaks` more bytes went up.
+fn bad_line(port: u16, breaks: Arc<Mutex<Vec<usize>>>) -> u16 {
+    let listener = TcpListener::bind("127.0.0.2:0").unwrap();
+    let here = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for up in listener.incoming().map_while(Result::ok) {
+            let down = TcpStream::connect(("127.0.0.2", port)).unwrap();
+            let (mut from, mut to) = (down.try_clone().unwrap(), up.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut from, &mut to);
+                let _ = to.shutdown(Shutdown::Both);
+            });
+            let breaks = breaks.clone();
+            std::thread::spawn(move || {
+                let (mut up, mut down) = (up, down);
+                let mut buf = [0; 4096];
+                while let Ok(n @ 1..) = up.read(&mut buf) {
+                    if let Some(left) = breaks.lock().unwrap().last_mut() {
+                        *left = left.saturating_sub(n);
+                    }
+                    let broken = breaks.lock().unwrap().pop_if(|left| *left == 0).is_some();
+                    if broken || down.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+                let _ = up.shutdown(Shutdown::Both);
+                let _ = down.shutdown(Shutdown::Both);
+            });
+        }
+    });
+    here
+}
+
+#[test]
+fn a_large_file_goes_in_parts_over_a_bad_line() {
+    const PART: u64 = 100_000;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (port, _, _) = runtime.block_on(server::serve(0, true)).unwrap();
+    let breaks = Arc::new(Mutex::new(Vec::new()));
+    let line = bad_line(port, breaks.clone());
+    let eps = Endpoints::new(
+        &format!("http://127.0.0.2:{line}"),
+        &format!("http://127.0.0.1:{port}"),
+    );
+    let home = std::env::temp_dir().join(format!("n3xu5-parts-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let member = sign_in(&eps, &Keep::in_folder(&eps.site, home.join("keep")));
+    let me = member.unlock(server::PASSWORD).unwrap();
+
+    let body: Vec<u8> = (0..262_500u32).flat_map(u32::to_le_bytes).collect();
+    let film = home.join("film.mkv");
+    std::fs::write(&film, &body).unwrap();
+    let find = || {
+        let drive = me.drive().unwrap();
+        let mut films = drive.files.into_iter();
+        let film = films.find(|f| f.name.as_deref() == Some("film.mkv") && !f.trashed);
+        assert!(
+            drive
+                .folders
+                .iter()
+                .all(|f| f.name.as_deref() != Some("film.mkv"))
+        );
+        film
+    };
+
+    // The member stops it, then starts it again: what is there does not go again.
+    let up = Arc::new(Progress::default());
+    let watch = up.clone();
+    let stopper = std::thread::spawn(move || {
+        while watch.so_far().0 < 3 * PART {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        watch.stop();
+    });
+    let said = me.upload_in_parts(&film, None, &up, PART).unwrap_err();
+    assert_eq!(said.to_string(), "You stopped it.");
+    stopper.join().unwrap();
+    let half = find().expect("a part of it is there");
+    assert!(!half.parts.as_ref().unwrap().finished());
+    assert!((1..body.len() as i64).contains(&half.size), "{}", half.size);
+    let said = me.save_into(&half, &home, &up).unwrap_err().to_string();
+    assert!(said.contains("not finished"), "{said}");
+
+    // Then the connection breaks two times, in a part and in the list after them.
+    let left = body.len() - half.size as usize;
+    *breaks.lock().unwrap() = vec![250_000.min(left / 2), 150_000.min(left / 4)];
+    let used = me.drive().unwrap().used;
+    let up = Arc::new(Progress::default());
+    me.upload_in_parts(&film, None, &up, PART).unwrap();
+    assert!(breaks.lock().unwrap().is_empty(), "the line broke");
+    assert_eq!(up.so_far(), (body.len() as u64, body.len() as u64));
+    let whole = find().unwrap();
+    assert_eq!((whole.id, whole.size), (half.id, body.len() as i64));
+    assert!(whole.parts.as_ref().unwrap().finished());
+    let sent = me.drive().unwrap().used - used;
+    assert!(
+        (left as i64..left as i64 + 3000).contains(&sent),
+        "only the missing parts went: {sent} for {left}"
+    );
+
+    // Down again, with a stop between; a second copy goes beside the first.
+    let down = Arc::new(Progress::default());
+    let watch = down.clone();
+    let stopper = std::thread::spawn(move || {
+        while watch.so_far().0 < 3 * PART {
+            std::thread::sleep(Duration::from_micros(100));
+        }
+        watch.stop();
+    });
+    let to = home.join("saved");
+    std::fs::create_dir_all(&to).unwrap();
+    let first = me.save_into(&whole, &to, &down);
+    stopper.join().unwrap();
+    assert!(first.is_err());
+    let names = |dir: &std::path::Path| -> Vec<String> {
+        let all = std::fs::read_dir(dir).unwrap();
+        let mut all: Vec<_> = all
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        all.sort();
+        all
+    };
+    assert!(names(&to)[0].ends_with(".unfinished"), "{:?}", names(&to));
+    for expected in ["film.mkv", "film (1).mkv"] {
+        let saved = me.save_into(&whole, &to, &Default::default()).unwrap();
+        assert_eq!(saved, to.join(expected));
+        assert!(std::fs::read(saved).unwrap() == body, "the same bytes");
+    }
+    assert_eq!(names(&to), ["film (1).mkv", "film.mkv"]);
+
+    // The member renames it, moves it, and puts it in the trash, as one file.
+    let item = whole.item();
+    let place = me.new_folder("films", None).unwrap();
+    me.move_to(item, Some(place)).unwrap();
+    assert_eq!(find().unwrap().folder, Some(place));
+    me.trash(item).unwrap();
+    assert!(find().is_none());
+    me.restore(item).unwrap();
+    assert!(find().unwrap().parts.unwrap().finished());
+    std::fs::remove_dir_all(home).unwrap();
 }
 
 fn today(me: &Unlocked) -> Calendar {

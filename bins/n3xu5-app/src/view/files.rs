@@ -106,6 +106,7 @@ const HEIGHT: f32 = 36.0;
 /// What a line needs, whether it's a folder or a file.
 struct Line {
     item: Item,
+    folder: bool,
     name: String,
     size: String,
     day: String,
@@ -113,7 +114,7 @@ struct Line {
 
 enum Do {
     Open(Item),
-    Download(i64),
+    Download(Item),
     Rename(Item, String),
     Move(Item),
     Trash(Item),
@@ -146,6 +147,7 @@ fn list(app: &mut App, ui: &mut Ui) {
         .iter()
         .map(|f| Line {
             item: Item::Folder(f.id),
+            folder: true,
             name: shown_name(&f.name),
             size: String::new(),
             day: String::new(),
@@ -153,10 +155,14 @@ fn list(app: &mut App, ui: &mut Ui) {
         .chain(files.iter().map(|f| {
             let day = civil(f.uploaded_at, &app.zone);
             Line {
-                item: Item::File(f.id),
+                item: f.item(),
+                folder: false,
                 name: shown_name(&f.name),
                 size: size(f.size),
-                day: day.map_or_else(String::new, |t| t.strftime("%b %-d, %Y").to_string()),
+                day: match &f.parts {
+                    Some(p) if !p.finished() => "Not finished".to_string(),
+                    _ => day.map_or_else(String::new, |t| t.strftime("%b %-d, %Y").to_string()),
+                },
             }
         }))
         .collect();
@@ -170,13 +176,12 @@ fn list(app: &mut App, ui: &mut Ui) {
             }
         });
     match what {
-        Some(Do::Open(Item::Folder(id))) => {
-            app.files.folder = Some(id);
-            app.files.find.clear();
-        }
-        Some(Do::Open(Item::File(id)) | Do::Download(id)) => {
-            if let Some(f) = files.iter().find(|f| f.id == id) {
+        Some(Do::Open(item) | Do::Download(item)) => {
+            if let Some(f) = files.iter().find(|f| f.item() == item) {
                 app.download(f);
+            } else if let Item::Folder(id) = item {
+                app.files.folder = Some(id);
+                app.files.find.clear();
             }
         }
         Some(Do::Rename(item, name)) => {
@@ -195,7 +200,7 @@ fn list(app: &mut App, ui: &mut Ui) {
 
 fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
     let mut what = None;
-    let folder = matches!(l.item, Item::Folder(_));
+    let folder = l.folder;
     let kind = if folder { "Folder" } else { "File" };
     ui.horizontal(|ui| {
         let menu = 84.0;
@@ -231,10 +236,8 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
             return;
         }
         let more = ui.menu_button("More", |ui| {
-            if let Item::File(id) = l.item
-                && ui.button("Download").clicked()
-            {
-                what = Some(Do::Download(id));
+            if !folder && ui.button("Download").clicked() {
+                what = Some(Do::Download(l.item));
             }
             if ui.button("Rename").clicked() {
                 what = Some(Do::Rename(l.item, l.name.clone()));
@@ -384,7 +387,13 @@ pub fn transfers(app: &mut App, ui: &mut Ui) {
                                 RichText::new(format!("{verb} of {} failed. {why}", t.name))
                                     .color(color),
                             ),
+                            None if t.progress.stopped() => {
+                                ui.label(format!("{verb}: {} stops", t.name))
+                            }
                             None if whole == 0 => ui.label(format!("{verb}: {} waits", t.name)),
+                            None if t.progress.waiting() => {
+                                ui.label(format!("{verb}: {} waits for the connection", t.name))
+                            }
                             None => ui.label(format!("{verb}: {}", t.name)),
                         };
                     });

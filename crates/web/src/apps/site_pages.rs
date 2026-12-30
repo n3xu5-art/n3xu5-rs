@@ -399,7 +399,11 @@ async fn site_page(
     if held {
         body.push_str("<p class=\"err\">This site is held while a report about it is dealt with. Nothing on it can be made live or deleted.</p>");
     } else if super::safety::site_hidden(&db, s.id).await? {
-        body.push_str("<p class=\"err\">An admin hid this site after a report. Nobody sees it at its address. You can still change or delete it, and <a href=\"/support\">write to us</a> about it.</p>");
+        body.push_str("<p class=\"err\">This site is hidden after a report. Nobody sees it at its address. You can still change or delete it. If the report is wrong, <a href=\"/support\">write to us</a>.</p>");
+    }
+    let blocked = super::intimate::blocked_on(&db, s.id).await?;
+    if blocked > 0 {
+        body.push_str(&format!("<p class=\"err\">Images of this site that are hidden after a report: {blocked}. Nobody sees them. If the report is wrong, <a href=\"/support\">write to us</a>.</p>"));
     }
     body.push_str(&format!(
         "<p>Live address: <a href=\"{a}\">{a}</a>. You're {}.</p>",

@@ -121,6 +121,13 @@ fn bar(app: &mut App, ui: &mut Ui) {
                 if ui.button("Account settings in the browser").clicked() {
                     app.ask(Ask::Page("/account"));
                 }
+                if ui
+                    .button("Report a problem or an image")
+                    .on_hover_text("Opens the report page in your browser")
+                    .clicked()
+                {
+                    app.ask(Ask::Page("/report"));
+                }
                 if ui.button("Lock").clicked() {
                     app.ask(Ask::Lock);
                 }

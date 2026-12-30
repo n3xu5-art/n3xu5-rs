@@ -120,7 +120,7 @@ You'll need a second person or a second account for steps 7 to 10, ideally on an
 1. `/report`. **Expect:** "choose one" selected, nothing urgent pre-chosen, and the warning never
    to attach abusive images.
 2. Send a report with kind **spam** and where `testrun, please ignore`. **Expect:** "report sent"
-   and a private link. (Don't pick child abuse or trafficking: those page you through ntfy.)
+   and a private link. (Don't pick child abuse, an intimate image or trafficking: those page you through ntfy.)
 3. As admin later, check the ticket arrived in the support queue.
 
 ## 9. Phone and Tor (5 min)

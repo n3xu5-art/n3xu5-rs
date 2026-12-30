@@ -256,8 +256,12 @@ pub struct AbuseLimits {
     pub window_days: i64,
     /// Days old a reporter's account must be for the report to count.
     pub reporter_min_age_days: i64,
-    /// Things one CSAM report may name and still have them held automatically.
+    /// Things one CSAM report may name and still have them held automatically, and addresses in one
+    /// report of an intimate image.
     pub max_auto_holds: usize,
+    /// Things hidden by machine after reports of intimate images, with no decision yet. From this many
+    /// on, a new report hides nothing for 36 hours, unless an admin decides.
+    pub max_hidden_waiting: i64,
 }
 
 impl Default for AbuseLimits {
@@ -267,6 +271,7 @@ impl Default for AbuseLimits {
             window_days: 30,
             reporter_min_age_days: 7,
             max_auto_holds: 5,
+            max_hidden_waiting: 20,
         }
     }
 }

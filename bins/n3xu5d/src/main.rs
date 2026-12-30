@@ -113,6 +113,10 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn keep_less(state: &AppState) {
+    match n3xu5_web::apps::intimate::remind(state).await {
+        Ok(n) => tracing::debug!("sent {n} alarms for reports with a limit of 48 hours"),
+        Err(e) => tracing::error!(error = ?e, "alarms for reports with a limit of 48 hours failed"),
+    }
     let keep = &state.0.config.limits.retention;
     match n3xu5_web::purge::keep_less(&state.db().await, keep).await {
         Ok(n) => tracing::debug!("{n} rows kept no longer than needed"),

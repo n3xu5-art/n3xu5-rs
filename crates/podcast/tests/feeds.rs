@@ -136,7 +136,7 @@ fn titles_are_one_line_of_words() {
         ("AT&amp;T", "AT&T"),
         ("AT&T & Co", "AT&T & Co"),             // nobody escaped it
         ("Tom &amp;amp; Jerry", "Tom & Jerry"), // escaped two times
-        ("<![CDATA[Caf&eacute; <b>one</b>]]>", "Café one"),
+        ("<![CDATA[&eacute;t&eacute; <b>one</b>]]>", "été one"),
         ("&lt;script&gt;alert(1)&lt;/script&gt;x", "x"),
         ("a &lt; b", "a < b"),
         ("  one\n\t two  ", "one two"),

@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 381 (381 distinct method/path pairs)
+- **Registrations:** 382 (382 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -181,7 +181,8 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/canary` | `canary` | `crates/web/src/apps/canary.rs:27` | site |
 | GET | `/canary.asc` | `canary_signed` | `crates/web/src/apps/canary.rs:28` | site |
 | GET | `/canary/archive` | `archive` | `crates/web/src/apps/canary.rs:30` | site |
-| GET | `/canary/archive/keys/{name}` | `archive_key` | `crates/web/src/apps/canary.rs:32` | site |
+| GET | `/canary/archive/keys/{name}` | `archive_key` | `crates/web/src/apps/canary.rs:33` | site |
+| GET | `/canary/archive/server/{name}` | `archive_server_file` | `crates/web/src/apps/canary.rs:32` | site |
 | GET | `/canary/archive/{name}` | `archive_file` | `crates/web/src/apps/canary.rs:31` | site |
 | GET | `/canary/key.asc` | `canary_key` | `crates/web/src/apps/canary.rs:29` | site |
 | ANY | `/chat` | `page` | `crates/web/src/apps/chat.rs:23` | site |

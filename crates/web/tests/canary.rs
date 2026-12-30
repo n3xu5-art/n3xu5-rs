@@ -159,6 +159,7 @@ async fn the_archive_shows_and_serves_the_files_of_the_repository() {
         "/canary/archive/nothing.asc",
         "/canary/archive/README.md",
         "/canary/archive/2026-11-04.lost",
+        "/canary/archive/server/2026-12-30T184654Z.asc",
         "/canary/archive/keys",
         "/canary/archive/..%2fMANIFEST.json",
         "/canary/archive/keys%2fA4BEA877ADB2D1D4A4EED46B8445E40CDA72A613.asc",

@@ -11,9 +11,13 @@ between two of them.
 
 Rules:
 
-- Do not change or delete a signed canary or a key. The `canary-archive` workflow refuses a pull request that does this.
-- Do not add a canary by hand. Each day, the workflow gets the canary from the site and adds it if it is new. It adds a file only if
-  a key in `keys/` signed it. The server cannot add a different text here, because it does not have the private key.
+- Do not change or delete a signed canary, and do not delete a key. The `canary-archive` workflow refuses a pull request that does
+  this. A key file can change if it is the same key, with a new last day or a revocation.
+- A `.lost` line goes only when the signed file of that day comes in its place.
+- Do not add a canary by hand. Each day, the workflow gets the canary from the site. If it is new and a key in `keys/` signed it, the
+  workflow adds it to the branch `canaries`. Our server cannot add a different text, because it does not have the private key.
+- If the workflow gives a warning about a new file, open a pull request from `canaries` to `main`. Do this before the next deploy,
+  because the site shows the files of `main`. Do not delete the branch.
 - A new signing key comes in a pull request of its own, before the first canary that it signs.
 - Never put a private key here.
 

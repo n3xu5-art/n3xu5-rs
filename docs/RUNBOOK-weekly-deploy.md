@@ -16,6 +16,7 @@ The list under "This week" is rewritten after each deploy from `git log <live co
 3. List what's going out: `git log --oneline <live commit>..HEAD` (the live commit is the last line
    of `docs/TEST-DEPLOY.md`'s deploy record, and in `~/DevOps/STATE.md`). Read the list to Nova
    in plain words, migrations first: each new file in `crates/db/migrations/` runs on live data.
+   If the branch `canaries` has a signed canary that `main` does not have, merge it first (`static/canary/README.md`).
 4. Ask Nova the open confirmations for this week (below). Don't deploy past an unanswered one.
 5. **The weekly Craft bump** (CONNECTORS.md §1; queue row 33, first done 11-27 for 12-02), earlier in
    the week so the browser check isn't rushed:

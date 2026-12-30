@@ -516,7 +516,7 @@
       "kind": "standard",
       "status": "active",
       "stage": "nigredo",
-      "rule": "A signed canary and a key that signed one never change and never go from static/canary/. A canary comes in only with a good signature by a key that is already there. A canary that we know of and do not have is a .lost line, not a silence.",
+      "rule": "A signed canary never changes and never goes from static/canary/. A key that signed one stays. A canary comes in only with a good signature by a key that is already there. A canary that we know of and do not have is a .lost line, not a silence.",
       "enforced_by": {
         "recipe": "test",
         "files": [

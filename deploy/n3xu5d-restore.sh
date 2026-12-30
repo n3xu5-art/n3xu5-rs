@@ -66,7 +66,7 @@ layout() {
 bring_canaries() { # <from> <to>
   local f
   for f in canary.asc canary-archive; do
-    [ ! -e "$1/$f" ] || cp -a "$1/$f" "$2/$f"
+    [ ! -e "$1/$f" ] || cp -a "$1/$f" "$2/$f" || return 1
   done
 }
 

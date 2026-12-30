@@ -11,7 +11,11 @@ g 20260401 --quick-gen-key two ed25519 sign never
 gpg --armor --export one >one.pub.asc
 gpg --armor --export two >two.pub.asc
 block() { printf 'Latest Bitcoin block at signing: height %s, hash %064x\n' "$1" "$1"; }
-sign() { g "${2//-/}" --local-user "$1" --clearsign --output "$2.asc" -; }
+sign() { g "${2//-/}" --local-user "$1" "${@:3}" --clearsign --output "$2.asc" -; }
+# Key "one" again, after its owner revoked it on 2026-04-10.
+rm -f revoke.asc
+printf 'y\n1\n\ny\n' | gpg --quiet --no-tty --command-fd 0 --status-fd 2 --pinentry-mode loopback --passphrase '' \
+  --faked-system-time 20260410T120000 --output "$GNUPGHOME/revoke.asc" --gen-revoke one 2>/dev/null
 { cat <<'T'; block 101; } | sign one 2026-02-01
 Test canary, 2026-02-01
 
@@ -74,3 +78,12 @@ If this goes stale, draw your own conclusions.
 Our onion address: abc.onion
 
 T
+# Signed again on a later day, with the date and the block of 2026-02-01.
+{ printf 'Test canary, 2026-02-01\n\nWe state:\n\n1. All is well.\n\n'; block 101; } | sign one 2026-03-05
+# No date and no block.
+printf 'Test canary\n\nWe state:\n\n1. All is well.\n' | sign one 2026-03-06
+# A line with a comment that nobody signed, and a date that is still to come.
+{ printf 'Test canary, 2026-03-07\n\n'; block 107; } | sign one 2026-03-07 --comment "nobody signed this"
+{ printf 'Test canary, 2030-01-01\n\n'; block 130; } | sign two 2030-01-01
+gpg --batch --quiet --import "$GNUPGHOME/revoke.asc"
+gpg --armor --export one >one.revoked.asc

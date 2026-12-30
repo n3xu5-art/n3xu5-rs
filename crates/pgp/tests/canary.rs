@@ -101,6 +101,7 @@ fn an_archive_asks_if_a_signature_was_good_when_it_was_made() {
         other.verify_when_signed(&good, later),
         Err(PgpError::BadSignature)
     );
+    assert!(!signer().revoked(later));
     assert_eq!(
         signer().verify_when_signed("no", later),
         Err(PgpError::NotAMessage)

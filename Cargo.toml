@@ -82,6 +82,8 @@ keyring = "4.2.0"
 unicode-normalization = "0.1.26"
 pbkdf2 = "0.13.0"
 sha2 = "0.11.1"
+# crates/store signs its requests to an S3 store with it (already in the tree via hkdf).
+hmac = "0.13.0"
 sha1 = "0.11.0"
 subtle = "2.6.1"
 # RS-35: ES256 ID tokens (already in the tree via rPGP)

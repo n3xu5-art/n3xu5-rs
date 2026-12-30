@@ -89,7 +89,7 @@ jobs:
           - { for: windows, runner: windows-2025, run: packaging/desktop/windows-check.ps1 }
           - { for: windows, runner: windows-11-arm, run: packaging/desktop/windows-check.ps1 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

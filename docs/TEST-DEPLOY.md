@@ -455,9 +455,13 @@ cache_entries = 256
 golive_expires_days = 14          # also how long a publishing request can be approved
 open_draft_hours = 24
 
+[limits.shares]                   # links that work at the same time
+links_per_object = 20
+links_per_member = 500
+
 [limits.mail]
 stash_per_member = 2
-stash_total_bytes = 268435456
+stash_total_bytes = 268435456     # waiting attachments of all members, on disk
 max_attachment_bytes = 20971520   # Resend takes 40 MB with base64; stay under it
 max_subject_chars = 300
 guest_message_max_chars = 10000   # support, reports, event descriptions
@@ -492,6 +496,9 @@ max_live_tokens = 20
 max_upload_bytes = 104857600      # 100 MiB; the n3x and app clients check this default first
 max_files = 10000
 max_folders = 20000
+uploads_at_once = 64              # maximum for the full server, all types
+upload_idle_secs = 60             # stop an upload that sends nothing for this time
+upload_min_bytes_per_sec = 1024   # stop an upload with a lower average, after that time
 
 [limits.games]
 computer_depth = 6
@@ -521,15 +528,35 @@ max_occurrences = 500
 max_event_text_chars = 200
 
 [limits.store]
-parts_in_flight = 2               # 5 MiB parts per upload held at once
+parts_in_flight = 2               # parts of one upload to write at a time, 1 MiB each
 
 [limits.security]
 suggest_second_factor_at = 10     # members at which the policy page suggests a second factor
 ```
 
-Uploads are still read whole into memory before they are stored; raising `max_upload_bytes`,
-`max_post_bytes` or `max_attachment_bytes` raises memory use per request to match. Streaming them to
-disk is its own queue row.
+The server writes each upload to the disk while the upload arrives (row 89). Thus, you can set
+`max_upload_bytes` and `max_post_bytes` as high as the disk permits:
+
+- **Memory.** In the test, one upload of 2 GiB held a maximum of 16 MiB
+  (`crates/web/tests/upload_memory.rs` measures it). A Sneakernet post can also hold one bundle
+  (16 MiB). To find the maximum for all uploads, multiply by `uploads_at_once`. When the server sends
+  a letter, it holds the full letter in memory, because the relay accepts it only as one piece. Keep
+  `max_attachment_bytes` below the limit of the relay.
+- **Disk.** The server refuses an upload if the full upload does not fit above
+  `[files] min_free_bytes`. This calculation includes the data that other uploads must still send. If
+  other data fills the disk during the upload, the server stops the upload.
+- **Uploads that stop.** The server deletes the data of an upload that disconnects. It also deletes
+  the data of an upload that sends nothing for `upload_idle_secs`. If the server is killed during an
+  upload, the next start deletes the unfinished file and writes the number of files in the log. There
+  is one exception: a kill in the few milliseconds between the full object and its row. That object
+  stays on the disk, and no person can open it.
+- **One upload at a time.** A member can do one upload of each type at a time. The types are files,
+  the attachments of a letter, and Sneakernet posts. An upload through a draft link uses the file
+  upload of the host, because it also uses the quota of the host. Thus, a slow reviewer can make the
+  host wait.
+- **Limits in the clients.** The Drive page gets `max_upload_bytes` from the server. But the browser
+  encrypts a file as one piece in its own memory. `n3x` and the desktop app stop at 100 MB, and this
+  setting does not change that.
 
 ## Outbound mail limits (2026-11-11)
 

@@ -6,9 +6,9 @@
 //! including its month overflow, which recurrence expansion depends on). Who may see or change
 //! what is `crate::access` (RS-145, D-57): a calendar's people hold a share on it (the crew, as
 //! `crew:<project>` grants were, backfilled by migration 0038), and being an admin adds nothing
-//! (docs/design/OPERATOR-BLIND.md §3), a public event has an `anyone` share. The old columns (`events.visibility`,
-//! `calendar_shares`, `users.cal_token`) are still written beside the shares until RS-145 step 6,
-//! because the reference-shaped output shows them.
+//! (docs/design/OPERATOR-BLIND.md §3), a public event has an `anyone` share. Changing who sees an
+//! event goes through `access` too, from its share sheet (`super::share`) or the JSON API. The
+//! reference-shaped output still shows the old columns until RS-145 step 6.
 //!
 //! Dynamic SQL here (`AssertSqlSafe`) only ever interpolates constants: [`EV_COLS`], `?`
 //! placeholders, and column names from this file. Request values are always bound.
@@ -203,19 +203,6 @@ fn fmt_when(secs: i64, clock_24h: bool) -> String {
     };
     let text = format!("{}-{}-{} {time} UTC", p.year, pad(p.month0 + 1), pad(p.day),);
     format!("<time data-unix=\"{secs}\">{text}</time>")
-}
-
-/// A new private feed link for the member, replacing any old one. Only its SHA-256 is kept
-/// (`users.cal_token`), as for sessions and draft links, so the link is shown this once and a
-/// copy of the database opens no one's feed (audit 2026-11-11, D-57 finding 2).
-async fn new_feed_token(db: &SqlitePool, user_id: i64) -> Result<String, AppError> {
-    let token = crate::idp::new_token();
-    sqlx::query("UPDATE users SET cal_token = ? WHERE id = ?")
-        .bind(sha256_hex(&token))
-        .bind(user_id)
-        .execute(db)
-        .await?;
-    Ok(token)
 }
 
 /// Whether the member has a live feed link (its `link` share; SHARING §4.2).
@@ -423,42 +410,11 @@ async fn web(
                 return create(&db, &state.0.config.limits, sess, &headers, form()).await;
             }
             "/cal/action" => return action(&db, sess, &headers, form()).await,
-            "/cal/token" if query_param(&uri, "regen").as_deref() == Some("1") => {
-                if !origin_ok(&headers) {
-                    return Ok(cal_page(
-                        "<p class=\"err\">bad origin</p>",
-                        StatusCode::FORBIDDEN,
-                        None,
-                    ));
-                }
-                // The link is shown on this answer only (it's stored hashed), so the page is
-                // rendered here rather than after a redirect, and never cached.
-                let token = new_feed_token(&db, sess.user_id.0).await?;
-                let mut r = list(&db, &uri, sess, &origin, Some(&token)).await?;
-                r.headers_mut().insert(
-                    header::CACHE_CONTROL,
-                    axum::http::HeaderValue::from_static("no-store"),
-                );
-                return Ok(r);
-            }
             _ => {}
         }
     }
-    if query_param(&uri, "regen").as_deref() == Some("confirm") {
-        return Ok(cal_page(
-            "<h1>regenerate feed link?</h1>
-<p class=\"err\">Your current <code>/cal/me/&lt;token&gt;.ics</code> link stops working the instant you do this.</p>
-<p>Any calendar app already subscribed to it — phone, desktop, Obsidian — will quietly stop
-receiving updates until you paste the new link in. Do this if the old one leaked, or if you've lost
-it: it was shown only once, so it can't be shown again.</p>
-<form method=\"post\" action=\"/cal/token?regen=1\"><input type=\"submit\" value=\"yes, regenerate →\"></form>
-<p class=\"hint\"><a href=\"/cal/?view=list\">← cancel, keep my current link</a></p>",
-            StatusCode::OK,
-            Some(sess),
-        ));
-    }
     if query_param(&uri, "view").as_deref() == Some("list") {
-        return list(&db, &uri, sess, &origin, None).await;
+        return list(&db, &uri, sess).await;
     }
     if query_param(&uri, "view").as_deref() == Some("radial") {
         return radial::page(&db, &uri, sess).await;
@@ -592,13 +548,10 @@ async fn month(
 /// list view, which phones never land on by themselves (hand test, 12-23).
 const FEED_HINT: &str = "<p class=\"hint feed-hint\"><a href=\"/cal/?view=list#feed\">get these events in your phone or calendar app →</a> · <a href=\"/desktop\">get the desktop app →</a></p>";
 
-/// `new_feed`: a feed link just made, shown on this page only.
 async fn list(
     db: &SqlitePool,
     uri: &axum::http::Uri,
     sess: &Session,
-    origin: &str,
-    new_feed: Option<&str>,
 ) -> Result<Response, AppError> {
     let mine = project_ids(db, sess.user_id.0).await?;
     let grid_y = query_param(uri, "y").and_then(|v| jsdate::parse_int(&v));
@@ -675,7 +628,7 @@ async fn list(
         };
         list.push_str(&format!(
             "<div class=\"panel event-card\" id=\"e{id}\">
-<div class=\"event-head\"><strong>{title}</strong> <span class=\"badge {vis}\">{vis}</span> <span class=\"hint\">{project}</span></div>
+<div class=\"event-head\"><strong>{title}</strong> {seen_by} <span class=\"hint\">{project}</span></div>
 <span class=\"hint\">{when}{ends}{location}</span>
 {descr}
 <p class=\"tally\">👍 {a} · 👎 {d} · going {g}</p>
@@ -685,7 +638,7 @@ async fn list(
 </div>",
             id = ev.id,
             title = esc(&ev.title),
-            vis = ev.visibility,
+            seen_by = seen_by(db, sess, ev).await?,
             project = if ev.project.starts_with("me:") {
                 "personal".to_string()
             } else {
@@ -723,8 +676,8 @@ async fn list(
   <label>location</label><input aria-label=\"location\" name=\"location\">
   <label>description</label><textarea aria-label=\"description\" name=\"descr\"></textarea>
   <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\">
-  <label>who can see it</label><select aria-label=\"who can see it\" name=\"visibility\"><option value=\"crew\">only that calendar's people</option><option value=\"public\">anyone</option></select>
   <input type=\"submit\" value=\"create →\"></form>
+<p class=\"hint\">Only you see it, or only the people on the calendar you choose. To share it, use <em>share</em> beside the event.</p>
 <p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>
 <p class=\"hint seal-hint\">Your own can be: <a href=\"/cal/sealed\">seal your calendar →</a></p>"
     );
@@ -743,7 +696,7 @@ async fn list(
     };
     let subscribe = "<span id=\"feed\"></span><strong>see these events in your phone or calendar app:</strong>
 <ol class=\"feed-steps\">
-<li>Make your private feed link here, then copy it (it's shown only once).</li>
+<li>Make a private feed link on the page below, then copy it (it's shown only once).</li>
 <li><strong>Google Calendar</strong> (this covers Android): on a computer, open calendar.google.com, then
 <em>Other calendars</em> → <em>+</em> → <em>From URL</em>, and paste. It shows up on your phone after that.</li>
 <li><strong>iPhone</strong>: Settings → Calendar → Accounts → Add Account → Other → <em>Add Subscribed
@@ -752,25 +705,15 @@ Calendar</em>, and paste. <strong>Mac</strong>: Calendar → File → <em>New Ca
 </ol>
 The feed has every event you can see, not just public ones. Calendar apps refresh it on their own
 schedule, often every few hours.<br>";
-    let feed_note = match new_feed {
-        Some(token) => format!(
-            "{subscribe}
-<code>{}</code><br>
-<span class=\"err\">Copy it now: it's shown only this once. Treat it like a password — anyone who has it
-can read your crew events without logging in.</span>",
-            esc(&format!("{origin}/cal/me/{token}.ics"))
-        ),
-        None if has_feed(db, sess.user_id.0).await? => format!(
-            "{subscribe}
-Your private feed link is on. It was shown once, when it was made; we keep only a fingerprint of it,
-so nobody can read it back, us included. Lost it? Make a new one (the old one stops working).
-<a class=\"cta\" href=\"/cal/?view=list&amp;regen=confirm\">regenerate feed link</a>"
-        ),
-        None => format!(
-            "{subscribe}
-<form method=\"post\" action=\"/cal/token?regen=1\"><input type=\"submit\" value=\"make my private feed link →\"></form>"
-        ),
-    };
+    let feed_note = format!(
+        "{subscribe}
+{}<a class=\"cta\" href=\"/share/feed/me\">your private feed links →</a>",
+        if has_feed(db, sess.user_id.0).await? {
+            "Your private feed is on. "
+        } else {
+            ""
+        }
+    );
     let note = match query_param(uri, "msg").filter(|s| !s.is_empty()) {
         Some(msg) => format!("<p class=\"ok\">{}</p>", esc(&msg)),
         None => String::new(),
@@ -803,6 +746,35 @@ so nobody can read it back, us included. Lost it? Make a new one (the old one st
         display = display_form(sess),
     );
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
+}
+
+/// Who can see an event, on its card. Whoever may change that gets the whole answer and the way to
+/// its share sheet; anyone else only learns how they come to see it.
+async fn seen_by(db: &SqlitePool, sess: &Session, ev: &Ev) -> Result<String, AppError> {
+    let obj = ObjectRef::Event(ev.id);
+    let role = access::role(db, Caller::of(Some(sess)), &obj, now()).await?;
+    if role >= Some(AccessRole::Write) {
+        let who = super::share::audience(
+            &access::shares_on(db, &obj).await?,
+            now(),
+            &super::share::event_private(&ev.project),
+        );
+        return Ok(format!(
+            "<span class=\"badge {}\">{}</span> <a href=\"/share/event/{}\">share</a>",
+            if ev.visibility == "public" {
+                "public"
+            } else {
+                "crew"
+            },
+            esc(&who),
+            ev.id
+        ));
+    }
+    Ok(if ev.visibility == "public" {
+        "<span class=\"badge public\">public</span>".into()
+    } else {
+        "<span class=\"badge crew\">shared with you</span>".into()
+    })
 }
 
 type Form = std::collections::HashMap<String, String>;
@@ -844,6 +816,8 @@ async fn create(
             None,
         ));
     }
+    // The page's form doesn't offer this: an event starts private and its share sheet opens it. The
+    // reference's form does, and the parity scenarios post it to both servers.
     let public = get("visibility") == "public";
     if let Some(why) = sealed_cal::refused(db, sess, get("project"), public).await? {
         return Ok(cal_page(
@@ -856,9 +830,10 @@ async fn create(
     }
     let ends = jsdate::parse(get("ends_at")).map(|ms| ms.div_euclid(1000));
     ensure_personal(db, get("project"), sess).await?;
-    sqlx::query(
-        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,visibility,chat_url,uid,created_by)
-         VALUES (?,?,?,?,?,?,?,?,?,?)",
+    let mut tx = db.begin().await?;
+    let id = sqlx::query(
+        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,chat_url,uid,created_by)
+         VALUES (?,?,?,?,?,?,?,?,?)",
     )
     .bind(get("project"))
     .bind(get("title"))
@@ -866,12 +841,16 @@ async fn create(
     .bind(get("location"))
     .bind(starts.div_euclid(1000))
     .bind(ends)
-    .bind(if public { "public" } else { "crew" })
     .bind(get("chat_url"))
     .bind(new_uid())
     .bind(sess.user_id.0)
-    .execute(db)
-    .await?;
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    if public {
+        access::set_public(&mut tx, &ObjectRef::Event(id), true, sess.user_id.0).await?;
+    }
+    tx.commit().await?;
     Ok(super::redirect(&format!(
         "/cal/?msg={}",
         super::encode_uri_component("event created")
@@ -1036,10 +1015,61 @@ async fn event_ics(
     if !may_see(db, sess, ev.id).await? {
         return Ok(AppError::new(StatusCode::FORBIDDEN, "forbidden").into_response());
     }
-    Ok(ics(
-        vcalendar(&vevent(&ev, origin), &ev.title),
+    Ok(one_ics(&ev, origin))
+}
+
+fn one_ics(ev: &Ev, origin: &str) -> Response {
+    ics(
+        vcalendar(&vevent(ev, origin), &ev.title),
         Some(format!("event-{}.ics", ev.id)),
-    ))
+    )
+}
+
+/// The event behind a link (`super::share`), for someone who may not be signed in: what it is and
+/// when, never whose. `None` once its maker's account is closed. With `ics`, the calendar file.
+pub(super) async fn by_link(
+    db: &SqlitePool,
+    id: i64,
+    secret: &str,
+    origin: &str,
+    as_ics: bool,
+) -> Result<Option<Response>, AppError> {
+    let ev: Option<Ev> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {EV_COLS} FROM events e
+          WHERE id = ? AND EXISTS (SELECT 1 FROM users u WHERE u.id = e.created_by AND u.disabled = 0)"
+    )))
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    let Some(ev) = ev else { return Ok(None) };
+    if as_ics {
+        return Ok(Some(one_ics(&ev, origin)));
+    }
+    let line = |v: &str| match v {
+        "" => String::new(),
+        v => format!("<p>{}</p>", esc(v)),
+    };
+    let ends = ev
+        .ends_at
+        .filter(|&e| e != 0)
+        .map_or(String::new(), |e| format!(" – {}", fmt_when(e, true)));
+    let repeats = ev
+        .recurrence
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .map_or(String::new(), |r| format!(" · repeats {}", esc(r)));
+    let body = format!(
+        "<h1>{}</h1>
+<p>{}{ends}{repeats}</p>
+{}{}
+<p><a class=\"cta\" href=\"/s/{secret}/event.ics\">add it to your calendar (.ics) →</a></p>
+<p class=\"hint\">Someone sent you this with a private link. Anyone who has the link can see this page until it ends or they stop it.</p>",
+        esc(&ev.title),
+        fmt_when(ev.starts_at, true),
+        line(&ev.location),
+        line(&ev.descr),
+    );
+    Ok(Some(super::doc("event", &body, StatusCode::OK, None, "")))
 }
 
 fn feed_name_ok(s: &str) -> bool {
@@ -1105,10 +1135,12 @@ async fn my_feed_ics(db: &SqlitePool, path: &str, origin: &str) -> Result<Respon
     let owner = Caller::Member(id);
     let rows = visible(db, owner, "", &[]).await?;
     let v: Vec<String> = rows.iter().map(|e| vevent(e, origin)).collect();
-    Ok(ics(
+    let mut r = ics(
         vcalendar(&v.join("\r\n"), &format!("n3xu5 — {handle}")),
         Some(format!("n3xu5-{handle}.ics")),
-    ))
+    );
+    super::site_hosts::draft_headers(r.headers_mut());
+    Ok(r)
 }
 
 // ── the JSON API ──────────────────────────────────────────────────────────────────────────
@@ -1266,10 +1298,22 @@ pub(crate) async fn event_get(
             children.push(child);
         }
     }
+    // Who else it's shared with is for whoever may change that; anyone else finds only themself.
+    let whole = access::can(
+        &db,
+        Caller::of(Some(sess)),
+        &ObjectRef::Event(ev_id),
+        AccessRole::Manage,
+        now(),
+    )
+    .await?;
     let shares = sqlx::query(
-        "SELECT cs.*, u.handle FROM calendar_shares cs JOIN users u ON u.id = cs.shared_with WHERE cs.event_id = ?",
+        "SELECT cs.*, u.handle FROM calendar_shares cs JOIN users u ON u.id = cs.shared_with
+          WHERE cs.event_id = ? AND (? OR cs.shared_with = ?)",
     )
     .bind(ev_id)
+    .bind(whole)
+    .bind(sess.user_id.0)
     .fetch_all(&db)
     .await?;
     Ok(json(
@@ -1339,9 +1383,9 @@ pub(crate) async fn event_create(
     let empty = Value::String(String::new());
     let null = Value::Null;
     let mut q = sqlx::query(
-        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,visibility,chat_url,uid,created_by,
+        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,chat_url,uid,created_by,
                              type,parent_id,duration_minutes,recurrence)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
     );
     let bind_err = |e: String| AppError::Internal(e);
     q = rows::bind(q, f("project")).map_err(bind_err)?;
@@ -1349,13 +1393,17 @@ pub(crate) async fn event_create(
     q = rows::bind(q, Some(or(f("descr"), &empty))).map_err(bind_err)?;
     q = rows::bind(q, Some(or(f("location"), &empty))).map_err(bind_err)?;
     q = q.bind(starts.div_euclid(1000)).bind(ends);
-    q = q.bind(if public { "public" } else { "crew" });
     q = rows::bind(q, Some(or(f("chat_url"), &empty))).map_err(bind_err)?;
     q = q.bind(new_uid()).bind(sess.user_id.0).bind(kind);
     q = rows::bind(q, Some(or(f("parent_id"), &null))).map_err(bind_err)?;
     q = rows::bind(q, Some(or(f("duration_minutes"), &null))).map_err(bind_err)?;
     q = q.bind(one_of(f("recurrence"), &RECURRENCES));
-    let id = q.execute(&db).await?.last_insert_rowid();
+    let mut tx = db.begin().await?;
+    let id = q.execute(&mut *tx).await?.last_insert_rowid();
+    if public {
+        access::set_public(&mut tx, &ObjectRef::Event(id), true, sess.user_id.0).await?;
+    }
+    tx.commit().await?;
     let ev = select_event(&db, Some(&Value::from(id))).await?;
     let ev = ev.as_ref().map_or_else(|| "null".into(), row_json);
     Ok(json(
@@ -1434,18 +1482,15 @@ pub(crate) async fn event_update(
             V::Int(e.filter(|&ms| ms != 0).map(|ms| ms.div_euclid(1000))),
         ));
     }
+    let mut public = None;
     if b.contains_key("visibility") {
-        let v = if one_of(f("visibility"), &["public"]).is_some() {
-            "public"
-        } else {
-            "crew"
-        };
+        let v = one_of(f("visibility"), &["public"]).is_some();
         let project = col_str(&ev, "project");
-        let still_open = v == "public" || col_str(&ev, "visibility") != "public";
+        let still_open = v || col_str(&ev, "visibility") != "public";
         if let Some(why) = sealed_cal::refused(&db, sess, &project, still_open).await? {
             return Ok(AppError::new(StatusCode::CONFLICT, why).into_response());
         }
-        sets.push(("visibility", V::Str(Some(v))));
+        public = Some(v);
     }
     if b.contains_key("chat_url") {
         sets.push(("chat_url", V::Raw(f("chat_url"))));
@@ -1461,26 +1506,33 @@ pub(crate) async fn event_update(
     if b.contains_key("recurrence") {
         sets.push(("recurrence", V::Str(one_of(f("recurrence"), &RECURRENCES))));
     }
-    if sets.is_empty() {
+    if sets.is_empty() && public.is_none() {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "nothing to update").into_response());
     }
-    let sql = format!(
-        "UPDATE events SET {} WHERE id = ?",
-        sets.iter()
-            .map(|(k, _)| format!("{k} = ?"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let mut q = sqlx::query::<Sqlite>(sqlx::AssertSqlSafe(sql));
-    for (_, v) in &sets {
-        q = match v {
-            V::Raw(v) => rows::bind(q, *v).map_err(AppError::Internal)?,
-            V::Int(i) => q.bind(*i),
-            V::Str(s) => q.bind(*s),
-        };
+    let mut tx = db.begin().await?;
+    if let (Some(on), Some(id)) = (public, col_i64(&ev, "id")) {
+        access::set_public(&mut tx, &ObjectRef::Event(id), on, sess.user_id.0).await?;
     }
-    q = rows::bind(q, f("id")).map_err(AppError::Internal)?;
-    q.execute(&db).await?;
+    if !sets.is_empty() {
+        let sql = format!(
+            "UPDATE events SET {} WHERE id = ?",
+            sets.iter()
+                .map(|(k, _)| format!("{k} = ?"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let mut q = sqlx::query::<Sqlite>(sqlx::AssertSqlSafe(sql));
+        for (_, v) in &sets {
+            q = match v {
+                V::Raw(v) => rows::bind(q, *v).map_err(AppError::Internal)?,
+                V::Int(i) => q.bind(*i),
+                V::Str(s) => q.bind(*s),
+            };
+        }
+        q = rows::bind(q, f("id")).map_err(AppError::Internal)?;
+        q.execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     let updated = select_event(&db, f("id")).await?;
     let updated = updated.as_ref().map_or_else(|| "null".into(), row_json);
     Ok(json(
@@ -1614,22 +1666,15 @@ async fn api_share(
     let Some(target) = target.and_then(|r| col_i64(&r, "id")) else {
         return Ok(AppError::new(StatusCode::NOT_FOUND, "user not found").into_response());
     };
-    let q = rows::bind(
-        sqlx::query(
-            "INSERT INTO calendar_shares (event_id, shared_by, shared_with) VALUES (?, ?, ?)",
-        ),
-        b.get("event_id"),
-    )
-    .map_err(AppError::Internal)?;
-    match q.bind(sess.user_id.0).bind(target).execute(&db).await {
-        Ok(_) => {}
-        Err(e) if e.to_string().contains("UNIQUE") => {
-            return Ok(json(
-                StatusCode::OK,
-                "{\"ok\":true,\"note\":\"already shared\"}".into(),
-            ));
-        }
-        Err(e) => return Err(e.into()),
+    let obj = ObjectRef::Event(col_i64(&ev, "id").unwrap_or_default());
+    let by = sess.user_id.0;
+    let mut conn = db.acquire().await?;
+    let to = access::Grantee::Person(target);
+    if !access::grant(&mut conn, &obj, to, AccessRole::Read, by).await? {
+        return Ok(json(
+            StatusCode::OK,
+            "{\"ok\":true,\"note\":\"already shared\"}".into(),
+        ));
     }
     let handle = super::admin::raw(b.get("handle").unwrap_or(&Value::Null));
     Ok(json(
@@ -1662,17 +1707,17 @@ async fn api_unshare(
     let Some(target) = target.and_then(|r| col_i64(&r, "id")) else {
         return Ok(AppError::new(StatusCode::NOT_FOUND, "user not found").into_response());
     };
-    rows::bind(
-        sqlx::query(
-            "DELETE FROM calendar_shares WHERE event_id = ? AND shared_by = ? AND shared_with = ?",
-        ),
-        b.get("event_id"),
-    )
-    .map_err(AppError::Internal)?
-    .bind(sess.user_id.0)
-    .bind(target)
-    .execute(&db)
-    .await?;
+    // Not theirs, or not shared with them: nothing to stop, and the same answer.
+    if let Some(ev) = select_event(&db, b.get("event_id")).await?
+        && col_i64(&ev, "created_by") == Some(sess.user_id.0)
+    {
+        let obj = ObjectRef::Event(col_i64(&ev, "id").unwrap_or_default());
+        for share in access::shares_on(&db, &obj).await? {
+            if share.grantee == "person" && share.grantee_id == Some(target) {
+                access::revoke(&mut *db.acquire().await?, &obj, &share).await?;
+            }
+        }
+    }
     Ok(json(StatusCode::OK, "{\"ok\":true}".into()))
 }
 

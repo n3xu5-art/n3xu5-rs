@@ -1,5 +1,5 @@
 //! Who may do what to a member-owned object (D-57, `docs/design/SHARING.md` §3.5): the one
-//! place that reads `shares`.
+//! place that reads `shares`, and (RS-145 step 4) the one place that changes who may see what.
 //!
 //! The answer is a role, `0` (none) up to `4` (manage), computed by **one SQL expression per
 //! kind of object**. [`can`] evaluates it for one object; lists (the events of a calendar, say)
@@ -16,7 +16,7 @@
 //! Drive and group files keep their managed sharing in the group tree (§5); their link shares
 //! come with RS-145 step 5.
 
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::session::Session;
 
@@ -287,11 +287,6 @@ pub async fn can(
 }
 
 // ── links and names ───────────────────────────────────────────────────────────────────────
-//
-// Until RS-145 step 6 the old columns (`events.visibility`, `calendar_shares`, `crew:` grants,
-// `users.cal_token`, `user_pages.published`, `site_people`, `sites.live_version`, the drafts'
-// secrets) are where writes go, and migration 0038's mirror triggers keep `shares` in step in
-// the same statement. Readers read only here.
 
 impl Kind {
     /// The `object_kind` this kind is stored as.
@@ -310,6 +305,20 @@ impl Kind {
 /// A member page's object id (`<user id>:<slug>`; the homepage's slug is empty).
 pub fn page_id(user: i64, slug: &str) -> String {
     format!("{user}:{slug}")
+}
+
+impl ObjectRef {
+    /// The `object_kind` and `object_id` its shares are stored under.
+    pub fn key(&self) -> (&'static str, String) {
+        match self {
+            ObjectRef::Calendar(id) => (Kind::Calendar.name(), id.clone()),
+            ObjectRef::Event(id) => (Kind::Event.name(), id.to_string()),
+            ObjectRef::Page { user, slug } => (Kind::Page.name(), page_id(*user, slug)),
+            ObjectRef::Site(id) => (Kind::Site.name(), id.to_string()),
+            ObjectRef::SiteVersion(id) => (Kind::SiteVersion.name(), id.to_string()),
+            ObjectRef::Feed(id) => (Kind::Feed.name(), id.to_string()),
+        }
+    }
 }
 
 /// The object a live link of this kind opens, by the SHA-256 (hex) of the presented secret.
@@ -363,4 +372,368 @@ pub async fn has_link(
     .fetch_optional(db)
     .await?;
     Ok(n.is_some())
+}
+
+// ── changing who may see what (RS-145 step 4) ─────────────────────────────────────────────
+//
+// Every write that opens or closes an object goes through here: the share sheet
+// (`apps::share`), the JSON routes and the connector. Until step 6 the grants the old columns
+// can say (a public event or page, an event shared with a person, a site's people, a live site)
+// are written there, and migration 0038's mirror triggers put them in `shares` in the same
+// statement, so going back to the build before this one loses nothing and opens nothing. The
+// old columns can't say the rest (`members`, groups, links with labels), which goes straight
+// into `shares`. Step 6 drops the old columns and changes only the functions below.
+//
+// They don't ask who is calling: the route checks [`role`] first.
+
+/// One share on an object, as its sheet lists it.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct Share {
+    pub id: i64,
+    pub grantee: String,
+    pub grantee_id: Option<i64>,
+    /// The person's handle, for a person's share.
+    pub handle: Option<String>,
+    pub role: String,
+    pub label: String,
+    pub expires_at: Option<i64>,
+    pub created_at: i64,
+    pub accepted_at: Option<i64>,
+}
+
+impl Share {
+    /// Names this share in a form. The row's id alone could name a newer share by the time the
+    /// form is sent, because SQLite gives a freed id out again.
+    pub fn token(&self) -> String {
+        format!("{}.{}", self.id, self.created_at)
+    }
+
+    /// An invitation to work on a site that hasn't been accepted: it opens nothing yet.
+    pub fn unanswered(&self) -> bool {
+        self.grantee == "person"
+            && matches!(self.role.as_str(), "write" | "manage")
+            && self.accepted_at.is_none()
+    }
+
+    pub fn live(&self, now: i64) -> bool {
+        self.expires_at.is_none_or(|t| t > now)
+    }
+}
+
+/// Every share on the object, widest first, ended links included.
+pub async fn shares_on(db: &SqlitePool, obj: &ObjectRef) -> Result<Vec<Share>, sqlx::Error> {
+    let (kind, id) = obj.key();
+    sqlx::query_as(
+        "SELECT s.id, s.grantee, s.grantee_id, u.handle, s.role, s.label, s.expires_at,
+                s.created_at, s.accepted_at
+           FROM shares s LEFT JOIN users u ON s.grantee = 'person' AND u.id = s.grantee_id
+          WHERE s.object_kind = ? AND s.object_id = ?
+          ORDER BY CASE s.grantee WHEN 'anyone' THEN 0 WHEN 'members' THEN 1 WHEN 'link' THEN 2
+                                  WHEN 'group' THEN 3 ELSE 4 END, u.handle COLLATE NOCASE, s.id",
+    )
+    .bind(kind)
+    .bind(id)
+    .fetch_all(db)
+    .await
+}
+
+/// The event or page behind a share made to this member by name, and that share, by the token their
+/// own list gave it: so they can end it themselves.
+pub async fn given_to(
+    db: &SqlitePool,
+    member: i64,
+    token: &str,
+) -> Result<Option<(ObjectRef, Share)>, sqlx::Error> {
+    let Some((id, created)) = token.split_once('.') else {
+        return Ok(None);
+    };
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT object_kind, object_id FROM shares
+          WHERE CAST(id AS TEXT) = ? AND CAST(created_at AS TEXT) = ? AND grantee = 'person'
+            AND grantee_id = ? AND object_kind IN ('event', 'page')",
+    )
+    .bind(id)
+    .bind(created)
+    .bind(member)
+    .fetch_optional(db)
+    .await?;
+    let obj = row.and_then(|(kind, key)| {
+        if kind == "event" {
+            return key.parse().ok().map(ObjectRef::Event);
+        }
+        let (user, slug) = key.split_once(':')?;
+        Some(ObjectRef::Page {
+            user: user.parse().ok()?,
+            slug: slug.into(),
+        })
+    });
+    let Some(obj) = obj else { return Ok(None) };
+    let share = shares_on(db, &obj)
+        .await?
+        .into_iter()
+        .find(|s| s.token() == token);
+    Ok(share.map(|s| (obj, s)))
+}
+
+/// Who a new share is for (links have [`add_link`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grantee {
+    Anyone,
+    Members,
+    Group(i64),
+    Person(i64),
+}
+
+/// The SQL for "the object `?2` can still be shared", asked by the statement that adds the share: it
+/// may have been deleted or closed since the caller looked, and a share left behind would open whatever
+/// gets a deleted row's id next.
+fn still_there(obj: &ObjectRef) -> &'static str {
+    match obj {
+        ObjectRef::Event(_) => "EXISTS (SELECT 1 FROM events WHERE id = ?2)",
+        ObjectRef::Page { .. } => {
+            "EXISTS (SELECT 1 FROM user_pages WHERE user_id = CAST(?2 AS INTEGER)
+                AND user_id || ':' || slug = ?2)"
+        }
+        ObjectRef::SiteVersion(_) => {
+            "EXISTS (SELECT 1 FROM site_versions WHERE id = ?2 AND state = 'draft')"
+        }
+        ObjectRef::Site(_) => "EXISTS (SELECT 1 FROM sites WHERE id = ?2)",
+        ObjectRef::Feed(_) => "EXISTS (SELECT 1 FROM users WHERE id = ?2)",
+        ObjectRef::Calendar(_) => "EXISTS (SELECT 1 FROM projects WHERE id = ?2)",
+    }
+}
+
+/// Open the object to `to`. `false` when they had it already (their role stays as it was), or when
+/// the object, or the member's own group, is gone.
+/// `role` matters for a site's people only: `Manage` an owner, else an editor. Everyone else
+/// reads. A site is opened to anyone by its approval page alone (`apps::site_pages`, D-53).
+pub async fn grant(
+    db: &mut SqliteConnection,
+    obj: &ObjectRef,
+    to: Grantee,
+    role: Role,
+    by: i64,
+) -> Result<bool, sqlx::Error> {
+    let (kind, key) = obj.key();
+    let q = match (obj, to) {
+        (ObjectRef::Site(_), Grantee::Anyone | Grantee::Members | Grantee::Group(_)) => {
+            return Ok(false);
+        }
+        (ObjectRef::Event(id), Grantee::Anyone) => sqlx::query(
+            "UPDATE events SET visibility = 'public' WHERE id = ? AND visibility != 'public'",
+        )
+        .bind(*id),
+        (ObjectRef::Page { user, slug }, Grantee::Anyone) => sqlx::query(
+            "UPDATE user_pages SET published = 1 WHERE user_id = ? AND slug = ? AND published != 1",
+        )
+        .bind(*user)
+        .bind(slug.clone()),
+        (ObjectRef::Event(id), Grantee::Person(with)) => sqlx::query(
+            "INSERT INTO calendar_shares (event_id, shared_by, shared_with) VALUES (?, ?, ?)
+             ON CONFLICT (event_id, shared_with) DO NOTHING",
+        )
+        .bind(*id)
+        .bind(by)
+        .bind(with),
+        (ObjectRef::Site(id), Grantee::Person(with)) => sqlx::query(
+            "INSERT INTO site_people (site_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)
+             ON CONFLICT (site_id, user_id) DO NOTHING",
+        )
+        .bind(*id)
+        .bind(with)
+        .bind(if role == Role::Manage {
+            "owner"
+        } else {
+            "editor"
+        })
+        .bind(by),
+        _ => {
+            let (grantee, id) = match to {
+                Grantee::Anyone => ("anyone", None),
+                Grantee::Members => ("members", None),
+                Grantee::Group(g) => ("group", Some(g)),
+                Grantee::Person(p) => ("person", Some(p)),
+            };
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "INSERT INTO shares (object_kind, object_id, grantee, grantee_id, created_by)
+                 SELECT ?1, ?2, ?3, ?4, ?5
+                  WHERE {} AND (?3 != 'group'
+                         OR EXISTS (SELECT 1 FROM groups WHERE id = ?4 AND owner_id = ?5))
+                 ON CONFLICT DO NOTHING",
+                still_there(obj)
+            )))
+            .bind(kind)
+            .bind(key)
+            .bind(grantee)
+            .bind(id)
+            .bind(by)
+        }
+    };
+    Ok(q.execute(db).await?.rows_affected() > 0)
+}
+
+/// A new link to the object. The caller made the secret and shows it once; this keeps `hash`.
+#[derive(Debug)]
+pub struct NewLink<'a> {
+    pub hash: &'a str,
+    pub label: &'a str,
+    /// `Read` or `Comment`: a link never lets anyone change a thing (SHARING §2.2).
+    pub role: Role,
+    pub expires_at: i64,
+    pub by: i64,
+}
+
+/// Add a link, unless the object or the member already has as many live ones as the operator
+/// allows (`limits.shares`), or the object was deleted or closed: then `false`, and nothing is added.
+pub async fn add_link(
+    db: &mut SqliteConnection,
+    obj: &ObjectRef,
+    link: &NewLink<'_>,
+    limits: &crate::limits::ShareLimits,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    let (kind, id) = obj.key();
+    let done = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, label, expires_at, created_by)
+         SELECT ?1, ?2, 'link', ?3, ?4, ?5, ?6, ?7
+          WHERE {}
+            AND (SELECT COUNT(*) FROM shares WHERE object_kind = ?1 AND object_id = ?2
+                    AND grantee = 'link' AND expires_at > ?8) < ?9
+            AND (SELECT COUNT(*) FROM shares WHERE created_by = ?7
+                    AND grantee = 'link' AND expires_at > ?8) < ?10",
+        still_there(obj)
+    )))
+    .bind(kind)
+    .bind(id)
+    .bind(if link.role == Role::Comment {
+        "comment"
+    } else {
+        "read"
+    })
+    .bind(link.hash)
+    .bind(link.label)
+    .bind(link.expires_at)
+    .bind(link.by)
+    .bind(now)
+    .bind(limits.links_per_object)
+    .bind(limits.links_per_member)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Say who asked for the link WebCraft was just given: the mirror can only name whoever made the
+/// version, and a link ends with its maker's place on the site.
+pub async fn link_made_by(
+    db: &mut SqliteConnection,
+    hash: &str,
+    by: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE shares SET created_by = ? WHERE grantee = 'link' AND secret_hash = ?")
+        .bind(by)
+        .bind(hash)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Stop one share. It counts from the next request: nothing remembers who could see a thing.
+/// Stopping a live site's `anyone` share takes the site off its address; the version stays, and
+/// putting it back needs the approval page again.
+pub async fn revoke(
+    db: &mut SqliteConnection,
+    obj: &ObjectRef,
+    share: &Share,
+) -> Result<(), sqlx::Error> {
+    match (obj, share.grantee.as_str()) {
+        (ObjectRef::Event(_) | ObjectRef::Page { .. }, "anyone") => {
+            return set_public(db, obj, false, 0).await;
+        }
+        (ObjectRef::Site(id), "anyone") => {
+            sqlx::query(
+                "UPDATE site_versions SET live_until = unixepoch()
+                  WHERE id = (SELECT live_version FROM sites WHERE id = ?)",
+            )
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+            sqlx::query("UPDATE sites SET live_version = NULL WHERE id = ?")
+                .bind(id)
+                .execute(&mut *db)
+                .await?;
+        }
+        (ObjectRef::Event(id), "person") => {
+            sqlx::query("DELETE FROM calendar_shares WHERE event_id = ? AND shared_with = ?")
+                .bind(id)
+                .bind(share.grantee_id)
+                .execute(&mut *db)
+                .await?;
+        }
+        (ObjectRef::Site(id), "person") => {
+            sqlx::query("DELETE FROM site_people WHERE site_id = ? AND user_id = ?")
+                .bind(id)
+                .bind(share.grantee_id)
+                .execute(&mut *db)
+                .await?;
+            // They still have the draft links they made, so those end too.
+            sqlx::query(
+                "DELETE FROM shares WHERE grantee = 'link' AND object_kind = 'site_version'
+                    AND created_by = ?1
+                    AND object_id IN (SELECT CAST(id AS TEXT) FROM site_versions WHERE site_id = ?2)",
+            )
+            .bind(share.grantee_id)
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+        }
+        _ => {}
+    }
+    let (kind, id) = obj.key();
+    sqlx::query("DELETE FROM shares WHERE id = ? AND object_kind = ? AND object_id = ?")
+        .bind(share.id)
+        .bind(kind)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Make an event or a page public, or stop that: the JSON routes' and the connector's word for
+/// the `anyone` share.
+pub async fn set_public(
+    db: &mut SqliteConnection,
+    obj: &ObjectRef,
+    on: bool,
+    by: i64,
+) -> Result<(), sqlx::Error> {
+    if on {
+        grant(db, obj, Grantee::Anyone, Role::Read, by).await?;
+        return Ok(());
+    }
+    // Written before anything is read, so two of these at once wait for each other.
+    match obj {
+        ObjectRef::Event(id) => {
+            sqlx::query("UPDATE events SET visibility = 'crew' WHERE id = ?")
+                .bind(id)
+                .execute(&mut *db)
+                .await?;
+        }
+        ObjectRef::Page { user, slug } => {
+            sqlx::query("UPDATE user_pages SET published = 0 WHERE user_id = ? AND slug = ?")
+                .bind(user)
+                .bind(slug)
+                .execute(&mut *db)
+                .await?;
+        }
+        _ => {}
+    }
+    let (kind, id) = obj.key();
+    sqlx::query(
+        "DELETE FROM shares WHERE object_kind = ? AND object_id = ? AND grantee = 'anyone'",
+    )
+    .bind(kind)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
 }

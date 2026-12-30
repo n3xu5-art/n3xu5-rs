@@ -187,6 +187,8 @@ struct State {
     again: bool,
     /// The last day that something was removed, and how much, without a question.
     removed: (String, usize),
+    /// Deletions wait for the member's answer, on the next day too.
+    asked: bool,
 }
 
 impl State {
@@ -206,7 +208,7 @@ impl State {
             .collect();
         let state = serde_json::json!({
             "v": 1, "member": self.member, "folder": self.folder, "files": files,
-            "again": self.again, "removed": self.removed
+            "again": self.again, "removed": self.removed, "asked": self.asked
         });
         let new = root.join(OWN).join("state.new");
         std::fs::File::create(&new)
@@ -258,6 +260,7 @@ impl State {
                 .collect::<Option<_>>()
                 .ok_or_else(broken)?,
             again: v["again"] == true,
+            asked: v["asked"] == true,
             removed: (
                 v["removed"][0].as_str().unwrap_or_default().to_string(),
                 v["removed"][1]
@@ -519,6 +522,13 @@ impl Pass<'_> {
         }
     }
 
+    fn path_is_free(&self, path: &str) -> Result<()> {
+        match self.path(path).symlink_metadata() {
+            Ok(_) => Err(fail(MOVED_ON)),
+            Err(_) => Ok(()),
+        }
+    }
+
     fn folder_for(&mut self, path: &str) -> Result<Option<i64>> {
         let folder = path.rsplit_once('/').map_or("", |(f, _)| f);
         if let Some(id) = self.folders.get(folder) {
@@ -616,23 +626,28 @@ impl Pass<'_> {
                 self.settle(path, stamp, There { item, version });
             }
             Step::Get(path) => {
-                let (got, there) = self.fetch(path)?;
                 self.unchanged(path)?;
+                let (got, there) = self.fetch(path)?;
                 if let Some(stamp) = self.here.get(path).copied() {
-                    if self.same(&got, path)? {
+                    let same = self.same(&got, path)?;
+                    self.unchanged(path)?;
+                    if same {
                         self.settle(path, stamp, there);
                         return Ok(());
                     }
                     self.put_away(path)?;
                 }
+                self.path_is_free(path)?;
                 let stamp = self.move_here(&got, path)?;
                 self.settle(path, stamp, there);
             }
             Step::Both(path) => {
-                let (got, there) = self.fetch(path)?;
                 self.unchanged(path)?;
+                let (got, there) = self.fetch(path)?;
                 let mine = self.path(path);
-                if self.same(&got, path)? {
+                let same = self.same(&got, path)?;
+                self.unchanged(path)?;
+                if same {
                     let stamp = *self.here.get(path).ok_or_else(|| fail(MOVED_ON))?;
                     self.settle(path, stamp, there);
                     return Ok(());
@@ -700,6 +715,17 @@ fn version_of(file: &File) -> There {
     }
 }
 
+/// One window at a time, for as long as the answer is held.
+fn alone(root: &Path) -> Result<std::fs::File> {
+    let lock = root.join(OWN).join("lock");
+    let lock = std::fs::File::create(&lock).map_err(|e| cannot("write", &lock, &e))?;
+    // Some file systems have no locks.
+    if matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
+        return Err(fail("Another n3xu5 window syncs this folder now."));
+    }
+    Ok(lock)
+}
+
 /// Forget what was removed more than [`KEPT_DAYS`] ago, and what came and found no place.
 fn clean(root: &Path, today: Date) {
     let came = std::fs::read_dir(root.join(OWN).join("incoming"));
@@ -740,6 +766,7 @@ impl Unlocked {
             maker.mode(0o700);
         }
         maker.create(&own).map_err(|e| cannot("write", root, &e))?;
+        let _alone = alone(root)?;
         let before = State::read(root).ok();
         let before = before.filter(|s| (s.member, s.folder) == (member, folder));
         State {
@@ -748,6 +775,7 @@ impl Unlocked {
             files: before.map(|s| s.files).unwrap_or_default(),
             again: true,
             removed: Default::default(),
+            asked: false,
         }
         .write(root)
     }
@@ -761,12 +789,7 @@ impl Unlocked {
         progress: &Arc<Progress>,
     ) -> Result<Synced> {
         State::read(root)?;
-        let lock = root.join(OWN).join("lock");
-        let lock = std::fs::File::create(&lock).map_err(|e| cannot("write", &lock, &e))?;
-        // Some file systems have no locks.
-        if matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
-            return Err(fail("Another n3xu5 window syncs this folder now."));
-        }
+        let _alone = alone(root)?;
         // Read again, because the other window can have changed it before the lock was free.
         let state = State::read(root)?;
         if state.member != self.member.id() {
@@ -833,7 +856,7 @@ impl Unlocked {
                 here.get(path) == Some(&same.here) && there.get(path) == Some(&same.there)
             });
         }
-        if pass.state.removed.0 != day {
+        if pass.state.removed.0 != day && !pass.state.asked {
             pass.state.removed = (day, 0);
         }
 
@@ -861,38 +884,47 @@ impl Unlocked {
         let replaces = |s: &Step| matches!(s, Step::Get(p) if here.contains_key(p));
         let count = |which: &dyn Fn(&Step) -> bool| steps.iter().filter(|s| which(s)).count();
         let (gone, other) = (count(&deletes), count(&replaces));
-        let held = {
+        let asked = pass.state.asked;
+        let many_deleted = {
             let all = pass.state.files.len();
             // Some at a time is many too.
             let today = pass.state.removed.1 + gone;
             let most = (all + pass.state.removed.1) / 4;
-            let many_gone =
-                today > MANY_A_DAY || (today > 10 && today > most) || (gone == all && all > 1);
-            let many_other = other > 10 && other > all / 2;
-            move |s: &Step| {
-                (gone > 0 && many_gone && deletes(s))
-                    || (many_other && matches!(s, Step::Get(p) if here.contains_key(p)))
-            }
+            // A question stays open until the member answers it.
+            gone > 0
+                && (asked
+                    || today > MANY_A_DAY
+                    || (today > 10 && today > most)
+                    || (gone == all && all > 1))
         };
+        let many_replaced = other > 10 && other > pass.state.files.len() / 2;
+        let held = |s: &Step| (many_deleted && deletes(s)) || (many_replaced && replaces(s));
         let many = count(&held);
         let agreed = matches!(many_gone, Gone::Agree(n) if many <= n);
+        pass.state.asked = false;
         if many_gone == Gone::PutBack {
-            for step in steps.iter_mut().filter(|s| held(s)) {
+            for step in &mut steps {
+                if !deletes(step) && !held(step) {
+                    continue;
+                }
+                // Without what was before, they are new on the side that has them. So they also come
+                // back when this pass ends early.
+                pass.state.files.remove(step.path());
                 *step = match step.clone() {
                     Step::TrashThere(path) => Step::Get(path),
                     Step::RemoveHere(path) | Step::Get(path) => Step::Send(path),
                     other => other,
                 };
             }
-        } else if !agreed && many > 0 {
-            done.gone = Some(many);
-            steps.retain(|s| !held(s));
-        }
-        if agreed && many > 0 {
+        } else if agreed && many_deleted {
             // They looked at these, so the count starts again.
             pass.state.removed.1 = 0;
+        } else if !agreed && many > 0 {
+            done.gone = Some(many);
+            pass.state.asked = many_deleted;
+            steps.retain(|s| !held(s));
         }
-        let counts = !(agreed && many > 0);
+        let counts = !(agreed && many_deleted);
         let mut saved = std::time::Instant::now();
         let mut over = Ok(());
         for step in &steps {
@@ -911,7 +943,8 @@ impl Unlocked {
                         pass.state.removed.1 += usize::from(counts && deletes(step));
                     }
                 },
-                Err(e @ MemberError::Failed(_)) if !progress.stopped() => {
+                // One that doesn't open doesn't stop the others.
+                Err(e @ (MemberError::Failed(_) | MemberError::Keys(_))) if !progress.stopped() => {
                     done.left.push((step.path().to_string(), e.to_string()));
                 }
                 Err(e) => {

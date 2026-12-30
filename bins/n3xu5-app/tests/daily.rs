@@ -774,6 +774,9 @@ fn a_sync_never_takes_what_it_cannot_see_for_deleted() {
         d.sync(Gone::Ask);
     }
     assert_eq!(d.all().len(), 30, "the second ten wait for the member");
+    let next_day = "2027-01-03".parse().unwrap();
+    let done = me.sync(&d.root, next_day, Gone::Ask, &Default::default());
+    assert_eq!(done.unwrap().gone, Some(10), "also on the next day");
     assert_eq!(d.sync(Gone::Agree(10)).moved, 10);
     // Another text in most of them.
     for (n, id) in ids[20..].iter().enumerate() {
@@ -785,6 +788,48 @@ fn a_sync_never_takes_what_it_cannot_see_for_deleted() {
     assert_eq!(d.sync(Gone::Agree(20)).got, 20);
     assert!(texts(&d).iter().all(|t| t == "new"));
 
+    // Fewer than the question was about, because some came back by themselves: still no deletion.
+    let ids: Vec<_> = me.drive().unwrap().files;
+    let ids: Vec<_> = ids
+        .iter()
+        .filter(|f| f.folder == Some(many) && !f.trashed)
+        .collect();
+    let (some, one) = (&ids[..11], ids[0].item());
+    for f in some {
+        me.trash(f.item()).unwrap();
+    }
+    assert_eq!(d.sync(Gone::Ask).gone, Some(11));
+    me.restore(one).unwrap();
+    let done = d.sync(Gone::PutBack);
+    assert_eq!((done.sent, done.moved), (10, 0));
+    assert_eq!(d.all().len(), 20);
+
+    // One that does not open is left, and the others go on.
+    let parts = home.join("parts.bin");
+    std::fs::write(&parts, [1; 10]).unwrap();
+    let parts = me
+        .upload_in_parts(&parts, None, &Default::default(), 4)
+        .unwrap();
+    let first = send("aa.txt", "a", many);
+    send("zz.txt", "z", many);
+    runtime.block_on(async {
+        let db = &state.db().await;
+        let part = "SELECT r2_key FROM user_files WHERE folder_id = ? ORDER BY id";
+        let part: String = sqlx::query_scalar(part)
+            .bind(parts)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        for (new, old) in [("none", part.as_str()), (part.as_str(), "")] {
+            let sql = "UPDATE user_files SET r2_key = ? WHERE r2_key = ? OR (? = '' AND id = ?)";
+            let swap = sqlx::query(sql).bind(new).bind(old).bind(old).bind(first);
+            assert_eq!(swap.execute(db).await.unwrap().rows_affected(), 1);
+        }
+    });
+    let done = d.sync(Gone::Ask);
+    assert_eq!((done.got, done.left.len()), (1, 1), "{done:?}");
+    assert!(d.root.join("zz.txt").exists() && done.left[0].0 == "aa.txt");
+
     // A ring of folders ends.
     let ring = me.new_folder("ring", Some(many)).unwrap();
     runtime.block_on(async {
@@ -792,6 +837,6 @@ fn a_sync_never_takes_what_it_cannot_see_for_deleted() {
         let lie = lie.bind(ring).bind(many);
         lie.execute(&state.db().await).await.unwrap();
     });
-    assert_eq!(d.sync(Gone::Ask), Synced::default());
+    assert_eq!(d.sync(Gone::Ask).moved, 0);
     std::fs::remove_dir_all(home).unwrap();
 }

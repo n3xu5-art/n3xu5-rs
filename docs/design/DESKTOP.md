@@ -164,7 +164,7 @@ each time.
   `.n3xu5/removed` in the folder, by day. Both keep it for 30 days.
 - The app asks before many deletions: all files of the folder, or in one day more than 10 files and a quarter of
   them, or more than 100. It also asks when Drive has a different version of more than 10 files and half of them.
-  The answer counts for the number in the question, not for more.
+  The answer counts for the number in the question, not for more. With no answer, nothing goes, also not later.
 - A file that the app cannot show here is not a deleted file. Examples are a name that does not open or that this
   computer cannot have, a link, and an upload that is not finished. The app leaves the file and says so.
 - What changed between "Stop the sync" and a new start does not count as a deletion.

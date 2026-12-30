@@ -69,6 +69,9 @@ still running, so run it again rather than stopping the task.
 - **Code skinny, tests fat** (Nova, 2026-12-24). Write the least code that does the job, and test
   its behaviour thoroughly, including the ways it can fail. Fat means more behaviour covered, not
   more lines or the same test again.
+- **Write simple English** (Nova, 2026-12-29: ASD-STE100). It applies to all new text: documents, pages, comments on
+  GitHub and pull requests. The rules and our word list are in `docs/ENGLISH.md`. `just english` gives warnings for the
+  text that you changed. `docs/DOCS.md` says which old documents get new text, and when.
 - **Never print or log key material, passwords, session tokens or decrypted user data**, in
   tests or otherwise. Test keys are generated inside the test.
 - `unsafe` is forbidden workspace-wide.

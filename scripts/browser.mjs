@@ -140,6 +140,8 @@ async function both() {
     await picture('calendar-list');
   });
   await step('change the event, then delete it', async () => {
+    // The site shows the month now. An event there opens the list, where it can change.
+    await press('Tea with Sam');
     await press('change Tea with Sam');
     const title = await one('[name=title]');
     // The day and the time come back as they were typed, in the same zone.
@@ -150,6 +152,7 @@ async function both() {
     await named(CONTROLS + ', input:not([type=hidden]), textarea, select');
     await click(await one('form[action="/cal/change"] input[type=submit]'));
     await sees('Coffee with Sam');
+    await press('Coffee with Sam');
     await press('change Coffee with Sam');
     await click(await one('form[action="/cal/delete"] input[type=submit]'));
     await sees('event deleted');

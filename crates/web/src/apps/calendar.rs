@@ -488,8 +488,11 @@ async fn month(
                     .map(|ev| {
                         let recurring = ev.recurrence.as_deref().is_some_and(|r| !r.is_empty());
                         format!(
-                            "<a class=\"de{}\" href=\"/cal/?view=list&y={y}&m={m}{}\" title=\"{t}\">{t}</a>",
+                            "<a class=\"de{}\" href=\"/cal/?view=list&y={}&m={}{}\" title=\"{t}\">{t}</a>",
                             if ev.visibility == "public" { " pub" } else { "" },
+                            // The day's own month: the grid also shows days of the months beside it.
+                            d.year,
+                            d.month0 + 1,
                             if recurring { String::new() } else { format!("#e{}", ev.id) },
                             t = esc(&ev.title),
                         )

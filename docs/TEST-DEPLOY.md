@@ -561,7 +561,7 @@ The server writes each upload to the disk while the upload arrives (row 89). Thu
 ## Members' files in a bucket (2026-12-30)
 
 Without `[files.remote]`, all files stay on the disk. With it, the server moves Drive and group files to an
-S3 bucket. `docs/design/STORAGE.md` gives the full design. Do not set this up before its §9 permits it.
+S3 bucket. `docs/design/STORAGE.md` gives the full design. Use `docs/RUNBOOK-b2-files.md` to turn it on.
 
 ```toml
 [files.remote]

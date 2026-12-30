@@ -6,14 +6,16 @@
 //! destroy that key in the transaction that deletes a file or saves it anew, so nothing here or in
 //! the handlers has to remember to; what is left is to hide the object ([`turn`]).
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use futures_util::TryStreamExt as _;
+use n3xu5_auth::sealed::SealKey;
 use n3xu5_store::remote::{Bucket, Name, PATIENCE, Remote};
-use n3xu5_store::seal::ObjectKey;
-use n3xu5_store::{ChunkStream, Key, Namespace, StoreError};
+use n3xu5_store::seal::{ObjectKey, sealed_len};
+use n3xu5_store::{ChunkStream, Key, Namespace, Store, StoreError};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use sqlx::SqlitePool;
@@ -104,7 +106,8 @@ pub async fn open(state: &AppState, r2_key: &str) -> Result<Option<(u64, ChunkSt
     let Ok(key) = Key::parse(r2_key) else {
         return Ok(None);
     };
-    // Twice, since the mover may bring a file back between the two looks.
+    // Twice, since the mover may bring a file back between the two looks. A file that isn't here and
+    // was on its way is one from a restored backup; the seal says if it arrived.
     for _ in 0..2 {
         if let Some(here) = state
             .store()
@@ -116,13 +119,17 @@ pub async fn open(state: &AppState, r2_key: &str) -> Result<Option<(u64, ChunkSt
         }
         let row: Option<(String, Vec<u8>, i64)> = sqlx::query_as(
             "SELECT name, sealed_key, size FROM remote_objects
-              WHERE store_key = ? AND state IN ('both', 'there')",
+              WHERE store_key = ? AND state != 'gone'",
         )
         .bind(r2_key)
         .fetch_optional(&state.db().await)
         .await?;
         if let Some((name, sealed, size)) = row {
-            return match fetch(state, &name, &sealed, size).await {
+            let found = match &state.0.remote {
+                Some(r) => fetch(r, &state.0.seal, &name, &sealed, size).await,
+                None => Err(StoreError::ReadOnly),
+            };
+            return match found {
                 Ok(found) => Ok(Some((size as u64, found))),
                 Err(e) => {
                     tracing::warn!(%e, "a file in the bucket can't be read");
@@ -142,13 +149,13 @@ pub async fn open(state: &AppState, r2_key: &str) -> Result<Option<(u64, ChunkSt
 const ANSWER: Duration = Duration::from_secs(20);
 
 async fn fetch(
-    state: &AppState,
+    remote: &Remote,
+    seal: &SealKey,
     name: &str,
     sealed: &[u8],
     size: i64,
 ) -> Result<ChunkStream, StoreError> {
-    let remote = state.0.remote.as_ref().ok_or(StoreError::Seal)?;
-    let key: [u8; 32] = (state.0.seal.open(sealed, &aad(name)))
+    let key: [u8; 32] = (seal.open(sealed, &aad(name)))
         .and_then(|k| k.try_into().ok())
         .ok_or(StoreError::Seal)?;
     let (name, key) = (Name::parse(name)?, ObjectKey::from_bytes(key));
@@ -310,12 +317,27 @@ impl Mover<'_> {
             self.forget(name).await?;
             return Ok(());
         }
-        if !checked {
-            // Not here: this row may hold the only key to the only copy.
-            digest(fetch(self.state, name, sealed, size).await?).await?;
-            self.set(name, "copying", "both").await?;
+        if here.is_none() && checked {
+            return self.leave(name, store_key).await;
         }
-        self.leave(name, store_key).await
+        // Not here: this row may hold the only key to the only copy. Checked and still here: that was
+        // true when this database was copied, and maybe isn't now.
+        let there = async { digest(self.fetch(name, sealed, size).await?).await };
+        match there.await {
+            Ok(_) => {
+                self.set(name, "copying", "both").await?;
+                self.leave(name, store_key).await
+            }
+            Err(e) if here.is_some() && !e.is_the_store() => {
+                self.forget(name).await?;
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    async fn fetch(&self, name: &str, sealed: &[u8], size: i64) -> Result<ChunkStream, StoreError> {
+        fetch(self.remote, &self.state.0.seal, name, sealed, size).await
     }
 
     /// Whether the row was still in the state `from`, and now is in `to`.
@@ -338,14 +360,18 @@ impl Mover<'_> {
         if gone.is_empty() {
             return Ok(());
         }
+        // The write-ahead log keeps old pages, and the keys in them, until it starts afresh. A reader
+        // (the backup, say) can prevent that; these rows then wait for the next turn, so it's tried again.
+        let (kept, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+            .fetch_one(self.db)
+            .await?;
+        if kept != 0 {
+            return Ok(());
+        }
         for name in gone {
             let went = self.hide_one(&name).await;
             self.count("an object isn't hidden yet", went.map(|()| false))?;
         }
-        // The write-ahead log keeps old pages, and the keys in them, until it starts afresh.
-        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(self.db)
-            .await?;
         Ok(())
     }
 
@@ -522,7 +548,12 @@ impl Mover<'_> {
     ) -> Result<(), SweepError> {
         let store = self.state.store().await;
         let at = Key::parse(store_key)?;
-        let mut there = fetch(self.state, name, sealed, size).await?;
+        // A restored backup can have it here already, and the bucket no longer.
+        if store.head(Namespace::Files, &at).await? == Some(size as u64) {
+            self.forget(name).await?;
+            return Ok(());
+        }
+        let mut there = self.fetch(name, sealed, size).await?;
         let mut up = store.begin(Namespace::Files, &at).await?;
         while let Some(piece) = there.try_next().await? {
             up.write(piece).await?;
@@ -534,6 +565,152 @@ impl Mover<'_> {
         }
         Ok(())
     }
+}
+
+// ── checking (`n3x store check`) ──────────────────────────────────────────────────────────
+
+/// What [`check`] found. Names are the random ones in the bucket.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Checked {
+    /// Files that should be in the bucket.
+    pub files: usize,
+    /// Of those, the ones that aren't, or aren't as long as they should be.
+    pub missing: Vec<String>,
+    /// How many were opened to the end, and which of them didn't open.
+    pub opened: usize,
+    pub unreadable: Vec<String>,
+    /// Objects no row names: sent after the backup this database comes from, or arrived after they
+    /// were hidden. Nobody can read them.
+    pub strangers: Vec<String>,
+}
+
+/// Compare the bucket with the database, and open `sample` files taken at random. Only reads, and may
+/// run beside the server, whose disk is `store`.
+pub async fn check(
+    db: &SqlitePool,
+    store: &Store,
+    seal: &SealKey,
+    remote: &Remote,
+    sample: u32,
+) -> Result<Checked, SweepError> {
+    let rows = async || -> Result<HashMap<String, (String, u64)>, sqlx::Error> {
+        let rows: Vec<(String, String, i64)> =
+            sqlx::query_as("SELECT name, state, size FROM remote_objects")
+                .fetch_all(db)
+                .await?;
+        Ok((rows.into_iter())
+            .map(|(name, state, size)| (name, (state, size as u64)))
+            .collect())
+    };
+    let is = |row: Option<&(String, u64)>, states: &[&str]| {
+        row.is_some_and(|r| states.contains(&r.0.as_str()))
+    };
+    // The rows on both sides of the list: the server may be moving and deleting files meanwhile.
+    let before = rows().await?;
+    let there: HashMap<String, u64> = remote.list().await?.into_iter().collect();
+    // On their way, and not on the disk: only in the bucket, if they got there before the backup that
+    // this database comes from.
+    let mut left = HashSet::new();
+    let going: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, store_key FROM remote_objects WHERE state = 'copying'")
+            .fetch_all(db)
+            .await?;
+    for (name, store_key) in going {
+        let at = Key::parse(&store_key)?;
+        if store.head(Namespace::Files, &at).await?.is_none() {
+            left.insert(name);
+        }
+    }
+    let after = rows().await?;
+
+    let mut found = Checked::default();
+    for (name, row) in &before {
+        let row_after = after.get(name);
+        let kept = ["both", "there"];
+        let kept = is(Some(row), &kept) && is(row_after, &kept);
+        if kept || (left.contains(name) && is(row_after, &["copying"])) {
+            found.files += 1;
+            if there.get(name) != Some(&sealed_len(row.1)) {
+                found.missing.push(name.clone());
+            }
+        }
+    }
+    let known = |name: &String| before.contains_key(name) || after.contains_key(name);
+    found.strangers = there.into_keys().filter(|name| !known(name)).collect();
+
+    let some: Vec<(String, Vec<u8>, i64)> = sqlx::query_as(
+        "SELECT name, sealed_key, size FROM remote_objects WHERE state IN ('both', 'there')
+          ORDER BY random() LIMIT ?",
+    )
+    .bind(sample)
+    .fetch_all(db)
+    .await?;
+    for (name, sealed, size) in some {
+        found.opened += 1;
+        let opened = async { digest(fetch(remote, seal, &name, &sealed, size).await?).await };
+        // Not one that a member deleted while this ran.
+        let still =
+            "SELECT EXISTS (SELECT 1 FROM remote_objects WHERE name = ? AND state != 'gone')";
+        if opened.await.is_err() && sqlx::query_scalar(still).bind(&name).fetch_one(db).await? {
+            found.unreadable.push(name);
+        }
+    }
+    found.missing.sort();
+    found.strangers.sort();
+    Ok(found)
+}
+
+/// Try a bucket and its key with an object of our own, before any member's file goes there. Each line
+/// is one thing that works; the error says which didn't.
+pub async fn try_out(remote: &Remote, mut say: impl FnMut(&str)) -> Result<(), String> {
+    let (name, key) = (Name::generate(), ObjectKey::generate());
+    // Large enough to go in parts.
+    let size = 9 * 1024 * 1024;
+    let zeros = || -> ChunkStream {
+        let piece = bytes::Bytes::from(vec![0; 1 << 20]);
+        Box::pin(futures_util::stream::iter(
+            (0..9).map(move |_| Ok(piece.clone())),
+        ))
+    };
+    let step = |what: &'static str| move |e: StoreError| format!("{what}: {e}");
+    remote
+        .put(&name, &key, size, zeros())
+        .await
+        .map_err(step("sending"))?;
+    say("it takes an object, in parts");
+    let back = remote
+        .get(&name, &key, size)
+        .await
+        .map_err(step("reading"))?;
+    let back = digest(back.ok_or("reading: it isn't there")?).await;
+    if back.map_err(step("reading"))? != digest(zeros()).await.map_err(step("reading"))? {
+        return Err("reading: other bytes came back".into());
+    }
+    say("it gives the same bytes back");
+    let listed = remote.list().await.map_err(step("listing"))?;
+    if !listed.contains(&(name.as_str().to_string(), sealed_len(size))) {
+        return Err("listing: the object isn't in the list".into());
+    }
+    say("it lists the object, with the right size");
+    if remote
+        .can_destroy(&name)
+        .await
+        .map_err(step("trying to destroy it"))?
+    {
+        return Err("this key can destroy objects for good; make one without deleteFiles".into());
+    }
+    say("this key can't destroy an object for good");
+    remote.hide(&name).await.map_err(step("hiding"))?;
+    if remote
+        .get(&name, &key, size)
+        .await
+        .map_err(step("hiding"))?
+        .is_some()
+    {
+        return Err("hiding: the object still shows".into());
+    }
+    say("it hides the object");
+    Ok(())
 }
 
 async fn digest(bytes: ChunkStream) -> Result<[u8; 32], StoreError> {

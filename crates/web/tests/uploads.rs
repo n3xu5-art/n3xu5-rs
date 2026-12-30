@@ -161,19 +161,21 @@ async fn replacing_a_file_from_many_places_at_once_leaves_one_object() {
         let mut c = member(&b.state, "bob");
         tasks.push(tokio::spawn(async move {
             let mut saved = 0;
-            for _ in 0..40 {
+            while saved < 5 {
                 let req = post(&format!("{}&replace=1", file()), 64);
                 let r = c.send(req, Body::from(vec![n; 64])).await;
-                saved += usize::from(r.status == StatusCode::OK);
+                match r.status {
+                    StatusCode::OK => saved += 1,
+                    // A member sends one file at a time, so a device waits for its turn.
+                    status => assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body),
+                }
+                tokio::task::yield_now().await;
             }
-            saved
         }));
     }
-    let mut saved = 0;
     for t in tasks {
-        saved += t.await.unwrap();
+        t.await.unwrap();
     }
-    assert!(saved > 8, "{saved} saves is too few to have met");
     let key: String = sqlx::query_scalar("SELECT r2_key FROM user_files")
         .fetch_one(&b.state.db().await)
         .await

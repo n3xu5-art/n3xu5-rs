@@ -82,6 +82,11 @@ enum Cmd {
         #[arg(long, global = true, default_value = "/app/config.toml")]
         config: PathBuf,
     },
+    /// The podcast page (`docs/design/PODCASTS.md`).
+    Podcasts {
+        #[command(subcommand)]
+        cmd: PodcastsCmd,
+    },
     /// A member's own client: sign in, unlock, list and fetch files, read mail (RS-92).
     Me {
         #[command(subcommand)]
@@ -194,6 +199,27 @@ enum StoreCmd {
     },
     /// Try the bucket and its key with an object of our own. No member's file is touched.
     Try,
+}
+
+#[derive(Subcommand)]
+enum PodcastsCmd {
+    /// Make the index for search from the public file of Podcast Index. The old index stays until the
+    /// new one is complete, and stays for good if the new one has less than half of its shows.
+    /// `deploy/podcasts-index.sh` runs this in a container with no network, no keys and no database.
+    Index {
+        /// Their file (`podcastindex_feeds.db`), unpacked.
+        #[arg(long)]
+        from: PathBuf,
+        /// Our index.
+        #[arg(long)]
+        out: PathBuf,
+        /// The size that our index may have. The shows that most people hear go in first, then the newest.
+        #[arg(long, default_value_t = 1 << 30)]
+        max_bytes: u64,
+        /// What must stay free on the disk.
+        #[arg(long, default_value_t = 2 << 30)]
+        min_free: u64,
+    },
 }
 
 #[derive(Subcommand)]
@@ -332,6 +358,15 @@ fn main() -> ExitCode {
             cmd: StoreCmd::Try,
             config,
         } => store::try_out(&config).map(|()| true),
+        Cmd::Podcasts {
+            cmd:
+                PodcastsCmd::Index {
+                    from,
+                    out,
+                    max_bytes,
+                    min_free,
+                },
+        } => admin::podcasts_index(&from, &out, max_bytes, min_free).map(|()| true),
         Cmd::Db {
             cmd: DbCmd::Snapshot { db, out },
         } => admin::db_snapshot(&db, &out).map(|()| true),

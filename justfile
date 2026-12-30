@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check media-perf canary-sign cycle
+check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check media-perf canary-sign podcasts-index cycle
 
 # The weekly cycle's ledger and week records (docs/CYCLE.md)
 cycle:
@@ -80,6 +80,10 @@ media-perf:
 # The canary script, against a pretend server
 canary-sign:
     scripts/canary-sign-test.sh
+
+# The weekly index of podcasts, with a pretend network and docker
+podcasts-index:
+    scripts/podcasts-index-test.sh
 
 # The steps portal on http://127.0.0.1:8787/ (human/ only, local file, unpushed steps included)
 steps-serve:

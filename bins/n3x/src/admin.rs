@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use n3xu5_core::Role;
 use n3xu5_web::admin::{ClientChange, NewClient, add_oidc_client, add_user, set_oidc_client};
 use n3xu5_web::oidc_keys::OidcKeys;
+use n3xu5_web::podcasts::index;
 
 /// Read a line with the terminal's echo off (when it is a terminal), so a password never shows.
 fn read_secret(prompt: &str) -> Result<String> {
@@ -99,6 +100,22 @@ pub fn db_snapshot(db: &Path, out: &Path) -> Result<()> {
         println!("ok {applied}");
         Ok(())
     })
+}
+
+/// `n3x podcasts index`: see `n3xu5_web::podcasts::index::build`.
+pub fn podcasts_index(from: &Path, out: &Path, max_bytes: u64, min_free: u64) -> Result<()> {
+    let limits = index::Limits {
+        max_bytes,
+        min_free,
+    };
+    let built = runtime()?.block_on(index::build(from, out, limits, n3xu5_web::access::now()))?;
+    println!(
+        "ok {} shows, {} MiB{}",
+        built.shows,
+        built.bytes >> 20,
+        if built.full { ", full" } else { "" }
+    );
+    Ok(())
 }
 
 pub fn client_add(db: &Path, c: &NewClient<'_>) -> Result<()> {

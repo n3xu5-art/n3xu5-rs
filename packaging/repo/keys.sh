@@ -10,6 +10,9 @@
 # Each computer that uses our repository trusts both from the first day. Thus a lost key 1 stops nobody. --replace makes
 # the spare on the stick the new key 1, and makes a new spare.
 # The public parts go to keys/<channel>/ in the repository. docs/RUNBOOK-packages.md has all the steps.
+#
+# It asks for passwords in the terminal, so you can go to a password manager and paste. It writes nothing until it has all
+# of them. If it stops before the end, it puts all back as it was, and you can run it again.
 set -euo pipefail
 umask 077
 STICK="${1:?usage: keys.sh <folder on the USB stick> [--replace]}"
@@ -17,54 +20,101 @@ CHANNEL="${CHANNEL:-stable}"
 KEYS="${KEYS:-$(cd "$(dirname "$0")" && pwd)/keys/$CHANNEL}"
 SIGNER="${N3XU5_PACKAGES:-$HOME/.n3xu5-packages}/$CHANNEL"
 HOME1="$SIGNER/gnupg"
+OLD="$HOME1-old-$(date +%s)"
 fail() { echo "STOPPED: $*" >&2; exit 1; }
 number() { gpg --show-keys --with-colons "$1" | awk -F: '$1 == "fpr" { print $10; exit }'; }
 file() { echo "$STICK/n3xu5-packages-$CHANNEL-key-$1.asc"; }
-
 [[ -d "$STICK" ]] || fail "there is no folder $STICK"
-read -ra gpg <<<"${GPG:-gpg}"
-HOME2="$(mktemp -d -p "${XDG_RUNTIME_DIR:-/dev/shm}")" # memory, not the disk
-trap 'gpgconf --homedir "$HOME2" --kill all; rm -rf -- "${HOME2:?}"' EXIT
-make() { # <gpg home> <number>
-  mkdir -p "$1"
-  # The name on a key is public for always: no name of a person and no mail address.
-  "${gpg[@]}" --homedir "$1" --quiet --quick-gen-key "n3xu5 packages, $CHANNEL, key $2" ed25519 sign never
+
+WORK="$(mktemp -d -p "${XDG_RUNTIME_DIR:-/dev/shm}")" # memory, not the disk
+SPARE="" HAD="" # SPARE has a value while the files go to their places
+finish() {
+  set +e # do all of it, whatever fails
+  for home in "$WORK/1" "$WORK/2"; do gpgconf --homedir "$home" --kill all 2>/dev/null; done
+  if [[ -n "$SPARE" ]]; then
+    rm -f -- "$SPARE"
+    if [[ -z "$HAD" ]]; then rm -rf -- "${HOME1:?}"; elif [[ -e "$OLD" ]]; then rm -rf -- "${HOME1:?}"; mv "$OLD" "$HOME1"; fi
+    rm -rf -- "$KEYS/1.asc" "$KEYS/2.asc" "$KEYS/revoked"
+    [[ ! -d "$WORK/before" ]] || cp -R "$WORK/before/." "$KEYS/"
+    echo "It did not finish, so all is as it was before. You can run it again." >&2
+  fi
+  rm -rf -- "${WORK:?}"
 }
-spare() { # <number>: make it, put it on the stick, and write its public part
-  "${gpg[@]}" --homedir "$HOME2" --armor --export-secret-keys >"$(file "$1")"
-  sync "$(file "$1")"
-  # The copy on the stick is the only one, so read it back before the original goes.
-  gpg --show-keys --with-colons "$(file "$1")" | grep -q '^sec:' || fail "the stick does not have the spare key"
-  gpg --homedir "$HOME2" --armor --export >"$HOME2/2.asc"
-  install -Dm644 "$HOME2/2.asc" "$KEYS/2.asc"
+trap finish EXIT
+
+ask() { # <variable> <question>
+  local again
+  while :; do
+    IFS= read -rsp "$2: " "$1" || fail "there was no password"
+    echo >&2
+    [[ -n "${!1}" ]] || { echo "Without a password, a copy of the file is enough to sign. Try again." >&2; continue; }
+    IFS= read -rsp "The same password again: " again || fail "there was no password"
+    echo >&2
+    [[ "${!1}" != "$again" ]] || return 0
+    echo "The two are different. Try again." >&2
+  done
+}
+with() { # <password> <gpg home> <what gpg must do…>: gpg gets the password from us, and opens no window
+  gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --homedir "$2" "${@:3}" 3< <(printf '%s' "$1")
+}
+make() { # <password> <gpg home> <number>
+  mkdir "$2"
+  # The name on a key is public for always: no name of a person and no mail address.
+  with "$1" "$2" --quick-gen-key "n3xu5 packages, $CHANNEL, key $3" ed25519 sign never || fail "gpg did not make key $3"
+}
+# All is ready in memory: $WORK/1 is the gpg home of the key that signs, and $WORK/2 that of the spare.
+place() { # <password of the spare> <number of the spare>
+  with "$1" "$WORK/2" --armor --export-secret-keys >"$WORK/spare.asc"
+  gpg --homedir "$WORK/1" --armor --export >"$WORK/keys/1.asc"
+  gpg --homedir "$WORK/2" --armor --export >"$WORK/keys/2.asc"
+  [[ "$(number "$WORK/spare.asc")" = "$(number "$WORK/keys/2.asc")" ]] || fail "gpg did not give the spare key"
+  gpgconf --homedir "$WORK/1" --kill all
+  [[ ! -d "$KEYS" ]] || cp -R "$KEYS" "$WORK/before"
+  [[ ! -e "$HOME1" ]] || HAD=1
+
+  SPARE="$(file "$2")"
+  cp "$WORK/spare.asc" "$SPARE"
+  sync "$SPARE"
+  cmp "$WORK/spare.asc" "$SPARE" # the stick has the only copy
+  [[ -z "$HAD" ]] || mv "$HOME1" "$OLD"
+  mkdir -p "$SIGNER"
+  cp -R "$WORK/1" "$HOME1"
+  install -Dm644 -t "$KEYS" "$WORK/keys/"*
+  SPARE=""
 }
 
+mkdir "$WORK/keys"
+one="" two=""
 if [[ "${2:-}" = --replace ]]; then
   [[ -e "$KEYS/2.asc" ]] || fail "there is no $KEYS/2.asc"
   n="$(gpg --show-keys --with-colons "$KEYS/2.asc" | sed -n 's/^uid:.*, key \([0-9]*\):.*/\1/p')"
   [[ -e "$(file "$n")" && "$(number "$(file "$n")")" = "$(number "$KEYS/2.asc")" ]] || fail "the spare key is not on this stick: $(file "$n")"
   [[ ! -e "$(file $((n + 1)))" ]] || fail "there is a newer key on the stick already: $(file $((n + 1)))"
-  echo "Choose a password for the new spare key, key $((n + 1))."
-  make "$HOME2" "$((n + 1))"
-  [[ ! -e "$HOME1" ]] || mv "$HOME1" "$HOME1-old-$(date +%s)"
-  mkdir -p "$HOME1"
-  "${gpg[@]}" --homedir "$HOME1" --quiet --import "$(file "$n")"
-  number "$KEYS/1.asc" >>"$KEYS/revoked"
-  cp "$KEYS/2.asc" "$KEYS/1.asc"
-  spare "$((n + 1))"
-  chmod 644 "$KEYS"/*
+  mkdir "$WORK/1"
+  gpg --homedir "$WORK/1" --batch --quiet --import "$(file "$n")"
+  IFS= read -rsp "The password that key $n has as the spare: " one || fail "there was no password"
+  echo >&2
+  with "$one" "$WORK/1" -o "$WORK/try" --detach-sign "$KEYS/2.asc" 2>/dev/null || fail "that is not the password of key $n"
+  ask two "Choose a password for the new spare key, key $((n + 1))"
+  make "$two" "$WORK/2" $((n + 1))
+  { cat "$KEYS/revoked" 2>/dev/null || true; number "$KEYS/1.asc"; } >"$WORK/keys/revoked"
+  place "$two" $((n + 1))
   echo "Key $n signs now, with the password that it had as the spare. The new spare is $(file $((n + 1)))."
   echo "The old key 1 is in the list of keys that we do not trust."
 else
-  [[ ! -e "$HOME1" && ! -e "$KEYS/1.asc" ]] || fail "there are keys already: look in $HOME1 and $KEYS"
-  [[ ! -e "$(file 2)" ]] || fail "there is a key already: $(file 2)"
-  echo "Key 1 of 2: choose a password for the key that signs each release."
-  make "$HOME1" 1
-  echo "Key 2 of 2: choose a different password for the spare key."
-  make "$HOME2" 2
-  gpg --homedir "$HOME1" --armor --export >"$HOME2/1.asc"
-  install -Dm644 "$HOME2/1.asc" "$KEYS/1.asc"
-  spare 2
+  [[ ! -e "$KEYS/1.asc" && ! -e "$SIGNER/site" ]] || fail "there are keys already: look in $HOME1 and $KEYS"
+  ask one "Choose a password for key 1, which signs each release"
+  ask two "Choose a different password for key 2, the spare"
+  while [[ "$one" = "$two" ]]; do ask two "That is the password of key 1. Choose a different one"; done
+  echo "Making the keys..."
+  make "$one" "$WORK/1" 1
+  make "$two" "$WORK/2" 2
+  # Keys with no public part in the repository are from a run that stopped. Nobody trusts them, but only a person deletes a key.
+  for left in "$HOME1" "$(file 2)"; do
+    [[ ! -e "$left" ]] || { gpgconf --homedir "$HOME1" --kill all 2>/dev/null || true
+      mv "$left" "$left-unfinished-$(date +%s)"; echo "An earlier run did not finish. Its key is now $left-unfinished-…"; }
+  done
+  place "$two" 2
   echo "Done. The spare key is $(file 2). Keep the stick away from this computer."
 fi
 gpg --show-keys "$KEYS/1.asc" "$KEYS/2.asc"

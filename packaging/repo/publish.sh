@@ -25,9 +25,8 @@ fail() { echo "NOT SENT: $*" >&2; exit 1; }
 export GNUPGHOME="$TREE/gnupg" LC_ALL=C.UTF-8
 KEY="$(gpg --list-secret-keys --with-colons 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
 [[ -n "$KEY" ]] || fail "there is no key in $GNUPGHOME"
-[[ ! -t 0 ]] || { GPG_TTY="$(tty)"; export GPG_TTY; } # so that rpmsign can ask for the password
 WORK="$(mktemp -d)"
-trap 'rm -rf -- "${WORK:?}"' EXIT
+trap 'gpgconf --kill gpg-agent; rm -rf -- "${WORK:?}"' EXIT # the agent forgets the password
 mkdir -p "$APT" "$RPM"/{x86_64,aarch64} "$ARCH"/{x86_64,aarch64}
 
 info() { # <package file> → name, processor, version
@@ -97,6 +96,18 @@ setup() { # <folder> <ending>
   [[ -n "$file" ]] || fail "there is no n3xu5-repo here. Publish a release that has it."
   cp "$file" "$SITE/n3xu5-repo.$2"
 }
+
+# ── The password ── We ask for it here, one time. gpg's own window can hold the keyboard and the mouse, and then a person
+# cannot get to a password manager. The agent keeps it for gpg, rpmsign and the end of this script.
+try() { gpg --batch --quiet --yes --local-user "$KEY" -o "$WORK/try" --detach-sign "$@" "$HERE/address" 2>/dev/null; }
+for ((i = 0; ; i++)); do
+  ! try --pinentry-mode error || break
+  ((i < 3)) || fail "that is not the password of key 1"
+  IFS= read -rsp "The password of key 1: " password || fail "there was no password"
+  echo >&2
+  try --pinentry-mode loopback --passphrase-fd 3 3< <(printf '%s' "$password") || echo "That is not the password." >&2
+done
+unset password
 
 # ── Signatures ── dnf and pacman also want one on each package. A package from before a change of key gets a new one.
 while read -r file; do

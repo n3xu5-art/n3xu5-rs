@@ -10,7 +10,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-object_store = { workspace = true }
+# `aws-base` is the S3 client without a cryptography library of its own: `remote.rs` gives it ours.
+object_store = { workspace = true, features = ["aws-base", "reqwest"] }
+# Not used here by name: `native-tls` gives object_store's client TLS (OpenSSL, as the rest has).
+reqwest = { workspace = true, features = ["native-tls"] }
+aes-gcm = { workspace = true }
+hmac = { workspace = true }
+sha2 = { workspace = true }
 bytes = { workspace = true }
 futures-util = { workspace = true }
 thiserror = { workspace = true }
@@ -18,3 +24,7 @@ uuid = { workspace = true }
 base64 = { workspace = true }
 getrandom = { workspace = true }
 tokio = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+tokio = { workspace = true, features = ["time"] }

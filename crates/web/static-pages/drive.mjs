@@ -18,7 +18,8 @@ const search = $('drive-search');
 const office = $('office') ? await import('/office.mjs') : null;
 $('office')?.setAttribute('hidden', ''); // It only carries the host's address here.
 
-const MAX_FILE = 100 * 1024 * 1024 - 28; // The server's limit, less the IV and tag.
+const MAX_UPLOAD = Number($('drive-module').dataset.maxUpload);
+const MAX_FILE = MAX_UPLOAD - 28; // Less the IV and tag.
 let key;
 let dataKey;
 let view = 'root'; // or 'trash', 'shared'
@@ -582,7 +583,7 @@ async function uploadAll(entries) {
     return parent;
   };
   const big = entries.find(({ file }) => file.size > MAX_FILE);
-  if (big) throw new Error('"' + big.file.name + '" is over the 100 MB limit, so nothing was uploaded.');
+  if (big) throw new Error('"' + big.file.name + '" is over the ' + size(MAX_UPLOAD) + ' limit, so nothing was uploaded.');
   let done = 0;
   for (const { file, path } of entries) {
     say('Encrypting and uploading ' + (done + 1) + ' of ' + entries.length + ': ' + file.name);

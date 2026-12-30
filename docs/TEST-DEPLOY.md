@@ -99,8 +99,12 @@ the VPS or in DNS has changed. Every step marked **N** still needs Nova.*
     age-encrypted to the Gitea backup recipient, to B2 `daily/` (`weekly/`, `monthly/`), verified;
     failures alert through ntfy. Pre-deploy copies stay in `/opt/n3xu5d/snapshots/` for two weeks.
   - **Restore test passed** 2026-11-04 (`n3xu5d-restore.sh test` on the pre-deploy copy, upgraded
-    from 12 to 16 migrations): `/opt/n3xu5d/.restore-test-pass`. **Not yet done:** a restore of a
-    copy downloaded from B2, which needs Nova's age identity.
+    from 12 to 16 migrations): `/opt/n3xu5d/.restore-test-pass`. A restore of a
+    copy downloaded from B2 came later (next line).
+  - **Restore from B2 passed** 2026-12-30, by Nova's report ("B2 restore passed"). Nova did the steps of
+    `docs/RUNBOOK-b2-restore.md` with their own age key. The agent that wrote this line cannot reach the
+    box, so it did not read `/opt/n3xu5d/.restore-test-pass`. The laptop session reads that file on the
+    next deploy day and adds its date, archive and image here.
   - **Incident:** `[join]` was added to the config before the deploy; the first backup failed (B2
     401, missing credential exports), the old build restarted, refused the unknown key and
     crash-looped for about a minute until the config backup was restored. Both fixed in `18e94e7`

@@ -10,6 +10,9 @@
 #   keys/        oidc.jwk and seal.key (without seal.key, authenticator codes can't be checked)
 #   config.toml  the live config
 #   MANIFEST     date, image id, and how many migrations the database has
+# Members' files that are in a bucket (docs/design/STORAGE.md) aren't in it, but the only keys to them
+# are: in the database, sealed with seal.key. After the upload, `n3x store check` compares that bucket
+# with the database, and a missing file fails the backup like any other fault.
 #
 #   n3xu5d-backup.sh              nightly: hot snapshot inside the running container
 #   n3xu5d-backup.sh --stopped    before a deploy, with the container already stopped: a cold
@@ -41,7 +44,18 @@ cleanup() { rm -rf "$TMP"; rm -f "$HOTCOPY"; }
 trap 'rc=$?; [ $rc -ne 0 ] && log "FAILED (exit $rc)"; cleanup; exit $rc' EXIT
 log "start $MODE $STAMP"
 
+# The objects: not what is still being written (`<object>#<n>`), nor unsent letters' attachments: their
+# keys are only in the server's memory. A file that goes while this reads is no failure (tar's exit 1).
+copy_objects() {
+  { tar -C "$ROOT/data" --exclude='*#[0-9]*' --exclude='objects/stash/*' --numeric-owner "$@" -cf - objects \
+      || [ $? -eq 1 ]; } | tar -C "$TMP/n3xu5d" --numeric-owner -xpf -
+}
+
 mkdir -p "$TMP/n3xu5d"
+# Before the database, and what came meanwhile after it: a file that moves to the bucket while this runs
+# is then in the objects or, by its row, in the database. The other way round it could be in neither.
+STARTED=$(date -u -d '-10 minutes' +'%F %T UTC') # an upload that ends now may have written its last byte before
+copy_objects
 if [ "$MODE" = hot ]; then
   docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -qx true \
     || fail "$CONTAINER isn't running (use --stopped for a cold copy)"
@@ -67,10 +81,7 @@ print(c.execute("SELECT COUNT(*) FROM _sqlx_migrations WHERE success").fetchone(
   IMAGE=$(docker inspect -f '{{.Image}}' "$CONTAINER" 2>/dev/null || echo unknown)
 fi
 
-# Not what is still being written (`<object>#<n>`), nor unsent letters' attachments: their keys are
-# only in the server's memory. A file that goes while this reads is no failure (tar's exit 1).
-{ tar -C "$ROOT/data" --exclude='*#[0-9]*' --exclude='objects/stash/*' --numeric-owner -cf - objects \
-    || [ $? -eq 1 ]; } | tar -C "$TMP/n3xu5d" --numeric-owner -xpf -
+copy_objects --newer-mtime="$STARTED"
 cp -a "$ROOT/keys" "$TMP/n3xu5d/keys"
 cp -p "$ROOT/config.toml" "$TMP/n3xu5d/config.toml"
 printf 'date %s\nmode %s\nimage %s\nmigrations %s\n' "$STAMP" "$MODE" "$IMAGE" "$MIGRATIONS" \
@@ -109,5 +120,9 @@ done
 if [ -d "$SNAPDIR" ]; then
   find "$SNAPDIR" -mindepth 1 -maxdepth 1 -type f -mtime +13 -print -delete \
     | while read -r old; do log "pruned $old"; done
+fi
+if [ "$MODE" = hot ] && grep -q '^\[files\.remote\]' "$ROOT/config.toml"; then
+  checked=$(docker exec "$CONTAINER" n3x store check) || fail "members' files in the bucket: $checked"
+  log "bucket: $(head -1 <<<"$checked")"
 fi
 log "success"

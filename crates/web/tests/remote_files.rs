@@ -828,3 +828,69 @@ async fn a_server_that_lost_its_bucket_setting_or_key_does_not_start() {
     assert!(error(false).await.contains("1 files are in a bucket"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ── checking ──────────────────────────────────────────────────────────────────────────────
+
+async fn check(b: &Box, sample: u32) -> remote_files::Checked {
+    let remote = b.state.0.remote.as_ref().unwrap();
+    remote_files::check(&b.state.db().await, &b.state.0.seal, remote, sample)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_check_finds_what_is_missing_cut_changed_or_unknown() {
+    let b2 = FakeB2::start().await;
+    let b = with_bucket(&b2, "", false).await;
+    for i in 0..5 {
+        upload(&b, "bob", "", &file(i, 1000)).await;
+    }
+    // Deleted and not hidden yet: neither missing nor a stranger.
+    let gone = upload(&b, "bob", "", &file(9, 1000)).await;
+    turn(&b.state).await.unwrap();
+    delete(&b, "bob", gone).await;
+    let good = check(&b, 100).await;
+    assert_eq!((good.files, good.opened), (5, 5));
+    assert!(good.missing.is_empty() && good.unreadable.is_empty() && good.strangers.is_empty());
+    assert_eq!(check(&b, 2).await.opened, 2);
+
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM remote_objects WHERE state = 'there' ORDER BY name")
+            .fetch_all(&b.state.db().await)
+            .await
+            .unwrap();
+    b2.bin.lock().unwrap().objects.remove(&names[0]);
+    b2.tamper(&names[1], |bytes| bytes.truncate(100));
+    b2.tamper(&names[2], |bytes| bytes[7] ^= 1);
+    let stranger = "f".repeat(32);
+    let data = Version::Data(vec![0; 10].into());
+    b2.bin
+        .lock()
+        .unwrap()
+        .objects
+        .insert(stranger.clone(), vec![data]);
+    let mut bad = check(&b, 100).await;
+    bad.unreadable.sort();
+    assert_eq!(bad.missing, names[..2]);
+    assert_eq!(bad.unreadable, names[..3]);
+    assert_eq!(bad.strangers, [stranger]);
+}
+
+#[tokio::test]
+async fn trying_a_bucket_out_leaves_nothing_that_shows_and_refuses_a_key_that_can_destroy() {
+    let b2 = FakeB2::start().await;
+    let remote = b2.remote();
+    let mut said = Vec::new();
+    remote_files::try_out(&remote, |line| said.push(line.to_string()))
+        .await
+        .unwrap();
+    assert_eq!(said.len(), 5);
+    assert_eq!(shown_and_hidden(&b2), (0, 1));
+
+    b2.bin.lock().unwrap().can_destroy = true;
+    let e = remote_files::try_out(&remote, |_| {}).await.unwrap_err();
+    assert!(e.contains("without deleteFiles"), "{e}");
+    b2.bin.lock().unwrap().cannot_write = true;
+    let e = remote_files::try_out(&remote, |_| {}).await.unwrap_err();
+    assert!(e.starts_with("sending"), "{e}");
+}

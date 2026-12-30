@@ -17,6 +17,9 @@
 #       After a bad deploy: stops n3xu5d, moves the current data aside (nothing is deleted:
 #       /opt/n3xu5d/data.replaced-<date>), puts the archive's data back, and starts [image]
 #       (default localhost/n3xu5d:prev) with the usual mounts.
+# Where members' files are in a bucket ([files.remote], docs/design/STORAGE.md), `test` and `canary` give
+# their throwaway the key in /opt/n3xu5d/b2-read, which can only read. With the live key it would hide
+# and move the live files, since its copy of the database names them.
 set -Eeuo pipefail
 umask 077
 ROOT=/opt/n3xu5d
@@ -63,12 +66,26 @@ answers() { # <ip> <host>: the status code n3xu5d gives that site's front page
   curl -s -o /dev/null -w '%{http_code}' -m 5 -H "Host: $2" "http://$1:8080/"
 }
 
+# The mount that gives the throwaway its read-only key; nothing without a bucket.
+bucket_mount=()
+read_only_bucket() {
+  grep -q '^\[files\.remote\]' "$SCRATCH/restored/config.toml" || return 0
+  local key=$ROOT/b2-read/key.toml
+  grep -Eq '^read_only *= *true *(#.*)?$' "$key" 2>/dev/null || {
+    echo "FAIL: members' files are in a bucket, and $key isn't there with read_only = true" >&2
+    echo "      (docs/RUNBOOK-b2-files.md, step 2). The live key must not be used for this." >&2
+    exit 1
+  }
+  bucket_mount=(-v "$ROOT/b2-read:/b2:ro")
+}
+
 # Start <image> as the throwaway on $SCRATCH/restored and check it; exits non-zero on failure.
 boot_and_check() {
   local image=$1
+  read_only_bucket
   docker run -d --name "$TEST" --network "$NET" \
     -v "$SCRATCH/restored/data:/data" -v "$SCRATCH/restored/keys:/keys:ro" -v "$ROOT/office:/office:ro" \
-    -v "$SCRATCH/restored/config.toml:/app/config.toml:ro" "$image" >/dev/null
+    -v "$SCRATCH/restored/config.toml:/app/config.toml:ro" "${bucket_mount[@]}" "$image" >/dev/null
   ip=""
   # A first start of a freshly loaded image on this one-CPU box can be slow (cold cache).
   for _ in $(seq 1 90); do
@@ -86,6 +103,10 @@ boot_and_check() {
     case $code in 2??|3??) ;; *) ok=0 ;; esac
   done
   [ $ok = 1 ] || { docker logs "$TEST" | tail -20; echo "FAIL: a site didn't answer" >&2; exit 1; }
+  if [ ${#bucket_mount[@]} -gt 0 ]; then
+    # An old backup may name files that were deleted since, so what it finds is for a person to read.
+    docker exec "$TEST" n3x store check || echo "NOTE: some of this backup's files aren't in the bucket (above)"
+  fi
 }
 
 case $cmd in
@@ -132,6 +153,8 @@ rollback)
   unpack "$archive"
   docker stop n3xu5d >/dev/null 2>&1 || true
   docker rm n3xu5d >/dev/null 2>&1 || true
+  bucket_mount=()
+  [ ! -d "$ROOT/b2" ] || bucket_mount=(-v "$ROOT/b2:/b2:ro")
   aside=$ROOT/data.replaced-$(date -u +%Y%m%dT%H%M%SZ)
   mv "$ROOT/data" "$aside"
   echo "the data that was live is kept at $aside"
@@ -141,8 +164,9 @@ rollback)
   chown -R 10001:10001 "$ROOT/data"
   docker run -d --name n3xu5d --restart unless-stopped --log-opt max-size=5m --log-opt max-file=2 --network "$NET" \
     -v "$ROOT/data:/data" -v "$ROOT/keys:/keys:ro" -v "$ROOT/office:/office:ro" -v "$ROOT/config.toml:/app/config.toml:ro" \
-    "$image" >/dev/null
+    "${bucket_mount[@]}" "$image" >/dev/null
   echo "n3xu5d is back on $image with the archive's data"
+  [ ${#bucket_mount[@]} = 0 ] || echo "members' files are in a bucket: now do docs/RUNBOOK-b2-files.md, \"After a restore\""
   ;;
 *) echo "unknown command: $cmd" >&2; exit 2 ;;
 esac

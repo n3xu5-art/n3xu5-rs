@@ -25,7 +25,7 @@ trap 'echo >&2; stop "you stopped it"' INT
 gpg --batch --list-secret-keys "$key" >/dev/null 2>&1 || stop "this computer does not have the secret part of the key $key"
 # Before the signature, so that a wrong or dead server costs nothing.
 ssh -o ConnectTimeout=15 "$VPS" test -d /opt/n3xu5d/data || stop "cannot reach n3xu5d's folder on $VPS"
-work=$(mktemp -d)
+work=$(mktemp -d) || stop "there is no place for temporary files"
 trap 'rm -rf -- "${work:?}"' EXIT
 
 today=$(date -u +%Y-%m-%d)
@@ -81,14 +81,14 @@ read -r -p "Upload this canary to $VPS? [y/N] " ok || true
 trap 'echo >&2; echo "NOT SURE: you stopped it during the upload. Run this again." >&2; exit 1' INT
 
 if [ "$first" = --first-time ]; then
-  gpg --armor --export "$key" >"$work/canary-signer.asc"
+  gpg --armor --export "$key" >"$work/canary-signer.asc" || stop "gpg did not give the public key"
   scp -q "$work/canary-signer.asc" "$VPS:/opt/n3xu5d/keys/canary-signer.asc" || stop "the public key did not go up"
   ssh "$VPS" 'chown 10001:10001 /opt/n3xu5d/keys/canary-signer.asc && chmod 0644 /opt/n3xu5d/keys/canary-signer.asc' \
     || stop "the server did not take the public key"
 fi
 scp -q "$work/canary.asc" "$VPS:/opt/n3xu5d/data/canary.asc.new" || stop "the canary did not go up"
 ssh "$VPS" 'cd /opt/n3xu5d/data && chown 10001:10001 canary.asc.new && chmod 0644 canary.asc.new && mv canary.asc.new canary.asc' \
-  || stop "the server did not put the canary in place"
+  || true # a lost connection can come after the move, so the next line looks at what is there
 ssh "$VPS" cat /opt/n3xu5d/data/canary.asc | cmp -s - "$work/canary.asc" \
-  || { echo "NOT SURE: the canary on $VPS is not the one you signed. Run this again." >&2; exit 1; }
+  || { echo "NOT SURE: could not see the canary you signed on $VPS. Run this again." >&2; exit 1; }
 echo "UPLOADED: $VPS has the canary you signed. Check that https://n3xu5.art/canary says Current."

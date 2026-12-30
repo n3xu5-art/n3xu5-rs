@@ -16,7 +16,7 @@ S
 cat >"$t/bin/scp" <<'S'
 #!/bin/sh
 echo "scp ${3%%:*}" >>"$T/hosts"
-[ "$FAIL" = scp ] && { echo "Connection closed" >&2; exit 255; }
+case "$FAIL $3" in "scp "* | "scp-signer "*signer*) false ;; esac || { echo "Connection closed" >&2; exit 255; }
 cp "$2" "$T/box/$(basename "$3")"
 S
 cat >"$t/bin/ssh" <<'S'
@@ -26,9 +26,20 @@ echo "ssh $1" >>"$T/hosts"
 case "$2" in
   test) [ "$FAIL" != reach ] || { echo "Connection closed" >&2; exit 255; } ;;
   cat) [ "$FAIL" = other ] && echo something else || cat "$T/box/canary.asc" ;;
-  *canary-signer*) ;;
-  *) [ "$FAIL" != move ] && mv "$T/box/canary.asc.new" "$T/box/canary.asc" ;;
+  *canary-signer*) [ "$FAIL" != signer ] ;;
+  *)
+    [ "$FAIL" != move ] || exit 1
+    [ "$FAIL" != slow ] || { echo moving; sleep 5; }
+    mv "$T/box/canary.asc.new" "$T/box/canary.asc"
+    [ "$FAIL" != lost ] || exit 255
+    ;;
 esac
+S
+# The real gpg, and a record of what other programs on the computer can see of it.
+cat >"$t/bin/gpg" <<S
+#!/bin/sh
+{ echo "\$@"; env; } >>"\$T/seen"
+exec $(command -v gpg) "\$@"
 S
 cat >"$t/bin/pinentry" <<'S'
 #!/bin/sh
@@ -54,6 +65,7 @@ run() { # <what fails> <what the person types> [key] [option] → its output in 
   out=$(printf "$2" | env -u VPS FAIL="$1" scripts/canary-sign.sh "${3:-$KEY}" ${4:+"$4"} 2>&1) || code=$?
   [ ! -e "$t/window" ] || die "gpg opened a window"
   ! grep -qF "$PASS" <<<"$out" || die "the password is in the output"
+  ! grep -qF "$PASS" "$t/seen" || die "other programs can see the password"
 }
 die() { echo "FAIL: $1"; echo "$out"; exit 1; }
 last() { [ "$code" = "$1" ] && [[ "$(tail -n1 <<<"$out")" = "$2"* ]] || die "$3"; }
@@ -91,48 +103,63 @@ last 1 "NOT UPLOADED: gpg did not sign it" "gpg refuses for a different reason"
 nothing_sent "gpg refuses"
 sed -i '$d' "$t/gnupg/gpg-agent.conf"
 
-# Ctrl+C at the password, in a real terminal: it says so, and the terminal shows again what a person types.
-gpgconf --kill gpg-agent
-: >"$t/hosts"
-rm -f "$t"/box/*
-out=$(FAIL=none python3 - "$KEY" <<'PY'
-import os, pty, sys, termios, time
-pid, fd = pty.fork()
-if pid == 0:
-    os.execv("scripts/canary-sign.sh", ["scripts/canary-sign.sh", sys.argv[1]])
-seen, sent = b"", False
+# Ctrl+C in a real terminal: it says what happened, and the terminal shows again what a person types.
+stopped() { # <what fails> <stop when it shows this>
+  : >"$t/hosts"
+  rm -f "$t"/box/*
+  gpgconf --kill gpg-agent
+  code=0
+  out=$(FAIL="$1" timeout 60 python3 - "$KEY" "$2" "$PASS" <<'PY'
+import os, pty, select, sys, termios, time
+key, stop_at, password = sys.argv[1], *map(str.encode, sys.argv[2:])
+keep, tty = pty.openpty()  # ours stays open, so that we can look at the terminal after the script
+if (pid := os.fork()) == 0:
+    os.close(keep)
+    os.login_tty(tty)
+    os.execv("scripts/canary-sign.sh", ["scripts/canary-sign.sh", key])
+answers = [] if stop_at == b"password of" else [(b"password of", password + b"\n"), (b"[y/N]", b"y\n")]
+seen = b""
 while True:
-    try:
-        more = os.read(fd, 4096)
-    except OSError:
+    quiet = not select.select([keep], [], [], 1)[0]
+    if not quiet:
+        seen += os.read(keep, 4096)
+    if (done := os.waitpid(pid, os.WNOHANG))[0]:
         break
-    if not more:
-        break
-    seen += more
-    if not sent and b"The password of the signing key" in seen:
-        while termios.tcgetattr(fd)[3] & termios.ECHO:
-            time.sleep(0.05)
-        os.write(fd, b"half\x03")
-        sent = True
-code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    if quiet and stop_at in seen:
+        os.write(keep, b"half")
+        time.sleep(0.2)
+        os.write(keep, b"\x03")  # again if the first came before bash listened
+    elif quiet and answers and answers[0][0] in seen:
+        os.write(keep, answers.pop(0)[1])
+while select.select([keep], [], [], 0.2)[0]:
+    seen += os.read(keep, 4096)
 print(seen.decode().replace("\r", "").strip())
-sys.exit(code)
+if not termios.tcgetattr(tty)[3] & termios.ECHO:
+    print("the terminal does not show what a person types")
+sys.exit(os.waitstatus_to_exitcode(done[1]))
 PY
-) && code=0 || code=$?
-last 1 "NOT UPLOADED: you stopped it" "Ctrl+C"
+  ) || code=$?
+}
+stopped none "password of"
+last 1 "NOT UPLOADED: you stopped it" "Ctrl+C at the password"
 ! grep -q half <<<"$out" || die "the terminal showed the password"
-nothing_sent "Ctrl+C"
+nothing_sent "Ctrl+C at the password"
+stopped slow moving
+last 1 "NOT SURE: you stopped it" "Ctrl+C during the upload"
 
 run reach "$P\ny\n"
 last 1 "NOT UPLOADED: cannot reach" "a dead server"
 ! grep -q password <<<"$out" || die "a dead server, before the password"
 run block "$P\ny\n"
 last 1 "NOT UPLOADED: could not get" "no block hash"
-for what in scp move; do
-  run $what "$P\ny\n"
+for what in scp scp-signer signer; do
+  run $what "$P\ny\n" "$KEY" --first-time
   last 1 "NOT UPLOADED: " "$what fails"
-  ! grep -q '^UPLOADED' <<<"$out" || die "$what fails, and it says UPLOADED"
 done
-run other "$P\ny\n"
-last 1 "NOT SURE: " "another canary is there"
+for what in move other; do
+  run $what "$P\ny\n"
+  last 1 "NOT SURE: " "$what: a different canary is there"
+done
+run lost "$P\ny\n"
+last 0 UPLOADED "the connection stops after the canary is in place"
 echo "canary-sign: ok"

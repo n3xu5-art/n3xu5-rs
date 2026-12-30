@@ -139,6 +139,22 @@ async function both() {
     await named(CONTROLS + ', input, textarea, select');
     await picture('calendar-list');
   });
+  await step('change the event, then delete it', async () => {
+    await press('change Tea with Sam');
+    const title = await one('[name=title]');
+    // The day and the time come back as they were typed, in the same zone.
+    const starts = await wd('GET', `/element/${await one('[name=starts_at]')}/property/value`);
+    if (!starts.endsWith('T17:00')) throw new Error(`the start came back as "${starts}"`);
+    await wd('POST', `/element/${title}/clear`);
+    await type(title, 'Coffee with Sam');
+    await named(CONTROLS + ', input:not([type=hidden]), textarea, select');
+    await click(await one('form[action="/cal/change"] input[type=submit]'));
+    await sees('Coffee with Sam');
+    await press('change Coffee with Sam');
+    await click(await one('form[action="/cal/delete"] input[type=submit]'));
+    await sees('event deleted');
+    if ((await text(await one('main'))).includes('Coffee with Sam')) throw new Error('the event is still there');
+  });
   await step('the month', async () => {
     await go(SITE + '/cal');
     await sees('Dinner with Rosa');

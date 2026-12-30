@@ -124,6 +124,18 @@ function utcFrom(wall, zone) {
   return new Date(t).toISOString();
 }
 
+// A field that has a time already: the server wrote it in UTC, and a member reads their own zone.
+for (const field of document.querySelectorAll('input[type="datetime-local"][data-unix]')) {
+  try {
+    const wall = new Intl.DateTimeFormat('sv-SE', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).format(new Date(Number(field.dataset.unix) * 1000));
+    field.value = field.defaultValue = wall.replace(' ', 'T');
+  } catch {
+    // An unknown zone: the form then sends what is there, which is UTC.
+  }
+}
+
 for (const form of document.querySelectorAll('form')) {
   const fields = form.querySelectorAll('input[type="datetime-local"]');
   if (!fields.length) continue;

@@ -39,7 +39,7 @@ request, or a short row of them.
 | **W-1** | One source for the words, the colors and the sizes (`crates/core/src/words.rs`, `look.rs`). Both sides read it. The app takes the names of the website, and Drive takes small letters. Done. | both |
 | **W-2** | The app has the look of the website: square corners and the same buttons (done), and Obel Mono (after #175, which changes the app's fonts). | app |
 | **W-3** | The mail list on the website shows the sender first, in the member's own time, with a search. Links in a message open. Done. | website |
-| **W-4** | Change and delete an event on the website's normal calendar. | website |
+| **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. | app, one new route |
 | **W-6** | Files with a letter from the app. | app |
 | **W-7** | "delete forever", "empty trash", and more than one message at a time. | app |
@@ -120,9 +120,9 @@ W-11 use the code that is there now. Their test vectors help that work later.
 |---|---|---|---|---|---|
 | A month | yes, in UTC | yes, in the member's time zone | gap | W-9 | `/cal` `/api/cal/events` `/api/cal/projects` `Ask::Calendar` |
 | A list, and a round view | yes | the events of the chosen day | on purpose | the round view is an experiment on the website; the day beside the month does the work of the list | |
-| New event | calendar, title, start, end, location, description, chat link | title, date, times, place, notes, repeats; only on the member's own calendar | gap | W-7 | `/api/cal/event` `Ask::SaveEvent` |
-| Repeats | only on the sealed calendar | on each event | gap | W-4 | |
-| Change, delete | only on the sealed calendar | each event of the member's own | gap | W-4 | `Ask::DeleteEvent` |
+| New event | calendar, title, start, end, location, description, chat link, repeats | title, date, times, place, notes, repeats; only on the member's own calendar | gap | W-7 | `/api/cal/event` `Ask::SaveEvent` |
+| Repeats | on each event; also with the new and the full moon | on each event | same | | |
+| Change, delete | each event on a calendar that the member may write to; works with scripts off | each event of the member's own | same | | `Ask::DeleteEvent` |
 | Answer an event | going, maybe, no; approve, disapprove | going, maybe, not going | same | the votes stay on the website: they are for projects | `/api/cal/action` `Ask::AnswerEvent` |
 | Share an event, private links, feeds for a phone | yes | opens the browser | on purpose | who can see what stays in one place (`/share`) | `/api/cal/share` `/api/cal/unshare` `/share` `/share/leave` `/share/read/{handle}/{slug}` `/share/{kind}/{id}` |
 | A sealed calendar | its own page, as a list; turn it on and off there | in the same month as the other events; the browser turns it on | gap | W-9 | `/cal/sealed` `/api/cal/sealed` `/api/cal/sealed/out` `/api/cal/sealed/put` `/api/cal/sealed/turn` |
@@ -180,6 +180,6 @@ is a sentence, so it keeps its capital. Titles of pages are not in this check.
 It reads the app, and the pages for mail, calendar and Drive. It does not see a new field or a new sentence.
 
 `scripts/browser.mjs` uses the website in Firefox and in Chrome, as a member does, and CI runs it on each pull request.
-With scripts on, it signs in, opens the keys, reads a message, makes an event, and gives a file a new name, puts it in
-the trash and brings it back. With scripts off, it signs in, makes an event, and gets its messages and files as
+With scripts on, it signs in, opens the keys, reads a message, searches, makes, changes and deletes an event, and gives a file a new name, puts it in
+the trash and brings it back. With scripts off, it signs in, makes, changes and deletes an event, and gets its messages and files as
 downloads. It fails if a control has no name for a screen reader. CI keeps the pictures of each run.

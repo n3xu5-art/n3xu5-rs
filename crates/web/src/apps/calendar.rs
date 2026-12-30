@@ -42,6 +42,7 @@ use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
 use crate::util::json;
 
+mod change;
 mod radial;
 
 pub fn routes() -> Router<AppState> {
@@ -410,8 +411,15 @@ async fn web(
                 return create(&db, &state.0.config.limits, sess, &headers, form()).await;
             }
             "/cal/action" => return action(&db, sess, &headers, form()).await,
+            "/cal/change" => {
+                return change::save(&db, &state.0.config.limits, sess, &headers, form()).await;
+            }
+            "/cal/delete" => return change::delete(&db, sess, &headers, form()).await,
             _ => {}
         }
+    }
+    if path == "/cal/change" {
+        return change::page(&db, &uri, sess).await;
     }
     if query_param(&uri, "view").as_deref() == Some("list") {
         return list(&db, &uri, sess).await;
@@ -635,7 +643,7 @@ async fn list(
         };
         list.push_str(&format!(
             "<div class=\"panel event-card\" id=\"e{id}\">
-<div class=\"event-head\"><strong>{title}</strong> {seen_by} <span class=\"hint\">{project}</span></div>
+<div class=\"event-head\"><strong>{title}</strong> {seen_by}{change} <span class=\"hint\">{project}</span></div>
 <span class=\"hint\">{when}{ends}{location}</span>
 {descr}
 <p class=\"tally\">👍 {a} · 👎 {d} · going {g}</p>
@@ -646,6 +654,16 @@ async fn list(
             id = ev.id,
             title = esc(&ev.title),
             seen_by = seen_by(db, sess, ev).await?,
+            change = if mine.contains(&ev.project) {
+                format!(
+                    " <a href=\"/cal/change?id={}\" aria-label=\"{1} {2}\">{1}</a>",
+                    ev.id,
+                    words::CHANGE,
+                    esc(&ev.title)
+                )
+            } else {
+                String::new()
+            },
             project = if ev.project.starts_with("me:") {
                 "personal".to_string()
             } else {
@@ -677,22 +695,13 @@ async fn list(
         "<h2 id=\"new-event\">{new}</h2>
 <form method=\"post\" action=\"/cal/event\">
   <label>calendar</label><select aria-label=\"calendar\" name=\"project\">{opts}</select>
-  <label>{title}</label><input aria-label=\"{title}\" name=\"title\" required>
-  <label>{starts}</label><input aria-label=\"{starts}\" name=\"starts_at\" type=\"datetime-local\" required>
-  <label>{ends}</label><input aria-label=\"{ends}\" name=\"ends_at\" type=\"datetime-local\">
-  <label>{location}</label><input aria-label=\"{location}\" name=\"location\">
-  <label>{descr}</label><textarea aria-label=\"{descr}\" name=\"descr\"></textarea>
-  <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\">
+{fields}
   <input type=\"submit\" value=\"create →\"></form>
 <p class=\"hint\">Only you see it, or only the people on the calendar you choose. To share it, use <em>share</em> beside the event.</p>
 <p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>
 <p class=\"hint seal-hint\">Your own can be: <a href=\"/cal/sealed\">seal your calendar →</a></p>",
         new = words::NEW_EVENT,
-        title = words::TITLE,
-        starts = words::STARTS,
-        ends = words::ENDS,
-        location = words::LOCATION,
-        descr = words::DESCRIPTION,
+        fields = change::fields(None),
     );
     let feeds: Vec<String> = mine
         .iter()
@@ -845,8 +854,8 @@ async fn create(
     ensure_personal(db, get("project"), sess).await?;
     let mut tx = db.begin().await?;
     let id = sqlx::query(
-        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,chat_url,uid,created_by)
-         VALUES (?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,chat_url,uid,created_by,recurrence)
+         VALUES (?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(get("project"))
     .bind(get("title"))
@@ -857,6 +866,7 @@ async fn create(
     .bind(get("chat_url"))
     .bind(new_uid())
     .bind(sess.user_id.0)
+    .bind(RECURRENCES.iter().find(|r| **r == get("recurrence")))
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();

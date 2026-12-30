@@ -11,6 +11,9 @@ use n3xu5_member::{
     MailAct, MailFolder, Member, MemberError, Opened, Progress, SignIn, Synced, Unlocked, WHOLE,
     open_in_browser, safe_file_name, write_new_file,
 };
+use n3xu5_release::{Site, Trust};
+
+use crate::fresh::{Fresh, Kind, State};
 
 /// What the window asks for.
 #[derive(Debug, Clone)]
@@ -60,6 +63,25 @@ pub enum Ask {
     SaveEvent(Option<Kept>, Event, bool),
     DeleteEvent(Kept),
     AnswerEvent(i64, &'static str),
+    /// Is there a new version of this app?
+    LookForNew,
+    GetNew(Box<Fresh>, Arc<Progress>),
+    OpenNew(Kind, PathBuf),
+}
+
+impl Ask {
+    /// Nobody waits for the answer, so the window does not show that it is busy.
+    pub fn quiet(&self) -> bool {
+        matches!(self, Ask::Sync(..) | Ask::LookForNew | Ask::GetNew(..))
+    }
+
+    /// About the app itself, so its answer is for each screen.
+    pub fn about_app(&self) -> bool {
+        matches!(
+            self,
+            Ask::Page(_) | Ask::LookForNew | Ask::GetNew(..) | Ask::OpenNew(..)
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +109,9 @@ pub enum Answer {
     Synced(Synced),
     Calendar(i64, Calendar),
     CalendarChanged,
+    New(Box<Fresh>),
+    /// The new version is here, examined.
+    NewIsHere(PathBuf),
     Nothing,
 }
 
@@ -107,6 +132,12 @@ impl From<MemberError> for Trouble {
     }
 }
 
+impl From<n3xu5_release::Trouble> for Trouble {
+    fn from(e: n3xu5_release::Trouble) -> Trouble {
+        Trouble::Said(e.to_string())
+    }
+}
+
 pub struct Reply {
     pub ask: Ask,
     pub answer: Result<Answer, Trouble>,
@@ -119,9 +150,17 @@ enum Session {
     Open(Arc<Unlocked>),
 }
 
+/// Where new versions of this app come from, and how it was installed. `None` when the system brings them.
+pub struct Source {
+    pub address: String,
+    pub kind: Option<Kind>,
+    pub version: String,
+}
+
 struct Shared {
     eps: Endpoints,
     keep: Keep,
+    source: Source,
     zone: TimeZone,
     session: Mutex<Option<Session>>,
     signing_in: Mutex<Option<Canceller>>,
@@ -155,6 +194,7 @@ impl Work {
     pub fn new(
         eps: Endpoints,
         keep: Keep,
+        source: Source,
         zone: TimeZone,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Work {
@@ -163,6 +203,7 @@ impl Work {
             shared: Arc::new(Inside(Shared {
                 eps,
                 keep,
+                source,
                 zone,
                 session: Mutex::new(None),
                 signing_in: Mutex::new(None),
@@ -434,6 +475,64 @@ impl Shared {
                 self.open()?.answer_event(*id, answer)?;
                 Answer::CalendarChanged
             }
+            Ask::LookForNew => self.look_for_new()?,
+            Ask::GetNew(new, progress) => {
+                let at = new.kind.place(&new.list.version, &downloads()?);
+                if !new.file.is_at(&at) {
+                    let gone = |bytes| {
+                        progress.at(bytes, new.file.size);
+                        progress.stopped()
+                    };
+                    self.site()?.save(&new.list, &new.file, &at, gone)?;
+                }
+                let at = new.kind.finish(at).map_err(|e| {
+                    Trouble::Said(format!(
+                        "The app cannot put the new version in its place: {e}"
+                    ))
+                })?;
+                Answer::NewIsHere(at)
+            }
+            Ask::OpenNew(kind, at) => {
+                kind.open(at)
+                    .map_err(|e| Trouble::Said(format!("The new version did not open: {e}")))?;
+                Answer::Nothing
+            }
+        })
+    }
+
+    fn site(&self) -> Result<Site, Trouble> {
+        Ok(Site::new(&self.source.address, |http| http)?)
+    }
+
+    fn look_for_new(&self) -> Result<Answer, Trouble> {
+        let Some(kind) = &self.source.kind else {
+            return Ok(Answer::Nothing);
+        };
+        let signed = match self.site()?.list() {
+            Ok(signed) => signed,
+            // With no connection there is no news, and that is not news either.
+            Err(_) => return Ok(Answer::Nothing),
+        };
+        let kept = self.keep.get(TRUST)?;
+        let before: Trust = kept
+            .and_then(|k| serde_json::from_slice(&k).ok())
+            .unwrap_or_default();
+        let (list, trust) = before.read(&signed, jiff::Timestamp::now().as_second())?;
+        if trust != before {
+            let kept = serde_json::to_vec(&trust).unwrap_or_default();
+            self.keep.put(TRUST, &kept)?;
+        }
+        let file = list.file(&kind.file_name()).cloned();
+        Ok(match file {
+            Some(file) if list.is_newer_than(&self.source.version) => {
+                Answer::New(Box::new(Fresh {
+                    list,
+                    file,
+                    kind: kind.clone(),
+                    state: State::Offered,
+                }))
+            }
+            _ => Answer::Nothing,
         })
     }
 
@@ -467,6 +566,8 @@ fn size_of(path: &Path) -> Result<u64, Trouble> {
 
 /// Where the path of the synced folder is kept.
 const SYNCED: &str = "synced-folder";
+/// The keys that can sign the list of our files, and the number of the newest one that this computer saw.
+const TRUST: &str = "files-trust";
 
 fn home() -> Option<PathBuf> {
     ["HOME", "USERPROFILE"]
@@ -530,4 +631,129 @@ mod tests {
         assert!(matches!(size_of(&big), Ok(3)));
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    /// The real list maker, gpg and a server with parts: a new version is found, comes whole and takes its place. A list
+    /// that a thief changed gets a warning, and an older one too.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_new_version_comes_from_our_server() {
+        use axum::extract::Path as At;
+        use axum::http::{HeaderMap, StatusCode};
+        let dir = std::env::temp_dir().join(format!("n3xu5-new-{}", std::process::id()));
+        let made = std::process::Command::new("bash")
+            .args(["-euc", MAKE, "make"])
+            .arg(&dir)
+            .arg(format!("n3xu5-linux-{}.AppImage", std::env::consts::ARCH))
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../packaging/repo/list.sh"
+            ))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&made.stderr);
+        assert!(made.status.success(), "{said}");
+        let files = dir.join("site");
+        let give = async move |At(path): At<String>, asked: HeaderMap| {
+            let all = std::fs::read(files.join(path)).map_err(|_| StatusCode::NOT_FOUND)?;
+            let Some(range) = asked.get("range") else {
+                return Ok((StatusCode::OK, all));
+            };
+            let range = range.to_str().unwrap().strip_prefix("bytes=").unwrap();
+            let (from, to) = range.split_once('-').unwrap();
+            let (from, to) = (from.parse::<usize>().unwrap(), to.parse::<usize>().unwrap());
+            Ok::<_, StatusCode>((StatusCode::PARTIAL_CONTENT, all[from..=to].to_vec()))
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let router = axum::Router::new().route("/{*path}", axum::routing::get(give));
+        tokio::spawn(async move { axum::serve(listener, router).await });
+
+        let done = tokio::task::spawn_blocking(move || {
+            let old = dir.join("n3xu5.AppImage");
+            let kind = Kind::AppImage(old.clone());
+            let keep = Keep::in_folder("test", dir.join("kept"));
+            let shared = |address: &str, version: &str, kind: Option<Kind>| Shared {
+                eps: Endpoints::new("a.example", "b.example"),
+                keep: keep.clone(),
+                source: Source {
+                    address: address.to_string(),
+                    kind,
+                    version: version.to_string(),
+                },
+                zone: TimeZone::UTC,
+                session: Mutex::default(),
+                signing_in: Mutex::default(),
+                uploads: Default::default(),
+                downloads: Mutex::default(),
+                syncs: Mutex::default(),
+            };
+            let look = |s: &Shared| s.answer(&Ask::LookForNew, &|_| {});
+            let said = |a| match a {
+                Err(Trouble::Said(why)) => why,
+                other => panic!("{other:?}"),
+            };
+            let app = shared(&address, "2026.12.30", Some(kind.clone()));
+            // The real keys did not sign this list.
+            assert!(said(look(&app)).contains("no good signature"));
+            let key = |n| std::fs::read_to_string(dir.join(format!("keys/{n}.asc"))).unwrap();
+            let trust = Trust {
+                number: 0,
+                keys: [key(1), key(2)],
+            };
+            let trust = serde_json::to_vec(&trust).unwrap();
+            keep.put(TRUST, &trust).unwrap();
+
+            // No news: the same version, a package of the system, no connection.
+            for app in [
+                shared(&address, "2027.1.6", Some(kind.clone())),
+                shared(&address, "2026.12.30", None),
+                shared("http://127.0.0.1:1", "2026.12.30", Some(kind.clone())),
+            ] {
+                assert_eq!(look(&app), Ok(Answer::Nothing));
+            }
+            let Ok(Answer::New(new)) = look(&app) else {
+                panic!("it found no new version");
+            };
+            let get = |new: &Fresh, progress: &Arc<Progress>| {
+                app.answer(
+                    &Ask::GetNew(Box::new(new.clone()), progress.clone()),
+                    &|_| {},
+                )
+            };
+            // A person stops it, and then the server gives another file: the old app stays.
+            let progress = Arc::new(Progress::default());
+            progress.stop();
+            assert_eq!(said(get(&new, &progress)), "You stopped it.");
+            let there = dir.join("site/app/2027.1.6").join(&new.file.name);
+            let good = std::fs::read(&there).unwrap();
+            std::fs::write(&there, vec![b'x'; good.len()]).unwrap();
+            let progress = Arc::new(Progress::default());
+            assert!(said(get(&new, &progress)).contains("changed on its way"));
+            assert_eq!(std::fs::read_to_string(&old).unwrap(), "old");
+            std::fs::write(&there, &good).unwrap();
+            assert_eq!(get(&new, &progress), Ok(Answer::NewIsHere(old.clone())));
+            assert_eq!(std::fs::read(&old).unwrap(), good);
+            assert_eq!(progress.so_far(), (new.file.size, new.file.size));
+
+            // The server gives the list of before: this computer remembers the number.
+            std::fs::copy(dir.join("older.asc"), dir.join("site/app/list.asc")).unwrap();
+            assert!(said(look(&app)).contains("older than the one"));
+            std::fs::remove_dir_all(dir).unwrap();
+        });
+        done.await.unwrap();
+    }
+
+    /// A folder with a list as `publish.sh` makes it, and keys of its own.
+    const MAKE: &str = r#"
+        mkdir -p "$1"/{gpg,keys,site/app/2027.1.6}; cd "$1"; chmod 700 gpg
+        export GNUPGHOME="$1/gpg"
+        gpg="gpg --batch --quiet --passphrase= "
+        for n in 1 2; do $gpg --quick-gen-key "$n" ed25519 cert,sign never; $gpg --armor --export "$n" >"keys/$n.asc"; done
+        head -c 2500000 /dev/urandom >"site/app/2027.1.6/$2"
+        "$3" site/app/2027.1.6 keys 9000 >text
+        $gpg --local-user 1 -o site/app/list.asc --clearsign text
+        sed 's/"number":[0-9]*/"number":5/' text >old
+        $gpg --local-user 1 -o older.asc --clearsign old
+        gpgconf --kill all
+        printf old >n3xu5.AppImage
+    "#;
 }

@@ -8,6 +8,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod fresh;
 mod look;
 mod view;
 mod work;
@@ -16,7 +17,8 @@ use jiff::tz::TimeZone;
 use n3xu5_member::{Endpoints, Keep};
 
 use crate::app::App;
-use crate::work::Work;
+use crate::fresh::Kind;
+use crate::work::{Source, Work};
 
 /// The day this download was made, or that it wasn't one. `packaging/desktop` sets it.
 pub const VERSION: &str = match option_env!("N3XU5_APP_VERSION") {
@@ -86,6 +88,11 @@ fn main() -> std::process::ExitCode {
     let idp = var("N3XU5_IDP").unwrap_or_else(|| "sso.n3xu5.art".to_string());
     let eps = Endpoints::new(&site, &idp);
     let keep = Keep::for_site(&eps.site);
+    let source = Source {
+        address: var("N3XU5_FILES").unwrap_or_else(|| n3xu5_release::SITE.to_string()),
+        kind: Kind::of_this(var("APPIMAGE").map(Into::into)),
+        version: VERSION.to_string(),
+    };
     let zone = TimeZone::system();
     let today = jiff::Timestamp::now()
         .to_zoned_datetime(zone.clone())
@@ -108,7 +115,9 @@ fn main() -> std::process::ExitCode {
         Box::new(move |cc| {
             look::install(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
-            let work = Work::new(eps, keep, zone.clone(), move || ctx.request_repaint());
+            let work = Work::new(eps, keep, source, zone.clone(), move || {
+                ctx.request_repaint()
+            });
             Ok(Box::new(Window {
                 app: App::new(work, zone, twelve_hours(var), today),
                 closing: false,

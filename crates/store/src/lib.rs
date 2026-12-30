@@ -442,6 +442,20 @@ impl From<std::io::Error> for StoreError {
 }
 
 impl StoreError {
+    /// Whether it says something of the whole store, and not of one object: a disk that is full, or a
+    /// bucket that refuses or doesn't answer.
+    pub fn is_the_store(&self) -> bool {
+        use object_store::Error::Generic;
+        match self {
+            // One file on this disk that can't be read.
+            StoreError::Backend(Generic { store, .. }) if *store == "LocalFileSystem" => {
+                self.is_full()
+            }
+            StoreError::Backend(_) => true,
+            _ => false,
+        }
+    }
+
     /// Whether the disk had no room left for it.
     pub fn is_full(&self) -> bool {
         let mut e: Option<&(dyn std::error::Error + 'static)> = Some(self);

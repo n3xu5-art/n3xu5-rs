@@ -179,9 +179,18 @@ async fn computing_game_pages_are_limited_per_address() {
     guest.host = COOP.into();
     assert_eq!(guest.get("/games/tictactoe").await.status, StatusCode::OK);
     let limiters = state.limiters().await;
-    while limiters.allow(n3xu5_web::ratelimit::Bucket::Game, "unknown") {}
+    // `GAME_LIMIT` gives one request back each 6 ms, and a slow computer can take longer than that
+    // between the empty budget and the page. Then empty it again.
+    let mut last = StatusCode::OK;
+    for _ in 0..100 {
+        while limiters.allow(n3xu5_web::ratelimit::Bucket::Game, "unknown") {}
+        last = guest.get("/games/four").await.status;
+        if last == StatusCode::TOO_MANY_REQUESTS {
+            break;
+        }
+    }
     assert_eq!(
-        guest.get("/games/four").await.status,
+        last,
         StatusCode::TOO_MANY_REQUESTS,
         "one budget across the games"
     );

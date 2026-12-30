@@ -105,6 +105,7 @@ calendar.json  events you created, your sealed ones as stored (see 4 below), and
 forum.json     your forum threads and posts
 board.json     your crew-board posts (encrypted to the crew, as stored)
 upgrades.json  extra storage or pages given to your account, and any donation noted with them
+storage.json   if you pay for storage: how much you stored, as an average for each month
 tickets.json   your support tickets and their messages. A sealed one is as stored: only its private
                link opens it, so read it there
 watch.json     your Jellyfin link and who is on it, whose you use, and your children's profiles
@@ -197,6 +198,12 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         uid,
     )
     .await?;
+    let stored = rows_json(
+        &db,
+        "SELECT month, bytes / days AS average_bytes, days FROM storage_usage WHERE user_id = ? ORDER BY month",
+        uid,
+    )
+    .await?;
     let board = rows_json(
         &db,
         "SELECT id, body_ct, created_at FROM board_posts WHERE author_id = ? ORDER BY id",
@@ -275,6 +282,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     head.extend(tar_entry("README.txt", README.as_bytes(), now));
     head.extend(tar_entry("account.json", &pretty(&account[0]), now));
     head.extend(tar_entry("upgrades.json", &pretty(&upgrades), now));
+    head.extend(tar_entry("storage.json", &pretty(&stored), now));
     head.extend(tar_entry("files/index.json", &pretty(&files), now));
     head.extend(tar_entry("mail/index.json", &pretty(&mail), now));
     head.extend(tar_entry("pages/index.json", &pretty(&pages), now));

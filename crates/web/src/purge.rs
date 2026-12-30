@@ -98,6 +98,7 @@ pub async fn keep_less(
           WHERE (last_sign_in - 345600) % 604800 != 0",
         "DELETE FROM admin_log WHERE at <= unixepoch() - 31536000",
         "DELETE FROM media_usage WHERE month < strftime('%Y-%m', 'now', 'start of month', '-1 month')",
+        "DELETE FROM storage_usage WHERE month < strftime('%Y-%m', 'now', 'start of month', '-1 month')",
     ] {
         changed += sqlx::query(statement)
             .execute(&mut *tx)

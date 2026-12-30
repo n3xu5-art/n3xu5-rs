@@ -346,8 +346,8 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 
 | Part | Work | Done when |
 |---|---|---|
-| **S-1** | **The signed list.** `publish.sh` writes a list with the name, size and SHA-256 of each file and of each piece of 1 MiB, with a number and an end date. It signs it with the package key, in the same step as today | In a test, the app refuses a changed file, piece, number or signature, says when a list is after its end date, and gets new keys after a stolen key. Nova has no extra step at a release. If there is no release for 180 days, Nova signs again, as for the packages |
-| **S-2** | **The new version in the app,** from our server only | On a clean Windows and Mac: the app finds, checks and opens the new version. An older or changed list is refused |
+| **S-1** | **The signed list** (`packaging/repo/list.sh`, `crates/release`). `publish.sh` writes a list with the name, size and SHA-256 of each file and of each piece of 1 MiB, with a number and an end date. It signs it with the package key, in the same step as today | In a test, the app refuses a changed file, piece, number or signature, says when a list is after its end date, and gets new keys after a stolen key. Nova has no extra step at a release. If there is no release for 180 days, Nova signs again, as for the packages |
+| **S-2** | **The new version in the app** (`bins/n3xu5-app/src/fresh.rs`), from our server only. The app looks when it starts and one time each day. It says nothing when there is no connection | On a clean Windows and Mac: the app finds, checks and opens the new version. An older or changed list is refused |
 | **S-3** | **The node,** off: the switch, the limits, the text before it, the stop button (§4, §5), in the add-on (§16) | Each limit holds in tests with a false clock: month, hours, battery, a new network, a restart. After "Stop", only the number of the month is on the disk. No request to the router, no packet to the home network |
 | **S-4** | **The meeting point,** a small program of its own (`n3xu5-meet`), in memory only. n3xu5d only gives the pass | A test looks for a known address and node key in all output of the program. A record of all packets shows no host except ours and the other side, no request to a router, and no private address |
 | **S-5** | **The two together:** the add-on gets pieces from up to 3 nodes and from our server | With bad nodes (false data, one byte at a time, silent, endless), the download is correct, and at most 5 seconds slower than without nodes. Through WireGuard: when the VPN stops, no packet goes out on the normal connection. Two real homes with different providers: with the testers |
@@ -359,6 +359,8 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 So the add-on gives the nodes 5 seconds first. If no node answers, the server starts at once.
 
 **The first version uses IPv4 only,** and only the computers whose router keeps one public port for all destinations, as most home routers do. Others use our server. We add IPv6 after the first tests.
+
+**A computer that misses two changes of the keys** cannot read the list any more, because it knows neither of the two new keys. The app then says that the list has no good signature, and the person gets the new version from the website.
 
 **What it does not do:** it does not help much when our server is down, because the meeting point is on that server. A second meeting point at a different host can repair that later.
 

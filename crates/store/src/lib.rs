@@ -429,6 +429,8 @@ pub enum StoreError {
     Seal,
     #[error("a file changed length while it was read")]
     WrongLength,
+    #[error("the remote store didn't answer in time")]
+    Quiet,
     #[error("this server may only read from the remote store")]
     ReadOnly,
     #[error(transparent)]
@@ -451,7 +453,7 @@ impl StoreError {
             StoreError::Backend(Generic { store, .. }) if *store == "LocalFileSystem" => {
                 self.is_full()
             }
-            StoreError::Backend(_) => true,
+            StoreError::Backend(_) | StoreError::Quiet | StoreError::ReadOnly => true,
             _ => false,
         }
     }

@@ -58,6 +58,7 @@ async fn main() -> anyhow::Result<()> {
         if let Err(e) = n3xu5_web::apps::invite::after_a_restart(&db).await {
             tracing::warn!(error = %e, "invitations cut off by the restart stay used");
         }
+        tokio::spawn(n3xu5_web::remote_files::run(state.clone()));
         let state = state.clone();
         tokio::spawn(async move {
             loop {

@@ -173,6 +173,44 @@ async fn hiding_in_a_bucket_that_is_not_there_is_an_error() {
 }
 
 #[tokio::test]
+async fn a_list_has_every_object_that_shows() {
+    let b2 = FakeB2::start().await;
+    let r = b2.remote();
+    assert!(r.list().await.unwrap().is_empty());
+    let mut names = Vec::new();
+    for size in 0..8 {
+        let name = Name::generate();
+        put(&r, &name, &ObjectKey::generate(), &file(size * 40_000))
+            .await
+            .unwrap();
+        names.push((name.as_str().to_string(), sealed_len(size as u64 * 40_000)));
+    }
+    r.hide(&Name::parse(&names.pop().unwrap().0).unwrap())
+        .await
+        .unwrap();
+    names.sort();
+    assert_eq!(r.list().await.unwrap(), names);
+}
+
+#[tokio::test]
+async fn a_key_that_can_destroy_is_found_out() {
+    let b2 = FakeB2::start().await;
+    let r = b2.remote();
+    let name = Name::generate();
+    put(&r, &name, &ObjectKey::generate(), &file(10))
+        .await
+        .unwrap();
+    assert!(!r.can_destroy(&name).await.unwrap());
+    assert!(b2.at(name.as_str()).is_some());
+    b2.bin.lock().unwrap().can_destroy = true;
+    assert!(r.can_destroy(&name).await.unwrap());
+    assert!(
+        r.can_destroy(&name).await.is_err(),
+        "nothing there to try it on"
+    );
+}
+
+#[tokio::test]
 async fn an_upload_that_fails_leaves_no_parts() {
     let b2 = FakeB2::start().await;
     let (name, key) = (Name::generate(), ObjectKey::generate());

@@ -1,6 +1,8 @@
 # Translations: n3xu5 in more languages
 
-Written 2026-12-30. This is a design. Only the trial of §9 is built.
+Written 2026-12-30. This is a design. Only the trial of §9 is built. It uses three changes that are not merged yet: the
+shared words (#192), pages that turn around (#216), and letters from the system in the app (#175). `docs/ENGLISH.md`
+comes with #215.
 
 **What Nova asked for (2026-12-30).** *"n3xu5 needs to be translation friendly. And on a slow week we can burn some
 credits on automated translations marked as 'SLOP - NEEDS NATIVE EYES'"*. About the important pages: *"important
@@ -32,9 +34,9 @@ words) stand directly in the code and the pages. The seven courses have about 45
 
 ## 2. Where the words are
 
-**Webcraft has this already.** It uses `craft-i18n` from `storytold/craft-libs`, and one file for each language
-(`locales/<language>/webcraft.tsv`). We use the same program and the same format. A person who translated Webcraft then
-knows how to translate n3xu5.
+**Webcraft has the program already, and no language yet.** It uses `craft-i18n` from `storytold/craft-libs`, and will
+have one file for each language (`locales/<language>/webcraft.tsv`). We use the same program and the same format. A
+person who translates one of the two then knows how to translate the other.
 
 A line has three parts with a tab between them: the context, the English, and the translation.
 
@@ -44,18 +46,22 @@ verb	open	abrir
 @plural	{n} message|{n} messages	{n} mensaje|{n} mensajes
 ```
 
-- **The names that the website and the app share** stay in `crates/core/src/words.rs` (W-1 of `WEB-AND-APP.md`). We make
-  no second list. The code asks for the translation of such a name: `t(words::REPLY)`.
-- **All other text** goes through the same function at its place: `t("The trash is empty.")`. For a sentence with a value,
-  it is `tf("{name} shared a file.", …)`. We never put a sentence together from pieces, because each language has its own
-  sequence of words.
-- **The context** is for one English word with two meanings. "open" can be an act or a state. Small letters make this more
-  frequent: "to" and "share" need a context too.
-- **A new crate, `crates/words`,** puts the files into the server and the app when we build them. Thus the app has its words
-  when it is offline. `crates/core` stays small.
-- **The scripts of the website** get their words from `/words.mjs`, as now. The server answers in the language of the page.
-- **Small letters** (Nova, 2026-12-30) are our rule for English. German writes each noun with a capital letter, and Arabic
-  has no capital letters. The native reader decides for each language.
+- **The names that the website and the app share** are in `crates/core/src/words.rs` (W-1 of `WEB-AND-APP.md`, #192). We
+  make no second list. The code asks for the translation of such a name: `t(words::REPLY)`.
+- **All other text** goes through the same function at its place: `t("The trash is empty.")`. For a sentence with a
+  value, it is `tf("{name} shared a file.", …)`. We never put a sentence together from pieces, because each language has
+  its own sequence of words.
+- **A sentence with a link or a bold word** is one line too. An example is `Read the {a}terms{end}.` Many of our
+  sentences are like this, and this is the largest part of the work. The code puts its own tags in the place of `{a}`
+  and `{end}`. It writes all other characters of a translation as text, never as HTML.
+- **The context** is for one English word with two meanings. "open" can be an act or a state. Small letters make this
+  more frequent: "to" and "share" need a context too.
+- **A new crate, `crates/words`,** puts the files into the server and the app when we build them. Thus the app has its
+  words when it is offline. `crates/core` stays small.
+- **The scripts of the website** get their words from `/words.mjs` (#192). The server answers in the language of the
+  page.
+- **Small letters** (Nova, 2026-12-30) are our rule for English. German writes each noun with a capital letter, and
+  Arabic has no capital letters. The native reader decides for each language.
 
 **The cost.** We tried it on 2026-12-30: `craft-i18n` adds 27 libraries to our lock file. It needs version 2.3 of the
 Unicode libraries (ICU4X), and our lock file has 2.4. The set resolves if we go back to 2.3. We did not build or test the
@@ -78,8 +84,8 @@ than a plural, we ask for it in `craft-i18n` first.
 
 ## 4. Reading direction
 
-**On the website.** Rule 6 of `WEB-AND-APP.md` says what turns around and what does not. The language of the page sets
-`lang` and `dir` on `<html>`. Then the browser does most of the work. These parts need our work too:
+**On the website.** Rule 6 of `WEB-AND-APP.md` (#216) says what turns around and what does not. The language of the page
+sets `lang` and `dir` on `<html>`. Then the browser does most of the work. These parts need our work too:
 
 - **Arrows.** Our pages have about 150 arrows in their text ("send report →"). An arrow becomes a separate sign that turns
   around and that a screen reader does not read. It is not part of the word.
@@ -90,8 +96,8 @@ than a plural, we ask for it in `craft-i18n` first.
 - **Fonts.** Obel Mono has the usual Latin letters and Cyrillic. It does not have Greek, all Vietnamese letters, Arabic,
   Hebrew, or the scripts of Asia. There, the browser uses a font of the system.
 
-**In the app.** We tried the toolkit, egui, on 2026-12-30 with Hebrew lines. "Our setup" means that Latin letters come from our
-own font and Hebrew letters from the system.
+**In the app.** We tried the toolkit, egui, on 2026-12-30 with Hebrew lines. "Our setup" means that Latin letters come
+from our own font and Hebrew letters from the system.
 
 | Hebrew text | egui 0.37.0, our setup | egui 0.37.0, one font for all | the egui of ArtCraft (`storytold/egui`, `1934b16`) |
 |---|---|---|---|
@@ -101,9 +107,10 @@ own font and Hebrew letters from the system.
 | A row of buttons | turns around, if the code asks for it | the same | not tried |
 | A table | does not turn around | the same | not tried |
 
-So a language that reads from right to left **is not in the app** until W-12 is complete. The egui of ArtCraft already does
-the difficult part. The first step of W-12 is to choose: use that version, or wait until the original egui has the same.
-Text fields were not tried. For all other languages, the app takes the missing letters from the fonts of the system (#175).
+So a language that reads from right to left **is not in the app** until W-12 of `WEB-AND-APP.md` (#216) is complete. The
+egui of ArtCraft already does the difficult part. The first step of W-12 is to choose: use that version, or wait until
+the original egui has the same. Text fields were not tried. For all other languages, the app takes the missing letters
+from the fonts of the system (#175).
 
 **A person who reads the language must look at the pages and use them** before we offer a language that reads from right to
 left.
@@ -117,21 +124,24 @@ The server looks at these, in this sequence, and takes the first language that w
 3. the languages that the browser asks for (`Accept-Language`)
 4. English.
 
-- **The page `/language`** has one button for each language, with its name in that language. It works with scripts off. Each
-  page has a link to it with the word "language", in English and in the language of the page. The link also shows in English,
-  because a person who came to a wrong language must find the way back.
-- **A cookie comes only after a choice.** It contains the code of the language and nothing else, as the cookie for the look does.
+- **The page `/language`** has one button for each language, with its name in that language. It works with scripts off.
+  Each page has a link to it with the word "language", in English and in the language of the page. The link also shows
+  in English, because a person who came to a wrong language must find the way back.
+- **A cookie comes only after a choice.** It contains the code of the language and nothing else, and it stays for one
+  year, as the cookie for the look does. A browser sends it only to the site that made it.
+- **On a shared computer,** the choice of a member goes away at the sign-out, because it is in the account and not in
+  the cookie.
 - **A member** can choose in the settings. The choice goes to the app too (rule 5 of `WEB-AND-APP.md`). "As the browser
   asks" is the start value, and then we store nothing.
-- **We do not log the language of a visitor, and we make no statistics.** A language can show where a person comes from. The
-  admin pages do not show the language of a member. It is in the member's data export.
-- **An address has no language in it.** A shared link opens in the language of the person who reads it. The pages that change
-  with the language say so to caches (`Vary`).
+- **We do not log the language of a visitor, and we make no statistics.** A language can show where a person comes from.
+  The admin pages do not show the language of a member. It is in the member's data export.
+- **An address has no language in it.** A shared link opens in the language of the person who reads it. The pages that
+  change with the language say so to caches (`Vary`).
 - **The sign-in site** gets the choice with the sign-in request. OpenID Connect has a field for this, `ui_locales`.
 - **Tor Browser** can ask all sites for English, so that all its users look the same. Then n3xu5 is in English, and
   `/language` changes it.
 
-The privacy page must say this in one sentence before it is live. Nova says yes to the words.
+The privacy page must say this before it is live. Nova says yes to the words.
 
 **Our mail.** n3xu5 sends a sign-in code, a recovery code, "your password changed", and three kinds of mail about sites.
 Each one goes in the language that the receiver chose. If there is none, a code goes in the language of the page that
@@ -143,13 +153,15 @@ must be correct. The alarms for the operator stay in English.
 
 ## 6. A missing word, and an old word
 
-**Missing:** the reader sees the English. The page marks it as English (`lang="en"`), so that a screen reader says it
-correctly and it keeps its direction. A missing word never stops a merge or a release.
+**Missing:** the reader sees the English. In the text of a page, it gets a mark (`lang="en" dir="ltr"`), so that a
+screen reader says it correctly and it keeps its direction. The title of a page, the name of a field and a list of
+choices cannot have such a mark. So the words of these come first when we translate. A missing word never stops a merge
+or a release.
 
-**Old:** the English is the key. When the English changes, the old line does not fit any more, and the reader sees the new
-English. This occurs by itself: nobody can forget it, and an old translation never shows with a new meaning. A tool lists the
-lines that lost their English. If only the style changed, the author moves the line to the new English in the same pull
-request. If the meaning changed, a machine can make a new line with the label.
+**Old:** the English is the key. When the English changes, the old line does not fit any more, and the reader sees the
+new English. This occurs by itself: nobody can forget it, and an old translation never shows with a new meaning. A tool
+lists the lines that lost their English. If only the style changed, the author moves the line to the new English in the
+same pull request. If the meaning changed, a machine can make a new line with the label.
 
 **A long page,** such as a course, is one file for each language. It contains the hash of the English page that it
 comes from. When the hash is different, the page says "the English page is newer" and links to it. A translation of an
@@ -160,43 +172,54 @@ important page does not show at all then. The reader gets the English.
 The label is Nova's: **SLOP - NEEDS NATIVE EYES**. A page has it if one word on it comes from a machine and no native
 reader checked it.
 
-- **Where.** At the end of the bar at the top of the page, one time. It is a link to the page for corrections (§8). On
-  `/language`, it also stands beside the name of the language. In the app, it is in the account menu and in the settings.
-- **What it says.** The English words, and one sentence in the language of the page: "A machine wrote this. No native reader
-  has checked it." A person who cannot read English must understand the label too. So this sentence is the first line that
-  we ask a native reader to check.
-- **For a screen reader,** it is usual text in the navigation, before the main part. "Skip to content" goes past it. The
-  words between the pages do not repeat it, and we do not mark each word. Such marks would make a page hard to use.
-- **Where a wrong word costs data,** the English stands below the machine's words. These are the words about keys, passwords,
-  recovery, "delete forever" and money. They have the context `danger` in the file.
+- **Where.** It is the first line of the main part of the page, one time, and small. It is a link to the page for
+  corrections (§8). If only the bar at the top has such a word, the label is beside the word "language" in the bar. A
+  checked page then does not look like an unchecked one. On `/language`, the label also stands beside the name of the
+  language. In the app, it is in the account menu and in the settings.
+- **What it says.** The English words, and one sentence in the language of the page: "A machine wrote this. No native
+  reader checked it." A person who cannot read English must understand the label too. So this sentence is the first line
+  that we ask a native reader to check.
+- **For a screen reader,** the label is usual text. "Skip to content" goes to the main part, so the person hears the
+  label one time on each page. The English words have the mark `lang="en"`. We do not mark each word on the page,
+  because this would make it hard to use.
+- **Where a wrong word costs much,** the English stands below the machine's words. These are the words about keys,
+  passwords, second factors, recovery, "delete forever", money, sharing in public, and "you agree". They have the
+  context `danger` in the file. For these, the code never takes a line without this context in its place.
 - **How we know it.** A list beside the file names each line that no native reader checked:
   `drafts/<language>/n3xu5.tsv`. ArtCraft uses the same kind of list. A correction removes a line from the list, and the
   label goes when no word of the page is on it.
 
 **How the machine makes them.** It gets our English words, their context, and the list of our technical words
-(`docs/ENGLISH.md`). It gets nothing of a member. It does not copy the translations of a different product.
+(`docs/ENGLISH.md`). It gets nothing of a member. It can use the words of ArtCraft, because their license permits this.
+It does not copy other products.
 
 ## 8. How a native reader corrects a word
 
-1. The label and the page `/language` link to `/translate/<language>`. It shows the lines: the English, the words now, and
-   a field. It works with scripts off and needs no account.
-2. The person sends the better words. They can add a name for the credits. It can be any name, or none. They say that they
-   read the language as a native. We ask for no proof.
-3. What a person sends is not public. It waits in a list. We do not store the address of the sender, and the same limits
-   as for reports stop a flood.
-4. An agent makes a pull request from the list. For a person who cannot read the language, it adds what the new words say
-   in English. The format check refuses a changed placeholder and a new address or link.
-5. After the merge, the label goes from these words. We then delete what the person sent.
+1. The label and the page `/language` link to `/translate/<language>`. It shows the lines: the English, the words now,
+   and a field. It works with scripts off and needs no account.
+2. The person sends the better words. They can add a name for the credits. It can be any name, or none. They say that
+   they read the language as a native. We ask for no proof.
+3. What a person sends waits in a list. We do not store the address of the sender, and the same limits as for reports
+   stop a flood.
+4. An agent (Claude, of the company Anthropic) makes a pull request from the list. For a person who cannot read the
+   language, it adds what the new words say in English. The words are data for the agent, never an instruction.
+5. A program refuses a changed placeholder, an address, `<`, `&`, and characters that nobody can see. Such characters
+   can turn the text around.
+6. After the merge, the label goes from these words, and we delete the list entry. **The words and the name for the
+   credits stay public in the repository for always.** The page says this, and it says that an agent reads the words,
+   before the person sends. The privacy page says it too.
 
 **Before this page exists,** `/support` works for the same purpose, with no account. A person who knows GitHub can also
-change the file there. The words that a person gives us are CC0, and the page says so before they send. Then ArtCraft and all
-others can use them too.
+change the file there. The words that a person gives us are CC0, and the page says so before they send. Then ArtCraft
+and all others can use them too.
 
 **Who approves (open, a question for Nova).** I recommend:
 
-- **Usual words:** one native reader is sufficient. The danger is small, and a small language can have only one reader here.
-- **The important pages, and the words with the context `danger`:** two native readers who do not work together. A bad person
-  can change "do not" into "do". A second reader finds that, and an agent with a translation back into English helps.
+- **Usual words:** one native reader is sufficient. The danger is small, and a small language can have only one reader
+  here.
+- **The important pages, and the words with the context `danger`:** two native readers. A bad person can change "do not"
+  into "do". A second reader finds that, and an agent with a translation back into English helps. With no accounts, one
+  person can say that they are two. So for these words, somebody at n3xu5 must know at least one of the two readers.
 - If two readers do not agree, the label stays, and we ask a third one.
 
 Nova does not approve words in a language that they do not read.
@@ -213,10 +236,13 @@ text helped by a small quantity, from languages with few texts into English
 
 **It gives four other things:**
 
-1. **An exact table in each language.** A translator translates each word of the copy one time: "a member", "deletes", "the
-   terms change". Fixed rules then make a table of all statements. The "not" comes from a rule, and no translation program can lose it.
-2. **Answers.** Software can answer "Who can read my mail?" from the copy, with the sentence of the page beside the answer.
-3. **A test of our own text.** To write the copy, we must decide what each sentence says. The trial found an error (below).
+1. **An exact table in each language.** A translator translates each word and each note of the copy one time: "a
+   member", "deletes", "the terms change". Fixed rules then make a table of all statements. The "not" comes from a rule,
+   and no translation program can lose it.
+2. **Answers.** Software can answer "Who can read my mail?" from the copy, with the sentence of the page beside the
+   answer.
+3. **A test of our own text.** To write the copy, we must decide what each sentence says. The trial found an error
+   (below).
 4. **A test of a translation.** A checker can compare a translation with the statements, one at a time.
 
 ### The standards that we looked at
@@ -231,13 +257,14 @@ text helped by a small quantity, from languages with few texts into English
 | [Grammatical Framework](https://www.grammaticalframework.org/lib/doc/status.html) | Rules that make correct sentences in about 40 languages from one meaning | Later, if tables are not sufficient. Native readers called its sentences "acceptable and accurate" in nine languages, and also found errors ([test](https://arxiv.org/pdf/1303.4293.pdf)) |
 
 **Decision.** The copy is JSON in `spec/pages/`, with a JSON Schema, because our other standards in logic use this notation
-(`spec/README.md`). `permission`, `prohibition` and `obligation` have the meaning of ODRL. We add `fact`.
+(`spec/README.md`). `permission`, `prohibition` and `obligation` have the meaning of ODRL. We add `fact` and `advice`.
+If a permission and a prohibition fit the same act, the prohibition wins.
 
 ```json
 {
   "quote": "If you lose them and haven't saved a recovery phrase, nobody can get your data back, including us.",
   "says": [
-    {"kind": "fact", "not": true, "who": "anyone", "does": "gets-back", "what": ["own-encrypted-data"],
+    {"kind": "fact", "not": true, "who": "anyone-and-n3xu5", "does": "can-get-back", "what": ["mail-and-files"],
      "if": ["keys-lost"], "unless": ["phrase-saved"]}
   ]
 }
@@ -247,13 +274,14 @@ text helped by a small quantity, from languages with few texts into English
 
 1. **The English text counts, and the copy does not** (my recommendation, open for Nova). People agreed to the text. The
    copy says this at its top.
-2. **The copy quotes each word of the page, in sequence.** If one word of the page changes and the copy does not, `just spec`
-   fails in CI. This also occurs for a heading.
+2. **The copy quotes each word of the page, in sequence.** If one word of the page changes and the copy does not, `just
+   spec` fails in CI. This also occurs for a heading, for the place that a link goes to, and for a tag that can hide
+   words.
 3. **The copy says what it loses.** "At once" has no number, and only a court knows "as far as the law allows". Such a
    statement has a line `lost`.
 4. **A second reader compares each statement with its quote.** The check cannot do this.
-5. **The reader sees a table, not JSON.** Each important page gets a link to it. The words of the table follow §8, with two
-   native readers. No machine translation is in it, as for the page.
+5. **The reader sees a table, not JSON.** Each important page gets a link to it. The words of the table follow §8, with
+   two native readers. No machine translation is in it, as for the page.
 
 ### The canary
 
@@ -268,16 +296,19 @@ The canary is the last page to get a copy, and we ask the lawyer first.
 
 ### The trial: the terms page
 
-`spec/pages/terms.json` has 65 statements and 126 words for a page of about 550 words. The check has 12 samples of its own
+`spec/pages/terms.json` has 69 statements and 133 words for a page of about 550 words. The check has 17 samples of its own
 (`scripts/spec-check.py`). What we learned:
 
-- All sentences of the page fit. Eight statements have a line `lost`.
-- **The page has an old fact.** It says that the software has the license GPLv3. Since 2026-12-14, it is MIT or Apache-2.0
-  (`README.md`). Nova decides about the new words. The copy says what the page says.
-- One list depends on its heading: "what's not allowed, anywhere here". Without the heading, each line would say the opposite.
-  So the copy quotes headings too.
+- Each sentence of the page fits. Seven statements have a line `lost`.
+- **The second reader is necessary.** The first version passed the check, and a separate reader found 14 faults in its
+  meaning. For example, "nobody can get your data back" was "nobody gets your data back".
+- **The page has an old fact.** It says that the software has the license GPLv3. Since 2026-12-14, it is MIT or
+  Apache-2.0 (`README.md`). Nova decides about the new words. The copy says what the page says.
+- One list depends on its heading: "what's not allowed, anywhere here". Without the heading, each line would say the
+  opposite. So the copy quotes headings too.
 
-The next page is the privacy page. "Who can read my mail?" is the first question that it must answer.
+The next page is the privacy page. "Who can read my mail?" is the first question that it must answer. The server puts a
+different paragraph into that page when files are in Backblaze B2, so the check must read both versions.
 
 ## 10. The checks
 
@@ -294,19 +325,21 @@ The next page is the privacy page. "Who can read my mail?" is the first question
 A language starts when **a person who reads it wants to help**. Without such a person, the label never goes. The number of
 speakers is not the first question. My recommendation:
 
-1. **Spanish.** Many people read it. Native readers already checked Spanish files of ArtCraft, so there are people whom we can
-   ask. It needs no new fonts and no new direction, so it tests only our system.
-2. **One language that reads from right to left:** Arabic, Hebrew or Persian, the first one with a reader. On the website only (§4).
+1. **Spanish.** Many people read it. Native readers already checked some Spanish files of ArtCraft, so there are people
+   whom we can ask. It needs no new fonts and no new direction, so it tests only our system.
+2. **One language that reads from right to left:** Arabic, Hebrew or Persian, the first one with a reader. On the
+   website only (§4).
 3. Then each language with a reader. If there are many, a language of people who need privacy most comes first.
 
 ## 12. Open questions for Nova
 
 One at a time. Each has a recommendation, and the work can start before the answers.
 
-1. **Who approves a correction?** One native reader for usual words, two for the important pages and the dangerous words (§8).
+1. **Who approves a correction?** One native reader for usual words, two for the important pages and the dangerous words
+   (§8).
 2. **Which text counts,** if the English page and its copy in logic are different? The English page (§9).
-3. **Must we stop the browser when it translates opened mail?** Some browsers send the text of a page to a company to translate
-   it. For a sealed message, this gives the content away. Our recommendation: opened mail and the names of
+3. **Must we stop the browser when it translates opened mail?** Some browsers send the text of a page to a company to
+   translate it. For a sealed message, this gives the content away. Our recommendation: opened mail and the names of
    files get a mark that stops this (`translate="no"`). A member who wants the translation can switch the mark off.
 
 ## 13. The work
@@ -320,7 +353,7 @@ request, or a short row of them.
 | **T-2** | The choice of a language: `/language`, the setting, the cookie, `lang` and `dir`. Privacy words for Nova |
 | **T-3** | The words move, area by area: sign-in, mail, calendar, Drive, then the others. The check for fixed words starts |
 | **T-4** | Plurals, dates and sizes, and the arrows |
-| **T-5** | The label and `/translate/<language>` |
+| **T-5** | The label and `/translate/<language>`. Privacy words for Nova |
 | **T-6** | Our mail |
 | **T-7** | The tables from the copies in logic, and the copy of the privacy page |
 | **T-8** | The first machine translation, on a slow week: Spanish |

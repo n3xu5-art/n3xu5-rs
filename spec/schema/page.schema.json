@@ -2,11 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://n3xu5.art/spec/schema/page.schema.json",
   "title": "The logic copy of a page",
-  "description": "spec/pages/<page>.json: the statements of an important page in logic (docs/design/TRANSLATIONS.md §9). The English page counts, and this copy does not. `permission`, `prohibition` and `obligation` have the meaning of ODRL 2.2 (W3C Recommendation, 2018-02-15). `fact` is ours: ODRL has rules only.",
+  "description": "spec/pages/<page>.json: the statements of an important page in logic (docs/design/TRANSLATIONS.md §9). The English page counts, and this copy does not. `permission`, `prohibition` and `obligation` have the meaning of ODRL 2.2 (W3C Recommendation, 2018-02-15). If a permission and a prohibition fit the same act, the prohibition wins (`odrl:conflict` is `odrl:prohibit`). `fact` and `advice` are ours: ODRL has rules only.",
   "type": "object",
   "required": [
     "page",
     "source",
+    "links",
     "words",
     "parts"
   ],
@@ -21,6 +22,13 @@
     "source": {
       "type": "string",
       "description": "The English page. The quotes cover each word of it."
+    },
+    "links": {
+      "description": "Where the links of the page go, in sequence.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "words": {
       "description": "Each person, thing, act and condition of the statements, one time. A translator translates these.",
@@ -128,7 +136,7 @@
               },
               "right": {
                 "type": "string",
-                "description": "A number with its unit, or an ISO 8601 date or duration."
+                "description": "A number, or an ISO 8601 date or duration, so that each language can write it in its own way."
               }
             }
           }
@@ -149,11 +157,12 @@
             "fact",
             "permission",
             "prohibition",
-            "obligation"
+            "obligation",
+            "advice"
           ]
         },
         "not": {
-          "description": "Only for a fact: it says that this does not occur.",
+          "description": "Only for a fact: it says that this is not so.",
           "const": true
         },
         "who": {
@@ -167,21 +176,22 @@
           "minItems": 1,
           "items": {
             "$ref": "#/$defs/name"
-          }
+          },
+          "description": "The statement is about each of these."
         },
         "to": {
           "$ref": "#/$defs/name"
         },
         "if": {
-          "description": "All of these must be true.",
+          "description": "The statement applies only if each of these is true.",
           "$ref": "#/$defs/conditions"
         },
         "unless": {
-          "description": "None of these must be true.",
+          "description": "The statement does not apply if one of these is true.",
           "$ref": "#/$defs/conditions"
         },
         "lost": {
-          "description": "What the English says and this statement does not.",
+          "description": "What the English says and this statement does not. A table shows it too.",
           "type": "string",
           "minLength": 10
         }

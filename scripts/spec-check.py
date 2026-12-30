@@ -509,18 +509,35 @@ def check_machines() -> None:
 # ── 5: the logic copies of pages ─────────────────────────────────────────────────────────────
 
 class PageText(HTMLParser):
-    """The words of a page as a person reads them."""
+    """The words of a page as a person reads them, and where its links go.
+
+    An important page has only the tags and attributes that are here. Others can hide words, or show words that are not in
+    the text.
+    """
+
+    TAGS = {
+        "h1": {}, "h2": {"id"}, "p": {"class"}, "ul": {}, "li": {},
+        "a": {"href"}, "strong": {}, "em": {}, "code": {},
+    }
+    INLINE = {"a", "strong", "em", "code"}
 
     def __init__(self, page: str) -> None:
         super().__init__()
-        self.text = ""
+        self.text, self.links, self.refused = "", [], []
         self.feed(page)
         self.close()
         self.text = " ".join(self.text.split())
 
     def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name not in self.TAGS.get(tag, {}) or (name == "class" and value != "hint"):
+                self.refused.append(f"{name}={value!r} on <{tag}>")
+            if name == "href":
+                self.links.append(value)
+        if tag not in self.TAGS:
+            self.refused.append(f"<{tag}>")
         # A new block starts a new word. A link or a bold word does not.
-        if tag not in ("a", "b", "strong", "em", "i", "code"):
+        if tag not in self.INLINE:
             self.text += " "
 
     def handle_data(self, data):
@@ -529,7 +546,11 @@ class PageText(HTMLParser):
 
 def page_problems(copy_: dict, page: str) -> list[str]:
     """What is wrong with a logic copy that obeys its schema."""
-    out, left, used, says = [], PageText(page).text, set(), {}
+    read = PageText(page)
+    out = [f"an important page cannot have {r}" for r in read.refused]
+    if read.links != copy_["links"]:
+        out.append(f"the links of the page go to {read.links}")
+    left, used, says = read.text, set(), {}
     for part in copy_["parts"]:
         before, quote, after = left.partition(part["quote"])
         if quote:
@@ -542,10 +563,11 @@ def page_problems(copy_: dict, page: str) -> list[str]:
             conditions = s.get("if", []) + s.get("unless", [])
             used |= {s["who"], s["does"], *s.get("what", []), *([s["to"]] if "to" in s else [])}
             used |= {c["left"] if isinstance(c, dict) else c for c in conditions}
-            same = json.dumps([s.get(k) for k in ("who", "does", "what", "to", "if", "unless")])
-            kind = "no " * ("not" in s) + s["kind"]
-            other = says.setdefault(same, kind)
-            if {kind, other} in ({"fact", "no fact"}, {"permission", "prohibition"}):
+            same = json.dumps([sorted(v, key=str) if isinstance(v, list) else v
+                               for v in map(s.get, ("who", "does", "what", "to", "if", "unless"))])
+            kinds = says.setdefault(same, set())
+            kinds.add("no fact" if "not" in s else s["kind"])
+            if {"fact", "no fact"} <= kinds or ("prohibition" in kinds and kinds & {"permission", "obligation"}):
                 out.append(f"two statements are opposites: {same}")
     if left.strip():
         out.append(f"no part has these words of the page: {left.strip()!r}")
@@ -559,8 +581,9 @@ def page_problems(copy_: dict, page: str) -> list[str]:
 
 def check_page_check() -> None:
     """The check itself, on small samples: each must give this number of problems."""
-    page = "<h1>rules</h1><p>We keep <strong>mail</strong>.\nWe do not read it.</p><p>Thanks.</p>"
+    page = '<h1>rules</h1><p>We keep <strong>mail</strong>.\nWe do not read it.</p><p><a href="/a">Thanks</a>.</p>'
     good = {
+        "links": ["/a"],
         "words": {k: {"en": k} for k in ("we", "keep", "read", "mail")},
         "parts": [
             {"quote": "rules", "no_logic": "It is a heading."},
@@ -576,19 +599,27 @@ def check_page_check() -> None:
         return c
 
     opposite = {"kind": "fact", "who": "we", "does": "read", "what": ["mail"]}
+    rules = [{"kind": k, "who": "we", "does": "keep", "what": w} for k, w in
+             (("fact", ["mail", "we"]), ("obligation", ["mail", "we"]), ("prohibition", ["we", "mail"]))]
     cases = [
         ("a good copy", good, page, 0),
-        ("the page says more", good, page.replace("Thanks.", "Thanks. We sell it."), 1),
+        ("the page says more", good, page.replace("</a>.", "</a>. We sell it."), 1),
         ("the page says something in the middle", good, page.replace("We do", "Usually, we do"), 2),
         ("one word of the page changed", good, page.replace("mail", "files"), 2),
         ("a heading changed", good, page.replace("rules", "jokes"), 2),
-        ("only the lines and the tags changed", good, "<h2>rules</h2><ul><li>We keep\nmail.</li><li>We do not <em>read</em> it.</li></ul>Thanks.", 0),
+        ("only the lines and the tags changed", good,
+         '<h2>rules</h2><ul><li>We keep\nmail.</li><li>We do not <em>read</em> it.</li></ul><p><a href="/a">Thanks.</a></p>', 0),
+        ("a link goes to a different place", good, page.replace("/a", "/b"), 1),
+        ("words that nobody sees", good, page.replace("<p>We", "<p hidden>We"), 1),
+        ("words with a line through them", good, page.replace("strong>", "del>"), 1),
+        ("words that are not text", good, page.replace("<strong>", '<strong title="no">'), 1),
         ("a part is missing", broken(lambda c: c["parts"].pop()), page, 1),
         ("the sequence is different", broken(lambda c: c["parts"].reverse()), page, 4),
         ("a word is not in the list", broken(lambda c: c["words"].pop("mail")), page, 1),
         ("a word that nothing uses", broken(lambda c: c["words"].update(x={"en": "x"})), page, 1),
         ("two words with the same English", broken(lambda c: c["words"]["read"].update(en="keep")), page, 1),
         ("a yes and a no", broken(lambda c: c["parts"][2]["says"].append(opposite)), page, 1),
+        ("must and must not", broken(lambda c: c["parts"][1]["says"].extend(rules)), page, 1),
     ]
     for name, c, text, count in cases:
         got = page_problems(c, text)

@@ -52,7 +52,6 @@ Each of these also has a step with links and commands in `human/steps.json`, sho
 | What | Where the steps are |
 |---|---|
 | Archiving the JS site, D-37: your go for the D1/R2 export, then deleting the dormant Workers and p0rkch0p-intake's (D-45) in the 11-25 window; archiving the GitHub repo in its settings | `docs/ARCHIVE-JS.md` |
-| Restore a backup downloaded from B2 | `docs/RUNBOOK-b2-restore.md` |
 | The weekly deploy, **Wednesday 12-30 01:00 ET** (12-23 ran, live `887fe0c` with 0037) | `docs/deploys/2026-12-30.md`, the running list, re-checked against `main` on Tuesday 12-29 |
 | Media library to B2 (12-01): plug in the Lexar; one `sudo` block (`/srv/media`, `user_allow_other`); crypt password into `Passwords.kdbx`; add the library in Jellyfin. Still open: the VPS's bandwidth, for members' Jellyfins later | `docs/design/MEDIA.md` top; Nova's Steps page |
 | Governance path | Vault `00-core/governance/governance-options.md` |

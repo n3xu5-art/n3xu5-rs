@@ -190,8 +190,8 @@ After a restore, the bucket has files that the old database does not know. `n3x 
 an operator decides. The same list shows an object that arrived in B2 after the server hid it, which can occur when
 a connection breaks at the last moment.
 
-**Before the first real file moves,** Nova must complete `docs/RUNBOOK-b2-restore.md`. No person has restored a
-backup that came from B2. After this change, the backup is the only way to the keys of all files.
+**Before the first real file moves,** a backup from B2 must be restored with `docs/RUNBOOK-b2-restore.md`, because
+the backup is then the only way to the keys of all files. Nova reported on 2026-12-30 that this test passed.
 
 ### 6.1 The second copy, later
 

@@ -8,10 +8,10 @@ do these steps alone.
 - The live build must have this code for one full update. An older build does not start with `[files.remote]`, and
   it cannot find files that are in B2.
 - `docs/RUNBOOK-b2-restore.md` must be complete. After this change, the backups hold the only keys to all files
-  in B2.
+  in B2. Nova reported on 2026-12-30 that the test passed. Read `/opt/n3xu5d/.restore-test-pass` on the box first.
 - The new `n3xu5d-backup.sh`, `n3xu5d-restore.sh` and `n3xu5d-watch.sh` must be on the box, in `/usr/local/sbin`. The old backup
   script can miss a file that moves during the backup.
-- The privacy page must have its new words.
+- The privacy page has its new words. They show only when the config has `[files.remote]`.
 
 ## Turn it on
 
@@ -66,7 +66,7 @@ do these steps alone.
 
    Download one moved file as its owner.
 
-7. **(yes) Increase `most_bytes`** to the full limit, and restart.
+7. **(yes) Increase `most_bytes`** to the full limit after two good nightly checks, and restart.
 
 8. **After 15 days,** make sure that B2 really deletes. `b2 ls --versions b2://THE-BUCKET` must not show an object that
    was hidden more than 15 days ago.

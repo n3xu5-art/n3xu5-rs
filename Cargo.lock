@@ -3681,6 +3681,7 @@ dependencies = [
  "n3xu5-client",
  "n3xu5-member",
  "n3xu5-pgp",
+ "n3xu5-release",
  "n3xu5-site",
  "n3xu5-store",
  "n3xu5-web",
@@ -3829,6 +3830,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "n3xu5-release"
+version = "0.0.0"
+dependencies = [
+ "n3xu5-pgp",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "n3xu5-site"
 version = "0.0.0"
 dependencies = [
@@ -3902,6 +3915,7 @@ dependencies = [
  "p256",
  "pgp",
  "qrcodegen",
+ "quick-xml",
  "rand 0.8.8",
  "regex",
  "reqwest",

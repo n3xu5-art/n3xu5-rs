@@ -10,9 +10,10 @@ http:// {
 	bind unix//run/onion/web.sock|0222
 	encode zstd gzip
 
+	# Not /news.atom: its links are for the usual address, and a feed reader would move there without a word.
 	@public {
 		method GET HEAD
-		path / /learn /learn/* /games /games/* /sneakernet /finances
+		path / /news /news/* /learn /learn/* /games /games/* /sneakernet /finances
 		path /terms /privacy /credits /canary /canary.asc /canary/key.asc /canary/archive /canary/archive/*
 		path /theme.css /datefmt.mjs /fonts/* /.well-known/security.txt
 	}

@@ -236,7 +236,7 @@ fn bad_line(port: u16, breaks: Arc<Mutex<Vec<usize>>>) -> u16 {
 fn a_large_file_goes_in_parts_over_a_bad_line() {
     const PART: u64 = 100_000;
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let (port, _, _) = runtime.block_on(server::serve(0, true)).unwrap();
+    let (port, _, state) = runtime.block_on(server::serve(0, true)).unwrap();
     let breaks = Arc::new(Mutex::new(Vec::new()));
     let line = bad_line(port, breaks.clone());
     let eps = Endpoints::new(
@@ -338,6 +338,67 @@ fn a_large_file_goes_in_parts_over_a_bad_line() {
     assert!(find().is_none());
     me.restore(item).unwrap();
     assert!(find().unwrap().parts.unwrap().finished());
+    me.trash(item).unwrap();
+
+    // Two computers send different files with one name at the same time. Whatever is finished
+    // opens, and who was too late hears it.
+    let other = home.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let other = other.join("film.mkv");
+    let short = &body[7..150_007];
+    std::fs::write(&other, short).unwrap();
+    let long = Arc::new(Progress::default());
+    let sent = std::thread::scope(|s| {
+        let first = s.spawn(|| me.upload_in_parts(&film, None, &long, PART));
+        while long.so_far().0 < PART {
+            std::thread::sleep(Duration::from_micros(100));
+        }
+        let second = me.upload_in_parts(&other, None, &Default::default(), PART);
+        [first.join().unwrap(), second]
+    });
+    let to = home.join("both");
+    std::fs::create_dir_all(&to).unwrap();
+    let films = me.drive().unwrap().files;
+    let films = films
+        .iter()
+        .filter(|f| f.name.as_deref() == Some("film.mkv"));
+    let films: Vec<_> = films.filter(|f| !f.trashed).collect();
+    let ended = films
+        .iter()
+        .filter(|f| f.parts.as_ref().unwrap().finished());
+    let ended: Vec<_> = ended.collect();
+    assert_eq!(
+        ended.len(),
+        sent.iter().filter(|r| r.is_ok()).count(),
+        "{sent:?}"
+    );
+    assert!(!ended.is_empty());
+    for f in ended {
+        let saved = me.save_into(f, &to, &Default::default()).unwrap();
+        let saved = std::fs::read(saved).unwrap();
+        assert!(saved == body || saved == short);
+        me.trash(f.item()).unwrap();
+    }
+
+    // The server can't give a part of a file as the file.
+    let item = me
+        .upload_in_parts(&film, None, &Default::default(), PART)
+        .unwrap();
+    runtime.block_on(async {
+        let sql = "UPDATE user_files SET folder_id = NULL,
+                     name_ct = (SELECT name_ct FROM drive_folders WHERE id = ?1)
+                   WHERE id = (SELECT MIN(id) FROM user_files WHERE folder_id = ?1)";
+        let lie = sqlx::query(sql).bind(item);
+        lie.execute(&state.db().await).await.unwrap();
+    });
+    let lie = me.drive().unwrap().files;
+    let lie = lie
+        .iter()
+        .find(|f| f.name.as_deref() == Some("film.mkv") && f.parts.is_none());
+    assert!(
+        me.save_into(lie.unwrap(), &to, &Default::default())
+            .is_err()
+    );
     std::fs::remove_dir_all(home).unwrap();
 }
 

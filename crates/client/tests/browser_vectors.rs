@@ -3,8 +3,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use n3xu5_client::{
-    ClientError, Kdf, KeyInfo, data_private_key, normalize_phrase, open_blob, seal_blob,
-    split_password, unlock, verifier,
+    ClientError, Kdf, KeyInfo, data_private_key, normalize_phrase, open_as, open_blob, seal_as,
+    seal_blob, split_password, unlock, verifier,
 };
 use serde_json::Value;
 
@@ -92,4 +92,16 @@ fn the_password_splits_as_it_does_in_the_browser() {
     };
     assert_eq!(unlock(password, &info).as_ref(), Ok(&udk));
     assert_eq!(unlock("not it", &info), Err(ClientError::NotOpened));
+}
+
+#[test]
+fn a_sealed_thing_opens_only_as_what_it_is() {
+    let key = [7u8; 32];
+    let part = seal_as(&key, b"part", b"body").unwrap();
+    assert_eq!(open_as(&key, b"part", &part).unwrap(), b"body");
+    assert!(open_as(&key, b"list", &part).is_err());
+    assert!(open_blob(&key, &part).is_err());
+    // With nothing said, it's the seal that the browser makes.
+    let plain = seal_as(&key, b"", b"body").unwrap();
+    assert_eq!(open_blob(&key, &plain).unwrap(), b"body");
 }

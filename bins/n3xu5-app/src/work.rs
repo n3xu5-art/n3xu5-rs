@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Going, Gone, Item, Keep, Kept,
-    Letter, MailAct, MailFolder, Member, MemberError, Opened, Progress, Settings, SignIn, Synced,
-    Unlocked, WHOLE, open_in_browser, safe_file_name, write_new_file,
+    Letter, MailAct, MailFolder, Member, MemberError, Onto, Opened, Progress, Settings, SignIn,
+    Synced, Unlocked, WHOLE, open_in_browser, safe_file_name, write_new_file,
 };
 use n3xu5_release::{Site, Trust};
 
@@ -70,7 +70,9 @@ pub enum Ask {
     StopSync,
     Sync(PathBuf, Gone, Arc<Progress>),
     Calendar(i64, i64),
-    SaveEvent(Option<Kept>, Event, bool),
+    SaveEvent(Option<Kept>, Event, Onto),
+    /// The calendars of others that the member can add to.
+    Calendars,
     DeleteEvent(Kept),
     AnswerEvent(i64, &'static str),
     /// Is there a new version of this app?
@@ -82,7 +84,8 @@ pub enum Ask {
 impl Ask {
     /// Nobody waits for the answer, so the window does not show that it is busy.
     pub fn quiet(&self) -> bool {
-        matches!(self, Ask::Sync(..) | Ask::LookForNew | Ask::GetNew(..))
+        use Ask::*;
+        matches!(self, Sync(..) | LookForNew | GetNew(..) | Calendars)
     }
 
     /// About the app itself, so its answer is for each screen.
@@ -121,6 +124,7 @@ pub enum Answer {
     Synced(Synced),
     Calendar(i64, Calendar),
     CalendarChanged,
+    Calendars(Vec<(String, String)>),
     New(Box<Fresh>),
     /// The new version is here, examined.
     NewIsHere(PathBuf),
@@ -506,8 +510,9 @@ impl Shared {
                 let zone = held(&self.zone).clone();
                 Answer::Calendar(*from, self.open()?.calendar(*from, *to, &zone)?)
             }
-            Ask::SaveEvent(was, event, sealed) => {
-                self.open()?.save_event(*was, event, *sealed)?;
+            Ask::Calendars => Answer::Calendars(self.open()?.calendars()?),
+            Ask::SaveEvent(was, event, onto) => {
+                self.open()?.save_event(*was, event, onto)?;
                 Answer::CalendarChanged
             }
             Ask::DeleteEvent(kept) => {

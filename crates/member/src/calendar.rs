@@ -26,6 +26,17 @@ pub enum Kept {
     Theirs(i64),
 }
 
+/// The calendar that a new event goes on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Onto {
+    #[default]
+    Own,
+    /// The member's own, sealed under their key.
+    Sealed,
+    /// One that others see too, by its id.
+    Shared(String),
+}
+
 /// One time an event happens. Times are seconds since 1970, UTC.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Happening {
@@ -224,7 +235,7 @@ impl Unlocked {
     }
 
     /// Add an event to the member's own calendar, sealed if the calendar is, or change one.
-    pub fn save_event(&self, was: Option<Kept>, event: &Event, sealed: bool) -> Result<()> {
+    pub fn save_event(&self, was: Option<Kept>, event: &Event, onto: &Onto) -> Result<()> {
         if event.title.trim().is_empty() {
             return Err(fail("An event needs a title."));
         }
@@ -247,15 +258,29 @@ impl Unlocked {
                 let body = json!({ "id": id, "body": self.seal_event(event)? });
                 self.member.post_json("/api/cal/sealed/put", body).map(drop)
             }
-            None if sealed => {
+            None if *onto == Onto::Sealed => {
                 let body = json!({ "body": self.seal_event(event)? });
                 self.member.post_json("/api/cal/sealed/put", body).map(drop)
             }
             None => {
-                open["project"] = json!(self.own_calendar());
+                open["project"] = json!(match onto {
+                    Onto::Shared(id) => id.clone(),
+                    _ => self.own_calendar(),
+                });
                 self.member.post_json("/api/cal/event", open).map(drop)
             }
         }
+    }
+
+    /// The calendars of others that the member can add to: id and name.
+    pub fn calendars(&self) -> Result<Vec<(String, String)>> {
+        let own = self.own_calendar();
+        let all = self.member.get_json("/api/cal/projects")?;
+        let text = |c: &Value, k: &str| c[k].as_str().unwrap_or_default().to_string();
+        Ok((all.as_array().into_iter().flatten())
+            .map(|c| (text(c, "id"), text(c, "name")))
+            .filter(|(id, _)| !id.is_empty() && *id != own)
+            .collect())
     }
 
     /// Delete an event and all its repeats.

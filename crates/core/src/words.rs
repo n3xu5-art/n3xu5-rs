@@ -53,6 +53,7 @@ words! {
     NO_SUBJECT = "(no subject)";
 
     // The calendar.
+    JUST_ME = "just me";
     NEW_EVENT = "new event";
     TITLE = "title";
     STARTS = "starts";

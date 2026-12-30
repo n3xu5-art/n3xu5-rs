@@ -49,7 +49,7 @@ request, or a short row of them.
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a message from the app. Done. | app |
-| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload: done. Then oldest first, Markdown, other calendars. | app |
+| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar: done. Then oldest first, and Markdown. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen, and a bar and a stop for uploads. Done. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). Then the sealed events in the same month. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
@@ -142,7 +142,7 @@ Until W-12, a member who writes or reads such text must use the website.
 |---|---|---|---|---|---|
 | A month | yes, in the member's time zone. Without the setting, the browser says it; with scripts off too, it is UTC | yes, in the member's time zone | same | | `/cal` `/api/cal/events` `/api/cal/projects` `Ask::Calendar` |
 | A list, and a round view | yes | the events of the chosen day | on purpose | the round view is an experiment on the website; the day beside the month does the work of the list | |
-| New event | calendar, title, start, end, location, description, chat link, repeats | title, date, times, place, notes, repeats; only on the member's own calendar | gap | W-7 | `/api/cal/event` `Ask::SaveEvent` |
+| New event | calendar, title, start, end, location, description, chat link, repeats | calendar, title, date, times, place, notes, repeats | gap | no plan yet: a chat link, and an end that is more than one day later | `/api/cal/event` `Ask::SaveEvent` `Ask::Calendars` |
 | Repeats | on each event; also with the new and the full moon | on each event | same | | |
 | Change, delete | each event on a calendar that the member may write to; works with scripts off | each event of the member's own | same | | `Ask::DeleteEvent` |
 | Answer an event | going, maybe, no; approve, disapprove | going, maybe, not going | same | the votes stay on the website: they are for projects | `/api/cal/action` `Ask::AnswerEvent` |

@@ -11,7 +11,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Calendar, Endpoints, Event, Gone, Item, Keep, Kept, MailAct, MailFolder, Member, MemberError,
-    Progress, SignIn, Synced, Unlocked, address_of, name_of,
+    Onto, Progress, SignIn, Synced, Unlocked, address_of, name_of,
 };
 
 /// Do in the "browser" what a member does there, up to the page that sends them back.
@@ -82,6 +82,29 @@ fn a_day_of_mail_files_and_calendar() {
     assert_eq!(with[0].bytes, b"plain\r\n--words");
     files(&me);
     calendar(&me);
+    // A calendar of others: one that she may add to, and one that she may only read.
+    assert!(me.calendars().unwrap().is_empty());
+    runtime.block_on(async {
+        let db = state.db().await;
+        for (id, role) in [("band", "write"), ("town", "read")] {
+            let make = "INSERT INTO projects (id, name) VALUES (?1, 'The ' || ?1)";
+            sqlx::query(make).bind(id).execute(&db).await.unwrap();
+            let share = "INSERT INTO shares (object_kind, object_id, grantee, grantee_id, role) VALUES ('calendar', ?, 'person', ?, ?)";
+            let share = sqlx::query(share).bind(id).bind(me.member().id()).bind(role);
+            share.execute(&db).await.unwrap();
+        }
+    });
+    let band = ("band".to_string(), "The band".to_string());
+    assert_eq!(me.calendars().unwrap(), [band]);
+    let mut gig = Event::default();
+    gig.title = "Gig".to_string();
+    gig.starts_at = jiff::Timestamp::now().as_second() + 60;
+    let on = |id: &str| me.save_event(None, &gig, &Onto::Shared(id.to_string()));
+    on("band").unwrap();
+    assert!(on("town").is_err());
+    let all = today(&me).happenings;
+    let gigs: Vec<_> = all.iter().filter(|h| h.event.title == "Gig").collect();
+    assert_eq!((gigs.len(), gigs[0].calendar.as_str()), (1, "band"));
     assert!(!today(&me).sealed);
     runtime.block_on(async {
         let sql = "INSERT INTO sealed_calendars (user_id) VALUES (?)";
@@ -498,7 +521,8 @@ fn calendar(me: &Unlocked) {
     event.place = "The hall".to_string();
     (event.starts_at, event.ends_at) = (now + 3600, Some(now + 7200));
     event.repeats = "weekly".to_string();
-    me.save_event(None, &event, sealed).unwrap();
+    let onto = if sealed { Onto::Sealed } else { Onto::Own };
+    me.save_event(None, &event, &onto).unwrap();
     let on = of("Choir");
     assert_eq!(on.len(), 6, "every week of the forty days");
     let e = &on[0].event;
@@ -509,7 +533,7 @@ fn calendar(me: &Unlocked) {
 
     event.title = "Band".to_string();
     event.repeats = String::new();
-    me.save_event(Some(kept), &event, sealed).unwrap();
+    me.save_event(Some(kept), &event, &onto).unwrap();
     assert!(of("Choir").is_empty());
     let on = of("Band");
     assert_eq!((on.len(), on[0].kept), (1, kept));

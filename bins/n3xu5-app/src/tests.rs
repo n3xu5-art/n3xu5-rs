@@ -12,7 +12,7 @@ use jiff::civil::{Date, Weekday, date, time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Calendar, Drive, Event, File, Folder, Going, Gone, Happening, Item, Kept, Letter, MailAct,
-    MailFolder, Opened, Settings, Synced, seconds,
+    MailFolder, Onto, Opened, Settings, Synced, seconds,
 };
 
 use crate::app::{App, Screen, Tab, time_of};
@@ -1144,7 +1144,7 @@ fn an_event_is_made_with_the_keyboard() {
     w.key_press(Key::Enter);
     settle(&mut w);
     let saved = asked(&mut w);
-    let [Ask::SaveEvent(None, e, true)] = &saved[..] else {
+    let [Ask::Calendars, Ask::SaveEvent(None, e, Onto::Sealed)] = &saved[..] else {
         panic!("{saved:?}")
     };
     let tomorrow = DAY.tomorrow().unwrap();
@@ -1155,13 +1155,63 @@ fn an_event_is_made_with_the_keyboard() {
     );
 
     let why = Trouble::Said("The app cannot reach x.".to_string());
-    refuse(&mut w, saved[0].clone(), why);
+    // Without the list of calendars, the event is still for the member alone.
+    refuse(&mut w, saved[0].clone(), why.clone());
+    assert!(!says(&w, "The app cannot reach x."));
+    refuse(&mut w, saved[1].clone(), why);
     assert!(
         says(&w, "The app cannot reach x."),
         "and the form is still there"
     );
-    answer(&mut w, saved[0].clone(), Answer::CalendarChanged);
+    answer(&mut w, saved[1].clone(), Answer::CalendarChanged);
     assert!(w.state().days.editing.is_none());
+}
+
+#[test]
+fn a_new_event_can_go_on_a_calendar_that_others_see() {
+    let mut w = home();
+    // The control for the calendar, with what it says.
+    let choice = |w: &Window| -> Option<String> {
+        let all = w.query_all_by_label("calendar");
+        let combo = |n: &egui_kittest::Node<'_>| {
+            n.accesskit_node().role() == egui::accesskit::Role::ComboBox
+        };
+        all.filter(combo)
+            .map(|n| n.accesskit_node().value().unwrap_or_default())
+            .next()
+    };
+    tab(&mut w, Tab::Calendar);
+    press(&mut w, "new event");
+    assert_eq!(choice(&w), None, "nothing to choose");
+    // They come while somebody types, who then goes on.
+    type_in(&mut w, "title", "Par");
+    let others = vec![("crew".to_string(), "The crew".to_string())];
+    answer(&mut w, Ask::Calendars, Answer::Calendars(others));
+    w.event(egui::Event::Text("ty".to_string()));
+    settle(&mut w);
+    assert_eq!(
+        w.state().days.editing.as_ref().unwrap().event.title,
+        "Party"
+    );
+    assert_eq!(choice(&w).as_deref(), Some("just me"));
+    assert!(!says(&w, "Everybody with this calendar"));
+    asked(&mut w);
+    w.state_mut().days.editing.as_mut().unwrap().onto = Some("crew".to_string());
+    settle(&mut w);
+    assert_eq!(choice(&w).as_deref(), Some("The crew"));
+    assert!(says(&w, "Everybody with this calendar sees the event."));
+    press(&mut w, "save");
+    let saved = asked(&mut w);
+    assert!(
+        matches!(&saved[..], [Ask::SaveEvent(None, _, Onto::Shared(id))] if id == "crew"),
+        "{saved:?}"
+    );
+    // An event that is there stays on its calendar.
+    w.state_mut().days.editing = None;
+    let trip = event("Trip", at(DAY, 9), None);
+    w.state_mut().edit_event(Kept::Open(3), &trip);
+    settle(&mut w);
+    assert_eq!(choice(&w), None);
 }
 
 #[test]

@@ -693,7 +693,11 @@ async fn list(
         .iter()
         .map(|p| {
             if *p == own {
-                format!("<option value=\"{}\" selected>just me</option>", esc(p))
+                format!(
+                    "<option value=\"{}\" selected>{}</option>",
+                    esc(p),
+                    words::JUST_ME
+                )
             } else {
                 format!("<option>{}</option>", esc(p))
             }

@@ -10,7 +10,7 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Drive, Event, File, Folder, Gone, Item, Kept, Letter, MAIL_PAGE, MailAct,
-    MailFolder, Opened, Progress, Settings, Synced, address_of, civil, name_of, seconds,
+    MailFolder, Onto, Opened, Progress, Settings, Synced, address_of, civil, name_of, seconds,
 };
 
 use n3xu5_core::look::{TextSize, Theme};
@@ -149,6 +149,8 @@ pub struct Days {
     pub day: Date,
     pub seen: Option<Calendar>,
     pub editing: Option<Editing>,
+    /// Calendars of others that the member can add to: id and name.
+    pub others: Vec<(String, String)>,
     /// The event to delete, its title, and whether it repeats, while the member is asked.
     pub deleting: Option<(Kept, String, bool)>,
 }
@@ -157,6 +159,8 @@ pub struct Days {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Editing {
     pub was: Option<Kept>,
+    /// The shared calendar a new one goes on, else the member's own.
+    pub onto: Option<String>,
     /// The event as it was, for what the form doesn't show.
     pub event: Event,
     pub date: String,
@@ -227,6 +231,7 @@ impl App {
                 day: today,
                 seen: None,
                 editing: None,
+                others: Vec::new(),
                 deleting: None,
             },
             fresh: None,
@@ -514,6 +519,7 @@ impl App {
                     Then::ShowFolder(path.parent().unwrap_or(&path).to_path_buf()),
                 );
             }
+            Answer::Calendars(others) => self.days.others = others,
             Answer::Calendar(from, calendar) => {
                 // Only the month still on screen: a quick click past it asked for another.
                 if from == self.shown().0 {
@@ -595,8 +601,8 @@ impl App {
                     return;
                 }
             }
-            // Asked while typing an address, which may not be one yet.
-            Ask::CanEncrypt(_) => return,
+            // Asked while typing an address, which may not be one yet. The form works without the others.
+            Ask::CanEncrypt(_) | Ask::Calendars => return,
             Ask::SaveEvent(..) => {
                 if let Some(e) = &mut self.days.editing {
                     e.wrong = Some(why);
@@ -1191,6 +1197,7 @@ impl App {
             to: hour(13),
             ..Editing::default()
         });
+        self.ask(Ask::Calendars);
         self.focus = true;
     }
 
@@ -1202,6 +1209,7 @@ impl App {
         let to = event.ends_at.and_then(|e| civil(e, &self.zone));
         self.days.editing = Some(Editing {
             was: Some(kept),
+            onto: None,
             date: from.date().to_string(),
             from: self.clock_of(from.time()),
             to: to.map_or_else(String::new, |t| self.clock_of(t.time())),
@@ -1221,7 +1229,12 @@ impl App {
             Ok(event) => {
                 let was = e.was;
                 let sealed = self.days.seen.as_ref().is_some_and(|c| c.sealed);
-                self.ask(Ask::SaveEvent(was, event, sealed));
+                let onto = match &e.onto {
+                    Some(id) => Onto::Shared(id.clone()),
+                    None if sealed => Onto::Sealed,
+                    None => Onto::Own,
+                };
+                self.ask(Ask::SaveEvent(was, event, onto));
             }
             Err(why) => {
                 if let Some(e) = &mut self.days.editing {

@@ -227,6 +227,30 @@ fn happening(app: &mut App, ui: &mut Ui, h: &Happening) {
     });
 }
 
+/// Which calendar a new event goes on.
+fn calendars(ui: &mut Ui, others: &[(String, String)], onto: &mut Option<String>) {
+    let name = |id: &Option<String>| {
+        let other = others.iter().find(|(o, _)| Some(o) == id.as_ref());
+        other.map_or(words::JUST_ME, |(_, name)| name)
+    };
+    ui.horizontal(|ui| {
+        let label = ui.label(words::CALENDAR);
+        ComboBox::from_id_salt("calendar")
+            .selected_text(name(onto))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(onto, None, words::JUST_ME);
+                for (id, name) in others {
+                    ui.selectable_value(onto, Some(id.clone()), name);
+                }
+            })
+            .response
+            .labelled_by(label.id);
+    });
+    if onto.is_some() {
+        ui.label(dim(ui, "Everybody with this calendar sees the event."));
+    }
+}
+
 fn form(app: &mut App, ui: &mut Ui) {
     let Some(mut e) = app.days.editing.take() else {
         return;
@@ -238,6 +262,13 @@ fn form(app: &mut App, ui: &mut Ui) {
             words::CHANGE
         } else {
             words::NEW_EVENT
+        });
+        // Always there, with something in it or not: a field that is being typed in must not lose
+        // the keyboard when the calendars come.
+        ui.push_id("onto", |ui| {
+            if e.was.is_none() && !app.days.others.is_empty() {
+                calendars(ui, &app.days.others, &mut e.onto);
+            }
         });
         let r = field(ui, words::TITLE, &mut e.event.title);
         focus_first(&mut app.focus, &r);

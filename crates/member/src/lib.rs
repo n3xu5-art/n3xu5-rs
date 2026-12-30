@@ -28,7 +28,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use n3xu5_client::KeyInfo;
 use sha2::{Digest as _, Sha256};
 
-pub use calendar::{Calendar, Event, Happening, Kept, REPEATS};
+pub use calendar::{Calendar, Event, Happening, Kept, Onto, REPEATS};
 pub use drive::{Drive, File, Folder, Going, Item, Progress};
 pub use keep::Keep;
 pub use mail::{Letter, MailAct, MailFolder, Opened, PAGE as MAIL_PAGE, address_of, name_of};

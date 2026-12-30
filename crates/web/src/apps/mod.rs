@@ -67,6 +67,7 @@ pub mod rows;
 pub mod safety;
 pub mod sealed_cal;
 pub mod settings;
+pub mod share;
 pub mod site_hosts;
 pub mod site_pages;
 pub mod sites;
@@ -100,6 +101,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(mail::routes(limits))
         .merge(mail_send::routes())
         .merge(settings::routes())
+        .merge(share::routes())
         .merge(policy::routes())
         .merge(learn::routes())
         .merge(safety::routes())

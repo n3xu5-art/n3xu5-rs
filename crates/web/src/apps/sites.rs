@@ -135,7 +135,7 @@ pub(super) fn to_hex(bytes: &[u8]) -> String {
 
 /// 16 random bytes as 26 characters of lowercase RFC 4648 base32 without padding (128 bits, one
 /// DNS label), from the OS RNG that sessions use.
-fn new_secret() -> String {
+pub(super) fn new_secret() -> String {
     let mut buf = [0u8; 16];
     getrandom::getrandom(&mut buf).expect("OS RNG unavailable");
     base32_lower(&buf)
@@ -568,7 +568,7 @@ async fn put_blob(
 
 // ── drafts/{v}: finish, link, close ──────────────────────────────────────────────────────
 
-fn draft_url(state: &AppState, secret: &str, domain: &str) -> String {
+pub(super) fn draft_url(state: &AppState, secret: &str, domain: &str) -> String {
     format!(
         "{}/",
         state.own_origin(&format!("{secret}.drafts.{domain}"))

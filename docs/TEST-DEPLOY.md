@@ -455,6 +455,10 @@ cache_entries = 256
 golive_expires_days = 14          # also how long a publishing request can be approved
 open_draft_hours = 24
 
+[limits.shares]                   # links that work at the same time
+links_per_object = 20
+links_per_member = 500
+
 [limits.mail]
 stash_per_member = 2
 stash_total_bytes = 268435456

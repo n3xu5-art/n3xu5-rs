@@ -1,9 +1,9 @@
 # Sharing: one model for who can see what (design, 2026-12-16)
 
-**Status (2026-12-23):** designed by C on 2026-12-16. RS-145 steps 1 to 3 are built in pull
-request #82 (migration 0038), held unmerged for the 2026-12-30 window (`docs/deploys/2026-12-30.md`).
-Not live. (Was: not built.) The build is RS-145 (queue row 70), and its
-migration is strongest-model work (WORKFLOW.md §3). Recorded as **D-57** in `tasks/00-RESTACK.md`.
+**Status (2026-12-30):** C designed this on 2026-12-16. RS-145 steps 1 to 3 are merged (#82, migration
+0038). Step 4, the share sheet, is built: §11 tells how it works. Step 6, the drop migration, must wait
+until #82 has been live for a week. Step 5, links to encrypted files, is not started. The build is RS-145
+(queue row 70). This is decision **D-57** in `tasks/00-RESTACK.md`.
 
 **Nova's want (12-16):** every object a member owns is ruled by *public*, *private*, *shared by
 link* and *shared with people the owner manages*, where the last two are versions of the first two.
@@ -389,18 +389,73 @@ checks that every object visible to every member before is visible after, except
 5. **Drive link shares** (C: it's cryptography): §4.3.
 6. **The drop migration** (C), a window after step 1 has been live a week.
 
-**The order after steps 1 to 3 (decided 12-23, C):** steps 4 and 6 go together, after #82
-has been live a week. Until the writers move onto `shares`, the old controls (a page's
-Publish in `/account`, an event's public/crew choice, a site's people) write the old columns
-and the mirror derives `shares` from them. A sheet beside them would be a second way to do one
-thing (AGENTS.md rule 5), and a sheet writing `shares` directly would fight the mirror. So one
-PR moves each type's writers onto `shares` and replaces its controls with the sheet. The next
-drops the old columns and the mirror. The hourly sweep of expired links (§3.4) comes with the
-drop: before it, deleting an expired draft's link would break the mirror's invariant. It keeps
-an expired link's row for 30 days, so a report about a dead link still finds its site
-(`safety.rs`).
+**The order after steps 1 to 3 (changed 12-30, C).** The first plan put steps 4 and 6 in one deploy. They
+are now separate:
+
+- **Step 4 has no migration.** All writers are functions in `access.rs`. A share that an old column can
+  hold is still written to the old column, and the mirror puts it in `shares` in the same statement. Thus
+  the build before this one can start on the same data, and it opens nothing. The other shares (every
+  member, a group, a link with a name) go directly into `shares`. The build before this one also reads
+  them from there.
+- **Step 6 changes only those functions.** It drops the old columns and the mirror. It is safe after #82
+  has been live for a week, because a rollback in the first week needs the old columns.
+- **The hourly sweep of expired links (§3.4) comes with step 6.** Before that, the sweep of an expired
+  draft link would make `shares` and the old column different. The sweep keeps the row of an expired link
+  for 30 days, so that a report about a dead link still finds its site (`safety.rs`). Until then, an
+  expired link opens nothing, but its row stays.
 
 **Done when:** `scripts/gate.sh full` passes; the migration's before/after test passes; every
 `object_kind` has its delete trigger (tested); no query in `crates/` reads `events.visibility`,
 `calendar_shares`, `users.cal_token`, `user_pages.published`, `site_people` or
 `site_versions.secret_hash` except the migrations.
+
+## 11. The share sheet as built (RS-145 step 4, 2026-12-30)
+
+The code is `crates/web/src/apps/share.rs`. The tests are `crates/web/tests/share_sheet.rs`.
+
+### 11.1 The pages
+
+| Path | What it does |
+|---|---|
+| `GET /share` | all that the member shares, and all that other people share with them |
+| `GET`, `POST /share/{kind}/{id}` | the sheet of one thing. The kinds are `event`, `page` (the homepage is `_home`), `site`, `draft` (a site version) and `feed` (`me`) |
+| `GET /share/read/{handle}/{slug}` | a page that is not public, for the members it is shared with |
+| `POST /share/leave` | a person removes a share that someone gave them |
+| `GET /s/{secret}` | what a link opens. The link of a page is on its owner's own host, `<handle>.n3xu5.art/s/<secret>`, because a member's HTML must not have the origin of the co-op. A draft and a feed keep their own addresses (§4.1) |
+
+The sheet replaces these controls: the public or crew choice of an event, its add-a-person form, the
+publish box and buttons in `/account`, the people form of a site, and `/cal/token`. The JSON routes and the
+connector keep their words. They call the same functions in `access.rs`.
+
+### 11.2 The rules it keeps
+
+1. The first line of the sheet says who can see the thing now, in plain words. Lists show the same words.
+2. A new event, page or draft is private until its owner shares it. When a member saves a page again, the shares do not change.
+3. To add the public, every member, a group or a link, the owner must confirm. To stop a share, one press
+   is sufficient. "Stop all of it" stops everything at once.
+4. The sheet of a thing that the caller may not manage answers 404. That is the same answer as for a thing that does not exist.
+5. No admin has a way in. An admin who is not the owner gets the 404.
+6. A link is shown one time. The table keeps its SHA-256.
+
+### 11.3 Defaults that C chose
+
+Nova can change each of them.
+
+- A feed link works for 1 year, and other links for 90 days. The choices are 1, 7, 30, 90 and 365 days.
+- One thing can have 20 live links, and one member can have 500. The operator sets both in `[limits.shares]`.
+- For an event on a project calendar, the crew can make it public or stop that, as before. Only the person
+  who made it can share it with people or make links.
+- All people who work on a site can make draft links. Only an owner changes who works on it. An owner can
+  take the site offline from the sheet. The versions stay.
+- A draft link can be read-only. Then it takes no notes and no files.
+- A person who only reads an event sees only their own name in its list of shares.
+- A report that has the link of a page in it finds and holds that page.
+
+### 11.4 What is not in it
+
+- **A full calendar** cannot be shared from the sheet. A project calendar keeps its crew. The feed link
+  shares what its owner can read.
+- **Drive** keeps its own sharing, because its files are encrypted for each group (§5). Links to them are step 5.
+- **A `people` group** (§5) needs a migration. Until then the sheet takes many handles at one time, and it
+  offers the groups that the member owns. It names each group by its members, because the server cannot read group names.
+- **iCalendar `CLASS`** (§6) would change the feeds, and the page parity tests compare them. It comes with step 6.

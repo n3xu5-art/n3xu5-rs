@@ -38,7 +38,7 @@ async fn crew_event(
     .unwrap()
 }
 
-async fn share(state: &n3xu5_web::state::AppState, event: i64, by: i64, with: i64) {
+async fn share_with(state: &n3xu5_web::state::AppState, event: i64, by: i64, with: i64) {
     sqlx::query("INSERT INTO calendar_shares (event_id, shared_by, shared_with) VALUES (?, ?, ?)")
         .bind(event)
         .bind(by)
@@ -61,15 +61,10 @@ async fn rsvp_api(c: &mut Client, event: i64) -> StatusCode {
 
 /// The member's private feed, through a link made for the purpose.
 async fn feed(state: &n3xu5_web::state::AppState, c: &mut Client) -> String {
-    let made = c.post("/cal/token?regen=1", &[]).await;
-    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
-    let start = made.body.find("/cal/me/").expect("a feed link") + "/cal/me/".len();
-    let end = start + made.body[start..].find(".ics").unwrap();
+    let link = feed_link(c).await;
     let mut anon = Client::on(state);
     anon.host = COOP.into();
-    let r = anon
-        .get(&format!("/cal/me/{}.ics", &made.body[start..end]))
-        .await;
+    let r = anon.get(&format!("/cal/me/{link}.ics")).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     r.body
 }
@@ -80,7 +75,7 @@ async fn an_event_shared_with_a_member_reads_the_same_everywhere() {
     let root = id_of(&state, "root").await;
     let bob = id_of(&state, "bob").await;
     let ev = crew_event(&state, "savannah-underground", "Shared supper", root).await;
-    share(&state, ev, root, bob).await;
+    share_with(&state, ev, root, bob).await;
 
     // bob isn't crew on savannah-underground; alice, without a grant, has nothing to do with it.
     let mut b = member(&state, "bob");
@@ -189,7 +184,7 @@ async fn signed_out_only_public_events_open() {
     let root = id_of(&state, "root").await;
     let bob = id_of(&state, "bob").await;
     let ev = crew_event(&state, "savannah-underground", "Not for the street", root).await;
-    share(&state, ev, root, bob).await;
+    share_with(&state, ev, root, bob).await;
     let mut anon = Client::on(&state);
     anon.host = COOP.into();
     assert_eq!(

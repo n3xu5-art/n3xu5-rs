@@ -23,7 +23,7 @@ VALID="${VALID:-$((180 * 24 * 3600))}" # seconds: apt refuses the lists after th
 fail() { echo "NOT SENT: $*" >&2; exit 1; }
 
 export GNUPGHOME="$TREE/gnupg" LC_ALL=C.UTF-8
-KEY="$(gpg --list-secret-keys --with-colons 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+KEY="$(gpg --list-secret-keys --with-colons 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }' || true)"
 [[ -n "$KEY" ]] || fail "there is no key in $GNUPGHOME"
 [[ "$(gpg --show-keys --with-colons "$KEYS/1.asc" 2>/dev/null)" = *":$KEY:"* ]] || fail "$KEYS/1.asc is not the public part of the key in $GNUPGHOME. Get the new main from GitHub."
 for tool in apt-ftparchive createrepo_c rpmsign repo-add bsdtar rsync gh curl; do
@@ -31,7 +31,7 @@ for tool in apt-ftparchive createrepo_c rpmsign repo-add bsdtar rsync gh curl; d
 sudo apt install apt-utils createrepo-c rpm pacman-package-manager makepkg libarchive-tools rsync gh curl"
 done
 if [[ "$WHAT" != --again ]]; then
-  gh attestation verify --help 2>/dev/null | grep -q -- --source-ref || fail "this gh is too old. docs/RUNBOOK-packages.md says how to get a new one."
+  gh attestation verify --help 2>/dev/null | grep -- --source-ref >/dev/null || fail "this gh is too old. docs/RUNBOOK-packages.md says how to get a new one."
   gh api "repos/$REPO" --jq .name >/dev/null || fail "gh is not signed in. Run: gh auth login"
 fi
 [[ "$WHAT" != --ready ]] || { echo "READY: this computer has all that it needs."; exit 0; }

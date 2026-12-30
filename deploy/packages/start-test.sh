@@ -30,9 +30,9 @@ https:// {
 }
 C
 sed -i 's/local_certs/&\n\ton_demand_tls {\n\t\task http:\/\/n3xu5d:8080\/ask\n\t}/' "$OPT/caddy/Caddyfile"
-members() { rm -f "$OPT/n3xu5d/data/n3xu5.db"; python3 -c 'import sqlite3, sys
-db = sqlite3.connect(sys.argv[1]); db.execute("CREATE TABLE users (handle TEXT)")
-db.executemany("INSERT INTO users VALUES (?)", [(h,) for h in sys.argv[2:]]); db.commit()' "$OPT/n3xu5d/data/n3xu5.db" "$@"; }
+members() { rm -f "$OPT/n3xu5d/data/n3xu5.db"*; python3 -c 'import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1]); db.execute("PRAGMA journal_mode = WAL"); db.execute("CREATE TABLE users (handle TEXT)")
+db.executemany("INSERT INTO users VALUES (?)", [(h,) for h in sys.argv[2:]]); db.commit(); os._exit(0)' "$OPT/n3xu5d/data/n3xu5.db" "$@"; }
 members nova packages2
 
 # ssh runs the command here. docker and curl can fail at one step, and then a person can also stop the script.
@@ -49,7 +49,8 @@ cat >"$T/bin/docker" <<'S'
 case "$FAIL $*" in
   "compose compose version" | "up compose"*" up "* | "validate "*" validate "*) exit 1 ;;
   "reload "*" reload "*) [[ -e "$T/failed" ]] || { touch "$T/failed"; exit 1; } ;;
-  "stop "*" reload "*) [[ -e "$T/failed" ]] || { touch "$T/failed"; "$REAL_DOCKER" "$@"; kill -HUP "$PPID"; exit; } ;;
+  "stop "*" reload "*) "$REAL_DOCKER" "$@"; kill -HUP "$PPID"; exit ;; # also while it puts all back
+  "bad "*" reload "*) touch "$T/failed" ;;
   "container "*" wget "*) echo "wget: bad address" >&2; exit 1 ;;
 esac
 exec "$REAL_DOCKER" "$@"
@@ -60,6 +61,8 @@ case "$FAIL ${*: -1}" in
   "certificate https://packages."*) echo 000; exit 35 ;;
   "site https://sso."*) grep -q packages "$OPT/caddy/Caddyfile" && { echo 502; exit; } ;;
   "down https://sso."*) echo 502; exit ;;
+  "bad https://sso."*) [[ ! -e "$T/failed" ]] || { echo 502; exit; } ;;
+  "slow https://sso."*) grep -q packages "$OPT/caddy/Caddyfile" && [[ "$(wc -l <"$T/failed" 2>/dev/null || echo 0)" -lt 5 ]] && { echo >>"$T/failed"; echo 502; exit; } ;;
 esac
 exec "$REAL_CURL" "$@"
 S
@@ -103,9 +106,23 @@ stops up ""
 stops container "the container does not answer"
 stops validate "the new Caddyfile is not good"
 stops reload "Caddy did not take"
-stops certificate "packages.n3xu5.art does not answer"
+stops certificate "packages.n3xu5.art does not give our repository"
 stops site "a site stopped"
 stops stop ""
+mkdir "$T/few"; ln -s /usr/bin/* "$T/few/"; rm "$T/few/rsync"
+PATH="$T/bin:$T/few" stops "" "the box has no rsync"
+exec 8<"$OPT/caddy/Caddyfile"; flock 8; stops "" "runs already"; exec 8<&-
+for lines in 0 1 2 3; do # nobody reads the output from here on, as when the connection stops
+  FAIL=certificate "$HERE/start.sh" 2>&1 | head -n "$lines" >"$T/out" || true
+  as_before "no reader after $lines lines"
+done
+{ cat "$T/before"; printf 'https://packages.n3xu5.art {\n\trespond "a page"\n}\n'; } >"$OPT/caddy/Caddyfile"
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null
+start; [[ "$code" != 0 ]] && ! grep -q ^ON "$T/out" || die "a different block has our name"
+cat "$T/before" >"$OPT/caddy/Caddyfile"
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>/dev/null
+start bad; [[ "$code" != 0 && "$(tail -n1 "$T/out")" = BAD:* ]] && cmp "$T/before" "$OPT/caddy/Caddyfile" || die "Caddy does not come back"
+docker rm -f packages >/dev/null; rm -r "$OPT/packages"
 
 works() {
   [[ "$code" = 0 && "$(tail -n1 "$T/out")" = "ON: https://packages.n3xu5.art answers"* ]] || die "$1"
@@ -113,11 +130,11 @@ works() {
   [[ "$(page packages.n3xu5.art index.html)" = hello && "$(page sso.n3xu5.art)" = "a main site" && "$(page nova.n3xu5.art)" = "a member's page" ]] || die "$1: the sites"
 }
 mkdir -p "$T/site"
-start; [[ "$code" = 0 ]] || die "a good start"
+start slow; [[ "$code" = 0 ]] || die "a good start, with a site that needs a moment"
 echo hello >"$OPT/packages/site/index.html"; chmod -R a+rX "$T" "$OPT/packages"
 works "a good start"
 ls "$OPT"/caddy/Caddyfile.before-packages-* | tail -n1 | xargs cmp "$T/before" || die "the copy of the Caddyfile"
 start; works "a second time"
-start container; [[ "$code" != 0 ]] || die "a second time, with a fault"
+start container; [[ "$code" != 0 && "$(tail -n1 "$T/out")" = STOPPED:* ]] || die "a second time, with a fault"
 [[ "$(page packages.n3xu5.art index.html)" = hello ]] || die "a fault the second time stops a repository that is on"
 echo "start.sh: ok"

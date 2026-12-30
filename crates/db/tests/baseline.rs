@@ -201,6 +201,8 @@ const POST_BASELINE_TRIGGERS: &[(&str, &str)] = &[
     ("events", "shares_gone_events"),
     ("user_pages", "shares_gone_user_pages"),
     ("user_files", "shares_gone_user_files"),
+    ("user_files", "user_files_gone_there"), // 0050, files in a bucket
+    ("user_files", "user_files_saved_there"), // 0050
     ("users", "shares_gone_users"),
     ("events", "mirror_events_insert"),
     ("events", "mirror_events_visibility"),
@@ -274,6 +276,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "ticket_spare_keys", // 0048
     "sealed_calendars",  // 0049
     "sealed_events",     // 0049
+    "remote_objects",    // 0050
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

@@ -649,6 +649,7 @@ async fn page(
         html.push_str("</ul>\n");
     }
     html.push_str(&super::intimate::all(&db).await?);
+    html.push_str(&super::results::count(&db).await?);
     if events.is_empty() {
         html.push_str("<p>No events.</p>");
     }

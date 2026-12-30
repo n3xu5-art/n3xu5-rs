@@ -293,7 +293,7 @@ async fn page(
 {reply}
 <form method=\"post\" action=\"/admin/ticket/{id}/status\">
   <label for=\"status\">set status</label><select id=\"status\" name=\"status\">{options}</select>
-  <input type=\"submit\" value=\"update →\"></form>",
+{result}  <input type=\"submit\" value=\"update →\"></form>",
         id = t.id,
         nav = nav(),
         reply = if t.key_admins.is_some() {
@@ -305,6 +305,11 @@ async fn page(
   <input type=\"submit\" value=\"send reply →\"></form>",
                 t.id
             )
+        },
+        result = match super::policy::kind_of(&t.subject) {
+            Some(kind) =>
+                super::results::question(kind, super::results::given(db, t.id).await?.as_deref()),
+            None => String::new(),
         },
         kind = esc(kind(&t.subject)),
         from = if t.member { "a member" } else { "a guest" },
@@ -488,6 +493,15 @@ async fn status(
     if !is_status(&to) {
         return page(&db, me, &t, &bad("invalid status"), None).await;
     }
+    if let Some(kind) = super::policy::kind_of(&t.subject) {
+        let result = sent(&body, "result");
+        if super::results::is_result(&result) {
+            super::results::note(&db, id, kind, &result).await?;
+        } else if ends(&to) && super::results::given(&db, id).await?.is_none() {
+            let note = bad("say first if the report was true");
+            return page(&db, me, &t, &note, None).await;
+        }
+    }
     set_status(&db, id, &to).await?;
     let t = Ticket::get(&db, id).await?;
     page(&db, me, &t, &good("status set"), None).await
@@ -522,12 +536,28 @@ pub(super) fn is_status(s: &str) -> bool {
     STATUSES.contains(&s)
 }
 
+/// Whether a ticket with this status is finished.
+pub(super) fn ends(status: &str) -> bool {
+    matches!(status, "resolved" | "closed")
+}
+
 pub(super) async fn set_status(db: &SqlitePool, id: i64, status: &str) -> Result<(), AppError> {
     sqlx::query("UPDATE tickets SET status = ?, updated_at = unixepoch() WHERE id = ?")
         .bind(status)
         .bind(id)
         .execute(db)
         .await?;
+    // The panel's API does not ask for a result, so a report that it closes has none that we know.
+    let subject: Option<String> = sqlx::query_scalar("SELECT subject FROM tickets WHERE id = ?")
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    if ends(status)
+        && let Some(kind) = super::policy::kind_of(&subject.unwrap_or_default())
+        && super::results::given(db, id).await?.is_none()
+    {
+        super::results::note(db, id, kind, "unknown").await?;
+    }
     Ok(())
 }
 

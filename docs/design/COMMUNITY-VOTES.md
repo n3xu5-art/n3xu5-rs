@@ -96,10 +96,10 @@ people vote, a smaller group can be sufficient (§4.5). The one fifth is there b
 
 | Step | Time | What occurs |
 |---|---|---|
-| **Ask** | | Core asks for it with a core vote. Or community voters ask: one in twenty, but at least 5. They sign with their handle, in public. If there are enough, the announcement starts by itself after 7 days. Core cannot prevent it, and can only add its opinion |
+| **Ask** | | Core asks for it with a core vote. Or community voters ask: one in twenty, but at least 5. They sign with their handle. The community voters see these handles, the public sees only the number, and the page says so before a person signs. If there are enough, the announcement starts by itself after 7 days. Core cannot prevent it, and can only add its opinion |
 | **Announce** | 14 days | The text and the choices (5 at most) are fixed and public. People talk in the forum. The number of community voters is public |
 | **Vote** | 14 days | Each voter puts the choices in order. They can change their vote until the end |
-| **Count** | | The devices of the voters open the ballots, examine them and count (§6). Each community voter can count again |
+| **Count** | | The server and the devices of the voters get the ballots, examine them and count (§6). Each community voter can count again |
 | **Result** | 7 days | It counts after 7 days, if core does not send it back (§5) |
 
 - **Who can vote:** each account that is a community voter on the day of the announcement. If core closes an account after that day, the person can still vote in this vote. The page shows how many accounts this is.
@@ -153,7 +153,7 @@ A list of who vouched for whom is a map of the friends of all members. n3xu5 doe
 
 - **After this, nobody needs the connection any more,** and the live server does not have it. The public sees only the number of community voters.
 - **Backups must not show it.** We make one each night. If one member made a voucher on a day, and one account used one on a day, the backups of these nights could show the two people. So the codes and the number of each member are in a small database of their own, which no backup has. After a restore, codes
-  that nobody used are lost, and the numbers start at 0.
+  that nobody used are lost, and the numbers start at 0. A restore always empties this database before the server starts.
 - **At the start, all vouchers come from core.** If core has one or two people, they know whom they vouched for.
 - **What the operator could do:** change the program so that it writes the connection down. A later step makes this more difficult: the server signs the code without seeing it (a blind signature, [RFC 9474](https://www.rfc-editor.org/info/rfc9474)).
   `SWARM.md` §10 plans the same tool for the owner numbers, so we build it one time. The member sees no difference.
@@ -208,38 +208,48 @@ leaves out people who cannot travel.
 | **A community voter** | also each ballot, with its handle and its order |
 
 - **Only ballots are in the list.** There is no button to abstain, and the page does not show who did not vote. (An odd count is a rule only for core.)
-- **Before a person votes,** the page says, directly above the button: "All community voters will see your handle and your order after the vote closes. They can copy it. If you do not want this, do not vote, or move your vote to a different account first."
+- **Before a person votes,** the page says, directly above the button: "After the vote closes, all community voters will see your handle and your order, also those who start in the next 90 days. The people who run the server can see them earlier. Each of them can keep a copy. If you do not want this, do not vote."
+  The same text is on the page where a person becomes a community voter, because there it is still easy to choose a different account (§6.2).
+- **Core value 1 (§2.1)** protects private data. A ballot is a thing that a member gives to the community voters after they read this text. n3xu5 uses it only for the count and the check, never to describe a member.
 
 ### 6.1 The ballot
 
 It is the ballot of `VOTES.md` §6, with the handle and an OpenPGP signature. There is one difference: to seal a ballot to thousands of keys is not possible.
 
-- **Until the close,** the server has the ballots in the open and gives them to nobody. So the operator could look earlier, and the page says so. A look tells them only what all voters see some days later. But they could use it to influence others.
+- **Until the close,** the server gives the ballots to nobody. But it has the key that opens them (§6.3), so the operator could look earlier. A look tells them only what all voters see some days later. But they could use it to influence others.
 - **Later: the seal that opens at a set time** (`VOTES.md` §7). It fits here better than in core: nobody can open a ballot before the close, and after it each voter can. We look at it before the first vote that is not only advice.
-- **After the close,** each device examines the signatures, counts, and shows its own result. The result is confirmed when at least 5 devices of different voters sent the same one. A device with a different result stops nothing, and its handle shows. The six words of `VOTES.md` §6.3 show if all voters got the same ballots.
+- **After the close,** each device examines the signatures, counts, and shows its own result. The server counts too. The page says "confirmed" only if the count of the server is the same as the result of at least 5 devices
+  (with fewer than 10 ballots: more than half of the voters who sent one), and if more than half of all devices that sent a result agree. If not, it says "not confirmed", and the community voters see which handle sent which result. Devices alone can never publish a winner. The six words of `VOTES.md` §6.3 show if all voters got the same ballots.
 - **Scripts off** works as in `VOTES.md` §6.4: a ballot with no signature, and a mark that says so.
 
-**What handles make better:** the voters can find false ballots themselves. A ballot has a signature, each person sees their own line, and 30 handles that nobody knows and that all vote in the same way can be seen. This is why the design needs no other system such as Belenios.
+**What handles make better:** the voters can find some false ballots.
+
+- After the close, the page tells each community voter: "there is a ballot with your handle", or "there is no ballot with your handle", also if they did not vote. All voters see how many ballots have no signature.
+- Many unknown handles with the same order are a sign, but not a proof. We cannot find accounts that the operator invents, or false accounts that vote in different ways.
+- Nova chose handles, so the design needs no system for secret votes.
 
 **What they make worse:** a member can feel pressure from others, and a ballot proves a vote to a person who pays or threatens. The server also holds what each member thinks about a question, and a thief or a court could get it. So we keep it for a short time (§6.3).
 
 ### 6.2 A different handle for votes
 
-Some people do not want their usual handle in the list. They can **move their vote to a different account** of their own:
+Some people do not want their usual handle in the list. **They use a different account of their own for votes,** with a handle that nobody knows.
 
-1. In the first account, they press "move my vote". This account is not a community voter any more, and the page gives a code for one use, as a voucher is (§4.2).
-2. In the second account, they use the code. It becomes a community voter at once, also if it is new.
-
-- **This never gives a second vote:** the first account loses the vote before the second one gets it.
-- The server does not save which account it came from, with the same limits as in §4.3. The public numbers do not change.
-- It is possible one time in 12 months, and not between an announcement and the close of a vote. The year of waiting before the first voucher (§4.2) starts again.
+- **At the start** this is easy: they give the voucher (§4.2) to that account, and not to their usual one.
+- **Later:** they press "stop my vote" in the first account. This account is not a community voter any more. Then the second account needs its own voucher and its own 90 days.
+- **This gives no second vote,** if the person does what the rule says: one person, one account that votes (§4). As with all many-account rules, we cannot prove it.
+- There is no function that moves a vote from one account to a different one. It would connect the two accounts in our data, and a person could sell the vote in one step.
+- The page says: "If you change after your first vote, others can compare the two lists and guess."
 
 ### 6.3 How long we keep it
 
-- **The result and the numbers stay** for all time, in public.
-- **The ballots, with handles and orders, are deleted after 90 days (open).** Until then, each voter can examine the vote.
-- After that, nobody can count again. The confirmed result and the six words stay, so a voter who saved the file can still show that it is the correct one.
-- **What we cannot delete:** the copies that voters made. Our backups keep the ballots until the backup itself is deleted, and the page says how long that is.
+**Nova, 2026-12-30: *"Yes, after 90 days"*.** The handles go away 90 days after the close. The result and the numbers stay for all time, in public.
+
+- **What goes:** each ballot with its handle, its order and its signature, the results of single devices, and the handles of those who asked for the vote. The list of who voted goes too.
+- **What stays:** the question, the choices, the winner, the number of ballots, the table of pairs, the rounds and the six words.
+- **The backups.** Today no document says when our oldest backup ends, so to delete rows is not sufficient. The server seals the ballots of each vote with a key of its own. This key is only in the small database of §4.3, which no backup has. On day 90, the server deletes the ballots and the key. **From that day, no copy
+  on our side can be read,** also not in an old backup. This way to delete is known as cryptographic erase (NIST SP 800-88).
+- **The cost:** if the server is lost before day 90, the ballots are lost too. If that occurs before the count, the vote starts again. After the count, the result stays.
+- **What we cannot delete:** a community voter can keep their own copy, with all handles, for all time. The page says this before a person votes. The six words can show that such a file is the correct one.
 
 ## 7. Before that: advice
 
@@ -254,16 +264,17 @@ n3xu5 is ["a co-op in the making"](https://n3xu5.art/terms). In a co-op, [each m
 
 - The list of voters is the list of the co-op. It replaces §4, and it is the best answer to "one person, one vote".
 - The co-op must probably know who its members are. That list stays apart from n3xu5: the co-op gives each member one code, and n3xu5 learns no legal name. **A lawyer must say if this is possible.**
-- §2, §3 and the $1 go to the lawyer too, because the law of the country comes first.
+- §2, §3, §6 and the $1 go to the lawyer too, because the law of the country comes first. It can perhaps ask for a secret vote, or for a longer time to keep the ballots.
 - A community voter who does not join the co-op can still give advice (§7).
 
 ## 9. Questions for Nova
 
-**Answered on 2026-12-30:** some votes belong to the whole community; promises, rules, money and form always go there (§2); three core values stay, and their explanation can change with two thirds, two times (§2.1); an account age, and an invitation or an attestation, from the start; $1 one time with a credit, later; handles show in community votes too (§6).
+**Answered on 2026-12-30:** some votes belong to the whole community; promises, rules, money and form always go there (§2); three core values stay, and their explanation can change with two thirds, two times (§2.1); an account age, and an invitation or an attestation, from the start; $1 one time with a credit, later; handles show in community votes too (§6), and go away 90 days after the close (§6.3).
 
-1. **Are the ballots with handles deleted after 90 days?** Pick: yes (§6.3).
-2. **Does n3xu5 forget who vouched for whom?** Pick: yes, also if a cheater then goes free (§4.3).
-3. **The brake of core in §5.** Pick: one time, for one of four reasons.
+The design uses these picks, if Nova does not change them:
+
+1. **Does n3xu5 forget who vouched for whom?** Pick: yes, also if a cheater then goes free (§4.3).
+2. **The brake of core in §5.** Pick: one time, for one of four reasons.
 
 ## 10. The parts of the build
 
@@ -272,6 +283,6 @@ After V-1 to V-4b of `VOTES.md` are live.
 | | Work | Done when |
 |---|---|---|
 | **CV-1** | Community voters: the age, the vouchers, the limits, the public numbers. **Separate security review** | An account of 89 days cannot vote, and one of 90 days can. After a voucher was used, no table, log, export or pair of backups shows the two people together. The third voucher in 12 months is refused, also in January |
-| **CV-2** | Community votes: ask, sign, announce, vote, the list with handles, "move my vote", the deletion, with scripts off too. All on the parts of `VOTES.md`. **Separate security review** | The public and a member who is not a community voter never get a handle or an order. Nobody gets a ballot before the close, also not an admin. A moved vote never counts two times, and no table shows the two accounts together. After the deletion, no table has an order. While votes only advise, the page refuses a vote about an explanation (§2.1) |
+| **CV-2** | Community votes: ask, sign, announce, vote, the list with handles, "stop my vote", the end after 90 days, with scripts off too. All on the parts of `VOTES.md`. **Separate security review** | The public and a member who is not a community voter never get a handle or an order. Nobody gets a ballot before the close, also not an admin on a page. Five devices with the same false result do not change the winner. On day 90, a backup from the day after the close opens, but no ballot in it can be read. While votes only advise, the page refuses a vote about an explanation (§2.1) |
 | **CV-3** | Votes that are more than advice: the seal with a set time, the brake (§5), and the slow way for an explanation (§2.1) | A vote about an explanation needs two thirds and one fifth of all, two times, with six months between them. With a test clock, no ballot opens before the close |
 | **CV-4** | $1 and its credit, and the list of the co-op | After a lawyer, and with Nova's yes |

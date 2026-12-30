@@ -404,15 +404,13 @@ The terms say now that "every decision is written down in public". Before V-4b i
 
 ## 13. Questions for Nova
 
-One at a time. The design uses the pick until there is an answer.
-
 **Answered on 2026-12-30:**
 
 - The voting members see who voted how, with handles (§5). It is the same for a vote about a member, so there is only one kind of vote.
 - Results are public. A sensitive vote is public after one year at most, and the voters choose when (§5.3).
-- Some votes belong to the whole community. `COMMUNITY-VOTES.md` §9 has the questions about these.
+- Some votes belong to the whole community. `COMMUNITY-VOTES.md` §9 has the answers about these.
 
-**Open:**
+**The design uses these picks, if Nova does not change them:**
 
 1. **A vote about a member:** the public gets only the decision and the type of reason (§5.3). Pick: yes.
 2. **The lines with (open) in §4:** the newest person is the reserve member; before the first quarterly vote, the form is "direct"; below 13 seats, the last form stays. Also the reserve members see the ballots.

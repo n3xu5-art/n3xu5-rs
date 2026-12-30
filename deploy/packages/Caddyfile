@@ -10,9 +10,7 @@
 	root * /site
 	encode zstd gzip
 	header X-Content-Type-Options nosniff
-	# The lists change with each release. A package never changes under its name.
+	# The lists and the first packages change under their names. A client asks if it has the newest one.
 	header Cache-Control "no-cache"
-	@package path *.deb *.rpm *.pkg.tar.zst
-	header @package Cache-Control "max-age=86400"
 	file_server
 }

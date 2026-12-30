@@ -34,14 +34,15 @@ GitHub builds from main, and keeps a proof ─→ Nova presses Publish ─→ pu
    in that `.deb`, so all systems get the same program.
 2. Nova publishes the release on GitHub, as today.
 3. `packaging/repo/publish.sh <tag>` gets the packages. It stops if the release is a draft, or if GitHub has no proof that
-   our workflow built the file from `main`. It makes the lists, signs them, and asks before it sends.
-4. `packaging/repo/check.sh` then reads the repository from outside, as a new computer does.
+   our workflow built the file from `main`. It makes the lists, signs them, examines each file, and asks before it sends.
+4. `packaging/repo/check.sh` then reads the lists and the first packages from outside, as a new computer does.
 
 The tools are those of the systems themselves: `apt-ftparchive`, `createrepo_c`, `rpmsign`, `repo-add` and GnuPG. `nfpm`
-makes the packages. Our part is four short scripts.
+makes the packages. Our part is four scripts.
 
 **What is in the folder:** `apt/`, `rpm/<channel>/<processor>/`, `arch/<channel>/<processor>/`, a short page, and the package
-`n3xu5-repo` for each kind of system. The box keeps the three newest versions of each app. All of it can be made
+`n3xu5-repo` for each kind of system. The box keeps the three newest versions of each app, and only
+the newest `n3xu5-repo`, because an old one can hold a key that we do not trust now. All of it can be made
 again from the public releases, so it needs no backup.
 
 **Storage and traffic.** A release is approximately 45 MB (three formats, two kinds of processor), so three versions use less
@@ -81,8 +82,8 @@ everybody. The date is on apt's lists instead (§6).
 
 | What goes wrong | What we do | What a person must do |
 |---|---|---|
-| Key 1 is lost | Sign with the spare. Make a new pair with the spare as key 1 | Nothing |
-| Key 1 is stolen | The same, on the same day, and tell people | Update. On openSUSE, also remove the old key with one command, because rpm keeps each key for always |
+| Key 1 is lost | `keys.sh --replace`: the spare becomes key 1, and there is a new spare. Then publish again | Nothing |
+| Key 1 is stolen | The same, on the same day, and tell people | Debian, Ubuntu, Arch: update. **Fedora, AlmaLinux, openSUSE:** update, and also remove the old key with one command, because rpm keeps each key for always |
 | The two keys are lost | Make new keys and tell people | Install `n3xu5-repo` again |
 
 If a key is stolen, a computer is safe only after it gets the new `n3xu5-repo`. The thief also needs the server or the
@@ -101,10 +102,11 @@ connection to use the key.
 |---|---|
 | Stop the updates, or give the lists of last month. apt says so after 180 days at most, from the end date in its lists. dnf, zypper and pacman have no such date | Give a changed app, or an app of their own, to a computer that has `n3xu5-repo`. All systems refuse it |
 | See the addresses that ask, while they are there. We keep no log of them | Make a system go back to an older version. It keeps the newer one |
-| **Give a bad `n3xu5-repo` to a new person**, who has no key of ours yet | Do that quietly: `check.sh` compares it with the signed list. Also, each GitHub release has the same file with a build proof |
+| **Give a bad `n3xu5-repo` to a new person**, who has no key of ours yet | Change the same file in the GitHub release, which has a build proof. `check.sh` finds a bad one, but not if the server gives the good file to us and the bad file to others |
 
-After it is live, `check.sh` must run each day on GitHub's machines. It needs only the public keys. It finds a changed first
-package, a server that is down, and lists that are two weeks from their end date.
+After it is live, `check.sh` must run each day on GitHub's machines. It needs only the public keys. With `ALL=1` it gets
+each package and compares it with the signed list. It finds a changed file, a server that is down, and lists that are two weeks
+from their end date.
 
 **A person who takes over our GitHub account** can make a bad release with a true proof, because the proof says only that GitHub
 built it from `main`. Nova's command and Nova's password are then the last stop.
@@ -132,11 +134,13 @@ and 13, Ubuntu 22.04 and 24.04, Kali, Fedora 43, AlmaLinux 10, openSUSE Leap 16 
 - adds the repository, installs the app, runs it, and gets a normal update;
 - refuses lists with a different key, with no signature and with an old signature, a changed package, and (apt) lists that are too old;
 - does not go back to an older version, and does not take a part of the system from us (not on Arch);
-- gets an update that the spare key signed, then new keys and a new address, and then refuses the key that we removed;
-- removes `n3xu5-repo` and finds nothing that stays in `/etc`.
+- accepts a key 1 that somebody copied, while it is good. This shows that the next lines are real tests;
+- gets an update that the spare key signed, then new keys, then refuses the old key 1, and then moves to a new address;
+- removes `n3xu5-repo` and finds none of its files in `/etc`. On Arch, the keys also go. On systems with rpm, the keys stay.
 
-It also tries what `publish.sh` and `check.sh` must refuse. The `packages` workflow runs it when these files change, and gets the
-libraries of the app from each system. A small script stands for the app there.
+The sequence for a lost key is that of the runbook. It also tries what `publish.sh` and `check.sh` must refuse. The `packages` workflow runs it when these files change, and gets the
+libraries of the app from each system. A small script stands for the app there. `build.sh` stops if the real app needs a library
+that the package does not name.
 
 **Not tested:** a computer with an ARM processor (its packages are made and signed), a real desktop on Fedora, openSUSE or Arch, and the
 real address with HTTPS.

@@ -1,5 +1,5 @@
 # The package that adds n3xu5's repository to a computer: the address and the public keys, for each kind of system.
-# Something here or in client/ or keys/ changed? Then give it a new version, or publish.sh refuses it.
+# Something here or in client/ or keys/ changed? Then add 1 to the version, or publish.sh refuses it.
 name: n3xu5-repo
 version: 1
 version_schema: none
@@ -33,3 +33,5 @@ overrides:
 archlinux:
   packager: n3xu5
   scripts: { postupgrade: client/pacman-keys.sh }
+rpm:
+  buildhost: n3xu5

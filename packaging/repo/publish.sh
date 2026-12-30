@@ -13,21 +13,30 @@ WHAT="${1:?usage: publish.sh <release tag> | --again}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO=n3xu5-art/n3xu5-rs
 CHANNEL="${CHANNEL:-stable}"
+KEYS="${KEYS:-$HERE/keys/$CHANNEL}"
 TREE="${N3XU5_PACKAGES:-$HOME/.n3xu5-packages}/$CHANNEL"
 SEND_TO="${SEND_TO:-${VPS:-n3xu5-box}:/opt/packages/site/}"
 SITE="$TREE/site"
 APT="$SITE/apt/pool/$CHANNEL" RPM="$SITE/rpm/$CHANNEL" ARCH="$SITE/arch/$CHANNEL"
-KEEP=3        # versions of each package
+KEEP=3        # versions of each app
 VALID="${VALID:-$((180 * 24 * 3600))}" # seconds: apt refuses the lists after this
 fail() { echo "NOT SENT: $*" >&2; exit 1; }
 
-export GNUPGHOME="${KEYRING:-$TREE/gnupg}" LC_ALL=C.UTF-8
+export GNUPGHOME="$TREE/gnupg" LC_ALL=C.UTF-8
 KEY="$(gpg --list-secret-keys --with-colons 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
 [[ -n "$KEY" ]] || fail "there is no key in $GNUPGHOME"
 [[ ! -t 0 ]] || { GPG_TTY="$(tty)"; export GPG_TTY; } # so that rpmsign can ask for the password
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "${WORK:?}"' EXIT
 mkdir -p "$APT" "$RPM"/{x86_64,aarch64} "$ARCH"/{x86_64,aarch64}
+
+info() { # <package file> → name, processor, version
+  case "$1" in
+    *.deb) dpkg-deb -W --showformat '${Package} ${Architecture} ${Version}\n' "$1" ;;
+    *.rpm) rpm -qp --qf '%{NAME} %{ARCH} %{VERSION}-%{RELEASE}\n' "$1" 2>/dev/null ;;
+    *.zst) bsdtar -xOf "$1" .PKGINFO | awk -F' = ' '{ v[$1] = $2 } END { print v["pkgname"], v["arch"], v["pkgver"] }' ;;
+  esac
+}
 
 # ── The packages ── A version that is there already stays as it is: two different files with one version are a
 # fault in the build, and computers that have the first would never get the second.
@@ -37,18 +46,13 @@ same() { # <file> <file>
     *) cmp -s "$1" "$2" ;;
   esac
 }
+new=()
 add() { # <file> <folder> <name>
-  if [[ -e "$2/$3" ]]; then
+  if [[ ! -e "$2/$3" ]]; then
+    new+=("$1" "$2/$3")
+  else
     same "$1" "$2/$3" || fail "$3 is there already, and the new one is different. Give it a new version."
-    return
   fi
-  cp "$1" "$2/$3"
-  echo "new: $3"
-}
-each_arch() { # <file> <folder> <name> <processor>: a package for all kinds of processor goes in both folders
-  for a in x86_64 aarch64; do
-    [[ "$4" != "$a" && "$4" != any && "$4" != noarch ]] || add "$1" "$2/$a" "$3"
-  done
 }
 if [[ "$WHAT" != --again ]]; then
   gh attestation verify --help 2>/dev/null | grep -q -- --source-ref || fail "this gh is too old: get the one from https://cli.github.com"
@@ -59,35 +63,55 @@ if [[ "$WHAT" != --again ]]; then
       --signer-workflow "$REPO/.github/workflows/desktop.yml" >/dev/null || fail "GitHub did not build $(basename "$file") from main"
   done
   for file in "$WORK"/in/*; do
+    IFS=' ' read -r name arch version < <(info "$file") || true
+    for word in "$name" "$arch" "$version"; do # they become a path
+      [[ "$word" =~ ^[A-Za-z0-9][A-Za-z0-9._+~-]*$ ]] || fail "$(basename "$file") has a name that is not a name of a package"
+    done
     case "$file" in
-      *.deb) add "$file" "$APT" "$(dpkg-deb -W --showformat '${Package}_${Version}_${Architecture}.deb' "$file")" ;;
-      *.rpm)
-        IFS=' ' read -r name arch <<<"$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm %{ARCH}' "$file")"
-        each_arch "$file" "$RPM" "$name" "$arch" ;;
-      *.zst)
-        IFS=' ' read -r name arch <<<"$(bsdtar -xOf "$file" .PKGINFO | awk -F' = ' '{ v[$1] = $2 } END { print v["pkgname"] "-" v["pkgver"], v["arch"] }')"
-        each_arch "$file" "$ARCH" "$name-$arch.pkg.tar.zst" "$arch" ;;
+      *.deb) add "$file" "$APT" "${name}_${version}_$arch.deb"; continue ;;
+      *.rpm) to="$RPM" full="$name-$version.$arch.rpm" ;;
+      *.zst) to="$ARCH" full="$name-$version-$arch.pkg.tar.zst" ;;
     esac
+    for a in x86_64 aarch64; do # a package for all kinds of processor goes in both folders
+      [[ "$arch" != "$a" && "$arch" != any && "$arch" != noarch ]] || add "$file" "$to/$a" "$full"
+    done
   done
+  # Nothing is copied until each file is good.
+  for ((i = 0; i < ${#new[@]}; i += 2)); do cp "${new[i]}" "${new[i + 1]}"; done
 fi
-old() { # the files in this folder that are not one of the newest versions of their package
-  find . -maxdepth 1 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.zst' \) -printf '%f\n' | sort -rV |
-    awk -v keep="$KEEP" '{ k = $0; if (/\.deb$/) { n = split($0, p, "_"); k = p[1] "_" p[n] } else sub(/-[0-9][^-]*-[^-]*(-[^-]*)?$/, "", k) } ++seen[k] > keep'
+
+versions() { # <folder> → name, processor, version and file, the newest version first
+  find "$1" -maxdepth 1 -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.zst' \) |
+    while read -r file; do echo "$(info "$file") $file"; done | sort -k1,2 -k3,3Vr
 }
+# Of n3xu5-repo only the newest stays, because an old one can hold a key that we do not trust now.
 for folder in "$APT" "$RPM"/* "$ARCH"/*; do
-  (cd "$folder" && old | while read -r file; do rm -f -- "$file" "$file.sig"; echo "gone: $file"; done)
+  versions "$folder" | awk -v keep="$KEEP" '++seen[$1, $2] > ($1 == "n3xu5-repo" ? 1 : keep) { print $4 }' |
+    while read -r file; do rm -f -- "$file" "$file.sig"; echo "gone: $(basename "$file")"; done
 done
-newest() { find "$1" -name "n3xu5-repo[-_]*.$2" | sort -V | tail -1; }
+
+# ── What a person gets first ── One name for each kind of system.
+setup() { # <folder> <ending>
+  local file
+  file="$(versions "$1" | awk '$1 == "n3xu5-repo" { print $4 }')"
+  [[ -n "$file" ]] || fail "there is no n3xu5-repo here. Publish a release that has it."
+  cp "$file" "$SITE/n3xu5-repo.$2"
+}
 
 # ── Signatures ── dnf and pacman also want one on each package. A package from before a change of key gets a new one.
-for file in "$RPM"/*/*.rpm; do
+while read -r file; do
   rpm -qp --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}' "$file" 2>/dev/null | grep -qi "${KEY: -16}" ||
     rpmsign --define "_gpg_name $KEY" --resign "$file" >/dev/null
-done
-for file in "$ARCH"/*/*.zst; do
-  gpgv --quiet --keyring <(gpg --export "$KEY") "$file.sig" "$file" 2>/dev/null ||
-    gpg --quiet --yes --local-user "$KEY" --detach-sign "$file"
-done
+done < <(find "$RPM" -name '*.rpm')
+sign() { gpg --quiet --yes --local-user "$KEY" --detach-sign "$@"; }
+while read -r file; do
+  gpgv --quiet --keyring <(gpg --export "$KEY") "$file.sig" "$file" 2>/dev/null || sign "$file"
+done < <(find "$ARCH" -name '*.zst')
+setup "$APT" deb
+setup "$RPM/x86_64" rpm
+setup "$ARCH/x86_64" pkg.tar.zst
+cp "$HERE/index.html" "$SITE/"
+cp "$KEYS/1.asc" "$SITE/n3xu5.asc" # zypper wants the key before the first package
 
 # ── The lists, each with a signature ──
 cd "$SITE/apt"
@@ -98,31 +122,29 @@ for a in amd64 arm64; do
   gzip -9nkf "$list/Packages"
 done
 o=APT::FTPArchive
-apt-ftparchive -o $o::MD5=false -o $o::SHA1=false -o $o::Release::Origin=n3xu5 -o $o::Release::Label=n3xu5 \
+apt-ftparchive -o $o::MD5=false -o $o::SHA1=false -o $o::SHA512=false -o $o::Release::Origin=n3xu5 -o $o::Release::Label=n3xu5 \
   -o $o::Release::Suite="$CHANNEL" -o $o::Release::Codename="$CHANNEL" -o $o::Release::Components=main \
   -o $o::Release::Architectures="amd64 arm64" -o $o::Release::ValidTime="$VALID" -o $o::DoByHash=true -o $o::Release::Acquire-By-Hash=yes \
   release "dists/$CHANNEL" >"$WORK/Release"
 gpg --quiet --yes --local-user "$KEY" --clearsign -o "dists/$CHANNEL/InRelease" "$WORK/Release"
 for a in x86_64 aarch64; do
   createrepo_c --quiet --no-database --general-compress-type=gz "$RPM/$a"
-  gpg --quiet --yes --local-user "$KEY" --armor --detach-sign "$RPM/$a/repodata/repomd.xml"
+  sign --armor "$RPM/$a/repodata/repomd.xml"
   cd "$ARCH/$a"
   rm -f n3xu5.db* n3xu5.files*
-  mapfile -t files < <(find . -maxdepth 1 -name '*.zst' | sort -V)
-  [[ ${#files[@]} = 0 ]] || repo-add --quiet --sign --key "$KEY" n3xu5.db.tar.gz "${files[@]}" >/dev/null
+  mapfile -t files < <(versions . | tac | cut -d' ' -f4)
+  repo-add --quiet n3xu5.db.tar.gz "${files[@]}" >/dev/null
+  sign n3xu5.db.tar.gz
+  ln -s n3xu5.db.tar.gz.sig n3xu5.db.sig
 done
 
-# ── What a person gets first ── One name for each kind of system, always the newest.
-cp "$(newest "$APT" deb)" "$SITE/n3xu5-repo.deb"
-cp "$(newest "$RPM/x86_64" rpm)" "$SITE/n3xu5-repo.rpm"
-cp "$(newest "$ARCH/x86_64" pkg.tar.zst)" "$SITE/n3xu5-repo.pkg.tar.zst"
-cp "$HERE/index.html" "$SITE/"
-
+# ── Look at all of it, ask, and send ──
+[[ "$VALID" -lt 1209600 ]] || ALL=1 ADDRESS="file://$SITE" "$HERE/check.sh" || fail "the check on this computer failed"
 cd "$SITE"
 echo "In the repository now:"
 find . -name '*.deb' -path './apt/*' -printf '  %f\n' | sort -V
 du -sh . | cut -f1
 read -r -p "Send it to $SEND_TO? [y/N] " ok
 [[ "$ok" = y ]] || { echo "not sent"; exit 0; }
-rsync -rlt --chmod=D755,F644 --delay-updates --delete-delay "$SITE/" "$SEND_TO" || fail "rsync stopped. Run the same command again."
-"$HERE/check.sh" || fail "the files are on the server, but the check from outside failed"
+rsync -rlt --checksum --chmod=D755,F644 --delay-updates --delete-delay "$SITE/" "$SEND_TO" || fail "rsync stopped. Run the same command again."
+"$HERE/check.sh" || { echo "SENT, but the check from outside failed. Look at the line above." >&2; exit 1; }

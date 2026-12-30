@@ -19,6 +19,8 @@ overrides:
     depends:
       - libc.so.6(GLIBC_2.35)(64bit)
       - libgcc_s.so.1()(64bit)
+      - libssl.so.3()(64bit)
+      - libcrypto.so.3()(64bit)
       - libEGL.so.1()(64bit)
       - libGL.so.1()(64bit)
       - libX11.so.6()(64bit)
@@ -30,6 +32,8 @@ overrides:
       - libwayland-client.so.0()(64bit)
     recommends: [xdg-utils, xdg-desktop-portal]
   archlinux:
-    depends: [glibc, gcc-libs, libglvnd, libx11, libxcursor, libxi, libxkbcommon, libxkbcommon-x11, wayland]
+    depends: [glibc, gcc-libs, openssl, libglvnd, libx11, libxcursor, libxi, libxkbcommon, libxkbcommon-x11, wayland]
 archlinux:
   packager: n3xu5
+rpm:
+  buildhost: n3xu5 # or it is the name of the computer, and the same source gives different files

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # What a person types on each kind of system, for test.sh. It runs as root in a clean container.
+# shellcheck disable=SC2046 # a list of keys becomes one word for each key
 set -uo pipefail
 ADDRESS="$1"
 . /etc/os-release
@@ -17,8 +18,8 @@ case "$kind-$2" in
 
   apt-add) cp /test/site/n3xu5-repo.deb /tmp/ && apt-get install -y /tmp/n3xu5-repo.deb ;; # this small system has no curl
   dnf-add) dnf install -y "$ADDRESS/n3xu5-repo.rpm" ;;
-  zypper-add) zypper --non-interactive --no-gpg-checks install "$ADDRESS/n3xu5-repo.rpm" ;;
-  pacman-add) curl -fo /tmp/n3xu5-repo.pkg.tar.zst "$ADDRESS/n3xu5-repo.pkg.tar.zst" && pacman -U --noconfirm /tmp/n3xu5-repo.pkg.tar.zst &&
+  zypper-add) curl -fsS -o /tmp/n3xu5.asc "$ADDRESS/n3xu5.asc" && rpm --import /tmp/n3xu5.asc && zypper --non-interactive install "$ADDRESS/n3xu5-repo.rpm" ;;
+  pacman-add) curl -f -o /tmp/n3xu5-repo.pkg.tar.zst "$ADDRESS/n3xu5-repo.pkg.tar.zst" && pacman -U --noconfirm /tmp/n3xu5-repo.pkg.tar.zst &&
     echo 'Include = /etc/pacman.d/n3xu5.conf' >>/etc/pacman.conf ;;
 
   apt-install) apt-get update && apt-get install -y n3xu5 ;;
@@ -36,12 +37,12 @@ case "$kind-$2" in
   dnf-version | zypper-version) rpm -q --qf '%{VERSION}' "$3" ;;
   pacman-version) pacman -Q "$3" | sed 's/.* //; s/-1$//' ;;
 
-  # rpm keeps each key for always, and zypper believes all of them. docs/RUNBOOK-packages.md, "A key is stolen".
-  zypper-forget) rpm -e "gpg-pubkey-$3" ;;
+  # rpm keeps each key for always, and dnf and zypper believe all of them. docs/RUNBOOK-packages.md, "Key 1 is stolen".
+  dnf-forget | zypper-forget) rpm -e $(rpm -qa 'gpg-pubkey*' | grep -i "$3") && { [[ "$kind" = zypper ]] || dnf clean all; } ;;
   *-forget) ;;
 
   apt-remove) apt-get purge -y n3xu5-repo ;;
   dnf-remove) dnf remove -y n3xu5-repo ;;
   zypper-remove) "${zypper[@]}" remove n3xu5-repo ;;
-  pacman-remove) sed -i '/n3xu5.conf/d' /etc/pacman.conf; pacman -R --noconfirm n3xu5-repo ;;
+  pacman-remove) sed -i '/n3xu5.conf/d' /etc/pacman.conf; pacman-key --delete $(cut -d: -f1 /usr/share/pacman/keyrings/n3xu5-trusted) && pacman -R --noconfirm n3xu5-repo ;;
 esac

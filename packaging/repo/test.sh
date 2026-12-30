@@ -50,7 +50,7 @@ release() { # <tag> <version of the app>
     [[ -e "$tree/usr/bin/n3xu5" ]] || printf '#!/bin/sh\necho "n3xu5 %s"\n' "$2" >"$tree/usr/bin/n3xu5"
     chmod 755 "$tree/usr/bin/n3xu5"
     printf 'Package: n3xu5\nVersion: %s\nArchitecture: %s\nMaintainer: n3xu5\nDepends: libc6\nDescription: test\n' "$2" "${arch%:*}" >"$tree/DEBIAN/control"
-    dpkg-deb --root-owner-group --build "$tree" "$T/releases/$1/n3xu5-linux-${arch#*:}.deb" >/dev/null
+    dpkg-deb -Zgzip --root-owner-group --build "$tree" "$T/releases/$1/n3xu5-linux-${arch#*:}.deb" >/dev/null
   done
   "$HERE/build.sh" "$T/releases/$1" >/dev/null
 }
@@ -90,6 +90,19 @@ printf 'noproxy = "*.test"\nresolve = "packages.test:8080:%s"\n' "$number" >"$T/
 publish first >"$T/out" || die "publish: $(cat "$T/out")"
 grep -q "^ok: " "$T/out" || die "no check after it sent"
 state first
+[[ "$(rpm -qp --qf '%{BUILDHOST}' "$T/releases/first/n3xu5-repo.rpm" 2>/dev/null)" = n3xu5 ]] || die "the name of this computer is in a package"
+
+# Somebody has a copy of key 1 from now on. While it is good, all systems believe it: that is why it can go.
+cp -a "$T/keys" "$T/old-keys"
+mkdir -p "$T/thief/stable"; cp -a "$N3XU5_PACKAGES/stable/gnupg" "$T/thief/stable/"
+thief() { # <release> <state>
+  (export N3XU5_PACKAGES="$T/thief" KEYS="$T/old-keys" SEND_TO="$T/states/$2/"; publish "$1" >/dev/null 2>&1 || true)
+  [[ -n "$(find "$T/states/$2" -name "n3xu5_$3_amd64.deb")" ]] || die "no $2 to try"
+}
+release early 2027.1.7
+thief early stolen-key-good 2027.1.7
+sleep 1 # the date of a list has seconds, and apt keeps the newer list
+
 publish second >/dev/null; state second
 publish first >/dev/null # a second time: nothing changes
 [[ "$(cd "$T/states/second" && find . -name '*2027*' | sort)" = "$(cd "$T/site" && find . -name '*2027*' | sort)" ]] || die "the same release again changed something"
@@ -103,8 +116,19 @@ refuses "did not build n3xu5-linux-x86_64.deb" "$HERE/publish.sh" forged
 [[ -z "$(find "$N3XU5_PACKAGES" -name '*2027.1.14*')" ]] || die "it kept a forged package"
 release same 2027.1.13 # the version is there, with other content
 echo changed >"$T/tree/usr/bin/n3xu5"
-dpkg-deb --root-owner-group --build "$T/tree" "$T/releases/same/n3xu5-linux-aarch64.deb" >/dev/null
+dpkg-deb -Zgzip --root-owner-group --build "$T/tree" "$T/releases/same/n3xu5-linux-aarch64.deb" >/dev/null
 refuses "Give it a new version" "$HERE/publish.sh" same
+mkdir "$T/releases/path"
+printf 'name: ../../../../../../../../../../../..%s/ESCAPED\nversion: "1"\narch: all\ndescription: x\n' "$T" >"$T/path.yaml"
+nfpm package -f "$T/path.yaml" -p rpm -t "$T/releases/path/n3xu5-path.rpm" >/dev/null
+refuses "not a name of a package" "$HERE/publish.sh" path
+[[ -z "$(find "$T" -name 'ESCAPED*')" ]] || die "a package chose its own path"
+mkdir -p "$T/empty/stable"; cp -a "$N3XU5_PACKAGES/stable/gnupg" "$T/empty/stable/"
+N3XU5_PACKAGES="$T/empty" refuses "there is no n3xu5-repo here" "$HERE/publish.sh" --again
+file="$(find "$N3XU5_PACKAGES" -name 'n3xu5_2027.1.13_amd64.deb')"
+echo x >>"$file"
+refuses "is not the one in the signed list\|is there already" "$HERE/publish.sh" second
+truncate -s -2 "$file"
 
 echo "── the states of the server"
 again() { echo y | "$HERE/publish.sh" --again; }
@@ -112,7 +136,9 @@ show second "$T/site" # after the refusals, the server has what it had
 if VALID=1 again >"$T/out" 2>&1; then die "check.sh takes lists that are too old"; fi
 grep -q "BAD: apt stops on" "$T/out" || die "$(cat "$T/out")"
 sleep 2; state expired
-again >/dev/null; state second
+touch -r "$T/site/n3xu5-repo.deb" "$T/time"
+printf x | dd of="$T/site/n3xu5-repo.deb" bs=1 seek=300 conv=notrunc status=none; touch -r "$T/time" "$T/site/n3xu5-repo.deb"
+again >/dev/null; state second # and it also repairs a file that has the correct size and time
 
 # Somebody who has the server, but not our keys: a new version of the app, and lists that name it.
 tree() { find "$1" "${@:2}"; }
@@ -136,10 +162,16 @@ cp -a "$T/states/second" "$T/states/changed-package"
 tree "$T/states/changed-package" -name '*2027.1.13*' ! -name '*.sig' -exec sh -c 'printf x | dd of="$1" bs=1 seek=300 conv=notrunc status=none' _ {} \;
 cp -a "$T/states/second" "$T/states/changed-setup"
 for file in "$T"/states/changed-setup/n3xu5-repo.*; do echo x >>"$file"; done
-for bad in intruder unsigned old-signature changed-setup; do
+cp -a "$T/states/second" "$T/states/other-setup"
+cp "$T/site/apt/pool/stable/n3xu5_2027.1.13_amd64.deb" "$T/states/other-setup/n3xu5-repo.deb" # signed, but not this one
+cp -a "$T/states/second" "$T/states/changed-list"
+tree "$T/states/changed-list" -path '*by-hash*' -type f -exec sh -c 'echo x >>"$1"' _ {} \;
+for bad in intruder unsigned old-signature changed-setup other-setup changed-list; do
   show "$bad" "$T/site"
   refuses "^BAD: " "$HERE/check.sh"
 done
+show changed-package "$T/site"
+ALL=1 refuses "^BAD: .*2027.1.13" "$HERE/check.sh"
 
 # One empty package that has the names of all the libraries.
 { printf 'name: test-system\nversion: "1"\nvendor: the system\narch: all\ndescription: x\nprovides:\n'
@@ -154,35 +186,40 @@ nfpm package -f "$T/system.yaml" -p archlinux -t "$T/system.pkg.tar.zst" >/dev/n
   export N3XU5_PACKAGES="$T/careless" SEND_TO="$T/states/foreign/"
   mkdir "$T/releases/foreign" "$T/tree2"; mkdir "$T/tree2/DEBIAN"
   printf 'Package: base-files\nVersion: 9999\nArchitecture: all\nMaintainer: x\nDescription: x\n' >"$T/tree2/DEBIAN/control"
-  dpkg-deb --build "$T/tree2" "$T/releases/foreign/n3xu5-foreign.deb" >/dev/null
+  dpkg-deb -Zgzip --build "$T/tree2" "$T/releases/foreign/n3xu5-foreign.deb" >/dev/null
   nfpm package -f <(sed 's/^version: .*/version: "9999"/; s/^vendor: .*/vendor: n3xu5/' "$T/system-rpm.yaml") -p rpm -t "$T/releases/foreign/n3xu5-foreign.rpm" >/dev/null
+  # Two apps in one folder, and one name is the start of the other: each keeps its own versions.
+  for v in 1 2 3; do
+    mkdir "$T/releases/3d-$v"
+    printf 'name: n3xu5-3d\nversion: "2027.1.%s"\narch: amd64\ndescription: x\n' "$v" >"$T/3d.yaml"
+    nfpm package -f "$T/3d.yaml" -p rpm -t "$T/releases/3d-$v/n3xu5-3d.rpm" >/dev/null
+    echo n | "$HERE/publish.sh" "3d-$v" >/dev/null
+  done
+  [[ "$(find "$T/careless" -name 'n3xu5-*2027*.x86_64.rpm' | wc -l)" = 5 ]] || die "one app removes the versions of the other"
   echo y | "$HERE/publish.sh" foreign >/dev/null 2>&1 || true
   [[ "$(find "$T/states/foreign" -name 'base-files_9999_all.deb' -o -name 'test-system-9999*' | wc -l)" = 3 ]] || die "no foreign package to try" )
 
-# Key 1 is lost. The stick has the spare, and nobody has to do anything.
-mkdir -m 700 "$T/spare" "$T/third"
-$GPG --homedir "$T/spare" --quiet --import "$T"/stick/*.asc
+# Key 1 is lost. The stick has the spare, and nobody has to do anything. The steps are those of the runbook.
 release third 2027.1.20
-KEYRING="$T/spare" publish third >/dev/null; state spare
+"$HERE/keys.sh" "$T/stick" --replace >/dev/null 2>&1 || die "keys.sh --replace"
+grep -rq "PRIVATE KEY" "$T/keys" && die "a secret key is in the public folder"
+refuses "newer key on the stick\|not on this stick" env KEYS="$T/old-keys" "$HERE/keys.sh" "$T/stick" --replace
+publish third >/dev/null; state spare
+release forgot 2027.1.21
+refuses "n3xu5-repo.*Give it a new version" "$HERE/publish.sh" forgot
 
-# New keys and a new address, brought by the package n3xu5-repo itself. Key 1 is not good now.
-$GPG --homedir "$T/third" --quiet --quick-gen-key "n3xu5 packages, stable, key 3" ed25519 sign never 2>/dev/null
-mkdir -p "$T/new/packaging" "$T/new-keys"
-cp -R "$HERE" "$T/new/packaging/repo"
-sed -i 's/^version: .*/version: 1000/' "$T/new/packaging/repo/n3xu5-repo.yaml"
-cp "$T/keys/2.asc" "$T/new-keys/1.asc"
-gpg --homedir "$T/third" --armor --export >"$T/new-keys/2.asc"
-gpg --show-keys --with-colons "$T/keys/1.asc" | awk -F: '$1 == "fpr" { print $10 }' >"$T/new-keys/revoked"
+# The new pair comes with a new version of the package n3xu5-repo. Later, a new address does the same.
+bump() { sed -i "s/^version: .*/version: $1/" "$NEW/n3xu5-repo.yaml"; }
+NEW="$T/new/packaging/repo"; mkdir -p "$T/new/packaging"; cp -R "$HERE" "$NEW"
+bump 1000
+( HERE="$NEW"; release fourth 2027.1.27; publish fourth >/dev/null; state new-keys )
+[[ "$(find "$T/site" -name 'n3xu5-repo?*_all.deb' | wc -l)" = 1 ]] || die "an old n3xu5-repo stays, with the old key"
+(export KEYS="$T/old-keys"; release stolen 9999.1.1)
+thief stolen stolen-key 9999.1.1
 printf 'noproxy = "*.test"\nresolve = "packages.test:8080:%s"\nresolve = "moved.test:8080:%s"\n' "$number" "$number" >"$T/.curlrc"
-( HERE="$T/new/packaging/repo"; export KEYS="$T/new-keys" ADDRESS=http://moved.test:8080
-  release fourth 2027.1.27
-  KEYRING="$T/spare" publish fourth >/dev/null; state new-keys
-  release fifth 2027.2.3
-  KEYRING="$T/third" publish fifth >/dev/null; state moved )
+bump 1001
+( HERE="$NEW"; export ADDRESS=http://moved.test:8080; release fifth 2027.2.3; publish fifth >/dev/null; state moved )
 [[ "$(find "$T/site/apt" -name 'n3xu5_*_amd64.deb' | wc -l)" = 3 ]] || die "it keeps three versions"
-( export N3XU5_PACKAGES="$T/thief" KEYS="$T/keys" SEND_TO="$T/states/stolen-key-1/"
-  KEYRING="$T/signer/stable/gnupg" publish evil >/dev/null 2>&1 || true
-  [[ -n "$(find "$T/states/stolen-key-1" -name 'n3xu5_9999*')" ]] || die "no stolen key to try" )
 
 # ── Each system ──
 try() { # <system>
@@ -204,10 +241,11 @@ try() { # <system>
   show first "$site"; must add; must install
   has 2027.1.6 n3xu5 "the installation"
   docker exec "$box" n3xu5 --version >/dev/null || die "$system: the app does not run"
+  show stolen-key-good "$site"; must upgrade; has 2027.1.7 n3xu5 "a key that is still good"
   for bad in intruder unsigned old-signature expired changed-package; do
     [[ "$bad" != expired || "$system" =~ debian|ubuntu|kali ]] || continue # only apt has an end date
     show "$bad" "$site"; out="$(person upgrade)" && [[ "$bad" = changed-package ]] && die "$system takes a changed package with no word: $out"
-    has 2027.1.6 n3xu5 "$bad"
+    has 2027.1.7 n3xu5 "$bad"
   done
   show second "$site"; must upgrade; has 2027.1.13 n3xu5 "a normal update"
   show first "$site"; out="$(person upgrade)" || true; has 2027.1.13 n3xu5 "an old copy of the lists"
@@ -217,10 +255,10 @@ try() { # <system>
   fi
   show spare "$site"; must upgrade; has 2027.1.20 n3xu5 "the spare key"
   show new-keys "$site"; must upgrade; has 2027.1.27 n3xu5 "the new keys"; has 1000 n3xu5-repo "the new keys"
-  show moved "$site"; must upgrade; has 2027.2.3 n3xu5 "the new address"
-  docker exec "$box" grep -rqs "^[A-Za-z ]*[:=].*moved.test" /etc/apt /etc/yum.repos.d /etc/pacman.d || die "$system: the old address"
-  must forget "$(tail -c 9 "$T/new-keys/revoked" | tr 'A-F' 'a-f')"
-  show stolen-key-1 "$site"; out="$(person upgrade)" || true; has 2027.2.3 n3xu5 "a stolen key that we removed"
+  must forget "$(tail -c 9 "$T/keys/revoked")"
+  show stolen-key "$site"; out="$(person upgrade)" || true; has 2027.1.27 n3xu5 "a stolen key that we removed"
+  show moved "$site"; must upgrade; has 1001 n3xu5-repo "the new address"; must upgrade; has 2027.2.3 n3xu5 "the new address"
+  docker exec "$box" grep -rqs "^[A-Za-z ]*[:=].*moved.test" /etc/apt /etc/yum.repos.d /etc/pacman.d /etc/zypp/repos.d || die "$system: the old address"
   must remove
   [[ -z "$(docker exec "$box" sh -c 'ls -d /etc/*/*/n3xu5* /etc/pacman.d/n3xu5* 2>/dev/null')" ]] || die "$system: something stays after it is removed"
   echo "ok: $system"

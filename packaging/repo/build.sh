@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make the packages that the .deb of the desktop app does not cover. It needs nfpm and dpkg-deb.
+# Make the packages that the .deb of the desktop app does not cover. It needs nfpm, dpkg-deb and readelf.
 #
 #   packaging/repo/build.sh <folder with n3xu5-linux-*.deb>     adds these to the folder:
 #
@@ -20,6 +20,9 @@ for deb in "$OUT"/n3xu5-linux-*.deb; do
   dir="$WORK/$(basename "$deb" .deb)"
   mkdir "$dir"
   dpkg-deb -x "$deb" "$dir/tree"
+  # A library that the app names and that n3xu5.yaml does not: the app would not start on a small system.
+  { readelf -d "$dir/tree/usr/bin/n3xu5" 2>/dev/null || true; } | sed -nE '/lib[cm]\.so\.6/d; s/.*\(NEEDED\).*\[(lib[^]]*)\]/\1/p' |
+    while read -r lib; do grep -qF -- "- $lib(" "$HERE/n3xu5.yaml" || { echo "n3xu5.yaml does not name $lib" >&2; exit 1; }; done
   VERSION="$(dpkg-deb -f "$deb" Version)" ARCH="$(dpkg-deb -f "$deb" Architecture)"
   SOURCE_DATE_EPOCH="$(stat -c %Y "$dir/tree/usr/bin/n3xu5")"
   export VERSION ARCH SOURCE_DATE_EPOCH

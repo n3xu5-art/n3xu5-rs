@@ -5,7 +5,7 @@
 //! missing doesn't open as this file. The list goes up last, so a file without one isn't finished,
 //! and the parts that are there say where to continue.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -23,6 +23,12 @@ pub const PART: u64 = 64 * 1024 * 1024;
 
 /// The largest file that goes up in one piece. A browser can open those too.
 pub const WHOLE: u64 = 96 * 1024 * 1024;
+
+/// What each piece is sealed as, so that the server can't give a part as a full file.
+const SEALED_PART: &[u8] = b"n3xu5 file part v1";
+const LIST: &[u8] = b"n3xu5 file list v1";
+/// The hashes of 60 TB.
+const MOST_LIST: u64 = 64 * 1024 * 1024;
 
 /// By place, from 1, and SHA-256: the file that holds the part.
 type Kept = BTreeMap<(u64, String), i64>;
@@ -65,46 +71,88 @@ fn part_of(name: &str) -> Option<(u64, String)> {
     (n > 0 && sha.len() == 64 && name == part_name(n, of, sha)).then(|| (n, sha.to_string()))
 }
 
-/// Show each folder of parts as the one file it is.
-pub(crate) fn gather(drive: &mut Drive) {
-    let mut big = Vec::new();
-    for folder in &drive.folders {
-        if drive.folders.iter().any(|f| f.parent == Some(folder.id)) {
-            continue;
-        }
-        let here = |f: &&File| f.folder == Some(folder.id) && f.trashed == folder.trashed;
-        let mut parts = Parts::default();
-        let (mut size, mut have, mut newest, mut all) = (None, 0, 0, true);
-        for f in drive.files.iter().filter(here) {
+impl Parts {
+    /// Those among the files of one folder. Of two lists the older counts, on every computer.
+    fn among<'a>(files: impl Iterator<Item = &'a File>) -> (Parts, Option<u64>) {
+        let (mut parts, mut size) = (Parts::default(), None);
+        for f in files {
             let name = f.name.as_deref().unwrap_or_default();
-            newest = newest.max(f.uploaded_at);
-            if let Some((n, sha)) = part_of(name) {
-                have += f.size;
-                parts.parts.insert((n, sha), f.id);
-            } else if let Some(whole) = listed_size(name) {
-                size = i64::try_from(whole).ok();
-                parts.list = Some(f.id);
-            } else {
-                all = false;
+            if let Some(part) = part_of(name) {
+                parts.parts.insert(part, f.id);
+            } else if let Some(whole) = listed_size(name)
+                && parts.list.is_none_or(|id| f.id < id)
+            {
+                (parts.list, size) = (Some(f.id), Some(whole));
             }
         }
-        if all && !parts.parts.is_empty() {
-            big.push(File {
-                id: folder.id,
-                folder: folder.parent,
-                name: folder.name.clone(),
-                size: size.unwrap_or(have),
-                uploaded_at: newest,
-                trashed: folder.trashed,
-                version: parts.list.map(|id| id.to_string()).unwrap_or_default(),
-                parts: Some(parts),
-            });
-        }
+        (parts, size)
     }
-    let is_big = |id: i64| big.iter().any(|b: &File| b.id == id);
-    drive.files.retain(|f| !f.folder.is_some_and(is_big));
-    drive.folders.retain(|f| !is_big(f.id));
-    drive.files.extend(big);
+}
+
+fn is_ours(f: &File) -> bool {
+    let name = f.name.as_deref().unwrap_or_default();
+    part_of(name).is_some() || listed_size(name).is_some()
+}
+
+/// Show each folder of parts as the one file it is. What else somebody put into it shows beside it.
+pub(crate) fn gather(drive: &mut Drive) {
+    let parents: BTreeSet<Option<i64>> = drive.folders.iter().map(|f| f.parent).collect();
+    let mut inside: BTreeMap<Option<i64>, Vec<&File>> = BTreeMap::new();
+    for f in &drive.files {
+        inside.entry(f.folder).or_default().push(f);
+    }
+    let mut big = BTreeMap::new();
+    for folder in &drive.folders {
+        let files = inside.get(&Some(folder.id)).into_iter().flatten().copied();
+        let here: Vec<&File> = files.filter(|f| f.trashed == folder.trashed).collect();
+        let (parts, size) = Parts::among(here.iter().copied());
+        let only_parts = !parents.contains(&Some(folder.id)) && here.iter().all(|f| is_ours(f));
+        if parts.parts.is_empty() || !(parts.finished() || only_parts) {
+            continue;
+        }
+        let have = here.iter().filter(|f| is_ours(f)).map(|f| f.size).sum();
+        let file = File {
+            id: folder.id,
+            folder: folder.parent,
+            name: folder.name.clone(),
+            size: size.and_then(|s| i64::try_from(s).ok()).unwrap_or(have),
+            uploaded_at: here.iter().map(|f| f.uploaded_at).max().unwrap_or(0),
+            trashed: folder.trashed,
+            version: parts.list.map(|id| id.to_string()).unwrap_or_default(),
+            parts: Some(parts),
+        };
+        big.insert(folder.id, file);
+    }
+    // Out of a folder of parts, and of the ones that it is in.
+    let beside = |mut at: Option<i64>| {
+        let mut out = None;
+        for _ in 0..=big.len() {
+            let Some(b) = at.and_then(|id| big.get(&id)) else {
+                break;
+            };
+            at = b.folder;
+            out = Some(at);
+        }
+        out
+    };
+    drive
+        .files
+        .retain(|f| beside(f.folder).is_none() || !is_ours(f));
+    drive.folders.retain(|f| !big.contains_key(&f.id));
+    for f in &mut drive.files {
+        f.folder = beside(f.folder).unwrap_or(f.folder);
+    }
+    for f in &mut drive.folders {
+        f.parent = beside(f.parent).unwrap_or(f.parent);
+    }
+    let moved: Vec<File> = big
+        .values()
+        .map(|b| File {
+            folder: beside(b.folder).unwrap_or(b.folder),
+            ..b.clone()
+        })
+        .collect();
+    drive.files.extend(moved);
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -152,6 +200,11 @@ impl List {
             && list.size > 0
             && list.size.div_ceil(list.part) == list.sha256.len() as u64;
         sound.then_some(list).ok_or_else(damaged)
+    }
+
+    /// The hash of the part at this place, from 1.
+    fn at(&self, n: u64) -> Option<&String> {
+        self.sha256.get(usize::try_from(n - 1).ok()?)
     }
 
     fn length(&self, n: u64) -> u64 {
@@ -244,13 +297,14 @@ impl Unlocked {
             progress.keep_trying(|| {
                 // The connection can break after the server kept the part and before it said so.
                 if std::mem::replace(&mut asked, true) {
-                    there = self.parts_in(home)?;
+                    there = self.parts_in(home)?.parts;
                 }
                 progress.done.store(at, Ordering::Relaxed);
                 if there.contains_key(&(n, hash.clone())) {
                     return Ok(());
                 }
-                self.send_file(&part_name(n, of, &hash), &bytes, Some(home), progress)
+                let name = part_name(n, of, &hash);
+                self.send_file(&name, SEALED_PART, &bytes, Some(home), progress)
                     .map(drop)
             })?;
             let done = at + bytes.len() as u64;
@@ -263,17 +317,46 @@ impl Unlocked {
                 "{name} changed while the app sent it. Upload it again, and the app sends only what changed."
             )));
         }
-        // Parts of an older version of the file.
-        there.retain(|(n, sha), _| sha256.get(*n as usize - 1) != Some(sha));
+        let list = List { size, part, sha256 };
+        progress.keep_trying(|| self.finish(home, &list, progress))?;
+        // Parts of an older version of the file, now that no other upload can need them.
+        there = progress.keep_trying(|| self.parts_in(home))?.parts;
+        there.retain(|(n, sha), _| list.at(*n) != Some(sha));
         for id in there.into_values() {
             progress.keep_trying(|| self.trash(Item::File(id)))?;
         }
-        let list = List { size, part, sha256 }.write();
-        progress.keep_trying(|| {
-            self.send_file(&list_name(size), list.as_bytes(), Some(home), progress)
-        })?;
         progress.done.store(size, Ordering::Relaxed);
         Ok(home)
+    }
+
+    /// Send the list, when every part that it names is there. Another computer can send a file with
+    /// the same name into the same folder at the same time: the first list there counts.
+    fn finish(&self, home: i64, list: &List, progress: &Arc<Progress>) -> Result<()> {
+        let taken = || {
+            fail(
+                "Another computer sent a file with this name at the same time. Upload this one again.",
+            )
+        };
+        let json = list.write();
+        let there = self.parts_in(home)?;
+        if let Some(id) = there.list {
+            // This one, when the connection broke before the server said so.
+            let same = self.fetch(id, LIST, MOST_LIST, progress)? == json.as_bytes();
+            return if same { Ok(()) } else { Err(taken()) };
+        }
+        let missing = |(n, sha): (u64, &String)| !there.parts.contains_key(&(n, sha.clone()));
+        if (1..).zip(&list.sha256).any(missing) {
+            return Err(fail(
+                "Some parts of this file are gone from the server. Upload it again to continue.",
+            ));
+        }
+        let name = list_name(list.size);
+        let mine = self.send_file(&name, LIST, json.as_bytes(), Some(home), progress)?;
+        if self.parts_in(home)?.list != Some(mine) {
+            self.trash(Item::File(mine))?;
+            return Err(taken());
+        }
+        Ok(())
     }
 
     /// The folder of an upload that isn't finished, and the parts in it, or a new folder.
@@ -311,10 +394,12 @@ impl Unlocked {
         Ok((home, Kept::new()))
     }
 
-    fn parts_in(&self, folder: i64) -> Result<Kept> {
-        let files = self.drive()?.files.into_iter();
-        let mut parts = files.filter(|f| f.id == folder).filter_map(|f| f.parts);
-        Ok(parts.next().unwrap_or_default().parts)
+    fn parts_in(&self, folder: i64) -> Result<Parts> {
+        let files = self.rows()?.files;
+        let here = files
+            .iter()
+            .filter(|f| f.folder == Some(folder) && !f.trashed);
+        Ok(Parts::among(here).0)
     }
 
     /// Save a file that is in parts as a new file in `dir`. What came before a stop or a break is
@@ -329,7 +414,7 @@ impl Unlocked {
         let list = parts.list.ok_or_else(|| {
             fail("The upload of this file is not finished. Upload the file again to continue.")
         })?;
-        let json = progress.keep_trying(|| self.fetch(list, progress))?;
+        let json = progress.keep_trying(|| self.fetch(list, LIST, MOST_LIST, progress))?;
         let list = List::read(&json)?;
         progress.total.store(list.size, Ordering::Relaxed);
         progress.done.store(0, Ordering::Relaxed);
@@ -346,7 +431,8 @@ impl Unlocked {
             options.mode(0o600);
         }
         let mut out = options.open(&half).map_err(cannot)?;
-        if out.try_lock().is_err() {
+        // Some file systems have no locks.
+        if matches!(out.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
             return Err(fail("The app already downloads this file."));
         }
         let mut at = 0;
@@ -367,7 +453,7 @@ impl Unlocked {
                 let id = part.ok_or_else(damaged)?;
                 let bytes = progress.keep_trying(|| {
                     progress.done.store(at, Ordering::Relaxed);
-                    self.fetch(*id, progress)
+                    self.fetch(*id, SEALED_PART, length, progress)
                 })?;
                 if bytes.len() as u64 != length || sha(&bytes) != *expected {
                     return Err(damaged());
@@ -503,6 +589,47 @@ mod tests {
         assert_eq!((big[1].size, big[1].folder), (10, Some(9)));
         assert!(!big[1].parts.as_ref().unwrap().finished());
         assert_eq!(drive.files.len(), 5, "the parts are not beside the file");
+    }
+
+    #[test]
+    fn what_somebody_puts_into_a_finished_file_shows_beside_it() {
+        let sha = "a".repeat(64);
+        let mut drive = Drive {
+            folders: vec![
+                folder(1, None, "videos"),
+                folder(2, Some(1), "film.mkv"),
+                folder(3, Some(2), "extra"),
+                folder(4, Some(2), "inside.mkv"),
+            ],
+            files: vec![
+                file(10, Some(2), &part_name(1, 1, &sha), false),
+                // The older list counts, wherever it is in the answer.
+                file(12, Some(2), &list_name(99), false),
+                file(11, Some(2), &list_name(10), false),
+                file(13, Some(2), "note.txt", false),
+                file(14, Some(3), "deep.txt", false),
+                file(20, Some(4), &part_name(1, 1, &sha), false),
+                file(21, Some(4), &list_name(10), false),
+            ],
+            ..Drive::default()
+        };
+        drive.files[3].name = None;
+        gather(&mut drive);
+        let folders: Vec<_> = drive.folders.iter().map(|f| (f.id, f.parent)).collect();
+        assert_eq!(folders, [(1, None), (3, Some(1))]);
+        let files: Vec<_> = drive
+            .files
+            .iter()
+            .map(|f| (f.id, f.folder, f.size))
+            .collect();
+        let expected = [
+            (13, Some(1), 10),
+            (14, Some(3), 10),
+            (2, Some(1), 10),
+            (4, Some(1), 10),
+        ];
+        assert_eq!(files, expected);
+        assert_eq!(drive.files[2].parts.as_ref().unwrap().list, Some(11));
     }
 
     #[test]

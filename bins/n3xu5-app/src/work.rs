@@ -395,6 +395,8 @@ impl Shared {
                 let kept = root.to_str().ok_or_else(|| {
                     Trouble::Said("The app cannot use the name of this folder.".to_string())
                 })?;
+                // Not while a pass that was told to stop can still write.
+                let _turn = held(&self.syncs);
                 self.open()?.start_sync(root, *folder)?;
                 self.keep.put(SYNCED, kept.as_bytes())?;
                 Answer::SyncFolder(Some(root.clone()))

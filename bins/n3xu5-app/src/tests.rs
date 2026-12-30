@@ -656,7 +656,10 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
         ..Synced::default()
     };
     answer(&mut w, pass.clone(), Answer::Synced(done));
-    assert!(says(&w, "my photos is the same here and in your files."));
+    assert!(says(
+        &w,
+        "my photos is the same here and in your files, but not all of it."
+    ));
     press(&mut w, "Files that did not sync: 1");
     assert!(says(&w, "a:b: Windows cannot."));
     w.key_press(Key::Escape);
@@ -674,10 +677,13 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
     };
     answer(&mut w, pass, Answer::Synced(done));
     assert_eq!(names(&asked(&mut w)), ["Drive"]);
-    assert!(says(&w, "30 files are gone from my photos on one side"));
-    press(&mut w, "Remove them");
+    assert!(says(
+        &w,
+        "30 files are gone or different on one side of my photos"
+    ));
+    press(&mut w, "Make it the same");
     let removing = asked(&mut w).remove(0);
-    assert!(matches!(removing, Ask::Sync(_, Gone::Remove, _)));
+    assert!(matches!(removing, Ask::Sync(_, Gone::Agree(30), _)));
 
     // An error is said, and the next pass still comes. The end of it stops what runs.
     refuse(&mut w, removing, Trouble::Said("No space.".into()));

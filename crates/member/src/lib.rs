@@ -735,6 +735,7 @@ pub fn write_new_file(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         match options.open(&path) {
             Ok(mut file) => {
                 file.write_all(bytes)
+                    .and_then(|()| file.sync_all())
                     .map_err(|e| fail(format!("writing {}: {e}", path.display())))?;
                 return Ok(path);
             }
@@ -986,6 +987,9 @@ mod tests {
             e.to_string(),
             "n3xu5 answered 500 Internal Server Error to /api/files"
         );
+        let (eps, _) = site_answering("200 OK", "{}");
+        let e = unlocked(eps).drive().unwrap_err();
+        assert!(e.to_string().contains("did not send the list"), "{e}");
         let e = upload("413 Payload Too Large", r#"{"error":"over quota"}"#);
         assert_eq!(e.to_string(), "over quota");
     }

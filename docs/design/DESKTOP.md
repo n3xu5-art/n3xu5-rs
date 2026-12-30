@@ -85,29 +85,42 @@ thread, and that the state can be tested with no server and no window.
 A file of up to 96 MB goes in one sealed piece, as before. The app and the browser open it. A larger file
 is a Drive folder with the file's name. In the folder:
 
-- **the parts**: 64 MB each. Each part is an ordinary sealed file, `IV || AES-256-GCM(data key, body)`. Its
-  sealed name has its place and the SHA-256 of what is in it;
-- **the list**: a small sealed file that goes up last. It has the size of the file and the SHA-256 of each
-  part, in order.
+- **the parts**: 64 MB each. Each part is a sealed file, `IV || AES-256-GCM(data key, body)`, with the words
+  `n3xu5 file part v1` as additional data. Its sealed name has its place and the SHA-256 of what is in it;
+- **the list**: a small sealed file that goes up last, with `n3xu5 file list v1` as additional data. It has the
+  size of the file and the SHA-256 of each part, in order.
 
 The app shows such a folder as one file. The code is `crates/member/src/parts.rs`.
 
 **What this gives:**
 
-- *No new cipher, key or server change.* The seal is the one that each Drive file has now. Quota, trash,
+- *No new cipher, key or server change.* The seal is the one that each Drive file has now, and the additional data
+  is a normal part of AES-GCM. It makes sure that a part does not open as a full file or as a list. Quota, trash,
   restore, move and the B2 design (#150) work with no change.
 - *A break or a stop costs one part at most.* The parts that are there say where to continue. The member
   uploads the same file to the same folder again, and only the missing parts go. The app needs no record
   of its own, so this also works after a new installation or on a different computer.
 - *One part in memory*, not the full file. A download writes each part to disk after the check.
-- *Nobody can change, move, repeat or remove a part.* The app checks each part against the list, and the list
-  is sealed. A file with no list is not finished, and the app says so.
+- *The app refuses a file with a changed, moved, repeated or missing part.* It checks each part against the list,
+  and the list is sealed. A file with no list is not finished, and the app says so.
+- *Two computers that send one name at the same time do not mix their files.* The first list counts. Who is too late
+  gets an error, and nothing of the finished file goes away.
 
 **What it does not give:**
 
-- A person who controls the server can give back an older version of a file, or one full file of the member in
-  the place of a different one. This is also true for the small files of today. The fix is one for all files: the
-  number of the file inside the seal.
+A person who controls the server does not have the data key, but can do these things. All of them are also true for
+the small files of today:
+
+- give back an older version of a file, or one full file of the member in the place of a different one;
+- hide a file, or move it to a different folder, because the seal does not hold the folder;
+- use one sealed name as the name of a different file. The names and bodies of small files have no additional data,
+  so a small body can also serve as a name.
+
+The fix is one for all files: the number and the type of the thing inside the seal. It needs a change in the
+browser first.
+
+The format also has these limits:
+
 - The server sees the number of parts and their size. Today it sees the size of each file.
 - The browser shows a folder with parts in it, not a file. The name of the list tells the member to use the app.
   `drive.mjs` learns the format in a later change.
@@ -140,6 +153,8 @@ each time.
 - A change on one side goes to the other side. A change wins over a deletion.
 - A change on both sides keeps both files. The one from this computer gets a name such as
   `notes (other copy 2027-01-02).txt`. If the content is the same, nothing happens.
+- Two files with one name in one Drive folder, for example from two computers at the same time, both stay. The older
+  one gets such a name, in Drive too. Two folders with one name are one folder on the computer.
 - A file that got a new name or a new folder does not travel again.
 - Large files go in parts (§4), so a break or a restart continues.
 
@@ -147,8 +162,12 @@ each time.
 
 - What goes from Drive is in the Drive trash. What goes from the computer, or gets a newer version, is in
   `.n3xu5/removed` in the folder, by day. Both keep it for 30 days.
-- When more than 10 files, and more than a quarter of them all, are gone from one side, the app asks: remove them
-  from the other side too, or bring them back.
+- The app asks before many deletions: all files of the folder, or in one day more than 10 files and a quarter of
+  them, or more than 100. It also asks when Drive has a different version of more than 10 files and half of them.
+  The answer counts for the number in the question, not for more.
+- A file that the app cannot show here is not a deleted file. Examples are a name that does not open or that this
+  computer cannot have, a link, and an upload that is not finished. The app leaves the file and says so.
+- What changed between "Stop the sync" and a new start does not count as a deletion.
 - `.n3xu5/state.json` marks the folder. If it is not there, for example because the disk is not connected, the
   sync stops. It also stops when the folder in Drive is in the trash.
 - A name from Drive that could lead out of the folder, or that the computer cannot have, stays in Drive, and the
@@ -157,5 +176,8 @@ each time.
 **What it does not do yet:** run when the app is closed, sync more than one folder, show files that are not on
 the computer, or keep empty folders. Two members cannot sync a group folder.
 
-`state.json` has the names, sizes and times of the files. They are in the same folder as the files, so it
-tells nobody more than the folder does.
+`state.json` has the names, sizes and times of the files. Other users of the computer cannot open `.n3xu5`.
+
+**What a server with bad intentions can do:** it can hide files, or give older versions, and the sync then removes or
+replaces a small number each day with no question. `.n3xu5/removed` has them for 30 days. The clock of the computer
+decides when 30 days are over.

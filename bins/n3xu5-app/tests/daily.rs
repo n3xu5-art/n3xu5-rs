@@ -236,7 +236,7 @@ fn bad_line(port: u16, breaks: Arc<Mutex<Vec<usize>>>) -> u16 {
 fn a_large_file_goes_in_parts_over_a_bad_line() {
     const PART: u64 = 100_000;
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let (port, _, _) = runtime.block_on(server::serve(0, true)).unwrap();
+    let (port, _, state) = runtime.block_on(server::serve(0, true)).unwrap();
     let breaks = Arc::new(Mutex::new(Vec::new()));
     let line = bad_line(port, breaks.clone());
     let eps = Endpoints::new(
@@ -338,6 +338,67 @@ fn a_large_file_goes_in_parts_over_a_bad_line() {
     assert!(find().is_none());
     me.restore(item).unwrap();
     assert!(find().unwrap().parts.unwrap().finished());
+    me.trash(item).unwrap();
+
+    // Two computers send different files with one name at the same time. Whatever is finished
+    // opens, and who was too late hears it.
+    let other = home.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let other = other.join("film.mkv");
+    let short = &body[7..150_007];
+    std::fs::write(&other, short).unwrap();
+    let long = Arc::new(Progress::default());
+    let sent = std::thread::scope(|s| {
+        let first = s.spawn(|| me.upload_in_parts(&film, None, &long, PART));
+        while long.so_far().0 < PART {
+            std::thread::sleep(Duration::from_micros(100));
+        }
+        let second = me.upload_in_parts(&other, None, &Default::default(), PART);
+        [first.join().unwrap(), second]
+    });
+    let to = home.join("both");
+    std::fs::create_dir_all(&to).unwrap();
+    let films = me.drive().unwrap().files;
+    let films = films
+        .iter()
+        .filter(|f| f.name.as_deref() == Some("film.mkv"));
+    let films: Vec<_> = films.filter(|f| !f.trashed).collect();
+    let ended = films
+        .iter()
+        .filter(|f| f.parts.as_ref().unwrap().finished());
+    let ended: Vec<_> = ended.collect();
+    assert_eq!(
+        ended.len(),
+        sent.iter().filter(|r| r.is_ok()).count(),
+        "{sent:?}"
+    );
+    assert!(!ended.is_empty());
+    for f in ended {
+        let saved = me.save_into(f, &to, &Default::default()).unwrap();
+        let saved = std::fs::read(saved).unwrap();
+        assert!(saved == body || saved == short);
+        me.trash(f.item()).unwrap();
+    }
+
+    // The server can't give a part of a file as the file.
+    let item = me
+        .upload_in_parts(&film, None, &Default::default(), PART)
+        .unwrap();
+    runtime.block_on(async {
+        let sql = "UPDATE user_files SET folder_id = NULL,
+                     name_ct = (SELECT name_ct FROM drive_folders WHERE id = ?1)
+                   WHERE id = (SELECT MIN(id) FROM user_files WHERE folder_id = ?1)";
+        let lie = sqlx::query(sql).bind(item);
+        lie.execute(&state.db().await).await.unwrap();
+    });
+    let lie = me.drive().unwrap().files;
+    let lie = lie
+        .iter()
+        .find(|f| f.name.as_deref() == Some("film.mkv") && f.parts.is_none());
+    assert!(
+        me.save_into(lie.unwrap(), &to, &Default::default())
+            .is_err()
+    );
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -519,7 +580,7 @@ fn two_computers_hold_the_same_folder() {
     assert_eq!(a.sync(Gone::PutBack).got, 20);
     assert!(a.root.join("many/7.txt").exists());
     std::fs::remove_dir_all(a.root.join("many")).unwrap();
-    let done = a.sync(Gone::Remove);
+    let done = a.sync(Gone::Agree(20));
     assert_eq!((done.moved, done.gone), (20, None));
     let done = b.sync(Gone::Ask);
     assert_eq!(
@@ -527,7 +588,7 @@ fn two_computers_hold_the_same_folder() {
         Some(20),
         "each computer asks before it deletes here"
     );
-    assert_eq!(b.sync(Gone::Remove).moved, 20);
+    assert_eq!(b.sync(Gone::Agree(20)).moved, 20);
     assert!(!b.root.join("many/7.txt").exists());
 
     // Without its disk, or with its Drive folder in the trash, nothing counts as deleted.
@@ -555,5 +616,169 @@ fn two_computers_hold_the_same_folder() {
     me.sync(&a.root, later, Gone::Ask, &Default::default())
         .unwrap();
     assert!(!a.root.join(".n3xu5/removed/2027-01-02").exists());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// What a separate review found: each of these once made files go from a computer.
+#[test]
+fn a_sync_never_takes_what_it_cannot_see_for_deleted() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (port, _, state) = runtime.block_on(server::serve(0, true)).unwrap();
+    let eps = Endpoints::new(
+        &format!("http://127.0.0.2:{port}"),
+        &format!("http://127.0.0.1:{port}"),
+    );
+    let home = std::env::temp_dir().join(format!("n3xu5-unseen-{}", std::process::id()));
+    let member = sign_in(&eps, &Keep::in_folder(&eps.site, home.join("keep")));
+    let me = &member.unlock(server::PASSWORD).unwrap();
+    let computer = |name: &str, folder: i64| {
+        let root = home.join(name);
+        std::fs::create_dir_all(&root).unwrap();
+        me.start_sync(&root, Some(folder)).unwrap();
+        Computer { me, root }
+    };
+    let send = |name: &str, text: &str, folder: i64| {
+        let up = Default::default();
+        me.upload(name, text.as_bytes(), Some(folder), &up).unwrap()
+    };
+    let texts = |c: &Computer| -> Vec<String> { c.all().into_iter().map(|(_, t)| t).collect() };
+    let file = |name: &str| {
+        let drive = me.drive().unwrap();
+        let mut all = drive.files.into_iter().filter(|f| !f.trashed);
+        all.find(|f| f.name.as_deref() == Some(name))
+            .unwrap()
+            .item()
+    };
+
+    // Two folders and two files with one name, as two computers at the same time make them.
+    let work = me.new_folder("work", None).unwrap();
+    let a = computer("a", work);
+    a.write("Docs/one.txt", "one");
+    a.write("n.txt", "from a");
+    a.sync(Gone::Ask);
+    let docs = me.new_folder("Docs", Some(work)).unwrap();
+    send("two.txt", "two", docs);
+    send("n.txt", "from b", work);
+    a.sync(Gone::Ask);
+    a.sync(Gone::Ask);
+    let b = computer("b", work);
+    b.sync(Gone::Ask);
+    for c in [&a, &b] {
+        let mut texts = texts(c);
+        texts.sort();
+        assert_eq!(texts, ["from a", "from b", "one", "two"]);
+        assert_eq!(c.sync(Gone::Ask), Synced::default());
+    }
+    std::fs::remove_file(a.root.join("n.txt")).unwrap();
+    a.sync(Gone::Ask);
+    assert_eq!(
+        a.sync(Gone::Ask),
+        Synced::default(),
+        "the older one does not come back"
+    );
+    b.sync(Gone::Ask);
+
+    // A name that this computer can't have, given in Drive.
+    me.rename(file("one.txt"), "../one.txt").unwrap();
+    let done = a.sync(Gone::Ask);
+    assert_eq!(
+        (done.got, done.moved, done.left.len()),
+        (0, 0, 2),
+        "{done:?}"
+    );
+    assert!(a.root.join("Docs/one.txt").exists());
+    me.rename(file("../one.txt"), "one.txt").unwrap();
+    assert_eq!(a.sync(Gone::Ask), Synced::default());
+
+    #[cfg(unix)]
+    {
+        // One that Drive can't have, and a folder that is a link now.
+        a.write("AC\\DC.txt", "x");
+        std::fs::rename(a.root.join("Docs"), home.join("Docs")).unwrap();
+        std::os::unix::fs::symlink(home.join("Docs"), a.root.join("Docs")).unwrap();
+        for _ in 0..2 {
+            let done = a.sync(Gone::Ask);
+            assert_eq!(
+                (done.sent, done.moved, done.left.len()),
+                (0, 0, 2),
+                "{done:?}"
+            );
+        }
+        assert!(a.root.join("AC\\DC.txt").exists());
+        assert_eq!(b.sync(Gone::Ask), Synced::default());
+        std::fs::remove_file(a.root.join("AC\\DC.txt")).unwrap();
+        std::fs::remove_file(a.root.join("Docs")).unwrap();
+        std::fs::rename(home.join("Docs"), a.root.join("Docs")).unwrap();
+        assert_eq!(a.sync(Gone::Ask), Synced::default());
+    }
+
+    // What changed between a stop and a start is no deletion.
+    std::fs::remove_file(a.root.join("Docs/two.txt")).unwrap();
+    me.start_sync(&a.root, Some(work)).unwrap();
+    assert_eq!(a.sync(Gone::Ask).got, 1);
+    assert!(a.root.join("Docs/two.txt").exists());
+
+    // One window at a time.
+    let lock = std::fs::File::open(a.root.join(".n3xu5/lock")).unwrap();
+    lock.lock().unwrap();
+    let day = "2027-01-02".parse().unwrap();
+    let said = me.sync(&a.root, day, Gone::Ask, &Default::default());
+    assert!(
+        said.unwrap_err()
+            .to_string()
+            .contains("Another n3xu5 window")
+    );
+    drop(lock);
+
+    // Everything in a small folder, and a little at a time, are many too.
+    let few = me.new_folder("few", None).unwrap();
+    let c = computer("c", few);
+    let ids: Vec<_> = (0..5).map(|n| send(&format!("{n}"), "x", few)).collect();
+    c.sync(Gone::Ask);
+    for id in ids {
+        me.trash(Item::File(id)).unwrap();
+    }
+    assert_eq!(c.sync(Gone::Ask).gone, Some(5));
+    assert_eq!(
+        c.sync(Gone::Agree(4)).gone,
+        Some(5),
+        "more than they agreed to"
+    );
+    assert_eq!(c.all().len(), 5);
+    assert_eq!(c.sync(Gone::PutBack).sent, 5);
+    assert_eq!(c.sync(Gone::Ask), Synced::default());
+
+    let many = me.new_folder("many", None).unwrap();
+    let d = computer("d", many);
+    let ids: Vec<_> = (0..40)
+        .map(|n| send(&format!("{n}"), "old", many))
+        .collect();
+    d.sync(Gone::Ask);
+    for some in ids[..20].chunks(10) {
+        for id in some {
+            me.trash(Item::File(*id)).unwrap();
+        }
+        d.sync(Gone::Ask);
+    }
+    assert_eq!(d.all().len(), 30, "the second ten wait for the member");
+    assert_eq!(d.sync(Gone::Agree(10)).moved, 10);
+    // Another text in most of them.
+    for (n, id) in ids[20..].iter().enumerate() {
+        me.trash(Item::File(*id)).unwrap();
+        send(&format!("{}", n + 20), "new", many);
+    }
+    assert_eq!(d.sync(Gone::Ask).gone, Some(20));
+    assert!(texts(&d).iter().all(|t| t == "old"));
+    assert_eq!(d.sync(Gone::Agree(20)).got, 20);
+    assert!(texts(&d).iter().all(|t| t == "new"));
+
+    // A ring of folders ends.
+    let ring = me.new_folder("ring", Some(many)).unwrap();
+    runtime.block_on(async {
+        let lie = sqlx::query("UPDATE drive_folders SET parent_id = ? WHERE id = ?");
+        let lie = lie.bind(ring).bind(many);
+        lie.execute(&state.db().await).await.unwrap();
+    });
+    assert_eq!(d.sync(Gone::Ask), Synced::default());
     std::fs::remove_dir_all(home).unwrap();
 }

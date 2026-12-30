@@ -11,6 +11,8 @@ use crate::{MemberError, Result, Unlocked, b64_decode, fail, host_of};
 
 /// What sealing adds to a file: the IV before it and the tag after it.
 const SEAL: i64 = 12 + 16;
+/// More than any server takes in one piece, and still what a computer can hold.
+const MOST: u64 = 1 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Item {
@@ -128,10 +130,21 @@ impl Unlocked {
     }
 
     pub fn drive(&self) -> Result<Drive> {
+        let mut drive = self.rows()?;
+        crate::parts::gather(&mut drive);
+        Ok(drive)
+    }
+
+    /// Every folder and file as the server has them, with each part of a large file.
+    pub(crate) fn rows(&self) -> Result<Drive> {
         let list = self.member.get_json("/api/drive/list")?;
-        let rows = |k: &str| list[k].as_array().cloned().unwrap_or_default();
-        let mut drive = Drive {
-            folders: rows("folders")
+        // An answer without them isn't an empty Drive.
+        let rows = |k: &str| {
+            let rows = list[k].as_array().cloned();
+            rows.ok_or_else(|| fail("n3xu5 did not send the list of your files."))
+        };
+        Ok(Drive {
+            folders: rows("folders")?
                 .iter()
                 .map(|f| Folder {
                     id: f["id"].as_i64().unwrap_or_default(),
@@ -140,7 +153,7 @@ impl Unlocked {
                     trashed: !f["deleted_at"].is_null(),
                 })
                 .collect(),
-            files: rows("files")
+            files: rows("files")?
                 .iter()
                 .map(|f| File {
                     id: f["id"].as_i64().unwrap_or_default(),
@@ -155,9 +168,7 @@ impl Unlocked {
                 .collect(),
             used: list["used"].as_i64().unwrap_or_default(),
             quota: list["quota"].as_i64().unwrap_or_default(),
-        };
-        crate::parts::gather(&mut drive);
-        Ok(drive)
+        })
     }
 
     pub fn new_folder(&self, name: &str, parent: Option<i64>) -> Result<i64> {
@@ -200,19 +211,27 @@ impl Unlocked {
 
     /// Download a file and open it.
     pub fn download(&self, id: i64, progress: &std::sync::Arc<Progress>) -> Result<Vec<u8>> {
-        self.fetch_with(id, progress, |length| {
+        self.fetch_with(id, b"", MOST, progress, |length| {
             progress.total.store(length, Ordering::Relaxed);
         })
     }
 
     /// The same, for one part of what `progress` counts.
-    pub(crate) fn fetch(&self, id: i64, progress: &std::sync::Arc<Progress>) -> Result<Vec<u8>> {
-        self.fetch_with(id, progress, |_| {})
+    pub(crate) fn fetch(
+        &self,
+        id: i64,
+        what: &[u8],
+        most: u64,
+        progress: &std::sync::Arc<Progress>,
+    ) -> Result<Vec<u8>> {
+        self.fetch_with(id, what, most, progress, |_| {})
     }
 
     fn fetch_with(
         &self,
         id: i64,
+        what: &[u8],
+        most: u64,
         progress: &std::sync::Arc<Progress>,
         length: impl FnOnce(u64),
     ) -> Result<Vec<u8>> {
@@ -221,13 +240,18 @@ impl Unlocked {
         let response = member.send(&path, member.http.get(member.url(&path)))?;
         length(response.content_length().unwrap_or(0));
         let mut blob = Vec::new();
+        let most = most.saturating_add(SEAL.cast_unsigned());
         Counted {
             inner: response,
             progress: progress.clone(),
         }
+        .take(most.saturating_add(1))
         .read_to_end(&mut blob)
         .map_err(|_| self.broke(progress))?;
-        Ok(n3xu5_client::open_blob(&self.udk, &blob)?)
+        if blob.len() as u64 > most {
+            return Err(fail("n3xu5 sent more than the file has."));
+        }
+        Ok(n3xu5_client::open_as(&self.udk, what, &blob)?)
     }
 
     /// Seal a file, its name too, and upload it into `folder`. The server only sees sealed bytes.
@@ -240,12 +264,13 @@ impl Unlocked {
     ) -> Result<i64> {
         let length = (bytes.len() as i64 + SEAL) as u64;
         progress.total.store(length, Ordering::Relaxed);
-        self.send_file(name, bytes, folder, progress)
+        self.send_file(name, b"", bytes, folder, progress)
     }
 
     pub(crate) fn send_file(
         &self,
         name: &str,
+        what: &[u8],
         bytes: &[u8],
         folder: Option<i64>,
         progress: &std::sync::Arc<Progress>,
@@ -254,7 +279,7 @@ impl Unlocked {
         if let Some(id) = folder {
             path.push_str(&format!("&folder={id}"));
         }
-        let body = n3xu5_client::seal_blob(&self.udk, bytes)?;
+        let body = n3xu5_client::seal_as(&self.udk, what, bytes)?;
         let length = body.len() as u64;
         let member = &self.member;
         let request = member

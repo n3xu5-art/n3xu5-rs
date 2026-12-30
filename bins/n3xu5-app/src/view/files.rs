@@ -69,10 +69,11 @@ fn synced(app: &mut App, ui: &mut Ui) {
             Some(n) => {
                 bad = true;
                 format!(
-                    "{n} files are gone from {name} on one side. Remove them from the other side too?"
+                    "{n} files are gone or different on one side of {name}. Make the other side the same?"
                 )
             }
-            None => format!("{name} is the same here and in your files."),
+            None if done.left.is_empty() => format!("{name} is the same here and in your files."),
+            None => format!("{name} is the same here and in your files, but not all of it."),
         },
         (None, None) => format!("Sync of {name} starts."),
     };
@@ -80,7 +81,10 @@ fn synced(app: &mut App, ui: &mut Ui) {
         let soon = std::time::Duration::from_millis(500);
         ui.ctx().request_repaint_after(soon);
     }
-    let gone = matches!(&sync.last, Some(Ok(d)) if d.gone.is_some()) && sync.running.is_none();
+    let gone = match &sync.last {
+        Some(Ok(done)) if sync.running.is_none() => done.gone,
+        _ => None,
+    };
     let left = match &sync.last {
         Some(Ok(done)) => done.left.clone(),
         _ => Vec::new(),
@@ -93,9 +97,9 @@ fn synced(app: &mut App, ui: &mut Ui) {
     };
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(says).color(color));
-        if gone {
-            if ui.button("Remove them").clicked() {
-                app.sync(Gone::Remove);
+        if let Some(n) = gone {
+            if ui.button("Make it the same").clicked() {
+                app.sync(Gone::Agree(n));
             }
             if ui.button("Bring them back").clicked() {
                 app.sync(Gone::PutBack);

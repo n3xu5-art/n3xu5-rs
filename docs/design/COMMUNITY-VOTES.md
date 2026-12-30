@@ -39,7 +39,8 @@ financialized we can introduce something simple like a $1 one time buy in to vot
 1. Core says so in public on the same day. If the reason is sensitive, it says only that there is an emergency decision, and the date when it ends.
 2. The announcement of the community vote starts by itself on that day. The vote and the 7 days after it need 35 days. **The decision ends by itself after 45 days,** if the community does not confirm it. Core cannot use the brake on this vote, and cannot take the same decision again without a yes of the
    community.
-3. If the reason must stay sensitive for a longer time, the community votes about what it can know: "keep this for 90 days more, yes or no". All of these times together are one year at most.
+3. **If the reason is sensitive,** the vote of step 2 has a different question: "Core made an emergency decision that it cannot explain now. Can the decision and the secret continue for 90 days more?" After a yes, core can ask again, 35 days or more before the end. After a no, or with too few ballots, the
+   decision ends, and core must vote on "make it public now" (`VOTES.md` §5.3) in the next 3 days. The limit of one year is always the last date.
 4. If the community says no, core takes the decision back as far as that is possible, and says what is not possible.
 
 As long as the community can only advise (§7), core decides after the advice, and says why in public.
@@ -90,8 +91,8 @@ The two are the same thing at two different moments. **A voucher is a code for o
 
 **Limits.** Because one false voter could vouch for the next one:
 
-- A community voter can make **2 vouchers each year,** and only after they were a community voter for one full year.
-- A member of core can make 20 each year, because somebody must start. The page shows the total number of vouchers from core, with no handles.
+- A community voter can make **2 vouchers in each period of 12 months,** and only after they were a community voter for one full year. The period starts in the month in which the person became a community voter, not on 1 January.
+- A member of core can make 20 in 12 months, because somebody must start. The page shows the total number of vouchers from core, with no handles.
 - A voucher that nobody uses ends after 30 days, and does not come back.
 - These numbers are for the right to vote. Each person can still make a normal account with no invitation.
 
@@ -99,12 +100,15 @@ The two are the same thing at two different moments. **A voucher is a code for o
 
 A list of who vouched for whom is a map of the friends of all members. n3xu5 does not keep it:
 
-1. A member presses "make a voucher". The server adds one to their number for this year, and saves the SHA-256 of a new code. **It does not save whose code it is.**
+1. A member presses "make a voucher". The server adds one to their number for this year, and saves the SHA-256 of a new code. **It does not save whose code it is.** The code is after the # in the link, so no log has it.
 2. The member gives the link to the person, outside n3xu5 or in an encrypted message.
-3. The person opens the link. The server finds the code, deletes it, and marks the account as "vouched for". It does not save which code it was, and shows the month and not the day.
+3. The person opens the link. The server finds the code, deletes it, and marks the account as "vouched for". It does not save which code it was, and it saves only the month.
 
-- **After this, nobody needs the connection any more,** and nobody can ask for it. The public sees only the number of community voters.
-- **What the operator could do:** change the program so that it writes the connection down, or compare two backups of a week with only one voucher. A later step closes the first gap: the server signs the code without seeing it (a blind signature, [RFC 9474](https://www.rfc-editor.org/info/rfc9474)).
+- **After this, nobody needs the connection any more,** and the live server does not have it. The public sees only the number of community voters.
+- **Backups must not show it.** We make one each night. If one member made a voucher on a day, and one account used one on a day, the backups of these nights could show the two people. So the codes and the number of each member are in a small database of their own, which no backup has. After a restore, codes
+  that nobody used are lost, and the numbers start at 0.
+- **At the start, all vouchers come from core.** If core has one or two people, they know whom they vouched for.
+- **What the operator could do:** change the program so that it writes the connection down. A later step makes this more difficult: the server signs the code without seeing it (a blind signature, [RFC 9474](https://www.rfc-editor.org/info/rfc9474)).
   `SWARM.md` §10 plans the same tool for the owner numbers, so we build it one time. The member sees no difference.
 - **Why no OpenPGP signature?** Our keys could sign "I know this person". But a signature exists to be shown later, and it has the two people in it. We need the opposite.
 
@@ -117,13 +121,16 @@ way is to keep the map and to punish the people in it. We think that this is wor
 - **What it gives.** The member gets a value of $1 or more, for example storage for some months. It must be of use to a person with one account, and of little use to a person with 100 accounts with a little each.
 - **It is one payment for each person, not for each vote.** More money never gives more votes.
 - **It proves nothing about persons.** Two payments in Monero do not show that they come from the same person. That is good for privacy, and it means that this layer only adds a cost. It does not replace layer 2.
-- **A person who cannot pay:** each community voter can mark one of their two vouchers in a year as "free". No reason is asked, and n3xu5 saves only that the account is a community voter. It does not save if it was free.
-- **The payment is not beside the account.** The page for the payment asks for no handle. After the payment, it gives a code for one use, as a voucher is. The member uses this code in their account. So the list of payments, which a law can order us to keep, has no accounts in it. A payment is never beside a ballot (§6).
+- **A person who cannot pay:** each community voter can mark one of their two vouchers as "free". No reason is asked. A free voucher gives the same credit, so the account does not show who paid.
+- **The payment is not beside the account.** The page for the payment asks for no handle. After the payment, it gives a code for one use, as a voucher is. The member uses this code in their account. So the list of payments, which a law can order us to keep, has no accounts in it. The account shows the month of the credit and not the day, and
+  the page says that the member can wait some days before they use the code. A payment is never beside a ballot (§6). This part starts only after the blind signature of §4.3.
+- **A person who is a community voter before the $1 starts** keeps the vote and does not pay. So old false votes stay free.
 - **Before it starts,** a lawyer must say what the $1 is in law. In a co-op it can be the share of a member. n3xu5 takes no money for this now.
 
 ### 4.5 What stays possible
 
-**One patient person.** With layers 1 and 2, one person who became a community voter honestly can have 3 votes in the first year, 9 after one more year, and 27 after two more, if all vouchers go to their own old accounts. With layer 3, 27 votes also cost $27, or less with free vouchers.
+**One patient person.** With layers 1 and 2, one person who became a community voter honestly has 1 vote in the first year. They can have 3 votes after one year, 9 after two years and 27 after three years, if all vouchers go to their own old accounts. With layer 3, 27 votes cost
+$27, or $14 if they mark half of the vouchers as free.
 
 - **The number of ballots is important, not the number of voters.** If 1,000 can vote and 60 do, 30 false ballots can decide. If 900 vote and the result is clear, 30 change nothing.
 - **A group of friends** can vouch for false people together. A person can also sell a voucher. We cannot see either.
@@ -135,9 +142,10 @@ leaves out people who cannot travel.
 
 ## 5. The brake
 
-- In the 7 days after the count, core can send a result back **one time,** with a core vote of 3 days. There are only three reasons: signs of many false accounts; a law that forbids it; money that is not there. The reason is public.
-- Then there is a second community vote about the same question, with the reason beside it. The community voters are those of the first announcement, so no new accounts come in.
-- **The second result is final.** If it has too few ballots, the first result counts. So core does not win when people are tired of voting.
+- Core can send a result back **one time.** The core vote takes 3 days, and must be complete in the 7 days after the count, with the days of one reserve member. If it is not, the result counts. So core opens it on the first day. There are only three reasons: signs of many false accounts; a law that forbids it; money that is not there. The reason is public.
+- Then there is a second community vote about the same question, with the reason beside it. The community voters are those of the first announcement, so no new accounts come in. It is announced on the next day, with the times of §3, and
+  its result counts at once. The false accounts of the first vote can vote again: the brake does not remove them. It tells the honest voters, so that more of them vote.
+- **The second result is final.** In this vote, "keep it as it is" needs the minimum of §3 too. If no choice has it, the first result counts. So core does not win when people are tired of voting. But a result that the law forbids counts for nothing (§2).
 - If money is missing, core says how much, and does it when the money is there.
 - Core cannot remove a ballot or a voter from a vote, and cannot stop a vote after the announcement.
 
@@ -198,11 +206,11 @@ n3xu5 is ["a co-op in the making"](https://n3xu5.art/terms). In a co-op, [each m
 
 ## 10. The parts of the build
 
-After V-1 to V-4 of `VOTES.md` are live.
+After V-1 to V-4b of `VOTES.md` are live.
 
 | | Work | Done when |
 |---|---|---|
-| **CV-1** | Community voters: the age, the vouchers, the limits, the public numbers. **Separate security review** | An account of 89 days cannot vote, and one of 90 days can. After a voucher was used, no table, log or export shows the two people together. The third voucher in a year is refused |
+| **CV-1** | Community voters: the age, the vouchers, the limits, the public numbers. **Separate security review** | An account of 89 days cannot vote, and one of 90 days can. After a voucher was used, no table, log, export or pair of backups shows the two people together. The third voucher in 12 months is refused, also in January |
 | **CV-2** | Advice (§7): ask, sign, announce, vote, with scripts off too | `tests/operator_blind.rs` gets a mark. The table of pairs does not show with 19 ballots |
 | **CV-3** | Belenios beside n3xu5, sign-in, the way for the voter keys, our count, the form for scripts off. **Separate security review, and a test vote with false data first** | 5 test people open a vote with 2 of 3 keys, and a person with no account counts it again |
 | **CV-4** | $1 and its credit, and the list of the co-op | After a lawyer, and with Nova's yes |

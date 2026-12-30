@@ -216,17 +216,18 @@ read them later. It has no private data and no handle of a member who did not ag
 **The second question.** Each ballot of a sensitive vote has one more question, in order of choice too: "when does it become public?"
 
 - **The choices:** now (it is not sensitive), or 1, 3, 6 or 12 months after the close.
-- **The date is always the first day of a month:** the first one after the time that the voters chose. So it does not show the day of the vote.
+- **The date is the first day of a month:** the first one after the time that the voters chose. So it does not show the day of the vote. "Now" is the only exception: the server publishes the public text and the winner when the count is complete. It is the same after a yes to "make it public now".
 - **The limit of one year** starts when the vote opens. The latest date is the first day of the month in which that year ends. No choice, no other vote and no button can pass it.
 - **With a tie** of two or more dates, the latest of them counts. A text that is public cannot come back, but the voters can still make the date earlier.
 - **With no winner for another reason** (too few ballots, an even count, a ballot that is not valid, a canceled vote), the date is the limit of one year.
 
-**Earlier.** These four ways exist:
+**Earlier.** These five ways exist:
 
 1. **Each month,** the page asks the voting members: "is the reason still there?" It shows the vote until it is public, so nobody forgets it.
 2. **Each voting member can open the vote "make it public now",** for example when the repair of a fault is live. After a "no", the next one is possible after 30 days. This vote is a part of the sensitive vote. It has no line of its own in public, and becomes public together with it.
 3. **If the reason was a member,** n3xu5 tells that member about the vote and its result, if the law or the safety of a person does not prevent it. That member can ask for way 2, one time in 30 days.
 4. **A duty comes before the vote.** If a fault touched the data of members, or if a person is in danger, those people get a warning at once. The date of a vote never delays it.
+5. **A "no" of the community** about an emergency decision (`COMMUNITY-VOTES.md` §2) starts way 2.
 
 **The server publishes it by itself on the date.** Nobody must press a button, and no page has a button to stop it. For this, the server must be able to read the public text and the winner, so the operator can too.
 

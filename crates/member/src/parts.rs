@@ -116,6 +116,7 @@ pub(crate) fn gather(drive: &mut Drive) {
             size: size.and_then(|s| i64::try_from(s).ok()).unwrap_or(have),
             uploaded_at: here.iter().map(|f| f.uploaded_at).max().unwrap_or(0),
             trashed: folder.trashed,
+            version: parts.list.map(|id| id.to_string()).unwrap_or_default(),
             parts: Some(parts),
         };
         big.insert(folder.id, file);
@@ -245,14 +246,16 @@ impl Unlocked {
         path: &Path,
         folder: Option<i64>,
         progress: &Arc<Progress>,
-    ) -> Result<()> {
+    ) -> Result<Item> {
         let cannot = |e| cannot_read(path, &e);
         if std::fs::metadata(path).map_err(cannot)?.len() > WHOLE {
-            return self.upload_in_parts(path, folder, progress, PART).map(drop);
+            return self
+                .upload_in_parts(path, folder, progress, PART)
+                .map(Item::Folder);
         }
         let bytes = std::fs::read(path).map_err(cannot)?;
         self.upload(name_of(path)?, &bytes, folder, progress)
-            .map(drop)
+            .map(Item::File)
     }
 
     /// Save a file as a new one in `dir`, whichever way it's kept.
@@ -531,6 +534,7 @@ mod tests {
             size: 10,
             uploaded_at: id,
             trashed,
+            version: String::new(),
             parts: None,
         }
     }

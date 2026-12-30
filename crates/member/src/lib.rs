@@ -15,6 +15,7 @@ mod drive;
 mod keep;
 mod mail;
 mod parts;
+mod sync;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read as _, Write as _};
@@ -32,6 +33,7 @@ pub use drive::{Drive, File, Folder, Item, Progress};
 pub use keep::Keep;
 pub use mail::{Letter, MailAct, MailFolder, Opened, PAGE as MAIL_PAGE, address_of, name_of};
 pub use parts::{PART, Parts, WHOLE};
+pub use sync::{Gone, Synced};
 
 /// The public client native apps sign in as.
 const CLIENT_ID: &str = "n3x";
@@ -733,6 +735,7 @@ pub fn write_new_file(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
         match options.open(&path) {
             Ok(mut file) => {
                 file.write_all(bytes)
+                    .and_then(|()| file.sync_all())
                     .map_err(|e| fail(format!("writing {}: {e}", path.display())))?;
                 return Ok(path);
             }
@@ -984,6 +987,9 @@ mod tests {
             e.to_string(),
             "n3xu5 answered 500 Internal Server Error to /api/files"
         );
+        let (eps, _) = site_answering("200 OK", "{}");
+        let e = unlocked(eps).drive().unwrap_err();
+        assert!(e.to_string().contains("did not send the list"), "{e}");
         let e = upload("413 Payload Too Large", r#"{"error":"over quota"}"#);
         assert_eq!(e.to_string(), "over quota");
     }

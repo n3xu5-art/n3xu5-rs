@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Item, Keep, Kept, Letter,
-    MailAct, MailFolder, Member, MemberError, Opened, Progress, SignIn, Unlocked, WHOLE,
+    Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Gone, Item, Keep, Kept, Letter,
+    MailAct, MailFolder, Member, MemberError, Opened, Progress, SignIn, Synced, Unlocked, WHOLE,
     open_in_browser, safe_file_name, write_new_file,
 };
 
@@ -49,6 +49,13 @@ pub enum Ask {
     ChooseFiles(Option<i64>),
     Upload(PathBuf, Option<i64>, Arc<Progress>),
     Download(File, Arc<Progress>),
+    /// A folder on this computer to hold what this one in Drive holds.
+    ChooseSync(Option<i64>),
+    StartSync(PathBuf, Option<i64>),
+    /// The folder that was chosen in an earlier run.
+    FindSync,
+    StopSync,
+    Sync(PathBuf, Gone, Arc<Progress>),
     Calendar(i64, i64),
     SaveEvent(Option<Kept>, Event, bool),
     DeleteEvent(Kept),
@@ -76,6 +83,8 @@ pub enum Answer {
     Chosen(Vec<PathBuf>),
     Uploaded,
     Saved(PathBuf),
+    SyncFolder(Option<PathBuf>),
+    Synced(Synced),
     Calendar(i64, Calendar),
     CalendarChanged,
     Nothing,
@@ -120,6 +129,7 @@ struct Shared {
     /// day keeps no small one waiting: the parts take turns with it.
     uploads: [Mutex<()>; 2],
     downloads: Mutex<()>,
+    syncs: Mutex<()>,
 }
 
 fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -158,6 +168,7 @@ impl Work {
                 signing_in: Mutex::new(None),
                 uploads: Default::default(),
                 downloads: Default::default(),
+                syncs: Default::default(),
             })),
             send,
             receive,
@@ -172,10 +183,15 @@ impl Work {
             } => {
                 let (shared, send, wake) = (shared.clone(), send.clone(), wake.clone());
                 // macOS makes this window only on the main thread, and it may be waited for on any.
-                let chooser = matches!(ask, Ask::ChooseFiles(_)).then(|| {
+                let files = matches!(ask, Ask::ChooseFiles(_)).then(|| {
                     rfd::AsyncFileDialog::new()
                         .set_title("Upload files")
                         .pick_files()
+                });
+                let folder = matches!(ask, Ask::ChooseSync(_)).then(|| {
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Choose the folder on this computer that holds the same files")
+                        .pick_folder()
                 });
                 std::thread::spawn(move || {
                     let tell = |answer| {
@@ -185,7 +201,9 @@ impl Work {
                         });
                         wake();
                     };
-                    let chosen = chooser.map(|c| pollster::block_on(c).unwrap_or_default());
+                    let files = files.map(|c| pollster::block_on(c).unwrap_or_default());
+                    let folder = folder.map(|c| pollster::block_on(c).into_iter().collect());
+                    let chosen: Option<Vec<rfd::FileHandle>> = files.or(folder);
                     tell(match chosen {
                         Some(files) => Ok(Answer::Chosen(
                             files.iter().map(|f| f.path().to_path_buf()).collect(),
@@ -355,7 +373,7 @@ impl Shared {
                 self.open()?.restore(*item)?;
                 Answer::DriveChanged
             }
-            Ask::ChooseFiles(_) => Answer::Nothing,
+            Ask::ChooseFiles(_) | Ask::ChooseSync(_) => Answer::Nothing,
             Ask::Upload(path, folder, progress) => {
                 let _turn = held(&self.uploads[usize::from(size_of(path)? > WHOLE)]);
                 if progress.stopped() {
@@ -367,6 +385,39 @@ impl Shared {
             Ask::Download(file, progress) => {
                 let _turn = file.parts.as_ref().map(|_| held(&self.downloads));
                 Answer::Saved(self.open()?.save_into(file, &downloads()?, progress)?)
+            }
+            Ask::StartSync(root, folder) => {
+                if home().is_some_and(|h| h == *root) {
+                    return Err(Trouble::Said(
+                        "Choose a folder for this, not your full home folder.".to_string(),
+                    ));
+                }
+                let kept = root.to_str().ok_or_else(|| {
+                    Trouble::Said("The app cannot use the name of this folder.".to_string())
+                })?;
+                // Not while a pass that was told to stop can still write.
+                let _turn = held(&self.syncs);
+                self.open()?.start_sync(root, *folder)?;
+                self.keep.put(SYNCED, kept.as_bytes())?;
+                Answer::SyncFolder(Some(root.clone()))
+            }
+            Ask::FindSync => {
+                let kept = self
+                    .keep
+                    .get(SYNCED)?
+                    .and_then(|b| String::from_utf8(b).ok());
+                Answer::SyncFolder(kept.map(PathBuf::from))
+            }
+            Ask::StopSync => {
+                self.keep.delete(SYNCED)?;
+                Answer::SyncFolder(None)
+            }
+            Ask::Sync(root, gone, progress) => {
+                let _turn = held(&self.syncs);
+                let today = jiff::Timestamp::now()
+                    .to_zoned_datetime(self.zone.clone())
+                    .date();
+                Answer::Synced(self.open()?.sync(root, today, *gone, progress)?)
             }
             Ask::Calendar(from, to) => {
                 Answer::Calendar(*from, self.open()?.calendar(*from, *to, &self.zone)?)
@@ -414,14 +465,19 @@ fn size_of(path: &Path) -> Result<u64, Trouble> {
     Ok(meta.len())
 }
 
+/// Where the path of the synced folder is kept.
+const SYNCED: &str = "synced-folder";
+
+fn home() -> Option<PathBuf> {
+    ["HOME", "USERPROFILE"]
+        .iter()
+        .find_map(|k| std::env::var_os(k).filter(|v| !v.is_empty()))
+        .map(PathBuf::from)
+}
+
 /// The member's Downloads folder.
 fn downloads() -> Result<PathBuf, Trouble> {
-    let home = ["HOME", "USERPROFILE"]
-        .iter()
-        .find_map(|k| std::env::var_os(k).filter(|v| !v.is_empty()));
-    let dir = home
-        .map_or_else(PathBuf::new, PathBuf::from)
-        .join("Downloads");
+    let dir = home().unwrap_or_default().join("Downloads");
     std::fs::create_dir_all(&dir)
         .map_err(|e| Trouble::Said(format!("The app cannot use {}: {e}", dir.display())))?;
     Ok(dir)

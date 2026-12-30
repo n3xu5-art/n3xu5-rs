@@ -3,7 +3,7 @@
 use egui::{
     Align, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui, vec2,
 };
-use n3xu5_member::{Item, civil};
+use n3xu5_member::{Gone, Item, civil};
 
 use super::mail::size;
 use super::{dim, entered, field, focus_first, line, line_to, main_button, row, search};
@@ -23,6 +23,7 @@ pub fn new_folder(app: &mut App) {
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     Panel::bottom("space").show(ui, |ui| {
+        synced(app, ui);
         if let Some(d) = &app.files.drive {
             let used = (d.used as f64 / d.quota.max(1) as f64) as f32;
             let text = format!("{} of {} used", size(d.used), size(d.quota));
@@ -46,6 +47,90 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     moving(app, ui);
 }
 
+/// How the synced folder is, and what the member has to decide.
+fn synced(app: &mut App, ui: &mut Ui) {
+    let Some(sync) = &app.files.sync else {
+        return;
+    };
+    let name = sync.root.file_name().unwrap_or(sync.root.as_os_str());
+    let name = name.to_string_lossy();
+    let mut bad = false;
+    let says = match (&sync.running, &sync.last) {
+        (Some(p), _) if p.waiting() => format!("Sync of {name} waits for the connection."),
+        (Some(p), _) => match p.so_far() {
+            (_, 0) => format!("Sync of {name}: looking for changes."),
+            (sent, whole) => format!("Sync of {name}: {} of {}.", size_of(sent), size_of(whole)),
+        },
+        (None, Some(Err(why))) => {
+            bad = true;
+            format!("Sync of {name} did not work. {why}")
+        }
+        (None, Some(Ok(done))) => match done.gone {
+            Some(n) => {
+                bad = true;
+                format!(
+                    "{n} files are gone or different on one side of {name}. Make the other side the same?"
+                )
+            }
+            None if done.left.is_empty() => format!("{name} is the same here and in your files."),
+            None => format!("{name} is the same here and in your files, but not all of it."),
+        },
+        (None, None) => format!("Sync of {name} starts."),
+    };
+    if sync.running.is_some() {
+        let soon = std::time::Duration::from_millis(500);
+        ui.ctx().request_repaint_after(soon);
+    }
+    let gone = match &sync.last {
+        Some(Ok(done)) if sync.running.is_none() => done.gone,
+        _ => None,
+    };
+    let left = match &sync.last {
+        Some(Ok(done)) => done.left.clone(),
+        _ => Vec::new(),
+    };
+    let root = sync.root.clone();
+    let color = if bad {
+        look::of(ui).bad
+    } else {
+        look::of(ui).fg
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(says).color(color));
+        if let Some(n) = gone {
+            if ui.button("Make it the same").clicked() {
+                app.sync(Gone::Agree(n));
+            }
+            if ui.button("Bring them back").clicked() {
+                app.sync(Gone::PutBack);
+            }
+        }
+        if !left.is_empty() {
+            ui.menu_button(format!("Files that did not sync: {}", left.len()), |ui| {
+                ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    for (path, why) in &left {
+                        ui.label(format!("{path}: {why}"));
+                    }
+                });
+            });
+        }
+        if ui.button("Open the folder").clicked() {
+            app.ask(Ask::ShowFolder(root));
+        }
+        if ui
+            .button("Stop the sync")
+            .on_hover_text("The files stay on both sides")
+            .clicked()
+        {
+            app.stop_sync();
+        }
+    });
+}
+
+fn size_of(bytes: u64) -> String {
+    size(i64::try_from(bytes).unwrap_or(i64::MAX))
+}
+
 fn tools(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         if app.files.in_trash {
@@ -62,6 +147,14 @@ fn tools(app: &mut App, ui: &mut Ui) {
             }
             if ui.button("New folder").clicked() {
                 new_folder(app);
+            }
+            if app.files.sync.is_none()
+                && ui
+                    .button("Sync this folder")
+                    .on_hover_text("Keep a folder on this computer the same as this one")
+                    .clicked()
+            {
+                app.ask(Ask::ChooseSync(app.files.folder));
             }
             if ui.button("Trash").clicked() {
                 app.files.in_trash = true;

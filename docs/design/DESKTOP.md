@@ -46,7 +46,7 @@ Each line is one small pull request or a short row of them. Do them in this orde
 | **D-5** | Sealed calendars in the app: read, add, change. | keep private events private |
 | **D-6** | **Big files** (§4): a file goes in parts, a break continues where it stopped, and memory use stays small. | send a file of many GB |
 | **D-7** | Room for 2 TB. **Not this work:** rows 89 (#148, uploads go to disk) and 90 (#150, sealed files in B2) do the server side. The app uses what they give. | keep 2 TB |
-| **D-8** | Folder sync, on top of D-6. | work in a normal folder |
+| **D-8** | Folder sync (§6), on top of D-6. | work in a normal folder |
 | **D-9** | Sent mail, files in letters, import, sessions that last longer on a member's own computer, and keys made in the app. | leave Proton |
 
 D-1 to D-4 give a build that a tester can use.
@@ -158,3 +158,45 @@ names. The limit for random IVs is 2³².
 ## 5. Decisions for Nova
 
 None now. The price of 2 TB and the new B2 bucket are in the storage design (#150, `STORAGE.md` §7 and §8).
+
+## 6. Folder sync
+
+A member opens a folder in Files, presses "Sync this folder", and chooses a folder on the computer. From then
+on both hold the same, as long as the app is open. The app syncs one folder at this time. It can be "My files",
+which is all of them. The code is `crates/member/src/sync.rs`.
+
+**One pass** compares three things: the files here, the files in Drive, and what both were after the last pass.
+It runs each minute, and less often when the member has thousands of files, because the list of all files comes
+each time.
+
+- A change on one side goes to the other side. A change wins over a deletion.
+- A change on both sides keeps both files. The one from this computer gets a name such as
+  `notes (other copy 2027-01-02).txt`. If the content is the same, nothing happens.
+- Two files with one name in one Drive folder, for example from two computers at the same time, both stay. The older
+  one gets such a name, in Drive too. Two folders with one name are one folder on the computer.
+- A file that got a new name or a new folder does not travel again.
+- Large files go in parts (§4), so a break or a restart continues.
+
+**Nothing is lost by it:**
+
+- What goes from Drive is in the Drive trash. What goes from the computer, or gets a newer version, is in
+  `.n3xu5/removed` in the folder, by day. Both keep it for 30 days.
+- The app asks before many deletions: all files of the folder, or in one day more than 10 files and a quarter of
+  them, or more than 100. It also asks when Drive has a different version of more than 10 files and half of them.
+  The answer counts for the number in the question, not for more. With no answer, nothing goes, also not later.
+- A file that the app cannot show here is not a deleted file. Examples are a name that does not open or that this
+  computer cannot have, a link, and an upload that is not finished. The app leaves the file and says so.
+- What changed between "Stop the sync" and a new start does not count as a deletion.
+- `.n3xu5/state.json` marks the folder. If it is not there, for example because the disk is not connected, the
+  sync stops. It also stops when the folder in Drive is in the trash.
+- A name from Drive that could lead out of the folder, or that the computer cannot have, stays in Drive, and the
+  app says so.
+
+**What it does not do yet:** run when the app is closed, sync more than one folder, show files that are not on
+the computer, or keep empty folders. Two members cannot sync a group folder.
+
+`state.json` has the names, sizes and times of the files. Other users of the computer cannot open `.n3xu5`.
+
+**What a server with bad intentions can do:** it can hide files, or give older versions, and the sync then removes or
+replaces a small number each day with no question. `.n3xu5/removed` has them for 30 days. The clock of the computer
+decides when 30 days are over.

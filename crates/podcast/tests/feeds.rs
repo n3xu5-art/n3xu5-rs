@@ -140,7 +140,7 @@ fn titles_are_one_line_of_words() {
         ("&lt;script&gt;alert(1)&lt;/script&gt;x", "x"),
         ("a &lt; b", "a < b"),
         ("  one\n\t two  ", "one two"),
-        ("caf&#233; &#x2014; &#150;", "café — –"),
+        ("&#233;t&#233; &#x2014; &#150;", "été — –"),
         ("&nope; &#0; &#xD800;", "&nope; &#0; &#xD800;"),
         ("abc\u{202e}fed\u{2066}", "abcfed"), // turns the direction of the text after it
         ("<b>bold</b> plain", "bold plain"),
@@ -266,7 +266,7 @@ fn dates_in_the_forms_that_feeds_use() {
         "Wed,",
         "30 Dec",
         "30 Foo 2026 12:00:00 GMT",
-        "30 anf 2026",
+        "30 ebm 2026",
         "31 Feb 2026 12:00:00 GMT",
         "29 Feb 2026",
         "0 Dec 2026",

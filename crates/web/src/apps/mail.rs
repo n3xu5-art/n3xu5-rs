@@ -30,17 +30,11 @@ use crate::session::Session;
 use crate::state::AppState;
 use crate::util::json;
 
-pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
+pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/mail", any(web))
         .route("/mail/", any(web))
-        // Compose takes attachments (`limits.mail.max_attachment_bytes`) plus the form around them.
-        .route(
-            "/mail/{*rest}",
-            any(web).layer(axum::extract::DefaultBodyLimit::max(
-                limits.mail.max_attachment_bytes.saturating_add(1024 * 1024),
-            )),
-        )
+        .route("/mail/{*rest}", any(web))
         .route("/api/mail/list", get(api_list))
         .route("/api/mail/obj", get(api_obj))
         .route("/api/mail/read", post(api_read))
@@ -48,6 +42,8 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
 }
 
 const PAGE: i64 = 50;
+/// One posted form without attachments: a letter's text comes back this way to be sent.
+pub(super) const FORM_MAX: usize = 8 * 1024 * 1024;
 
 fn page(title: &str, body: &str, status: StatusCode, sess: Option<&Session>) -> Response {
     super::doc(title, body, status, sess, "")
@@ -89,7 +85,7 @@ async fn web(
     OriginalUri(uri): OriginalUri,
     method: Method,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Result<Response, AppError> {
     let path = uri.path();
     if path == "/mail/dl" {
@@ -99,9 +95,16 @@ async fn web(
         return Ok(super::sign_in(&app.site, "/mail"));
     };
     let db = state.db().await;
+    if path == "/mail/compose" {
+        return super::mail_send::compose(&state, &app, sess, &uri, &method, &headers, body).await;
+    }
+    let body = axum::body::to_bytes(body, FORM_MAX)
+        .await
+        .map_err(|_| crate::incoming::Stop::TooLong)?;
     match path {
-        "/mail/compose" | "/mail/send" => {
-            return super::mail_send::web(&state, &app, sess, &uri, &method, &headers, &body).await;
+        "/mail/send" => {
+            let site = app.site.domain();
+            return super::mail_send::send(&state, &db, sess, site, &method, &headers, &body).await;
         }
         "/mail/act" => return act(&db, sess, &method, &headers, &body).await,
         "/mail/keys" => return Ok(keys_page(sess)),

@@ -16,9 +16,13 @@
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use n3xu5_store::{Key, Namespace};
+use sqlx::SqlitePool;
 
+use crate::access::{self, Caller, Kind, ObjectRef, Role};
 use crate::apps::esc;
+use crate::error::AppError;
 use crate::fonts::FONT_CSS;
+use crate::ratelimit::Bucket;
 use crate::state::AppState;
 
 /// The co-op landing page, from `n3xu5-home/src/index.js`; `home()` adds the font stylesheet.
@@ -130,18 +134,49 @@ fn shell(title: &str, body: &str) -> String {
 }
 
 /// A member's site: `host` is `<handle>.<parent>`.
-pub async fn serve(state: &AppState, handle_label: &str, path: &str) -> Response {
-    match serve_inner(state, handle_label, path).await {
-        Ok(r) => r,
-        Err(e) => e.into_response(),
+pub async fn serve(state: &AppState, handle_label: &str, path: &str, ip: &str) -> Response {
+    // `/s/<secret>`: a page behind a link (SHARING.md §4.1). On the member's own origin, because the
+    // page may run scripts.
+    let secret = path
+        .strip_prefix("/s/")
+        .map(|s| s.strip_suffix('/').unwrap_or(s));
+    if secret.is_some() && !state.limiters().await.allow(Bucket::SiteRead, ip) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::CONTENT_TYPE, "text/plain;charset=UTF-8")],
+            "Too many requests. Please slow down and try again in a minute.",
+        )
+            .into_response();
     }
+    let mut r = serve_inner(state, handle_label, path, secret)
+        .await
+        .unwrap_or_else(IntoResponse::into_response);
+    if secret.is_some() {
+        crate::apps::site_hosts::draft_headers(r.headers_mut());
+    }
+    r
+}
+
+/// A page's slug from its path on the member's origin, or `None` for a path no page has.
+fn slug_of(path: &str) -> Option<String> {
+    if path == "/" || path.is_empty() {
+        return Some(String::new());
+    }
+    let rest = path.strip_prefix("/p/")?;
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let ok = (1..=32).contains(&rest.len())
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    ok.then(|| rest.to_lowercase())
 }
 
 async fn serve_inner(
     state: &AppState,
     handle_label: &str,
     path: &str,
-) -> Result<Response, crate::error::AppError> {
+    secret: Option<&str>,
+) -> Result<Response, AppError> {
     let handle = handle_label.to_lowercase();
     let db = state.db().await;
     let user: Option<i64> =
@@ -152,92 +187,119 @@ async fn serve_inner(
     let Some(user_id) = user else {
         return Ok(text_404("no such page"));
     };
-    let slug = if path == "/" || path.is_empty() {
-        String::new()
-    } else {
-        let rest = path.strip_prefix("/p/").unwrap_or("");
-        let rest = rest.strip_suffix('/').unwrap_or(rest);
-        let ok = path.starts_with("/p/")
-            && (1..=32).contains(&rest.len())
-            && rest
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-        if !ok {
-            return Ok(text_404("not found"));
+    // This origin carries no session (above): the reader is anyone, or whoever holds the link.
+    let hash = secret.map(crate::session::sha256_hex);
+    let (slug, reader) = match &hash {
+        Some(hash) => {
+            let page = access::link_target(&db, Kind::Page, hash, access::now()).await?;
+            let own = format!("{user_id}:");
+            match page.as_deref().and_then(|p| p.strip_prefix(&own)) {
+                Some(slug) => (slug.to_string(), Caller::Link(hash)),
+                None => return Ok(text_404("not found")),
+            }
         }
-        rest.to_lowercase()
+        None => match slug_of(path) {
+            Some(slug) => (slug, Caller::Anonymous),
+            None => return Ok(text_404("not found")),
+        },
     };
-    if crate::apps::safety::held(&db, user_id, &slug).await?
-        || crate::apps::safety::hidden(&db, user_id, &slug).await?
-    {
+    Ok(match read(state, &db, user_id, &slug, reader).await? {
+        Read::Page(p) => {
+            let title = match (p.title.as_str(), slug.as_str()) {
+                ("", "") => handle,
+                ("", slug) => format!("{handle} — {slug}"),
+                (title, _) => title.to_string(),
+            };
+            member_page(p.document(&title), state.0.config.pages.scripts)
+        }
         // CP-11: held while a report is dealt with; kept unchanged, not served.
-        return Ok((
+        Read::Unavailable => (
             StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,
             [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
             "This page is unavailable while a report about it is dealt with.",
         )
-            .into_response());
-    }
-    // Who may read it is `access` (RS-145). This origin carries no session (above), so the
-    // reader is anyone: a page is served when it is public.
-    let page_ref = crate::access::ObjectRef::Page {
+            .into_response(),
+        Read::No if secret.is_some() => text_404("not found"),
+        Read::No => text_404("not found — this page has not been published yet"),
+    })
+}
+
+/// A stored page: its source, and whether that is HTML (else Markdown).
+pub struct Page {
+    pub title: String,
+    pub body: String,
+    pub raw_html: bool,
+}
+
+/// What a reader gets when they ask for a page.
+pub enum Read {
+    Page(Page),
+    /// Held or hidden after a report (CP-11): nobody reads it.
+    Unavailable,
+    /// There's no such page, or not for this reader. They can't tell which.
+    No,
+}
+
+/// The one way a page is read, whoever asks and on whichever origin: `access` first (RS-145), so
+/// that only someone who may read it learns of a report's hold.
+pub async fn read(
+    state: &AppState,
+    db: &SqlitePool,
+    user_id: i64,
+    slug: &str,
+    reader: Caller<'_>,
+) -> Result<Read, AppError> {
+    let page = ObjectRef::Page {
         user: user_id,
-        slug: slug.clone(),
+        slug: slug.to_string(),
     };
-    let readable = crate::access::can(
-        &db,
-        crate::access::Caller::Anonymous,
-        &page_ref,
-        crate::access::Role::Read,
-        crate::access::now(),
+    if !access::can(db, reader, &page, Role::Read, access::now()).await? {
+        return Ok(Read::No);
+    }
+    if crate::apps::safety::held(db, user_id, slug).await?
+        || crate::apps::safety::hidden(db, user_id, slug).await?
+    {
+        return Ok(Read::Unavailable);
+    }
+    let row: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT title, r2_key, format FROM user_pages WHERE user_id = ? AND slug = ?",
     )
+    .bind(user_id)
+    .bind(slug)
+    .fetch_optional(db)
     .await?;
-    let page: Option<(String, String, String)> = if readable {
-        sqlx::query_as(
-            "SELECT title, r2_key, format FROM user_pages WHERE user_id = ? AND slug = ?",
-        )
-        .bind(user_id)
-        .bind(&slug)
-        .fetch_optional(&db)
-        .await?
-    } else {
-        None
+    let Some((title, key, format)) = row else {
+        return Ok(Read::No);
     };
-    let Some((title, key, format)) = page else {
-        return Ok(text_404("not found — this page has not been published yet"));
+    let Ok(key) = Key::parse(&key) else {
+        return Ok(Read::No);
     };
-    let obj = match Key::parse(&key) {
-        Ok(k) => state
-            .store()
-            .await
-            .get(Namespace::Pages, &k)
-            .await
-            .ok()
-            .flatten(),
-        Err(_) => None,
-    };
-    let Some(obj) = obj else {
-        return Ok(text_404("not found"));
-    };
-    let raw = String::from_utf8_lossy(&obj);
-    let title = if title.is_empty() {
-        if slug.is_empty() {
-            handle.clone()
+    let obj = state
+        .store()
+        .await
+        .get(Namespace::Pages, &key)
+        .await
+        .ok()
+        .flatten();
+    Ok(obj.map_or(Read::No, |o| {
+        Read::Page(Page {
+            title,
+            body: String::from_utf8_lossy(&o).into_owned(),
+            raw_html: format == "html",
+        })
+    }))
+}
+
+impl Page {
+    /// The whole document, for the member's own origin or a sandboxed frame.
+    pub fn document(&self, title: &str) -> String {
+        let body = if self.raw_html {
+            self.body.clone()
         } else {
-            format!("{handle} — {slug}")
-        }
-    } else {
-        title
-    };
-    let body = if format == "html" {
-        raw.into_owned()
-    } else {
-        format!("<h1>{}</h1>\n{}", esc(&title), render_markdown(&raw))
-    };
-    Ok(member_page(
-        shell(&title, &body),
-        state.0.config.pages.scripts,
-    ))
+            format!("<h1>{}</h1>\n{}", esc(title), render_markdown(&self.body))
+        };
+        shell(title, &body)
+    }
 }
 
 #[cfg(test)]

@@ -153,6 +153,12 @@ async fn the_archive_shows_and_serves_the_files_of_the_repository() {
         "{}",
         r.body
     );
+    assert!(
+        r.body
+            .contains("We signed a note about this gap on 2026-12-30"),
+        "{}",
+        r.body
+    );
     assert!(!r.body.contains("<script"), "it works without scripts");
     for (link, starts) in [
         (

@@ -1,7 +1,7 @@
 # Our package repository: the steps
 
-**Status, 2026-12-30: nothing is live. Each part with (yes) waits for a yes from Nova.** The reasons are in
-`docs/design/PACKAGES.md`.
+**Status, 2026-12-30: nothing is live. Nova does each part with (yes).** The reasons are in `docs/design/PACKAGES.md`.
+The sequence the first time is §3, §2, §4. The server part comes first because it needs no release.
 
 Run the commands in the `n3xu5-rs` folder, on the computer that keeps key 1. It must be Debian or a relative (Kali, Ubuntu).
 
@@ -9,7 +9,22 @@ Run the commands in the `n3xu5-rs` folder, on the computer that keeps key 1. It 
 sudo apt install apt-utils createrepo-c rpm pacman-package-manager makepkg libarchive-tools rsync
 ```
 
-It also needs `gh`, signed in. If `publish.sh` says that it is too old, get it from https://cli.github.com.
+It also needs `gh`, signed in. This command says `READY` if the computer has all of it, or what to do:
+
+```bash
+packaging/repo/publish.sh --ready
+```
+
+The `gh` of Debian and Kali can be too old. Then get it from GitHub's own repository. These are the steps from
+https://github.com/cli/cli/blob/trunk/docs/install_linux.md:
+
+```bash
+sudo mkdir -p -m 755 /etc/apt/keyrings
+curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
+sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list
+sudo apt update && sudo apt install gh
+```
 
 ## 1. Make the keys (yes, one time): done by Nova on 2026-12-30
 
@@ -42,41 +57,32 @@ its public part is on no branch and in no pull request.
 
 To make sure that the stick is good, take it out, put it in again, and run `gpg --show-keys` with the file on it. It must show `sec`.
 
-## 2. A release that has the packages
+## 2. A release that has the packages (yes)
 
-The `desktop` workflow must run `packaging/repo/build.sh` (see "The change in the workflow" below). After the pull request with
-the public keys, run the workflow with `draft`, and publish the release. It then has the `.rpm`, the Arch package and `n3xu5-repo`.
+1. On GitHub, open **Actions**, **desktop**, **Run workflow**. Tick the box for the draft, and run it on `main`. The version is the date in
+   UTC. So on a day that has a release already, wait until the next day in UTC: that is 7 PM in New York in the winter.
+2. When it is green, open the draft. It must have 14 files: 6 downloads and their checksums, the app as two `.rpm` and two `.pkg.tar.zst`, and
+   three `n3xu5-repo` files.
+3. Press **Publish release**.
 
-## 3. Start the server (yes, on a deploy day)
+## 3. Start the server (yes, one time)
 
-1. See if the name is free and if it points to the box. `packages` is a reserved handle from this change on, so look for a member who has it already:
+```bash
+deploy/packages/start.sh
+```
 
-   ```bash
-   dig +short packages.n3xu5.art
-   ```
+It looks first at the DNS name, the box, the main sites, the Caddyfile and the names of the members. If something is not as it must be, it
+stops and changes nothing. Then it starts one container, keeps a copy of the Caddyfile with the date, adds our block, and looks at the sites
+again. If a check fails, it puts all back. The last line must start with `ON:`.
 
-   If there is no answer, add a DNS record as for the other names.
-2. Copy the files and start the container:
-
-   ```bash
-   ssh n3xu5-box 'command -v rsync && install -d /opt/packages/site'
-   scp deploy/packages/Caddyfile deploy/packages/compose.yml n3xu5-box:/opt/packages/
-   ssh n3xu5-box 'cd /opt/packages && docker compose up -d && docker ps --filter name=packages'
-   ```
-
-   The first command must print the path of `rsync`. If not, install it on the box.
-3. Copy `/opt/caddy/Caddyfile` to a file with today's date. Then add this at its end, validate, and reload, as in `deploy/member-sites.sh`:
-
-   ```
-   packages.n3xu5.art {
-   	reverse_proxy packages:8080
-   }
-   ```
+**The name `packages`.** Our block wins over a member's page, so a member with that handle would lose their page, but could not change
+what we give. The script stops if a member has the handle. A new member cannot take it after the next deploy of n3xu5d (#170). Look again on
+that day.
 
 ## 4. Publish (yes, for the first time)
 
 ```bash
-packaging/repo/publish.sh desktop-2027.1.6
+packaging/repo/publish.sh desktop-2026.12.31
 ```
 
 Use the tag of the release. It asks for the password of key 1 in the terminal, shows what is in the repository, and asks before it sends. The last line must start with `ok:`.

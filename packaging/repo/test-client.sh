@@ -16,13 +16,16 @@ case "$kind-$2" in
   pacman-real) pacman-key --init; pacman-key --populate archlinux ;;
   *-real) ;;
 
+  # What the first people have: the .deb from GitHub, and settings in their home folder.
+  apt-by-hand) apt-get update && apt-get install -y --no-install-recommends /test/first.deb && mkdir -p ~/.config/n3xu5 && echo mine >~/.config/n3xu5/test ;;
+
   apt-add) cp /test/site/n3xu5-repo.deb /tmp/ && apt-get install -y /tmp/n3xu5-repo.deb ;; # this small system has no curl
   dnf-add) dnf install -y "$ADDRESS/n3xu5-repo.rpm" ;;
   zypper-add) curl -fsS -o /tmp/n3xu5.asc "$ADDRESS/n3xu5.asc" && rpm --import /tmp/n3xu5.asc && zypper --non-interactive install "$ADDRESS/n3xu5-repo.rpm" ;;
   pacman-add) curl -f -o /tmp/n3xu5-repo.pkg.tar.zst "$ADDRESS/n3xu5-repo.pkg.tar.zst" && pacman -U --noconfirm /tmp/n3xu5-repo.pkg.tar.zst &&
     echo 'Include = /etc/pacman.d/n3xu5.conf' >>/etc/pacman.conf ;;
 
-  apt-install) apt-get update && apt-get install -y n3xu5 ;;
+  apt-install) apt-get update && if dpkg -s n3xu5 >/dev/null 2>&1; then apt-get upgrade -y; else apt-get install -y n3xu5; fi ;;
   dnf-install) dnf install -y n3xu5 ;;
   zypper-install) "${zypper[@]}" install n3xu5 ;;
   pacman-install) pacman -Syu --noconfirm n3xu5 ;;

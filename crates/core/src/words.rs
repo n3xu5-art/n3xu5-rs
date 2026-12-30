@@ -72,6 +72,8 @@ words! {
     MOVE = "move";
 
     // Sentences that both say.
+    DELETE_FOREVER = "delete forever";
+    EMPTY_TRASH = "empty trash";
     TRASH_IS_EMPTY = "The trash is empty.";
     NOTHING_MATCHES = "Nothing matches that.";
     DROP_HERE = "Nothing here yet. Drop files here to upload them.";

@@ -113,6 +113,8 @@ pub struct Files {
     pub find: String,
     pub naming: Option<Naming>,
     pub moving: Option<Item>,
+    /// The question before something goes forever: one thing and its name, or all.
+    pub purging: Option<Option<(Item, String)>>,
     pub transfers: Vec<Transfer>,
     next: u64,
 }
@@ -452,6 +454,8 @@ impl App {
                         );
                     }
                     Ask::Restore(_) => self.say("It is back in your files."),
+                    Ask::Purge(Some(_)) => self.say("It is gone forever."),
+                    Ask::Purge(None) => self.say("The trash is empty."),
                     _ => {}
                 }
                 self.ask(Ask::Drive);

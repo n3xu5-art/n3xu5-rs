@@ -50,6 +50,8 @@ pub enum Ask {
     Move(Item, Option<i64>),
     Trash(Item),
     Restore(Item),
+    /// Delete one thing in the trash forever, or all of them.
+    Purge(Option<Item>),
     /// The system's window to choose files in, for a folder.
     ChooseFiles(Option<i64>),
     Upload(PathBuf, Option<i64>, Arc<Progress>),
@@ -390,6 +392,14 @@ impl Shared {
             }
             Ask::Restore(item) => {
                 self.open()?.restore(*item)?;
+                Answer::DriveChanged
+            }
+            Ask::Purge(item) => {
+                let open = self.open()?;
+                match item {
+                    Some(item) => open.purge(*item)?,
+                    None => open.empty_trash()?,
+                }
                 Answer::DriveChanged
             }
             Ask::ChooseFiles(_) | Ask::ChooseAttachments | Ask::ChooseSync(_) => Answer::Nothing,

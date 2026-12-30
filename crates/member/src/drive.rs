@@ -212,6 +212,22 @@ impl Unlocked {
         self.member.post_json("/api/drive/restore", body).map(drop)
     }
 
+    /// Delete something in the trash forever: a folder with everything in it.
+    pub fn purge(&self, item: Item) -> Result<()> {
+        let (kind, id) = item.parts();
+        let path = match item {
+            Item::Folder(_) => "/api/drive/purge",
+            Item::File(_) => "/api/files/purge",
+        };
+        let body = serde_json::json!({ "kind": kind, "id": id });
+        self.member.post_json(path, body).map(drop)
+    }
+
+    pub fn empty_trash(&self) -> Result<()> {
+        let all = serde_json::json!({ "all": true });
+        self.member.post_json("/api/files/purge", all).map(drop)
+    }
+
     /// Download a file and open it.
     pub fn download(&self, id: i64, progress: &std::sync::Arc<Progress>) -> Result<Vec<u8>> {
         self.fetch_with(id, b"", MOST, progress, |length| {

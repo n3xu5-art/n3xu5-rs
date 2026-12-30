@@ -863,6 +863,37 @@ fn the_trash_shows_a_folder_and_not_what_went_with_it() {
 }
 
 #[test]
+fn nothing_goes_forever_without_a_question() {
+    let mut w = home();
+    tab(&mut w, Tab::Files);
+    press(&mut w, "trash");
+    let forever = |w: &mut Window| {
+        // The last of them: in the question, when that is open.
+        w.get_all_by_label("delete forever").last().unwrap().click();
+        settle(w);
+    };
+    forever(&mut w);
+    assert!(says(&w, "This deletes gone.txt forever."));
+    press(&mut w, "keep it");
+    assert!(asked(&mut w).is_empty() && !says(&w, "You cannot undo it."));
+    forever(&mut w);
+    forever(&mut w);
+    let purge = asked(&mut w).remove(0);
+    assert_eq!(
+        names(std::slice::from_ref(&purge)),
+        ["Purge(Some(File(14)))"]
+    );
+    answer(&mut w, purge, Answer::DriveChanged);
+    assert!(says(&w, "It is gone forever."));
+    asked(&mut w);
+
+    press(&mut w, "empty trash");
+    w.get_all_by_label("empty trash").last().unwrap().click();
+    settle(&mut w);
+    assert_eq!(names(&asked(&mut w)), ["Purge(None)"]);
+}
+
+#[test]
 fn a_transfer_shows_how_far_it_is_and_stops() {
     let mut w = home();
     tab(&mut w, Tab::Files);

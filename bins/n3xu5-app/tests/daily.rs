@@ -213,6 +213,18 @@ fn files(me: &Unlocked) {
     me.trash(item).unwrap();
     me.restore(item).unwrap();
     assert_eq!(find("2027"), Some((Item::Folder(year), None, false)));
+
+    // What is not in the trash can't go forever; what is goes with everything in it.
+    let _ = me.purge(item);
+    assert!(me.purge(Item::Folder(year)).is_err());
+    assert_eq!(find("the plan.bin"), Some((item, Some(year), false)));
+    me.trash(item).unwrap();
+    me.purge(item).unwrap();
+    assert_eq!(find("the plan.bin"), None);
+    me.trash(Item::Folder(year)).unwrap();
+    me.empty_trash().unwrap();
+    assert_eq!(find("2027"), None);
+    assert!(!me.drive().unwrap().files.iter().any(|f| f.trashed));
 }
 
 /// A connection to `port` that breaks after each of `breaks` more bytes went up. It's slow enough

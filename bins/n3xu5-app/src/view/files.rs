@@ -52,6 +52,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     naming(app, ui);
     moving(app, ui);
+    purging(app, ui);
 }
 
 /// How the synced folder is, and what the member has to decide.
@@ -144,6 +145,12 @@ fn tools(app: &mut App, ui: &mut Ui) {
             if ui.button(words::MY_DRIVE).clicked() {
                 app.files.in_trash = false;
             }
+            let any = app.files.drive.as_ref().is_some_and(|d| {
+                d.files.iter().any(|f| f.trashed) || d.folders.iter().any(|f| f.trashed)
+            });
+            if any && ui.button(words::EMPTY_TRASH).clicked() {
+                app.files.purging = Some(None);
+            }
             ui.label(dim(ui, words::KEPT_30_DAYS));
         } else {
             if main_button(ui, words::UPLOAD_FILES).clicked() {
@@ -216,6 +223,7 @@ enum Do {
     Move(Item),
     Trash(Item),
     Restore(Item),
+    Purge(Item, String),
 }
 
 fn list(app: &mut App, ui: &mut Ui) {
@@ -288,6 +296,7 @@ fn list(app: &mut App, ui: &mut Ui) {
         Some(Do::Move(item)) => app.files.moving = Some(item),
         Some(Do::Trash(item)) => app.ask(Ask::Trash(item)),
         Some(Do::Restore(item)) => app.ask(Ask::Restore(item)),
+        Some(Do::Purge(item, name)) => app.files.purging = Some(Some((item, name))),
         None => {}
     }
 }
@@ -297,7 +306,7 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
     let folder = l.folder;
     let kind = if folder { "Folder" } else { "File" };
     ui.horizontal(|ui| {
-        let menu = 84.0;
+        let menu = if in_trash { 240.0 } else { 84.0 };
         ui.allocate_ui(vec2(ui.available_width() - menu, HEIGHT), |ui| {
             let says = [kind, l.name.as_str(), &l.size, &l.day];
             let said: Vec<&str> = says.into_iter().filter(|s| !s.is_empty()).collect();
@@ -326,6 +335,9 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
         if in_trash {
             if ui.button(words::RESTORE).clicked() {
                 what = Some(Do::Restore(l.item));
+            }
+            if ui.button(words::DELETE_FOREVER).clicked() {
+                what = Some(Do::Purge(l.item, l.name.clone()));
             }
             return;
         }
@@ -388,6 +400,42 @@ pub fn dragged_in(ui: &mut Ui, says: &str) -> Vec<PathBuf> {
         );
     }
     paths
+}
+
+fn purging(app: &mut App, ui: &mut Ui) {
+    let Some(what) = app.files.purging.clone() else {
+        return;
+    };
+    let (title, says, button) = match &what {
+        Some((_, name)) => (
+            "Delete it forever?",
+            format!("This deletes {name} forever. You cannot undo it."),
+            words::DELETE_FOREVER,
+        ),
+        None => (
+            "Empty the trash?",
+            "This deletes everything in it forever. You cannot undo it.".to_string(),
+            words::EMPTY_TRASH,
+        ),
+    };
+    let mut close = false;
+    let modal = Modal::new(Id::unique("purging")).show(ui.ctx(), |ui| {
+        ui.set_width(380.0);
+        ui.heading(title);
+        ui.label(says);
+        ui.horizontal(|ui| {
+            if main_button(ui, "keep it").clicked() {
+                close = true;
+            }
+            if ui.button(button).clicked() {
+                app.ask(Ask::Purge(what.as_ref().map(|(item, _)| *item)));
+                close = true;
+            }
+        });
+    });
+    if close || modal.should_close() {
+        app.files.purging = None;
+    }
 }
 
 fn naming(app: &mut App, ui: &mut Ui) {

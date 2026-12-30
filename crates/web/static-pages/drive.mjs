@@ -339,8 +339,8 @@ function actions(item, kind) {
   if (view === 'trash') {
     return [
       [w.RESTORE, acting(async () => { await source.restore(kind, item.id); await load(); })],
-      ['delete forever', acting(async () => {
-        if (!(await confirmIt('Delete "' + item.name + '" forever?', 'It can\'t be recovered.', 'delete forever'))) return;
+      [w.DELETE_FOREVER, acting(async () => {
+        if (!(await confirmIt('Delete "' + item.name + '" forever?', 'You cannot undo it.', w.DELETE_FOREVER))) return;
         await source.purge(kind, item.id);
         await load();
       })],
@@ -476,9 +476,9 @@ function render() {
   if (view === 'trash') {
     parts.push(el('p', { className: 'hint', textContent: w.KEPT_30_DAYS }));
     if (!source.shared) {
-      const empty = el('button', { type: 'button', textContent: 'empty trash' });
+      const empty = el('button', { type: 'button', textContent: w.EMPTY_TRASH });
       empty.addEventListener('click', acting(async () => {
-        if (!(await confirmIt('Empty the trash?', 'Everything in it will be deleted forever.', 'empty trash'))) return;
+        if (!(await confirmIt('Empty the trash?', 'This deletes everything in it forever. You cannot undo it.', w.EMPTY_TRASH))) return;
         await post('/api/files/purge', { all: true });
         await load();
       }));

@@ -42,7 +42,7 @@ request, or a short row of them.
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a message from the app. Done. | app |
-| **W-7** | "delete forever", "empty trash", and more than one message at a time. | app |
+| **W-7** | "delete forever" and "empty trash" (done), and more than one message at a time. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
@@ -142,7 +142,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Search names | all folders | all folders | same | | |
 | Trash, restore | yes, 30 days | yes, 30 days | same | | `/api/files/del` `/api/drive/trash` `/api/drive/restore` `Ask::Trash` `Ask::Restore` |
 | Undo after trash | only from the trash | yes | gap | W-8 | |
-| Delete forever, empty the trash | "delete forever", "empty trash" | no | gap | W-7 | `/api/files/purge` `/api/drive/purge` |
+| Delete forever, empty the trash | yes, after a question | the same | same | | `/api/files/purge` `/api/drive/purge` `Ask::Purge` |
 | Shared files | share, people, leave, stop | none | gap | W-10 | `/api/groups` `/api/groups/pubkey` `/api/groups/{id}` `/api/groups/{id}/delete` `/api/groups/{id}/files` `/api/groups/{id}/files/{file}` `/api/groups/{id}/folders` `/api/groups/{id}/leave` `/api/groups/{id}/members` `/api/groups/{id}/members/remove` `/api/groups/{id}/move` `/api/groups/{id}/name` `/api/groups/{id}/purge` `/api/groups/{id}/rename` `/api/groups/{id}/restore` `/api/groups/{id}/trash` `/api/groups/{id}/tree` |
 
 ### 3.6 Only in the app, on purpose

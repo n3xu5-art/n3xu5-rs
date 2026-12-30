@@ -40,6 +40,8 @@ rm "$t/site/canary.asc"; keep; is 1 "does not give its canary" 2 "no canary on t
 
 cp "$from/two.pub.asc" "$t/a/keys/"
 site 2030-01-01.asc; NOW=20300102T120000 keep; is 1 "its date is still to come" 2 "a date in the future"
+site note-2026-05-12.asc; NOW=20260513T120000 keep; is 1 "is a note, not a canary" 2 "a note"
+sed '3s/^$/ /' "$from/note-2026-05-12.asc" >"$t/site/canary.asc"; NOW=20260513T120000 keep; is 1 "is a note, not a canary" 2 "a note with a space before its title"
 site 2026-03-30.asc; keep; is 0 "new: 2026-03-30T120000Z.asc" 3 "and a good one still goes in"
 rm "$t/a/2026-02-01T120000Z.asc"; site 2026-02-01.asc; keep; is 1 "it is older than" 2 "an old one that the archive lost"
 echo "canary-keep: ok"

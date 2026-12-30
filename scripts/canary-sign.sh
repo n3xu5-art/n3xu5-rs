@@ -17,6 +17,7 @@
 # Re-run before every_days runs out. If you ever can't truthfully sign it, don't: let it go stale.
 # Not legal advice: canaries are untested in court in most places; check before relying on one.
 set -euo pipefail
+. "$(dirname "$0")/canary-gpg.sh"
 key=${1:?usage: scripts/canary-sign.sh <signing key fingerprint> [--first-time]}
 first=${2:-}
 VPS=${VPS:-n3xu5-box}
@@ -56,25 +57,7 @@ onion=$(dirname "$0")/../deploy/onion/address
 [ ! -s "$onion" ] || printf '\nOur onion address: %s\n' "$(cat "$onion")" >>"$work/canary.txt"
 
 echo "── the canary:"; fold -s -w 90 "$work/canary.txt"; echo
-# gpg's own window can hold the keyboard and the mouse, and then a person cannot get to a password manager. So gpg never
-# opens one: it uses a password that it has already, or the one we ask for here.
-sign() {
-  LC_ALL=C gpg --batch --quiet --yes --local-user "$key" --output "$work/canary.asc" "$@" --clearsign "$work/canary.txt" 2>"$work/why"
-}
-if ! sign --pinentry-mode error; then
-  while :; do
-    IFS= read -rsp "The password of the signing key: " password || stop "there was no password"
-    echo >&2
-    if [[ -z "$password" || "$password" =~ [[:cntrl:]] ]]; then
-      echo "That is empty or has a control key in it. In a terminal, paste with Ctrl+Shift+V. Try again." >&2
-      continue
-    fi
-    ! sign --pinentry-mode loopback --passphrase-fd 3 3< <(printf '%s' "$password") || break
-    grep -qi 'bad passphrase' "$work/why" || { cat "$work/why" >&2; stop "gpg did not sign it"; }
-    echo "That is not the password. Try again, or stop with Ctrl+C." >&2
-  done
-  unset password
-fi
+sign_text "$key" "$work/canary.txt" "$work/canary.asc"
 gpg --verify "$work/canary.asc" || stop "the signature is not good"
 read -r -p "Upload this canary to $VPS? [y/N] " ok || true
 [ "$ok" = y ] || stop "you did not answer y"

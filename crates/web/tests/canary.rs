@@ -172,6 +172,7 @@ async fn the_archive_shows_and_serves_the_files_of_the_repository() {
         "/canary/archive/README.md",
         "/canary/archive/2026-11-04.lost",
         "/canary/archive/server/2026-12-30T184654Z.asc",
+        "/canary/archive/notes/2026-12-30.txt",
         "/canary/archive/keys",
         "/canary/archive/..%2fMANIFEST.json",
         "/canary/archive/keys%2fA4BEA877ADB2D1D4A4EED46B8445E40CDA72A613.asc",
@@ -225,10 +226,33 @@ fn every_canary_in_the_repository_is_good() {
                     .any(|k| k.verify_when_signed(&text, i64::MAX).is_ok()),
                 "{name}"
             );
+            assert!(!text.contains("canary note"), "{name} is a note");
             canaries += 1;
         } else {
             assert!(name == "README.md" || name.ends_with(".lost"), "{name}");
         }
     }
     assert!(canaries > 0);
+    // A signed note has exactly the text beside it.
+    let notes = read(&dir.join("notes"));
+    for (name, text) in &notes {
+        let (day, kind) = name.rsplit_once('.').unwrap();
+        assert!(["asc", "txt"].contains(&kind), "{name}");
+        assert!(
+            text.contains(&format!("n3xu5 canary note, {day}\n")),
+            "{name}"
+        );
+        if kind == "asc" {
+            let signed = keys
+                .iter()
+                .find_map(|k| k.verify_when_signed(text, i64::MAX).ok())
+                .unwrap_or_else(|| panic!("{name}"));
+            let plain = notes.iter().find(|(n, _)| *n == format!("{day}.txt"));
+            assert_eq!(
+                signed.text.trim_end(),
+                plain.unwrap().1.trim_end(),
+                "{name}"
+            );
+        }
+    }
 }

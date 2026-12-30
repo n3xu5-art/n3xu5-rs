@@ -7,6 +7,10 @@ on:
   schedule:
     - cron: "23 14 * * *"
   workflow_dispatch:
+  # GitHub deletes a branch when its pull request is merged, so this makes `canaries` again at once.
+  push:
+    branches: [main]
+    paths: ["static/canary/**"]
   pull_request:
     paths: ["static/canary/**", "scripts/canary-keep*", ".github/workflows/canary-archive.yml"]
 
@@ -69,5 +73,5 @@ jobs:
           git add static/canary
           git diff --cached --quiet || git -c user.name=n3xu5 -c user.email=n0v4@n3xu5.art commit -qm "The canary archive has a new file"
           git push -q origin HEAD:refs/heads/canaries
-          git diff --quiet "$GITHUB_SHA" HEAD -- static/canary ||
+          git diff --quiet --diff-filter=A "$GITHUB_SHA" HEAD -- ':(glob)static/canary/*.asc' ||
             echo "::warning title=A new canary::The branch 'canaries' has a file that main does not have. Open a pull request."

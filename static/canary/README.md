@@ -17,7 +17,7 @@ Rules:
 - Do not add a canary by hand. Each day, the workflow gets the canary from the site. If it is new and a key in `keys/` signed it, the
   workflow adds it to the branch `canaries`. Our server cannot add a different text, because it does not have the private key.
 - If the workflow gives a warning about a new file, open a pull request from `canaries` to `main`. Do this before the next deploy,
-  because the site shows the files of `main`. Do not delete the branch.
+  because the site shows the files of `main`.
 - A new signing key comes in a pull request of its own, before the first canary that it signs.
 - Never put a private key here.
 

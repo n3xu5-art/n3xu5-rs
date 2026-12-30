@@ -92,10 +92,10 @@ ssh "$VPS" 'cd /opt/n3xu5d/data && if [ -e canary.asc ]; then
   mkdir -p canary-archive && chown 10001:10001 canary-archive && old=canary-archive/$(date -u -r canary.asc +%Y-%m-%dT%H%M%SZ).asc &&
     { [ -e "$old" ] || ln canary.asc "$old"; }
 fi' || kept=no
+[ $kept = yes ] || echo "NOTE: the server did not keep the canary before this one. Tell Claude: a copy must be on GitHub, in the branch canaries."
 scp -q "$work/canary.asc" "$VPS:/opt/n3xu5d/data/canary.asc.new" || stop "the canary did not go up"
 ssh "$VPS" 'cd /opt/n3xu5d/data && chown 10001:10001 canary.asc.new && chmod 0644 canary.asc.new && mv canary.asc.new canary.asc' \
   || true # a lost connection can come after the move, so the next line looks at what is there
 ssh "$VPS" cat /opt/n3xu5d/data/canary.asc | cmp -s - "$work/canary.asc" \
   || { echo "NOT SURE: could not see the canary you signed on $VPS. Run this again." >&2; exit 1; }
-[ $kept = yes ] || echo "NOTE: the server did not keep the canary before this one. Tell Claude: the copy on GitHub is in the branch canaries."
 echo "UPLOADED: $VPS has the canary you signed. Check that https://n3xu5.art/canary says Current."

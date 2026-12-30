@@ -67,8 +67,8 @@ fn blocks(text: &str) -> Vec<Block> {
         }
         let item = line
             .split_once(". ")
-            .and_then(|(n, rest)| Some((n.parse::<u32>().ok()?, rest.trim())))
-            .filter(|&(n, _)| n == 1 || n == last + 1);
+            .filter(|(n, _)| *n == "1" || *n == (last + 1).to_string())
+            .and_then(|(n, rest)| Some((n.parse::<u32>().ok()?, rest.trim())));
         let (number, words) = item.map_or((None, line), |(n, rest)| (Some(n), rest));
         match out.last_mut() {
             Some(b) if open && number.is_none() => {
@@ -106,7 +106,7 @@ fn read(text: &str) -> Read {
         title.words = rest.to_string();
     }
     let block = |b: &Block| {
-        let (height, hash) = b
+        let (height, hash) = (b.number.is_none().then_some(b)?)
             .words
             .strip_prefix("Latest Bitcoin block at signing: height ")?
             .split_once(", hash ")?;
@@ -356,7 +356,7 @@ fn entries(config: &Config, cfg: &CanaryConfig, now: i64) -> (Vec<Entry>, bool) 
             None if file.as_ref().is_some_and(|f| f.ends_with(".lost")) => (named, What::Lost),
             None => (named, What::Bad(text)),
         };
-        let differs = file.is_some() && out.iter().any(|e| e.file == file);
+        let differs = file.is_some() && out.iter().any(|e| e.file == file && e.raw != raw);
         out.push(Entry {
             at,
             file,
@@ -454,7 +454,8 @@ fn look(all: &[Entry], i: usize) -> Look {
             "no Bitcoin block",
             format!("The text has no Bitcoin block. The canary of {of} had one."),
         )),
-        (Some(a), Some(b)) if b <= a => {
+        // The same block again is normal only for a canary that was signed again at once.
+        (Some(a), Some(b)) if b < a || (b == a && at - e.at > DAY) => {
             alarms.push((
                 "an old Bitcoin block",
                 format!("The Bitcoin block is not newer than the one in the canary of {of}."),
@@ -1189,6 +1190,28 @@ mod tests {
     }
 
     #[test]
+    fn a_canary_signed_again_at_once_is_no_alarm() {
+        let s = Site::new(
+            "again",
+            &[
+                ("static/canary/a.asc", "2026-03-08.asc"),
+                ("data/canary.asc", "2026-03-08-again.asc"),
+                ("keys/signer.asc", "one.pub.asc"),
+            ],
+        );
+        for page in [
+            s.archive("2026-03-10"),
+            canary_body(&s.1, s.cfg(), at("2026-03-10")),
+        ] {
+            assert!(!page.contains("class=\"err\""), "{page}");
+        }
+        // The same bad file in both folders is bad, and it is not different.
+        s.write("static/canary/bad.asc", b"bad");
+        s.write("data/canary-archive/bad.asc", b"bad");
+        assert!(!s.archive("2026-03-10").contains("are different"));
+    }
+
+    #[test]
     fn an_old_canary_in_place_of_a_newer_one_shows_on_both_pages() {
         let s = Site::new(
             "back",
@@ -1261,10 +1284,9 @@ mod tests {
         for n in 1..4 {
             assert!(!changed(&count(0), &count(n)).is_empty(), "0 to {n}");
         }
-        assert!(
-            !changed("1. a b c", "a b c").is_empty(),
-            "a number that goes"
-        );
+        for odd in ["a b c", "+1. a b c", "01. a b c"] {
+            assert!(!changed("1. a b c", odd).is_empty(), "{odd}");
+        }
         assert!(changed("1. a b\n   c", "1. a\n\n\n").len() == 1);
         assert!(changed("", "").is_empty());
         assert_eq!(changed("a b", "").len(), 1);
@@ -1300,6 +1322,11 @@ mod tests {
                 "{odd:?}"
             );
         }
+        assert_eq!(
+            parts(&format!("T\n\n1. {seven}")),
+            (2, None, None),
+            "a statement"
+        );
     }
 
     #[test]

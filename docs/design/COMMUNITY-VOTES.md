@@ -56,7 +56,7 @@ So each value has two parts. **The sentence** never changes: no vote can remove 
 
 | | The sentence | The explanation today |
 |---|---|---|
-| **1** | The private data of a member stays closed to all people that the member did not choose. | No tracking, no sale, and no function that opens private data to the people who run n3xu5 |
+| **1** | Nobody tracks a member, and the private data of a member stays closed to all people that the member did not choose. | No record of what a member does, for advertisements or for profit. No sale, and no function that opens private data to the people who run n3xu5 |
 | **2** | The code and the standards stay free for each person. | MIT or Apache-2.0 for our code, CC0 for our standards and documents, and for our hardware designs when there are some. Files from other people keep their own licences. Each person can copy our work, also to run a different network with a different name |
 | **3** | People can always moderate the main network. | People together can remove content and members that break the rules, and can stop a connection to a different server. Illegal content always goes |
 

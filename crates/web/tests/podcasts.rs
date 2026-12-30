@@ -847,18 +847,20 @@ impl std::io::Write for Logs {
     }
 }
 
-/// At the level that the server runs with (§4.3).
+/// At the level that the server runs with (§4.3). For the whole process: with one for this thread only,
+/// tests that run at the same time can switch log lines off.
 #[tokio::test]
 async fn neither_the_log_nor_the_database_learns_what_a_member_looks_for() {
     let logs = Logs::default();
     let to = logs.clone();
-    let _guard = tracing::subscriber::set_default(
+    tracing::subscriber::set_global_default(
         tracing_subscriber::fmt()
             .with_writer(move || to.clone())
             .with_ansi(false)
             .with_max_level(tracing::Level::INFO)
             .finish(),
-    );
+    )
+    .unwrap();
     tracing::info!("the log works");
     let w = world().await;
     let mut c = w.as_("bob");

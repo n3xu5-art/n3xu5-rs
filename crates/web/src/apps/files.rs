@@ -18,7 +18,7 @@
 //! session.
 
 use axum::Router;
-use axum::body::{Body, HttpBody as _};
+use axum::body::Body;
 use axum::extract::{OriginalUri, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -28,6 +28,8 @@ use n3xu5_store::{Key, Namespace};
 use serde_json::Value;
 use sqlx::SqlitePool;
 
+use super::drive_tree::{Owner, live_folder, still_there};
+use super::uploads::{Kind, UploadSlot, declared_len, keep, over_quota, stream_to_store, too_big};
 use super::{App, esc};
 use crate::error::AppError;
 use crate::idp::origin_ok;
@@ -51,119 +53,6 @@ pub fn routes() -> Router<AppState> {
 
 // Per upload (`limits.files.max_upload_bytes`), and live files per member or per group
 // (`limits.files.max_files`), are the operator's.
-
-/// What came of streaming a request body into the store.
-pub(super) enum Streamed {
-    /// All of it, in an object not yet made: [`n3xu5_store::Upload::finish`] makes it. A caller
-    /// that refuses it after all can just return: a dropped `Upload` aborts itself, which an
-    /// S3-style store needs to throw its parts away.
-    Read(n3xu5_store::Upload),
-    /// More than `limit` bytes came; nothing was kept.
-    TooLong,
-    /// The body broke off; nothing was kept.
-    Broken,
-}
-
-/// Stream `body` into a new object at `key`, as it arrives, so an upload holds a few parts in
-/// memory rather than its whole length (audit 11-11 #4, which RS-111 left buffering). `see` gets
-/// each piece first, for a hash. At most `limit` bytes are taken.
-pub(super) async fn stream_to_store(
-    state: &AppState,
-    ns: Namespace,
-    key: &Key,
-    body: Body,
-    limit: usize,
-    mut see: impl FnMut(&[u8]),
-) -> Result<Streamed, AppError> {
-    use futures_util::StreamExt as _;
-    let mut up = state
-        .store()
-        .await
-        .begin(ns, key)
-        .await
-        .map_err(|e| AppError::Internal(format!("store: {e}")))?;
-    let mut pieces = body.into_data_stream();
-    while let Some(piece) = pieces.next().await {
-        let Ok(piece) = piece else {
-            let _ = up.abort().await;
-            return Ok(Streamed::Broken);
-        };
-        if up.written() + piece.len() as u64 > limit as u64 {
-            let _ = up.abort().await;
-            return Ok(Streamed::TooLong);
-        }
-        see(&piece);
-        up.write(piece)
-            .await
-            .map_err(|e| AppError::Internal(format!("store: {e}")))?;
-    }
-    Ok(Streamed::Read(up))
-}
-
-/// Make the object an upload streamed to; its size.
-pub(super) async fn finish(up: n3xu5_store::Upload) -> Result<i64, AppError> {
-    let n = up
-        .finish()
-        .await
-        .map_err(|e| AppError::Internal(format!("store: {e}")))?;
-    Ok(n as i64)
-}
-
-/// One upload in flight per quota owner, and at most four uploads streaming in at once (RS-111, D-47).
-/// The slot is released on drop, so a failed request can't leave an owner stuck.
-pub(super) struct UploadSlot {
-    state: AppState,
-    owner: i64,
-}
-
-impl UploadSlot {
-    /// `None` when this owner already has an upload running.
-    pub(super) fn take(state: &AppState, owner: i64) -> Option<Self> {
-        // A poisoned lock still holds a true set: a panic elsewhere mustn't refuse every upload.
-        let mut slots = state
-            .0
-            .upload_slots
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !slots.insert(owner) {
-            return None;
-        }
-        Some(Self {
-            state: state.clone(),
-            owner,
-        })
-    }
-}
-
-impl Drop for UploadSlot {
-    fn drop(&mut self) {
-        self.state
-            .0
-            .upload_slots
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&self.owner);
-    }
-}
-
-/// The body length a request declares: its `Content-Length`, else the body's own exact size
-/// (the in-process tests and the parity runner send no header). `None` is an unknown size,
-/// which is refused like a too-big body. Reading the header first also lets an over-quota
-/// upload be refused before any body is read.
-pub(super) fn declared_len(req: &Request) -> Option<usize> {
-    if let Some(n) = req
-        .headers()
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<usize>().ok())
-    {
-        return Some(n);
-    }
-    req.body()
-        .size_hint()
-        .exact()
-        .and_then(|n| usize::try_from(n).ok())
-}
 
 /// The member's own quota, else `[files] default_quota`.
 pub(super) fn quota(state: &AppState, sess: &Session) -> i64 {
@@ -449,34 +338,17 @@ async fn api_upload(
             AppError::new(StatusCode::BAD_REQUEST, "name is not valid base64url").into_response(),
         );
     }
-    let max_upload = state.0.config.limits.files.max_upload_bytes;
-    let too_big = || {
-        AppError::new(
-            StatusCode::BAD_REQUEST,
-            // The reference's wording ("100 MB", meaning MiB) while the limit is whole MiB.
-            if max_upload.is_multiple_of(1 << 20) {
-                format!(
-                    "body must be IV||ciphertext, 16 bytes..{} MB",
-                    max_upload >> 20
-                )
-            } else {
-                format!(
-                    "body must be IV||ciphertext, 16 bytes..{}",
-                    crate::util::binary_size(max_upload)
-                )
-            },
-        )
-        .into_response()
-    };
     // Refuse on the declared length, before reading the body (RS-111, D-47).
-    let Some(declared) = declared_len(&req) else {
-        return Ok(too_big());
+    let max_upload = state.0.config.limits.files.max_upload_bytes;
+    let Some(declared) = declared_len(req.headers(), req.body()).filter(|n| *n <= max_upload)
+    else {
+        return Ok(too_big(&state));
     };
-    if declared as u64 > max_upload {
-        return Ok(too_big());
-    }
     let db = state.db().await;
     let uid = sess.user_id.0;
+    // One upload at a time per member (RS-111, D-47), from before the row it replaces is read:
+    // two that read the same one would each delete the same old object, and one new one would stay.
+    let slot = UploadSlot::take(&state, Kind::Quota, uid)?;
     let replaced: Option<(i64, String, i64)> = match &replace {
         None => None,
         Some(id) => {
@@ -501,21 +373,14 @@ async fn api_upload(
     // `?folder=<id>`: Drive uploads into the folder on screen (DRIVE.md).
     let folder = match param("folder").map(|f| f.parse::<i64>()) {
         None => None,
-        Some(Ok(id))
-            if super::drive_tree::live_folder(&db, super::drive_tree::Owner::Member(uid), id)
-                .await? =>
-        {
-            Some(id)
-        }
+        Some(Ok(id)) if live_folder(&db, Owner::Member(uid), id).await? => Some(id),
         Some(_) => return Ok(AppError::not_found().into_response()),
     };
     let freed = replaced.as_ref().map_or(0, |(_, _, size)| *size);
-    if used(&db, uid).await? - freed + declared as i64 > quota(&state, sess) {
+    if over_quota(used(&db, uid).await?, freed, declared, quota(&state, sess)) {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
-    if let Some(full) = crate::disk::refuse(&state, declared as u64) {
-        return Ok(full);
-    }
+    let room = crate::disk::reserve(&state, declared)?;
     // A member's live-file cap; a replacement isn't a new file (RS-111, D-47).
     if replaced.is_none() {
         let live: i64 = sqlx::query_scalar(
@@ -533,96 +398,87 @@ async fn api_upload(
             .into_response());
         }
     }
-    // One upload at a time per member, and at most four uploads streaming in at once (RS-111, D-47).
-    let Some(_slot) = UploadSlot::take(&state, uid) else {
-        return Ok(AppError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "one upload at a time, please",
-        )
-        .into_response());
-    };
-    let _permit = state
-        .0
-        .upload_bodies
-        .acquire()
-        .await
-        .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
     let key = n3xu5_store::keys::file(uid);
-    let Streamed::Read(up) = stream_to_store(
-        &state,
-        Namespace::Files,
-        &key,
-        req.into_body(),
-        declared,
-        |_| {},
-    )
-    .await?
-    else {
-        return Ok(too_big());
+    let ns = Namespace::Files;
+    let up = stream_to_store(&state, ns, &key, req.into_body(), declared, room, |_| {}).await?;
+    let Some(up) = up.filter(|up| up.written() >= 16) else {
+        return Ok(too_big(&state));
     };
-    if up.written() < 16 {
-        return Ok(too_big());
-    }
     // Keep the check after reading too: the real length is what's stored (RS-111).
-    if used(&db, uid).await? - freed + up.written() as i64 > quota(&state, sess) {
+    if over_quota(
+        used(&db, uid).await?,
+        freed,
+        up.written(),
+        quota(&state, sess),
+    ) {
         return Ok(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded").into_response());
     }
-    let size = finish(up).await?;
+    let r2_key = key.as_str().to_string();
     if let Some((id, old_key, _)) = replaced {
-        // With `if=`, the row must still point at the object the version was made from. One
-        // upload at a time per member already keeps two saves apart; this also covers the file
-        // being trashed or purged while the body streamed in.
-        let done = sqlx::query(
-            "UPDATE user_files SET r2_key = ?, name_ct = ?, size = ?, uploaded_at = unixepoch()
-             WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND (?6 = 0 OR r2_key = ?7)",
-        )
-        .bind(key.as_str())
-        .bind(&name)
-        .bind(size)
-        .bind(id)
-        .bind(uid)
-        .bind(i64::from(expected.is_some()))
-        .bind(&old_key)
-        .execute(&db)
-        .await?
-        .rows_affected();
-        if done == 0 {
-            let _ = state.store().await.delete(Namespace::Files, &key).await;
-            let now: Option<String> = sqlx::query_scalar(
-                "SELECT r2_key FROM user_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        let new = version(&r2_key);
+        let store = state.store().await;
+        let kept = keep(&state, ns, &key, up, slot, async move |db, size| {
+            // With `if=`, the row must still point at the object the version was made from. One
+            // upload at a time per member already keeps two saves apart; this also covers the
+            // file being trashed or purged while the body streamed in.
+            let done = sqlx::query(
+                "UPDATE user_files SET r2_key = ?, name_ct = ?, size = ?, uploaded_at = unixepoch()
+                 WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND (?6 = 0 OR r2_key = ?7)",
             )
+            .bind(&r2_key)
+            .bind(&name)
+            .bind(size)
             .bind(id)
             .bind(uid)
-            .fetch_optional(&db)
-            .await?;
-            return Ok(match now {
-                Some(k) => stale(&version(&k)),
-                None => AppError::not_found().into_response(),
-            });
+            .bind(i64::from(expected.is_some()))
+            .bind(&old_key)
+            .execute(&db)
+            .await?
+            .rows_affected();
+            // The row now points at the new object; the old one goes (a missing one isn't an error).
+            if done > 0
+                && let Ok(k) = Key::parse(&old_key)
+            {
+                let _ = store.delete(ns, &k).await;
+            }
+            Ok((done > 0).then_some(()))
+        })
+        .await?;
+        if kept.is_some() {
+            return Ok(json(
+                StatusCode::OK,
+                format!("{{\"ok\":true,\"id\":{id},\"replaced\":true,\"version\":\"{new}\"}}"),
+            ));
         }
-        // The row now points at the new object; the old one goes (a missing one isn't an error).
-        if let Ok(k) = Key::parse(&old_key) {
-            let _ = state.store().await.delete(Namespace::Files, &k).await;
-        }
-        return Ok(json(
-            StatusCode::OK,
-            format!(
-                "{{\"ok\":true,\"id\":{id},\"replaced\":true,\"version\":\"{}\"}}",
-                version(key.as_str())
-            ),
-        ));
+        let now: Option<String> = sqlx::query_scalar(
+            "SELECT r2_key FROM user_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .bind(uid)
+        .fetch_optional(&db)
+        .await?;
+        return Ok(match now {
+            Some(k) => stale(&version(&k)),
+            None => AppError::not_found().into_response(),
+        });
     }
-    let id = sqlx::query(
-        "INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at, folder_id) VALUES (?, ?, ?, ?, unixepoch(), ?)",
-    )
-    .bind(uid)
-    .bind(key.as_str())
-    .bind(&name)
-    .bind(size)
-    .bind(folder)
-    .execute(&db)
+    let id = keep(&state, ns, &key, up, slot, async move |db, size| {
+        // A big file takes a while: if its folder went meanwhile, it lands beside it.
+        let folder = still_there(&db, Owner::Member(uid), folder).await?;
+        let row = sqlx::query(
+            "INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at, folder_id) VALUES (?, ?, ?, ?, unixepoch(), ?)",
+        )
+        .bind(uid)
+        .bind(&r2_key)
+        .bind(&name)
+        .bind(size)
+        .bind(folder)
+        .execute(&db)
+        .await?;
+        Ok(Some(row.last_insert_rowid()))
+    })
     .await?
-    .last_insert_rowid();
+    .unwrap_or_default();
     Ok(json(StatusCode::OK, format!("{{\"ok\":true,\"id\":{id}}}")))
 }
 
@@ -653,13 +509,13 @@ async fn api_download(
         return Ok(AppError::not_found().into_response());
     };
     let key: String = sqlx::Row::try_get(&row, "r2_key")?;
-    let obj = match Key::parse(&key) {
-        Ok(k) => state
-            .store()
-            .await
-            .get_stream(Namespace::Files, &k)
-            .await
-            .map_err(|e| AppError::Internal(format!("store: {e}")))?,
+    send_object(&state, &key).await
+}
+
+/// A stored file's ciphertext, streamed, as a download.
+pub(super) async fn send_object(state: &AppState, r2_key: &str) -> Result<Response, AppError> {
+    let obj = match Key::parse(r2_key) {
+        Ok(k) => state.store().await.get_stream(Namespace::Files, &k).await?,
         Err(_) => None,
     };
     let Some((size, stream)) = obj else {

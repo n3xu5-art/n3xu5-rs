@@ -95,6 +95,18 @@ pub(super) async fn live_folder(db: &SqlitePool, o: Owner, id: i64) -> Result<bo
         .is_some())
 }
 
+/// `folder`, or the root if it has gone.
+pub(super) async fn still_there(
+    db: &SqlitePool,
+    o: Owner,
+    folder: Option<i64>,
+) -> Result<Option<i64>, AppError> {
+    Ok(match folder {
+        Some(id) if live_folder(db, o, id).await? => Some(id),
+        _ => None,
+    })
+}
+
 /// The target folder of a request: `Ok(Some(None))` is the root, `Ok(None)` an unknown folder
 /// (a 404 for the caller).
 pub(super) async fn target(

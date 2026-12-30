@@ -14,7 +14,8 @@ cargo run -p n3xu5-app --example playground      # the server; it prints how to 
 ```
 
 The website ran without a real browser: its scripts ran in Node, and a print tool drew the pages. Colors, words and
-sequence are correct in these pictures. Animations, the pointer and Tor Browser were not tried.
+sequence are correct in these pictures. After that, CI started to use the website in Firefox and in Chrome, with
+scripts on and with scripts off (§4). Nobody has tried Tor Browser itself.
 
 ## 1. The rules
 
@@ -131,7 +132,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | | Website | App | State | Next, or why | Code |
 |---|---|---|---|---|---|
 | Folders, names, sizes, dates | yes | yes | same | | `/drive` `/api/drive/list` `Ask::Drive` |
-| A page for a browser with scripts off | yes | none | on purpose | the app has no scripts | `/files` `/api/files/trash` `/api/files/restore` |
+| A page for a browser with scripts off | yes; mail and Drive say so when scripts are off | none | on purpose | the app has no scripts | `/files` `/api/files/trash` `/api/files/restore` |
 | New folder, rename, move | yes; also by dragging a row | yes, from the menu | same | | `/api/drive/folders` `/api/drive/rename` `/api/drive/move` `Ask::NewFolder` `Ask::Rename` `Ask::Move` |
 | Upload | files and folders, by a button or a drop; no bar, no stop | files only, by a button or a drop; a bar and a stop | gap | W-7 for folders in the app, W-8 for the bar | `/api/files` `Ask::ChooseFiles` `Ask::Upload` |
 | Files larger than one upload | refused, with the limit | go in parts, and continue after a break | gap | W-11 | |
@@ -175,3 +176,8 @@ website imports `REPLY` from `/words.mjs`. The check fails when only one side us
 when a button has a name of its own that is not in this document in quotes. So a new button on one side needs a line.
 
 It reads the app, and the pages for mail, calendar and Drive. It does not see a new field or a new sentence.
+
+`scripts/browser.mjs` uses the website in Firefox and in Chrome, as a member does, and CI runs it on each pull request.
+With scripts on, it signs in, opens the keys, reads a message, makes an event, and gives a file a new name, puts it in
+the trash and brings it back. With scripts off, it signs in, makes an event, and gets its messages and files as
+downloads. It fails if a control has no name for a screen reader. CI keeps the pictures of each run.

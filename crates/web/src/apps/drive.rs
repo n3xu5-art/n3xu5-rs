@@ -45,7 +45,7 @@ async fn module() -> Response {
         .into_response()
 }
 
-const SHELL: &str = "<div class=\"drive\" id=\"drive\">
+const SHELL: &str = "<noscript><style>#drive{display:none}</style></noscript><div class=\"drive\" id=\"drive\">
 <aside class=\"drive-side\">
 <div class=\"drive-new\"><button id=\"new-btn\" type=\"button\" aria-haspopup=\"true\" aria-expanded=\"false\">+ new</button>
 </div>

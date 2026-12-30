@@ -113,6 +113,37 @@ jobs:
           CARGO_TERM_COLOR: never
         run: scripts/tree-check.sh
 
+  # Mail, Drive and the calendar in real browsers, with scripts on and off (scripts/browser.mjs).
+  # The runner's image has the browsers and their drivers.
+  browser:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libwayland-dev libxkbcommon-dev
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: build
+        run: cargo build -p n3xu5-app --example playground
+      - name: use the website
+        run: |
+          failed=0
+          for how in "firefox on" "firefox off" "chrome on" "chrome off"; do
+            node scripts/browser.mjs target/debug/examples/playground $how pictures || failed=1
+          done
+          exit $failed
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: website-pictures
+          path: pictures
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15

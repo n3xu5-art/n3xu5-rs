@@ -409,17 +409,22 @@ impl App {
     }
 }
 
+/// A page whose work is done by scripts says this in a browser that has them off, such as Tor
+/// Browser at its safest level.
+const NO_SCRIPTS: &str = "<noscript><p class=\"note\">Scripts are off in this browser, so it can't open your keys here. You can download your messages in <a href=\"/mail\">mail</a> and your files in <a href=\"/files\">files</a>, and open them with your own tools. To get the pages that need no scripts each time, press \"disable JavaScript\" in <a href=\"/account\">account</a>.</p></noscript>";
+
 /// Encryption with nothing to set up (D-27, D-32, `/unlock.mjs`). A member with no keys yet
 /// gets them made in the browser; one with keys has them opened from this device without a
 /// prompt, so the form below only ever appears on a device that doesn't hold them.
 pub fn unlock_panel(sess: &Session) -> String {
     if sess.data_pubkey.as_deref().is_none_or(str::is_empty) {
-        return "<div class=\"panel\" id=\"unlock\" data-state=\"setup\" role=\"status\"></div>
+        return format!(
+            "{NO_SCRIPTS}<div class=\"panel\" id=\"unlock\" data-state=\"setup\" role=\"status\"></div>
 <script src=\"/unlock.mjs\" type=\"module\"></script>"
-            .to_string();
+        );
     }
     format!(
-        "<div class=\"panel\" id=\"unlock\" data-state=\"locked\" hidden>
+        "{NO_SCRIPTS}<div class=\"panel\" id=\"unlock\" data-state=\"locked\" hidden>
 <div id=\"unlock-form\" hidden>
 <p>This device doesn't have your encryption keys yet.</p>
 <label for=\"unlock-pass\">your password</label>

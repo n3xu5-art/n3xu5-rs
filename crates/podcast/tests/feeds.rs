@@ -585,11 +585,11 @@ fn letters_of_old_feeds() {
         let head = format!("<?xml version=\"1.0\" encoding=\"{name}\"?><rss><channel><title>");
         parse(&[head.as_bytes(), b, b"</title></channel></rss>"].concat()[..]).map(|f| f.title)
     };
-    assert_eq!(old("ISO-8859-1", b"Caf\xe9 \x96 x").unwrap(), "Café – x");
+    assert_eq!(old("ISO-8859-1", b"\xe9t\xe9 \x96 x").unwrap(), "été – x");
     assert_eq!(old("windows-1252", b"\x80 5").unwrap(), "€ 5");
     assert_eq!(old("utf-8", "Café".as_bytes()).unwrap(), "Café");
     // Wrong bytes cost those letters, not the show.
-    assert_eq!(old("UTF-8", b"Caf\xe9!").unwrap(), "Caf\u{fffd}!");
+    assert_eq!(old("UTF-8", b"\xe9t\xe9!").unwrap(), "\u{fffd}t\u{fffd}!");
     assert_eq!(old("shift_jis", b"x").unwrap_err(), Bad::Letters);
     let bom = [b"\xef\xbb\xbf".as_slice(), FULL.as_bytes()].concat();
     assert_eq!(parse(&bom[..]).unwrap(), read(FULL));

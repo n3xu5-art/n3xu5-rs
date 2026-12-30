@@ -6,8 +6,8 @@ server. Nova: *"Start the design"*, for the page in n3xu5. Then: *"And plan to i
 down the road a bit"*, *"And support podcast publishing thru n3xu5 and in webcraft"*, and *"If anyone is using hella bandwidth start
 prompting them gently for donos"*.
 
-**Status:** design. Nothing is built. The build starts after Nova reads this file. Two separate reviews on
-2026-12-30 found faults, and they are corrected here.
+**Status:** the build started on 2026-12-30, after Nova chose "Direct, with a switch" for the sound (§16, choice 1). All parts are off until P-9.
+Built: P-1 (`crates/web/src/net.rs`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
 
 | File | What it is about |
 |---|---|
@@ -120,14 +120,14 @@ and stops at 16 MiB of result), and 64 for one picture that is made smaller.
 
 ### 4.3 Safe reads
 
-`crate::net::public_client` is the start: it connects only to public addresses. **We found one gap in it.** It examines the
-addresses that a *name* gives. For an address with numbers (`http://127.0.0.1/`), the HTTP library does not ask for a name, and the client connects
-(tested on 2026-12-30). The one caller of today, the search for mail keys, refuses such addresses itself, so there is no hole now. Part P-1 closes the gap in the client.
+`crate::net::Outside` is the only way to a server that a member or a feed chose. It connects only to public addresses. **Until 2026-12-30 it had a gap.** It examined the
+addresses that a *name* gives. For an address with numbers (`http://127.0.0.1/`), the HTTP library does not ask for a name, and the client connected.
+The one caller of that day, the search for mail keys, refused such addresses itself, so there was no hole. P-1 closed the gap: `Outside` examines each address and each redirect, and does not give its HTTP client to other code.
 
 | Rule | Value |
 |---|---|
 | Address | `http` or `https`, a DNS name, port 80 or 443. No numbers as a host, no name without a dot |
-| Not permitted as a target | our own host names, the public address of the box, and all special ranges. P-1 adds the IPv6 ranges that `is_public` does not have yet: 6to4, Teredo, site-local and IPv4-compatible |
+| Not permitted as a target | our own host names, the public address of the box, and all special ranges. For IPv6, only `2000::/3` is permitted, without 6to4, Teredo and the ranges for documents |
 | Name and password in the address | only for a private feed. They go only to the first host |
 | Redirects | 5 for a feed, 10 for sound. The server examines each new address with all rules of this table. A redirect from `https` to `http` is refused |
 | Time, for text and pictures | 10 seconds for the first byte, 30 seconds in total |
@@ -459,7 +459,7 @@ publisher, who sees your IP address. If you choose Hide my address, the sound pa
 
 | # | Choice | In this design | The other way |
 |---|---|---|---|
-| 1 | **For Nova:** who gets the sound from the publisher | The listener, with "Hide my address" | Our server for all, with a switch to go direct. Better against publishers, but we then see what plays, and small shows lose downloads in their numbers |
+| 1 | Who gets the sound from the publisher (Nova, 2026-12-30: "Direct, with a switch") | The listener, with "Hide my address" | Our server for all, with a switch to go direct. Better against publishers, but we then see what plays, and small shows lose downloads in their numbers |
 | 2 | The source of search (made by Claude) | Our own copy of the public file | An API with an account. Fresher, but the other side sees each search |
 | 3 | Feeds in memory only (Claude) | Yes | On the disk. Faster after a restart, but it shows what people here read |
 | 4 | Sealed records and not one row for each show (Claude) | Yes | Rows. Smaller saves, but the server sees how many shows and favorites a member has |

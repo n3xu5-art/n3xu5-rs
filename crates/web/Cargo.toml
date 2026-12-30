@@ -23,6 +23,7 @@ n3xu5-site = { workspace = true }
 n3xu5-pgp = { workspace = true }
 n3xu5-store = { workspace = true }
 axum = { workspace = true }
+flate2 = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 askama = { workspace = true }

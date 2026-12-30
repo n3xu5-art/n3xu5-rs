@@ -84,6 +84,8 @@ pbkdf2 = "0.13.0"
 sha2 = "0.11.1"
 # crates/store signs its requests to an S3 store with it (already in the tree via hkdf).
 hmac = "0.13.0"
+# What other servers send packed, and the copies of feeds in memory (PODCASTS.md §4; already in the tree).
+flate2 = "1.1.10"
 sha1 = "0.11.0"
 subtle = "2.6.1"
 # RS-35: ES256 ID tokens (already in the tree via rPGP)

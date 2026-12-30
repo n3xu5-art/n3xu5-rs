@@ -278,6 +278,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "sealed_events",     // 0049
     "remote_objects",    // 0050
     "storage_usage",     // 0051
+    "podcast_blocks",    // 0052
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

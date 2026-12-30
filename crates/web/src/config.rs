@@ -92,9 +92,31 @@ pub struct Config {
     /// Members' own Jellyfin servers at `media.<handle>.<co-op>` (MEDIA-LINKS.md). Absent: off,
     /// and `/watch` is a 404.
     pub media: Option<MediaConfig>,
+    /// The page to find and play podcasts (PODCASTS.md). Absent: off, and `/podcasts` is a 404.
+    pub podcasts: Option<PodcastsConfig>,
     /// Every other limit, by area (`limits.rs`). Each defaults to its old fixed value.
     #[serde(default)]
     pub limits: crate::limits::Limits,
+}
+
+/// `[podcasts]`: the podcast page. Being there turns it on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PodcastsConfig {
+    /// The index for search that `deploy/podcasts-index.sh` makes. Default:
+    /// `<data_dir>/podcasts/index.db`. Without the file, the page has no search.
+    #[serde(default)]
+    pub index: Option<PathBuf>,
+    /// The most memory for the copies of feeds. Default: 128 MiB.
+    #[serde(default = "default_podcasts_cache")]
+    pub cache_bytes: usize,
+    /// This server's own public addresses. A feed that leads to one is refused.
+    #[serde(default)]
+    pub own_addresses: Vec<std::net::IpAddr>,
+}
+
+fn default_podcasts_cache() -> usize {
+    128 << 20
 }
 
 /// `[media]`: links to members' own Jellyfin servers. Being there turns them on.
@@ -632,6 +654,9 @@ pub struct RateLimits {
     /// Sign-ins started at a member's Jellyfin link, per client IP (MEDIA-LINKS.md §4).
     #[serde(rename = "RL_MEDIA_SIGN_IN", default = "default_media_sign_in_limit")]
     pub media_sign_in: Limit,
+    /// Searches and shows opened on the podcast page, per member (PODCASTS.md).
+    #[serde(rename = "RL_PODCASTS", default = "default_podcasts_limit")]
+    pub podcasts: Limit,
     /// Outbound mail from a member slowed by abuse reports (`abuse`).
     #[serde(rename = "RL_SLOWED", default = "default_slowed_limit")]
     pub slowed: Limit,
@@ -665,6 +690,14 @@ fn default_drop_take_limit() -> Limit {
 fn default_media_sign_in_limit() -> Limit {
     Limit {
         limit: 20,
+        period: 60,
+    }
+}
+
+/// 60 a minute per member.
+fn default_podcasts_limit() -> Limit {
+    Limit {
+        limit: 60,
         period: 60,
     }
 }
@@ -740,6 +773,7 @@ impl Default for RateLimits {
             drop_kib: default_drop_kib_limit(),
             drop_take: default_drop_take_limit(),
             media_sign_in: default_media_sign_in_limit(),
+            podcasts: default_podcasts_limit(),
             slowed: default_slowed_limit(),
         }
     }

@@ -7,7 +7,7 @@ down the road a bit"*, *"And support podcast publishing thru n3xu5 and in webcra
 prompting them gently for donos"*.
 
 **Status:** the build started on 2026-12-30, after Nova chose "Direct, with a switch" for the sound (§16, choice 1). All parts are off until P-9.
-Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`) and P-3 (`crates/web/src/podcasts/index.rs`, `deploy/podcasts-index.sh`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
+Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`), P-3 (`crates/web/src/podcasts/index.rs`, `deploy/podcasts-index.sh`) and P-4 (`crates/web/src/podcasts/feeds.rs`, `crates/web/src/apps/podcasts.rs`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
 
 | File | What it is about |
 |---|---|
@@ -109,8 +109,11 @@ would show what the members follow.
 
 - A copy is fresh for one hour, or longer if the feed says so (`Cache-Control`, `<ttl>`), up to one day.
 - After that, the server asks with `If-None-Match` and `If-Modified-Since`, so that an unchanged feed sends no text again.
-- It obeys `Retry-After`. After an error, it waits longer each time, up to one day, and shows the old copy with its date.
-- It reads 8 feeds at a time, 2 from one host, and 4 for one IP address. The page shows each show when it arrives.
+- It obeys `Retry-After`, in seconds or as a date. After an error, it waits longer each time, up to one day, and shows the old copy with its date.
+- It reads at most 16 feeds of up to 4 MiB at the same time. Only a feed that is larger is read again, with a limit of 32 MiB, one at a time. So slow large feeds do not hold up the others.
+- One member can wait for at most 4 pages at the same time, and open 60 in a minute (`RL_PODCASTS`).
+- If many members open the same show at the same moment, the server reads the feed one time, and all of them get the answer.
+- From P-5b, a page asks for many shows at the same time. Then the server also reads at most 2 feeds from one host and 4 for one IP address, and the page shows each show when it arrives.
 - It says who it is: `n3xu5-podcasts/1` with the address of the site.
 - If a feed moved (301, or `itunes:new-feed-url`), the server follows, and the lists get the new address at the next visit.
 - A show that n3xu5 publishes itself (`PODCAST-PUBLISHING.md`) comes from the database and not from the network, because our own host names are not a permitted target.
@@ -119,8 +122,15 @@ would show what the members follow.
 each are 1,250 KB, or 700 KB packed (measured on made-up text). The page gets the 100 newest episodes, approximately 70 KB packed, and older ones
 when the member asks. After a restart, the memory is empty.
 
-**The most memory it can use:** 128 MiB for the copies. For each feed that is read at this moment, at most 32 MiB for one very long text and 16 MiB for the result, and most
-feeds need less than 2 MiB. P-4a gives all reads together one limit of 128 MiB, and a feed that does not fit waits. A picture that is made smaller needs 64 MiB, one at a time.
+**The most memory it can use,** all together 288 MiB:
+
+| For | Limit |
+|---|---|
+| The copies, with the marks (`ETag`) of the publishers | 128 MiB |
+| Feeds that are on their way here | 16 of 4 MiB, and one of 32 MiB: 96 MiB |
+| Feeds that are read or shown at this moment | 64 MiB. The worst feed of 4 MiB needs 38 MiB in the reader (measured), and counts as 32 |
+
+A feed that does not fit waits. Most feeds need less than 2 MiB. A picture that is made smaller (P-8) needs 64 MiB, one at a time.
 
 ### 4.3 Safe reads
 
@@ -142,7 +152,9 @@ The one caller of that day, the search for mail keys, refused such addresses its
 | Each address that the page shows or opens | only `http` or `https`: notes, `funding`, `person`, the page of the episode, chapters, and `htmlUrl` in OPML |
 | Errors | no address of a feed in a log. The HTTP library puts the address in its errors, so our own errors replace them. This is correct at the usual log level (`info`). At `debug`, the library writes host names, so do not use `RUST_LOG=debug` on the box |
 
-Each request that makes our server connect to a different site is a POST and examines `Origin` (`origin_ok`). A GET never takes a feed address.
+Each request that makes our server connect to a different site is a POST and examines `Origin` (`origin_ok`), with one exception: the page of a show or an episode is a GET, so that it has an address that a
+member can keep. It takes only the number of a show in our own index, and it needs the sign-in. **`SameSite=Strict` is not sufficient here:** the pages of members (`bob.n3xu5.art`) are the same site, so a picture on such a page can send the cookie. Thus the server
+refuses these pages if the browser says that they are not opened as a page (`Sec-Fetch-Dest`) or are only prepared (`Sec-Purpose`). "Sign out" has the same rule since P-4, because a feed can give the address of "sign out" as its sound. A GET never takes a feed address.
 
 The parser (`quick-xml`, already in our tree) goes in a new crate, `crates/podcast`. It has no network and no disk, and it also builds for WebAssembly.
 The desktop app uses the same crate.
@@ -432,10 +444,10 @@ Each part is one pull request, with its tests. The page is off until P-9.
 | **P-1** | Safe reads in `net.rs` (§4.3), and the gap for addresses with numbers | A test server tries each rule: private addresses as a name, as a number, in IPv6 and after a redirect, a slow answer, an endless answer, a packed file that becomes very large. No address is in the log |
 | **P-2** | `crates/podcast`: feed, notes, chapters, transcripts | Feeds like those of different publishers, with made-up words, give the correct result. Broken and hostile files give an error, never a stop. No tag and no `javascript:` address from a feed reaches the page |
 | **P-3** | The index: the script, `n3x podcasts index`, search | A damaged file or a small file does not replace the old one. A search with each special character of FTS5 works. Size and time measured on a made-up file of the same form; on the real one before P-9 |
-| **P-4a** | The feed service: memory, limits, pass, config | Two members share one read. The disk and the log have no show name. The memory stays below its limit with hostile feeds |
+| **P-4a** | The feed service: memory, limits, config | Two members share one read. The disk and the log have no show name. The memory stays below its limit with hostile feeds |
 | **P-4b** | The pages without JavaScript: search, show, episode, player, block list | §2's third column works, except chapters, transcripts and private feeds, which come later. Nothing goes to a publisher before play |
 | **P-5a** | Sealed records, the podcast key, the public format | Two devices that save at the same time lose nothing. A record does not open under a different name. The browser and `crates/client` open the same test data. A key change that stops at each step loses nothing. **Separate review of the seal and the key change** |
-| **P-5b** | Follow, new, favorites, queue | All by keyboard and screen reader. `tests/operator_blind.rs` finds no mark of the test |
+| **P-5b** | Follow, new, favorites, queue. The pass (§8) and the limits for one host and one IP address, which this page is the first to need | All by keyboard and screen reader. `tests/operator_blind.rs` finds no mark of the test |
 | **P-5c** | Private feeds, OPML | The log has no secret address after a fault. The import of an export gives the same list |
 | **P-6** | The full player: places, speed, timer, chapters, transcripts, phone buttons | A screen reader reads each control. The place moves from one device to a second one |
 | **P-7** | "Hide my address" and saving through n3xu5. Then, in a pull request of its own, save to Drive | A ticket of a different member and an old ticket are refused. A web page as an answer is refused. Nothing is on the disk or in Caddy's log after a stream |

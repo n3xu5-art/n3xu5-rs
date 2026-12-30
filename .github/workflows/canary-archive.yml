@@ -66,6 +66,7 @@ jobs:
             git worktree add -q --detach "$kept" HEAD
           fi
           # What came to main by hand: a key, or a canary that was lost.
+          rm -f "$kept"/static/canary/*.lost
           cp -rn static/canary/. "$kept/static/canary/"
           cp static/canary/keys/*.asc "$kept/static/canary/keys/"
           scripts/canary-keep.sh https://n3xu5.art "$kept/static/canary"

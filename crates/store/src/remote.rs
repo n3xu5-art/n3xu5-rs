@@ -60,7 +60,11 @@ pub struct Bucket {
     pub key: String,
     /// Refuse to write or hide, whatever the key may do: for a copy of the server (a restore test).
     pub read_only: bool,
+    /// The longest one part may take to go, or one answer to say nothing: [`PATIENCE`], but for tests.
+    pub patience: Duration,
 }
+
+pub const PATIENCE: Duration = Duration::from_secs(120);
 
 impl std::fmt::Debug for Bucket {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -90,9 +94,9 @@ impl Remote {
         let options = ClientOptions::new()
             .with_allow_http(local)
             .with_connect_timeout(Duration::from_secs(10))
-            // A large object takes as long as it takes; what may not last is silence.
+            // A large object takes as long as it takes.
             .with_timeout_disabled()
-            .with_read_timeout(Duration::from_secs(60));
+            .with_read_timeout(b.patience);
         let s3 = AmazonS3Builder::new()
             .with_endpoint(&b.endpoint)
             .with_region(&b.region)
@@ -102,7 +106,10 @@ impl Remote {
             .with_client_options(options)
             .with_retry(RetryConfig {
                 max_retries: 3,
-                retry_timeout: Duration::from_secs(30),
+                // Counted from the start of a request, a download's to its end: a member with a slow
+                // connection takes hours, and the rest is still asked for if it breaks then. What
+                // ends a hopeless one is `max_retries`, well before a signature is too old.
+                retry_timeout: Duration::from_secs(24 * 3600),
                 ..RetryConfig::default()
             })
             // DeleteObjects asks for the right to delete versions, which our key doesn't have.
@@ -115,8 +122,8 @@ impl Remote {
         })
     }
 
-    /// Seal the `size` bytes of `plain` and store them at `name`. Nothing is at `name` unless this
-    /// returns `Ok`, or the connection went just as it finished: hide it after an error.
+    /// Seal the `size` bytes of `plain` and store them at `name`. After an error the object may be
+    /// there all the same, or still come: hide it.
     pub async fn put(
         &self,
         name: &Name,
@@ -168,13 +175,10 @@ impl Remote {
         }
     }
 
-    /// Hide the object at `name`. One that isn't there is no error.
+    /// Hide the object at `name`. S3 says yes for one that isn't there; "not found" is the bucket.
     pub async fn hide(&self, name: &Name) -> Result<(), StoreError> {
         self.may_write()?;
-        match self.s3.delete(&Path::from(name.as_str())).await {
-            Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
-            Err(e) => Err(e.into()),
-        }
+        Ok(self.s3.delete(&Path::from(name.as_str())).await?)
     }
 
     pub fn read_only(&self) -> bool {
@@ -315,6 +319,7 @@ mod tests {
             key_id: "the-key-id".into(),
             key: "the-secret".into(),
             read_only: false,
+            patience: PATIENCE,
         };
         let shown = format!(
             "{b:?} {:?} {:?}",

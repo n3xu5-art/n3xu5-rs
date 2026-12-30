@@ -85,6 +85,7 @@ impl FakeB2 {
             key_id: "key-id".into(),
             key: "key-secret".into(),
             read_only: false,
+            patience: n3xu5_store::remote::PATIENCE,
         }
     }
 
@@ -219,6 +220,8 @@ impl FakeB2 {
                 let Some(parts) = bin.unfinished.remove(&id) else {
                     return refuse(StatusCode::NOT_FOUND, "NoSuchUpload");
                 };
+                let listed = body.windows(12).filter(|w| w == b"<PartNumber>").count();
+                assert_eq!(listed, parts.len(), "every part is named, once");
                 let last = parts.len().saturating_sub(1);
                 if parts.values().take(last).any(|p| p.len() < LEAST_PART) {
                     return refuse(StatusCode::BAD_REQUEST, "EntityTooSmall");

@@ -146,9 +146,37 @@ async fn a_short_failure_is_tried_again() {
 }
 
 #[tokio::test]
+async fn a_part_or_a_download_that_goes_quiet_is_asked_for_again() {
+    let b2 = FakeB2::start().await;
+    let r = Remote::new(&n3xu5_store::remote::Bucket {
+        patience: Duration::from_secs(1),
+        ..b2.bucket()
+    })
+    .unwrap();
+    let (name, key, f) = (Name::generate(), ObjectKey::generate(), file(1000));
+    b2.fail(Method::PUT, Fault::Slow(Duration::from_secs(20)));
+    put(&r, &name, &key, &f).await.unwrap();
+    b2.fail(Method::GET, Fault::Slow(Duration::from_secs(20)));
+    assert!(get(&r, &name, &key, 1000).await.unwrap().unwrap() == f);
+}
+
+#[tokio::test]
+async fn hiding_in_a_bucket_that_is_not_there_is_an_error() {
+    let b2 = FakeB2::start().await;
+    let r = Remote::new(&n3xu5_store::remote::Bucket {
+        bucket: "mistyped".into(),
+        ..b2.bucket()
+    })
+    .unwrap();
+    let e = r.hide(&Name::generate()).await.unwrap_err();
+    assert!(e.is_the_store(), "{e}");
+}
+
+#[tokio::test]
 async fn an_upload_that_fails_leaves_no_parts() {
     let b2 = FakeB2::start().await;
     let (name, key) = (Name::generate(), ObjectKey::generate());
+    assert!(!StoreError::WrongLength.is_the_store());
     let broken = arriving(&file(12 * MIB))
         .chain(stream::iter([Err(StoreError::WrongLength)]))
         .boxed();

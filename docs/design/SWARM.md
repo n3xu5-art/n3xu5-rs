@@ -4,16 +4,19 @@
 volunteered by owner may have windows or mac and perpetual proprietary software we can timeshare), to contribute bandwidth, sharded storage, proxy
 throughput, compute, etc, to n3xu5 swarm. This should be an entirely voluntary process with no consequences for opting out at any time. Later when we
 formalize the co-op there should be some kind of metered repayment system."* Then: *"Bandwidth first"*. Then: *"A volunteered full control machine
-should attempt to be as operator blind as any other n3xu5 feature"*.
+should attempt to be as operator blind as any other n3xu5 feature"*. Then: *"Build it as an optional feature of all n3xu5 native products. Default to
+installing plain n3xu5 without swarm capability and treat swarm as a DLC, unless a user specifically opts for the package/installer version that already
+includes swarm functionality"*.
 
-**Status:** design. Nothing is built. It comes after the work that makes the website and the app the same. §13 has the first small version. §12 has the questions for a lawyer. §13 says for each level what holds it back.
+**Status:** Nova said to build the first small version (2026-12-30). §13 has its parts, and §16 says how it is an add-on. §12 has the questions for a lawyer. §13 says for each level what holds it back.
 
-**Words.** The **owner** is the person whose computer helps. The **operator** is a person who runs n3xu5's server. A **node** is the part of the native
-app that helps. A **member** is a person whose files, traffic or work the node helps with.
+**Words.** The **owner** is the person whose computer helps. The **operator** is a person who runs n3xu5's server. A **node** is the program
+that helps. It is a part of the **swarm add-on**, not of the app. A **member** is a person whose files, traffic or work the node helps with.
 
 ## 1. The answer in short
 
-1. **The native app is the node.** It is off until the owner turns it on. Each thing has its own switch and its own limits. The website has no node.
+1. **Swarm is an add-on.** The normal n3xu5 app has no swarm code. A person adds swarm, or chooses the download that includes it (§16). Also then, it is off until
+   the owner turns it on. Each thing has its own switch and its own limits. The website has no node.
 2. **The first thing is bandwidth, for our own signed files.** A bad node cannot change them. No data of a member is in the files, but the owner sees the address of each person who gets one.
 3. **The second thing is a direct path between members' devices**, and a sealed relay when there is no direct path. This takes real traffic off our server.
 4. **A node never sends traffic to the open internet for another person.** That traffic looks as if it comes from the owner's home.
@@ -52,10 +55,13 @@ This is important for the order of the work and for the promises that we make.
 | [IPFS](https://docs.ipfs.tech/concepts/privacy-and-encryption) | A file has its hash as its name | A public table that shows who has what |
 | Networks that sell home connections | A warning. [Google wrote in July 2026](https://cloud.google.com/blog/topics/threat-intelligence/google-continued-disruption-residential-proxy-networks) that attackers use them, that the owner's address gets the blame, and that attackers can reach other devices in the home | All of it. Our words must never sound like "money for your unused internet" |
 
-**The transport is [iroh](https://iroh.computer/blog/v1)** (1.0 since June 2026). It was already the plan for node to node (`00-RESTACK.md`). It is QUIC (RFC 9000) with
-TLS 1.3. A device has a key as its name, and the two sides find a direct path through home routers. We operate our own iroh relay, never a public one, because a
-relay sees who connects to whom. **The normal settings of iroh do not fit us.** They ask the router to open a port, use public relays, publish the key of the device at a different
-company, and give the private addresses of the home to the other side. We turn all of this off, and filter the addresses that we send and that we receive.
+**The transport of the first version is QUIC (RFC 9000) with TLS 1.3,** through the library `quinn`. A device has a new key as its name each time that it starts. Two devices find
+a direct path through home routers with the help of our meeting point: it sees the public address of each, and tells the two of each other at the same moment. If they do not find a direct path, there is none, and
+the app uses our server.
+
+**Why not [iroh](https://iroh.computer/blog/v1) now, as the first text of this design said.** We read its version 1.7.0 on 2026-12-30. It is good for devices that trust each other. But when two devices connect, it gives all private addresses
+of the home to the other side, and no setting stops this (`collect_local_addresses` in `src/socket.rs`; its filter is only for published addresses). It also needs a relay and brings more than 200 packages. A node for public files needs none of
+this. We look at it again for level 2, where a sealed relay is the purpose.
 
 **Not BitTorrent**, although version 2 is a good standard with SHA-256 pieces. A person with the name of a file can collect the addresses of all who
 have it. Also, Xfinity's rules name public torrent seeds as not permitted (§11). **Not `iroh-blobs`** now: its
@@ -65,10 +71,10 @@ have it. Also, Xfinity's rules name public torrent seeds as not permitted (§11)
 
 | Level | What the computer gives | Where it runs | When |
 |---|---|---|---|
-| **1. Public files** | Sends signed files of n3xu5 | In the app | First |
-| **2. Sealed relay** | Passes sealed traffic between two devices of members | In the app | Second |
-| **3. Storage** | Keeps sealed parts of files | In the app | After §7 |
-| **4. Small jobs** | Calculates on public input, or for a person that the owner chose (§8.5) | In the app, in a closed box (WebAssembly) | After level 3 |
+| **1. Public files** | Sends signed files of n3xu5 | In the add-on | First |
+| **2. Sealed relay** | Passes sealed traffic between two devices of members | In the add-on | Second |
+| **3. Storage** | Keeps sealed parts of files | In the add-on | After §7 |
+| **4. Small jobs** | Calculates on public input, or for a person that the owner chose (§8.5) | In the add-on, in a closed box (WebAssembly) | After level 3 |
 | **5. A spare computer** | All of it | Our own system, on an erased computer | Last |
 
 An owner can turn on each level without the others. "Proxy" in Nova's list is level 2. A way out to the open internet is not a level (§6).
@@ -95,19 +101,19 @@ The operator has separate limits against abuse, as Nova decided on 2026-12-23. F
 > **This computer helps n3xu5.** Now: 0.6 Mbit/s, to 2 people. This month: 3.1 of 10 GB. Kept here: 92 MB of n3xu5's own files.
 > [Stop, and remove everything]
 
-- A node runs only when the app is open. The app never starts by itself for this. A later version can offer that as its own switch.
+- A node runs only when a n3xu5 app or the window of swarm is open. Nothing starts by itself for this. A later version can offer that as its own switch.
 - A child's profile and an unfinished account cannot have a node. For other members under 18, see §12.
-- The website says in one line that the app can do this.
+- The website says in one line that there is an add-on for this.
 
 ## 5. How to leave
 
 "Stop, and remove everything" does this at once, also without internet:
 
 1. It ends all connections.
-2. It deletes the kept data, the key of the node and the counts. One number stays on the computer until the month ends: the data that went out. Without it, off and on again would start the monthly limit at zero.
+2. It deletes the kept data, the key of the node and the counts. One number stays on the computer until the month ends: the data that went in and out. Without it, off and on again would start the monthly limit at zero. To remove the add-on deletes this number too (§16).
 3. It turns all switches off. The app does not ask why, does not ask again, and does not show a reminder.
 
-A person can also close the app, pull the plug or remove the app. These are correct ways to leave. For levels 1 and 2, the server forgets a node 10 minutes after its last sign.
+A person can also close the app, pull the plug or remove the add-on. These are correct ways to leave. For levels 1 and 2, the meeting point forgets a node when its connection ends, or 30 seconds after its last sign.
 For storage (§7), the database must keep the random key of the node, its parts and the day of its last sign until 7 days after it leaves. Backups keep this longer.
 
 **No consequences** means these rules, and each gets a test:
@@ -123,7 +129,7 @@ There are two operators here: the admin of n3xu5, and the owner of the computer.
 
 | Work | The admin of n3xu5 sees | The owner of the node sees | How | What stays visible |
 |---|---|---|---|---|
-| **Public files** | That a node with a random key is on, and its address, in memory for 10 minutes. Our relay sees the same while the node is connected. We do not ask or store whose it is | Which public file goes to which address, and when | The node's key is new each day and is not connected to the account. The request to the meeting point has the pass that is the same for all members (`PODCASTS.md` §8), not the sign-in | The two addresses see each other. The owner learns that a person at this address uses n3xu5, and which version. An admin who changes the server can find whose node it is, because the owner signs in from the same address |
+| **Public files** | That a node with a random key is on, and its address, in memory, while the node is connected. We do not ask or store whose it is | Which public file goes to which address, and when | The node's key is new at each start and is not connected to the account. The request to the meeting point has the pass that is the same for all members (`PODCASTS.md` §8), not the sign-in | The two addresses see each other. The owner learns that a person at this address uses n3xu5, and which version. An admin who changes the server can find whose node it is, because the owner signs in from the same address |
 | **Direct path** | That two devices look for each other, and their addresses, in memory | Not a node of a third person. The two sides see each other's address, the times and the sizes | End-to-end encryption between the two. Both say yes first | Where the other person is connected |
 | **Sealed relay** | That two devices look for each other, in memory. Not what they send | Two addresses, the times and the sizes. Not the content, and no names | The two devices have their own end-to-end encryption inside the relay | That these two addresses talk. In a small group, the owner can guess who |
 | **Storage** | As today: owner, size and time of a file. New, also on the disk and in backups: which node has which part, and which nodes belong together | Random names, sealed parts of one size, and when somebody asks | The member's app seals the file. The server seals it again with a new key for each file (`STORAGE.md` §4), and then cuts it | How much the node keeps. A bad owner can keep a deleted part. Its key is gone from the server at once, and from our backups when the last one ends |
@@ -137,8 +143,8 @@ would write to the owner. A person who wants to help with that can run Tor's [Sn
 not an exit. We do not make our own.
 
 **Addresses of homes.** An address shows the provider and the approximate place. A public file that comes from a node shows the downloader's address to the owner, and the owner's to the downloader. So this needs a yes
-from **both** sides. The app gets files from nodes only if its user turned on "Also get n3xu5's files from other members". Without it, the
-app uses our server, as today.
+from **both** sides. A computer gets files from nodes only if swarm is installed and its user turned on "Also get n3xu5's files from other members". Without it, the
+app uses our server. The normal app cannot get files from nodes at all.
 
 **What no design here fixes.** We make the app and sign it. A bad app from us could show or send all. Public source, builds with a proof and other people who build
 the same file make this harder (`FEDERATION-TRUST.md`), not impossible. The same is true for the system of §8.
@@ -291,9 +297,9 @@ Levels 1 to 4 run on the owner's Windows or macOS, and there the words about "a 
 | **A node gives an old list to hide an update** | The list has a number and an end date. The app never goes back to a lower number, and says so when the list is after its end date |
 | **A node lies about what it gave** | It gets nothing for it. For later, see §11 |
 | **Somebody collects the addresses of homes** | We cannot prevent this. The meeting point gives three nodes for each request, by chance, with a limit for each address. While there are few nodes, one request can show all of them. The pass is the same for all members, so a person with a copied pass can ask too, for two days at most. In the other direction, a bad owner collects the addresses of those who download. **Both read this before they say yes** |
-| **An attack on the owner's home** | The node opens no port in the router and does not ask the router for one. It understands one request: "piece 7 of file X". It runs as its own process with the fewest rights that the system gives. It reads one folder. Its parser gets tests with bad input. It never connects to an address in the home network (§8.2), also if the other side asks for it, and it never tells anybody the private addresses of the home |
+| **An attack on the owner's home** | The node opens no port in the router and does not ask the router for one. It understands one request: "piece 7 of file X", with a number that the meeting point gave to the two sides for this one meeting. It runs as its own process with the fewest rights that the system gives. It reads one folder. Its parser gets tests with bad input. It never connects to an address in the home network (§8.2), also if the other side asks for it, and it never tells anybody the private addresses of the home |
 | **Two jobs come from one owner, who gives the same false answer two times** | The owner number finds this for one account. It does not find a person with many accounts. So a result never goes into something that people install |
-| **A node as a weapon against others** | QUIC sends little to an address that did not answer (RFC 9000 §8). The node connects only to addresses from our meeting point |
+| **A node as a weapon against others** | QUIC sends little to an address that did not answer (RFC 9000 §8). The node connects only to addresses from our meeting point, and the meeting point gives only addresses that it saw itself |
 | **Illegal content** | Level 1 has only our own files. Level 2 keeps nothing. Level 3: §7 |
 | **Somebody steals the key that signs** | The app holds the two public keys of the packages (`PACKAGES.md` §4). A list that the spare key signed can name new keys, remove the old one, and start the number again. Without the last point, a thief could sign one list with a very high number, and the app would refuse all good lists |
 
@@ -342,12 +348,17 @@ signed list. Members who want to help can turn on a node, and it is a second sou
 |---|---|---|
 | **S-1** | **The signed list.** `publish.sh` writes a list with the name, size and SHA-256 of each file and of each piece of 1 MiB, with a number and an end date. It signs it with the package key, in the same step as today | In a test, the app refuses a changed file, piece, number or signature, says when a list is after its end date, and gets new keys after a stolen key. Nova has no extra step at a release. If there is no release for 180 days, Nova signs again, as for the packages |
 | **S-2** | **The new version in the app,** from our server only | On a clean Windows and Mac: the app finds, checks and opens the new version. An older or changed list is refused |
-| **S-3** | **The node,** off: the switch, the limits, the text before it, the stop button (§4, §5) | Each limit holds in tests with a false clock: month, hours, battery, a new network, a restart. After "Stop", only the number of the month is on the disk. No request to the router, no packet to the home network |
-| **S-4** | **The meeting point** in n3xu5d, in memory only, and our own iroh relay with a small speed limit, so that it introduces devices and does not carry files | A test looks for a known address and node key on the disk, in all logs and numbers of n3xu5d, the relay and Caddy, and on the admin pages. A record of all packets shows no host except ours and the other side, no request to a router, and no private address |
-| **S-5** | **The two together:** the app gets pieces from up to 3 nodes and from our server | With bad nodes (false data, one byte at a time, silent, endless), the download is correct and not slower than without nodes. Two real homes with different providers. The same through WireGuard: when the VPN stops, no packet goes out on the normal connection |
-| **S-6** | A separate review of S-3 to S-5, the words of the privacy page, a deploy day | Nova approves the words and says yes. The node goes to testers first, to find faults |
+| **S-3** | **The node,** off: the switch, the limits, the text before it, the stop button (§4, §5), in the add-on (§16) | Each limit holds in tests with a false clock: month, hours, battery, a new network, a restart. After "Stop", only the number of the month is on the disk. No request to the router, no packet to the home network |
+| **S-4** | **The meeting point,** a small program of its own (`n3xu5-meet`), in memory only. n3xu5d only gives the pass | A test looks for a known address and node key in all output of the program. A record of all packets shows no host except ours and the other side, no request to a router, and no private address |
+| **S-5** | **The two together:** the add-on gets pieces from up to 3 nodes and from our server | With bad nodes (false data, one byte at a time, silent, endless), the download is correct, and at most 5 seconds slower than without nodes. Through WireGuard: when the VPN stops, no packet goes out on the normal connection. Two real homes with different providers: with the testers |
+| **S-6** | A separate review of S-3 to S-5, the packages and installers (§16), the words of the privacy page, a deploy day | Nova approves the words and says yes. The node goes to testers first, to find faults |
 
-`iroh` is a new dependency with many crates. S-3 begins with a look at its size, its licenses and `cargo deny`.
+**Why the meeting point is not in n3xu5d.** It reads packets from strangers on an open port. n3xu5d has the data of all members, so a fault in this reader must not be a fault in n3xu5d. The operator can also stop it without a stop of the website.
+
+**Why "at most 5 seconds slower".** Our files are 8 to 20 MB, and our server sends one in some seconds. If the server and the nodes start together, the server sends almost all, and the nodes help with nothing.
+So the add-on gives the nodes 5 seconds first. If no node answers, the server starts at once.
+
+**The first version uses IPv4 only,** and only the computers whose router keeps one public port for all destinations, as most home routers do. Others use our server. We add IPv6 after the first tests.
 
 **What it does not do:** it does not help much when our server is down, because the meeting point is on that server. A second meeting point at a different host can repair that later.
 
@@ -384,10 +395,10 @@ Question 3 does not hold back level 1. Windows itself has the same function: it 
 |---|---|---|---|
 | 1 | A node is voluntary, off at first, and a person can leave with no consequences | Nova | — |
 | 2 | Bandwidth is first | Nova | — |
-| 3 | The native app is the node; the website is not | Nova | — |
+| 3 | Swarm is an optional add-on of all native products. The normal install has none of it. The website is not a node | Nova (2026-12-30) | §16 |
 | 4 | A spare computer must try to be operator-blind | Nova | §8: nobody logs in |
 | 5 | The first bandwidth is our own signed files | Claude | A bad node cannot damage them (§2) |
-| 6 | iroh, with our own relay | Claude | The old plan, now 1.0; no public list of addresses (§3) |
+| 6 | QUIC with `quinn` and our own meeting point, no relay. Not iroh in the first version | Claude | iroh tells the other side the private addresses of the home, and no setting stops it (§3) |
 | 7 | No exit to the open internet | Claude | The owner gets the blame (§6) |
 | 8 | Both sides must agree before two homes see each other's address | Claude | A person who only updates the app did not choose this (§6) |
 | 9 | B2 keeps the first copy of each file | Claude | The calculation in §7 |
@@ -410,7 +421,65 @@ person can recognize. The OpenPGP key stays for Sneakernet nodes and towers, whi
 
 - A separate reviewer read this design on 2026-12-30 and found 25 points. All are corrected here or named as open.
 - We read extracts of the licenses and contracts, not each word. A lawyer must read the originals.
-- iroh from two real homes, and what it tells the other side about the home network. S-4 tests this.
+- The node between two real homes. The tests use two false homes with routers on one computer.
 - How many members want a node. Nobody was asked.
 - Which plan our server has (`TRAFFIC-NOTE.md` §3).
 - The calculation in §7 has no numbers from real nodes. We need our own measurements before level 3.
+
+## 16. Swarm is an add-on
+
+**What a person sees.** n3xu5 installs without swarm. A person who wants to help adds it, as with extra content for a game. Then the account menu of the app has one more line, "swarm". It opens
+the window of swarm, with the text, the limits and the switches, all off. A person who knows this from the start chooses the download "with swarm".
+
+### 16.1 The parts
+
+| Part | What it is | Where |
+|---|---|---|
+| **The app** | Knows that add-ons exist. It has no swarm code, and CI proves it: no swarm package in its dependency tree, and no swarm word in its program | `bins/n3xu5-app` |
+| **The node** | Its own process, with the fewest rights that the system gives. It has no window | `bins/n3xu5-swarm` |
+| **The window** | The text, limits and switches | `bins/n3xu5-swarm-window` |
+| **The meeting point** | On our server | `bins/n3xu5-meet` |
+
+### 16.2 How an app and an add-on talk
+
+This is small, so that each later n3xu5 app can use it. **An add-on is a folder with a file `addon.json` and its programs.**
+
+```json
+{"interface": 1, "id": "swarm", "name": "swarm", "version": "2027.1.6", "window": "n3xu5-swarm-window", "helper": "n3xu5-swarm"}
+```
+
+1. The app looks in one place, which has the same protection as the app itself (§16.3). It never downloads an add-on by itself, and never takes one from a folder of the user's documents.
+2. The app adds one line to the account menu. A press starts `window`.
+3. When a member unlocked the app, it starts `helper stay` and keeps its input open. When the app ends, also in a crash, the input closes and the helper ends. This is how "only when an app is open" operates, with no service and nothing that starts with the computer.
+4. The app writes the member pass to that input, one line. **Each app asks for the pass each day, with an add-on or without one,** so the request tells our server nothing. The pass is the same for all members (`PODCASTS.md` §8).
+5. For a new version, the app asks `helper get <name>`. The helper answers with a file, or with nothing. The app examines the file against the signed list as always, and uses our server if there is none. So a bad add-on cannot give the app a bad file.
+
+**One node for each user account of the computer.** Each app starts a helper, and a lock on one file lets only one of them be the node. If its app closes, the next one continues.
+
+**Different versions.** `interface` is a number that changes only when points 1 to 5 change. If the app does not know the number, it does not start the add-on and says which of the two is too old. Two nodes also agree on a number (`n3xu5-pieces/1`) before
+they talk, and the meeting point brings together only nodes with the same list. So the app, the add-on and the nodes can each have a different version.
+
+### 16.3 To install and to remove it
+
+| System | Add it | The download that includes it | Remove it |
+|---|---|---|---|
+| **apt, dnf, zypper, pacman** | the package `n3xu5-swarm`. It needs `n3xu5`. The package `n3xu5` does not name it, not even as a suggestion | the package `n3xu5-with-swarm`. It is empty, and needs the two | remove `n3xu5-swarm`. All is gone, for each user of the computer |
+| **Windows** | its own installer, for this user only | an installer that installs the two | "n3xu5 swarm" in Settings, Apps. The app stays. All is gone |
+| **Mac** | its own app in its own disk image. Drag it to Applications beside n3xu5, and open it one time, because the Mac asks about each app with no paid signature | a disk image with the two | press "Stop, and remove everything", then drag it to the trash. **A Mac runs nothing when an app goes to the trash,** so without the button, the kept public files stay in the Library folder |
+| **AppImage** | **not possible.** An AppImage is one closed file | an AppImage with swarm in it | press "Stop, and remove everything", then delete the file |
+
+- On Linux, the package keeps the data of the node in `/var/lib/n3xu5-swarm`, with one closed folder for each user. So the system can delete it all, and never touches a home folder.
+- An update of a package keeps the choice of the owner and the data. Only a removal deletes them.
+- To remove the app and keep `n3xu5-swarm` is not possible on Linux. On Windows and Mac, swarm without an app does nothing, unless its own window is open.
+
+### 16.4 What holds the node
+
+It has one folder and no window. It reads no file of the owner.
+
+| System | How |
+|---|---|
+| **Linux** | Landlock, a part of the kernel. The node can write only its own folder. It can read only that and the folders of the system |
+| **Mac** | `sandbox-exec`, with the same rule |
+| **Windows** | "Low integrity". The node can change nothing of the owner. It can still read, so this is weaker than the other two |
+
+If the system refuses this protection, the node does not start, and the window says so.

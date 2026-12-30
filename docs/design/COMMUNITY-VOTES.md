@@ -23,7 +23,7 @@ financialized we can introduce something simple like a $1 one time buy in to vot
 
 | Subject | Community | Core |
 |---|---|---|
-| **The promises:** free code and standards, no ads, no tracking, no sale of data, what the privacy page promises | each change that makes a promise weaker | a change that makes a promise stronger |
+| **The promises:** free code and standards, no ads, no tracking, no sale of data, what the privacy page promises | each change that makes a promise weaker. For the three core values: only §2.1 | a change that makes a promise stronger |
 | **The rules for members:** the terms, what is not allowed, what is free and what costs money | each change that takes something from members | corrections, clearer words, and what a law orders |
 | **Money:** what the public donations are for | the plan for each year, one large cost that is not in it, and gifts of money that n3xu5 does not need | payments that are in the plan |
 | **The form:** to start the co-op, to join or leave a different organization, to change the country, to close n3xu5 or to give it to other people | always | prepares the text |
@@ -35,16 +35,7 @@ financialized we can introduce something simple like a $1 one time buy in to vot
 
 - **If a subject is on both sides, the community decides.** If it is not clear, core asks the community.
 
-**Rules that no vote can change (open),** in core or in the community:
-
-1. **The data of members stays closed.** No tracking, no sale, and no function that opens private data to the people who run n3xu5.
-2. **The code and the standards stay free.** Each person can copy them, also to make a different n3xu5.
-3. **The main network can always be moderated.** People together can always remove illegal content from it.
-
-- A vote can make these rules stronger, but not weaker. A result that is against them, or that the law forbids, counts for nothing.
-- **A group that wants something different** takes the free code and makes its own n3xu5. Rule 2 makes this possible at all times, so these rules hold nobody.
-- **The list is short on purpose.** If a rule in it is wrong, no vote can repair it. All other promises can change by a community vote.
-- **What protects them:** the page of a vote shows the three rules, and core must refuse a text that is against them, with the reason in public. No program can do this. In law, the members of a co-op can perhaps change everything, so a lawyer must say how to write these rules in its statutes (§8).
+Three core values are above each vote (§2.1).
 
 **An emergency.** Core can decide a subject of the community with a vote of 1 day, if people or their data come to harm while we wait. Then:
 
@@ -56,6 +47,45 @@ financialized we can introduce something simple like a $1 one time buy in to vot
 4. If the community says no, core takes the decision back as far as that is possible, and says what is not possible.
 
 As long as the community can only advise (§7), core decides after the advice, and says why in public.
+
+### 2.1 Core values: the sentence stays, the explanation can change
+
+**Nova, 2026-12-30:** *"Certain core values should be immutable but flexible in redefinition to a degree"*.
+
+So each value has two parts. **The sentence** never changes: no vote can remove it or weaken it, in core or in the community. **The explanation** says what the sentence means in practice today, and can change slowly.
+
+| | The sentence | The explanation today |
+|---|---|---|
+| **1** | The data of members stays closed. | No tracking, no sale, and no function that opens private data to the people who run n3xu5 |
+| **2** | The code and the standards stay free for each person. | MIT or Apache-2.0 for code, CC0 for standards and hardware. Each person can copy them, also to make a different n3xu5 |
+| **3** | People can always moderate the main network. | People together can remove content and members that break the rules, and can stop a connection to a different server. Illegal content always goes |
+
+The three values are our proposal **(open)**. The list is short on purpose: all other promises can change with one community vote.
+
+**To change an explanation,** all of these steps are necessary, in this sequence:
+
+1. **Core examines the new text:** "does it still serve the sentence?" Core says yes or no with a core vote, and the reason is public. After a no, the text stops here. The same text can come again after 6 months.
+2. **A first community vote** with two choices, the new text or the old one. The new text needs two thirds of the ballots, and the minimum of §3.
+3. **Six months** in which nobody changes the text. People can talk, find a fault in it, or leave.
+4. **A second community vote** about the same text, with the same two thirds. If it fails, the old text stays.
+5. **The old text stays public** beside the new one, with the dates and the numbers of the two votes.
+
+**Who decides if a new text breaks the value? Core and the community, each for itself.** Core can stop a text, but cannot make one valid. The community can make one valid, but only a text that core let through. So a bad majority must have more than half of core and two thirds of the community, two times. No single person decides, also
+not a founder or an operator.
+
+**Four questions help core and the voters.** One "yes" is sufficient for a no:
+
+- Does the new text permit a thing that the sentence forbids in plain words?
+- Would a person who came because of the old text be harmed, without their own yes?
+- Is it impossible to go back later, for example because data is open then?
+- Is the text so wide that nobody can say what it forbids?
+
+**If there is a doubt, the old text stays.** And two limits always hold:
+
+- **A new text about closed data is only for data that comes after it.** Data that a member gave under the old text keeps the old protection, until that member says yes. Each member gets the new text 90 days before it starts, and can take their data and leave.
+- **No emergency decision and no brake can change an explanation.** A law can be stronger than a value. Then core says so in public as far as the law permits, and the sentence and the explanation stay as they are.
+
+**What protects this in the end** is value 2: a group that does not agree can take the free code and make its own n3xu5. A program cannot protect a sentence from a person who runs the server. And in law, the members of a co-op can perhaps change everything, so a lawyer must say how to write the values in its statutes (§8).
 
 ## 3. The life of a community vote
 
@@ -157,7 +187,7 @@ leaves out people who cannot travel.
 - Core can send a result back **one time.** The core vote takes 3 days, and must be complete in the 7 days after the count, with the days of one reserve member. If it is not, the result counts. So core opens it on the first day. There are only three reasons: signs of many false accounts; a law that forbids it; money that is not there. The reason is public.
 - Then there is a second community vote about the same question, with the reason beside it. The community voters are those of the first announcement, so no new accounts come in. It is announced on the next day, with the times of §3, and
   its result counts at once. The false accounts of the first vote can vote again: the brake does not remove them. It tells the honest voters, so that more of them vote.
-- **The second result is final.** In this vote, "keep it as it is" needs the minimum of §3 too. If no choice has it, the first result counts. So core does not win when people are tired of voting. But a result that the law forbids counts for nothing (§2).
+- **The second result is final.** In this vote, "keep it as it is" needs the minimum of §3 too. If no choice has it, the first result counts. So core does not win when people are tired of voting. But a result that the law forbids, or that is against the sentence of a core value (§2.1), counts for nothing.
 - If money is missing, core says how much, and does it when the money is there.
 - Core cannot remove a ballot or a voter from a vote, and cannot stop a vote after the announcement.
 
@@ -209,9 +239,9 @@ n3xu5 is ["a co-op in the making"](https://n3xu5.art/terms). In a co-op, [each m
 
 ## 9. Questions for Nova
 
-**Answered on 2026-12-30:** some votes belong to the whole community; promises, rules, money and form always go there (§2); an account age, and an invitation or an attestation, from the start; $1 one time with a credit, later.
+**Answered on 2026-12-30:** some votes belong to the whole community; promises, rules, money and form always go there (§2); core values stay, and their explanation can change to a degree (§2.1); an account age, and an invitation or an attestation, from the start; $1 one time with a credit, later.
 
-1. **Are there rules that no vote can change?** Pick: yes, the three rules of §2.
+1. **Are these the three core values?** Pick: closed data, free code, and moderation of the main network (§2.1).
 2. **Can nobody see who voted how in a community vote?** Pick: yes, hidden, different from core.
 3. **Does n3xu5 forget who vouched for whom?** Pick: yes, also if a cheater then goes free (§4.3).
 4. **The brake of core in §5.** Pick: one time, for one of three reasons.
@@ -223,6 +253,6 @@ After V-1 to V-4b of `VOTES.md` are live.
 | | Work | Done when |
 |---|---|---|
 | **CV-1** | Community voters: the age, the vouchers, the limits, the public numbers. **Separate security review** | An account of 89 days cannot vote, and one of 90 days can. After a voucher was used, no table, log, export or pair of backups shows the two people together. The third voucher in 12 months is refused, also in January |
-| **CV-2** | Advice (§7): ask, sign, announce, vote, with scripts off too | `tests/operator_blind.rs` gets a mark. The table of pairs does not show with 19 ballots |
+| **CV-2** | Advice (§7): ask, sign, announce, vote, with scripts off too | `tests/operator_blind.rs` gets a mark. The table of pairs does not show with 19 ballots. A vote about an explanation (§2.1) needs two thirds, two times, with six months between them |
 | **CV-3** | Belenios beside n3xu5, sign-in, the way for the voter keys, our count, the form for scripts off. **Separate security review, and a test vote with false data first** | 5 test people open a vote with 2 of 3 keys, and a person with no account counts it again |
 | **CV-4** | $1 and its credit, and the list of the co-op | After a lawyer, and with Nova's yes |

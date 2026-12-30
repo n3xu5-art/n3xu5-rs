@@ -27,6 +27,11 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     let port = listener.local_addr()?.port();
     let state = AppState::build(config(port)?).await?;
+    // As the join page makes a member: the browser opens their things too.
+    sqlx::query("UPDATE users SET js_enabled = 1 WHERE handle = ?")
+        .bind(HANDLE)
+        .execute(&state.db().await)
+        .await?;
     if furnished {
         furnish(&state).await?;
     }
@@ -101,14 +106,21 @@ async fn furnish(state: &AppState) -> Result<(), Failure> {
     let kdf = json!({"alg": "argon2id", "t": n3xu5_client::SPLIT_TIME, "m": n3xu5_client::SPLIT_KIB,
                      "p": n3xu5_client::SPLIT_LANES, "salt": salt, "v": 2});
     let (secret, public) = keypair()?;
+    // Which sign-in password the keys were wrapped for, or the browser asks for it again.
+    let pass: String = sqlx::query_scalar("SELECT pass_hash FROM users WHERE id = ?")
+        .bind(uid)
+        .fetch_one(&db)
+        .await?;
+    let login_for = n3xu5_site::sha256_hex(&pass);
     sqlx::query(
         "UPDATE users SET udk_login_kdf = ?, udk_login_wrapped = ?, data_pubkey = ?,
-                          data_privkey_wrapped = ? WHERE id = ?",
+                          data_privkey_wrapped = ?, udk_login_for = ? WHERE id = ?",
     )
     .bind(kdf.to_string())
     .bind(STANDARD.encode(n3xu5_client::seal_blob(&split.unlock, &udk)?))
     .bind(&public)
     .bind(STANDARD.encode(n3xu5_client::seal_blob(&udk, secret.as_bytes())?))
+    .bind(login_for)
     .bind(uid)
     .execute(&db)
     .await?;

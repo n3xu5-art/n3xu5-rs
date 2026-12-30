@@ -74,6 +74,7 @@ pub mod sites;
 pub mod sneakernet;
 pub mod spare_key;
 pub mod support;
+pub mod uploads;
 pub mod watch;
 
 pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
@@ -83,7 +84,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(drive::routes())
         .merge(group_drive::routes())
         .merge(games::routes())
-        .merge(sneakernet::routes(limits))
+        .merge(sneakernet::routes())
         .merge(board::routes())
         .merge(support::routes())
         .merge(finances::routes())
@@ -98,7 +99,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(chat::routes())
         .merge(files::routes())
         .merge(groups::routes(limits))
-        .merge(mail::routes(limits))
+        .merge(mail::routes())
         .merge(mail_send::routes())
         .merge(settings::routes())
         .merge(share::routes())

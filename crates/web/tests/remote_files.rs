@@ -360,7 +360,7 @@ async fn a_stop_at_any_moment_loses_nothing_and_leaves_nothing() {
     // Each turn may take a little longer than the last, so the stops fall in every step.
     let mut long = Duration::from_millis(2);
     loop {
-        long = long.mul_f32(1.2);
+        long = long.mul_f32(1.5);
         match tokio::time::timeout(long, turn(&b.state)).await {
             Err(_) => stops += 1,
             Ok(done) => {

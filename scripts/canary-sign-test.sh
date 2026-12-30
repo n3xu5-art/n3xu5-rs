@@ -27,6 +27,10 @@ case "$2" in
   test) [ "$FAIL" != reach ] || { echo "Connection closed" >&2; exit 255; } ;;
   cat) [ "$FAIL" = other ] && echo something else || cat "$T/box/canary.asc" ;;
   *canary-signer*) [ "$FAIL" != signer ] ;;
+  *canary-archive*)
+    [ "$FAIL" != keep ] || exit 1
+    sh -c "chown() { :; }; $(echo "$2" | sed "s|/opt/n3xu5d/data|$T/box|")"
+    ;;
   *)
     [ "$FAIL" != move ] || exit 1
     [ "$FAIL" != slow ] || { echo moving; sleep 5; }
@@ -59,7 +63,8 @@ OPEN=$(new_key "")
 export PATH="$t/bin:$PATH"
 run() { # <what fails> <what the person types> [key] [option] → its output in $out, its exit code in $code
   : >"$t/hosts"
-  rm -f "$t"/box/*
+  rm -rf "$t"/box/*
+  [ -z "${OLD:-}" ] || cp -p "$OLD" "$t/box/canary.asc"
   gpgconf --kill gpg-agent # it forgets the password
   code=0
   out=$(printf "$2" | env -u VPS FAIL="$1" scripts/canary-sign.sh "${3:-$KEY}" ${4:+"$4"} 2>&1) || code=$?
@@ -162,4 +167,49 @@ for what in move other; do
 done
 run lost "$P\ny\n"
 last 0 UPLOADED "the connection stops after the canary is in place"
+
+# The canary before this one stays, under the time of its upload. If that fails, the new one still goes up.
+[ ! -e "$t/box/canary-archive" ] && ! grep -q NOTE <<<"$out" || die "there was no canary before"
+OLD=$t/old.asc
+echo "the old one" >"$OLD"
+touch -d 2026-11-04T12:34:56Z "$OLD"
+run none "$P\ny\n"
+last 0 UPLOADED "with a canary before"
+cmp "$OLD" "$t/box/canary-archive/2026-11-04T123456Z.asc" && ! grep -q NOTE <<<"$out" || die "the old one stays"
+gpg --verify "$t/box/canary.asc" 2>/dev/null || die "the new one is in its place"
+run keep "$P\ny\n"
+last 0 UPLOADED "the server cannot keep the old one"
+grep -q '^NOTE: the server did not keep' <<<"$out" && gpg --verify "$t/box/canary.asc" 2>/dev/null || die "it says so"
+
+# canary-note.sh signs a note with the same prompt, and sends nothing.
+note() { # <what the person types> [text file]
+  : >"$t/hosts"; rm -rf "$t/home"; mkdir "$t/home"
+  gpgconf --kill gpg-agent
+  code=0
+  out=$(printf "$1" | HOME="$t/home" scripts/canary-note.sh "$KEY" "${2:-static/canary/notes/2026-12-30.txt}" 2>&1) || code=$?
+  [ ! -e "$t/window" ] && ! grep -qF "$PASS" <<<"$out" && ! grep -qF "$PASS" "$t/seen" && [ ! -s "$t/hosts" ] || die "a note: a window, the password, or the server"
+}
+signed=$t/home/n3xu5-canary-note-2026-12-30.asc
+note "y\nwrong\n$P\n"
+last 0 "SIGNED: it is in $signed" "a note, after a wrong password"
+gpg --verify "$signed" 2>/dev/null && grep -qF -- "$(tail -n4 "$signed")" <<<"$out" || die "the signed note"
+diff <(gpg --decrypt "$signed" 2>/dev/null) static/canary/notes/2026-12-30.txt || die "the text of the note"
+password=old
+export password
+note "y\n$P\n"
+last 0 "SIGNED" "the shell exports a variable with the same name"
+unset password
+note "n\n"
+last 1 "NOT SIGNED: you did not" "a note, and the answer is no"
+note "y\nwrong\n"
+last 1 "NOT SIGNED: there was no password" "a note with no password"
+note "y\n$P\n" static/canary/README.md
+last 1 "NOT SIGNED: the first line" "a text that is not a note"
+[ -z "$(ls "$t/home")" ] || die "a file stays after no signature"
+
+# The words are the ones of the newest canary in the archive. A change of the words is a signal to readers, so it is
+# never an accident: Nova approves it, and this line changes with it.
+words() { sed '1,/^$/d; /^-----BEGIN PGP SIGNATURE/,$d; s/^\(n3xu5 warrant canary\), .*/\1/; /^Latest Bitcoin block/d' "$1" | tr -s '[:space:]' ' '; }
+newest=$(find static/canary -name '2*.asc' | sort | tail -n1)
+diff <(words "$newest") <(words "$t/box/canary.asc") || die "the words are not the same as in $newest"
 echo "canary-sign: ok"

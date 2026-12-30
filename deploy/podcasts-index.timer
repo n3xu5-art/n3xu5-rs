@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly index of podcasts, after the nightly backup
+
+[Timer]
+OnCalendar=Mon *-*-* 05:30:00 UTC
+RandomizedDelaySec=1800
+Persistent=true
+
+[Install]
+WantedBy=timers.target

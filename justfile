@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check media-perf canary-sign cycle
+check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check media-perf canary-sign podcasts-index cycle
 
 # The weekly cycle's ledger and week records (docs/CYCLE.md)
 cycle:
@@ -81,13 +81,17 @@ media-perf:
 canary-sign:
     scripts/canary-sign-test.sh
 
+# The weekly index of podcasts, with a pretend network and docker
+podcasts-index:
+    scripts/podcasts-index-test.sh
+
 # The steps portal on http://127.0.0.1:8787/ (human/ only, local file, unpushed steps included)
 steps-serve:
     node scripts/steps-serve.mjs
 
 # The crates native clients and the browser will share must stay wasm-buildable.
 wasm:
-    cargo build -p n3xu5-core -p n3xu5-api -p n3xu5-pgp -p n3xu5-client --target wasm32-unknown-unknown
+    cargo build -p n3xu5-core -p n3xu5-api -p n3xu5-pgp -p n3xu5-client -p n3xu5-podcast --target wasm32-unknown-unknown
 
 # Pinned read-only export of WebDev/n3xu5 → .reference/<sha>/, linked as ./reference (never deletes; new sha = new dir)
 ref-sync:
@@ -159,7 +163,7 @@ guard:
     #!/usr/bin/env bash
     set -euo pipefail
     git rev-parse -q --verify HEAD >/dev/null || { echo "GUARD: no commit yet - needs a baseline commit first"; exit 1; }
-    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh scripts/oc-run.sh scripts/oc-apply.sh scripts/gate.sh scripts/tree-check.sh scripts/canary-sign.sh deploy crates/db/migrations)
+    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh scripts/oc-run.sh scripts/oc-apply.sh scripts/gate.sh scripts/tree-check.sh scripts/canary-sign.sh scripts/canary-gpg.sh scripts/canary-note.sh deploy crates/db/migrations)
     if ! git diff --quiet HEAD -- "${guarded[@]}" || [ -n "$(git ls-files --others --exclude-standard -- "${guarded[@]}")" ]; then
         echo "GUARD FAIL: guarded files changed:"; git status --short -- "${guarded[@]}"; exit 1
     fi

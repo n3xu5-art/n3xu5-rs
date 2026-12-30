@@ -509,6 +509,29 @@
       ],
       "decisions": [],
       "notes": "Nova, 2026-12-24. Judged in review; no recipe counts lines."
+    },
+    {
+      "id": "canary-archive-only-grows",
+      "title": "The canary archive only grows",
+      "kind": "standard",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "A signed canary never changes and never goes from static/canary/. A key that signed one stays. A canary comes in only with a good signature by a key that is already there. A canary that we know of and do not have is a .lost line, not a silence.",
+      "enforced_by": {
+        "recipe": "test",
+        "files": [
+          "crates/web/tests/canary.rs",
+          "scripts/canary-keep.sh"
+        ],
+        "ci": ".github/workflows/canary-archive.yml"
+      },
+      "sources": [
+        "static/canary/README.md"
+      ],
+      "decisions": [
+        "D-29"
+      ],
+      "notes": "Nova, 2026-12-30."
     }
   ]
 }

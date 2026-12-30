@@ -1,0 +1,79 @@
+# The public copy of the canary archive (static/canary/README.md). Each day it gets the signed canary from the site and
+# adds it to the branch `canaries` if it is new. GitHub does this and not our server, so a canary that our server changes
+# or removes is still here. `main` takes no push without its checks, so a pull request brings the file there.
+name: canary-archive
+
+on:
+  schedule:
+    - cron: "23 14 * * *"
+  workflow_dispatch:
+  # GitHub deletes a branch when its pull request is merged, so this makes `canaries` again at once.
+  push:
+    branches: [main]
+    paths: ["static/canary/**"]
+  pull_request:
+    paths: ["static/canary/**", "scripts/canary-keep*", ".github/workflows/canary-archive.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary-archive-${{ github.ref }}
+
+jobs:
+  # A pull request only adds: a signed canary or note does not change or go, and a key does not go. (A key can change: a new last
+  # day, or a revocation. A test makes sure that it is the same key.) A `.lost` line goes only when its file is here.
+  only-added:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          shellcheck --severity=warning scripts/canary-keep*.sh
+          scripts/canary-keep-test.sh
+      - run: |
+          gone() { git diff --name-only --no-renames --diff-filter="$1" HEAD^1 HEAD -- ":(glob)static/canary/$2"; }
+          bad=$(gone a '*.asc'; gone a 'notes/*.asc'; gone D 'keys/*')
+          for lost in $(gone D '*.lost'); do
+            compgen -G "${lost%.lost}T*.asc" >/dev/null || bad+=" $lost"
+          done
+          [ -z "$bad" ] || { echo "FAIL: the archive only grows, and this pull request changes or deletes: $bad"; exit 1; }
+
+  keep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: ${{ github.event_name != 'pull_request' }}
+      - name: Is the canary of the site here?
+        if: github.event_name == 'pull_request'
+        run: scripts/canary-keep.sh
+      - name: Add it to the branch
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          kept=$RUNNER_TEMP/kept
+          if git ls-remote --exit-code origin refs/heads/canaries >/dev/null; then
+            git fetch -q origin canaries
+            git worktree add -q --detach "$kept" FETCH_HEAD
+          else
+            git worktree add -q --detach "$kept" HEAD
+          fi
+          # What came to main by hand: a key, or a canary that was lost.
+          rm -f "$kept"/static/canary/*.lost
+          cp -rn static/canary/. "$kept/static/canary/"
+          cp static/canary/keys/*.asc "$kept/static/canary/keys/"
+          cp static/canary/notes/*.txt "$kept/static/canary/notes/"
+          scripts/canary-keep.sh https://n3xu5.art "$kept/static/canary"
+          cd "$kept"
+          git add static/canary
+          git diff --cached --quiet || git -c user.name=n3xu5 -c user.email=n0v4@n3xu5.art commit -qm "The canary archive has a new file"
+          git push -q origin HEAD:refs/heads/canaries
+          git diff --quiet --diff-filter=A "$GITHUB_SHA" HEAD -- ':(glob)static/canary/*.asc' ||
+            echo "::warning title=A new canary::The branch 'canaries' has a file that main does not have. Open a pull request."

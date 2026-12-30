@@ -69,3 +69,41 @@ fn a_future_dated_or_expired_signature_fails() {
         "after it"
     );
 }
+
+#[test]
+fn an_archive_asks_if_a_signature_was_good_when_it_was_made() {
+    let (good, expires) = (fixture("good.asc"), fixture("expires.asc"));
+    let later = SIGNED_AT + 3650 * DAY;
+    assert_eq!(
+        signer().verify_when_signed(&good, later),
+        signer().verify_clearsigned(&good, SIGNED_AT)
+    );
+    assert!(
+        signer().verify_when_signed(&expires, later).is_ok(),
+        "it expired since"
+    );
+    for (text, now, why) in [
+        (fixture("future.asc"), SIGNED_AT + DAY, "dated after now"),
+        (
+            good.replace("no secret orders", "no secret ordure"),
+            later,
+            "changed",
+        ),
+    ] {
+        assert_eq!(
+            signer().verify_when_signed(&text, now),
+            Err(PgpError::BadSignature),
+            "{why}"
+        );
+    }
+    let other = Cert::from_armored(&fixture("other.pub.asc")).unwrap();
+    assert_eq!(
+        other.verify_when_signed(&good, later),
+        Err(PgpError::BadSignature)
+    );
+    assert!(!signer().revoked(later));
+    assert_eq!(
+        signer().verify_when_signed("no", later),
+        Err(PgpError::NotAMessage)
+    );
+}

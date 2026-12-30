@@ -147,3 +147,21 @@ async fn a_change_that_makes_no_event_is_refused() {
     }
     assert_eq!(event(&state, id).await, before);
 }
+
+/// The month shows some days of the months beside it. An event there opens the list that holds it.
+#[tokio::test]
+async fn an_event_in_the_grid_opens_the_list_that_holds_it() {
+    let (_, state) = Client::new().await;
+    let mut alice = member(&state, "alice");
+    let page = alice.get("/cal/?view=list").await.body;
+    let own = cap(&page, r#"<option value="(me:\d+)" selected>just me"#);
+    let form = format!("project={own}&title=Tea&starts_at=2027-01-02T17:00");
+    let r = post(&mut alice, "/cal/event", OURS, &form).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    for month in ["y=2026&m=12", "y=2027&m=1"] {
+        let grid = alice.get(&format!("/cal/?{month}")).await.body;
+        let to = cap(&grid, r#"<a class="de" href="([^"]+)#e\d+" title="Tea""#);
+        assert_eq!(to, "/cal/?view=list&y=2027&m=1", "from {month}");
+        assert!(alice.get(&to).await.body.contains("change Tea"));
+    }
+}

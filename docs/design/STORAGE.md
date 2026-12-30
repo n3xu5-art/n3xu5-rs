@@ -4,7 +4,7 @@
 encrypt and obfuscate things before they touch a third party."*
 **Nova, 2026-12-30:** *"let's delimit Lex's account(s), she'll pay for use"*, then *"Build B2 storage"*.
 
-**Status:** design. No code is built and no bucket exists. This file replaces the design of 2026-11-04. The
+**Status:** design. The first two pull requests of §9 are built and wait for a review. No bucket exists. This file replaces the design of 2026-11-04. The
 seal, the opaque names and the padding stay. §9 lists the changes.
 
 ## 1. The problem
@@ -81,7 +81,10 @@ One new table, `remote_objects`, has one row for each file that is in B2 or on i
 | `name` | The random name in B2 |
 | `sealed_key` | The key of the file, sealed with `seal.key`. Empty after a delete. |
 | `size` | The size before the padding |
-| `state` | `copying`, `there` or `gone` |
+| `state` | `copying`, `both` (checked, and perhaps still on the box), `there` or `gone` |
+
+Triggers in the database change a row to `gone` and destroy its key when a file is deleted or saved again. This
+occurs in the same transaction, also when an account or a group is deleted. Thus no part of the code can forget it.
 
 ### 5.2 The mover
 
@@ -93,15 +96,15 @@ mover does not wait.
 2. Seal the file from the disk and send it in parts. The size of a part increases with the file, because S3
    permits 10,000 parts.
 3. Get the full file from B2, open the seal, and compare its SHA-256 with the file on the disk.
-4. Change the state to `there`, only if the member did not delete the file during the copy.
-5. Delete the file from the box.
+4. Change the state to `both`, only if the member did not delete the file during the copy.
+5. Delete the file from the box. Then change the state to `there`.
 
 **If the server stops at any step,** the file is still on the box or fully in B2. At the next start, the server
 deletes each copy that has the state `copying` and starts again with that file. A file starts again from its
 first byte. The parts of a file do not continue after a restart, because a second path costs more than the
 data that it saves.
 
-**The way back.** `home = "box"` makes the mover go in the opposite direction, with the same checks. It stops
+**The way back.** `home = "server"` makes the mover go in the opposite direction, with the same checks. It stops
 before the disk is full. An operator uses this to leave B2.
 
 ### 5.3 Downloads
@@ -115,12 +118,13 @@ The check in step 3 uses one of the three. All data also uses the traffic of the
 
 ### 5.4 When B2 does not answer
 
-- **Uploads** continue to the disk. The mover tries again, with longer pauses. If the disk becomes almost full,
+- **Uploads** continue to the disk. The mover tries again each five minutes. If the disk becomes almost full,
   the disk guard stops the uploads, as today.
 - **Downloads** of files in B2 give a 503 answer with `Retry-After` and a clear sentence. The server never says
   that the file does not exist.
 - **Deletes** operate immediately, because the key is on the box. The request to B2 waits in the table.
-- **`n3xu5d` starts** when B2 does not answer. It does not start if the key file for B2 is missing.
+- **`n3xu5d` starts** when B2 does not answer. It does not start if the key file for B2 is missing. It also does not
+  start if files are in B2 and the config does not name the bucket.
 
 ### 5.5 Deletes
 

@@ -97,6 +97,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Clock, first day of the week, time zone, date | the member's settings | from the computer; on Windows and Mac always 12 hours and Sunday | gap | W-5 | |
 | Text size | a setting | the zoom of the window (Ctrl and +) | gap | W-5 | |
 | Forum | its own site | opens it in the browser | same | | `Ask::Forum` |
+| A new version | always the newest one | the app says that it is there, and gets it on a press (Windows, Mac, AppImage). Else the system does it | on purpose | a website has no version on the computer | `Ask::LookForNew` `Ask::GetNew` `Ask::OpenNew` |
 
 ### 3.3 Mail
 

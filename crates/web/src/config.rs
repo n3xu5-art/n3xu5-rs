@@ -314,6 +314,8 @@ pub struct FilesConfig {
     /// the guard off.
     #[serde(default = "default_min_free")]
     pub min_free_bytes: u64,
+    /// A bucket for Drive and group files, sealed (STORAGE.md). Absent: they stay in `data_dir`.
+    pub remote: Option<crate::remote_files::RemoteConfig>,
 }
 
 fn default_min_free() -> u64 {
@@ -326,6 +328,7 @@ impl Default for FilesConfig {
             default_quota: default_files_quota(),
             open_signup_quota: None,
             min_free_bytes: default_min_free(),
+            remote: None,
         }
     }
 }

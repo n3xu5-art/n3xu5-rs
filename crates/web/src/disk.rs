@@ -49,8 +49,7 @@ fn check(state: &AppState, incoming: u64) -> Result<(), AppError> {
     if min_free == 0 {
         return Ok(());
     }
-    let pretend = *(state.0.pretend_free.lock()).unwrap_or_else(|p| p.into_inner());
-    let Some(avail) = pretend.or_else(|| available(&cfg.data_dir)) else {
+    let Some(avail) = free(state) else {
         tracing::warn!("disk guard: can't read free space for the data directory; allowing");
         return Ok(());
     };
@@ -70,6 +69,18 @@ pub struct Room {
     state: AppState,
     left: u64,
     unchecked: u64,
+}
+
+/// Whether the disk is close enough to the guard that files should leave it now.
+pub fn nearly_full(state: &AppState) -> bool {
+    let floor = state.0.config.files.min_free_bytes;
+    free(state).is_some_and(|avail| !room_for(avail, 0, floor.saturating_mul(4)))
+}
+
+/// Free bytes on the disk with the data directory, or what a test pretends.
+fn free(state: &AppState) -> Option<u64> {
+    let pretend = *(state.0.pretend_free.lock()).unwrap_or_else(|p| p.into_inner());
+    pretend.or_else(|| available(&state.0.config.data_dir))
 }
 
 /// How much an upload writes between two looks at the disk.

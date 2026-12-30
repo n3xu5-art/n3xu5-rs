@@ -85,9 +85,11 @@ fi
 snap=$(ls -t /opt/n3xu5d/snapshots/pre-deploy-n3xu5d-*.tar | head -1)
 docker tag "$old" localhost/n3xu5d:prev
 docker rm n3xu5d >/dev/null
+bucket_mount=() # the key to the bucket with members' files (docs/RUNBOOK-b2-files.md)
+[ ! -d /opt/n3xu5d/b2 ] || bucket_mount=(-v /opt/n3xu5d/b2:/b2:ro)
 docker run -d --name n3xu5d --restart unless-stopped --log-opt max-size=5m --log-opt max-file=2 --network headscale-net \
   -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro -v /opt/n3xu5d/office:/office:ro \
-  -v /opt/n3xu5d/config.toml:/app/config.toml:ro localhost/n3xu5d:test >/dev/null
+  -v /opt/n3xu5d/config.toml:/app/config.toml:ro "${bucket_mount[@]}" localhost/n3xu5d:test >/dev/null
 coop=$(grep -B1 'kind = "coop"' /opt/n3xu5d/config.toml | sed -n 's/^domain = "\(.*\)"/\1/p')
 ip=""
 for _ in $(seq 1 30); do

@@ -199,34 +199,36 @@ fn files(me: &Unlocked) {
     assert_eq!(find("2027"), Some((Item::Folder(year), None, false)));
 }
 
-/// A connection to `port` that breaks after each of `breaks` more bytes went up.
+/// A connection to `port` that breaks after each of `breaks` more bytes went up. It's slow enough
+/// to stop something on its way, on the fastest machine too.
 fn bad_line(port: u16, breaks: Arc<Mutex<Vec<usize>>>) -> u16 {
+    fn pump(mut from: TcpStream, mut to: TcpStream, breaks: &Mutex<Vec<usize>>) {
+        let mut buf = [0; 4096];
+        while let Ok(n @ 1..) = from.read(&mut buf) {
+            let broken = {
+                let mut breaks = breaks.lock().unwrap();
+                if let Some(left) = breaks.last_mut() {
+                    *left = left.saturating_sub(n);
+                }
+                breaks.pop_if(|left| *left == 0).is_some()
+            };
+            std::thread::sleep(Duration::from_micros(200));
+            if broken || to.write_all(&buf[..n]).is_err() {
+                break;
+            }
+        }
+        let _ = from.shutdown(Shutdown::Both);
+        let _ = to.shutdown(Shutdown::Both);
+    }
     let listener = TcpListener::bind("127.0.0.2:0").unwrap();
     let here = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for up in listener.incoming().map_while(Result::ok) {
             let down = TcpStream::connect(("127.0.0.2", port)).unwrap();
-            let (mut from, mut to) = (down.try_clone().unwrap(), up.try_clone().unwrap());
-            std::thread::spawn(move || {
-                let _ = std::io::copy(&mut from, &mut to);
-                let _ = to.shutdown(Shutdown::Both);
-            });
+            let (from, to) = (down.try_clone().unwrap(), up.try_clone().unwrap());
+            std::thread::spawn(move || pump(from, to, &Mutex::default()));
             let breaks = breaks.clone();
-            std::thread::spawn(move || {
-                let (mut up, mut down) = (up, down);
-                let mut buf = [0; 4096];
-                while let Ok(n @ 1..) = up.read(&mut buf) {
-                    if let Some(left) = breaks.lock().unwrap().last_mut() {
-                        *left = left.saturating_sub(n);
-                    }
-                    let broken = breaks.lock().unwrap().pop_if(|left| *left == 0).is_some();
-                    if broken || down.write_all(&buf[..n]).is_err() {
-                        break;
-                    }
-                }
-                let _ = up.shutdown(Shutdown::Both);
-                let _ = down.shutdown(Shutdown::Both);
-            });
+            std::thread::spawn(move || pump(up, down, &breaks));
         }
     });
     here

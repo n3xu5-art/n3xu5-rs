@@ -10,8 +10,8 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use jiff::civil::{Date, date, time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Calendar, Drive, Event, File, Folder, Happening, Item, Kept, Letter, MailAct, MailFolder,
-    Opened, seconds,
+    Calendar, Drive, Event, File, Folder, Gone, Happening, Item, Kept, Letter, MailAct, MailFolder,
+    Opened, Synced, seconds,
 };
 
 use crate::app::{App, Screen, Tab, time_of};
@@ -154,6 +154,8 @@ fn drive() -> Drive {
         size: 1000,
         uploaded_at: at(DAY, 9),
         trashed,
+        version: String::new(),
+        parts: None,
     };
     Drive {
         folders: vec![
@@ -180,9 +182,10 @@ fn home() -> Window {
     answer(&mut w, Ask::Start, Answer::Unlocked(7));
     answer(&mut w, inbox(), Answer::Letters(letters()));
     answer(&mut w, Ask::Drive, Answer::Drive(drive()));
-    let (from, to) = match asked(&mut w).last() {
-        Some(Ask::Calendar(from, to)) => (*from, *to),
-        other => panic!("the calendar was not asked for last: {other:?}"),
+    answer(&mut w, Ask::FindSync, Answer::SyncFolder(None));
+    let (from, to) = match &asked(&mut w)[..] {
+        [.., Ask::Calendar(from, to), Ask::FindSync] => (*from, *to),
+        other => panic!("the calendar was not asked for: {other:?}"),
     };
     let calendar = Calendar {
         sealed: true,
@@ -235,7 +238,7 @@ fn a_new_member_gets_in_with_the_keyboard_alone() {
     assert_eq!(w.state().secret, "", "the password is not kept");
     answer(&mut w, Ask::Unlock(String::new()), Answer::Unlocked(7));
     assert_eq!(w.state().screen, Screen::Home);
-    assert!(!w.state().busy() || asked(&mut w).len() == 3);
+    assert!(!w.state().busy() || asked(&mut w).len() == 4);
 }
 
 #[test]
@@ -592,6 +595,109 @@ fn a_folder_made_renamed_and_moved() {
 }
 
 #[test]
+fn a_file_in_parts_is_a_file_in_the_window() {
+    let mut w = home();
+    let mut drive = drive();
+    // Its number is a folder's, so a file can have the same one.
+    drive.files.push(File {
+        id: 10,
+        folder: Some(1),
+        name: Some("film.mkv".to_string()),
+        size: 3_000_000_000,
+        uploaded_at: at(DAY, 9),
+        trashed: false,
+        version: String::new(),
+        parts: Some(Default::default()),
+    });
+    answer(&mut w, Ask::Drive, Answer::Drive(drive));
+    tab(&mut w, Tab::Files);
+    press(&mut w, "Folder. photos");
+    assert!(says(&w, "File. film.mkv. 3.0 GB. Not finished"));
+    press(&mut w, "File. film.mkv. 3.0 GB. Not finished");
+    assert!(
+        matches!(&asked(&mut w)[..], [Ask::Download(f, _)] if f.item() == Item::Folder(10)),
+        "a press downloads it and does not open a folder"
+    );
+    let places = w.state().places(Item::Folder(10));
+    assert!(places.iter().all(|(id, _)| *id != Some(1)), "{places:?}");
+    press(&mut w, "More for film.mkv");
+    press(&mut w, "Move to trash");
+    assert_eq!(names(&asked(&mut w)), ["Trash(Folder(10))"]);
+}
+
+#[test]
+fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
+    let mut w = home();
+    tab(&mut w, Tab::Files);
+    press(&mut w, "Folder. photos");
+    press(&mut w, "Sync this folder");
+    let ask = asked(&mut w).remove(0);
+    assert!(matches!(ask, Ask::ChooseSync(Some(1))));
+    let root = PathBuf::from("/x/my photos");
+    answer(&mut w, ask, Answer::Chosen(vec![root.clone()]));
+    let ask = asked(&mut w).remove(0);
+    assert!(matches!(&ask, Ask::StartSync(at, Some(1)) if *at == root));
+    answer(&mut w, ask, Answer::SyncFolder(Some(root)));
+    assert!(!says(&w, "Sync this folder"), "one folder at a time");
+
+    // A pass starts by itself, and the next one waits for its turn.
+    w.state_mut().catch_up();
+    let pass = asked(&mut w).remove(0);
+    let Ask::Sync(_, Gone::Ask, progress) = &pass else {
+        panic!("{pass:?}")
+    };
+    settle(&mut w);
+    assert!(says(&w, "looking for changes") && !w.state().busy());
+    w.state_mut().catch_up();
+    assert!(asked(&mut w).is_empty());
+    let left = vec![("a:b".to_string(), "Windows cannot.".to_string())];
+    let done = Synced {
+        left,
+        ..Synced::default()
+    };
+    answer(&mut w, pass.clone(), Answer::Synced(done));
+    assert!(says(
+        &w,
+        "my photos is the same here and in your files, but not all of it."
+    ));
+    press(&mut w, "Files that did not sync: 1");
+    assert!(says(&w, "a:b: Windows cannot."));
+    w.key_press(Key::Escape);
+    settle(&mut w);
+    w.state_mut().catch_up();
+    assert!(asked(&mut w).is_empty());
+
+    // Something changed: look at the Drive, and once more at both sides.
+    w.state_mut().sync(Gone::Ask);
+    let pass = asked(&mut w).remove(0);
+    let done = Synced {
+        sent: 1,
+        gone: Some(30),
+        ..Synced::default()
+    };
+    answer(&mut w, pass, Answer::Synced(done));
+    assert_eq!(names(&asked(&mut w)), ["Drive"]);
+    assert!(says(
+        &w,
+        "30 files are gone or different on one side of my photos"
+    ));
+    press(&mut w, "Make it the same");
+    let removing = asked(&mut w).remove(0);
+    assert!(matches!(removing, Ask::Sync(_, Gone::Agree(30), _)));
+
+    // An error is said, and the next pass still comes. The end of it stops what runs.
+    refuse(&mut w, removing, Trouble::Said("No space.".into()));
+    assert!(says(&w, "did not work. No space."));
+    assert!(!progress.stopped());
+    w.state_mut().sync(Gone::Ask);
+    let running = w.state().files.sync.as_ref().unwrap().running.clone();
+    settle(&mut w);
+    press(&mut w, "Stop the sync");
+    assert!(running.unwrap().stopped());
+    assert!(matches!(asked(&mut w).last(), Some(Ask::StopSync)));
+}
+
+#[test]
 fn the_trash_shows_a_folder_and_not_what_went_with_it() {
     let mut w = home();
     tab(&mut w, Tab::Files);
@@ -622,13 +728,15 @@ fn a_transfer_shows_how_far_it_is_and_stops() {
     let Ask::Upload(_, _, progress) = &up[0] else {
         unreachable!()
     };
-    assert!(progress.stopped());
+    assert!(progress.stopped() && says(&w, "a.bin stops"));
     refuse(
         &mut w,
         up[0].clone(),
         Trouble::Said("You stopped it.".into()),
     );
     assert!(!says(&w, "a.bin"), "what they stopped is not a failure");
+    // The parts that are there show.
+    assert_eq!(names(&asked(&mut w)), ["Drive"]);
     refuse(
         &mut w,
         up[1].clone(),
@@ -814,6 +922,11 @@ fn every_tab_fits_the_smallest_window_in_both_themes() {
             let node = w.get_by_label(name);
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
             assert!(screen.contains_rect(node.rect()), "{name} in {theme:?}");
+            if key == Key::Num3 {
+                let search = w.get_by_label("Search all names").rect();
+                let buttons = w.get_by_label("Trash").rect();
+                assert!(screen.contains_rect(search) && !search.intersects(buttons));
+            }
         }
     }
 }

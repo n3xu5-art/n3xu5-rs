@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Attachment, Calendar, Drive, Event, File, Folder, Item, Kept, Letter, MAIL_PAGE, MailAct,
-    MailFolder, Opened, Progress, address_of, civil, name_of, seconds,
+    Attachment, Calendar, Drive, Event, File, Folder, Gone, Item, Kept, Letter, MAIL_PAGE, MailAct,
+    MailFolder, Opened, Progress, Synced, address_of, civil, name_of, seconds,
 };
 
 use crate::work::{Answer, Ask, Reply, Trouble, Work};
@@ -90,8 +90,18 @@ impl Writing {
     }
 }
 
+/// The folder on this computer that holds the same as one in Drive.
+pub struct SyncFolder {
+    pub root: PathBuf,
+    /// Of the pass that is running, if one is.
+    pub running: Option<Arc<Progress>>,
+    pub last: Option<Result<Synced, String>>,
+    next: Instant,
+}
+
 #[derive(Default)]
 pub struct Files {
+    pub sync: Option<SyncFolder>,
     pub drive: Option<Drive>,
     pub folder: Option<i64>,
     pub in_trash: bool,
@@ -193,7 +203,7 @@ impl App {
     }
 
     pub fn ask(&mut self, ask: Ask) {
-        self.waiting += 1;
+        self.waiting += usize::from(!matches!(ask, Ask::Sync(..)));
         self.work.ask(ask);
     }
 
@@ -235,6 +245,50 @@ impl App {
             self.looked = Instant::now();
             self.look_at_mail();
         }
+        let due = |s: &SyncFolder| s.running.is_none() && s.next <= Instant::now();
+        if self.files.sync.as_ref().is_some_and(due) {
+            self.sync(Gone::Ask);
+        }
+    }
+
+    /// Look at both sides of the synced folder now.
+    pub fn sync(&mut self, many_gone: Gone) {
+        if let Some(sync) = &mut self.files.sync
+            && sync.running.is_none()
+        {
+            let progress = Arc::new(Progress::default());
+            sync.running = Some(progress.clone());
+            let ask = Ask::Sync(sync.root.clone(), many_gone, progress);
+            self.ask(ask);
+        }
+    }
+
+    pub fn stop_sync(&mut self) {
+        if let Some(running) = self.files.sync.take().and_then(|s| s.running) {
+            running.stop();
+        }
+        self.ask(Ask::StopSync);
+    }
+
+    fn synced(&mut self, done: Result<Synced, String>) {
+        let files = self.files.drive.as_ref().map_or(0, |d| d.files.len());
+        let Some(sync) = &mut self.files.sync else {
+            return;
+        };
+        sync.running = None;
+        let quiet = Synced {
+            left: Vec::new(),
+            gone: None,
+            ..done.clone().unwrap_or_default()
+        } == Synced::default();
+        // What one pass did can leave work for the next. With nothing to do, a long list is
+        // asked for less often.
+        let wait = if quiet { 60 + files as u64 / 100 } else { 0 };
+        sync.next = Instant::now() + Duration::from_secs(wait);
+        sync.last = Some(done);
+        if !quiet {
+            self.ask(Ask::Drive);
+        }
     }
 
     pub fn take(&mut self, reply: Reply) {
@@ -245,7 +299,9 @@ impl App {
             }
             return;
         }
-        self.waiting = self.waiting.saturating_sub(1);
+        if !matches!(reply.ask, Ask::Sync(..)) {
+            self.waiting = self.waiting.saturating_sub(1);
+        }
         if matches!(reply.ask, Ask::Send { .. }) {
             self.sending = false;
         }
@@ -291,6 +347,7 @@ impl App {
                 self.screen = Screen::Home;
                 self.note = None;
                 self.refresh_all();
+                self.ask(Ask::FindSync);
             }
             Answer::SignInPage(_) | Answer::Nothing => {}
             Answer::Letters(letters) => {
@@ -349,7 +406,19 @@ impl App {
                 }
                 self.files.drive = Some(drive);
             }
+            Answer::SyncFolder(root) => {
+                self.files.sync = root.map(|root| SyncFolder {
+                    root,
+                    running: None,
+                    last: None,
+                    next: Instant::now(),
+                });
+            }
+            Answer::Synced(done) => self.synced(Ok(done)),
             Answer::Chosen(paths) => {
+                if let (Ask::ChooseSync(folder), Some(root)) = (ask, paths.first()) {
+                    self.ask(Ask::StartSync(root.clone(), *folder));
+                }
                 if let Ask::ChooseFiles(folder) = ask {
                     self.upload(paths, *folder);
                 }
@@ -417,7 +486,11 @@ impl App {
             Ask::Letter(id) if self.mail.chosen == Some(*id) => self.close_letter(),
             // A letter hidden or marked before the server agreed is put back as it is there.
             Ask::Mark(..) => self.look_at_mail(),
-            Ask::Upload(_, _, progress) | Ask::Download(_, _, progress) => {
+            Ask::Upload(_, _, progress) | Ask::Download(_, progress) => {
+                // The parts that went up show as a file that isn't finished.
+                if matches!(ask, Ask::Upload(..)) && self.files.drive.is_some() {
+                    self.ask(Ask::Drive);
+                }
                 if progress.stopped() {
                     self.end_transfer(ask);
                     return;
@@ -426,6 +499,10 @@ impl App {
                 if let Some(t) = self.files.transfers.iter_mut().find(at) {
                     t.failed = Some(why);
                 }
+                return;
+            }
+            Ask::Sync(..) => {
+                self.synced(Err(why));
                 return;
             }
             // Asked while typing an address, which may not be one yet.
@@ -445,6 +522,9 @@ impl App {
     fn leave(&mut self, screen: Screen) {
         for t in &self.files.transfers {
             t.progress.stop();
+        }
+        if let Some(running) = self.files.sync.take().and_then(|s| s.running) {
+            running.stop();
         }
         self.mail = Mail {
             writing: self.mail.writing.take(),
@@ -749,9 +829,11 @@ impl App {
         let Some(drive) = &self.files.drive else {
             return Vec::new();
         };
-        let now = match item {
-            Item::Folder(id) => drive.folders.iter().find(|f| f.id == id).map(|f| f.parent),
-            Item::File(id) => drive.files.iter().find(|f| f.id == id).map(|f| f.folder),
+        let mut files = drive.files.iter();
+        let now = match (files.find(|f| f.item() == item), item) {
+            (Some(f), _) => Some(f.folder),
+            (None, Item::Folder(id)) => drive.folders.iter().find(|f| f.id == id).map(|f| f.parent),
+            (None, Item::File(_)) => None,
         };
         let mut out = Vec::new();
         let mut stack: Vec<(Option<i64>, String)> = vec![(None, String::new())];
@@ -782,8 +864,8 @@ impl App {
 
     pub fn download(&mut self, file: &File) {
         let name = shown_name(&file.name);
-        let progress = self.transfer(name.clone(), false);
-        self.ask(Ask::Download(file.id, name, progress));
+        let progress = self.transfer(name, false);
+        self.ask(Ask::Download(file.clone(), progress));
     }
 
     fn transfer(&mut self, name: String, up: bool) -> Arc<Progress> {
@@ -800,7 +882,7 @@ impl App {
     }
 
     fn end_transfer(&mut self, ask: &Ask) -> String {
-        let (Ask::Upload(_, _, progress) | Ask::Download(_, _, progress)) = ask else {
+        let (Ask::Upload(_, _, progress) | Ask::Download(_, progress)) = ask else {
             return String::new();
         };
         let list = &mut self.files.transfers;

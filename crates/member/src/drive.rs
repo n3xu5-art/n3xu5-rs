@@ -6,10 +6,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
+use crate::parts::Parts;
 use crate::{MemberError, Result, Unlocked, b64_decode, fail, host_of};
 
 /// What sealing adds to a file: the IV before it and the tag after it.
 const SEAL: i64 = 12 + 16;
+/// More than any server takes in one piece, and still what a computer can hold.
+const MOST: u64 = 1 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Item {
@@ -45,6 +48,20 @@ pub struct File {
     pub size: i64,
     pub uploaded_at: i64,
     pub trashed: bool,
+    /// Another one after each change of what is in it.
+    pub version: String,
+    /// Kept in parts, as a folder with this `id`.
+    pub parts: Option<Parts>,
+}
+
+impl File {
+    /// What to rename, move or trash.
+    pub fn item(&self) -> Item {
+        match self.parts {
+            Some(_) => Item::Folder(self.id),
+            None => Item::File(self.id),
+        }
+    }
 }
 
 /// Everything in it, the trash too.
@@ -59,8 +76,9 @@ pub struct Drive {
 /// How far a transfer has come, shared with whoever shows it, and the way to stop it.
 #[derive(Debug, Default)]
 pub struct Progress {
-    done: AtomicU64,
-    total: AtomicU64,
+    pub(crate) done: AtomicU64,
+    pub(crate) total: AtomicU64,
+    pub(crate) waiting: AtomicBool,
     stop: AtomicBool,
 }
 
@@ -99,7 +117,7 @@ impl<R: Read> Read for Counted<R> {
     }
 }
 
-const STOPPED: &str = "You stopped it.";
+pub(crate) const STOPPED: &str = "You stopped it.";
 
 impl Unlocked {
     fn seal_name(&self, name: &str) -> Result<String> {
@@ -112,10 +130,21 @@ impl Unlocked {
     }
 
     pub fn drive(&self) -> Result<Drive> {
+        let mut drive = self.rows()?;
+        crate::parts::gather(&mut drive);
+        Ok(drive)
+    }
+
+    /// Every folder and file as the server has them, with each part of a large file.
+    pub(crate) fn rows(&self) -> Result<Drive> {
         let list = self.member.get_json("/api/drive/list")?;
-        let rows = |k: &str| list[k].as_array().cloned().unwrap_or_default();
+        // An answer without them isn't an empty Drive.
+        let rows = |k: &str| {
+            let rows = list[k].as_array().cloned();
+            rows.ok_or_else(|| fail("n3xu5 did not send the list of your files."))
+        };
         Ok(Drive {
-            folders: rows("folders")
+            folders: rows("folders")?
                 .iter()
                 .map(|f| Folder {
                     id: f["id"].as_i64().unwrap_or_default(),
@@ -124,7 +153,7 @@ impl Unlocked {
                     trashed: !f["deleted_at"].is_null(),
                 })
                 .collect(),
-            files: rows("files")
+            files: rows("files")?
                 .iter()
                 .map(|f| File {
                     id: f["id"].as_i64().unwrap_or_default(),
@@ -133,6 +162,8 @@ impl Unlocked {
                     size: (f["size"].as_i64().unwrap_or_default() - SEAL).max(0),
                     uploaded_at: f["uploaded_at"].as_i64().unwrap_or_default(),
                     trashed: !f["deleted_at"].is_null(),
+                    version: f["version"].as_str().unwrap_or_default().to_string(),
+                    parts: None,
                 })
                 .collect(),
             used: list["used"].as_i64().unwrap_or_default(),
@@ -164,6 +195,9 @@ impl Unlocked {
 
     /// Into the trash, where it stays 30 days. A folder takes what's in it along.
     pub fn trash(&self, item: Item) -> Result<()> {
+        if let Item::Folder(id) = item {
+            self.empty_of_others(id)?;
+        }
         let path = match item {
             Item::Folder(_) => "/api/drive/trash",
             Item::File(_) => "/api/files/del",
@@ -180,19 +214,47 @@ impl Unlocked {
 
     /// Download a file and open it.
     pub fn download(&self, id: i64, progress: &std::sync::Arc<Progress>) -> Result<Vec<u8>> {
+        self.fetch_with(id, b"", MOST, progress, |length| {
+            progress.total.store(length, Ordering::Relaxed);
+        })
+    }
+
+    /// The same, for one part of what `progress` counts.
+    pub(crate) fn fetch(
+        &self,
+        id: i64,
+        what: &[u8],
+        most: u64,
+        progress: &std::sync::Arc<Progress>,
+    ) -> Result<Vec<u8>> {
+        self.fetch_with(id, what, most, progress, |_| {})
+    }
+
+    fn fetch_with(
+        &self,
+        id: i64,
+        what: &[u8],
+        most: u64,
+        progress: &std::sync::Arc<Progress>,
+        length: impl FnOnce(u64),
+    ) -> Result<Vec<u8>> {
         let path = format!("/api/files/dl?id={id}");
         let member = &self.member;
         let response = member.send(&path, member.http.get(member.url(&path)))?;
-        let length = response.content_length().unwrap_or(0);
-        progress.total.store(length, Ordering::Relaxed);
+        length(response.content_length().unwrap_or(0));
         let mut blob = Vec::new();
+        let most = most.saturating_add(SEAL.cast_unsigned());
         Counted {
             inner: response,
             progress: progress.clone(),
         }
+        .take(most.saturating_add(1))
         .read_to_end(&mut blob)
         .map_err(|_| self.broke(progress))?;
-        Ok(n3xu5_client::open_blob(&self.udk, &blob)?)
+        if blob.len() as u64 > most {
+            return Err(fail("n3xu5 sent more than the file has."));
+        }
+        Ok(n3xu5_client::open_as(&self.udk, what, &blob)?)
     }
 
     /// Seal a file, its name too, and upload it into `folder`. The server only sees sealed bytes.
@@ -203,13 +265,25 @@ impl Unlocked {
         folder: Option<i64>,
         progress: &std::sync::Arc<Progress>,
     ) -> Result<i64> {
+        let length = (bytes.len() as i64 + SEAL) as u64;
+        progress.total.store(length, Ordering::Relaxed);
+        self.send_file(name, b"", bytes, folder, progress)
+    }
+
+    pub(crate) fn send_file(
+        &self,
+        name: &str,
+        what: &[u8],
+        bytes: &[u8],
+        folder: Option<i64>,
+        progress: &std::sync::Arc<Progress>,
+    ) -> Result<i64> {
         let mut path = format!("/api/files?name={}", self.seal_name(name)?);
         if let Some(id) = folder {
             path.push_str(&format!("&folder={id}"));
         }
-        let body = n3xu5_client::seal_blob(&self.udk, bytes)?;
+        let body = n3xu5_client::seal_as(&self.udk, what, bytes)?;
         let length = body.len() as u64;
-        progress.total.store(length, Ordering::Relaxed);
         let member = &self.member;
         let request = member
             .http
@@ -222,6 +296,7 @@ impl Unlocked {
                 },
                 length,
             ));
+        let _turn = self.uploads.lock().unwrap_or_else(|e| e.into_inner());
         let reply = match member.send(&path, request) {
             Err(_) if progress.stopped() => return Err(fail(STOPPED)),
             other => crate::json_of(other?, "/api/files")?,

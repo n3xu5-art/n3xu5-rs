@@ -58,6 +58,7 @@ n3xu5-link = { workspace = true }
 getrandom = { workspace = true }
 pgp = { workspace = true }
 rand = { workspace = true }
+quick-xml = { workspace = true }
 regex = { workspace = true }
 tower = { workspace = true, features = ["util"] }
 tracing-subscriber = { workspace = true }

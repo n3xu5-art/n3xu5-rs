@@ -416,7 +416,17 @@ on 12-23:
 | `RL_DROP_KIB` | 65536 per 3600 s | KiB one client may leave in drops (64 MiB an hour). |
 | `RL_DROP_TAKE` | 6 per 3600 s | Bundles one client may take. |
 | `RL_MEDIA_SIGN_IN` | 20 per 60 s | Sign-ins one address may start at members' Jellyfin links (MEDIA-LINKS.md). |
+| `RL_PODCASTS` | 60 per 60 s | Podcast pages one member may open, searches too (PODCASTS.md). |
 | `RL_SLOWED` | 1 per 60 s | Sends for a member slowed by abuse reports; the note they see quotes this. |
+
+The podcast page is off until this table is there (PODCASTS.md; not before its deploy day, P-9):
+
+```toml
+[podcasts]
+index = "data/podcasts/index.db"  # what deploy/podcasts-index.sh makes; this is the default
+cache_bytes = 134217728           # 128 MiB of feeds in memory
+own_addresses = ["203.0.113.7"]   # this server's public addresses, IPv4 and IPv6: no feed may lead here
+```
 
 Everything else is under `[limits.<part>]`. The meaning of each key is its doc comment in
 `crates/web/src/limits.rs`; the defaults:

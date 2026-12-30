@@ -337,9 +337,18 @@ pub(crate) fn origin_ok(headers: &HeaderMap) -> bool {
     }
 }
 
+/// The person opened this page: it isn't a picture, a sound, a frame or a script's request in another
+/// page. For a `GET` that does something. Browsers say so in headers that a page can't set; without
+/// them the request isn't from a current browser. Member sites are same-site, so their pages can send
+/// the session cookie, also with an `<img>`.
+pub(crate) fn is_visit(headers: &HeaderMap) -> bool {
+    let is = |name: &str, want: &str| headers.get(name).is_none_or(|v| v == want);
+    is("sec-fetch-dest", "document") && !headers.contains_key("sec-purpose")
+}
+
 #[cfg(test)]
 mod origin_tests {
-    use super::origin_ok;
+    use super::{is_visit, origin_ok};
     use axum::http::{HeaderMap, HeaderValue};
 
     fn h(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
@@ -381,6 +390,15 @@ mod origin_tests {
         assert!(origin_ok(&h(&[("sec-fetch-site", "same-origin")])));
         assert!(!origin_ok(&h(&[("sec-fetch-site", "same-site")])));
         assert!(!origin_ok(&h(&[("sec-fetch-site", "cross-site")])));
+        assert!(is_visit(&h(&[])) && is_visit(&h(&[("sec-fetch-dest", "document")])));
+        for dest in ["image", "audio", "iframe", "empty", ""] {
+            assert!(!is_visit(&h(&[("sec-fetch-dest", dest)])), "{dest}");
+        }
+        let ahead = [
+            ("sec-fetch-dest", "document"),
+            ("sec-purpose", "prefetch;prerender"),
+        ];
+        assert!(!is_visit(&h(&ahead)));
     }
 }
 

@@ -160,7 +160,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 |---|---|---|---|---|---|
 | Posts of a group | yes | none | on purpose | the group pages are web pages; the app opens them | `/api/groups/{id}/posts` `/api/groups/{id}/posts/{post}/delete` |
 | Podcasts | in work (`PODCASTS.md`) | none | on purpose | not part of daily mail, calendar and files. Look again when it is live | |
-| Apps, games, learn, chat, support, admin | yes | none | on purpose | they are places of their own, and a browser opens them | |
+| Apps, games, learn, news, chat, support, admin | yes | none | on purpose | they are places of their own, and a browser opens them | |
 
 ## 4. The check
 

@@ -195,6 +195,9 @@ impl Unlocked {
 
     /// Into the trash, where it stays 30 days. A folder takes what's in it along.
     pub fn trash(&self, item: Item) -> Result<()> {
+        if let Item::Folder(id) = item {
+            self.empty_of_others(id)?;
+        }
         let path = match item {
             Item::Folder(_) => "/api/drive/trash",
             Item::File(_) => "/api/files/del",

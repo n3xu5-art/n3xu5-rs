@@ -38,7 +38,10 @@ do these steps alone.
 
 3. **(yes) Set a spending limit** in the B2 account, a little above the cost of `most_bytes`.
 
-4. **(yes) Add the config, with a small limit.** The container gets `/b2` at the next deploy, because `redeploy.sh`
+4. **Change the dates.** The privacy page starts to speak of the files in B2 at the restart of step 5. Before that, change
+   "Last changed" in `privacy.html` and add a dated line to `home.html`, and deploy this.
+
+5. **(yes) Add the config, with a small limit.** The container gets `/b2` at the next deploy, because `redeploy.sh`
    mounts the folder if it is there. Add these lines after that deploy, and restart:
 
    ```toml
@@ -55,7 +58,7 @@ do these steps alone.
 
    It must show five lines that start with `ok`. If it says that the key can destroy objects, make a new key.
 
-5. **Look at the result** after two hours, and again after the nightly backup:
+6. **Look at the result** after two hours, and again after the nightly backup:
 
    ```bash
    docker exec n3xu5d n3x store check --sample 20
@@ -63,9 +66,9 @@ do these steps alone.
 
    Download one moved file as its owner.
 
-6. **(yes) Increase `most_bytes`** to the full limit, and restart.
+7. **(yes) Increase `most_bytes`** to the full limit, and restart.
 
-7. **After 15 days,** make sure that B2 really deletes. `b2 ls --versions b2://THE-BUCKET` must not show an object that
+8. **After 15 days,** make sure that B2 really deletes. `b2 ls --versions b2://THE-BUCKET` must not show an object that
    was hidden more than 15 days ago.
 
 ## After a restore

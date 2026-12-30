@@ -10,7 +10,8 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use jiff::civil::{Date, date, time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Calendar, Drive, Event, File, Folder, Happening, Item, Kept, Letter, MailAct, Opened, seconds,
+    Calendar, Drive, Event, File, Folder, Happening, Item, Kept, Letter, MailAct, MailFolder,
+    Opened, seconds,
 };
 
 use crate::app::{App, Screen, Tab, time_of};
@@ -110,6 +111,10 @@ fn letter(id: i64, from: &str, subject: &str, read: bool) -> Letter {
     }
 }
 
+fn inbox() -> Ask {
+    Ask::Letters(MailFolder::Inbox, None)
+}
+
 fn letters() -> Vec<Letter> {
     vec![
         letter(1, "Rosa <rosa@example.net>", "Dinner on Friday?", false),
@@ -173,7 +178,7 @@ fn drive() -> Drive {
 fn home() -> Window {
     let mut w = window();
     answer(&mut w, Ask::Start, Answer::Unlocked(7));
-    answer(&mut w, Ask::Letters, Answer::Letters(letters()));
+    answer(&mut w, inbox(), Answer::Letters(letters()));
     answer(&mut w, Ask::Drive, Answer::Drive(drive()));
     let (from, to) = match asked(&mut w).last() {
         Some(Ask::Calendar(from, to)) => (*from, *to),
@@ -278,12 +283,12 @@ fn an_ended_session_goes_to_sign_in_and_keeps_only_the_letter_being_written() {
     let mut w = home();
     press(&mut w, "Write a letter");
     type_in(&mut w, "Subject", "Half a thought");
-    refuse(&mut w, Ask::Letters, Trouble::SignedOut);
+    refuse(&mut w, inbox(), Trouble::SignedOut);
     assert_eq!(w.state().screen, Screen::SignedOut);
     assert!(says(&w, "Your sign-in has ended. Sign in again."));
     assert!(w.state().mail.letters.is_none() && w.state().files.drive.is_none());
     // Answers that were still on their way do not bring anything back.
-    answer(&mut w, Ask::Letters, Answer::Letters(letters()));
+    answer(&mut w, inbox(), Answer::Letters(letters()));
     assert!(w.state().mail.letters.is_none());
 
     answer(&mut w, Ask::SignIn, Answer::Locked);
@@ -293,7 +298,7 @@ fn an_ended_session_goes_to_sign_in_and_keeps_only_the_letter_being_written() {
     assert_eq!(kept.map(|l| l.subject.as_str()), Some("Half a thought"));
 
     // Somebody else at the same computer does not see it.
-    refuse(&mut w, Ask::Letters, Trouble::SignedOut);
+    refuse(&mut w, inbox(), Trouble::SignedOut);
     answer(&mut w, Ask::Unlock(String::new()), Answer::Unlocked(8));
     assert!(w.state().mail.writing.is_none());
 }
@@ -400,7 +405,7 @@ fn trash_is_one_press_and_so_is_undo() {
         Ask::Mark(vec![1], MailAct::Trash),
         Trouble::Said("no".into()),
     );
-    assert_eq!(names(&asked(&mut w)), ["Letters"]);
+    assert_eq!(names(&asked(&mut w)), ["Letters(Inbox, None)"]);
 }
 
 #[test]
@@ -447,10 +452,78 @@ fn letters_are_found_by_sender_and_subject() {
 }
 
 #[test]
+fn older_letters_come_a_page_at_a_time() {
+    let mut w = home();
+    // Newest first: a letter's number is also how old it is here.
+    let page = |ids: std::ops::Range<i64>| -> Vec<Letter> {
+        ids.map(|i| letter(i, "a@b.example", "s", true)).collect()
+    };
+    let ids = |w: &Window| -> Vec<i64> {
+        let all = w.state().mail.letters.iter().flatten();
+        all.map(|l| l.id).collect()
+    };
+    answer(&mut w, inbox(), Answer::Letters(page(10..210)));
+    assert!(w.state().mail.more);
+    w.state_mut().mail.find = "zebra".to_string();
+    settle(&mut w);
+    assert!(says(&w, "the 200 newest letters"));
+    asked(&mut w);
+    press(&mut w, "Look at older letters");
+    let older = asked(&mut w).remove(0);
+    assert_eq!(
+        names(std::slice::from_ref(&older)),
+        ["Letters(Inbox, Some(209))"]
+    );
+    answer(&mut w, older, Answer::Letters(page(210..250)));
+    assert!(!w.state().mail.more, "that was the last page");
+    assert_eq!(ids(&w), (10..250).collect::<Vec<_>>());
+
+    // The next look at the newest keeps the older ones, and drops what is gone from among them.
+    let mut newest = page(9..210);
+    newest.remove(5);
+    answer(&mut w, inbox(), Answer::Letters(newest));
+    assert_eq!(ids(&w), (9..250).filter(|i| *i != 14).collect::<Vec<_>>());
+    assert!(!w.state().mail.more);
+
+    // An older server gives its first page whatever it is asked.
+    answer(&mut w, inbox(), Answer::Letters(page(10..210)));
+    w.state_mut().mail.letters.as_mut().unwrap().truncate(200);
+    let again = Ask::Letters(MailFolder::Inbox, Some(209));
+    answer(&mut w, again, Answer::Letters(page(10..210)));
+    assert_eq!(ids(&w).len(), 200);
+    assert!(
+        !w.state().mail.more,
+        "so there is no button that does nothing"
+    );
+}
+
+#[test]
+fn a_letter_comes_back_from_the_trash() {
+    let mut w = home();
+    press(&mut w, "Trash");
+    let trash = asked(&mut w).remove(0);
+    assert_eq!(
+        names(std::slice::from_ref(&trash)),
+        ["Letters(Trash, None)"]
+    );
+    // An answer about the inbox that was on its way is not shown as the trash.
+    answer(&mut w, inbox(), Answer::Letters(letters()));
+    assert!(w.state().mail.letters.is_none());
+    answer(&mut w, trash, Answer::Letters(letters()));
+    w.state_mut().open_letter(1);
+    let opened = Answer::Letter(1, Opened::default(), vec![]);
+    answer(&mut w, Ask::Letter(1), opened);
+    asked(&mut w);
+    press(&mut w, "Move to inbox");
+    assert_eq!(names(&asked(&mut w)), ["Mark([1], Restore)"]);
+    assert!(!says(&w, "Dinner on Friday?"));
+}
+
+#[test]
 fn ten_thousand_letters_are_no_trouble() {
     let mut w = home();
     let many = (0..10_000).map(|i| letter(i, "a@b.example", "s", true));
-    answer(&mut w, Ask::Letters, Answer::Letters(many.collect()));
+    answer(&mut w, inbox(), Answer::Letters(many.collect()));
     let drawn = w.query_all_by_label_contains("a@b.example. s.").count();
     assert!((5..40).contains(&drawn), "only what fits is drawn: {drawn}");
 }

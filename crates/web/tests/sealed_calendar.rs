@@ -118,7 +118,12 @@ async fn sealed_and_back_with_nothing_lost_or_left() {
     let (state, mut bob) = bob().await;
     let before = everything(&state).await;
     assert!(WORDS.iter().all(|w| before.contains(w)));
-    assert!(!load(&mut bob).await["on"].as_bool().unwrap());
+    // Not sealed, everything else is listed all the same, for the desktop app's month.
+    let off = load(&mut bob).await;
+    assert_eq!(off["on"], false);
+    assert_eq!(off["others"].as_array().unwrap().len(), 2);
+    assert_eq!(off["others"][0]["mine"], true);
+    assert_eq!(off["others"][0]["repeats"], "");
 
     let on = api(&mut bob, "/api/cal/sealed/turn", &json!({ "on": true })).await;
     assert_eq!(on.status, StatusCode::OK);

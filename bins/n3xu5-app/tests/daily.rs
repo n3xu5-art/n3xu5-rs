@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Calendar, Endpoints, Event, Item, Keep, Kept, MailAct, Member, MemberError, Progress, SignIn,
-    Unlocked, address_of, name_of,
+    Calendar, Endpoints, Event, Item, Keep, Kept, MailAct, MailFolder, Member, MemberError,
+    Progress, SignIn, Unlocked, address_of, name_of,
 };
 
 /// Do in the "browser" what a member does there, up to the page that sends them back.
@@ -82,12 +82,15 @@ fn a_day_of_mail_files_and_calendar() {
     let again = again.remembered().unwrap().expect("still open");
     member.sign_out().unwrap();
     assert!(Member::load(&eps, keep).unwrap().is_none());
-    assert!(matches!(again.letters(), Err(MemberError::SignedOut)));
+    assert!(matches!(
+        again.letters(MailFolder::Inbox, None),
+        Err(MemberError::SignedOut)
+    ));
     std::fs::remove_dir_all(home).unwrap();
 }
 
 fn mail(me: &Unlocked) {
-    let letters = me.letters().unwrap();
+    let letters = me.letters(MailFolder::Inbox, None).unwrap();
     let first = &letters[0];
     assert_eq!(name_of(&first.from), "Rosa");
     assert_eq!(
@@ -102,7 +105,12 @@ fn mail(me: &Unlocked) {
     assert!(me.attachments(first.id).unwrap().is_empty());
 
     let ids = [first.id];
-    let now = || me.letters().unwrap().into_iter().find(|l| l.id == ids[0]);
+    let now = || {
+        me.letters(MailFolder::Inbox, None)
+            .unwrap()
+            .into_iter()
+            .find(|l| l.id == ids[0])
+    };
     for (act, read) in [
         (MailAct::Read, Some(true)),
         (MailAct::Unread, Some(false)),
@@ -112,6 +120,16 @@ fn mail(me: &Unlocked) {
         me.mark(&ids, act).unwrap();
         assert_eq!(now().map(|l| l.read), read, "{act:?}");
     }
+
+    // The page after a letter begins with the next one.
+    let rest = me.letters(MailFolder::Inbox, Some(first.id)).unwrap();
+    assert_eq!(rest, letters[1..]);
+    assert!(me.letters(MailFolder::Trash, None).unwrap().is_empty());
+    me.mark(&ids, MailAct::Trash).unwrap();
+    let trash = me.letters(MailFolder::Trash, None).unwrap();
+    assert_eq!(trash.len(), 1);
+    assert_eq!(trash[0].subject, first.subject);
+    me.mark(&ids, MailAct::Restore).unwrap();
 
     let to = "rosa@example.net";
     assert!(!me.member().can_encrypt(to).unwrap());

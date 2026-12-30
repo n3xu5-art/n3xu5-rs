@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
 use clap::Subcommand;
-use n3xu5_member::{Endpoints, Keep, Member, SignIn, Unlocked, safe_file_name, write_new_file};
+use n3xu5_member::{
+    Endpoints, Keep, MailFolder, Member, SignIn, Unlocked, safe_file_name, write_new_file,
+};
 
 /// The server's default upload limit (`limits.files.max_upload_bytes`), checked here first to
 /// save a wasted upload. An operator may set another; the server's answer is the final word.
@@ -140,7 +142,7 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             Ok(())
         }
         MeCmd::Mail { cmd: None } => {
-            for m in unlocked(&eps, keep)?.letters()? {
+            for m in unlocked(&eps, keep)?.letters(MailFolder::Inbox, None)? {
                 let new = if m.read { ' ' } else { '*' };
                 let (from, subject) = (printable(&m.from), printable(&m.subject));
                 println!("{}{new} {from}: {subject}", m.id);

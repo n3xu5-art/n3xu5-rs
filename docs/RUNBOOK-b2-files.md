@@ -9,7 +9,7 @@ do these steps alone.
   it cannot find files that are in B2.
 - `docs/RUNBOOK-b2-restore.md` must be complete. After this change, the backups hold the only keys to all files
   in B2.
-- The new `n3xu5d-backup.sh` and `n3xu5d-restore.sh` must be on the box, in `/usr/local/sbin`. The old backup
+- The new `n3xu5d-backup.sh`, `n3xu5d-restore.sh` and `n3xu5d-watch.sh` must be on the box, in `/usr/local/sbin`. The old backup
   script can miss a file that moves during the backup.
 - The privacy page must have its new words.
 
@@ -75,9 +75,12 @@ An old database does not know the files that members sent after it, and it knows
 1. Run `n3x store check --sample 20`.
 2. **`missing`:** the object was hidden after the backup. If this was less than 14 days ago, show it again (see below).
    If a member deleted the file, the member can delete it again.
-3. **`without a row`:** nobody can open these objects any more, because the restored database does not have their keys.
-   Keep the newer database if there is one, because it has the keys. When you are sure, run
-   `n3x store check --hide-strangers`.
+3. **`without a row`:** the restored database does not have the keys of these objects. A newer database has them. Keep
+   the newer database if there is one, and look for a later backup first.
+4. When you are sure, run `n3x store check --hide-strangers COUNT` with the number that step 1 showed. Run it only on
+   the live server. A copy of the server with an old database sees members' new files as objects without a row.
+
+One bucket is for one server. A copy of the server must use a key file with `read_only = true`.
 
 ## If files are missing and there was no restore
 

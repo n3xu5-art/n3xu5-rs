@@ -130,7 +130,9 @@ canary)
     || { echo "FAIL: couldn't snapshot the live database" >&2; exit 1; }
   mkdir -p "$SCRATCH/restored/data"
   mv "$ROOT/data/.canary-$stamp.db" "$SCRATCH/restored/data/n3xu5.db"
-  cp -a "$ROOT/data/objects" "$SCRATCH/restored/data/objects"
+  # Files come and go meanwhile, and one that goes is no failure (tar's exit 1).
+  { tar -C "$ROOT/data" --numeric-owner -cf - objects || [ $? -eq 1 ]; } \
+    | tar -C "$SCRATCH/restored/data" --numeric-owner -xpf -
   [ ! -e "$ROOT/data/canary.asc" ] || cp -p "$ROOT/data/canary.asc" "$SCRATCH/restored/data/canary.asc"
   cp -a "$ROOT/keys" "$SCRATCH/restored/keys"
   cp -p "$ROOT/config.toml" "$SCRATCH/restored/config.toml"

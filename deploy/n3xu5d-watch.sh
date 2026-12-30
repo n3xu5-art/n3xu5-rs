@@ -5,7 +5,7 @@
 #
 # Checks: both sites answer over HTTPS (through Caddy, the way members reach them); free disk
 # for the data directory stays above 3 GiB (the upload guard refuses below 2 GiB); the last
-# n3xu5d backup succeeded within 30 hours; the warrant canary isn't overdue.
+# n3xu5d backup succeeded within 30 hours, and found members' files in their bucket; the warrant canary isn't overdue.
 #
 # What it can't see: the whole VPS being down. That needs a check from outside this box.
 set -uo pipefail
@@ -46,6 +46,13 @@ if [ "$age" -gt $((30 * 3600)) ]; then
 else
   alert backup ok "n3xu5d backups are succeeding again (last $last)"
 fi
+
+# What the last backup found when it compared the bucket of members' files with the database, if there is one.
+bucket=$(grep -hE " bucket (ok|FAILED): " /var/log/n3xu5d-backup.log 2>/dev/null | tail -1 | cut -d' ' -f2-)
+case $bucket in
+  "bucket ok"*) alert bucket ok "$bucket" ;;
+  "bucket FAILED"*) alert bucket fail "$bucket (docs/RUNBOOK-b2-files.md)" ;;
+esac
 
 page=$(curl -s -m 15 "https://$coop/canary")
 if printf '%s' "$page" | grep -q -E "Overdue|does not verify|can.t be read"; then

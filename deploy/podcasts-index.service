@@ -5,6 +5,8 @@ After=network-online.target docker.service
 
 [Service]
 Type=oneshot
+# The waits, the download and the container each have two hours.
+TimeoutStartSec=8h
 ExecStart=/usr/local/sbin/podcasts-index.sh
 Nice=19
 IOSchedulingClass=idle

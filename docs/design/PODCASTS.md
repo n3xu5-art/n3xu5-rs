@@ -70,23 +70,26 @@ explicit mark, date of the last episode and popularity of each show.
 - It takes live shows, first those that most people hear, then the newest, until the file has the size in `index_max_bytes` (1 GiB). So the limit is the disk of the
   operator, not a number of shows.
 - **Measured** with 2 million made-up shows: 1 GiB holds 1.2 million of them. It takes 3.5 minutes and 50 MiB of memory to make. Half of the searches take
-  less than 30 ms, and the slowest took 114 ms. A search looks at the first 5,000 shows that have the words, in the order of the file. Without this limit, a word that is everywhere took 820 ms.
+  less than 1 ms, 95 of 100 less than 4 ms, and the slowest took 50 ms (a word that is in every tenth show).
   Real text can give different numbers. We measure again with the real file on the box, before P-9.
-- The script needs 12 GiB of free disk for a short time. If they are not there, it stops, keeps the old file and tells the operator. It has a low priority,
-  gets the file at 20 MB each second at most, and waits for the nightly backup.
+- The script needs 15 GiB of free disk for a short time. If they are not there, it stops, keeps the old file and tells the operator. It has a low priority,
+  gets the file at 20 MB each second at most, waits for a backup that runs, and does not hold up the next one. Each step has a limit in time and in size.
+- Root writes nothing in the folder of the index, because the server's own user could put a link there. The download is in a folder of root.
 - The file comes from other people. Thus `n3x podcasts index` reads it in a container of its own. This container has no
-  `/keys`, no database of n3xu5 and no network. It obeys SQLite's advice for files that are not trusted: read-only,
+  `/keys`, no database of n3xu5 and no network, and it ends after two hours. A view, a virtual table or a computed column in place of the ordinary table is refused, because each can be a program without an end. It obeys SQLite's advice for files that are not trusted: read-only,
   `trusted_schema=OFF`, `cell_size_check=ON`, `mmap_size=0`, and `quick_check` first. `n3xu5d` opens the small file with the same
   settings, because it is made from that data.
-- The new file replaces the old one in one step (rename). A file with less than half of the shows of the old one does not
+- The new file replaces the old one in one step (rename). A file with less than half of the shows of the old one, or with less than 100,000, does not
   replace it. The file is `data/podcasts/index.db`, outside `data/objects`, so the backups do not copy it.
 
 **Before the index goes live, we ask Podcast Index if this use is correct.** The terms are for the API, and the words on the home
 page are for the index. The question is a message in Nova's name, so it needs Nova's yes. We do not give the file to other
 people.
 
-**The rank:** the words in the title count most, then the author, then the description. Popularity, a new episode and a title that is exactly the words
-move a show up. The server puts each search word in quotation marks, and doubles a quotation mark in a word. So a word cannot be a command for FTS5.
+**The rank:** first the shows with all words in the title, then in the title and the author, then with the description. In each group, a title that is exactly the
+words comes first, then the show that most people hear, then a show with an episode in the last 90 days. A search looks at the first 2,000 shows of each group, in the
+order of the file, so a word that is everywhere costs no more than a different one. (The usual rank of FTS5, bm25, counts each word in all shows, and took seconds.)
+The server takes only the letters and digits of a search, at most 8 different words, and puts each in quotation marks. So a word cannot be a command for FTS5.
 
 **A known limit:** FTS5 divides text at spaces. Search in Chinese, Japanese and Thai finds only the start of a phrase.
 
@@ -116,8 +119,8 @@ would show what the members follow.
 each are 1,250 KB, or 700 KB packed (measured on made-up text). The page gets the 100 newest episodes, approximately 70 KB packed, and older ones
 when the member asks. After a restart, the memory is empty.
 
-**The most memory it can use** is approximately 320 MiB: 128 for the copies, 128 for 8 feeds that are read at the same time (the parser reads a stream
-and stops at 16 MiB of result), and 64 for one picture that is made smaller.
+**The most memory it can use:** 128 MiB for the copies. For each feed that is read at this moment, at most 32 MiB for one very long text and 16 MiB for the result, and most
+feeds need less than 2 MiB. P-4a gives all reads together one limit of 128 MiB, and a feed that does not fit waits. A picture that is made smaller needs 64 MiB, one at a time.
 
 ### 4.3 Safe reads
 
@@ -399,7 +402,7 @@ Jellyfin has as a music library. We did not try this. `/watch` and `/podcasts` e
 | | Each month or in total |
 |---|---|
 | Disk | the index, 1 GiB at most. For a short time each week, 9 GB more |
-| Memory | 320 MiB at most (§4.2) |
+| Memory | 320 MiB at most: 128 for the copies, 128 for the reads, 64 for one picture |
 | Traffic for the index | approximately 8 GB in |
 | Traffic for feeds, 10 members with 50 shows each, two visits a day | an estimate of 2 to 5 GB: 30,000 reads, and half of them have a change of 70 to 300 KB |
 | Traffic for sound, direct | 0 |

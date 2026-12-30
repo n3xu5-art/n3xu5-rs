@@ -11,6 +11,7 @@ mod smoke;
 mod store;
 
 use clap::{Parser, Subcommand};
+use n3xu5_web::podcasts::index;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -219,6 +220,9 @@ enum PodcastsCmd {
         /// What must stay free on the disk.
         #[arg(long, default_value_t = 2 << 30)]
         min_free: u64,
+        /// Fewer shows than this are a mistake. The real file has some millions.
+        #[arg(long, default_value_t = 100_000)]
+        min_shows: i64,
     },
 }
 
@@ -365,8 +369,18 @@ fn main() -> ExitCode {
                     out,
                     max_bytes,
                     min_free,
+                    min_shows,
                 },
-        } => admin::podcasts_index(&from, &out, max_bytes, min_free).map(|()| true),
+        } => admin::podcasts_index(
+            &from,
+            &out,
+            index::Limits {
+                max_bytes,
+                min_free,
+                min_shows,
+            },
+        )
+        .map(|()| true),
         Cmd::Db {
             cmd: DbCmd::Snapshot { db, out },
         } => admin::db_snapshot(&db, &out).map(|()| true),

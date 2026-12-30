@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use n3xu5_podcast::{notes::plain, web_address};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
@@ -29,6 +29,8 @@ async fn open_untrusted(path: &Path, connections: u32) -> sqlx::Result<SqlitePoo
         .pragma("query_only", "ON");
     SqlitePoolOptions::new()
         .max_connections(connections)
+        // Better no answer than a page that waits for others.
+        .acquire_timeout(Duration::from_secs(5))
         .connect_with(options)
         .await
 }
@@ -60,7 +62,7 @@ pub enum BuildError {
     Io(#[from] std::io::Error),
     #[error("the source file is damaged, or not the file that we know: {0}")]
     Source(String),
-    #[error("{new} shows, but the old index has {old}: the old one stays")]
+    #[error("only {new} shows, and the old index has {old}: the old one stays")]
     Small { new: i64, old: i64 },
     #[error("less than {0} bytes would stay free on the disk")]
     Disk(u64),
@@ -72,6 +74,8 @@ pub struct Limits {
     pub max_bytes: u64,
     /// What must stay free on the disk while this works.
     pub min_free: u64,
+    /// Fewer shows than this are a mistake, also if there is no old index to compare with.
+    pub min_shows: i64,
 }
 
 /// What a build did, for the operator.
@@ -107,17 +111,25 @@ pub async fn build(from: &Path, out: &Path, limits: Limits, now: i64) -> Result<
     }
 }
 
-/// Whole pages, and `podcasts` is an ordinary table: a view or a virtual table could be a program.
+/// Whole pages, and `podcasts` is an ordinary table: a view, a virtual table or a column that is
+/// computed could be a program without an end.
 async fn examine(source: &SqlitePool) -> Result<(), BuildError> {
     let bad = |e: sqlx::Error| BuildError::Source(e.to_string());
-    let kind: Option<(String, String)> = sqlx::query_as(
-        "SELECT type, sql FROM sqlite_schema WHERE name = 'podcasts' AND type != 'index'",
+    let kind: Option<String> = sqlx::query_scalar(
+        "SELECT sql FROM sqlite_schema WHERE name = 'podcasts' AND type = 'table'",
     )
     .fetch_optional(source)
     .await
     .map_err(bad)?;
-    if !kind.is_some_and(|(t, sql)| t == "table" && !sql.to_ascii_uppercase().contains("VIRTUAL")) {
-        return Err(BuildError::Source("it has no table `podcasts`".into()));
+    let sql = kind.ok_or_else(|| BuildError::Source("it has no table `podcasts`".into()))?;
+    let computed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pragma_table_xinfo('podcasts') WHERE hidden != 0")
+            .fetch_one(source)
+            .await
+            .map_err(bad)?;
+    // SQLite writes this beginning itself, in the same form for each ordinary table.
+    if !sql.starts_with("CREATE TABLE ") || computed != 0 {
+        return Err(BuildError::Source("`podcasts` is no ordinary table".into()));
     }
     let check: String = sqlx::query_scalar("PRAGMA quick_check(1)")
         .fetch_one(source)
@@ -252,7 +264,7 @@ async fn fill(
         Ok(o) => count(&o).await.unwrap_or(0),
         Err(_) => 0,
     };
-    if shows == 0 || shows < before / 2 {
+    if shows < limits.min_shows.max(1) || shows < before / 2 {
         return Err(BuildError::Small {
             new: shows,
             old: before,
@@ -293,25 +305,28 @@ pub struct Show {
     pub newest: i64,
 }
 
-/// The words of a member as a question for FTS5. Each is in quotation marks, so none is a command,
-/// and the last one can be the start of a word, since it may still be on its way. `None`: no words.
+/// The words of a member as a question for FTS5: letters and digits only, each word in quotation
+/// marks, so none is a command, and at most [`MOST_WORDS`] different ones. The last one can be the
+/// start of a word, since it may still be on its way. `None`: no words.
 fn question(words: &str) -> Option<String> {
-    let mut q: Vec<String> = words
-        .split_whitespace()
-        .filter(|w| w.chars().any(char::is_alphanumeric))
-        .take(12)
-        .map(|w| {
-            let w: String = w.chars().filter(|c| *c != '\0').take(60).collect();
-            format!("\"{}\"", w.replace('"', "\"\""))
-        })
-        .collect();
-    let last = q.last_mut()?;
-    // One letter is the start of too many words to be of use.
-    if last.chars().filter(|c| c.is_alphanumeric()).count() > 1 {
-        last.push('*');
+    // Marks that stand on a letter (`é` in two parts) belong to its word, as they do for FTS5.
+    let in_word = |c: char| c.is_alphanumeric() || ('\u{300}'..='\u{36f}').contains(&c);
+    let mut q: Vec<String> = Vec::new();
+    for w in words.split(|c| !in_word(c)).filter(|w| !w.is_empty()) {
+        let w: String = w.chars().take(60).collect::<String>().to_lowercase();
+        if q.len() < MOST_WORDS && !q.contains(&w) {
+            q.push(w);
+        }
     }
-    Some(q.join(" "))
+    let last = q.last()?;
+    // One or two letters are the start of too many words. In Chinese or Japanese they are a word.
+    let start = last.chars().count() > 2 || last.chars().any(|c| c >= '\u{2e80}');
+    let q: Vec<String> = q.iter().map(|w| format!("\"{w}\"")).collect();
+    Some(q.join(" ") + if start { "*" } else { "" })
 }
+
+/// Each word costs time, however many shows have it.
+const MOST_WORDS: usize = 8;
 
 const COLUMNS: &str =
     "s.id, s.feed, s.title, s.author, s.about, s.language, s.image, s.guid, s.explicit, s.newest";
@@ -367,8 +382,12 @@ impl Index {
         self.db().await.is_some()
     }
 
-    /// The best shows for these words. The title counts most, then the author, then the description;
-    /// a show that many people hear, or that is still alive, moves up.
+    /// The best shows for these words: first those with all of them in the title, then in the title
+    /// and the author, then with the description. In each group, the very title comes first, then what
+    /// most people hear, then what is still alive.
+    ///
+    /// A word that is everywhere has hundreds of thousands of shows, and the first [`CANDIDATES`] of
+    /// each group by `place` are looked at. So there is no bm25 here: it counts each word in all shows.
     pub async fn search(
         &self,
         words: &str,
@@ -379,25 +398,34 @@ impl Index {
         let (Some(q), Some(db)) = (question(words), self.db().await) else {
             return Ok(Vec::new());
         };
-        // A word that is everywhere has hundreds of thousands of shows. The first ones by `place` are
-        // looked at, which costs the same for each word. bm25 is below 0, and lower is better.
+        if page > LAST_PAGE {
+            return Ok(Vec::new());
+        }
+        let group = |n: u8| {
+            format!(
+                "SELECT * FROM (SELECT rowid AS place, {n} AS part FROM words WHERE words MATCH ?{n}
+                 ORDER BY rowid LIMIT {CANDIDATES})"
+            )
+        };
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM
-               (SELECT rowid AS place, bm25(words, 10, 5, 1) AS fit FROM words WHERE words MATCH ?
-                ORDER BY rowid LIMIT {CANDIDATES}) AS w
+               (SELECT place, min(part) AS part FROM ({} UNION ALL {} UNION ALL {}) GROUP BY place) AS w
              JOIN shows s ON s.place = w.place
-             WHERE NOT (? AND s.explicit)
-             ORDER BY w.fit * (1 + s.popularity * 0.1)
-               * (CASE WHEN s.newest > ? THEN 1.3 ELSE 1 END)
-               * (CASE WHEN lower(s.title) = lower(?) THEN 2 ELSE 1 END), s.place
-             LIMIT ? OFFSET ?"
+             WHERE NOT (?4 AND s.explicit)
+             ORDER BY lower(s.title) = lower(?5) DESC, w.part, s.popularity DESC, s.newest > ?6 DESC,
+               length(s.title), s.place
+             LIMIT {PER_PAGE} OFFSET ?7",
+            group(1),
+            group(2),
+            group(3)
         )))
+        .bind(format!("{{title}} : ({q})"))
+        .bind(format!("{{title author}} : ({q})"))
         .bind(q)
         .bind(hide_explicit)
-        .bind(now - 90 * 86_400)
         .bind(words.trim())
-        .bind(PER_PAGE)
-        .bind(i64::from(page.min(20)) * PER_PAGE)
+        .bind(now - 90 * 86_400)
+        .bind(i64::from(page) * PER_PAGE)
         .fetch_all(&db)
         .await
     }
@@ -425,8 +453,11 @@ impl Index {
     }
 }
 
-/// How many shows a search looks at.
-const CANDIDATES: u32 = 5000;
+/// How many shows of each group a search looks at.
+const CANDIDATES: u32 = 2000;
+
+/// The number of the last page of results, from 0.
+const LAST_PAGE: u32 = 19;
 
 /// Shows on one page of results.
 pub const PER_PAGE: i64 = 30;

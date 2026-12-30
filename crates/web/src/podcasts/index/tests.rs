@@ -7,6 +7,7 @@ const NOW: i64 = 1_798_632_000;
 const MANY: Limits = Limits {
     max_bytes: 1 << 30,
     min_free: 0,
+    min_shows: 1,
 };
 
 /// A folder that goes away with the test.
@@ -140,7 +141,7 @@ async fn live_shows_are_found_by_title_author_and_description() {
         show(6, "Café Olé"),
     ];
     let i = made(&dir, &rows).await;
-    for words in ["trams", "TRAM", "night tr", "ada", "maps", "example trams"] {
+    for words in ["trams", "TRAM", "night tra", "ada", "maps", "example trams"] {
         assert_eq!(titles(&i, words).await, ["Night Trams"], "{words}");
     }
     assert_eq!(titles(&i, "cafe ole").await, ["Café Olé"]);
@@ -263,12 +264,22 @@ async fn no_word_is_a_command() {
     assert!(titles(&i, "  ").await.is_empty() && titles(&i, "!?").await.is_empty());
     assert!(titles(&i, &"word ".repeat(10_000)).await.is_empty());
     assert!(titles(&i, &"w".repeat(100_000)).await.is_empty());
-    assert_eq!(question("one two").unwrap(), "\"one\" \"two\"*");
-    assert_eq!(
-        question("a \"b").unwrap(),
-        "\"a\" \"\"\"b\"",
-        "one letter is no start"
-    );
+    assert!(titles(&i, &"the-".repeat(1000)).await.is_empty());
+    for (words, want) in [
+        ("one two", Some("\"one\" \"two\"*")),
+        ("a \"b", Some("\"a\" \"b\"")), // one letter is no start of a word
+        ("C++ AT&T", Some("\"c\" \"at\" \"t\"")),
+        ("the-the The THE", Some("\"the\"*")),
+        (
+            "a1 b2 c3 d4 e5 f6 g7 h8 i9 jjj",
+            Some("\"a1\" \"b2\" \"c3\" \"d4\" \"e5\" \"f6\" \"g7\" \"h8\""),
+        ),
+        ("e\u{301}te\u{301}", Some("\"e\u{301}te\u{301}\"*")),
+        ("東京", Some("\"東京\"*")),
+        ("* - \"", None),
+    ] {
+        assert_eq!(question(words).as_deref(), want, "{words}");
+    }
 }
 
 #[tokio::test]
@@ -285,6 +296,14 @@ async fn results_come_in_pages() {
     all.sort_unstable();
     all.dedup();
     assert_eq!(all.len(), 70, "each show one time");
+    // A page that is not there is empty, not the last one again.
+    let rows: Vec<_> = (1..=700).map(|i| show(i, &format!("Trams {i}"))).collect();
+    let i = made(&dir, &rows).await;
+    let count = async |page| i.search("trams", false, page, NOW).await.unwrap().len();
+    assert_eq!(
+        (count(19).await, count(20).await, count(u32::MAX).await),
+        (30, 0, 0)
+    );
 }
 
 #[tokio::test]
@@ -302,7 +321,7 @@ async fn the_popular_and_the_newest_shows_fill_the_size_and_a_date_to_come_is_no
     theirs(&dir.at("s.db"), &rows).await;
     let limits = Limits {
         max_bytes: 1 << 20,
-        min_free: 0,
+        ..MANY
     };
     let b = build(&dir.at("s.db"), &dir.at("i.db"), limits, NOW)
         .await
@@ -375,6 +394,64 @@ async fn a_bad_file_never_replaces_a_good_one() {
     wrong[at..at + 3000].fill(0xa5);
     std::fs::write(dir.at("wrong.db"), wrong).unwrap();
     refused("wrong.db").await;
+    // An index that no longer agrees with its table: only the check of the whole file sees it.
+    let db = write(&dir.at("twisted.db")).await;
+    sqlx::raw_sql(THEIRS).execute(&db).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO podcasts (id, url, title, link, dead, contentType, originalUrl, itunesAuthor, itunesOwnerName, imageUrl, itunesType,
+           generator, language, chash, host, newestEnclosureUrl, podcastGuid, description, category1)
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+         SELECT i, 'https://a.example/' || i, 'x', '', 0, '', '', '', '', '', '', '', '', '', '', '', '', '', '' FROM n;
+         PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET sql = replace(sql, 'generator TEXT NOT NULL', 'generator TEXT NOT NULL CHECK (0)');
+         UPDATE sqlite_schema SET rootpage = 2 WHERE type = 'index';",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    db.close().await;
+    refused("twisted.db").await;
+
+    let many = Limits {
+        min_shows: 101,
+        ..MANY
+    };
+    let e = build(&dir.at("source.db"), &dir.at("new.db"), many, NOW)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, BuildError::Small { new: 100, old: 0 }), "{e}");
+    assert!(!dir.at("new.db").exists());
+
+    // A value that SQLite computes for each row, here for hours, and a table that a module makes.
+    for (name, sql) in [
+        (
+            "computed.db",
+            format!(
+                "{}, slow TEXT AS (hex(zeroblob(20000000)) || id) NOT NULL)",
+                THEIRS.trim_end_matches(')')
+            ),
+        ),
+        (
+            "stored.db",
+            format!(
+                "{}, slow TEXT AS (title || id) STORED)",
+                THEIRS.trim_end_matches(')')
+            ),
+        ),
+        (
+            "module.db",
+            "CREATE VIRTUAL TABLE podcasts USING fts5(id, url, title, dead)".into(),
+        ),
+    ] {
+        let db = write(&dir.at(name)).await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&db)
+            .await
+            .unwrap();
+        db.close().await;
+        let e = refused(name).await;
+        assert!(e.to_string().contains("no ordinary table"), "{name}: {e}");
+    }
 
     // `podcasts` that is a program: this one has no end.
     let db = write(&dir.at("view.db")).await;
@@ -386,7 +463,7 @@ async fn a_bad_file_never_replaces_a_good_one() {
     .await
     .unwrap();
     db.close().await;
-    assert!(matches!(refused("view.db").await, BuildError::Source(_)));
+    assert!(refused("view.db").await.to_string().contains("no table"));
 
     let full = Limits {
         min_free: u64::MAX,

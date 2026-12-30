@@ -103,11 +103,7 @@ pub fn db_snapshot(db: &Path, out: &Path) -> Result<()> {
 }
 
 /// `n3x podcasts index`: see `n3xu5_web::podcasts::index::build`.
-pub fn podcasts_index(from: &Path, out: &Path, max_bytes: u64, min_free: u64) -> Result<()> {
-    let limits = index::Limits {
-        max_bytes,
-        min_free,
-    };
+pub fn podcasts_index(from: &Path, out: &Path, limits: index::Limits) -> Result<()> {
     let built = runtime()?.block_on(index::build(from, out, limits, n3xu5_web::access::now()))?;
     println!(
         "ok {} shows, {} MiB{}",

@@ -123,6 +123,8 @@ jobs:
           node-version: 22
       - name: routes
         run: node scripts/routes-rust.mjs --check
+      - name: web-and-app
+        run: node scripts/web-and-app.mjs --self-test && node scripts/web-and-app.mjs
       - name: web-client
         run: node clients/web/oidc-rp.test.mjs
       - name: mailcraft-token

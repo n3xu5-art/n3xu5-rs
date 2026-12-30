@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes tree scenarios steps-check media-perf canary-sign podcasts-index cycle
+check: fmt-check clippy test deny typos wasm web-client routes web-and-app tree scenarios steps-check media-perf canary-sign podcasts-index cycle
 
 # The weekly cycle's ledger and week records (docs/CYCLE.md)
 cycle:
@@ -63,6 +63,11 @@ tree:
 # docs/ROUTES-RS.md lists the routes this server really registers; it must match the code.
 routes:
     node scripts/routes-rust.mjs --check
+
+# Each function of the website or the app is on a line that says what the other side does (docs/design/WEB-AND-APP.md)
+web-and-app:
+    node scripts/web-and-app.mjs --self-test
+    node scripts/web-and-app.mjs
 
 # The sign-in module websites copy (docs/SSO.md), against forged tokens. Its test against this
 # server's real tokens is in crates/web/tests/oidc.rs.
@@ -163,7 +168,7 @@ guard:
     #!/usr/bin/env bash
     set -euo pipefail
     git rev-parse -q --verify HEAD >/dev/null || { echo "GUARD: no commit yet - needs a baseline commit first"; exit 1; }
-    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh scripts/oc-run.sh scripts/oc-apply.sh scripts/gate.sh scripts/tree-check.sh scripts/canary-sign.sh deploy crates/db/migrations)
+    guarded=(Cargo.toml opencode.json AGENTS.md justfile deny.toml typos.toml rust-toolchain.toml .gitignore tasks scripts/oc-task.sh scripts/oc-run.sh scripts/oc-apply.sh scripts/gate.sh scripts/tree-check.sh scripts/canary-sign.sh scripts/canary-gpg.sh scripts/canary-note.sh deploy crates/db/migrations)
     if ! git diff --quiet HEAD -- "${guarded[@]}" || [ -n "$(git ls-files --others --exclude-standard -- "${guarded[@]}")" ]; then
         echo "GUARD FAIL: guarded files changed:"; git status --short -- "${guarded[@]}"; exit 1
     fi

@@ -3681,6 +3681,7 @@ dependencies = [
  "n3xu5-client",
  "n3xu5-member",
  "n3xu5-pgp",
+ "n3xu5-site",
  "n3xu5-store",
  "n3xu5-web",
  "pgp",

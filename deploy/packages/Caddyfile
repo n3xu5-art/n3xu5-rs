@@ -10,6 +10,7 @@
 	root * /site
 	encode zstd gzip
 	header X-Content-Type-Options nosniff
+	header X-N3xu5 packages # start.sh looks for it
 	# The lists and the first packages change under their names. A client asks if it has the newest one.
 	header Cache-Control "no-cache"
 	file_server

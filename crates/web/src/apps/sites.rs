@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
+use super::uploads::{Kind, UploadSlot, declared_len, keep, stream_to_store};
 use crate::Tenant;
 use crate::config::TenantKind;
 use crate::error::AppError;
@@ -135,7 +136,7 @@ pub(super) fn to_hex(bytes: &[u8]) -> String {
 
 /// 16 random bytes as 26 characters of lowercase RFC 4648 base32 without padding (128 bits, one
 /// DNS label), from the OS RNG that sessions use.
-fn new_secret() -> String {
+pub(super) fn new_secret() -> String {
     let mut buf = [0u8; 16];
     getrandom::getrandom(&mut buf).expect("OS RNG unavailable");
     base32_lower(&buf)
@@ -472,7 +473,7 @@ async fn put_blob(
         ));
     };
     // Refuse on the declared length, before reading the body (RS-111, D-47).
-    let Some(declared) = super::files::declared_len(&req) else {
+    let Some(declared) = declared_len(req.headers(), req.body()) else {
         return Err(refuse(
             StatusCode::LENGTH_REQUIRED,
             "Send the blob with its Content-Length.",
@@ -490,13 +491,8 @@ async fn put_blob(
     {
         return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
     }
-    // One upload at a time per quota owner, and at most four uploads streaming in at once (RS-111, D-47).
-    let Some(_slot) = super::files::UploadSlot::take(&state, site.host_user) else {
-        return Err(refuse(
-            StatusCode::TOO_MANY_REQUESTS,
-            "one upload at a time, please",
-        ));
-    };
+    // One upload at a time per quota owner (RS-111, D-47).
+    let slot = UploadSlot::take(&state, Kind::Quota, site.host_user)?;
     // Already held: nothing to write. Checked with the slot taken, so two uploads of one blob
     // can't both write it.
     let held: Option<i64> =
@@ -508,38 +504,18 @@ async fn put_blob(
     if held.is_some() {
         return Ok(reply(StatusCode::OK, &json!({ "ok": true, "held": true })));
     }
-    if let Some(full) = crate::disk::refuse(&state, declared as u64) {
-        return Ok(full);
-    }
-    let _permit = state
-        .0
-        .upload_bodies
-        .acquire()
-        .await
-        .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
+    let room = crate::disk::reserve(&state, declared)?;
     let key = n3xu5_store::keys::site_blob(token.site_id, &sha256)?;
+    let ns = Namespace::Sites;
     let mut hash = Sha256::new();
-    let read = super::files::stream_to_store(
-        &state,
-        Namespace::Sites,
-        &key,
-        req.into_body(),
-        declared,
-        |piece| hash.update(piece),
-    )
-    .await?;
-    let super::files::Streamed::Read(up) = read else {
+    let see = |piece: &[u8]| hash.update(piece);
+    let up = stream_to_store(&state, ns, &key, req.into_body(), declared, room, see).await?;
+    let Some(up) = up else {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "The body is longer than declared.",
         ));
     };
-    if up.written() != declared as u64 {
-        return Err(refuse(
-            StatusCode::BAD_REQUEST,
-            "The body is shorter than declared.",
-        ));
-    }
     // The hash is checked before the object is made, so a mismatch keeps nothing.
     if to_hex(&hash.finalize()) != sha256 {
         return Err(refuse(
@@ -547,28 +523,26 @@ async fn put_blob(
             "The bytes don't match the hash. Nothing was kept.",
         ));
     }
-    super::files::finish(up).await?;
-    let store = state.store().await;
-    let row = sqlx::query(
-        "INSERT INTO site_blobs (site_id, sha256, size, store_key) VALUES (?, ?, ?, ?)",
-    )
-    .bind(token.site_id)
-    .bind(&sha256)
-    .bind(size)
-    .bind(key.as_str())
-    .execute(&db)
-    .await;
-    if let Err(e) = row {
-        // No row names the object, so nothing would ever sweep it: delete it now.
-        let _ = store.delete(Namespace::Sites, &key).await;
-        return Err(e.into());
-    }
+    let (site, store_key) = (token.site_id, key.as_str().to_string());
+    keep(&state, ns, &key, up, slot, async move |db, size| {
+        sqlx::query(
+            "INSERT INTO site_blobs (site_id, sha256, size, store_key) VALUES (?, ?, ?, ?)",
+        )
+        .bind(site)
+        .bind(&sha256)
+        .bind(size)
+        .bind(&store_key)
+        .execute(&db)
+        .await?;
+        Ok(Some(()))
+    })
+    .await?;
     Ok(reply(StatusCode::OK, &json!({ "ok": true })))
 }
 
 // ── drafts/{v}: finish, link, close ──────────────────────────────────────────────────────
 
-fn draft_url(state: &AppState, secret: &str, domain: &str) -> String {
+pub(super) fn draft_url(state: &AppState, secret: &str, domain: &str) -> String {
     format!(
         "{}/",
         state.own_origin(&format!("{secret}.drafts.{domain}"))
@@ -599,7 +573,9 @@ async fn finish(
         ));
     }
     let secret = new_secret();
+    let hash = sha256_hex(&secret);
     let expires = now() + state.0.config.sites.draft_link_days * 86_400;
+    let mut tx = db.begin().await?;
     let done = sqlx::query(
         "UPDATE site_versions SET state = 'draft', secret_hash = ?3, expires_at = ?4,
                 files = (SELECT COUNT(*) FROM site_files WHERE version_id = ?1 AND layer = 'live'),
@@ -609,9 +585,9 @@ async fn finish(
     )
     .bind(v)
     .bind(token.site_id)
-    .bind(sha256_hex(&secret))
+    .bind(&hash)
     .bind(expires)
-    .execute(&db)
+    .execute(&mut *tx)
     .await?;
     if done.rows_affected() == 0 {
         return Err(refuse(
@@ -619,6 +595,8 @@ async fn finish(
             "This draft was just finished.",
         ));
     }
+    crate::access::link_made_by(&mut tx, &hash, token.user_id.0).await?;
+    tx.commit().await?;
     Ok(no_store(reply(
         StatusCode::OK,
         &json!({ "url": draft_url(&state, &secret, domain), "expires": expires }),
@@ -642,16 +620,20 @@ async fn relink(
         ));
     }
     let secret = new_secret();
+    let hash = sha256_hex(&secret);
     let expires = now() + state.0.config.sites.draft_link_days * 86_400;
+    let mut tx = db.begin().await?;
     sqlx::query(
         "UPDATE site_versions SET secret_hash = ?, expires_at = ? WHERE id = ? AND site_id = ?",
     )
-    .bind(sha256_hex(&secret))
+    .bind(&hash)
     .bind(expires)
     .bind(v)
     .bind(token.site_id)
-    .execute(&db)
+    .execute(&mut *tx)
     .await?;
+    crate::access::link_made_by(&mut tx, &hash, token.user_id.0).await?;
+    tx.commit().await?;
     Ok(no_store(reply(
         StatusCode::OK,
         &json!({ "url": draft_url(&state, &secret, domain), "expires": expires }),

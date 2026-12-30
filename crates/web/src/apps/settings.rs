@@ -374,6 +374,8 @@ async fn page(
 {}
 <h2>account</h2>
 <p class=\"hint\">password, PGP key, data key and JavaScript: <a href=\"/account\">account</a>.</p>
+<h2>sharing</h2>
+<p class=\"hint\">everything of yours that someone else can see, and the way to stop it: <a href=\"/share\">sharing</a>.</p>
 <h2>sign-in and security</h2>
 <p class=\"hint\">second factors, recovery and your password are managed at the identity provider:</p>
 <ul>

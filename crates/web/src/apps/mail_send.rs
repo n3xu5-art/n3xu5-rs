@@ -21,15 +21,17 @@
 //!   at `127.0.0.1` or the tailnet gets nothing). Test mode makes no lookups, as the
 //!   reference's harness blocks every outbound fetch.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use axum::Router;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
+use n3xu5_auth::sealed::SealKey;
 use n3xu5_pgp::{Cert, Format, Payload};
+use n3xu5_store::{Key, Namespace, Store, Upload};
 use regex::{Captures, Regex};
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -37,9 +39,12 @@ use sqlx::SqlitePool;
 
 use super::admin::{text, truthy};
 use super::rows::json_str;
+use super::uploads::{Kind, UploadSlot, declared_len, incoming, turn};
 use super::{App, esc};
+use crate::disk::Room;
 use crate::error::AppError;
 use crate::idp::origin_ok;
+use crate::incoming::{Form, Stop};
 use crate::mailer::{Attachment, Message};
 use crate::ratelimit::Bucket;
 use crate::session::Session;
@@ -304,8 +309,6 @@ struct Fields {
     fmt: Option<String>,
     /// The stash holding this message's attachments between preview and send.
     att: Option<String>,
-    /// Files that came with this request (multipart compose only).
-    files: Vec<Attachment>,
 }
 
 // ── attachments ─────────────────────────────────────────
@@ -313,40 +316,172 @@ struct Fields {
 // All of one message's attachments, before encryption, are bounded by
 // `limits.mail.max_attachment_bytes` (20 MiB by default: Resend takes 40 MB with base64 included).
 
-type Stash = std::collections::HashMap<String, (i64, i64, Vec<Attachment>)>;
+/// One letter's attachments between the preview and the send: end to end in one file on disk,
+/// sealed with a key that is only here, so nobody who reads the disk or a backup can open it, nor
+/// this server once it restarts (`n3xu5d` empties what's left then). The file goes when this does.
+struct Stashed {
+    /// Each one's name and size, in order.
+    files: Vec<(String, u64)>,
+    seal: SealKey,
+    key: Key,
+    store: Store,
+}
 
-/// Attachments between the preview and the send, in memory for an hour, for their owner only. A
-/// restart forgets them, and the send then asks to start again.
+/// Plaintext in one sealed piece, and what sealing adds: a version byte, a nonce and a tag.
+const SEALED_PIECE: usize = 64 * 1024;
+const SEALING_ADDS: usize = 1 + 12 + 16;
+
+/// What each piece is sealed with besides the key: its place, so none can be moved or dropped.
+fn piece_label(n: u64) -> Vec<u8> {
+    format!("mail attachments, piece {n}").into_bytes()
+}
+
+impl Drop for Stashed {
+    fn drop(&mut self) {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            let (store, key) = (self.store.clone(), self.key.clone());
+            rt.spawn(async move {
+                if let Err(e) = store.delete(Namespace::Stash, &key).await {
+                    tracing::warn!(%e, "a letter's attachments stay until the next start");
+                }
+            });
+        }
+    }
+}
+
+impl Stashed {
+    fn size(&self) -> u64 {
+        self.files.iter().map(|(_, size)| size).sum()
+    }
+
+    async fn read(&self) -> Result<Vec<Attachment>, AppError> {
+        let gone = || AppError::Internal("waiting attachments can't be read".into());
+        let sealed = self.store.get(Namespace::Stash, &self.key).await?;
+        let sealed = sealed.ok_or_else(gone)?;
+        let mut plain = Vec::with_capacity(sealed.len());
+        for (n, piece) in (0..).zip(sealed.chunks(SEALED_PIECE + SEALING_ADDS)) {
+            plain.extend(self.seal.open(piece, &piece_label(n)).ok_or_else(gone)?);
+        }
+        if plain.len() as u64 != self.size() {
+            return Err(gone());
+        }
+        let mut plain = plain.as_slice();
+        let mut out = Vec::new();
+        for (filename, size) in &self.files {
+            let (bytes, rest) = plain.split_at(*size as usize);
+            out.push(Attachment {
+                filename: filename.clone(),
+                bytes: bytes.to_vec(),
+            });
+            plain = rest;
+        }
+        Ok(out)
+    }
+}
+
+/// A [`Stashed`] being written. Dropped before [`Stashing::finish`], it keeps nothing.
+struct Stashing {
+    files: Vec<(String, u64)>,
+    seal: SealKey,
+    key: Key,
+    store: Store,
+    up: Upload,
+    /// What doesn't fill a piece yet.
+    plain: Vec<u8>,
+    pieces: u64,
+    room: Room,
+}
+
+impl Stashing {
+    async fn begin(state: &AppState, bytes: u64) -> Result<Stashing, AppError> {
+        let room = crate::disk::reserve(state, bytes)?;
+        let (store, key) = (state.store().await, Key::parse(&crate::idp::new_token())?);
+        Ok(Stashing {
+            files: Vec::new(),
+            seal: SealKey::from_bytes(&SealKey::generate_bytes()),
+            up: store.begin(Namespace::Stash, &key).await?,
+            key,
+            store,
+            plain: Vec::new(),
+            pieces: 0,
+            room,
+        })
+    }
+
+    /// The next bytes of the last of `files`.
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), AppError> {
+        self.room.used(bytes.len() as u64)?;
+        self.plain.extend_from_slice(bytes);
+        while self.plain.len() >= SEALED_PIECE {
+            let rest = self.plain.split_off(SEALED_PIECE);
+            self.seal_piece().await?;
+            self.plain = rest;
+        }
+        Ok(())
+    }
+
+    async fn seal_piece(&mut self) -> Result<(), AppError> {
+        let sealed = self.seal.seal(&self.plain, &piece_label(self.pieces));
+        self.pieces += 1;
+        self.up.write(sealed.into()).await?;
+        Ok(())
+    }
+
+    /// On a task of its own, as `uploads::keep` is: if the request ends meanwhile, the file is
+    /// made first and then goes with the [`Stashed`] nobody took.
+    async fn finish(mut self) -> Result<Stashed, AppError> {
+        let made = tokio::spawn(async move {
+            if !self.plain.is_empty() {
+                self.seal_piece().await?;
+            }
+            self.up.finish().await?;
+            Ok(Stashed {
+                files: self.files,
+                seal: self.seal,
+                key: self.key,
+                store: self.store,
+            })
+        });
+        made.await
+            .map_err(|e| AppError::Internal(format!("attachments: {e}")))?
+    }
+}
+
+type Stash = std::collections::HashMap<String, (i64, i64, Arc<Stashed>)>;
+
+/// Attachments between the preview and the send, for an hour, for their owner only. A restart
+/// forgets them, and the send then asks to start again.
 static STASH: LazyLock<std::sync::Mutex<Stash>> = LazyLock::new(Default::default);
 
 // Pending previews one member may hold (`limits.mail.stash_per_member`: a second compose tab
-// is fine, a hundred aren't), and everything waiting in memory for all members together
+// is fine, a hundred aren't), and everything waiting for all members together
 // (`stash_total_bytes`). Past that the oldest previews go, and their senders are asked to start
 // again; before this, repeated previews could fill the RAM.
 
-fn stash_put(user_id: i64, l: &crate::limits::MailLimits, files: Vec<Attachment>) -> String {
-    let now = crate::idp::now_secs() as i64;
+fn stash_put(user_id: i64, l: &crate::limits::MailLimits, files: Stashed) -> String {
     let token = crate::idp::new_token();
+    stash_expire();
+    let mut stash = STASH.lock().unwrap_or_else(|p| p.into_inner());
+    stash_make_room(&mut stash, l, user_id, files.size());
+    let expires = crate::idp::now_secs() as i64 + 3600;
+    stash.insert(token.clone(), (user_id, expires, Arc::new(files)));
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_secs(3601)).await;
+        stash_expire();
+    });
+    token
+}
+
+/// Forget the attachments whose hour is over.
+fn stash_expire() {
+    let now = crate::idp::now_secs() as i64;
     let mut stash = STASH.lock().unwrap_or_else(|p| p.into_inner());
     stash.retain(|_, (_, expires, _)| *expires > now);
-    stash_make_room(
-        &mut stash,
-        l,
-        user_id,
-        files.iter().map(|f| f.bytes.len()).sum(),
-    );
-    stash.insert(token.clone(), (user_id, now + 3600, files));
-    token
 }
 
 /// Drops the oldest entries until `user_id` holds fewer than `stash_per_member` and `incoming`
 /// more bytes fit under `stash_total_bytes`.
-fn stash_make_room(
-    stash: &mut Stash,
-    l: &crate::limits::MailLimits,
-    user_id: i64,
-    incoming: usize,
-) {
+fn stash_make_room(stash: &mut Stash, l: &crate::limits::MailLimits, user_id: i64, incoming: u64) {
     let oldest = |stash: &Stash, only: Option<i64>| {
         stash
             .iter()
@@ -365,13 +500,8 @@ fn stash_make_room(
         };
         stash.remove(&token);
     }
-    let held = |stash: &Stash| -> usize {
-        stash
-            .values()
-            .flat_map(|(_, _, files)| files.iter().map(|f| f.bytes.len()))
-            .sum()
-    };
-    while held(stash).saturating_add(incoming) > l.stash_total_bytes {
+    let held = |stash: &Stash| -> u64 { stash.values().map(|(_, _, files)| files.size()).sum() };
+    while held(stash).saturating_add(incoming) > l.stash_total_bytes as u64 {
         let Some(token) = oldest(stash, None) else {
             break;
         };
@@ -379,7 +509,7 @@ fn stash_make_room(
     }
 }
 
-fn stash_get(user_id: i64, token: &str) -> Option<Vec<Attachment>> {
+fn stash_get(user_id: i64, token: &str) -> Option<Arc<Stashed>> {
     let now = crate::idp::now_secs() as i64;
     let stash = STASH.lock().unwrap_or_else(|p| p.into_inner());
     stash
@@ -411,84 +541,113 @@ fn clean_filename(name: &str) -> String {
     }
 }
 
-fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    if needle.is_empty() || from > hay.len() {
-        return None;
+/// The words of one letter's form.
+const TEXT_MAX: usize = 2 * 1024 * 1024;
+const PART_COSTS: usize = 100;
+/// How many uploads' turns sending a letter with attachments takes, for the memory it holds.
+const SEND_TURNS: u32 = 8;
+
+/// The compose form, posted either way: its words, and the files that were chosen with it. An `Err`
+/// inside is a note for the member, whose words are still there: the files couldn't be taken.
+async fn read_form(
+    state: &AppState,
+    sess: &Session,
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<(Fields, Result<Option<Stashed>, String>), AppError> {
+    let most = state.0.config.limits.mail.max_attachment_bytes as u64;
+    let limit = most.saturating_add(TEXT_MAX as u64);
+    let declared = declared_len(headers, &body).unwrap_or(limit);
+    if declared > limit {
+        return Err(Stop::TooLong.into());
     }
-    hay[from..]
-        .windows(needle.len())
-        .position(|w| w == needle)
-        .map(|i| i + from)
-}
-
-/// `multipart/form-data`: the text fields, and the files that were chosen (an empty file input
-/// sends a part with no filename, which is skipped). `None` if it can't be read.
-pub(super) type Parts = (Vec<(String, String)>, Vec<Attachment>);
-
-pub(super) fn multipart(body: &[u8], boundary: &str) -> Option<Parts> {
-    let delimiter = format!("--{boundary}").into_bytes();
-    let mut fields = Vec::new();
-    let mut files = Vec::new();
-    let mut at = find(body, &delimiter, 0)? + delimiter.len();
-    loop {
-        if body.get(at..at + 2) == Some(b"--") {
-            return Some((fields, files));
-        }
-        at += 2; // CRLF after the delimiter
-        let head_end = find(body, b"\r\n\r\n", at)?;
-        let head = std::str::from_utf8(&body[at..head_end]).ok()?;
-        let next = find(
-            body,
-            &[b"\r\n", delimiter.as_slice()].concat(),
-            head_end + 4,
-        )?;
-        let content = &body[head_end + 4..next];
-        let disposition = head
-            .lines()
-            .find(|l| l.to_ascii_lowercase().starts_with("content-disposition:"))?;
-        let param = |key: &str| {
-            let pat = format!("{key}=\"");
-            let i = disposition.find(&pat)? + pat.len();
-            let j = disposition[i..].find('"')? + i;
-            Some(disposition[i..j].to_string())
-        };
-        let name = param("name")?;
-        match param("filename") {
-            Some(filename) if !filename.is_empty() => files.push(Attachment {
-                filename: clean_filename(&filename),
-                bytes: content.to_vec(),
-            }),
-            Some(_) => {}
-            None => fields.push((name, String::from_utf8_lossy(content).into_owned())),
-        }
-        at = next + 2 + delimiter.len();
-    }
-}
-
-/// The compose form, posted either way.
-fn parse_form(headers: &HeaderMap, body: &[u8]) -> Fields {
-    let ct = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let boundary = ct
-        .to_ascii_lowercase()
-        .starts_with("multipart/form-data")
-        .then(|| ct.split("boundary=").nth(1))
-        .flatten()
-        .map(|b| b.trim_matches('"').to_string());
-    let Some(boundary) = boundary else {
-        return form_fields(body);
+    let _slot = UploadSlot::take(state, Kind::Mail, sess.user_id.0)?;
+    // Taken with the first file: words alone don't wait for anybody's upload.
+    let mut held = None;
+    let mut form = match Form::new(headers, incoming(state, body, limit)) {
+        Ok(form) => form,
+        Err(body) => return Ok((form_fields(&body.all(TEXT_MAX).await?), Ok(None))),
     };
-    let Some((pairs, files)) = multipart(body, &boundary) else {
-        return Fields::default();
+    let mut pairs = Vec::new();
+    let mut text = 0;
+    let mut files = Ok(None);
+    loop {
+        let part = match form.part().await {
+            Ok(Some(part)) => part,
+            Ok(None) => break,
+            Err(Stop::Malformed) => return Ok((Fields::default(), Ok(None))),
+            Err(stop) => return Err(stop.into()),
+        };
+        // What is kept for a part besides its bytes counts as words too.
+        text += PART_COSTS + part.name.len() + part.filename.as_ref().map_or(0, String::len);
+        match part.filename {
+            _ if text > TEXT_MAX => return Err(Stop::TooLong.into()),
+            None => {
+                let value = form.take(TEXT_MAX - text).await?;
+                text += value.len();
+                if text > TEXT_MAX {
+                    return Err(Stop::TooLong.into());
+                }
+                pairs.push((part.name, String::from_utf8_lossy(&value).into_owned()));
+            }
+            // An empty file input sends a part with no filename. Once the files are refused, the
+            // rest are only read past, for the words that may follow.
+            Some(name) if !name.is_empty() && files.is_ok() => {
+                if held.is_none() {
+                    held = Some(turn(state, 1).await?);
+                }
+                let so_far = files.unwrap_or_default();
+                files = match add_file(state, &mut form, &name, so_far, declared, most).await {
+                    Ok(all) => Ok(Some(all)),
+                    Err(AppError::Status(StatusCode::INSUFFICIENT_STORAGE, why)) => Err(why),
+                    Err(e) => return Err(e),
+                };
+            }
+            Some(_) => {}
+        }
+    }
+    let files = match files {
+        Ok(Some(all)) => Ok(Some(all.finish().await?)),
+        Ok(None) => Ok(None),
+        Err(why) => Err(why),
     };
     let encoded: String = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(pairs)
         .finish();
-    let mut f = form_fields(encoded.as_bytes());
-    f.files = files;
-    f
+    Ok((form_fields(encoded.as_bytes()), files))
+}
+
+/// Add the form's current part to a letter's attachments, `most` bytes in all.
+async fn add_file(
+    state: &AppState,
+    form: &mut Form,
+    name: &str,
+    so_far: Option<Stashing>,
+    declared: u64,
+    most: u64,
+) -> Result<Stashing, AppError> {
+    let mut all = match so_far {
+        Some(all) => all,
+        None => Stashing::begin(state, declared).await?,
+    };
+    let before: u64 = all.files.iter().map(|(_, size)| size).sum();
+    let mut size = 0;
+    while let Some(piece) = form.piece().await? {
+        size += piece.len() as u64;
+        if before + size > most {
+            // The status `read_form` takes for a note.
+            return Err(AppError::new(
+                StatusCode::INSUFFICIENT_STORAGE,
+                format!(
+                    "attachments: up to {} in all",
+                    crate::util::binary_size(most)
+                ),
+            ));
+        }
+        all.write(&piece).await?;
+    }
+    all.files.push((clean_filename(name), size));
+    Ok(all)
 }
 
 fn s(v: &Option<String>) -> &str {
@@ -539,20 +698,17 @@ fn err_note(m: &str) -> String {
     format!("<p class=\"err\">{m}</p>")
 }
 
-pub async fn web(
+pub async fn compose(
     state: &AppState,
     app: &App,
     sess: &Session,
     uri: &axum::http::Uri,
     method: &Method,
     headers: &HeaderMap,
-    body: &Bytes,
+    body: Body,
 ) -> Result<Response, AppError> {
     let db = state.db().await;
     let site = app.site.domain();
-    if uri.path() == "/mail/send" {
-        return send(state, &db, sess, site, method, headers, body).await;
-    }
     if method == Method::GET {
         let q: Vec<(String, String)> = crate::util::query_pairs(uri);
         let get = |k: &str| {
@@ -571,7 +727,17 @@ pub async fn web(
     if !origin_ok(headers) {
         return Ok(super::bad_origin("compose", Some(sess)));
     }
-    let mut f = parse_form(headers, body);
+    let (mut f, files) = match read_form(state, sess, headers, body).await {
+        Ok(form) => form,
+        Err(AppError::Status(status, why)) => {
+            let page = format!(
+                "<h1>compose</h1>{}<p class=\"hint\">Your browser's Back button brings your message back.</p>",
+                err_note(&esc(&why))
+            );
+            return Ok(super::doc("compose", &page, status, Some(sess), ""));
+        }
+        Err(e) => return Err(e),
+    };
     if s(&f.to).is_empty() || s(&f.body).is_empty() {
         return Ok(compose_form(&f, &err_note("to and message required"), sess));
     }
@@ -585,29 +751,15 @@ pub async fn web(
             sess,
         ));
     }
-    let total: usize = f.files.iter().map(|a| a.bytes.len()).sum();
-    let most = state.0.config.limits.mail.max_attachment_bytes;
-    if total > most {
-        return Ok(compose_form(
-            &f,
-            &err_note(&format!(
-                "attachments: up to {} in all",
-                crate::util::binary_size(most as u64)
-            )),
-            sess,
-        ));
-    }
-    if !f.files.is_empty() {
-        f.att = Some(stash_put(
-            sess.user_id.0,
-            &state.0.config.limits.mail,
-            std::mem::take(&mut f.files),
-        ));
-    }
-    let attached = match f.att.as_deref() {
-        Some(t) => stash_get(sess.user_id.0, t).unwrap_or_default(),
-        None => Vec::new(),
+    let files = match files {
+        Ok(files) => files,
+        Err(why) => return Ok(compose_form(&f, &err_note(&why), sess)),
     };
+    if let Some(files) = files {
+        let l = &state.0.config.limits.mail;
+        f.att = Some(stash_put(sess.user_id.0, l, files));
+    }
+    let attached = (f.att.as_deref()).and_then(|t| stash_get(sess.user_id.0, t));
     let Some(identity) = sender_identity(state, &db, sess, site).await? else {
         return Ok(compose_form(
             &f,
@@ -670,12 +822,9 @@ pub async fn web(
             esc(t)
         ))
     );
-    let shown = if attached.is_empty() {
-        shown
-    } else {
-        let list: Vec<String> = attached
-            .iter()
-            .map(|a| format!("{} ({} KB)", esc(&a.filename), a.bytes.len().div_ceil(1024)))
+    let shown = if let Some(attached) = attached {
+        let list: Vec<String> = (attached.files.iter())
+            .map(|(name, size)| format!("{} ({} KB)", esc(name), size.div_ceil(1024)))
             .collect();
         format!(
             "{shown}\n<p><strong>attached</strong> {}{}</p>",
@@ -686,6 +835,8 @@ pub async fn web(
                 ""
             }
         )
+    } else {
+        shown
     };
     let page = format!(
         "<h1>send this?</h1>
@@ -714,7 +865,7 @@ pub async fn web(
     ))
 }
 
-async fn send(
+pub async fn send(
     state: &AppState,
     db: &SqlitePool,
     sess: &Session,
@@ -732,7 +883,7 @@ async fn send(
     let f = form_fields(body);
     let attachments = match f.att.as_deref() {
         Some(t) => match stash_get(sess.user_id.0, t) {
-            Some(files) => files,
+            Some(files) => Some(files),
             None => {
                 return Ok(compose_form(
                     &f,
@@ -741,7 +892,7 @@ async fn send(
                 ));
             }
         },
-        None => Vec::new(),
+        None => None,
     };
     let identity = sender_identity(state, db, sess, site).await?;
     let (Some(identity), false, false) = (identity, s(&f.to).is_empty(), s(&f.body).is_empty())
@@ -781,29 +932,33 @@ async fn send(
             }
         }
     };
-    let attachments = if keys.is_empty() {
-        attachments
-    } else {
-        let refs: Vec<&Cert> = keys.iter().collect();
-        let now = crate::idp::now_secs() as i64;
-        let mut sealed = Vec::new();
-        for a in attachments {
-            match n3xu5_pgp::encrypt(&refs, Payload::Binary(&a.bytes), Format::Binary, now) {
-                Ok(bytes) => sealed.push(Attachment {
-                    filename: format!("{}.pgp", a.filename),
-                    bytes,
-                }),
-                Err(e) => {
-                    return Ok(compose_form(
-                        &f,
-                        &err_note(&format!("encryption failed: {}", esc(&e.to_string()))),
-                        sess,
-                    ));
-                }
+    // The relay takes a letter in one piece, so sending one holds its attachments in memory.
+    let (_turn, attachments) = match attachments {
+        Some(a) => (Some(turn(state, SEND_TURNS).await?), a.read().await?),
+        None => (None, Vec::new()),
+    };
+    let refs: Vec<&Cert> = keys.iter().collect();
+    let now = crate::idp::now_secs() as i64;
+    let mut ready = Vec::new();
+    for a in attachments {
+        if keys.is_empty() {
+            ready.push(a);
+            continue;
+        }
+        match n3xu5_pgp::encrypt(&refs, Payload::Binary(&a.bytes), Format::Binary, now) {
+            Ok(bytes) => ready.push(Attachment {
+                filename: format!("{}.pgp", a.filename),
+                bytes,
+            }),
+            Err(e) => {
+                return Ok(compose_form(
+                    &f,
+                    &err_note(&format!("encryption failed: {}", esc(&e.to_string()))),
+                    sess,
+                ));
             }
         }
-        sealed
-    };
+    }
     let html = (keys.is_empty() && f.fmt.as_deref() == Some("md"))
         .then(|| email_html(&render_markdown(s(&f.body))));
     let subject = if s(&f.subject).is_empty() {
@@ -815,7 +970,7 @@ async fn send(
         let note = crate::abuse::slowed_note(state.0.rate_limits.slowed);
         return Ok(compose_form(&f, &err_note(&note), sess));
     }
-    if let Err(e) = relay(state, sess, &identity, to, subject, text, html, attachments).await {
+    if let Err(e) = relay(state, sess, &identity, to, subject, text, html, ready).await {
         return Ok(compose_form(&f, &err_note(&esc(&e)), sess));
     }
     if let Some(t) = f.att.as_deref() {
@@ -1156,13 +1311,17 @@ mod tests {
 
     #[test]
     fn the_attachment_stash_is_bounded_per_member_and_in_total() {
-        let file = |n: usize| Attachment {
-            filename: "f".into(),
-            bytes: vec![0; n],
+        let file = |n: u64| {
+            Arc::new(Stashed {
+                files: vec![("f".into(), n)],
+                seal: SealKey::from_bytes(&SealKey::generate_bytes()),
+                key: Key::parse("k").unwrap(),
+                store: Store::memory(),
+            })
         };
         let mut stash = Stash::new();
         for (i, user) in [(1, 7), (2, 7), (3, 8)] {
-            stash.insert(format!("t{i}"), (user, i, vec![file(10)]));
+            stash.insert(format!("t{i}"), (user, i, file(10)));
         }
         // Member 7 already holds two: the older one goes, member 8's stays.
         let l = crate::limits::MailLimits::default();
@@ -1171,7 +1330,7 @@ mod tests {
         left.sort();
         assert_eq!(left, ["t2", "t3"]);
         // Something that only fits alone pushes out everything, oldest first.
-        stash_make_room(&mut stash, &l, 9, l.stash_total_bytes - 5);
+        stash_make_room(&mut stash, &l, 9, l.stash_total_bytes as u64 - 5);
         assert!(stash.is_empty());
     }
 

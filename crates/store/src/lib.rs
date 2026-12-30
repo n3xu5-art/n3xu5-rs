@@ -14,6 +14,9 @@ use object_store::memory::InMemory;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt, WriteMultipart};
 
+pub mod remote;
+pub mod seal;
+
 /// A stream of an object's bytes, as `get_stream` returns it.
 pub type ChunkStream = BoxStream<'static, Result<Bytes, StoreError>>;
 
@@ -27,6 +30,9 @@ pub enum Namespace {
     Sites,
     /// Sneakernet bundles left at n3xu5's online drop: sealed, blind, never readable here.
     Sneakernet,
+    /// Attachments between a letter's preview and its send, sealed with keys only the running
+    /// server holds; `n3xu5d` empties it at start.
+    Stash,
 }
 
 impl Namespace {
@@ -38,10 +44,11 @@ impl Namespace {
             Namespace::Media => "media",
             Namespace::Sites => "sites",
             Namespace::Sneakernet => "sneakernet",
+            Namespace::Stash => "stash",
         }
     }
 
-    fn all() -> [Namespace; 6] {
+    fn all() -> [Namespace; 7] {
         [
             Namespace::Mail,
             Namespace::Pages,
@@ -49,6 +56,7 @@ impl Namespace {
             Namespace::Media,
             Namespace::Sites,
             Namespace::Sneakernet,
+            Namespace::Stash,
         ]
     }
 }
@@ -142,6 +150,8 @@ pub struct Store {
     inner: Arc<dyn ObjectStore>,
     /// Parts one [`Upload`] writes at once ([`Upload::IN_FLIGHT`] unless set).
     in_flight: usize,
+    /// Bytes in one part: [`Upload::LOCAL_PART`] here, [`Upload::PART`] for an S3-style store.
+    part: usize,
 }
 
 impl Store {
@@ -150,22 +160,52 @@ impl Store {
         for ns in Namespace::all() {
             std::fs::create_dir_all(root.join(ns.as_str())).map_err(Store::io_error)?;
         }
-        let inner = LocalFileSystem::new_with_prefix(root)?;
+        // Synced before an object gets its name, so a power cut can't leave a short one that a row
+        // already calls whole.
+        let inner = LocalFileSystem::new_with_prefix(root)?.with_fsync(true);
         Ok(Store {
             inner: Arc::new(inner),
             in_flight: Upload::IN_FLIGHT,
+            part: Upload::LOCAL_PART,
         })
+    }
+
+    /// Delete what uploads were writing when the last server stopped without ending them (killed, or
+    /// the power went): the `<object>#<n>` files `object_store` writes to first, which no listing
+    /// shows. Only for the server's own start, before it takes requests: at any other time they
+    /// belong to uploads still running. Returns how many went.
+    pub fn clear_unfinished(root: &FsPath) -> std::io::Result<u64> {
+        let mut gone = 0;
+        let mut dirs: Vec<_> = Namespace::all()
+            .iter()
+            .map(|ns| root.join(ns.as_str()))
+            .collect();
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir)? {
+                let entry = entry?;
+                // Never follows a link: `file_type` is the entry's own.
+                let kind = entry.file_type()?;
+                if kind.is_dir() {
+                    dirs.push(entry.path());
+                } else if kind.is_file() && unfinished(&entry.file_name()) {
+                    std::fs::remove_file(entry.path())?;
+                    gone += 1;
+                }
+            }
+        }
+        Ok(gone)
     }
 
     pub fn memory() -> Store {
         Store {
             inner: Arc::new(InMemory::new()),
             in_flight: Upload::IN_FLIGHT,
+            part: Upload::LOCAL_PART,
         }
     }
 
     /// Let each upload write `parts` parts at once (at least one). More is faster to a far
-    /// store and holds `parts` × [`Upload::PART`] bytes per upload in memory.
+    /// store and holds that many parts per upload in memory.
     pub fn with_parts_in_flight(mut self, parts: usize) -> Store {
         self.in_flight = parts.max(1);
         self
@@ -184,7 +224,7 @@ impl Store {
         let location = Store::location(ns, key)?;
         let upload = self.inner.put_multipart(&location).await?;
         Ok(Upload {
-            parts: Some(WriteMultipart::new_with_chunk_size(upload, Upload::PART)),
+            parts: Some(WriteMultipart::new_with_chunk_size(upload, self.part)),
             written: 0,
             in_flight: self.in_flight,
         })
@@ -298,8 +338,8 @@ impl Store {
 }
 
 /// An object being written by [`Store::begin`]. At most the store's parts in flight (by default
-/// [`Upload::IN_FLIGHT`]) of [`Upload::PART`] bytes are held at once, so one upload holds about
-/// 15 MiB by default however large it is.
+/// [`Upload::IN_FLIGHT`]) and one being filled are held at once, so one upload holds about 3 MiB
+/// on local disk however large it is, and 15 MiB on its way to an S3-style store.
 ///
 /// Dropped before [`Upload::finish`], it is aborted, so a refused upload keeps nothing on any
 /// store. Local disk removes its staging file on drop by itself, but an S3-style store can't:
@@ -314,6 +354,8 @@ pub struct Upload {
 impl Upload {
     /// 5 MiB: the smallest part S3 and R2 take (all but the last).
     pub const PART: usize = 5 * 1024 * 1024;
+    /// 1 MiB, where nothing asks for more: less held for each upload.
+    pub const LOCAL_PART: usize = 1024 * 1024;
     /// Parts written at once unless the operator sets otherwise
     /// ([`Store::with_parts_in_flight`]); the next `write` waits for one to finish.
     pub const IN_FLIGHT: usize = 2;
@@ -323,7 +365,13 @@ impl Upload {
         let parts = self.parts.as_mut().ok_or(StoreError::UploadEnded)?;
         parts.wait_for_capacity(self.in_flight).await?;
         self.written += bytes.len() as u64;
-        parts.put(bytes);
+        // Kept as it is only if it's of some size: a handle each for tiny pieces would come to many
+        // times what they hold.
+        if bytes.len() < 4096 {
+            parts.write(&bytes);
+        } else {
+            parts.put(bytes);
+        }
         Ok(())
     }
 
@@ -359,6 +407,14 @@ impl Drop for Upload {
     }
 }
 
+/// Whether `name` is one `object_store` writes to before an object is whole: `<name>#<digits>`,
+/// split at the first `#` as its own check does. It refuses such names as objects.
+fn unfinished(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(|n| n.split_once('#'))
+        .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("invalid key: {0}")]
@@ -368,8 +424,52 @@ pub enum StoreError {
     /// An [`Upload`] used after it finished or was aborted; the type keeps this from happening.
     #[error("upload already ended")]
     UploadEnded,
+    /// A sealed object that doesn't open: changed, cut, or not the one its key was made for.
+    #[error("a stored object did not open")]
+    Seal,
+    #[error("a file changed length while it was read")]
+    WrongLength,
+    #[error("this server may only read from the remote store")]
+    ReadOnly,
     #[error(transparent)]
     Backend(#[from] object_store::Error),
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(err: std::io::Error) -> StoreError {
+        Store::io_error(err)
+    }
+}
+
+impl StoreError {
+    /// Whether it says something of the whole store, and not of one object: a disk that is full, or a
+    /// bucket that refuses or doesn't answer.
+    pub fn is_the_store(&self) -> bool {
+        use object_store::Error::Generic;
+        match self {
+            // One file on this disk that can't be read.
+            StoreError::Backend(Generic { store, .. }) if *store == "LocalFileSystem" => {
+                self.is_full()
+            }
+            StoreError::Backend(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether the disk had no room left for it.
+    pub fn is_full(&self) -> bool {
+        let mut e: Option<&(dyn std::error::Error + 'static)> = Some(self);
+        while let Some(err) = e {
+            if let Some(io) = err.downcast_ref::<std::io::Error>() {
+                return matches!(
+                    io.kind(),
+                    std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+                );
+            }
+            e = err.source();
+        }
+        false
+    }
 }
 
 /// RS-50: loading a bucket dump (an `rclone copy` of an R2 bucket: one file per object, its key

@@ -49,6 +49,11 @@ async fn main() -> anyhow::Result<()> {
             Ok(n) => tracing::debug!("purged {n} expired rows"),
             Err(e) => tracing::warn!(error = %e, "purging expired rows failed"),
         }
+        match n3xu5_web::purge::after_a_restart(&state).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("cleared what unfinished uploads left: {n} file(s)"),
+            Err(e) => tracing::warn!(error = %e, "clearing unfinished uploads failed"),
+        }
         keep_less(&state).await;
         if let Err(e) = n3xu5_web::apps::invite::after_a_restart(&db).await {
             tracing::warn!(error = %e, "invitations cut off by the restart stay used");

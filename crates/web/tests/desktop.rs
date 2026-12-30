@@ -28,7 +28,7 @@ async fn anyone_finds_the_app_and_each_link_is_a_file_that_we_make() {
         let made = made.trim_end_matches(".exe");
         assert!(scripts.contains(made), "{name} is not made by the scripts");
     }
-    for words in ["100 MB", "Run anyway", "Open Anyway", "href=\"/join\""] {
+    for words in ["96 MB", "Run anyway", "Open Anyway", "href=\"/join\""] {
         assert!(page.body.contains(words), "{words}");
     }
 }

@@ -39,8 +39,9 @@ count of opinions: it has no list of voters, no end and no result. It stays as i
 | **Count** | The device of each voter | Opens the ballots, examines them, counts, and shows the result (§6) |
 
 - **After the start, nobody can change** the question, the choices, the list, the rules or the closing time. If one is wrong, the person who opened the vote cancels it and opens a new one. Its
-  ballots are deleted unopened, and the page keeps the question, "canceled" and the day. The voters also see who did it. After the close, nobody can cancel.
+  ballots are deleted unopened, and the page keeps the question, "canceled" and the day (not for a sensitive vote, §5.3). The voters also see who did it. After the close, nobody can cancel.
 - **Time in core:** 7 to 30 days, 7 if nobody chooses. In other groups: one hour to 30 days, 3 days if nobody chooses.
+  Three kinds of core vote are shorter: an emergency (1 day, and 1 day for the reserve member); "make it public now" (§5.3) and the brake of a community vote (`COMMUNITY-VOTES.md` §5), each 3 days, and 3 days for the reserve member.
 - **"Keep it as it is" is always a choice in core.** The person who opens the vote says which choice is the present state. If none is, the page adds this one. So a voter who
   likes no proposal can say so, and does not need to abstain. Debian does the same with ["None of the above"](https://www.debian.org/devel/constitution).
 - **When a vote gives no winner, nothing changes.** This is the rule for a tie, for too few ballots and for a canceled vote.
@@ -209,31 +210,37 @@ On boards and in shared folders, the voters of that vote see the handles, and no
 
 **Nova's rule:** a sensitive vote can stay internal, but for one year at most, and it becomes public as soon as that is safe, or as ethics require it. The voters choose the time as a part of the vote.
 
-**To open one.** The person marks the vote "sensitive" and chooses the type of reason: a fault that is not repaired, a member, an order or advice about the law, the safety of a person. No other reason is possible. They also write the **public text**: what the public will read later. If
-no private data is in the question, it is the same as the question. The voters see both before they vote.
+**To open one.** The person marks the vote "sensitive" and chooses the type of reason: a fault that is not repaired, a member, an order or advice about the law, the safety of a person. No other reason is possible. They also write the **public text**: the question and each choice, as the public will
+read them later. It has no private data and no handle of a member who did not agree. The voters see the two texts before they vote.
 
 **The second question.** Each ballot of a sensitive vote has one more question, in order of choice too: "when does it become public?"
 
-- **The choices:** now (it is not sensitive), 1 month, 3 months, 6 months, 12 months after the close. There is no longer one, and n3xu5 has no function to move the date to a later day.
-- **With a tie,** the later date of the two counts. A text that is public cannot come back, but the voters can still make the date earlier.
-- **With no result** (too few ballots, or a canceled vote), it is 12 months.
+- **The choices:** now (it is not sensitive), or 1, 3, 6 or 12 months after the close.
+- **The date is always the first day of a month:** the first one after the time that the voters chose. So it does not show the day of the vote.
+- **The limit of one year** starts when the vote opens. The latest date is the first day of the month in which that year ends. No choice, no other vote and no button can pass it.
+- **With a tie** of two or more dates, the latest of them counts. A text that is public cannot come back, but the voters can still make the date earlier.
+- **With no winner for another reason** (too few ballots, an even count, a ballot that is not valid, a canceled vote), the date is the limit of one year.
 
 **Earlier.** These four ways exist:
 
 1. **Each month,** the page asks the voting members: "is the reason still there?" It shows the vote until it is public, so nobody forgets it.
-2. **Each voting member can open the vote "make it public now",** for example when the repair of a fault is live. It has two choices and takes 3 days. The usual rules of §4 count. After a "no", the next one is possible after 30 days.
-3. **If the reason was a member,** that member can ask for it at any time. Then way 2 starts by itself.
+2. **Each voting member can open the vote "make it public now",** for example when the repair of a fault is live. After a "no", the next one is possible after 30 days. This vote is a part of the sensitive vote. It has no line of its own in public, and becomes public together with it.
+3. **If the reason was a member,** n3xu5 tells that member about the vote and its result, if the law or the safety of a person does not prevent it. That member can ask for way 2, one time in 30 days.
 4. **A duty comes before the vote.** If a fault touched the data of members, or if a person is in danger, those people get a warning at once. The date of a vote never delays it.
 
-**The server publishes it by itself on the date.** Nobody must press a button, and no page has a button to stop it. For this, the server must be able to read the public text and the winner, so the operator can too. They could also delete them or stop the server. Two things show that: the line
-below, and the files of the voters.
+**The server publishes it by itself on the date.** Nobody must press a button, and no page has a button to stop it. For this, the server must be able to read the public text and the winner, so the operator can too.
 
-**What the public sees before the date: that a sensitive vote exists, and its latest date.** The line comes on the first day of the next month:
+**What the public gets on the date:** the public text, the winner in the words of the public text, the type of reason and the number of ballots. The real question and choices stay with the voters.
 
-> One sensitive vote closed in March. It becomes public on 14 September or earlier. Code of the text: 7f3a…
+**What the public sees before the date: that a sensitive vote exists, and its latest date.** The line comes on the first day of the next month, also for a canceled vote. An open sensitive vote does not show in public.
 
-- **There is no exception to this line.** If a vote could be fully hidden, nobody outside core could know that the rule of one year was broken. The line does not say the type of reason, the subject or the day, so it helps an attacker very little. It comes only once a month, so nobody can connect it with one event.
-- **The code** is a SHA-256 of the public text, the choices and a random number. When the text becomes public, the random number does too. Then each person can calculate the code, and see that nobody changed the text in the meantime.
+> One sensitive vote closed in March 2027. It becomes public on 1 October 2027 or earlier. Code of the text: 7f3a…
+
+- **There is no exception to this line.** If a vote could be fully hidden, nobody outside core could know that the rule of one year was broken. The line does not say the type of reason, the subject or the day, so it helps an attacker very little. An emergency decision about a subject of the community is different:
+  the public knows about it on the same day (`COMMUNITY-VOTES.md` §2).
+- **The code** is a SHA-256 of the public text, its choices, the winner, the type of reason, the latest date and a random number of 32 bytes. When the text becomes public, the random number does too, and each person can calculate the code. The device of each voter does this before, and warns if the line has a different one.
+- **What the code does not show:** that the text is true. A text can say almost nothing. Only the voters can object. **If core has only one voting member, and this person is also the operator, nobody else can see that a line or a text is missing.** Then the rule is only a promise.
+- **If the voters' devices did not confirm the result after 30 days,** the line says so. The ballots of a sensitive vote stay until it is public, and 90 days more.
 
 **A vote about a member (our limit, not Nova's words, (open)).** The public text gives the decision and the type of reason, for example "a member lost their seat because they broke a rule". It never has the handle or private details, if that member does not agree. In a small group people can guess who it was, and
 the page says so to the person who writes the text. All other rules are the same, also the year.
@@ -319,7 +326,7 @@ The rules are those of `WEB-AND-APP.md`: the same words on both sides, small let
 
 | Place | What is there |
 |---|---|
-| **votes** (`/votes`) | Core: the open vote first, then the results. All people can read it. A voting member also has the buttons |
+| **votes** (`/votes`) | Core: the open vote first, then the results. All people can read it. A sensitive vote shows there only to voting members. A voting member also has the buttons |
 | **votes**, on a board and in a shared folder | The same page, for the group |
 | **one vote** | One line that says who sees the handles. The question, the choices, the time that is left in the member's own time zone. For the voters, also who answered, and the buttons |
 | **the result** | The winner in one sentence. For the voters, also the ballots, the table of pairs, and each round if there was a circle |
@@ -346,8 +353,8 @@ vote_ballots (vote_id, user_id, sealed)
 
 | | Core | Other groups |
 |---|---|---|
-| Question, choices, winner, number of ballots | always. In public at once, or on the date of a sensitive vote (§5.3), and then with the public text and the type of reason. It is the record of what n3xu5 decided, and no deleted account removes it | until the group deletes it |
-| Ballots, and who answered | 90 days after the close, then deleted | the same |
+| Question, choices, winner, number of ballots | always. In public at once. For a sensitive vote, the public gets only the public text, on its date (§5.3). It is the record of what n3xu5 decided, and no deleted account removes it | until the group deletes it |
+| Ballots, and who answered | 90 days after the close, then deleted. For a sensitive vote: 90 days after it is public | the same, 90 days |
 | Ballots of a canceled vote | deleted immediately, unopened | the same |
 | Backups | as all other data (`OPERATOR-BLIND.md` §1) | the same |
 
@@ -384,7 +391,7 @@ Each part is one pull request, off until all of V-1 to V-4 are live. **V-2 to V-
 | **V-2** | Tables, the list of seats, the life of a vote, the odd rule, the reserve member, the pages with scripts off | Tests for each line of §2 and §4, and for each number of people from 1 to 14 with each number of answers. No route gives a ballot before the count starts, also not to an admin |
 | **V-3** | Sign, seal, open, examine, count and compare in the browser. | A test server that changes, removes or adds a ballot, uses one from an earlier vote with the same question, uses an earlier one of the same voter, puts one below a different handle, or changes the question or the list: the page finds each one. For a false ballot that says "sent with scripts off", it shows that mark on the line. A voter who sends noise or a false result cannot stop the page |
 | **V-4** | Signatures in `crates/pgp` (today it only verifies them), `n3x vote count`, "save the ballots", the export, the deletion after 90 days, the privacy page | The program gives the same result with no network |
-| **V-4b** | Sensitive votes: the second question, the public text, the monthly line, the date | A test clock of 13 months: each sensitive vote is public after 12 months at the latest, with each result of the second question. No route shows the text earlier, also not to an admin who is not a voter. The code of the line fits the text |
+| **V-4b** | Sensitive votes: the second question, the public text, the monthly line, the date | A test clock of 13 months: each sensitive vote is public one year after it opened at the latest, with each result of the second question, and also if it is canceled. No route shows the text, the real question or an open sensitive vote to the public or to an admin who is not a voter. The code of the line fits the text |
 | **V-5** | Votes on boards and in shared folders. | A mark in the question and in a ballot never shows to an admin |
 | **V-6** | Votes in the app, after W-10. New lines in the tables of `WEB-AND-APP.md`, and its line about events says "opinions", not "votes" | `scripts/web-and-app.mjs` passes |
 | **V-7** | The quarterly vote | Before core has 13 seats |
@@ -392,6 +399,7 @@ Each part is one pull request, off until all of V-1 to V-4 are live. **V-2 to V-
 If the browser gets its cryptography from Rust first (`BROWSER-WASM.md`), V-1 needs no second count in JavaScript.
 
 **What waits for Nova's yes:** the deploy (new tables, new routes), the words of the privacy page, the first list of seats, and the first real vote.
+The terms say now that "every decision is written down in public". Before V-4b is live, they must say that a sensitive one can wait for one year at most.
 
 ## 13. Questions for Nova
 

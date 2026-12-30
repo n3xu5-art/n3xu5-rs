@@ -1,18 +1,21 @@
 # Votes of the whole community (design, 2026-12-30)
 
-**Nova, 2026-12-30:** *"Some votes require the whole community, not just the core/emergency/sensitive team"*. *"Yes, ranked choice voting is a must across the board"*.
+**Nova, 2026-12-30:** *"Some votes require the whole community, not just the core/emergency/sensitive team"*. *"Yes, ranked choice voting is a must across the board"*. Against many accounts, first an account age and *"Invitations OR attestations"*. Later: *"Once we're
+financialized we can introduce something simple like a $1 one time buy in to voting membership (immediately credited back with some equal or greater value of services/merch/etc)"*.
 
-**Status:** a design. Nothing is built, and §9 has open questions for Nova. `VOTES.md` is about the votes of n3xu5 core. This document adds the second level. All numbers and lists here are our proposal, not Nova's words.
+**Status:** a design. Nothing is built, and nothing takes money. §9 has open questions for Nova. All numbers and lists here are our proposal, not Nova's words, if no quote says so.
+
+**Words.** `VOTES.md` is about the votes of n3xu5 core, and explains voting member, ballot and operator. A **community voter** is an account that can vote in a community vote (§4).
 
 ## 1. The answer in short
 
 1. **Two levels.** Core decides about daily work, emergencies and sensitive matters. The community decides about promises, rules, money and the form of n3xu5 (§2).
-2. **One person, one vote, but we cannot prove it.** We ask for no identity, so one person with many accounts can vote many times. We make this difficult and visible, and we say that it is possible (§4).
-3. **So a community vote has one brake:** core can send a result back one time, with a public reason. The second vote is final (§5).
-4. **Ranked choice,** with the same count as in core (`VOTES.md` §3).
-5. **No handles.** With hundreds of voters, a secret vote is possible. A list of who voted how would be a list of the opinions of all members (§6).
-6. **We do not build the secret vote ourselves.** We use Belenios, which exists for this (§6).
-7. **A community vote is always public,** also its result. Sensitive votes are only for core.
+2. **To become a community voter,** an account must be 90 days old, and a person who already votes must say that it is one real person: by an invitation or by an attestation (§4). Later, there is also $1, one time.
+3. **We cannot prove "one person, one vote".** We ask for no identity. We make many accounts slow and expensive, and we say what stays possible (§4.5).
+4. **One brake:** core can send a result back one time, for one of three reasons. The second vote is final (§5).
+5. **Ranked choice,** with the same count as in core (`VOTES.md` §3).
+6. **No handles.** With hundreds of voters, a secret vote is possible, and a list of who voted how would be a list of the opinions of all members (§6). We use Belenios for this and do not build it ourselves.
+7. **A community vote is always public,** also its result. Only core has sensitive votes.
 
 ## 2. Who decides what **(open)**
 
@@ -31,61 +34,112 @@
 - **If a subject is on both sides, the community decides.** If it is not clear, core asks the community.
 - **What no vote can do,** in core or in the community: open the private data of a member; take away the power to remove illegal content from the main network; order a thing that the law forbids. A result that says this counts for nothing.
 
-**An emergency.** Core can decide a subject of the community at once, if people or their data come to harm while we wait. Then:
+**An emergency.** Core can decide a subject of the community with a vote of 1 day, if people or their data come to harm while we wait. Then:
 
 1. Core says so in public on the same day. If the reason is sensitive, it says only that there is an emergency decision, and the date when it ends.
-2. The decision ends by itself after 45 days, if the community does not confirm it. A community vote needs 28 days, so there is time.
-3. If the reason must stay sensitive for a longer time, the community votes about what it can know: "keep this for 90 days more, yes or no".
+2. The announcement of the community vote starts by itself on that day. The vote and the 7 days after it need 35 days. **The decision ends by itself after 45 days,** if the community does not confirm it. Core cannot use the brake on this vote, and cannot take the same decision again without a yes of the
+   community.
+3. If the reason must stay sensitive for a longer time, the community votes about what it can know: "keep this for 90 days more, yes or no". All of these times together are one year at most.
 4. If the community says no, core takes the decision back as far as that is possible, and says what is not possible.
+
+As long as the community can only advise (§7), core decides after the advice, and says why in public.
 
 ## 3. The life of a community vote
 
 | Step | Time | What occurs |
 |---|---|---|
-| **Ask** | | Core asks for it with a core vote. Or members ask: one in twenty of all who can vote, but at least 5. They sign with their handle, in public |
-| **Announce** | 14 days | The text, the choices and the list rule are fixed and public. People talk in the forum. The number of people who can vote is public |
+| **Ask** | | Core asks for it with a core vote. Or community voters ask: one in twenty, but at least 5. They sign with their handle, in public. If there are enough, the announcement starts by itself after 7 days. Core cannot prevent it, and can only add its opinion |
+| **Announce** | 14 days | The text and the choices (5 at most) are fixed and public. People talk in the forum. The number of community voters is public |
 | **Vote** | 14 days | Each voter puts the choices in order. They can change their vote until the end |
 | **Count** | | The keepers of the keys open the ballots (§6). Everybody can count again |
 | **Result** | 7 days | It counts after 7 days, if core does not send it back (§5) |
 
-- **Who can vote:** each member whose account was complete and at least 90 days old on the day of the announcement. An account that is closed because of a broken rule cannot vote. Watch profiles are not accounts, so they do not vote.
-- **An account that somebody makes because of a vote is always too late** for that vote.
-- **A member who joins or leaves** during the vote changes nothing: the list is from the day of the announcement. A deleted account has no vote.
-- **Enough ballots:** 1.5 times the square root of the number of people who can vote, but at least 20. This is the rule of [Debian](https://www.debian.org/devel/constitution), with a minimum added.
+- **Who can vote:** each account that is a community voter on the day of the announcement. If core closes an account after that day, the person can still vote in this vote. The page shows how many accounts this is.
+- **Enough ballots.** The winner must be above "keep it as it is" on at least this number of ballots: 1.5 times the square root of the number of community voters, but at least 20. The formula and the way to use it are from [Debian](https://www.debian.org/devel/constitution). The minimum of 20 is ours.
 
-  | People who can vote | 50 | 200 | 1,000 | 10,000 |
+  | Community voters | 50 | 200 | 1,000 | 10,000 |
   |---|---|---|---|---|
-  | Ballots that are necessary | 20 | 22 | 48 | 150 |
+  | Ballots that are necessary for the winner | 20 | 22 | 48 | 150 |
 
-- **If there are fewer,** nothing changes. Below 50 people who can vote, the vote is only advice, because 20 ballots do not keep a vote secret and one person with five accounts can decide it. Core then decides, and says in public why, if it does not follow the advice.
-- **"Keep it as it is" is always a choice.** With a tie, nothing changes. An odd number of voters is a rule only for core.
+- **If there are fewer,** nothing changes. "Keep it as it is" is always a choice, and needs no minimum.
+- **With a tie,** nothing changes. An odd number of voters is a rule only for core.
 
-## 4. One person with many accounts
+## 4. One person, one vote
 
-**We cannot prevent it.** [Douceur showed in 2002](https://www.microsoft.com/en-us/research/publication/the-sybil-attack/) that without a central authority that knows who is who, one person can always be many. n3xu5 does not want to be that authority. Our terms also permit
-more than one account for each person.
+**We cannot prove it.** [Douceur showed in 2002](https://www.microsoft.com/en-us/research/publication/the-sybil-attack/) that without a central authority that knows who is who, one person can always be many. n3xu5 does not want to be that authority. Our terms also permit more
+than one account for each person. So the rule is: one person votes one time, with one account. The page says so above the button. n3xu5 does not look for people who break it, because to look for them means to compare how members use n3xu5.
 
-**The rule:** one person votes one time, with one account. The page says so above the button, and it is a matter of honor. n3xu5 does not look for people who break it, because to look for them means to compare how members use n3xu5.
+### 4.1 The layers
 
-| Way | What it does | Why, or why not |
+| Layer | When | What it does |
 |---|---|---|
-| **An account of 90 days, before the announcement** | The person must prepare for months, before they know the question | **We use it.** It needs only a date that we have |
-| **Public numbers** | The page shows how many accounts can vote, and how many of them started in each quarter. If hundreds came at one time, all people can see it | **We use it.** It shows no person |
-| **The brake of core** (§5) | A strange result does not become a decision by itself | **We use it.** It costs some power of the community |
-| Pay a small amount to vote | Each account costs money | No. A rich person has more votes, and a poor person has none |
-| A phone number, a passport, a face | Finds many of the doubles | No. It is the end of "no legal names", and the numbers and faces can be stolen |
-| Members say "I know this person" | Makes a false person more difficult | Not now. It writes down who knows whom, and a group can still invent people |
-| **People meet,** and each one gets one token ([pseudonym parties](https://arxiv.org/pdf/2011.02412)) | The best known way without an identity | Later, perhaps at an event. It leaves out people who cannot travel |
-| **The list of the co-op** | Each person is a member of the co-op one time, and has one vote | **The way for later** (§8). A co-op must know its members, so a lawyer comes first |
+| **1. Age** | from the start | The account is at least 90 days old on the day of the announcement |
+| **2. An invitation OR an attestation** (Nova) | from the start | A community voter says: "this is one real person that I know, and they have no other account that votes" |
+| **3. $1, one time** (Nova) | after n3xu5 can take money with a lawyer's yes, probably with the co-op | Each false voter costs $1, and its credit is of use to only one account (§4.4) |
 
-**The honest result:** a patient person with 30 old accounts can add 30 ballots, and nobody can prove it. With 1,000 voters and a clear result, that changes nothing. With 60 voters it can change all.
+**Layers 1 and 2 work with no money.** No layer is strong alone, and all of them together are still not a proof (§4.5).
+
+### 4.2 Invitation or attestation: one voucher
+
+The two are the same thing at two different moments. **A voucher is a code for one use, and the same code works for both:**
+
+- **Invitation:** the new person opens the link and makes an account. After 90 days, it is a community voter.
+- **Attestation:** a person who has an account opens the link. If the account is 90 days old, it is a community voter at once. If not, it becomes one on that day.
+
+**One voucher is sufficient.** Two would stop honest people who know only one member, and would not stop a cheater, who can use two false accounts.
+
+**Limits.** Because one false voter could vouch for the next one:
+
+- A community voter can make **2 vouchers each year,** and only after they were a community voter for one full year.
+- A member of core can make 20 each year, because somebody must start. The page shows the total number of vouchers from core, with no handles.
+- A voucher that nobody uses ends after 30 days, and does not come back.
+- These numbers are for the right to vote. Each person can still make a normal account with no invitation.
+
+### 4.3 Who knows whom stays unknown
+
+A list of who vouched for whom is a map of the friends of all members. n3xu5 does not keep it:
+
+1. A member presses "make a voucher". The server adds one to their number for this year, and saves the SHA-256 of a new code. **It does not save whose code it is.**
+2. The member gives the link to the person, outside n3xu5 or in an encrypted message.
+3. The person opens the link. The server finds the code, deletes it, and marks the account as "vouched for". It does not save which code it was, and shows the month and not the day.
+
+- **After this, nobody needs the connection any more,** and nobody can ask for it. The public sees only the number of community voters.
+- **What the operator could do:** change the program so that it writes the connection down, or compare two backups of a week with only one voucher. A later step closes the first gap: the server signs the code without seeing it (a blind signature, [RFC 9474](https://www.rfc-editor.org/info/rfc9474)).
+  `SWARM.md` §10 plans the same tool for the owner numbers, so we build it one time. The member sees no difference.
+- **Why no OpenPGP signature?** Our keys could sign "I know this person". But a signature exists to be shown later, and it has the two people in it. We need the opposite.
+
+**What it costs.** If we find a cheater, we cannot find the person who vouched for them, or the others that the cheater vouched for. Only the false accounts that we know lose the vote, by a core vote about a member (`VOTES.md` §5.3). The low limit of 2 each year is there because of this. The other
+way is to keep the map and to punish the people in it. We think that this is worse **(open)**.
+
+### 4.4 Later: $1, one time
+
+- **What it costs an attacker.** 100 votes cost $100. If the credit can be sold or given away, they cost almost nothing. So **the credit stays with the account.** It cannot be sold, sent to a different account, added to the credit of others, or paid back.
+- **What it gives.** The member gets a value of $1 or more, for example storage for some months. It must be of use to a person with one account, and of little use to a person with 100 accounts with a little each.
+- **It is one payment for each person, not for each vote.** More money never gives more votes.
+- **It proves nothing about persons.** Two payments in Monero do not show that they come from the same person. That is good for privacy, and it means that this layer only adds a cost. It does not replace layer 2.
+- **A person who cannot pay:** each community voter can mark one of their two vouchers in a year as "free". No reason is asked, and n3xu5 saves only that the account is a community voter. It does not save if it was free.
+- **The payment is not beside the account.** The page for the payment asks for no handle. After the payment, it gives a code for one use, as a voucher is. The member uses this code in their account. So the list of payments, which a law can order us to keep, has no accounts in it. A payment is never beside a ballot (§6).
+- **Before it starts,** a lawyer must say what the $1 is in law. In a co-op it can be the share of a member. n3xu5 takes no money for this now.
+
+### 4.5 What stays possible
+
+**One patient person.** With layers 1 and 2, one person who became a community voter honestly can have 3 votes in the first year, 9 after one more year, and 27 after two more, if all vouchers go to their own old accounts. With layer 3, 27 votes also cost $27, or less with free vouchers.
+
+- **The number of ballots is important, not the number of voters.** If 1,000 can vote and 60 do, 30 false ballots can decide. If 900 vote and the result is clear, 30 change nothing.
+- **A group of friends** can vouch for false people together. A person can also sell a voucher. We cannot see either.
+- **The person can ask for the vote,** so they can know the question first.
+- **Public numbers help a little.** The page shows how many community voters started in each quarter. Fewer than 10 shows as "fewer than 10", so that no line points to one person.
+
+**What we do not use:** a phone number, a passport or a face (it is the end of "no legal names", and these data can be stolen). **For later:** people meet, and each one gets one token ([pseudonym parties](https://arxiv.org/pdf/2011.02412)). That is the strongest way without an identity, but it
+leaves out people who cannot travel.
 
 ## 5. The brake
 
-- In the 7 days after the count, core can send a result back **one time.** It needs a core vote, and the reason is public. Examples: signs of many false accounts; a law that forbids it; money that does not exist.
-- Then there is a second community vote about the same question, with the reason of core beside it. The same account rule counts, with the date of the first announcement, so no new accounts come in.
-- **The second result is final.** Core must do it, or say in public which law or which missing money prevents it.
-- Core cannot remove single ballots or accounts from a vote, and cannot stop a vote after the announcement.
+- In the 7 days after the count, core can send a result back **one time,** with a core vote of 3 days. There are only three reasons: signs of many false accounts; a law that forbids it; money that is not there. The reason is public.
+- Then there is a second community vote about the same question, with the reason beside it. The community voters are those of the first announcement, so no new accounts come in.
+- **The second result is final.** If it has too few ballots, the first result counts. So core does not win when people are tired of voting.
+- If money is missing, core says how much, and does it when the money is there.
+- Core cannot remove a ballot or a voter from a vote, and cannot stop a vote after the announcement.
 
 ## 6. No handles, and how it stays checkable
 
@@ -98,44 +152,49 @@ voted how **(open)**.
 |---|---|
 | **Sign in** | With the n3xu5 account ([OpenID Connect](https://github.com/glondu/belenios/blob/master/doc/web.md)) |
 | **Ranked choice** | Yes. It mixes the ballots, so nobody knows whose they are, and then opens each order. Our own program counts them (`n3x vote count`), with the method of `VOTES.md` §3 |
-| **Who can open the ballots** | The keepers of the keys, together: for example 3 of 5. No person has the full key. At the start, the keepers are core members who do not run the server |
+| **Who can open the ballots** | The keepers of the keys, together: 2 of 3 at the start, later 3 of 5. No person has the full key. The keepers do not run the server |
 | **My vote is there** | Each voter gets a number and finds it in the public list of ballots |
 | **The count is correct** | Everybody can count again |
 
-**What it does not do** ([a study of its security, 2024](https://sstic.org/media/SSTIC2024/SSTIC-actes/belenios_the_certification_campaign/SSTIC2024-Article-belenios_the_certification_campaign-bossuat_brocas_kovacs_gaudry_glondu_cortier.pdf)):
+**What it does not do** ([a study of its security, 2024](https://sstic.org/media/SSTIC2024/SSTIC-actes/belenios_the_certification_campaign/SSTIC2024-Article-belenios_the_certification_campaign-bossuat_brocas_kovacs_gaudry_glondu_cortier.pdf), and our own points):
 
-- **It does not prevent false ballots if one person controls both the server and the list of voter keys.** So two different people must have them. With only one person in core, that is not possible.
-- It does not protect from a person who stands beside the voter, or who pays for a vote.
+- **It does not prevent false ballots if one person controls both the server and the list of voter keys.** So two different people must have them. The voter keys also need a way to the voters that the operator cannot read. n3xu5 mail alone is not such a way. We must solve this before CV-3.
+- It does not protect from a person who stands beside the voter, or who pays for a vote. After the mix, all orders are public, and a rare order can be a sign for the person who pays. This is why a community vote has 5 choices at most.
+- It hides how a person voted. It does not hide from the server that they voted.
 - If enough keepers work together, they can open single ballots before the mix. If too many lose their key, nobody can count.
 - It has no certificate. The team tried in 2024 and saw that the test must also include the website.
 - **It needs scripts.** With scripts off, a member can use a form on our own page. Our server then makes the ballot, and sees it for a moment. The page says so.
 
-**So a community vote needs core with at least 5 people first:** one for the server, a different one for the list of voter keys, and 3 of the others as keepers, or more. Before that, a community vote is only advice, with the simple page of §7.
+**So it needs 5 people first:** one for the server, a different one for the list of voter keys, and 3 keepers.
 
 ## 7. Before that: advice
 
-As long as there are fewer than 50 people who can vote, or fewer than 5 in core, the page of a community vote says **"advice"** in large letters. It uses the function of `VOTES.md` with these differences:
+As long as there are fewer than 50 community voters, or fewer than 5 people for the parts of §6, a community vote is only **advice.** The page says this in large letters. It uses the function of `VOTES.md` with these differences:
 
-- The ballots are sealed to the core members. The server deletes the link to the account when the count starts, and the voters see only the winner and the table of pairs.
-- The page says: "Core members can open the ballots. A person who also runs the server can find out who voted how. Vote only if this is all right for you."
+- The ballots are sealed to the voting members of core. A ballot has no handle and no signature inside, and the server deletes the connection to the account when the count starts. So a voter cannot prove that a ballot is false, and the server could add one.
+- All people see the winner. They see the table of pairs only if there are 20 ballots or more.
+- The page says: "Voting members of core can open the ballots. A person who also runs the server can find out who voted how. Vote only if this is all right for you."
 - Core decides. If it does not follow the advice, it says why in public.
 
-This is honest, and it needs almost no new code. It also shows if members want to vote.
+This needs a second, simpler kind of ballot, and no new server. It also shows if members want to vote.
 
 ## 8. The co-op
 
 n3xu5 is ["a co-op in the making"](https://n3xu5.art/terms). In a co-op, [each member has one vote](https://ica.coop/en/co-operatives-give-people-voice), and the law of its country says which decisions belong to the members. So when the co-op starts:
 
-- The list of voters is the list of the co-op. It replaces the rule of 90 days, and it is the best answer to §4.
-- The co-op must know who its members are. Where the law permits it, that list stays apart from n3xu5: the co-op gives each member one voter key, and n3xu5 learns no legal name.
-- §2 and the minimum number of ballots go to a lawyer, because the law of the country comes first.
-- A member of n3xu5 who does not join the co-op can still give advice (§7).
+- The list of voters is the list of the co-op. It replaces §4, and it is the best answer to "one person, one vote".
+- The co-op must probably know who its members are. That list stays apart from n3xu5: the co-op gives each member one code, and n3xu5 learns no legal name. **A lawyer must say if this is possible.**
+- §2, §3 and the $1 go to the lawyer too, because the law of the country comes first.
+- A community voter who does not join the co-op can still give advice (§7).
 
 ## 9. Questions for Nova
 
+**Answered on 2026-12-30:** some votes belong to the whole community; an account age, and an invitation or an attestation, from the start; $1 one time with a credit, later.
+
 1. **Which subjects always go to the community?** Pick: the table in §2.
 2. **Can nobody see who voted how in a community vote?** Pick: yes, hidden, different from core.
-3. **The brake of core in §5.** Pick: one time, with a public reason.
+3. **Does n3xu5 forget who vouched for whom?** Pick: yes, also if a cheater then goes free (§4.3).
+4. **The brake of core in §5.** Pick: one time, for one of three reasons.
 
 ## 10. The parts of the build
 
@@ -143,7 +202,7 @@ After V-1 to V-4 of `VOTES.md` are live.
 
 | | Work | Done when |
 |---|---|---|
-| **CV-1** | The page "votes" gets the second level: ask, announce, sign, the public numbers of accounts | A member account that is 89 days old on the day of the announcement cannot vote, and one of 90 days can |
-| **CV-2** | Advice (§7) | The simple vote works with scripts off. `tests/operator_blind.rs` gets a mark |
-| **CV-3** | Belenios beside n3xu5, sign-in, our count, the form for scripts off. **Separate security review, and a test vote with false data first** | 5 test people open a vote with 3 of 5 keys, and a person with no account counts it again |
-| **CV-4** | The list of the co-op | After a lawyer |
+| **CV-1** | Community voters: the age, the vouchers, the limits, the public numbers. **Separate security review** | An account of 89 days cannot vote, and one of 90 days can. After a voucher was used, no table, log or export shows the two people together. The third voucher in a year is refused |
+| **CV-2** | Advice (§7): ask, sign, announce, vote, with scripts off too | `tests/operator_blind.rs` gets a mark. The table of pairs does not show with 19 ballots |
+| **CV-3** | Belenios beside n3xu5, sign-in, the way for the voter keys, our count, the form for scripts off. **Separate security review, and a test vote with false data first** | 5 test people open a vote with 2 of 3 keys, and a person with no account counts it again |
+| **CV-4** | $1 and its credit, and the list of the co-op | After a lawyer, and with Nova's yes |

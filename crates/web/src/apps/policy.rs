@@ -28,6 +28,12 @@ use crate::{ClientIp, Tenant};
 
 const TERMS: &str = include_str!("../../static-pages/terms.html");
 const PRIVACY: &str = include_str!("../../static-pages/privacy.html");
+/// What the page says of Backblaze B2 while it has only our backups, and once `[files.remote]` sends
+/// members' files there: the page says so from the same start on that the files may go.
+const BACKUPS_ONLY: &str =
+    "<li><strong>Backblaze B2</strong> stores our nightly backups, encrypted before they leave the
+server with a key that isn't on it.";
+const FILES_TOO: &str = include_str!("../../static-pages/privacy-bucket.html");
 const CREDITS: &str = concat!(
     include_str!("../../static-pages/credits.html"),
     include_str!("../../static-pages/credits-rust.html"),
@@ -199,7 +205,11 @@ async fn privacy(
     Extension(t): Extension<Tenant>,
     app: Result<App, AppError>,
 ) -> Response {
-    policy(&state, &t, app, "privacy", PRIVACY)
+    let page = match state.0.config.files.remote {
+        Some(_) => PRIVACY.replace(BACKUPS_ONLY, FILES_TOO),
+        None => PRIVACY.to_string(),
+    };
+    policy(&state, &t, app, "privacy", &page)
 }
 
 async fn credits(

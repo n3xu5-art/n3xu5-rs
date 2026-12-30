@@ -889,6 +889,29 @@ async fn a_server_that_lost_its_bucket_setting_or_key_does_not_start() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Nova approved these words on 2026-12-30: a change to them needs a new yes.
+#[tokio::test]
+async fn the_privacy_page_speaks_of_the_bucket_from_the_start_that_uses_it() {
+    let words = "Backblaze B2 stores the files you put in Drive and in groups. Your app encrypts them before we receive them, and we encrypt them again. Backblaze sees random names, approximate sizes and times. It does not see your name or what is in a file. When you delete a file, we destroy its key immediately, and Backblaze deletes the data 14 days later. There is one copy of your files there. Our backups hold their keys, not the files, so keep your own copy of anything you can't lose. Backblaze also stores our nightly backups, encrypted before they leave the server with a key that isn't on it.";
+    let page = async |b: &Box| {
+        let body = member(&b.state, "bob").get("/privacy").await.body;
+        let text = body.replace("<strong>", "").replace("</strong>", "");
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let without = page(&on_disk("", "", "").await).await;
+    assert!(!without.contains("files you put in Drive"));
+    assert!(without.contains("Backblaze B2 stores our nightly backups, encrypted before"));
+    let b2 = FakeB2::start().await;
+    let with = page(&with_bucket(&b2, "", false).await).await;
+    assert!(with.contains(words), "{with}");
+    assert_eq!(with.matches("nightly backups").count(), 1);
+    for text in [&without, &with] {
+        // What was true before stays: the copies on the server.
+        assert!(text.contains("Copies made on the server before an update aren't encrypted"));
+        assert!(text.contains("If you pay for storage, how much you store, as an average for each month. We keep it for two months."));
+    }
+}
+
 // ── checking ──────────────────────────────────────────────────────────────────────────────
 
 async fn check(b: &Box, sample: u32) -> remote_files::Checked {

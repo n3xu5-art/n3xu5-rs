@@ -279,6 +279,8 @@ almost exactly. A cache on the box is not in this version.
 
 ## 10. Words for the privacy page
 
-The words are not in this design, because Nova must approve them first. The page must say that Backblaze stores the
-files, what it can see, that there is one copy, and what the operator sees of a member who pays for storage. It must
-say this before the first file of a member moves, and before the measurement of §7 is live.
+Nova approved two texts on 2026-12-30, word for word. A change needs a new yes.
+
+- **About B2:** `crates/web/static-pages/privacy-bucket.html`. The page shows it only when the config has
+  `[files.remote]`, so it is never there too early or too late.
+- **About what the operator sees of a member who pays for storage:** in `privacy.html`, with the measurement of §7.

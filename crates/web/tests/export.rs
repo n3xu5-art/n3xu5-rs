@@ -144,6 +144,7 @@ async fn the_export_holds_my_data_and_only_mine() {
         "forum.json",
         "board.json",
         "tickets.json",
+        "storage.json",
         "sneakernet/mailboxes.json",
         "watch.json",
         "games.json",

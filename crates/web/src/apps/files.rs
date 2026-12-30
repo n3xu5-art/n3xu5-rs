@@ -95,6 +95,59 @@ pub(super) async fn used(db: &SqlitePool, owner_id: i64) -> Result<i64, AppError
     .await?)
 }
 
+/// Once a UTC day, add what each member who pays for storage has stored to their month
+/// (STORAGE.md §7). They pay if a donation gave them the storage they still have. Returns how many
+/// were measured.
+pub async fn measure(db: &SqlitePool) -> Result<usize, AppError> {
+    let paying: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM users WHERE files_quota > 0
+            AND id IN (SELECT user_id FROM upgrades WHERE kind = 'donation' AND storage_bytes > 0)
+            AND id NOT IN (SELECT user_id FROM storage_usage WHERE day = date('now'))",
+    )
+    .fetch_all(db)
+    .await?;
+    for &id in &paying {
+        sqlx::query(
+            "INSERT INTO storage_usage (user_id, month, bytes, day)
+             VALUES (?, strftime('%Y-%m', 'now'), ?, date('now'))
+             ON CONFLICT DO UPDATE SET bytes = bytes + excluded.bytes, days = days + 1, day = excluded.day
+              WHERE day != excluded.day",
+        )
+        .bind(id)
+        .bind(used(db, id).await?)
+        .execute(db)
+        .await?;
+    }
+    Ok(paying.len())
+}
+
+/// A paying member's months, the latest first: the month, the average stored, the days measured.
+pub(super) async fn measured(
+    db: &SqlitePool,
+    id: i64,
+) -> Result<Vec<(String, i64, i64)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT month, bytes / days, days FROM storage_usage WHERE user_id = ? ORDER BY month DESC",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Those months as a line each page can show, or nothing.
+pub(super) fn months(rows: &[(String, i64, i64)]) -> String {
+    rows.iter()
+        .map(|(month, average, days)| {
+            let s = if *days == 1 { "" } else { "s" };
+            format!(
+                "{month}: {} over {days} day{s}",
+                super::admin_members::gib(*average)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("<br>")
+}
+
 #[derive(sqlx::FromRow)]
 struct FileRow {
     id: i64,

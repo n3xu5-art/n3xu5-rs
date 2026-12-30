@@ -43,6 +43,7 @@ share with) has the key.
 | **Outside email address, authenticator seed** | no | sealed with the server's own key, **which is on the box and in the same backup** | until removed | §4.3 |
 | **Who invited whom** | used invites, both names | the same, and on every account | was: for good. Now 30 days | — |
 | **Donations noted by hand** (`/admin/upgrades`) | amount, transaction and note, beside the handle | the same | for good | §4.3 |
+| **How much a member who pays for storage stores** (STORAGE.md §7) | the month's average, beside the handle | the same | two months | — |
 | **Members' Jellyfin links** | who has one, how many people, GB this month | who may use whose; children's profile names and minutes on the latest day | traffic was kept for good. Now two months | — |
 | **What is watched** | not in n3xu5 | not on the box. **On the Jellyfin computer: who played what and when** | for good, unless its clean-up task was given a time | §5 |
 | **Logs** | — | no addresses from n3xu5d. Lines named the account that signed in through GitHub, reset a password or changed a site. Now they don't. Caddy keeps the address of a connection that fails; Element's and Gitea's old logs still hold some | 10 MB each | the `truncate` lines in LOGGING.md wait for a yes |

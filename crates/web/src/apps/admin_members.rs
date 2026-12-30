@@ -410,6 +410,7 @@ struct Upgrade {
 
 #[derive(sqlx::FromRow)]
 struct Upgraded {
+    id: i64,
     handle: String,
     files_quota: Option<i64>,
     max_project_pages: Option<i64>,
@@ -424,7 +425,7 @@ fn limit(v: Option<i64>, show: impl Fn(i64) -> String) -> String {
     }
 }
 
-fn gib(bytes: i64) -> String {
+pub(super) fn gib(bytes: i64) -> String {
     format!("{:.1} GiB", bytes as f64 / GIB)
 }
 
@@ -451,28 +452,27 @@ async fn upgrades(
         .map(|h| format!("<option value=\"{}\">", esc(h)))
         .collect();
     let current: Vec<Upgraded> = sqlx::query_as(
-        "SELECT handle, files_quota, max_project_pages FROM users
+        "SELECT id, handle, files_quota, max_project_pages FROM users
           WHERE id IN (SELECT user_id FROM upgrades) ORDER BY handle COLLATE NOCASE",
     )
     .fetch_all(&db)
     .await?;
     let defaults = &state.0.config;
-    let current: String = current
-        .iter()
-        .map(|u| {
-            format!(
-                "<tr><td><strong>{}</strong></td><td>{}</td><td>{}</td></tr>",
-                esc(&u.handle),
-                gib(u
-                    .files_quota
-                    .filter(|&q| q > 0)
-                    .unwrap_or(defaults.files.default_quota)),
-                u.max_project_pages
-                    .filter(|&n| n > 0)
-                    .unwrap_or(defaults.pages.max_project_pages),
-            )
-        })
-        .collect();
+    let mut upgraded = String::new();
+    for u in &current {
+        upgraded += &format!(
+            "<tr><td><strong>{}</strong></td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            esc(&u.handle),
+            super::files::months(&super::files::measured(&db, u.id).await?),
+            gib(u
+                .files_quota
+                .filter(|&q| q > 0)
+                .unwrap_or(defaults.files.default_quota)),
+            u.max_project_pages
+                .filter(|&n| n > 0)
+                .unwrap_or(defaults.pages.max_project_pages),
+        );
+    }
     let log: Vec<Upgrade> = sqlx::query_as(
         "SELECT u.handle, g.granted_by, g.kind, g.storage_bytes, g.project_pages, g.amount,
                 g.reference, g.note, g.created_at
@@ -510,9 +510,9 @@ async fn upgrades(
   <label>transaction id (optional)</label><input aria-label=\"transaction id\" name=\"reference\" maxlength=\"200\">
   <label>note (optional)</label><input aria-label=\"note\" name=\"note\" maxlength=\"500\">
   <input type=\"submit\" value=\"give upgrade →\"></form>
-<p class=\"hint\">Giving project pages also lets an account made without an invite publish pages, so only give them to people you trust. This record is in the member's own data export, and linking a transaction to a handle is what an anonymous donor may not want: leave it out unless you need it.</p>
+<p class=\"hint\">Giving project pages also lets an account made without an invite publish pages, so only give them to people you trust. A donation that gives storage also adds up how much they store, once a day, so you both see the month's average. This record is in the member's own data export, and linking a transaction to a handle is what an anonymous donor may not want: leave it out unless you need it.</p>
 <h2>members with upgrades</h2>
-<table class=\"stack\"><tr><th>member</th><th>storage</th><th>project pages</th></tr>{current}</table>
+<table class=\"stack\"><tr><th>member</th><th>stored, if they pay</th><th>limit</th><th>project pages</th></tr>{upgraded}</table>
 <h2>every upgrade</h2>
 <table class=\"stack\"><tr><th>when</th><th>member</th><th>why</th><th>storage</th><th>pages</th><th>amount</th><th>transaction</th><th>note</th><th>by</th></tr>{log}</table>",
         flash = flash(&uri),

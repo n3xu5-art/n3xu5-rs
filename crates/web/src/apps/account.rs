@@ -880,13 +880,25 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
     } else {
         "zines"
     };
+    let stored = super::files::measured(ctx.db, sess.user_id.0).await?;
+    let stored = if stored.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<h2>your storage</h2>
+<p>{}</p>
+<p class=\"hint\">How much you store, as an average for each month, because you pay for storage. Our admins see the same numbers. We keep them for two months.</p>
+",
+            super::files::months(&stored)
+        )
+    };
     let body = format!(
         "<h1>account — {handle}</h1>
 {note}
 <p class=\"hint\">role: {role}{key}</p>
 <p class=\"hint\">Every setting in one place, including display and sign-in: <a href=\"/settings\">settings →</a></p>
 {udk}
-<h2>my pages</h2>
+{stored}<h2>my pages</h2>
 <p class=\"hint\">One homepage at <code>{base}</code>, plus up to {max_pages} project pages at <code>{base}/p/&lt;slug&gt;</code>. Markdown or raw HTML, {kb}KB each. A new page is only yours until you share it.</p>
 {scripts_note}
 {table}

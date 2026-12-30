@@ -33,7 +33,7 @@ You need a n3xu5 account. Open your mail in a browser one time before you use th
 
 - Sent mail, and files in the letters that you write.
 - Import of mail from a different service.
-- Emoji, and letters of Chinese, Japanese, Korean, Arabic, Hebrew and Indic languages. They show as empty boxes, but the app keeps them.
+- Emoji in color. They show in one color.
 
 ## Is the file ours?
 

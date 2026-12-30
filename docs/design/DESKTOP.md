@@ -75,9 +75,8 @@ downloads copies from the app and reads the clipboard with a different program.
 
 **What the new window does not do yet:**
 
-- It draws only the letters that its fonts have. Latin, Greek and Cyrillic are there. Chinese, Japanese,
-  Korean, Arabic, Hebrew and Indic letters show as empty boxes. The app must use the fonts of the system. This
-  comes before we call the app ready for everybody.
+- Emoji have one color. The app takes the letters that its own fonts do not have (Chinese, Japanese, Korean, Arabic,
+  Hebrew, Indic languages, emoji) from the fonts of the system. If the system has no font for a letter, an empty box shows.
 - On Windows and Mac the clock always has 12 hours, and the week always starts on Sunday.
 - The app repeats an event at the same clock time through a change to summer time, as `/cal/sealed` does. The
   `/cal` page and the feeds repeat it at the same UTC time, so they are one hour wrong for half of the year.

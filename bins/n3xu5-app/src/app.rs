@@ -1,0 +1,964 @@
+//! What the window knows, and what changes it: the member's clicks and the answers that come in.
+//! Nothing here draws, waits or opens a key, so all of it is tested without a window or a server.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use jiff::civil::{Date, Time};
+use jiff::tz::TimeZone;
+use n3xu5_member::{
+    Attachment, Calendar, Drive, Event, File, Folder, Item, Kept, Letter, MailAct, Opened,
+    Progress, address_of, civil, name_of, seconds,
+};
+
+use crate::work::{Answer, Ask, Reply, Trouble, Work};
+
+/// How often the inbox is looked at while the window is open.
+const LOOK_AGAIN: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Screen {
+    /// Looking at what the last run kept.
+    Starting,
+    SignedOut,
+    /// Waiting for the browser, with the address it was sent to once that's known.
+    SigningIn(Option<String>),
+    Locked,
+    Home,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Mail,
+    Calendar,
+    Files,
+}
+
+/// The line at the bottom of the window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    pub text: String,
+    pub bad: bool,
+    pub then: Option<Then>,
+}
+
+/// What the note's button does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Then {
+    Undo(Undo),
+    ShowFolder(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Undo {
+    Letters(Vec<i64>),
+    Item(Item),
+    Writing(Writing),
+}
+
+#[derive(Default)]
+pub struct Mail {
+    pub letters: Option<Vec<Letter>>,
+    pub find: String,
+    pub only_unread: bool,
+    pub chosen: Option<i64>,
+    /// `None` while the chosen letter is on its way.
+    pub opened: Option<(Opened, Vec<Attachment>)>,
+    pub writing: Option<Writing>,
+    /// The letter being written waits while another is read.
+    pub aside: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Writing {
+    pub to: String,
+    pub subject: String,
+    pub body: String,
+    /// The address last asked about, and whether a letter to it is encrypted.
+    pub encrypts: Option<(String, bool)>,
+}
+
+impl Writing {
+    /// Whether it holds something that somebody would miss.
+    pub fn has_words(&self) -> bool {
+        !self.body.trim().is_empty() || !self.subject.trim().is_empty()
+    }
+}
+
+#[derive(Default)]
+pub struct Files {
+    pub drive: Option<Drive>,
+    pub folder: Option<i64>,
+    pub in_trash: bool,
+    pub find: String,
+    pub naming: Option<Naming>,
+    pub moving: Option<Item>,
+    pub transfers: Vec<Transfer>,
+    next: u64,
+}
+
+/// A name being typed: a new folder's, or a new one for something.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Naming {
+    pub item: Option<Item>,
+    pub name: String,
+}
+
+pub struct Transfer {
+    pub id: u64,
+    pub name: String,
+    pub up: bool,
+    pub progress: Arc<Progress>,
+    pub failed: Option<String>,
+}
+
+pub struct Days {
+    /// Any day of the month on screen.
+    pub month: Date,
+    pub day: Date,
+    pub seen: Option<Calendar>,
+    pub editing: Option<Editing>,
+    /// The event to delete, its title, and whether it repeats, while the member is asked.
+    pub deleting: Option<(Kept, String, bool)>,
+}
+
+/// The event form, as typed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Editing {
+    pub was: Option<Kept>,
+    /// The event as it was, for what the form doesn't show.
+    pub event: Event,
+    pub date: String,
+    pub from: String,
+    pub to: String,
+    /// Days it lasts past the first, kept as they were.
+    more_days: i64,
+    pub wrong: Option<String>,
+}
+
+pub struct App {
+    pub work: Work,
+    pub zone: TimeZone,
+    /// Whether the member's clock has 12 hours.
+    pub twelve: bool,
+    pub screen: Screen,
+    /// Whose things these are, or were before the window was locked.
+    who: Option<i64>,
+    pub tab: Tab,
+    pub secret: String,
+    /// Set when a screen opens with a field the keyboard should be in.
+    pub focus: bool,
+    pub note: Option<Note>,
+    waiting: usize,
+    /// A letter is on its way out: a second press sends no second one.
+    pub sending: bool,
+    pub mail: Mail,
+    pub files: Files,
+    pub days: Days,
+    looked: Instant,
+}
+
+impl App {
+    pub fn new(work: Work, zone: TimeZone, twelve: bool, today: Date) -> App {
+        let mut app = App {
+            work,
+            zone,
+            twelve,
+            screen: Screen::Starting,
+            who: None,
+            tab: Tab::Mail,
+            secret: String::new(),
+            focus: false,
+            note: None,
+            waiting: 0,
+            sending: false,
+            mail: Mail::default(),
+            files: Files::default(),
+            days: Days {
+                month: today,
+                day: today,
+                seen: None,
+                editing: None,
+                deleting: None,
+            },
+            looked: Instant::now(),
+        };
+        app.ask(Ask::Start);
+        app
+    }
+
+    pub fn ask(&mut self, ask: Ask) {
+        self.waiting += 1;
+        self.work.ask(ask);
+    }
+
+    /// Something is on its way.
+    pub fn busy(&self) -> bool {
+        self.waiting > 0
+    }
+
+    pub fn say(&mut self, text: impl Into<String>) {
+        self.note = Some(Note {
+            text: text.into(),
+            bad: false,
+            then: None,
+        });
+    }
+
+    fn offer(&mut self, text: impl Into<String>, then: Then) {
+        self.note = Some(Note {
+            text: text.into(),
+            bad: false,
+            then: Some(then),
+        });
+    }
+
+    fn complain(&mut self, text: impl Into<String>) {
+        self.note = Some(Note {
+            text: text.into(),
+            bad: true,
+            then: None,
+        });
+    }
+
+    /// Take in what has come back, and look at the inbox again when it's time.
+    pub fn catch_up(&mut self) {
+        for reply in self.work.replies() {
+            self.take(reply);
+        }
+        if self.screen == Screen::Home && self.looked.elapsed() > LOOK_AGAIN {
+            self.looked = Instant::now();
+            self.ask(Ask::Letters);
+        }
+    }
+
+    pub fn take(&mut self, reply: Reply) {
+        // The one answer that comes before the end of its question.
+        if let Ok(Answer::SignInPage(url)) = &reply.answer {
+            if matches!(self.screen, Screen::SigningIn(_)) {
+                self.screen = Screen::SigningIn(Some(url.clone()));
+            }
+            return;
+        }
+        self.waiting = self.waiting.saturating_sub(1);
+        if matches!(reply.ask, Ask::Send { .. }) {
+            self.sending = false;
+        }
+        let about_session = matches!(
+            reply.ask,
+            Ask::Start | Ask::SignIn | Ask::Unlock(_) | Ask::Lock | Ask::SignOut
+        );
+        // An answer that was on its way when the member locked or signed out is not for the screen
+        // that is there now.
+        if self.screen != Screen::Home && !about_session && !matches!(reply.ask, Ask::Page(_)) {
+            return;
+        }
+        match reply.answer {
+            Ok(answer) => self.arrived(&reply.ask, answer),
+            Err(Trouble::SignedOut) => {
+                self.leave(Screen::SignedOut);
+                self.complain("Your sign-in has ended. Sign in again.");
+            }
+            Err(Trouble::Said(why)) => self.failed(&reply.ask, why),
+        }
+    }
+
+    fn arrived(&mut self, ask: &Ask, answer: Answer) {
+        match answer {
+            Answer::SignedOut => {
+                self.leave(Screen::SignedOut);
+                self.mail.writing = None;
+            }
+            // A sign-in that finished just after it was cancelled stays cancelled.
+            Answer::Locked if matches!(ask, Ask::SignIn) && self.screen == Screen::SignedOut => {
+                self.ask(Ask::SignOut);
+            }
+            Answer::Locked => {
+                self.leave(Screen::Locked);
+                self.focus = true;
+            }
+            Answer::Unlocked(id) => {
+                // A letter not sent yet waits through a sign-in, but only for who wrote it.
+                if self.who != Some(id) {
+                    self.mail.writing = None;
+                }
+                self.who = Some(id);
+                self.screen = Screen::Home;
+                self.note = None;
+                self.refresh_all();
+            }
+            Answer::SignInPage(_) | Answer::Nothing => {}
+            Answer::Letters(letters) => {
+                if let Some(id) = self.mail.chosen
+                    && !letters.iter().any(|l| l.id == id)
+                {
+                    self.close_letter();
+                }
+                self.mail.letters = Some(letters);
+            }
+            Answer::Letter(id, letter, attachments) => {
+                if self.mail.chosen == Some(id) {
+                    self.mail.opened = Some((letter, attachments));
+                    if self.letter(id).is_some_and(|l| !l.read) {
+                        self.mark_here(&[id], MailAct::Read);
+                        self.ask(Ask::Mark(vec![id], MailAct::Read));
+                    }
+                }
+            }
+            Answer::Marked(ids, act) => match act {
+                MailAct::Restore => {
+                    self.say("The letter is back in your inbox.");
+                    self.ask(Ask::Letters);
+                }
+                MailAct::Trash => {
+                    let text = match ids.len() {
+                        1 => "The letter is in the trash.".to_string(),
+                        n => format!("{n} letters are in the trash."),
+                    };
+                    self.offer(text, Then::Undo(Undo::Letters(ids)));
+                }
+                MailAct::Read | MailAct::Unread => {}
+            },
+            Answer::CanEncrypt(to, yes) => {
+                if let Some(w) = &mut self.mail.writing {
+                    w.encrypts = Some((to, yes));
+                }
+            }
+            Answer::Sent { encrypted } => {
+                self.mail.writing = None;
+                self.say(if encrypted {
+                    "The letter is on its way. It is encrypted."
+                } else {
+                    "The letter is on its way. It is not encrypted, because that address has no key."
+                });
+            }
+            Answer::Drive(drive) => {
+                // The folder on screen may have been trashed somewhere else.
+                if self
+                    .files
+                    .folder
+                    .is_some_and(|id| !drive.folders.iter().any(|f| f.id == id && !f.trashed))
+                {
+                    self.files.folder = None;
+                }
+                self.files.drive = Some(drive);
+            }
+            Answer::Chosen(paths) => {
+                if let Ask::ChooseFiles(folder) = ask {
+                    self.upload(paths, *folder);
+                }
+            }
+            Answer::DriveChanged => {
+                match ask {
+                    Ask::Trash(item) => {
+                        self.offer(
+                            "It is in the trash. The server deletes it after 30 days.",
+                            Then::Undo(Undo::Item(*item)),
+                        );
+                    }
+                    Ask::Restore(_) => self.say("It is back in your files."),
+                    _ => {}
+                }
+                self.ask(Ask::Drive);
+            }
+            Answer::Uploaded => {
+                let name = self.end_transfer(ask);
+                self.say(format!("{name} is in your files."));
+                self.ask(Ask::Drive);
+            }
+            Answer::Saved(path) => {
+                self.end_transfer(ask);
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.offer(
+                    format!("{name} is in your Downloads folder."),
+                    Then::ShowFolder(path.parent().unwrap_or(&path).to_path_buf()),
+                );
+            }
+            Answer::Calendar(from, calendar) => {
+                // Only the month still on screen: a quick click past it asked for another.
+                if from == self.shown().0 {
+                    self.days.seen = Some(calendar);
+                }
+            }
+            Answer::CalendarChanged => {
+                self.days.editing = None;
+                self.days.deleting = None;
+                self.look_at_days();
+            }
+        }
+    }
+
+    fn failed(&mut self, ask: &Ask, why: String) {
+        match ask {
+            Ask::Start => {
+                // Kept, but it couldn't be tried: the password, or a second try, is the way on.
+                self.leave(Screen::Locked);
+                self.focus = true;
+            }
+            Ask::SignIn => {
+                let cancelled = self.screen == Screen::SignedOut;
+                self.leave(Screen::SignedOut);
+                if cancelled {
+                    return;
+                }
+            }
+            Ask::Unlock(_) => {
+                self.screen = Screen::Locked;
+                self.focus = true;
+            }
+            Ask::Lock => self.leave(Screen::Locked),
+            Ask::SignOut => self.leave(Screen::SignedOut),
+            Ask::Letter(id) if self.mail.chosen == Some(*id) => self.close_letter(),
+            // A letter hidden or marked before the server agreed is put back as it is there.
+            Ask::Mark(..) => self.ask(Ask::Letters),
+            Ask::Upload(_, _, progress) | Ask::Download(_, _, progress) => {
+                if progress.stopped() {
+                    self.end_transfer(ask);
+                    return;
+                }
+                let at = |t: &&mut Transfer| Arc::ptr_eq(&t.progress, progress);
+                if let Some(t) = self.files.transfers.iter_mut().find(at) {
+                    t.failed = Some(why);
+                }
+                return;
+            }
+            // Asked while typing an address, which may not be one yet.
+            Ask::CanEncrypt(_) => return,
+            Ask::SaveEvent(..) => {
+                if let Some(e) = &mut self.days.editing {
+                    e.wrong = Some(why);
+                    return;
+                }
+            }
+            _ => {}
+        }
+        self.complain(why);
+    }
+
+    /// Go to a screen outside the member's things, and forget everything that was opened.
+    fn leave(&mut self, screen: Screen) {
+        for t in &self.files.transfers {
+            t.progress.stop();
+        }
+        self.mail = Mail {
+            writing: self.mail.writing.take(),
+            ..Mail::default()
+        };
+        self.files = Files::default();
+        self.days.seen = None;
+        self.days.editing = None;
+        self.days.deleting = None;
+        self.secret.clear();
+        self.note = None;
+        self.screen = screen;
+    }
+
+    // ── getting in and out ──────────────────────────────────
+
+    pub fn sign_in(&mut self) {
+        self.note = None;
+        self.screen = Screen::SigningIn(None);
+        self.ask(Ask::SignIn);
+    }
+
+    pub fn cancel_sign_in(&mut self) {
+        self.work.cancel_sign_in();
+        self.screen = Screen::SignedOut;
+    }
+
+    pub fn unlock(&mut self) {
+        if self.busy() {
+            return;
+        }
+        if self.secret.is_empty() {
+            self.complain("Enter your password or your recovery phrase.");
+            self.focus = true;
+            return;
+        }
+        self.note = None;
+        let typed = std::mem::take(&mut self.secret);
+        self.ask(Ask::Unlock(typed));
+    }
+
+    pub fn refresh_all(&mut self) {
+        self.looked = Instant::now();
+        self.ask(Ask::Letters);
+        self.ask(Ask::Drive);
+        self.look_at_days();
+    }
+
+    // ── mail ────────────────────────────────────────────────
+
+    fn letter(&self, id: i64) -> Option<&Letter> {
+        self.mail.letters.as_ref()?.iter().find(|l| l.id == id)
+    }
+
+    /// The letters that match what's typed, in the order of the list.
+    pub fn found_letters(&self) -> Vec<Letter> {
+        let find = self.mail.find.trim().to_lowercase();
+        let hit = |l: &&Letter| {
+            (!self.mail.only_unread || !l.read || self.mail.chosen == Some(l.id))
+                && (find.is_empty()
+                    || l.from.to_lowercase().contains(&find)
+                    || l.subject.to_lowercase().contains(&find))
+        };
+        let all = self.mail.letters.iter().flatten();
+        all.filter(hit).cloned().collect()
+    }
+
+    pub fn unread(&self) -> usize {
+        let all = self.mail.letters.iter().flatten();
+        all.filter(|l| !l.read).count()
+    }
+
+    pub fn open_letter(&mut self, id: i64) {
+        if self.mail.chosen == Some(id) && self.mail.opened.is_some() {
+            self.mail.aside = true;
+            return;
+        }
+        self.mail.aside = true;
+        self.mail.chosen = Some(id);
+        self.mail.opened = None;
+        self.ask(Ask::Letter(id));
+    }
+
+    pub fn close_letter(&mut self) {
+        self.mail.chosen = None;
+        self.mail.opened = None;
+    }
+
+    fn mark_here(&mut self, ids: &[i64], act: MailAct) {
+        let Some(letters) = &mut self.mail.letters else {
+            return;
+        };
+        match act {
+            MailAct::Trash => letters.retain(|l| !ids.contains(&l.id)),
+            MailAct::Restore => {}
+            MailAct::Read | MailAct::Unread => {
+                for l in letters.iter_mut().filter(|l| ids.contains(&l.id)) {
+                    l.read = act == MailAct::Read;
+                }
+            }
+        }
+    }
+
+    /// Do something to a letter: at once here, and on the server as soon as it answers.
+    pub fn mark(&mut self, id: i64, act: MailAct) {
+        self.mark_here(&[id], act);
+        if act != MailAct::Read {
+            self.close_letter();
+        }
+        self.ask(Ask::Mark(vec![id], act));
+    }
+
+    pub fn write(&mut self) {
+        self.tab = Tab::Mail;
+        if self.mail.writing.is_none() {
+            self.mail.writing = Some(Writing::default());
+        }
+        self.mail.aside = false;
+        self.focus = true;
+    }
+
+    pub fn reply(&mut self) {
+        let Some((letter, _)) = &self.mail.opened else {
+            return;
+        };
+        let quoted: String = letter
+            .body
+            .lines()
+            .map(|l| format!("> {l}\n"))
+            .collect::<String>();
+        let re = letter.subject.to_lowercase().starts_with("re:");
+        let subject = if re {
+            letter.subject.clone()
+        } else {
+            format!("Re: {}", letter.subject)
+        };
+        let to = address_of(&letter.from).to_string();
+        self.mail.aside = false;
+        let before = self.mail.writing.replace(Writing {
+            subject,
+            body: format!("\n\n{} wrote:\n{quoted}", name_of(&letter.from)),
+            encrypts: None,
+            to: to.clone(),
+        });
+        self.focus = true;
+        self.ask(Ask::CanEncrypt(to));
+        if let Some(before) = before.filter(Writing::has_words) {
+            self.offer(
+                "This reply took the place of the letter that you wrote.",
+                Then::Undo(Undo::Writing(before)),
+            );
+        }
+    }
+
+    pub fn discard(&mut self) {
+        if let Some(w) = self.mail.writing.take().filter(Writing::has_words) {
+            self.offer("The letter is gone.", Then::Undo(Undo::Writing(w)));
+        }
+    }
+
+    pub fn then(&mut self, then: Then) {
+        self.note = None;
+        match then {
+            Then::ShowFolder(path) => self.ask(Ask::ShowFolder(path)),
+            Then::Undo(Undo::Letters(ids)) => self.ask(Ask::Mark(ids, MailAct::Restore)),
+            Then::Undo(Undo::Item(item)) => self.ask(Ask::Restore(item)),
+            Then::Undo(Undo::Writing(w)) => {
+                self.mail.writing = Some(w);
+                self.mail.aside = false;
+                self.tab = Tab::Mail;
+            }
+        }
+    }
+
+    /// Ask whether the address typed gets its letters encrypted, once it could be an address.
+    pub fn check_address(&mut self) {
+        let Some(w) = &self.mail.writing else { return };
+        let to = w.to.trim().to_string();
+        let known = w.encrypts.as_ref().is_some_and(|(a, _)| *a == to);
+        if to.contains('@') && !known {
+            self.ask(Ask::CanEncrypt(to));
+        }
+    }
+
+    pub fn send(&mut self) {
+        let Some(w) = self.mail.writing.clone() else {
+            return;
+        };
+        let to = w.to.trim().to_string();
+        if !to.contains('@') || to.contains(char::is_whitespace) || to.contains(',') {
+            self.complain("Enter one address, such as rosa@example.net.");
+        } else if w.body.trim().is_empty() {
+            self.complain("The letter is empty.");
+        } else if !self.sending {
+            self.note = None;
+            self.sending = true;
+            self.ask(Ask::Send {
+                to,
+                subject: w.subject.trim().to_string(),
+                body: w.body,
+            });
+        }
+    }
+
+    // ── files ───────────────────────────────────────────────
+
+    /// What the folder on screen holds, or the trash, or what a search finds anywhere: folders
+    /// first, by name.
+    pub fn listed(&self) -> (Vec<Folder>, Vec<File>) {
+        let Some(drive) = &self.files.drive else {
+            return Default::default();
+        };
+        let find = self.files.find.trim().to_lowercase();
+        let named = |n: &Option<String>| n.as_deref().unwrap_or("").to_lowercase();
+        let here = |parent: Option<i64>, trashed: bool, name: &Option<String>| {
+            if !find.is_empty() {
+                return trashed == self.files.in_trash && named(name).contains(&find);
+            }
+            if !self.files.in_trash {
+                return !trashed && parent == self.files.folder;
+            }
+            // In the trash, what went with its folder is inside it, not beside it.
+            let inside = drive
+                .folders
+                .iter()
+                .any(|f| Some(f.id) == parent && f.trashed);
+            trashed && !inside
+        };
+        let mut folders: Vec<Folder> = drive.folders.clone();
+        folders.retain(|f| here(f.parent, f.trashed, &f.name));
+        folders.sort_by_cached_key(|f| named(&f.name));
+        let mut files: Vec<File> = drive.files.clone();
+        files.retain(|f| here(f.folder, f.trashed, &f.name));
+        files.sort_by_cached_key(|f| named(&f.name));
+        (folders, files)
+    }
+
+    /// The way from the top to the folder on screen.
+    pub fn path(&self) -> Vec<(i64, String)> {
+        let mut out = Vec::new();
+        let mut at = self.files.folder;
+        let folders = self.files.drive.as_ref().map_or(&[][..], |d| &d.folders);
+        while let Some(f) = at.and_then(|id| folders.iter().find(|f| f.id == id)) {
+            out.push((f.id, shown_name(&f.name)));
+            at = f.parent;
+            if out.len() > folders.len() {
+                break; // Folders in a ring: the server doesn't allow it, and this doesn't hang.
+            }
+        }
+        out.reverse();
+        out
+    }
+
+    /// Folders something can move into: not where it is, and not inside itself.
+    pub fn places(&self, item: Item) -> Vec<(Option<i64>, String)> {
+        let Some(drive) = &self.files.drive else {
+            return Vec::new();
+        };
+        let now = match item {
+            Item::Folder(id) => drive.folders.iter().find(|f| f.id == id).map(|f| f.parent),
+            Item::File(id) => drive.files.iter().find(|f| f.id == id).map(|f| f.folder),
+        };
+        let mut out = Vec::new();
+        let mut stack: Vec<(Option<i64>, String)> = vec![(None, String::new())];
+        let mut seen = BTreeSet::new();
+        while let Some((parent, prefix)) = stack.pop() {
+            for f in drive.folders.iter().filter(|f| f.parent == parent) {
+                if f.trashed || item == Item::Folder(f.id) || !seen.insert(f.id) {
+                    continue;
+                }
+                let name = format!("{prefix}{}", shown_name(&f.name));
+                stack.push((Some(f.id), format!("{name} / ")));
+                out.push((Some(f.id), name));
+            }
+        }
+        out.sort_by_cached_key(|(_, n): &(_, String)| n.to_lowercase());
+        out.insert(0, (None, "My files".to_string()));
+        out.retain(|(id, _)| Some(*id) != now);
+        out
+    }
+
+    pub fn upload(&mut self, paths: Vec<PathBuf>, folder: Option<i64>) {
+        for path in paths {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let progress = self.transfer(name.into_owned(), true);
+            self.ask(Ask::Upload(path, folder, progress));
+        }
+    }
+
+    pub fn download(&mut self, file: &File) {
+        let name = shown_name(&file.name);
+        let progress = self.transfer(name.clone(), false);
+        self.ask(Ask::Download(file.id, name, progress));
+    }
+
+    fn transfer(&mut self, name: String, up: bool) -> Arc<Progress> {
+        let progress = Arc::new(Progress::default());
+        self.files.next += 1;
+        self.files.transfers.push(Transfer {
+            id: self.files.next,
+            name,
+            up,
+            progress: progress.clone(),
+            failed: None,
+        });
+        progress
+    }
+
+    fn end_transfer(&mut self, ask: &Ask) -> String {
+        let (Ask::Upload(_, _, progress) | Ask::Download(_, _, progress)) = ask else {
+            return String::new();
+        };
+        let list = &mut self.files.transfers;
+        match list.iter().position(|t| Arc::ptr_eq(&t.progress, progress)) {
+            Some(i) => list.remove(i).name,
+            None => String::new(),
+        }
+    }
+
+    pub fn name_it(&mut self) {
+        let Some(n) = self.files.naming.take() else {
+            return;
+        };
+        let name = n.name.trim().to_string();
+        if name.is_empty() || name.contains(['/', '\\']) {
+            self.complain("A name cannot be empty, and it cannot have / or \\ in it.");
+            self.files.naming = Some(n);
+            return;
+        }
+        self.ask(match n.item {
+            Some(item) => Ask::Rename(item, name),
+            None => Ask::NewFolder(name, self.files.folder),
+        });
+    }
+
+    // ── calendar ────────────────────────────────────────────
+
+    /// The days of the month on screen, from the week it begins in to the one it ends in.
+    pub fn grid(&self) -> Vec<Date> {
+        let first = self.days.month.first_of_month();
+        let back = i64::from(first.weekday().to_sunday_zero_offset());
+        let start = first.checked_sub(jiff::Span::new().days(back));
+        let start = start.unwrap_or(first);
+        let shown = back + i64::from(first.days_in_month());
+        let weeks = (shown + 6) / 7;
+        (0..weeks * 7)
+            .filter_map(|n| start.checked_add(jiff::Span::new().days(n)).ok())
+            .collect()
+    }
+
+    /// The moments those days begin and end.
+    fn shown(&self) -> (i64, i64) {
+        let grid = self.grid();
+        let (Some(&first), Some(&last)) = (grid.first(), grid.last()) else {
+            return (0, 0);
+        };
+        let begins = |d: Date| seconds(d.to_datetime(Time::midnight()), &self.zone);
+        let after = last.tomorrow().unwrap_or(last);
+        (
+            begins(first).unwrap_or(0),
+            begins(after).unwrap_or(0).saturating_sub(1),
+        )
+    }
+
+    pub fn look_at_days(&mut self) {
+        let (from, to) = self.shown();
+        self.ask(Ask::Calendar(from, to));
+    }
+
+    pub fn turn_month(&mut self, by: i64) {
+        let there = self.days.month.first_of_month();
+        if let Ok(month) = there.checked_add(jiff::Span::new().months(by)) {
+            self.go_to(month);
+        }
+    }
+
+    pub fn go_to(&mut self, day: Date) {
+        let same = self.days.month.first_of_month() == day.first_of_month();
+        self.days.day = day;
+        self.days.month = day;
+        if !same {
+            self.days.seen = None;
+            self.look_at_days();
+        }
+    }
+
+    /// What happens on a day, the things that began before it and still go on too.
+    pub fn on(&self, day: Date) -> Vec<&n3xu5_member::Happening> {
+        let begins = |d: Date| seconds(d.to_datetime(Time::midnight()), &self.zone).unwrap_or(0);
+        let (from, to) = (begins(day), begins(day.tomorrow().unwrap_or(day)));
+        let all = self.days.seen.iter().flat_map(|c| &c.happenings);
+        all.filter(|h| {
+            let end = h.ends_at.unwrap_or(h.starts_at);
+            h.starts_at < to && (end > from || h.starts_at >= from)
+        })
+        .collect()
+    }
+
+    pub fn clock(&self, secs: i64) -> String {
+        civil(secs, &self.zone).map_or_else(String::new, |t| self.clock_of(t.time()))
+    }
+
+    fn clock_of(&self, t: Time) -> String {
+        let form = if self.twelve { "%-I:%M %p" } else { "%H:%M" };
+        t.strftime(form).to_string()
+    }
+
+    pub fn new_event(&mut self) {
+        let hour = |h| self.clock_of(jiff::civil::time(h, 0, 0, 0));
+        self.days.editing = Some(Editing {
+            date: self.days.day.to_string(),
+            from: hour(12),
+            to: hour(13),
+            ..Editing::default()
+        });
+        self.focus = true;
+    }
+
+    /// Open the form on an event. A repeat is changed as a whole, so it shows its first time.
+    pub fn edit_event(&mut self, kept: Kept, event: &Event) {
+        let Some(from) = civil(event.starts_at, &self.zone) else {
+            return;
+        };
+        let to = event.ends_at.and_then(|e| civil(e, &self.zone));
+        self.days.editing = Some(Editing {
+            was: Some(kept),
+            date: from.date().to_string(),
+            from: self.clock_of(from.time()),
+            to: to.map_or_else(String::new, |t| self.clock_of(t.time())),
+            more_days: to.map_or(0, |t| {
+                let apart = from.date().until(t.date());
+                apart.map_or(0, |s| i64::from(s.get_days()))
+            }),
+            event: event.clone(),
+            wrong: None,
+        });
+        self.focus = true;
+    }
+
+    pub fn save_event(&mut self) {
+        let Some(e) = &self.days.editing else { return };
+        match self.typed(e) {
+            Ok(event) => {
+                let was = e.was;
+                let sealed = self.days.seen.as_ref().is_some_and(|c| c.sealed);
+                self.ask(Ask::SaveEvent(was, event, sealed));
+            }
+            Err(why) => {
+                if let Some(e) = &mut self.days.editing {
+                    e.wrong = Some(why.to_string());
+                }
+            }
+        }
+    }
+
+    fn typed(&self, e: &Editing) -> Result<Event, &'static str> {
+        let date: Date = e
+            .date
+            .trim()
+            .parse()
+            .map_err(|_| "Enter the date as year-month-day, such as 2027-01-31.")?;
+        let clock = |s: &str| time_of(s).ok_or("Enter a time such as 7:30 PM or 19:30.");
+        let at = |d: Date, t| seconds(d.to_datetime(t), &self.zone).ok_or("That time is too far.");
+        let from = clock(&e.from)?;
+        let mut event = e.event.clone();
+        if event.title.trim().is_empty() {
+            return Err("The event needs a title.");
+        }
+        event.starts_at = at(date, from)?;
+        event.ends_at = None;
+        if !e.to.trim().is_empty() {
+            let to = clock(&e.to)?;
+            // "10 PM to 1 AM" ends the next day.
+            let days = if e.more_days == 0 && to < from {
+                1
+            } else {
+                e.more_days
+            };
+            let last = date.checked_add(jiff::Span::new().days(days));
+            event.ends_at = Some(at(last.map_err(|_| "That date is too far.")?, to)?);
+        }
+        Ok(event)
+    }
+}
+
+pub fn shown_name(name: &Option<String>) -> String {
+    match name.as_deref() {
+        None => "(the name does not open)".to_string(),
+        Some("") => "(no name)".to_string(),
+        Some(n) => n.to_string(),
+    }
+}
+
+/// A clock time however people type one: `7 pm`, `7:30PM`, `19:30`, `1930`, `7`.
+pub fn time_of(typed: &str) -> Option<Time> {
+    let t: String = typed
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '.')
+        .collect();
+    let (digits, half) = if let Some(d) = t.strip_suffix("pm").or(t.strip_suffix('p')) {
+        (d, Some(12))
+    } else if let Some(d) = t.strip_suffix("am").or(t.strip_suffix('a')) {
+        (d, Some(0))
+    } else {
+        (t.as_str(), None)
+    };
+    let (h, m) = match digits.split_once(':') {
+        Some((h, m)) if m.len() == 2 => (h, m),
+        Some(_) => return None,
+        None if digits.len() > 2 && digits.is_ascii() => digits.split_at(digits.len() - 2),
+        None => (digits, "0"),
+    };
+    let (h, m): (i8, i8) = (h.parse().ok()?, m.parse().ok()?);
+    let h = match half {
+        Some(add) if (1..=12).contains(&h) => h % 12 + add,
+        Some(_) => return None,
+        None => h,
+    };
+    Time::new(h, m, 0, 0).ok()
+}

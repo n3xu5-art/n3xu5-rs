@@ -4,7 +4,7 @@
 //! which tests use so they never touch a real keychain.
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::{Result, fail};
 
@@ -14,26 +14,42 @@ const SERVICE: &str = "n3xu5";
 #[derive(Debug, Clone)]
 pub struct Keep {
     site: String,
-    keychain: bool,
+    /// The folder, when it isn't the keychain.
+    files: Option<PathBuf>,
 }
 
 impl Keep {
     /// The keychain when it works, files otherwise.
     pub fn for_site(site: &str) -> Keep {
         let forced_files = std::env::var("N3XU5_KEEP").is_ok_and(|v| v == "files");
-        let keychain = !forced_files && keyring::Entry::store_status().is_ok();
+        if !forced_files && keyring::Entry::store_status().is_ok() {
+            return Keep {
+                site: site.to_string(),
+                files: None,
+            };
+        }
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("."));
+        Keep::in_folder(site, base.join("n3xu5"))
+    }
+
+    /// Files in this folder.
+    pub fn in_folder(site: &str, folder: PathBuf) -> Keep {
         Keep {
             site: site.to_string(),
-            keychain,
+            files: Some(folder),
         }
     }
 
     /// Where it keeps things, in words.
     pub fn place(&self) -> &'static str {
-        if self.keychain {
-            "the system keychain"
-        } else {
-            "~/.config/n3xu5"
+        match self.files {
+            None => "the system keychain",
+            Some(_) => "~/.config/n3xu5",
         }
     }
 
@@ -42,12 +58,7 @@ impl Keep {
             .map_err(|e| fail(format!("the keychain: {e}")))
     }
 
-    fn path(&self, name: &str) -> PathBuf {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .unwrap_or_else(|| PathBuf::from("."));
+    fn path(&self, folder: &Path, name: &str) -> PathBuf {
         let site: String = self
             .site
             .chars()
@@ -59,32 +70,35 @@ impl Keep {
                 }
             })
             .collect();
-        base.join("n3xu5").join(format!("{site}.{name}"))
+        folder.join(format!("{site}.{name}"))
     }
 
     pub fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
-        if self.keychain {
+        let Some(folder) = &self.files else {
             return match self.entry(name)?.get_secret() {
                 Ok(v) => Ok(Some(v)),
                 Err(keyring::Error::NoEntry) => Ok(None),
                 Err(e) => Err(fail(format!("the keychain: {e}"))),
             };
-        }
-        match std::fs::read(self.path(name)) {
+        };
+        match std::fs::read(self.path(folder, name)) {
             Ok(v) => Ok(Some(v)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(fail(format!("reading {}: {e}", self.path(name).display()))),
+            Err(e) => Err(fail(format!(
+                "reading {}: {e}",
+                self.path(folder, name).display()
+            ))),
         }
     }
 
     pub fn put(&self, name: &str, value: &[u8]) -> Result<()> {
-        if self.keychain {
+        let Some(folder) = &self.files else {
             return self
                 .entry(name)?
                 .set_secret(value)
                 .map_err(|e| fail(format!("the keychain: {e}")));
-        }
-        let path = self.path(name);
+        };
+        let path = self.path(folder, name);
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| fail(format!("{}: {e}", dir.display())))?;
         }
@@ -92,16 +106,16 @@ impl Keep {
     }
 
     pub fn delete(&self, name: &str) -> Result<()> {
-        if self.keychain {
+        let Some(folder) = &self.files else {
             return match self.entry(name)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
                 Err(e) => Err(fail(format!("the keychain: {e}"))),
             };
-        }
-        match std::fs::remove_file(self.path(name)) {
+        };
+        match std::fs::remove_file(self.path(folder, name)) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(fail(format!("{}: {e}", self.path(name).display()))),
+            Err(e) => Err(fail(format!("{}: {e}", self.path(folder, name).display()))),
         }
     }
 }

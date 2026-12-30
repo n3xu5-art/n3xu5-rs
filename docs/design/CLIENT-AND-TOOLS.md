@@ -46,9 +46,8 @@ compromised server can't swap its code, which is the real gain over a web page.
 **Since 2026-12-30:** what a new member meets, the order of work, and the change of toolkit to `egui` are in
 `DESKTOP.md`.
 
-**Toolkit (until D-2 there):** `iced`, on its software renderer so no GPU drivers are needed. It's all Rust, as D-28
-asks, and it suits forms and lists. `crates/member` holds what the app and `n3x me` share, and the
-session and unlock go in the OS keychain.
+**Toolkit:** `egui`, all Rust as D-28 asks, with screen reader and keyboard support (`DESKTOP.md` §3).
+`crates/member` holds what the app and `n3x me` share, and the session and unlock go in the OS keychain.
 
 **The forum tab (RS-132, decided 2026-12-03 by C).** The forum is Lemmy (D-30): Lemmy 1.0 (beta.2 live)
 behind our lemmy-ui-leptos, at `forum.n3xu5.art`. The app talks to **Lemmy's own API**, not to `/board`
@@ -100,7 +99,7 @@ wallets.
 ## Decisions (Nova, 2026-11-07)
 
 1. The password split comes first.
-2. The desktop toolkit is `iced`.
+2. The desktop toolkit is `iced`. (Since 2026-12-30: `egui`, `DESKTOP.md` §3.)
 3. The vault is our own, with Bitwarden import and no autofill at first.
 4. Wallets start with Bitcoin, watch-only. Cloud storage of keys comes later, as above.
 5. The Android member app is new. C2-Panel stays separate, as Nova's operator tool.

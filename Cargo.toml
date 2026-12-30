@@ -67,9 +67,17 @@ argon2 = "0.6.0"
 # rPGP), and the same Unicode normalisation of passwords as `String.normalize('NFKC')`.
 aes-gcm = "0.10.3"
 hkdf = "0.13.0"
-# The desktop app (docs/design/CLIENT-AND-TOOLS.md): iced on its software renderer, so it needs no
-# GPU drivers; the OS keychain for what the client keeps.
-iced = { version = "0.14.0", default-features = false, features = ["tiny-skia", "x11", "wayland", "thread-pool", "crisp"] }
+# The desktop app (docs/design/DESKTOP.md §3): egui, for its screen reader support (AccessKit) and its keyboard.
+# OpenGL on Linux, where old computers have it; the app's own Cargo.toml adds wgpu on Windows and Mac. rfd is the
+# system's own file dialogs. jiff is the member's time zone, summer and winter (Unlicense OR MIT).
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts"] }
+egui = { version = "0.37", default-features = false }
+egui_kittest = "0.37"
+rfd = "0.17"
+# Waits for a file dialog on a thread of its own (already in the tree through rfd).
+pollster = "0.4"
+jiff = "1.1"
+# The OS keychain for what the client keeps.
 keyring = "4.2.0"
 unicode-normalization = "0.1.26"
 pbkdf2 = "0.13.0"

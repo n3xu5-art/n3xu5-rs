@@ -67,7 +67,10 @@ print(c.execute("SELECT COUNT(*) FROM _sqlx_migrations WHERE success").fetchone(
   IMAGE=$(docker inspect -f '{{.Image}}' "$CONTAINER" 2>/dev/null || echo unknown)
 fi
 
-cp -a "$ROOT/data/objects" "$TMP/n3xu5d/objects"
+# Not what is still being written (`<object>#<n>`), nor unsent letters' attachments: their keys are
+# only in the server's memory. A file that goes while this reads is no failure (tar's exit 1).
+{ tar -C "$ROOT/data" --exclude='*#[0-9]*' --exclude='objects/stash/*' --numeric-owner -cf - objects \
+    || [ $? -eq 1 ]; } | tar -C "$TMP/n3xu5d" --numeric-owner -xpf -
 cp -a "$ROOT/keys" "$TMP/n3xu5d/keys"
 cp -p "$ROOT/config.toml" "$TMP/n3xu5d/config.toml"
 printf 'date %s\nmode %s\nimage %s\nmigrations %s\n' "$STAMP" "$MODE" "$IMAGE" "$MIGRATIONS" \

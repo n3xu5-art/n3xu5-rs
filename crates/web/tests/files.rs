@@ -9,6 +9,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use common::*;
 use n3xu5_store::Namespace;
+use n3xu5_web::apps::uploads::Kind;
 use n3xu5_web::state::AppState;
 
 const NAME: &str = "AAAAAAAAAAAAAAAAAAAAAAAA";
@@ -386,7 +387,14 @@ async fn one_upload_at_a_time_per_member() {
         .await
         .unwrap();
     // Hold the member's slot the way `UploadSlot` does.
-    assert!(state.0.upload_slots.lock().unwrap().insert(uid));
+    assert!(
+        state
+            .0
+            .upload_slots
+            .lock()
+            .unwrap()
+            .insert((Kind::Quota, uid))
+    );
     let r = upload(&mut bob, None, None, &[7; 64]).await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
     assert!(
@@ -394,7 +402,12 @@ async fn one_upload_at_a_time_per_member() {
         "{}",
         r.body
     );
-    state.0.upload_slots.lock().unwrap().remove(&uid);
+    state
+        .0
+        .upload_slots
+        .lock()
+        .unwrap()
+        .remove(&(Kind::Quota, uid));
     assert_eq!(
         upload(&mut bob, None, None, &[7; 64]).await.status,
         StatusCode::OK

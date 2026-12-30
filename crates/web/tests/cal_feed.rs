@@ -8,12 +8,6 @@ mod common;
 use axum::http::{StatusCode, header};
 use common::*;
 
-fn feed_in(body: &str) -> Option<String> {
-    let start = body.find("/cal/me/")? + "/cal/me/".len();
-    let end = start + body[start..].find(".ics")?;
-    Some(body[start..end].to_string())
-}
-
 async fn stored(state: &n3xu5_web::state::AppState, handle: &str) -> Option<String> {
     sqlx::query_scalar("SELECT cal_token FROM users WHERE handle = ?")
         .bind(handle)
@@ -27,26 +21,42 @@ async fn the_link_is_shown_once_and_only_its_hash_is_kept() {
     let (_, state) = Client::new().await;
     let mut alice = member(&state, "alice");
 
-    // No link yet: the page offers to make one and shows none.
+    // No link yet: the page leads to where one is made and shows none.
     let page = alice.get("/cal/?view=list").await;
-    assert!(
-        page.body.contains("make my private feed link"),
-        "{}",
-        page.body
-    );
-    assert_eq!(feed_in(&page.body), None);
+    assert!(page.body.contains("href=\"/share/feed/me\""));
+    assert!(!page.body.contains("Your private feed is on"));
+    assert!(!page.body.contains("/cal/me/"), "{}", page.body);
 
-    // Making it shows it on that answer, uncached.
-    let made = alice.post("/cal/token?regen=1", &[]).await;
+    // Making it asks first, then shows it on that answer, uncached.
+    let asked = alice
+        .post("/share/feed/me", &[("do", "link"), ("label", "phone")])
+        .await;
+    assert!(
+        asked
+            .body
+            .contains("every event you can see, private ones too"),
+        "{}",
+        asked.body
+    );
+    let made = share(
+        &mut alice,
+        "feed/me",
+        &[("do", "link"), ("label", "phone"), ("days", "365")],
+    )
+    .await;
     assert_eq!(made.status, StatusCode::OK, "{}", made.body);
     assert_eq!(made.headers[header::CACHE_CONTROL], "no-store");
-    let link = feed_in(&made.body).expect("the new link is shown");
+    let link = cap(&made.body, r"/cal/me/([a-z2-7]{26})\.ics");
     assert!(made.body.contains("shown only this once"));
 
     // The database holds its SHA-256, never the link.
-    let kept = stored(&state, "alice").await.unwrap();
-    assert_ne!(kept, link);
-    assert_eq!(kept, n3xu5_web::session::sha256_hex(&link));
+    let db = state.db().await;
+    let kept: Vec<String> =
+        sqlx::query_scalar("SELECT secret_hash FROM shares WHERE object_kind = 'feed'")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(kept, vec![n3xu5_web::session::sha256_hex(&link)]);
 
     // The link works; the stored value doesn't.
     let mut anon = Client::on(&state);
@@ -55,27 +65,36 @@ async fn the_link_is_shown_once_and_only_its_hash_is_kept() {
     assert_eq!(ics.status, StatusCode::OK, "{}", ics.body);
     assert!(ics.body.starts_with("BEGIN:VCALENDAR"), "{}", ics.body);
     assert_eq!(
-        anon.get(&format!("/cal/me/{kept}.ics")).await.status,
+        anon.get(&format!("/cal/me/{}.ics", kept[0])).await.status,
         StatusCode::NOT_FOUND
     );
 
-    // Afterwards the page says it's on but can't show it again.
+    // Afterwards the pages say it's on but can't show it again.
     let page = alice.get("/cal/?view=list").await;
-    assert_eq!(feed_in(&page.body), None, "{}", page.body);
-    assert!(page.body.contains("regenerate feed link"));
+    assert!(page.body.contains("Your private feed is on"));
+    assert!(!page.body.contains(&link), "{}", page.body);
+    let sheet = alice.get("/share/feed/me").await;
+    assert!(sheet.body.contains("phone"), "{}", sheet.body);
+    assert!(!sheet.body.contains(&link), "{}", sheet.body);
 
-    // A new one replaces it.
-    let again = alice.post("/cal/token?regen=1", &[]).await;
-    let link2 = feed_in(&again.body).unwrap();
-    assert_ne!(link2, link);
-    assert_eq!(
-        anon.get(&format!("/cal/me/{link}.ics")).await.status,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        anon.get(&format!("/cal/me/{link2}.ics")).await.status,
-        StatusCode::OK
-    );
+    // A second one works beside it; stopping the first leaves the second alone.
+    let second = feed_link(&mut alice).await;
+    let first = cap(&sheet.body, r#"name="share" value="([0-9.]+)""#);
+    alice
+        .post("/share/feed/me", &[("do", "stop"), ("share", &first)])
+        .await;
+    for (l, want) in [(&link, StatusCode::NOT_FOUND), (&second, StatusCode::OK)] {
+        assert_eq!(anon.get(&format!("/cal/me/{l}.ics")).await.status, want);
+    }
+
+    // "New link instead" swaps one: the old stops as the new one starts.
+    let sheet = alice.get("/share/feed/me").await;
+    let old = cap(&sheet.body, r#"name="instead" value="([0-9.]+)""#);
+    let made = share(&mut alice, "feed/me", &[("do", "link"), ("instead", &old)]).await;
+    let third = cap(&made.body, r"/cal/me/([a-z2-7]{26})\.ics");
+    for (l, want) in [(&second, StatusCode::NOT_FOUND), (&third, StatusCode::OK)] {
+        assert_eq!(anon.get(&format!("/cal/me/{l}.ics")).await.status, want);
+    }
 }
 
 #[tokio::test]
@@ -137,7 +156,7 @@ async fn the_feed_carries_the_crew_events_its_owner_can_see() {
     )
     .await;
     let mut alice = member(&state, "alice");
-    let link = feed_in(&alice.post("/cal/token?regen=1", &[]).await.body).unwrap();
+    let link = feed_link(&mut alice).await;
     let mut anon = Client::on(&state);
     anon.host = COOP.into();
     let ics = anon.get(&format!("/cal/me/{link}.ics")).await;

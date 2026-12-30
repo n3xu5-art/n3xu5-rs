@@ -13,6 +13,7 @@ use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use futures_util::StreamExt as _;
 use n3xu5_store::{Key, Namespace};
 use serde_json::{Value, json};
 use sqlx::{Column, Row, SqlitePool};
@@ -37,7 +38,13 @@ pub(super) fn tar_header(name: &str, size: u64, mtime: u64) -> [u8; 512] {
     put(&mut h, 100, b"0000644\0");
     put(&mut h, 108, b"0000000\0");
     put(&mut h, 116, b"0000000\0");
-    put(&mut h, 124, format!("{size:011o}\0").as_bytes());
+    if size < 1 << 33 {
+        put(&mut h, 124, format!("{size:011o}\0").as_bytes());
+    } else {
+        // From 8 GiB the octal digits run out; GNU tar, bsdtar and the rest read this instead.
+        h[124] = 0x80;
+        put(&mut h, 128, &size.to_be_bytes());
+    }
     put(&mut h, 136, format!("{mtime:011o}\0").as_bytes());
     put(&mut h, 148, b"        ");
     h[156] = b'0';
@@ -283,7 +290,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     head.extend(tar_entry("watch.json", &pretty(&watch), now));
     head.extend(tar_entry("games.json", &pretty(&games), now));
 
-    // The objects, streamed one at a time (each up to the upload limit, never all at once).
+    // The objects one at a time, each a piece at a time.
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(2);
     let store = state.store().await;
     tokio::spawn(async move {
@@ -291,20 +298,37 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
             return;
         }
         for (ns, key, name) in objects {
-            let data = match Key::parse(&key) {
-                Ok(k) => store.get(ns, &k).await.ok().flatten(),
+            let found = match Key::parse(&key) {
+                Ok(k) => store.get_stream(ns, &k).await.ok().flatten(),
                 Err(_) => None,
             };
             // A missing object is noted in place of its data, so the archive says what's absent.
-            let entry = match data {
-                Some(d) => tar_entry(&name, &d, now),
-                None => tar_entry(
+            let Some((size, mut data)) = found else {
+                let entry = tar_entry(
                     &format!("{name}.missing"),
                     b"this object was missing from storage when the export was made\n",
                     now,
-                ),
+                );
+                if tx.send(Ok(Bytes::from(entry))).await.is_err() {
+                    return;
+                }
+                continue;
             };
-            if tx.send(Ok(Bytes::from(entry))).await.is_err() {
+            let header = Bytes::copy_from_slice(&tar_header(&name, size, now));
+            if tx.send(Ok(header)).await.is_err() {
+                return;
+            }
+            while let Some(piece) = data.next().await {
+                // One that can't be read to its end breaks the download off, so an archive that
+                // arrives whole is whole.
+                let piece = piece.map_err(std::io::Error::other);
+                let broken = piece.is_err();
+                if tx.send(piece).await.is_err() || broken {
+                    return;
+                }
+            }
+            let padding = vec![0u8; (size.next_multiple_of(512) - size) as usize];
+            if tx.send(Ok(Bytes::from(padding))).await.is_err() {
                 return;
             }
         }
@@ -349,5 +373,12 @@ mod tests {
             format!("{:011o}", 1234)
         );
         assert_eq!(tar_entry("x", &[1, 2, 3], 0).len(), 1024);
+        // 8 GiB less one still fits the octal digits; past it, base 256 behind a set top bit.
+        assert_eq!(
+            &tar_header("f", (1 << 33) - 1, 0)[124..136],
+            b"77777777777\0"
+        );
+        let big = tar_header("f", (1 << 33) + 5, 0);
+        assert_eq!(big[124..136], [0x80, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 5]);
     }
 }

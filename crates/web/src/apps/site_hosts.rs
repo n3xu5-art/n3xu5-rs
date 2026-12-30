@@ -30,6 +30,7 @@ use n3xu5_store::{Key, Namespace};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
+use super::uploads::{Kind, UploadSlot, declared_len, keep, stream_to_store};
 use crate::error::AppError;
 use crate::mailer::Message;
 use crate::ratelimit::Bucket;
@@ -117,7 +118,9 @@ pub async fn serve(
     response
 }
 
-fn draft_headers(h: &mut HeaderMap) {
+/// What goes on everything reached through a link (SHARING.md §4.1): not kept, not indexed, and the
+/// address, which is the key, not passed on.
+pub(crate) fn draft_headers(h: &mut HeaderMap) {
     h.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, no-store"),
@@ -240,6 +243,8 @@ struct Draft {
     host_user: i64,
     label: String,
     site_name: String,
+    /// The link lets its holder leave notes, not only look.
+    notes: bool,
 }
 
 /// The version behind a draft secret, or `None` for anything wrong with it: unknown, closed,
@@ -254,22 +259,26 @@ async fn draft_of(db: &SqlitePool, secret: &str) -> Result<Option<Draft>, AppErr
         return Ok(None);
     }
     // The draft's link share (RS-145): live only while the draft is open and unexpired.
-    let target = crate::access::link_target(
-        db,
-        crate::access::Kind::SiteVersion,
-        &sha256_hex(secret),
-        now(),
-    )
-    .await?;
+    let hash = sha256_hex(secret);
+    let target =
+        crate::access::link_target(db, crate::access::Kind::SiteVersion, &hash, now()).await?;
     let Some(version) = target.and_then(|v| v.parse::<i64>().ok()) else {
         return Ok(None);
     };
+    let notes = crate::access::can(
+        db,
+        crate::access::Caller::Link(&hash),
+        &crate::access::ObjectRef::SiteVersion(version),
+        crate::access::Role::Comment,
+        now(),
+    )
+    .await?;
     let row: Option<(i64, i64, i64, String, String)> = sqlx::query_as(
         "SELECT v.id, v.site_id, s.host_user, v.label, s.name
            FROM site_versions v
            JOIN sites s ON s.id = v.site_id
            JOIN users u ON u.id = s.host_user
-          WHERE v.id = ? AND u.disabled = 0",
+          WHERE v.id = ? AND v.state = 'draft' AND u.disabled = 0",
     )
     .bind(version)
     .fetch_optional(db)
@@ -281,6 +290,7 @@ async fn draft_of(db: &SqlitePool, secret: &str) -> Result<Option<Draft>, AppErr
             host_user,
             label,
             site_name,
+            notes,
         }),
     )
 }
@@ -305,6 +315,12 @@ async fn serve_draft(
     let path = req.uri().path().to_string();
     let reserved = path == "/_n3xu5" || path.starts_with("/_n3xu5/");
     match (req.method().clone(), path.as_str()) {
+        (Method::PUT, "/_n3xu5/uploads") | (Method::POST, "/_n3xu5/notes") if !draft.notes => {
+            Err(refuse(
+                StatusCode::FORBIDDEN,
+                "This link is only for looking. Ask whoever sent it for one that can leave notes.",
+            ))
+        }
         (Method::PUT, "/_n3xu5/uploads") => intake_upload(state, &db, &draft, host, ip, req).await,
         (Method::POST, "/_n3xu5/notes") => {
             intake_note(state, &db, &draft, coop, host, ip, req).await
@@ -718,15 +734,14 @@ async fn intake_upload(
         ));
     }
     // Refuse on the declared length, before reading the body (RS-111, D-47).
-    let Some(declared) = super::files::declared_len(&req) else {
+    let Some(declared) = declared_len(req.headers(), req.body()) else {
         return Err(refuse(
             StatusCode::LENGTH_REQUIRED,
             "Send the file with its Content-Length.",
         ));
     };
-    // The body is held in memory until its row is written, so one file is never more than a
-    // site file may be (`[sites] max_file_bytes`), whatever the draft's total allows.
-    if declared as u64 > state.0.config.sites.max_file_bytes {
+    // One file is never more than a site file may be (`[sites] max_file_bytes`), whatever the draft's total allows.
+    if declared > state.0.config.sites.max_file_bytes {
         return Err(refuse(
             StatusCode::PAYLOAD_TOO_LARGE,
             "That file is larger than a site allows.",
@@ -735,12 +750,7 @@ async fn intake_upload(
     let size = i64::try_from(declared).unwrap_or(i64::MAX);
     // One upload at a time per quota owner, taken before the sums are read so two can't both
     // pass them (RS-111, D-47).
-    let Some(_slot) = super::files::UploadSlot::take(state, draft.host_user) else {
-        return Err(refuse(
-            StatusCode::TOO_MANY_REQUESTS,
-            "one upload at a time, please",
-        ));
-    };
+    let slot = UploadSlot::take(state, Kind::Quota, draft.host_user)?;
     let held: i64 =
         sqlx::query_scalar("SELECT COALESCE(SUM(size), 0) FROM site_uploads WHERE version_id = ?")
             .bind(draft.version)
@@ -759,57 +769,35 @@ async fn intake_upload(
     {
         return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "quota exceeded"));
     }
-    if let Some(full) = crate::disk::refuse(state, declared as u64) {
-        return Ok(full);
-    }
-    let _permit = state
-        .0
-        .upload_bodies
-        .acquire()
-        .await
-        .map_err(|e| AppError::Internal(format!("upload gate: {e}")))?;
-    let store_key = n3xu5_store::keys::site_upload(draft.site_id);
-    let read = super::files::stream_to_store(
-        state,
-        Namespace::Sites,
-        &store_key,
-        req.into_body(),
-        declared,
-        |_| {},
-    )
-    .await?;
-    let super::files::Streamed::Read(up) = read else {
+    let room = crate::disk::reserve(state, declared)?;
+    let object = n3xu5_store::keys::site_upload(draft.site_id);
+    let ns = Namespace::Sites;
+    let up = stream_to_store(state, ns, &object, req.into_body(), declared, room, |_| {}).await?;
+    let Some(up) = up else {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "The body is longer than declared.",
         ));
     };
-    if up.written() != declared as u64 {
-        return Err(refuse(
-            StatusCode::BAD_REQUEST,
-            "The body is shorter than declared.",
-        ));
-    }
-    super::files::finish(up).await?;
-    let store = state.store().await;
     let key = new_upload_key();
-    let row = sqlx::query(
-        "INSERT INTO site_uploads (site_id, version_id, key, name, size, store_key)
-         VALUES (?, ?, ?, ?, ?, ?)",
-    )
-    .bind(draft.site_id)
-    .bind(draft.version)
-    .bind(&key)
-    .bind(&name)
-    .bind(size)
-    .bind(store_key.as_str())
-    .execute(db)
-    .await;
-    if let Err(e) = row {
-        // No row names the object, so nothing would ever sweep it: delete it now.
-        let _ = store.delete(Namespace::Sites, &store_key).await;
-        return Err(e.into());
-    }
+    let (site, version, store_key) = (draft.site_id, draft.version, object.as_str().to_string());
+    let named = key.clone();
+    keep(state, ns, &object, up, slot, async move |db, size| {
+        sqlx::query(
+            "INSERT INTO site_uploads (site_id, version_id, key, name, size, store_key)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(site)
+        .bind(version)
+        .bind(&named)
+        .bind(&name)
+        .bind(size)
+        .bind(&store_key)
+        .execute(&db)
+        .await?;
+        Ok(Some(()))
+    })
+    .await?;
     Ok(reply(StatusCode::OK, &json!({ "key": key })))
 }
 
@@ -823,7 +811,7 @@ async fn intake_note(
     req: Request,
 ) -> Result<Response, AppError> {
     gate(state, req.headers(), host, ip).await?;
-    if super::files::declared_len(&req).is_some_and(|n| n > NOTE_MAX_BYTES) {
+    if declared_len(req.headers(), req.body()).is_some_and(|n| n > NOTE_MAX_BYTES as u64) {
         return Err(refuse(
             StatusCode::PAYLOAD_TOO_LARGE,
             "The notes are too large (256 KiB at most).",

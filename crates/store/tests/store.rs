@@ -471,3 +471,57 @@ async fn an_aborted_or_dropped_upload_leaves_nothing() {
     }
     panic!("left behind: {:?}", files_under(&parent.root()));
 }
+
+#[tokio::test]
+async fn clearing_takes_only_what_an_upload_was_still_writing() {
+    let parent = TempParent::new();
+    let root = parent.root();
+    let store = Store::local(&root).unwrap();
+    let key = Key::parse("u/7/whole.bin").unwrap();
+    store
+        .put(Namespace::Files, &key, Bytes::from_static(b"whole"))
+        .await
+        .unwrap();
+    let mut up = store
+        .begin(Namespace::Files, &Key::parse("u/7/half.bin").unwrap())
+        .await
+        .unwrap();
+    up.write(Bytes::from(vec![1; 3 << 20])).await.unwrap();
+    let dir = root.join("files/u/7");
+    let names = || -> Vec<String> {
+        let mut n: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        n.sort();
+        n
+    };
+    assert_eq!(names(), ["half.bin#1", "whole.bin"]);
+    // Names that only look a little like one, and a folder that looks just like one.
+    for odd in ["a#", "b#1x", "#", "c.1"] {
+        std::fs::write(dir.join(odd), b"").unwrap();
+    }
+    std::fs::create_dir(dir.join("d#1")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.join("whole.bin"), dir.join("e#1")).unwrap();
+    assert_eq!(Store::clear_unfinished(&root).unwrap(), 1);
+    let left = names();
+    assert_eq!(left, ["#", "a#", "b#1x", "c.1", "d#1", "e#1", "whole.bin"]);
+    assert_eq!(
+        store.get(Namespace::Files, &key).await.unwrap().unwrap(),
+        "whole"
+    );
+}
+
+#[test]
+fn a_full_disk_is_told_from_other_failures() {
+    use std::io::{Error, ErrorKind};
+    for (kind, full) in [
+        (ErrorKind::StorageFull, true),
+        (ErrorKind::QuotaExceeded, true),
+        (ErrorKind::PermissionDenied, false),
+    ] {
+        assert_eq!(StoreError::from(Error::from(kind)).is_full(), full);
+    }
+    assert!(!StoreError::InvalidRange.is_full());
+}

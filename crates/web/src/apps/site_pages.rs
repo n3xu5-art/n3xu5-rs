@@ -12,7 +12,8 @@
 //!   records who, when and that sign-in's `auth_time` and `amr`, moves `live_version` in one
 //!   transaction, and mails every owner.
 //! - A held site (CP-11) can't be made live or deleted, and none of its versions can be deleted.
-//!   People can still be changed.
+//! - Who works on a site and who can see it is its share sheet (`super::share`), which can also take
+//!   a live site offline. Making one live is only here.
 //! - An owner deletes any version but the live one (RS-137, MEMBER-SITES.md §7), after a
 //!   confirmation page; its files, notes and uploads go with it and the hourly sweep frees the
 //!   blobs no other version names.
@@ -29,6 +30,7 @@ use sqlx::SqlitePool;
 
 use super::account::{self, FRESH_SECS};
 use super::{App, esc};
+use crate::access::{self, ObjectRef};
 use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::mailer::Message;
@@ -59,7 +61,6 @@ pub fn routes() -> Router<AppState> {
         .route("/sites/new", post(new))
         .route("/sites/invitations/{id}", post(invitation))
         .route("/sites/{id}", get(site))
-        .route("/sites/{id}/people", post(people))
         .route("/sites/{id}/settings", post(settings))
         .route("/sites/{id}/delete", post(delete))
         .route("/sites/{id}/versions/{v}/delete", post(delete_version))
@@ -426,9 +427,9 @@ async fn site_page(
     }
 
     // Versions.
-    type VersionRow = (i64, String, String, i64, Option<i64>, i64, i64, Option<i64>);
+    type VersionRow = (i64, String, String, i64, Option<i64>, i64, i64);
     let versions: Vec<VersionRow> = sqlx::query_as(
-        "SELECT id, label, state, made_at, live_from, files, bytes, expires_at FROM site_versions
+        "SELECT id, label, state, made_at, live_from, files, bytes FROM site_versions
           WHERE site_id = ? ORDER BY id DESC LIMIT ?",
     )
     .bind(s.id)
@@ -440,7 +441,7 @@ async fn site_page(
         body.push_str("<p>No versions yet. Make a draft from WebCraft.</p>");
     } else {
         body.push_str("<table><thead><tr><th scope=\"col\">Version</th><th scope=\"col\">What</th><th scope=\"col\">Made</th><th scope=\"col\">Files</th><th scope=\"col\"></th></tr></thead><tbody>");
-        for (v, label, vstate, made, live_from, files, bytes, expires) in &versions {
+        for (v, label, vstate, made, live_from, files, bytes) in &versions {
             let what = if s.live_version == Some(*v) {
                 "live now".to_string()
             } else if live_from.is_some() {
@@ -449,10 +450,13 @@ async fn site_page(
                 match vstate.as_str() {
                     "open" => "draft, still uploading".to_string(),
                     "closed" => "draft, link closed".to_string(),
-                    _ => match expires {
-                        Some(t) if *t > now() => format!("draft, link works until {}", when(*t)),
-                        _ => "draft, link expired".to_string(),
-                    },
+                    _ => {
+                        let shares = access::shares_on(&db, &ObjectRef::SiteVersion(*v)).await?;
+                        format!(
+                            "draft: {}, <a href=\"/share/draft/{v}\">share</a>",
+                            super::share::audience(&shares, now(), "only the site's people")
+                        )
+                    }
                 }
             };
             let can_go = owner
@@ -529,41 +533,46 @@ async fn site_page(
         body.push_str("</ul><p class=\"fine\">WebCraft shows each note in full, beside the page it's about.</p>");
     }
 
-    // People.
-    let people: Vec<(i64, String, String, Option<i64>)> = sqlx::query_as(
-        "SELECT u.id, u.handle, p.role, p.accepted_at FROM site_people p JOIN users u ON u.id = p.user_id
-          WHERE p.site_id = ? ORDER BY p.role DESC, u.handle",
-    )
-    .bind(s.id)
-    .fetch_all(&db)
-    .await?;
-    body.push_str("<h2>People</h2><ul>");
-    for (uid, handle, prole, accepted) in &people {
-        let mut line = format!(
-            "{} <span class=\"fine\">{}{}{}</span>",
-            esc(handle),
-            prole,
-            if *uid == s.host_user { ", host" } else { "" },
-            if accepted.is_none() { ", invited" } else { "" }
-        );
-        if owner && *uid != s.host_user {
-            line.push_str(&format!(
-                " <form method=\"post\" action=\"/sites/{}/people\" class=\"inline\"><input type=\"hidden\" name=\"action\" value=\"remove\"><input type=\"hidden\" name=\"handle\" value=\"{}\"><button>Remove</button></form>",
-                s.id,
-                esc(handle)
-            ));
+    // Who can see it and who works on it: its share sheet.
+    let shares = access::shares_on(&db, &ObjectRef::Site(s.id)).await?;
+    let people: Vec<String> = shares
+        .iter()
+        .filter(|p| p.grantee == "person")
+        .map(|p| {
+            format!(
+                "{} <span class=\"fine\">{}{}</span>",
+                esc(p.handle.as_deref().unwrap_or("someone")),
+                match p.role.as_str() {
+                    _ if p.grantee_id == Some(s.host_user) => "host",
+                    "manage" => "owner",
+                    _ => "editor",
+                },
+                if p.accepted_at.is_none() {
+                    ", invited"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    body.push_str(&format!(
+        "<h2>Who can see it</h2><p>{}. People: {}. <a href=\"/share/site/{}\">{}</a></p>",
+        if s.live_version.is_some() {
+            "Anyone: a version is live"
+        } else {
+            "Only its people: no version is live"
+        },
+        people.join(", "),
+        s.id,
+        if owner {
+            "Invite, remove or take it offline"
+        } else {
+            "See, or leave this site"
         }
-        body.push_str(&format!("<li>{line}</li>"));
-    }
-    body.push_str("</ul>");
+    ));
     if owner {
         body.push_str(&format!(
-            "<form method=\"post\" action=\"/sites/{id}/people\"><input type=\"hidden\" name=\"action\" value=\"add\">\
-             <label for=\"handle\">Add someone by handle</label> <input id=\"handle\" name=\"handle\" required> \
-             <label for=\"role\">as</label> <select id=\"role\" name=\"role\"><option value=\"editor\">an editor</option><option value=\"owner\">an owner</option></select> \
-             <button>Invite</button>\
-             <p class=\"fine\">They accept on their own sites page. Editors make drafts and ask; owners also make versions live and change who's here.</p></form>\
-             <h2>Settings</h2><form method=\"post\" action=\"/sites/{id}/settings\">\
+            "<h2>Settings</h2><form method=\"post\" action=\"/sites/{id}/settings\">\
              <label><input type=\"checkbox\" name=\"golive_mfa\" value=\"1\"{}> Making a version live needs a second factor</label> \
              <button>Save</button></form>",
             if s.golive_mfa { " checked" } else { "" },
@@ -579,86 +588,9 @@ async fn site_page(
                 id = s.id
             ));
         }
-    } else {
-        body.push_str(&format!(
-            "<form method=\"post\" action=\"/sites/{}/people\"><input type=\"hidden\" name=\"action\" value=\"remove\"><input type=\"hidden\" name=\"handle\" value=\"{}\"><button>Leave this site</button></form>",
-            s.id,
-            esc(&sess.handle)
-        ));
     }
     body.push_str("<p><a href=\"/sites\">Your sites</a></p>");
     Ok(html(sess, &s.name, &body, StatusCode::OK))
-}
-
-async fn people(
-    app: App,
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, AppError> {
-    let coop = app.site.domain().to_string();
-    let sess = match signed_in(app, &format!("/sites/{id}")) {
-        Ok(s) => s,
-        Err(r) => return Ok(*r),
-    };
-    let f = match form(&sess, &headers, &body) {
-        Ok(f) => f,
-        Err(r) => return Ok(*r),
-    };
-    let db = state.db().await;
-    let Some((s, role)) = mine(&db, &sess, &id).await? else {
-        return Ok(not_found(&sess));
-    };
-    let handle = f.get("handle").map_or("", |h| h.trim());
-    let who: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0 AND unfinished = 0",
-    )
-    .bind(handle)
-    .fetch_optional(&db)
-    .await?;
-    let said = match (f.get("action").map(String::as_str), who) {
-        (_, None) => "There's no member with that handle.".to_string(),
-        (Some("add"), Some(uid)) if role == Role::Owner => {
-            let new_role = if f.get("role").map(String::as_str) == Some("owner") {
-                "owner"
-            } else {
-                "editor"
-            };
-            let added = sqlx::query(
-                "INSERT INTO site_people (site_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)
-                 ON CONFLICT (site_id, user_id) DO NOTHING",
-            )
-            .bind(s.id)
-            .bind(uid)
-            .bind(new_role)
-            .bind(sess.user_id.0)
-            .execute(&db)
-            .await?;
-            if added.rows_affected() == 1 {
-                format!("Invited {handle}. They'll see it on their sites page.")
-            } else {
-                format!("{handle} is already on this site, or invited.")
-            }
-        }
-        (Some("remove"), Some(uid)) if uid == s.host_user => {
-            "The host is always an owner.".to_string()
-        }
-        // Owners remove anyone; anyone may leave.
-        (Some("remove"), Some(uid)) if role == Role::Owner || uid == sess.user_id.0 => {
-            sqlx::query("DELETE FROM site_people WHERE site_id = ? AND user_id = ?")
-                .bind(s.id)
-                .bind(uid)
-                .execute(&db)
-                .await?;
-            if uid == sess.user_id.0 {
-                return list_page(&state, &sess, &format!("You left {}.", s.name)).await;
-            }
-            format!("Removed {handle}. Their sign-ins for this site stop working at once.")
-        }
-        _ => "Only an owner can do that.".to_string(),
-    };
-    site_page(&state, &sess, &coop, &id, &said).await
 }
 
 async fn settings(
@@ -1231,7 +1163,8 @@ async fn approval(
     Ok(html(&sess, &s.name, &body, StatusCode::OK))
 }
 
-/// **The only code that changes a site's live version.** In one transaction: the version that
+/// **The only code that makes a version live** (a site's share sheet can take one offline,
+/// `access::revoke`). In one transaction: the version that
 /// was live stops, the new one starts, `sites.live_version` moves, and the request (or a new
 /// record of the owner's own choice) is marked approved with who, when, and the sign-in's
 /// `auth_time` and `amr`; any other pending request is superseded. Then every owner is told.

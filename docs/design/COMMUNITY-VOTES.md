@@ -17,7 +17,9 @@ financialized we can introduce something simple like a $1 one time buy in to vot
 6. **No handles.** With hundreds of voters, a secret vote is possible, and a list of who voted how would be a list of the opinions of all members (§6). We use Belenios for this and do not build it ourselves.
 7. **A community vote is always public,** also its result. Only core has sensitive votes.
 
-## 2. Who decides what **(open)**
+## 2. Who decides what
+
+**Nova chose this list on 2026-12-30:** promises, rules, money and form always go to the community.
 
 | Subject | Community | Core |
 |---|---|---|
@@ -32,7 +34,17 @@ financialized we can introduce something simple like a $1 one time buy in to vot
 | **Work:** servers, keys, deploys, design, which function is next | can ask with a vote that only advises | always |
 
 - **If a subject is on both sides, the community decides.** If it is not clear, core asks the community.
-- **What no vote can do,** in core or in the community: open the private data of a member; take away the power to remove illegal content from the main network; order a thing that the law forbids. A result that says this counts for nothing.
+
+**Rules that no vote can change (open),** in core or in the community:
+
+1. **The data of members stays closed.** No tracking, no sale, and no function that opens private data to the people who run n3xu5.
+2. **The code and the standards stay free.** Each person can copy them, also to make a different n3xu5.
+3. **The main network can always be moderated.** People together can always remove illegal content from it.
+
+- A vote can make these rules stronger, but not weaker. A result that is against them, or that the law forbids, counts for nothing.
+- **A group that wants something different** takes the free code and makes its own n3xu5. Rule 2 makes this possible at all times, so these rules hold nobody.
+- **The list is short on purpose.** If a rule in it is wrong, no vote can repair it. All other promises can change by a community vote.
+- **What protects them:** the page of a vote shows the three rules, and core must refuse a text that is against them, with the reason in public. No program can do this. In law, the members of a co-op can perhaps change everything, so a lawyer must say how to write these rules in its statutes (§8).
 
 **An emergency.** Core can decide a subject of the community with a vote of 1 day, if people or their data come to harm while we wait. Then:
 
@@ -197,9 +209,9 @@ n3xu5 is ["a co-op in the making"](https://n3xu5.art/terms). In a co-op, [each m
 
 ## 9. Questions for Nova
 
-**Answered on 2026-12-30:** some votes belong to the whole community; an account age, and an invitation or an attestation, from the start; $1 one time with a credit, later.
+**Answered on 2026-12-30:** some votes belong to the whole community; promises, rules, money and form always go there (§2); an account age, and an invitation or an attestation, from the start; $1 one time with a credit, later.
 
-1. **Which subjects always go to the community?** Pick: the table in §2.
+1. **Are there rules that no vote can change?** Pick: yes, the three rules of §2.
 2. **Can nobody see who voted how in a community vote?** Pick: yes, hidden, different from core.
 3. **Does n3xu5 forget who vouched for whom?** Pick: yes, also if a cheater then goes free (§4.3).
 4. **The brake of core in §5.** Pick: one time, for one of three reasons.

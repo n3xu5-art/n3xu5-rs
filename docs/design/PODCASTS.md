@@ -7,7 +7,7 @@ down the road a bit"*, *"And support podcast publishing thru n3xu5 and in webcra
 prompting them gently for donos"*.
 
 **Status:** the build started on 2026-12-30, after Nova chose "Direct, with a switch" for the sound (§16, choice 1). All parts are off until P-9.
-Built: P-1 (`crates/web/src/net.rs`) and P-2 (`crates/podcast`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
+Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`) and P-3 (`crates/web/src/podcasts/index.rs`, `deploy/podcasts-index.sh`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
 
 | File | What it is about |
 |---|---|
@@ -67,25 +67,29 @@ About 422,000 of them had an episode in the last 90 days.
 which our build of SQLite has). It keeps the number, title, author, start of the description, language, feed address, picture address, `podcast:guid`,
 explicit mark, date of the last episode and popularity of each show.
 
-- It takes live shows, the newest first, until the file has the size in `index_max_bytes` (1 GiB). So the limit is the disk of the
+- It takes live shows, first those that most people hear, then the newest, until the file has the size in `index_max_bytes` (1 GiB). So the limit is the disk of the
   operator, not a number of shows.
-- **Measured** with 425,000 made-up shows and 25 words of description each: 284 MB, and 95 of 100 searches took less than 7 ms. Real
-  text can give different numbers. Part P-3 measures them again.
-- The script needs approximately 7 GB of free disk for a short time. If `min_free_bytes` would not stay free, it stops, keeps the
-  old file and tells the operator. It has a low priority. It waits for the nightly backup and for a film that plays.
+- **Measured** with 2 million made-up shows: 1 GiB holds 1.2 million of them. It takes 3.5 minutes and 50 MiB of memory to make. Half of the searches take
+  less than 1 ms, 95 of 100 less than 4 ms, and the slowest took 50 ms (a word that is in every tenth show).
+  Real text can give different numbers. We measure again with the real file on the box, before P-9.
+- The script needs 15 GiB of free disk for a short time. If they are not there, it stops, keeps the old file and tells the operator. It has a low priority,
+  gets the file at 20 MB each second at most, waits for a backup that runs, and does not hold up the next one. Each step has a limit in time and in size.
+- Root writes nothing in the folder of the index, because the server's own user could put a link there. The download is in a folder of root.
 - The file comes from other people. Thus `n3x podcasts index` reads it in a container of its own. This container has no
-  `/keys`, no database of n3xu5 and no network. It obeys SQLite's advice for files that are not trusted: read-only,
+  `/keys`, no database of n3xu5 and no network, and it ends after two hours. A view, a virtual table or a computed column in place of the ordinary table is refused, because each can be a program without an end. It obeys SQLite's advice for files that are not trusted: read-only,
   `trusted_schema=OFF`, `cell_size_check=ON`, `mmap_size=0`, and `quick_check` first. `n3xu5d` opens the small file with the same
   settings, because it is made from that data.
-- The new file replaces the old one in one step (rename). A file with less than half of the shows of the old one does not
-  replace it. The file is outside `data/objects`, so the backups do not copy it.
+- The new file replaces the old one in one step (rename). A file with less than half of the shows of the old one, or with less than 100,000, does not
+  replace it. The file is `data/podcasts/index.db`, outside `data/objects`, so the backups do not copy it.
 
 **Before the index goes live, we ask Podcast Index if this use is correct.** The terms are for the API, and the words on the home
 page are for the index. The question is a message in Nova's name, so it needs Nova's yes. We do not give the file to other
 people.
 
-**The rank:** the words in the title count most, then the author, then the description. Popularity and a new episode
-move a show up. The server puts each search word in quotation marks, and doubles a quotation mark in a word. So a word cannot be a command for FTS5.
+**The rank:** first the shows with all words in the title, then in the title and the author, then with the description. In each group, a title that is exactly the
+words comes first, then the show that most people hear, then a show with an episode in the last 90 days. A search looks at the first 2,000 shows of each group, in the
+order of the file, so a word that is everywhere costs no more than a different one. (The usual rank of FTS5, bm25, counts each word in all shows, and took seconds.)
+The server takes only the letters and digits of a search, at most 8 different words, and puts each in quotation marks. So a word cannot be a command for FTS5.
 
 **A known limit:** FTS5 divides text at spaces. Search in Chinese, Japanese and Thai finds only the start of a phrase.
 
@@ -115,8 +119,8 @@ would show what the members follow.
 each are 1,250 KB, or 700 KB packed (measured on made-up text). The page gets the 100 newest episodes, approximately 70 KB packed, and older ones
 when the member asks. After a restart, the memory is empty.
 
-**The most memory it can use** is approximately 320 MiB: 128 for the copies, 128 for 8 feeds that are read at the same time (the parser reads a stream
-and stops at 16 MiB of result), and 64 for one picture that is made smaller.
+**The most memory it can use:** 128 MiB for the copies. For each feed that is read at this moment, at most 32 MiB for one very long text and 16 MiB for the result, and most
+feeds need less than 2 MiB. P-4a gives all reads together one limit of 128 MiB, and a feed that does not fit waits. A picture that is made smaller needs 64 MiB, one at a time.
 
 ### 4.3 Safe reads
 
@@ -397,8 +401,8 @@ Jellyfin has as a music library. We did not try this. `/watch` and `/podcasts` e
 
 | | Each month or in total |
 |---|---|
-| Disk | the index, 0.3 to 1 GiB. For a short time each week, 7 GB more |
-| Memory | 320 MiB at most (§4.2) |
+| Disk | the index, 1 GiB at most. For a short time each week, 9 GB more |
+| Memory | 320 MiB at most: 128 for the copies, 128 for the reads, 64 for one picture |
 | Traffic for the index | approximately 8 GB in |
 | Traffic for feeds, 10 members with 50 shows each, two visits a day | an estimate of 2 to 5 GB: 30,000 reads, and half of them have a change of 70 to 300 KB |
 | Traffic for sound, direct | 0 |
@@ -427,7 +431,7 @@ Each part is one pull request, with its tests. The page is off until P-9.
 |---|---|---|
 | **P-1** | Safe reads in `net.rs` (§4.3), and the gap for addresses with numbers | A test server tries each rule: private addresses as a name, as a number, in IPv6 and after a redirect, a slow answer, an endless answer, a packed file that becomes very large. No address is in the log |
 | **P-2** | `crates/podcast`: feed, notes, chapters, transcripts | Feeds like those of different publishers, with made-up words, give the correct result. Broken and hostile files give an error, never a stop. No tag and no `javascript:` address from a feed reaches the page |
-| **P-3** | The index: the script, `n3x podcasts index`, search | A damaged file or a small file does not replace the old one. A search with each special character of FTS5 works. Size and time measured on the real file |
+| **P-3** | The index: the script, `n3x podcasts index`, search | A damaged file or a small file does not replace the old one. A search with each special character of FTS5 works. Size and time measured on a made-up file of the same form; on the real one before P-9 |
 | **P-4a** | The feed service: memory, limits, pass, config | Two members share one read. The disk and the log have no show name. The memory stays below its limit with hostile feeds |
 | **P-4b** | The pages without JavaScript: search, show, episode, player, block list | §2's third column works, except chapters, transcripts and private feeds, which come later. Nothing goes to a publisher before play |
 | **P-5a** | Sealed records, the podcast key, the public format | Two devices that save at the same time lose nothing. A record does not open under a different name. The browser and `crates/client` open the same test data. A key change that stops at each step loses nothing. **Separate review of the seal and the key change** |

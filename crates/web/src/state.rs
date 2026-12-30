@@ -70,6 +70,8 @@ pub struct Inner {
     pub upstream_client: std::sync::RwLock<crate::upstream::Client>,
     /// Links to members' Jellyfin servers (`[media]`); `None` when they're off.
     pub media: Option<crate::media::Media>,
+    /// The podcast page's index and feeds (`[podcasts]`); `None` when it's off.
+    pub podcasts: Option<crate::podcasts::Podcasts>,
     /// The bucket Drive and group files go to (`[files.remote]`).
     pub remote: Option<n3xu5_store::remote::Remote>,
     /// Members or group owners with an upload of some kind in flight (RS-111, D-47).
@@ -407,6 +409,10 @@ impl AppState {
             .map(|m| crate::media::Media::new(m, &config.limits.media))
             .transpose()
             .map_err(|e| StartError::Config(format!("[media] {e}")))?;
+        let podcasts = (config.podcasts.as_ref())
+            .map(|p| crate::podcasts::Podcasts::new(&config, p))
+            .transpose()
+            .map_err(|e| StartError::Config(format!("[podcasts] {e}")))?;
         let remote = (config.files.remote.as_ref())
             .map(crate::remote_files::connect)
             .transpose()
@@ -448,6 +454,7 @@ impl AppState {
             ))),
             origins,
             media,
+            podcasts,
             remote,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(uploads_at_once),
@@ -513,6 +520,15 @@ impl AppState {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// Test mode only: names that end in `.test` are podcast publishers on this computer.
+    pub fn use_podcast_stand_in(&self, port: u16) {
+        assert!(self.0.config.test_mode, "test mode only");
+        let podcasts = self.0.podcasts.as_ref().expect("[podcasts] is on");
+        let agent = crate::podcasts::agent(&self.0.config).expect("a coop tenant");
+        let outside = crate::net::Outside::stand_in(port, &agent).expect("a client");
+        podcasts.feeds.use_outside(outside);
     }
 
     /// Test mode only: reach upstream providers through `net` instead of the network.

@@ -12,7 +12,7 @@ use axum::Extension;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 
@@ -201,12 +201,16 @@ async fn report(
     State(state): State<AppState>,
     axum::Extension(ClientIp(ip)): axum::Extension<ClientIp>,
     method: Method,
+    uri: Uri,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
     let empty = BTreeMap::new();
     if method != Method::POST {
-        return Ok(report_form(&app, &empty, ""));
+        // A page can say where the report is about (`/report?where=…`). The rest is the person's.
+        let known = crate::util::query_pairs(&uri).into_iter();
+        let known = known.filter(|(k, _)| k == "where").collect();
+        return Ok(report_form(&app, &known, ""));
     }
     if !origin_ok(&headers) {
         return Ok(report_form(&app, &empty, "<p class=\"err\">bad origin</p>"));

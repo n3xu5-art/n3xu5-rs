@@ -9,7 +9,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::ResolveResult;
 use serde::{Deserialize, Serialize};
 
-use crate::notes::{clean, entity, plain, windows_1252};
+use crate::notes::{clean, entity, harmless, plain, windows_1252};
 use crate::{cut, dates, web_address};
 
 /// Why a file is not a feed that we can use. The words go to the member.
@@ -416,7 +416,7 @@ impl Reading {
                 (Ns::None, b"title") => set(&mut ep.title, title(text)),
                 (Ns::Itunes, b"title") => set(&mut i.apple_title, title(text)),
                 (Ns::None, b"guid") => {
-                    ep.guid = text.trim().to_string();
+                    ep.guid = text.trim().chars().filter(|c| harmless(*c)).collect();
                     cut(&mut ep.guid, 2000);
                 }
                 (Ns::None, b"pubDate") => ep.published = dates::published(text),

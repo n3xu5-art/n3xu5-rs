@@ -62,6 +62,7 @@ pub mod learn;
 pub mod mail;
 pub mod mail_send;
 pub mod place;
+pub mod podcasts;
 pub mod policy;
 pub mod project;
 pub mod rows;
@@ -111,6 +112,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(sites::routes(limits))
         .merge(site_pages::routes())
         .merge(watch::routes())
+        .merge(podcasts::routes())
         .merge(invite::routes())
         .merge(kids::routes())
         .merge(export::routes())
@@ -328,18 +330,19 @@ struct SignInPage<'a> {
 
 /// What a signed-out member sees on any app page: a way to sign in at the IdP. The reference
 /// shows its password form here; the port never does (RS-22g).
-pub fn sign_in(site: &RpSite, app_base: &str) -> Response {
-    sign_in_page(site, app_base, false)
+/// `path` is the page itself, and the member comes back to it.
+pub fn sign_in(site: &RpSite, path: &str) -> Response {
+    sign_in_page(site, path, false)
 }
 
 /// [`sign_in`], optionally with the "you're signed out of this site" notice.
-pub fn sign_in_page(site: &RpSite, app_base: &str, signed_out: bool) -> Response {
+pub fn sign_in_page(site: &RpSite, path: &str, signed_out: bool) -> Response {
     page(
         StatusCode::OK,
         SignInPage {
             nav: None,
             idp: site.idp_domain(),
-            login: format!("{app_base}/login"),
+            login: crate::rp::login_link(path),
             signed_out,
         }
         .render(),

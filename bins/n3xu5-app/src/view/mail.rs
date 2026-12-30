@@ -86,6 +86,7 @@ fn list(app: &mut App, ui: &mut Ui) {
         }
         return;
     }
+    picked(app, ui, &letters);
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical().auto_shrink(false).show_rows(
         ui,
@@ -109,9 +110,64 @@ fn list(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// What to do with the letters that have a mark. It is below the list, so the list stays in place.
+fn picked(app: &mut App, ui: &mut Ui, shown: &[Letter]) {
+    let on = |l: &&Letter| app.mail.picked.contains(&l.id);
+    let ids: Vec<i64> = shown.iter().filter(on).map(|l| l.id).collect();
+    if ids.is_empty() {
+        return;
+    }
+    let acts: &[_] = match app.mail.folder {
+        MailFolder::Trash => &[(words::RESTORE, MailAct::Restore)],
+        MailFolder::Inbox => &[
+            (words::MARK_READ, MailAct::Read),
+            (words::MARK_UNREAD, MailAct::Unread),
+            (words::MOVE_TO_TRASH, MailAct::Trash),
+        ],
+    };
+    Panel::bottom("picked").show(ui, |ui| {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(format!("{} selected", ids.len()));
+            if ids.len() < shown.len() && ui.button("select all").clicked() {
+                app.mail.picked.extend(shown.iter().map(|l| l.id));
+            }
+            if ui.button("select none").clicked() {
+                app.mail.picked.clear();
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (name, act) in acts {
+                if ui.button(*name).clicked() {
+                    app.mark(ids.clone(), *act);
+                }
+            }
+        });
+        ui.add_space(4.0);
+    });
+}
+
 const HEIGHT: f32 = 52.0;
 
-fn letter_row(app: &App, ui: &mut Ui, l: &Letter) -> bool {
+fn letter_row(app: &mut App, ui: &mut Ui, l: &Letter) -> bool {
+    ui.horizontal(|ui| {
+        let mut on = app.mail.picked.contains(&l.id);
+        let r = ui.checkbox(&mut on, "");
+        let subject = or(&l.subject, words::NO_SUBJECT);
+        let says = format!("select {subject}, from {}", name_of(&l.from));
+        ui.ctx()
+            .accesskit_node_builder(r.id, |node| node.set_label(says));
+        if r.changed() && on {
+            app.mail.picked.insert(l.id);
+        } else if r.changed() {
+            app.mail.picked.remove(&l.id);
+        }
+        letter_text(app, ui, l)
+    })
+    .inner
+}
+
+fn letter_text(app: &App, ui: &mut Ui, l: &Letter) -> bool {
     let from = or(name_of(&l.from), "(the sender does not open)");
     let subject = or(&l.subject, words::NO_SUBJECT);
     let when = when(app, l.received_at);
@@ -169,7 +225,7 @@ fn read(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         if app.mail.folder == MailFolder::Trash {
             if ui.button(words::RESTORE).clicked() {
-                app.mark(id, MailAct::Restore);
+                app.mark(vec![id], MailAct::Restore);
             }
             return;
         }
@@ -177,10 +233,10 @@ fn read(app: &mut App, ui: &mut Ui) {
             app.reply();
         }
         if ui.button(words::MARK_UNREAD).clicked() {
-            app.mark(id, MailAct::Unread);
+            app.mark(vec![id], MailAct::Unread);
         }
         if ui.button(words::MOVE_TO_TRASH).clicked() {
-            app.mark(id, MailAct::Trash);
+            app.mark(vec![id], MailAct::Trash);
         }
     });
     ui.add_space(4.0);

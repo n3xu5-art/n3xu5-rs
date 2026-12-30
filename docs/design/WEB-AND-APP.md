@@ -42,7 +42,7 @@ request, or a short row of them.
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a message from the app. Done. | app |
-| **W-7** | "delete forever" and "empty trash" (done), and more than one message at a time. | app |
+| **W-7** | "delete forever", "empty trash", and more than one message at a time: done. Then oldest first, Markdown, folders to upload, other calendars. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
@@ -108,7 +108,7 @@ W-11 use the code that is there now. Their test vectors help that work later.
 | Markdown in a message | "render Markdown" shows it | plain text only | gap | W-7 | |
 | Links in a message | in the text, with the whole address | a list of links under the message, with the whole address | same | | `Ask::Link` |
 | Files in a message | save each one | the same | same | | `/api/mail/attachments` `Ask::SaveAttachment` |
-| Mark unread, trash, restore | one or many; also "mark read" | one | gap | W-7 | `Ask::Mark` |
+| Mark read, mark unread, trash, restore | one or many | the same; also "select all", "select none" and "undo" | same | | `Ask::Mark` |
 | Undo after trash | yes | yes | same | | |
 | Reply | yes, with the text of the message | the same | same | | |
 | Write | to, subject, text, Markdown, files up to 20 MB; a page to look at it before it goes | to, subject, text, files up to 20 MB; says if it is encrypted while you write | gap | Markdown and a page to look at it: W-7 | `/api/mail/preview` `/api/mail/attach` `/api/mail/send` `Ask::CanEncrypt` `Ask::ChooseAttachments` `Ask::Send` |

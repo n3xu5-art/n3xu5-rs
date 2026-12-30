@@ -69,6 +69,8 @@ pub struct Mail {
     pub letters: Option<Vec<Letter>>,
     pub find: String,
     pub only_unread: bool,
+    /// The letters with a mark in their box. Only those that the list shows count.
+    pub picked: BTreeSet<i64>,
     pub chosen: Option<i64>,
     /// `None` while the chosen letter is on its way.
     pub opened: Option<(Opened, Vec<Attachment>)>,
@@ -390,7 +392,10 @@ impl App {
             }
             Answer::Marked(ids, act) => match act {
                 MailAct::Restore => {
-                    self.say("The message is back in your inbox.");
+                    self.say(match ids.len() {
+                        1 => "The message is back in your inbox.".to_string(),
+                        n => format!("{n} messages are back in your inbox."),
+                    });
                     self.look_at_mail();
                 }
                 MailAct::Trash => {
@@ -642,6 +647,7 @@ impl App {
             self.mail.folder = folder;
             self.mail.letters = None;
             self.mail.more = false;
+            self.mail.picked.clear();
             self.close_letter();
             self.look_at_mail();
         }
@@ -732,13 +738,15 @@ impl App {
         }
     }
 
-    /// Do something to a letter: at once here, and on the server as soon as it answers.
-    pub fn mark(&mut self, id: i64, act: MailAct) {
-        self.mark_here(&[id], act);
-        if act != MailAct::Read {
+    /// Do something to letters: at once here, and on the server as soon as it answers.
+    pub fn mark(&mut self, ids: Vec<i64>, act: MailAct) {
+        self.mark_here(&ids, act);
+        let open = self.mail.chosen.is_some_and(|id| ids.contains(&id));
+        if open && act != MailAct::Read {
             self.close_letter();
         }
-        self.ask(Ask::Mark(vec![id], act));
+        self.mail.picked.retain(|id| !ids.contains(id));
+        self.ask(Ask::Mark(ids, act));
     }
 
     pub fn write(&mut self) {

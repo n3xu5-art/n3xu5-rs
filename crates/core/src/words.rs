@@ -43,6 +43,7 @@ words! {
     LOOK_AT_OLDER = "look at older messages";
     ATTACH_FILES = "attach files";
     REPLY = "reply";
+    MARK_READ = "mark read";
     MARK_UNREAD = "mark unread";
     TO = "to";
     SUBJECT = "subject";

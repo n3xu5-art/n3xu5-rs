@@ -551,7 +551,8 @@ async fn inbox(
                 )
             } else {
                 format!(
-                    "<button type=\"submit\" name=\"action\" value=\"read\">mark read</button><button type=\"submit\" name=\"action\" value=\"unread\">{}</button><button type=\"submit\" name=\"action\" value=\"trash\">{}</button>",
+                    "<button type=\"submit\" name=\"action\" value=\"read\">{}</button><button type=\"submit\" name=\"action\" value=\"unread\">{}</button><button type=\"submit\" name=\"action\" value=\"trash\">{}</button>",
+                    words::MARK_READ,
                     words::MARK_UNREAD,
                     words::MOVE_TO_TRASH
                 )

@@ -608,6 +608,54 @@ fn letters_are_found_by_sender_and_subject() {
 }
 
 #[test]
+fn many_letters_at_a_time() {
+    let mut w = home();
+    let pick = |w: &mut Window, subject: &str| {
+        let name = format!("select {subject}");
+        w.get_by_label_contains(&name).click();
+        settle(w);
+    };
+    assert!(!says(&w, "selected"));
+    pick(&mut w, "Dinner");
+    assert!(says(&w, "1 selected"));
+    press(&mut w, "select all");
+    assert!(says(&w, "2 selected") && w.query_by_label("select all").is_none());
+    // What a search hides stays as it is.
+    w.state_mut().mail.find = "library".to_string();
+    settle(&mut w);
+    assert!(says(&w, "1 selected"));
+    press(&mut w, "mark unread");
+    assert_eq!(names(&asked(&mut w)), ["Mark([2], Unread)"]);
+    w.state_mut().mail.find.clear();
+    settle(&mut w);
+    assert!(says(&w, "1 selected"), "the hidden one keeps its mark");
+    press(&mut w, "select all");
+    press(&mut w, "mark read");
+    assert_eq!(names(&asked(&mut w)), ["Mark([1, 2], Read)"]);
+    assert!(w.query_by_label("mail").is_some() && !says(&w, "selected"));
+
+    pick(&mut w, "Dinner");
+    press(&mut w, "select all");
+    press(&mut w, "move to trash");
+    let ask = asked(&mut w).remove(0);
+    assert_eq!(names(std::slice::from_ref(&ask)), ["Mark([1, 2], Trash)"]);
+    answer(&mut w, ask, Answer::Marked(vec![1, 2], MailAct::Trash));
+    assert!(says(&w, "2 messages are in the trash.") && says(&w, "Your inbox is empty."));
+    press(&mut w, "undo");
+    assert_eq!(names(&asked(&mut w)), ["Mark([1, 2], Restore)"]);
+}
+
+#[test]
+fn a_mark_for_other_letters_leaves_the_open_one_open() {
+    let mut w = home();
+    w.state_mut().mail.chosen = Some(1);
+    w.state_mut().mark(vec![2], MailAct::Trash);
+    assert_eq!(w.state().mail.chosen, Some(1));
+    w.state_mut().mark(vec![1], MailAct::Unread);
+    assert_eq!(w.state().mail.chosen, None);
+}
+
+#[test]
 fn older_letters_come_a_page_at_a_time() {
     let mut w = home();
     // Newest first: a letter's number is also how old it is here.

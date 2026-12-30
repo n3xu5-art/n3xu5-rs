@@ -8,14 +8,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt as _;
+use futures_util::{StreamExt as _, TryStreamExt as _};
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use object_store::aws::{AmazonS3, AmazonS3Builder};
 use object_store::client::{
     CryptoProvider, DigestAlgorithm, DigestContext, HmacContext, Signer, SigningAlgorithm,
 };
 use object_store::path::Path;
-use object_store::{ClientOptions, ObjectStoreExt as _, PutPayload, RetryConfig, WriteMultipart};
+use object_store::signer::{SignedUrlOptions, Signer as _};
+use object_store::{
+    ClientOptions, ObjectStore as _, ObjectStoreExt as _, PutPayload, RetryConfig, WriteMultipart,
+};
 use sha2::{Digest as _, Sha256};
 
 use crate::seal::{self, ObjectKey};
@@ -179,6 +182,34 @@ impl Remote {
     pub async fn hide(&self, name: &Name) -> Result<(), StoreError> {
         self.may_write()?;
         Ok(self.s3.delete(&Path::from(name.as_str())).await?)
+    }
+
+    /// Every object that shows: its name and its stored size.
+    pub async fn list(&self) -> Result<Vec<(String, u64)>, StoreError> {
+        let all = self.s3.list(None);
+        let all = all.map_ok(|o| (o.location.to_string(), o.size));
+        Ok(all.try_collect().await?)
+    }
+
+    /// Whether this key can destroy the object at `name` for good, by trying to. It must not be able
+    /// to: that is what keeps whoever steals the key from destroying members' files.
+    pub async fn can_destroy(&self, name: &Name) -> Result<bool, StoreError> {
+        let path = Path::from(name.as_str());
+        let version = self.s3.head(&path).await?.version.unwrap_or_default();
+        let options = SignedUrlOptions::default().with_query([("versionId", version)]);
+        let minute = Duration::from_secs(60);
+        let url = self
+            .s3
+            .signed_url_opts(reqwest::Method::DELETE, &path, minute, &options)
+            .await?;
+        // The address is signed, so it stays out of the error.
+        let answer = reqwest::Client::new().delete(url).send().await;
+        match answer.map(|a| a.status()) {
+            Ok(s) if s.is_success() => Ok(true),
+            Ok(reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::UNAUTHORIZED) => Ok(false),
+            Ok(s) => Err(std::io::Error::other(format!("deleting a version: {s}")).into()),
+            Err(e) => Err(std::io::Error::other(e.without_url()).into()),
+        }
     }
 
     pub fn read_only(&self) -> bool {

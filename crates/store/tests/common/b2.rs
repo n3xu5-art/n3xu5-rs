@@ -36,6 +36,8 @@ pub enum Fault {
     Cut(usize),
     /// Wait before answering.
     Slow(Duration),
+    /// Say it went well, and store one bit wrong.
+    Damage,
 }
 
 #[derive(Default)]
@@ -51,6 +53,8 @@ pub struct Bin {
     pub seen: String,
     /// A key without the right to write (B2's `writeFiles`).
     pub cannot_write: bool,
+    /// A key that may delete versions (B2's `deleteFiles`), which ours must not be.
+    pub can_destroy: bool,
     ids: u32,
 }
 
@@ -143,6 +147,17 @@ async fn answer(State(b2): State<FakeB2>, req: Request) -> Response {
             b2.serve(&parts.method, &parts.uri, &parts.headers, body, None);
             return refuse(StatusCode::from_u16(s).unwrap(), "InternalError");
         }
+        Some(Fault::Damage) => {
+            let mut wrong = body.to_vec();
+            wrong[0] ^= 1;
+            return b2.serve(
+                &parts.method,
+                &parts.uri,
+                &parts.headers,
+                wrong.into(),
+                None,
+            );
+        }
         Some(Fault::Slow(d)) => tokio::time::sleep(d).await,
         Some(Fault::Cut(n)) => {
             return b2.serve(&parts.method, &parts.uri, &parts.headers, body, Some(n));
@@ -165,7 +180,8 @@ impl FakeB2 {
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default();
-        if !auth.starts_with("AWS4-HMAC-SHA256 Credential=key-id/") {
+        let in_address = (uri.query()).is_some_and(|q| q.contains("X-Amz-Credential=key-id%2F"));
+        if !auth.starts_with("AWS4-HMAC-SHA256 Credential=key-id/") && !in_address {
             return refuse(StatusCode::FORBIDDEN, "AccessDenied");
         }
         let Some(name) = uri.path().strip_prefix(&format!("/{BUCKET}")) else {
@@ -238,17 +254,51 @@ impl FakeB2 {
             // Deleting a version takes B2's `deleteFiles`, which our key is never given. The bulk
             // delete takes it too.
             (&Method::DELETE, None) if query.contains_key("versionId") => {
-                refuse(StatusCode::FORBIDDEN, "AccessDenied")
+                if !bin.can_destroy {
+                    return refuse(StatusCode::FORBIDDEN, "AccessDenied");
+                }
+                bin.objects.remove(&name);
+                StatusCode::NO_CONTENT.into_response()
+            }
+            (&Method::GET, None) if query.contains_key("list-type") => {
+                // Three to a page, so every list of more shows whether the pages are followed.
+                let after = query.get("continuation-token").copied().unwrap_or_default();
+                let shown: Vec<_> = (bin.objects.iter())
+                    .filter_map(|(name, v)| match v.last() {
+                        Some(Version::Data(d)) if name.as_str() > after => Some((name, d.len())),
+                        _ => None,
+                    })
+                    .collect();
+                let page = &shown[..shown.len().min(3)];
+                let mut xml = format!(
+                    "<ListBucketResult><IsTruncated>{}</IsTruncated>",
+                    shown.len() > 3
+                );
+                if shown.len() > 3 {
+                    xml += &format!(
+                        "<NextContinuationToken>{}</NextContinuationToken>",
+                        page[2].0
+                    );
+                }
+                for (name, size) in page {
+                    xml += &format!(
+                        "<Contents><Key>{name}</Key><Size>{size}</Size><ETag>\"whole\"</ETag>\
+                         <LastModified>2026-12-30T06:00:00.000Z</LastModified></Contents>"
+                    );
+                }
+                (xml + "</ListBucketResult>").into_response()
             }
             (&Method::POST, None) => refuse(StatusCode::FORBIDDEN, "AccessDenied"),
             (&Method::DELETE, None) => {
                 bin.objects.entry(name).or_default().push(Version::Hidden);
                 StatusCode::NO_CONTENT.into_response()
             }
-            (&Method::GET, None) => match bin.objects.get(&name).and_then(|v| v.last()) {
-                Some(Version::Data(b)) => send(b.clone(), headers, cut),
-                _ => refuse(StatusCode::NOT_FOUND, "NoSuchKey"),
-            },
+            (&Method::GET | &Method::HEAD, None) => {
+                match bin.objects.get(&name).and_then(|v| v.last()) {
+                    Some(Version::Data(b)) => send(b.clone(), headers, cut),
+                    _ => refuse(StatusCode::NOT_FOUND, "NoSuchKey"),
+                }
+            }
             _ => refuse(StatusCode::METHOD_NOT_ALLOWED, "MethodNotAllowed"),
         }
     }
@@ -268,6 +318,7 @@ fn send(object: Bytes, headers: &HeaderMap, cut: Option<usize>) -> Response {
     let part = object.slice(from..to);
     let mut r = Response::builder()
         .header(header::ETAG, "\"whole\"")
+        .header("x-amz-version-id", "v1")
         .header(header::LAST_MODIFIED, "Wed, 30 Dec 2026 06:00:00 GMT")
         .header(header::CONTENT_LENGTH, part.len());
     if from_to.is_some() {

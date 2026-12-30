@@ -70,6 +70,8 @@ pub struct Inner {
     pub upstream_client: std::sync::RwLock<crate::upstream::Client>,
     /// Links to members' Jellyfin servers (`[media]`); `None` when they're off.
     pub media: Option<crate::media::Media>,
+    /// The bucket Drive and group files go to (`[files.remote]`).
+    pub remote: Option<n3xu5_store::remote::Remote>,
     /// Members or group owners with an upload of some kind in flight (RS-111, D-47).
     pub upload_slots:
         std::sync::Mutex<std::collections::HashSet<(crate::apps::uploads::Kind, i64)>>,
@@ -404,6 +406,10 @@ impl AppState {
             .map(|m| crate::media::Media::new(m, &config.limits.media))
             .transpose()
             .map_err(|e| StartError::Config(format!("[media] {e}")))?;
+        let remote = (config.files.remote.as_ref())
+            .map(crate::remote_files::connect)
+            .transpose()
+            .map_err(|e| StartError::Config(format!("[files.remote] {e}")))?;
         let live = fresh_live(&config, seed.as_ref(), rate_limits).await?;
         // RS-140: restore the days the mail share came into force, so the 3-of-7 relay-plan
         // alert survives a restart. Test mode starts empty and writes nothing.
@@ -441,6 +447,7 @@ impl AppState {
             ))),
             origins,
             media,
+            remote,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(uploads_at_once),
             arriving: std::sync::atomic::AtomicU64::new(0),
@@ -461,6 +468,13 @@ impl AppState {
                  (docs/RUNBOOK-weekly-deploy.md, \"When the server won't start\")"
                     .into(),
             ));
+        }
+        let away = crate::remote_files::away(&db).await?;
+        if away > 0 && state.0.remote.is_none() {
+            return Err(StartError::Config(format!(
+                "{away} files are in a bucket, and there is no [files.remote] to say which. Put it \
+                 back, with `home = \"server\"` to bring the files home (docs/design/STORAGE.md)"
+            )));
         }
         // Calendar feed links stored as they are become their SHA-256 (12-16), before the first
         // request, so a link already in someone's calendar app keeps working.

@@ -36,7 +36,7 @@ APPLESCRIPT
 wrong() { # <what>
   local doing
   screencapture -x "$PICTURES/macos-wrong.png" || true
-  doing="$(ps axo pid,stat,etime,command | grep -i '[n]3xu5\|[o]sascript\|[S]ystem Events\|[U]serNotificationCenter' || true)
+  doing="$(ps axo pid,stat,etime,command | grep -i 'n3xu5\|osascript\|System Events\|UserNotificationCenter' | grep -v grep || true)
 $(within 20 sample n3xu5 1 2>/dev/null | sed -n '/Call graph/,/Total number/p' | cut -c1-160 | head -70 || true)"
   echo "$1"
   echo "$doing"

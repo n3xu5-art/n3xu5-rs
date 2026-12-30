@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>n3xu5 packages</title>
+<style>:root { color-scheme: light dark } body { font: 1rem/1.5 system-ui, sans-serif; max-width: 46rem; margin: auto; padding: 1rem } pre { overflow: auto }</style>
+<h1>n3xu5 packages</h1>
+<p>Add this repository one time. Then your system installs n3xu5's apps by name, and updates them with all its other programs.</p>
+<h2>Debian, Ubuntu, Mint, Kali</h2>
+<pre tabindex="0">curl -fo /tmp/n3xu5-repo.deb https://packages.n3xu5.art/n3xu5-repo.deb
+sudo apt install /tmp/n3xu5-repo.deb
+sudo apt update
+sudo apt install n3xu5</pre>
+<h2>Fedora</h2>
+<pre tabindex="0">sudo dnf install https://packages.n3xu5.art/n3xu5-repo.rpm
+sudo dnf install n3xu5</pre>
+<h2>openSUSE</h2>
+<pre tabindex="0">sudo zypper install https://packages.n3xu5.art/n3xu5-repo.rpm
+sudo zypper install n3xu5</pre>
+<h2>Arch</h2>
+<pre tabindex="0">curl -fo /tmp/n3xu5-repo.pkg.tar.zst https://packages.n3xu5.art/n3xu5-repo.pkg.tar.zst
+sudo pacman -U /tmp/n3xu5-repo.pkg.tar.zst
+echo 'Include = /etc/pacman.d/n3xu5.conf' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu n3xu5</pre>
+<h2>To remove it</h2>
+<p>Remove the package <code>n3xu5-repo</code>. On Arch, first take the line with <code>n3xu5.conf</code> out of <code>/etc/pacman.conf</code>.</p>
+<p>The <a href="https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/design/PACKAGES.md">design</a> says who signs the packages, and what the signature protects you from.</p>
+</html>

@@ -1,0 +1,35 @@
+# The package that adds n3xu5's repository to a computer: the address and the public keys, for each kind of system.
+# Something here or in client/ or keys/ changed? Then give it a new version, or publish.sh refuses it.
+name: n3xu5-repo
+version: 1
+version_schema: none
+arch: all
+maintainer: n3xu5
+vendor: n3xu5 # zypper keeps a package with its vendor, so ours never replace a part of the system
+homepage: https://n3xu5.art
+license: MIT OR Apache-2.0
+section: misc
+priority: optional
+description: |-
+  n3xu5's package repository
+  The address of n3xu5's apps, and the keys that they are signed with.
+mtime: 2026-12-30T00:00:00Z
+contents:
+  - { packager: deb, src: client/n3xu5.sources, dst: /etc/apt/sources.list.d/n3xu5.sources, type: config }
+  - { packager: deb, src: client/n3xu5.pref, dst: /etc/apt/preferences.d/n3xu5.pref, type: config }
+  - { packager: deb, src: keys.gpg, dst: /usr/share/keyrings/n3xu5-repo.gpg }
+  # dnf reads one folder, and zypper the other.
+  - { packager: rpm, src: client/n3xu5.repo, dst: /etc/yum.repos.d/n3xu5.repo, type: config|noreplace }
+  - { packager: rpm, src: client/n3xu5.repo, dst: /etc/zypp/repos.d/n3xu5.repo, type: config|noreplace }
+  - { packager: rpm, src: keys/1.asc, dst: /etc/pki/rpm-gpg/RPM-GPG-KEY-n3xu5-1 }
+  - { packager: rpm, src: keys/2.asc, dst: /etc/pki/rpm-gpg/RPM-GPG-KEY-n3xu5-2 }
+  - { packager: archlinux, src: client/n3xu5.conf, dst: /etc/pacman.d/n3xu5.conf, type: config }
+  - { packager: archlinux, src: keys.gpg, dst: /usr/share/pacman/keyrings/n3xu5.gpg }
+  - { packager: archlinux, src: trusted, dst: /usr/share/pacman/keyrings/n3xu5-trusted }
+  - { packager: archlinux, src: revoked, dst: /usr/share/pacman/keyrings/n3xu5-revoked }
+overrides:
+  archlinux:
+    scripts: { postinstall: client/pacman-keys.sh }
+archlinux:
+  packager: n3xu5
+  scripts: { postupgrade: client/pacman-keys.sh }

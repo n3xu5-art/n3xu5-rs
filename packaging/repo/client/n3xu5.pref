@@ -1,0 +1,8 @@
+# n3xu5's repository gives n3xu5's own packages, and never a part of your system.
+Package: *
+Pin: release o=n3xu5
+Pin-Priority: -1
+
+Package: n3xu5 n3xu5-*
+Pin: release o=n3xu5
+Pin-Priority: 500

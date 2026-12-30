@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# Our package repository from end to end, with throwaway keys and nothing outside this computer: make the keys, make
+# the packages, publish, and use it on clean systems. Then break it in each way that a bad server could.
+#
+#   packaging/repo/test.sh                     all systems
+#   packaging/repo/test.sh debian:13-slim      only this one
+#   REAL_DEPS=1 packaging/repo/test.sh …       also get the libraries that the app needs from the system itself
+#
+# Needs Docker, nfpm, and what publish.sh needs. APP=<a real .deb of the app> uses that and not a small stand-in.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SYSTEMS=("$@")
+[[ $# -gt 0 ]] || SYSTEMS=(debian:12-slim debian:13-slim ubuntu:22.04 ubuntu:24.04 kalilinux/kali-rolling
+  fedora:43 almalinux:10 opensuse/leap:16.0 archlinux:base)
+T="$(mktemp -d)"
+finish() {
+  docker ps -aq --filter "label=n3xu5-test=$$" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  docker network ls -q --filter "name=n3xu5-test-$$-" | xargs -r docker network rm >/dev/null 2>&1 || true
+  chmod -R u+w "$T"; rm -rf -- "${T:?}"
+}
+trap finish EXIT
+die() { echo "FAIL: $*" >&2; exit 1; }
+refuses() { # <words that it must say> <command…>
+  local words="$1" out; shift
+  if out="$("$@" 2>&1)"; then die "this must stop: $*"; fi
+  grep -q "$words" <<<"$out" || die "it stopped, but not for \"$words\": $out"
+}
+
+export N3XU5_PACKAGES="$T/signer" KEYS="$T/keys" ADDRESS=http://packages.test:8080 GPG="gpg --batch --pinentry-mode loopback --passphrase="
+mkdir -p "$T"/{bin,stick,releases,site,states,github}
+
+# ── A pretend GitHub: a release is a folder, and the proof says yes to files that "GitHub built". ──
+cat >"$T/bin/gh" <<'S'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "api "*) [[ -e "$T/releases/${2##*/}" ]] && { [[ -e "$T/releases/${2##*/}/DRAFT" ]] && echo true || echo false; } ;;
+  "release download") mkdir -p "$7"; cp "$T/releases/$3"/n3xu5* "$7/" ;;
+  "attestation verify") [[ "$3" != --help ]] || { echo --source-ref; exit; }; [[ "$*" == *"--source-ref refs/heads/main"*"/desktop.yml"* ]] && ! cmp -s "$3" "$T/forged" ;;
+esac
+S
+chmod +x "$T/bin/gh"
+export T PATH="$T/bin:$PATH" SEND_TO="$T/site/"
+
+release() { # <tag> <version of the app>
+  mkdir "$T/releases/$1"
+  for arch in amd64:x86_64 arm64:aarch64; do
+    local tree="$T/tree"
+    rm -rf "$tree"; mkdir -p "$tree/DEBIAN" "$tree/usr/bin"
+    [[ -z "${APP:-}" || "$arch" != amd64* ]] || dpkg-deb -x "$APP" "$tree"
+    [[ -e "$tree/usr/bin/n3xu5" ]] || printf '#!/bin/sh\necho "n3xu5 %s"\n' "$2" >"$tree/usr/bin/n3xu5"
+    chmod 755 "$tree/usr/bin/n3xu5"
+    printf 'Package: n3xu5\nVersion: %s\nArchitecture: %s\nMaintainer: n3xu5\nDepends: libc6\nDescription: test\n' "$2" "${arch%:*}" >"$tree/DEBIAN/control"
+    dpkg-deb --root-owner-group --build "$tree" "$T/releases/$1/n3xu5-linux-${arch#*:}.deb" >/dev/null
+  done
+  "$HERE/build.sh" "$T/releases/$1" >/dev/null
+}
+state() { rm -rf "${T:?}/states/$1"; cp -a "$T/site" "$T/states/$1"; } # keep what the server has now
+publish() { echo y | "$HERE/publish.sh" "$1"; }
+
+# ── The server, as in deploy/packages: one for each system, because each goes through the states at its own speed. ──
+IMAGE="$(sed -n 's/^    image: //p' "$HERE/../../deploy/packages/compose.yml")"
+serve() { # <name> <folder>
+  docker network create --internal "$1" >/dev/null
+  docker run -d --name "$1" --network "$1" --network-alias packages.test --network-alias moved.test \
+    --user 10003:10003 --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --tmpfs /config:uid=10003 --tmpfs /data:uid=10003 --label n3xu5-test="$$" \
+    -v "$HERE/../../deploy/packages/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$2:/site:ro" "$IMAGE" >/dev/null
+}
+show() { rsync -a --delete "$T/states/$1/" "$2/"; }
+
+echo "── keys"
+"$HERE/keys.sh" "$T/stick" >/dev/null 2>&1
+refuses "there are keys already" "$HERE/keys.sh" "$T/stick"
+[[ "$(cat "$T/keys/"?.asc | grep -c 'BEGIN PGP PUBLIC')" = 2 ]] || die "two public keys"
+grep -rq "PRIVATE KEY" "$T/keys" && die "a secret key is in the public folder"
+[[ "$(gpg --homedir "$N3XU5_PACKAGES/stable/gnupg" -K --with-colons 2>/dev/null | grep -c ^sec)" = 1 ]] || die "the spare key stayed on this computer"
+
+echo "── publish"
+release first 2027.1.6
+release second 2027.1.13
+echo n | "$HERE/publish.sh" first >"$T/out"
+[[ -z "$(ls "$T/site")" ]] || die "it sent without a yes"
+
+# This computer looks at the server by its number, because "packages.test" is a name inside the test only.
+chmod 755 "$T"
+serve "n3xu5-test-$$-host" "$T/site"
+number="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "n3xu5-test-$$-host")"
+export CURL_HOME="$T"
+printf 'noproxy = "*.test"\nresolve = "packages.test:8080:%s"\n' "$number" >"$T/.curlrc"
+publish first >"$T/out" || die "publish: $(cat "$T/out")"
+grep -q "^ok: " "$T/out" || die "no check after it sent"
+state first
+publish second >/dev/null; state second
+publish first >/dev/null # a second time: nothing changes
+[[ "$(cd "$T/states/second" && find . -name '*2027*' | sort)" = "$(cd "$T/site" && find . -name '*2027*' | sort)" ]] || die "the same release again changed something"
+
+echo "── what publish.sh and check.sh refuse"
+mkdir "$T/releases/draft"; touch "$T/releases/draft/DRAFT"
+refuses "not a public release" "$HERE/publish.sh" draft
+refuses "not a public release" "$HERE/publish.sh" nothing
+release forged 2027.1.14; cp "$T/releases/forged/n3xu5-linux-x86_64.deb" "$T/forged"
+refuses "did not build n3xu5-linux-x86_64.deb" "$HERE/publish.sh" forged
+[[ -z "$(find "$N3XU5_PACKAGES" -name '*2027.1.14*')" ]] || die "it kept a forged package"
+release same 2027.1.13 # the version is there, with other content
+echo changed >"$T/tree/usr/bin/n3xu5"
+dpkg-deb --root-owner-group --build "$T/tree" "$T/releases/same/n3xu5-linux-aarch64.deb" >/dev/null
+refuses "Give it a new version" "$HERE/publish.sh" same
+
+echo "── the states of the server"
+again() { echo y | "$HERE/publish.sh" --again; }
+show second "$T/site" # after the refusals, the server has what it had
+if VALID=1 again >"$T/out" 2>&1; then die "check.sh takes lists that are too old"; fi
+grep -q "BAD: apt stops on" "$T/out" || die "$(cat "$T/out")"
+sleep 2; state expired
+again >/dev/null; state second
+
+# Somebody who has the server, but not our keys: a new version of the app, and lists that name it.
+tree() { find "$1" "${@:2}"; }
+( export N3XU5_PACKAGES="$T/attacker" KEYS="$T/attacker-keys" SEND_TO="$T/evil/"
+  mkdir "$T/attacker-stick" "$T/evil"
+  "$HERE/keys.sh" "$T/attacker-stick" >/dev/null 2>&1
+  release evil 9999.1.1
+  echo y | "$HERE/publish.sh" evil >/dev/null 2>&1 || true )
+mv "$T/evil" "$T/states/intruder"
+cp -a "$T/states/intruder" "$T/states/unsigned"
+( cd "$T/states/unsigned"
+  gpg --homedir "$T/attacker/stable/gnupg" --quiet --output apt/dists/stable/Release --decrypt apt/dists/stable/InRelease 2>/dev/null
+  tree . \( -name '*.sig' -o -name '*.asc' -o -name InRelease \) -delete )
+cp -a "$T/states/intruder" "$T/states/old-signature"
+( cd "$T/states/second"
+  { sed '/^-----BEGIN PGP SIGNATURE/,$d' "$T/states/intruder/apt/dists/stable/InRelease"; sed -n '/^-----BEGIN PGP SIGNATURE/,$p' apt/dists/stable/InRelease; } >"$T/InRelease"
+  tree . \( -name repomd.xml.asc -o -name '*.db*.sig' \) -print0 | rsync -a --from0 --files-from=- . "$T/states/old-signature/" )
+mv "$T/InRelease" "$T/states/old-signature/apt/dists/stable/InRelease"
+# The lists are ours, and the packages are not.
+cp -a "$T/states/second" "$T/states/changed-package"
+tree "$T/states/changed-package" -name '*2027.1.13*' ! -name '*.sig' -exec sh -c 'printf x | dd of="$1" bs=1 seek=300 conv=notrunc status=none' _ {} \;
+cp -a "$T/states/second" "$T/states/changed-setup"
+for file in "$T"/states/changed-setup/n3xu5-repo.*; do echo x >>"$file"; done
+for bad in intruder unsigned old-signature changed-setup; do
+  show "$bad" "$T/site"
+  refuses "^BAD: " "$HERE/check.sh"
+done
+
+# One empty package that has the names of all the libraries.
+{ printf 'name: test-system\nversion: "1"\nvendor: the system\narch: all\ndescription: x\nprovides:\n'
+  sed -n '/^  rpm:/,/recommends/s/^      - //p' "$HERE/n3xu5.yaml" | sed 's/^/  - /'; } >"$T/system-rpm.yaml"
+nfpm package -f "$T/system-rpm.yaml" -p rpm -t "$T/system.rpm" >/dev/null
+{ printf 'name: test-system\nversion: "1"\narch: all\ndescription: x\nprovides: '
+  sed -n '/^  archlinux:/,$s/^    depends: //p' "$HERE/n3xu5.yaml"; } >"$T/system.yaml"
+nfpm package -f "$T/system.yaml" -p archlinux -t "$T/system.pkg.tar.zst" >/dev/null
+
+# Our own key signs a part of the system: a mistake, or a stolen key with a careless owner.
+( cp -a "$N3XU5_PACKAGES" "$T/careless"
+  export N3XU5_PACKAGES="$T/careless" SEND_TO="$T/states/foreign/"
+  mkdir "$T/releases/foreign" "$T/tree2"; mkdir "$T/tree2/DEBIAN"
+  printf 'Package: base-files\nVersion: 9999\nArchitecture: all\nMaintainer: x\nDescription: x\n' >"$T/tree2/DEBIAN/control"
+  dpkg-deb --build "$T/tree2" "$T/releases/foreign/n3xu5-foreign.deb" >/dev/null
+  nfpm package -f <(sed 's/^version: .*/version: "9999"/; s/^vendor: .*/vendor: n3xu5/' "$T/system-rpm.yaml") -p rpm -t "$T/releases/foreign/n3xu5-foreign.rpm" >/dev/null
+  echo y | "$HERE/publish.sh" foreign >/dev/null 2>&1 || true
+  [[ "$(find "$T/states/foreign" -name 'base-files_9999_all.deb' -o -name 'test-system-9999*' | wc -l)" = 3 ]] || die "no foreign package to try" )
+
+# Key 1 is lost. The stick has the spare, and nobody has to do anything.
+mkdir -m 700 "$T/spare" "$T/third"
+$GPG --homedir "$T/spare" --quiet --import "$T"/stick/*.asc
+release third 2027.1.20
+KEYRING="$T/spare" publish third >/dev/null; state spare
+
+# New keys and a new address, brought by the package n3xu5-repo itself. Key 1 is not good now.
+$GPG --homedir "$T/third" --quiet --quick-gen-key "n3xu5 packages, stable, key 3" ed25519 sign never 2>/dev/null
+mkdir -p "$T/new/packaging" "$T/new-keys"
+cp -R "$HERE" "$T/new/packaging/repo"
+sed -i 's/^version: .*/version: 1000/' "$T/new/packaging/repo/n3xu5-repo.yaml"
+cp "$T/keys/2.asc" "$T/new-keys/1.asc"
+gpg --homedir "$T/third" --armor --export >"$T/new-keys/2.asc"
+gpg --show-keys --with-colons "$T/keys/1.asc" | awk -F: '$1 == "fpr" { print $10 }' >"$T/new-keys/revoked"
+printf 'noproxy = "*.test"\nresolve = "packages.test:8080:%s"\nresolve = "moved.test:8080:%s"\n' "$number" "$number" >"$T/.curlrc"
+( HERE="$T/new/packaging/repo"; export KEYS="$T/new-keys" ADDRESS=http://moved.test:8080
+  release fourth 2027.1.27
+  KEYRING="$T/spare" publish fourth >/dev/null; state new-keys
+  release fifth 2027.2.3
+  KEYRING="$T/third" publish fifth >/dev/null; state moved )
+[[ "$(find "$T/site/apt" -name 'n3xu5_*_amd64.deb' | wc -l)" = 3 ]] || die "it keeps three versions"
+( export N3XU5_PACKAGES="$T/thief" KEYS="$T/keys" SEND_TO="$T/states/stolen-key-1/"
+  KEYRING="$T/signer/stable/gnupg" publish evil >/dev/null 2>&1 || true
+  [[ -n "$(find "$T/states/stolen-key-1" -name 'n3xu5_9999*')" ]] || die "no stolen key to try" )
+
+# ── Each system ──
+try() { # <system>
+  local system="$1" name site box out
+  name="n3xu5-test-$$-$(tr -c 'a-z0-9\n' - <<<"$system")"
+  site="$T/sites/$name"; mkdir -p "$site"
+  box="$name-client"
+  serve "$name" "$site"
+  docker run -d --name "$box" --network "$name" --label n3xu5-test="$$" -v "$HERE/test-client.sh:/test/client:ro" -v "$site:/test/site:ro" \
+    -v "$T/system.rpm:/test/system.rpm:ro" -v "$T/system.pkg.tar.zst:/test/system.pkg.tar.zst:ro" "$system" sleep 900 >/dev/null
+  # With REAL_DEPS the system also needs its own repositories.
+  [[ -z "${REAL_DEPS:-}" ]] || docker network connect bridge "$box"
+  person() { docker exec "$box" /test/client "$ADDRESS" "$@" 2>&1; }
+  must() { out="$(person "$@")" || die "$system, $*: $out"; }
+  version() { docker exec "$box" /test/client "$ADDRESS" version "$1" 2>/dev/null || true; }
+  has() { [[ "$(version "$2")" = "$1" ]] || die "$system has $2 $(version "$2") and not $1, after $3: $out"; }
+
+  [[ -n "${REAL_DEPS:-}" ]] && must real || must alone
+  show first "$site"; must add; must install
+  has 2027.1.6 n3xu5 "the installation"
+  docker exec "$box" n3xu5 --version >/dev/null || die "$system: the app does not run"
+  for bad in intruder unsigned old-signature expired changed-package; do
+    [[ "$bad" != expired || "$system" =~ debian|ubuntu|kali ]] || continue # only apt has an end date
+    show "$bad" "$site"; out="$(person upgrade)" && [[ "$bad" = changed-package ]] && die "$system takes a changed package with no word: $out"
+    has 2027.1.6 n3xu5 "$bad"
+  done
+  show second "$site"; must upgrade; has 2027.1.13 n3xu5 "a normal update"
+  show first "$site"; out="$(person upgrade)" || true; has 2027.1.13 n3xu5 "an old copy of the lists"
+  if [[ "$system" != archlinux* ]]; then
+    show foreign "$site"; out="$(person upgrade)" || true
+    for part in base-files test-system; do [[ "$(version $part)" != 9999* ]] || die "$system takes a part of the system from us"; done
+  fi
+  show spare "$site"; must upgrade; has 2027.1.20 n3xu5 "the spare key"
+  show new-keys "$site"; must upgrade; has 2027.1.27 n3xu5 "the new keys"; has 1000 n3xu5-repo "the new keys"
+  show moved "$site"; must upgrade; has 2027.2.3 n3xu5 "the new address"
+  docker exec "$box" grep -rqs "^[A-Za-z ]*[:=].*moved.test" /etc/apt /etc/yum.repos.d /etc/pacman.d || die "$system: the old address"
+  must forget "$(tail -c 9 "$T/new-keys/revoked" | tr 'A-F' 'a-f')"
+  show stolen-key-1 "$site"; out="$(person upgrade)" || true; has 2027.2.3 n3xu5 "a stolen key that we removed"
+  must remove
+  [[ -z "$(docker exec "$box" sh -c 'ls -d /etc/*/*/n3xu5* /etc/pacman.d/n3xu5* 2>/dev/null')" ]] || die "$system: something stays after it is removed"
+  echo "ok: $system"
+}
+echo "── clean systems"
+mkdir "$T/sites"
+pids=()
+for system in "${SYSTEMS[@]}"; do try "$system" & pids+=($!); done
+bad=0
+for pid in "${pids[@]}"; do wait "$pid" || bad=1; done
+[[ "$bad" = 0 ]] || die "see above"
+echo "all passed"

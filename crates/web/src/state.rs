@@ -144,6 +144,7 @@ const RESERVED_HANDLES: &[&str] = &[
     "noreply",
     "openpgpkey",
     "operator",
+    "packages",
     "pop",
     "portal",
     "postmaster",

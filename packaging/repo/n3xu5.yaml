@@ -1,0 +1,35 @@
+# The desktop app for systems with .rpm files and for Arch, from the same files that are in the .deb.
+name: n3xu5
+version: ${VERSION}
+version_schema: none
+arch: ${ARCH}
+maintainer: n3xu5
+vendor: n3xu5 # zypper keeps a package with its vendor, so ours never replace a part of the system
+homepage: https://n3xu5.art
+license: MIT OR Apache-2.0
+description: |-
+  Your n3xu5 mail, calendar and files
+  One window for mail, calendar and files on n3xu5. They are opened on this
+  computer, with keys that stay on it.
+contents:
+  - { src: tree, dst: /, type: tree }
+overrides:
+  rpm:
+    # By the name of the library, because Fedora and openSUSE give the packages different names.
+    depends:
+      - libc.so.6(GLIBC_2.35)(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libEGL.so.1()(64bit)
+      - libGL.so.1()(64bit)
+      - libX11.so.6()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libXcursor.so.1()(64bit)
+      - libXi.so.6()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libwayland-client.so.0()(64bit)
+    recommends: [xdg-utils, xdg-desktop-portal]
+  archlinux:
+    depends: [glibc, gcc-libs, libglvnd, libx11, libxcursor, libxi, libxkbcommon, libxkbcommon-x11, wayland]
+archlinux:
+  packager: n3xu5

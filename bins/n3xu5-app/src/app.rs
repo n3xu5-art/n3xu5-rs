@@ -417,7 +417,11 @@ impl App {
             Ask::Letter(id) if self.mail.chosen == Some(*id) => self.close_letter(),
             // A letter hidden or marked before the server agreed is put back as it is there.
             Ask::Mark(..) => self.look_at_mail(),
-            Ask::Upload(_, _, progress) | Ask::Download(_, _, progress) => {
+            Ask::Upload(_, _, progress) | Ask::Download(_, progress) => {
+                // The parts that went up show as a file that isn't finished.
+                if matches!(ask, Ask::Upload(..)) && self.files.drive.is_some() {
+                    self.ask(Ask::Drive);
+                }
                 if progress.stopped() {
                     self.end_transfer(ask);
                     return;
@@ -749,9 +753,11 @@ impl App {
         let Some(drive) = &self.files.drive else {
             return Vec::new();
         };
-        let now = match item {
-            Item::Folder(id) => drive.folders.iter().find(|f| f.id == id).map(|f| f.parent),
-            Item::File(id) => drive.files.iter().find(|f| f.id == id).map(|f| f.folder),
+        let mut files = drive.files.iter();
+        let now = match (files.find(|f| f.item() == item), item) {
+            (Some(f), _) => Some(f.folder),
+            (None, Item::Folder(id)) => drive.folders.iter().find(|f| f.id == id).map(|f| f.parent),
+            (None, Item::File(_)) => None,
         };
         let mut out = Vec::new();
         let mut stack: Vec<(Option<i64>, String)> = vec![(None, String::new())];
@@ -782,8 +788,8 @@ impl App {
 
     pub fn download(&mut self, file: &File) {
         let name = shown_name(&file.name);
-        let progress = self.transfer(name.clone(), false);
-        self.ask(Ask::Download(file.id, name, progress));
+        let progress = self.transfer(name, false);
+        self.ask(Ask::Download(file.clone(), progress));
     }
 
     fn transfer(&mut self, name: String, up: bool) -> Arc<Progress> {
@@ -800,7 +806,7 @@ impl App {
     }
 
     fn end_transfer(&mut self, ask: &Ask) -> String {
-        let (Ask::Upload(_, _, progress) | Ask::Download(_, _, progress)) = ask else {
+        let (Ask::Upload(_, _, progress) | Ask::Download(_, progress)) = ask else {
             return String::new();
         };
         let list = &mut self.files.transfers;

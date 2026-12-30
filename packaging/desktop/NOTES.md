@@ -1,7 +1,8 @@
 n3xu5 for your computer: mail, calendar and files in one window. Your computer opens them with your keys, and the
 keys stay on it.
 
-**This is an early version.** Keep a copy of files that you cannot lose. A file can have 100 MB at this time.
+**This is an early version.** Keep a copy of files that you cannot lose. A browser shows a file larger than 96 MB as
+a folder of parts, so open it with the app.
 
 You need a n3xu5 account. Open your mail in a browser one time before you use the app, because the browser makes
 your keys.

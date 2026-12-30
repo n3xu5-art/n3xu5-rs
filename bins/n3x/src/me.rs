@@ -108,7 +108,11 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             let drive = unlocked(&eps, keep)?.drive()?;
             for f in drive.files.into_iter().filter(|f| !f.trashed) {
                 let name = f.name.unwrap_or_else(|| "(unreadable)".into());
-                println!("{} {} {}", f.id, f.size, printable(&name));
+                // A file in parts is a folder to the server, so its number is not a file's.
+                let id = f
+                    .parts
+                    .map_or_else(|| f.id.to_string(), |_| "(desktop app)".into());
+                println!("{id} {} {}", f.size, printable(&name));
             }
             Ok(())
         }

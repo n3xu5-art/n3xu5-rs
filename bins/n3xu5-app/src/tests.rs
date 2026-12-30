@@ -154,6 +154,7 @@ fn drive() -> Drive {
         size: 1000,
         uploaded_at: at(DAY, 9),
         trashed,
+        parts: None,
     };
     Drive {
         folders: vec![
@@ -592,6 +593,36 @@ fn a_folder_made_renamed_and_moved() {
 }
 
 #[test]
+fn a_file_in_parts_is_a_file_in_the_window() {
+    let mut w = home();
+    let mut drive = drive();
+    // Its number is a folder's, so a file can have the same one.
+    drive.files.push(File {
+        id: 10,
+        folder: Some(1),
+        name: Some("film.mkv".to_string()),
+        size: 3_000_000_000,
+        uploaded_at: at(DAY, 9),
+        trashed: false,
+        parts: Some(Default::default()),
+    });
+    answer(&mut w, Ask::Drive, Answer::Drive(drive));
+    tab(&mut w, Tab::Files);
+    press(&mut w, "Folder. photos");
+    assert!(says(&w, "File. film.mkv. 3.0 GB. Not finished"));
+    press(&mut w, "File. film.mkv. 3.0 GB. Not finished");
+    assert!(
+        matches!(&asked(&mut w)[..], [Ask::Download(f, _)] if f.item() == Item::Folder(10)),
+        "a press downloads it and does not open a folder"
+    );
+    let places = w.state().places(Item::Folder(10));
+    assert!(places.iter().all(|(id, _)| *id != Some(1)), "{places:?}");
+    press(&mut w, "More for film.mkv");
+    press(&mut w, "Move to trash");
+    assert_eq!(names(&asked(&mut w)), ["Trash(Folder(10))"]);
+}
+
+#[test]
 fn the_trash_shows_a_folder_and_not_what_went_with_it() {
     let mut w = home();
     tab(&mut w, Tab::Files);
@@ -622,13 +653,15 @@ fn a_transfer_shows_how_far_it_is_and_stops() {
     let Ask::Upload(_, _, progress) = &up[0] else {
         unreachable!()
     };
-    assert!(progress.stopped());
+    assert!(progress.stopped() && says(&w, "a.bin stops"));
     refuse(
         &mut w,
         up[0].clone(),
         Trouble::Said("You stopped it.".into()),
     );
     assert!(!says(&w, "a.bin"), "what they stopped is not a failure");
+    // The parts that are there show.
+    assert_eq!(names(&asked(&mut w)), ["Drive"]);
     refuse(
         &mut w,
         up[1].clone(),

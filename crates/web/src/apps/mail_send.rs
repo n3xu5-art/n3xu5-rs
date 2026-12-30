@@ -16,12 +16,13 @@
 //!   address as Reply-To and named in the display name, exactly as the reference does.
 //! - **WKD only to public addresses.** On Cloudflare a lookup couldn't reach anything private;
 //!   on the VPS a member-chosen domain could aim at the internal network. So the domain must
-//!   be a dotted DNS name (no IP literal, no port), fetched over HTTPS with `crate::net`'s
-//!   client, which resolves it itself and connects only to public addresses (a name pointed
+//!   be a dotted DNS name (no IP literal, no port), fetched over HTTPS with `crate::net`,
+//!   which resolves it itself and connects only to public addresses (a name pointed
 //!   at `127.0.0.1` or the tailnet gets nothing). Test mode makes no lookups, as the
 //!   reference's harness blocks every outbound fetch.
 
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -46,6 +47,7 @@ use crate::error::AppError;
 use crate::idp::origin_ok;
 use crate::incoming::{Form, Stop};
 use crate::mailer::{Attachment, Message};
+use crate::net::{Ask, Ours, Outside};
 use crate::ratelimit::Bucket;
 use crate::session::Session;
 use crate::state::AppState;
@@ -126,62 +128,10 @@ fn wkd_hash(localpart: &str) -> String {
     out
 }
 
-/// A dotted DNS name: no IP literal, no port, nothing that could aim at the internal network.
-fn public_dns_name(d: &str) -> bool {
-    let labels: Vec<&str> = d.split('.').collect();
-    d.len() <= 253
-        && labels.len() >= 2
-        && labels.iter().all(|l| {
-            (1..=63).contains(&l.len())
-                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                && !l.starts_with('-')
-                && !l.ends_with('-')
-        })
-        && labels
-            .last()
-            .is_some_and(|tld| tld.bytes().any(|b| b.is_ascii_alphabetic()))
-}
-
 /// A WKD response body is read with a cap (audit 2026-11-11 §3.6): a real key is a few KiB,
 /// so anything near a mebibyte isn't one, and the lookup fetches from a domain the member
 /// chose.
 const WKD_MAX: usize = 1 << 20;
-
-/// A body read chunk by chunk: `Some(Ok(bytes))` per chunk, `Some(Err(_))` on failure, `None`
-/// at the end. [`WkdBody`] wraps `reqwest`'s `Response::chunk()`; tests feed anything.
-trait WkdChunks {
-    async fn next_chunk(&mut self) -> Option<Result<Bytes, ()>>;
-}
-
-struct WkdBody<'a>(&'a mut reqwest::Response);
-
-impl WkdChunks for WkdBody<'_> {
-    async fn next_chunk(&mut self) -> Option<Result<Bytes, ()>> {
-        match self.0.chunk().await {
-            Ok(Some(b)) => Some(Ok(b)),
-            Ok(None) => None,
-            Err(_) => Some(Err(())),
-        }
-    }
-}
-
-/// Reads the body capped at `max` bytes. Over the cap, or on any chunk error, it's `None`:
-/// the lookup fails like any other (audit 2026-11-11 §3.6).
-async fn wkd_capped(mut src: impl WkdChunks, max: usize) -> Option<Vec<u8>> {
-    let mut buf = Vec::new();
-    loop {
-        match src.next_chunk().await {
-            Some(Ok(chunk)) => {
-                if buf.len().saturating_add(chunk.len()) > max {
-                    return None;
-                }
-                buf.extend_from_slice(&chunk);
-            }
-            Some(Err(())) => return None,
-            None => return Some(buf),
-        }
-    }
-}
 
 /// The `to` field is exactly one address: no separators or whitespace, one `@` with text on
 /// both sides (audit 2026-11-11 §3.7). Anything else would hand the relay more than one
@@ -235,7 +185,7 @@ async fn recipient_keys(
     else {
         return Ok((Vec::new(), is_crew));
     };
-    if state.0.config.test_mode || !public_dns_name(domain) {
+    if state.0.config.test_mode || !crate::net::public_dns_name(domain) {
         return Ok((Vec::new(), is_crew));
     }
     let url = format!(
@@ -244,13 +194,12 @@ async fn recipient_keys(
         super::encode_uri_component(local)
     );
     let fetched = async {
-        let client = crate::net::public_client(std::time::Duration::from_secs(10)).ok()?;
-        let mut res = client.get(url).send().await.ok()?;
-        if !res.status().is_success() {
-            return None;
-        }
-        let bytes = wkd_capped(WkdBody(&mut res), WKD_MAX).await?;
-        Cert::from_bytes(&bytes).ok()
+        let outside = Outside::new(Ours::default(), "n3xu5").ok()?;
+        let ask = Ask::new(0, WKD_MAX);
+        // Shorter than a feed gets: somebody waits for this page.
+        let page = tokio::time::timeout(Duration::from_secs(10), outside.read(&url, &ask));
+        let page = page.await.ok()?.ok()?;
+        Cert::from_bytes(&page.body).ok()
     }
     .await;
     Ok((fetched.into_iter().collect(), is_crew))
@@ -1272,43 +1221,6 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
-    async fn the_wkd_reader_stops_at_the_cap_and_on_errors() {
-        fn chunks(v: Vec<Result<Vec<u8>, ()>>) -> impl WkdChunks {
-            struct T(std::vec::IntoIter<Result<Vec<u8>, ()>>);
-            impl WkdChunks for T {
-                async fn next_chunk(&mut self) -> Option<Result<Bytes, ()>> {
-                    self.0.next().map(|r| r.map(Bytes::from))
-                }
-            }
-            T(v.into_iter())
-        }
-        let kib = |n: usize| vec![0u8; n];
-        // Exactly at the cap is fine; one byte over is not.
-        assert_eq!(
-            wkd_capped(chunks(vec![Ok(kib(64)), Ok(kib(WKD_MAX - 64))]), WKD_MAX)
-                .await
-                .unwrap()
-                .len(),
-            WKD_MAX
-        );
-        assert!(
-            wkd_capped(chunks(vec![Ok(kib(64)), Ok(kib(WKD_MAX - 63))]), WKD_MAX)
-                .await
-                .is_none()
-        );
-        assert!(wkd_capped(chunks(vec![Err(())]), WKD_MAX).await.is_none());
-        assert!(
-            wkd_capped(chunks(vec![Ok(kib(10)), Err(()), Ok(kib(10))]), WKD_MAX)
-                .await
-                .is_none()
-        );
-        assert_eq!(
-            wkd_capped(chunks(vec![]), WKD_MAX).await.unwrap(),
-            Vec::<u8>::new()
-        );
-    }
-
     #[test]
     fn the_attachment_stash_is_bounded_per_member_and_in_total() {
         let file = |n: u64| {
@@ -1338,25 +1250,5 @@ mod tests {
     fn wkd_hash_matches_the_spec_example() {
         // draft-koch-openpgp-webkey-service: "Joe.Doe" → iy9q119eutrkn8s1mk4r39qejnbu3n5q
         assert_eq!(wkd_hash("Joe.Doe"), "iy9q119eutrkn8s1mk4r39qejnbu3n5q");
-    }
-
-    #[test]
-    fn only_public_dns_names_get_a_wkd_lookup() {
-        for ok in ["example.org", "mail.example.co.uk", "xn--bcher-kva.example"] {
-            assert!(public_dns_name(ok), "{ok}");
-        }
-        for bad in [
-            "localhost",
-            "gitea",
-            "127.0.0.1",
-            "[::1]",
-            "example.org:8443",
-            "a/b.example",
-            "-x.example",
-            "example.123",
-            "",
-        ] {
-            assert!(!public_dns_name(bad), "{bad}");
-        }
     }
 }

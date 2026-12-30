@@ -186,10 +186,11 @@ enum StoreCmd {
         /// How many files to open.
         #[arg(long, default_value_t = 5)]
         sample: u32,
-        /// Hide the objects that no row names. After a restore these are the files sent since that
-        /// backup, which nobody can open any more.
-        #[arg(long)]
-        hide_strangers: bool,
+        /// Hide the objects that no row names, if there are exactly this many. After a restore these
+        /// are the files sent since that backup, and only a newer database can open them. Never use
+        /// it with a copy of the database: beside an old one, members' new files have no row either.
+        #[arg(long, value_name = "COUNT")]
+        hide_strangers: Option<usize>,
     },
     /// Try the bucket and its key with an object of our own. No member's file is touched.
     Try,

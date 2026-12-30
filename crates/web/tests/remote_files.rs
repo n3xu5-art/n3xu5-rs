@@ -551,6 +551,12 @@ async fn a_restored_backup_keeps_the_files_that_were_on_their_way() {
         .await
         .unwrap();
     b2.bin.lock().unwrap().objects.remove(&name);
+    // Before any turn, too: a copy that may only read never has one.
+    assert!(download(&b, "bob", id).await.2 == file(1, 1000));
+    let (status, ..) = download(&b, "bob", lost).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let found = check(&b, 0).await;
+    assert_eq!((found.files, found.missing), (2, vec![name]));
     let done = turn(&b.state).await.unwrap();
     assert_eq!((done.moved, done.failed), (0, 1));
     assert!(download(&b, "bob", id).await.2 == file(1, 1000));
@@ -560,6 +566,48 @@ async fn a_restored_backup_keeps_the_files_that_were_on_their_way() {
         "its key is kept, in case"
     );
     assert_eq!(shown_and_hidden(&b2), (1, 0));
+}
+
+/// The backup was made between the check and the delete here, and the bucket has hidden the object since.
+#[tokio::test]
+async fn a_restored_backup_keeps_its_own_copy_if_the_bucket_has_none() {
+    for home in ["", "home = \"server\""] {
+        for state in ["both", "there"] {
+            let b2 = FakeB2::start().await;
+            let b = with_bucket(&b2, "", false).await;
+            let id = upload(&b, "bob", "", &file(1, 1000)).await;
+            turn(&b.state).await.unwrap();
+            let key = Key::parse(&key_of(&b, id).await).unwrap();
+            let store = b.state.store().await;
+            store
+                .put(Namespace::Files, &key, file(1, 1000).into())
+                .await
+                .unwrap();
+            sqlx::query("UPDATE remote_objects SET state = ?")
+                .bind(state)
+                .execute(&b.state.db().await)
+                .await
+                .unwrap();
+            b2.bin.lock().unwrap().objects.clear();
+            let new = restarted(&b, &b2, home, false).await;
+            let whole = async |when: &str| {
+                let got = download(&new, "bob", id).await.2;
+                assert!(got == file(1, 1000), "{home} {state} {when}");
+            };
+            // An answer that says nothing about the object is no reason to delete either copy.
+            b2.fail(Method::GET, Fault::Status(403));
+            let _ = turn(&new.state).await;
+            whole("while the bucket refuses").await;
+            b2.bin.lock().unwrap().faults.clear();
+            for _ in 0..2 {
+                assert_eq!(moved(&new).await / 2, 0);
+                whole("after").await;
+            }
+            if !home.is_empty() {
+                assert!(states(&new).await.is_empty(), "{state}");
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -626,8 +674,20 @@ async fn a_deleted_files_key_is_nowhere_on_the_disk() {
         })
     };
     assert!(on_disk());
+    // Someone reads the database, as the nightly backup does, so its log can't start afresh.
+    let db = b.state.db().await;
+    let mut reader = db.begin().await.unwrap();
+    let _: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&mut *reader)
+        .await
+        .unwrap();
     delete(&b, "bob", id).await;
     turn(&b.state).await.unwrap();
+    assert!(on_disk(), "the reader holds it");
+    reader.rollback().await.unwrap();
+    // A bucket that refuses doesn't keep the key alive either.
+    b2.fail(Method::DELETE, Fault::Status(403));
+    let _ = turn(&b.state).await;
     assert!(!on_disk());
 }
 
@@ -833,7 +893,8 @@ async fn a_server_that_lost_its_bucket_setting_or_key_does_not_start() {
 
 async fn check(b: &Box, sample: u32) -> remote_files::Checked {
     let remote = b.state.0.remote.as_ref().unwrap();
-    remote_files::check(&b.state.db().await, &b.state.0.seal, remote, sample)
+    let (db, store) = (b.state.db().await, b.state.store().await);
+    remote_files::check(&db, &store, &b.state.0.seal, remote, sample)
         .await
         .unwrap()
 }

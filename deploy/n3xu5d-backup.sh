@@ -12,7 +12,8 @@
 #   MANIFEST     date, image id, and how many migrations the database has
 # Members' files that are in a bucket (docs/design/STORAGE.md) aren't in it, but the only keys to them
 # are: in the database, sealed with seal.key. After the upload, `n3x store check` compares that bucket
-# with the database, and a missing file fails the backup like any other fault.
+# with the database. Its result is a line in the log, which n3xu5d-watch.sh reads: a file that is missing
+# there must not hide that a later backup failed.
 #
 #   n3xu5d-backup.sh              nightly: hot snapshot inside the running container
 #   n3xu5d-backup.sh --stopped    before a deploy, with the container already stopped: a cold
@@ -51,6 +52,21 @@ copy_objects() {
       || [ $? -eq 1 ]; } | tar -C "$TMP/n3xu5d" --numeric-owner -xpf -
 }
 
+# How many files the copied database has that are neither in the copied objects nor in the bucket.
+unkept() {
+  python3 -I - "$TMP/n3xu5d" <<'PY'
+import os, sqlite3, sys
+at = sys.argv[1]
+db = sqlite3.connect(f"file:{at}/n3xu5.db?mode=ro", uri=True)
+tables = {n for (n,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+moved = set()
+if "remote_objects" in tables:
+    moved = {k for (k,) in db.execute("SELECT store_key FROM remote_objects WHERE state != 'gone'")}
+files = [k for t in ("user_files", "group_files") if t in tables for (k,) in db.execute(f"SELECT r2_key FROM {t}")]
+print(sum(k not in moved and not os.path.exists(f"{at}/objects/files/{k}") for k in files))
+PY
+}
+
 mkdir -p "$TMP/n3xu5d"
 # Before the database, and what came meanwhile after it: a file that moves to the bucket while this runs
 # is then in the objects or, by its row, in the database. The other way round it could be in neither.
@@ -59,12 +75,18 @@ copy_objects
 if [ "$MODE" = hot ]; then
   docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -qx true \
     || fail "$CONTAINER isn't running (use --stopped for a cold copy)"
-  # Written by n3xu5d's own user inside its own data mount, so nothing on the host can end up
-  # owning the database's files.
-  out=$(docker exec "$CONTAINER" n3x db snapshot --db /data/n3xu5.db --out "/data/.snapshot-$STAMP.db") \
-    || fail "n3x db snapshot failed"
-  MIGRATIONS=${out#ok }
-  mv "$HOTCOPY" "$TMP/n3xu5d/n3xu5.db"
+  # Twice at most: a file that came after the first copy and moved to the bucket after the database's is
+  # in neither, and the second database knows where it went.
+  for _ in 1 2; do
+    # Written by n3xu5d's own user inside its own data mount, so nothing on the host can end up
+    # owning the database's files.
+    out=$(docker exec "$CONTAINER" n3x db snapshot --db /data/n3xu5.db --out "/data/.snapshot-$STAMP.db") \
+      || fail "n3x db snapshot failed"
+    MIGRATIONS=${out#ok }
+    mv "$HOTCOPY" "$TMP/n3xu5d/n3xu5.db"
+    copy_objects --newer-mtime="$STARTED"
+    [ "$(unkept)" != 0 ] || break
+  done
   IMAGE=$(docker inspect -f '{{.Image}}' "$CONTAINER")
 else
   if docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -qx true; then
@@ -81,7 +103,8 @@ print(c.execute("SELECT COUNT(*) FROM _sqlx_migrations WHERE success").fetchone(
   IMAGE=$(docker inspect -f '{{.Image}}' "$CONTAINER" 2>/dev/null || echo unknown)
 fi
 
-copy_objects --newer-mtime="$STARTED"
+UNKEPT=$(unkept)
+[ "$UNKEPT" = 0 ] || log "WARNING: $UNKEPT files have a row, but aren't on the disk or in the bucket"
 cp -a "$ROOT/keys" "$TMP/n3xu5d/keys"
 cp -p "$ROOT/config.toml" "$TMP/n3xu5d/config.toml"
 printf 'date %s\nmode %s\nimage %s\nmigrations %s\n' "$STAMP" "$MODE" "$IMAGE" "$MIGRATIONS" \
@@ -121,8 +144,8 @@ if [ -d "$SNAPDIR" ]; then
   find "$SNAPDIR" -mindepth 1 -maxdepth 1 -type f -mtime +13 -print -delete \
     | while read -r old; do log "pruned $old"; done
 fi
-if [ "$MODE" = hot ] && grep -q '^\[files\.remote\]' "$ROOT/config.toml"; then
-  checked=$(docker exec "$CONTAINER" n3x store check) || fail "members' files in the bucket: $checked"
-  log "bucket: $(head -1 <<<"$checked")"
-fi
 log "success"
+if [ "$MODE" = hot ] && grep -q '^\[files\.remote\]' "$ROOT/config.toml"; then
+  if checked=$(docker exec "$CONTAINER" n3x store check 2>&1); then went=ok; else went=FAILED; fi
+  log "bucket $went: $(head -1 <<<"$checked")"
+fi

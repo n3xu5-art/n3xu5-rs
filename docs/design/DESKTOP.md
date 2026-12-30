@@ -97,6 +97,9 @@ who want to check: `gh attestation verify <file> -R n3xu5-art/n3xu5-rs`.
 
 The workflow makes a **draft** release, tagged with the date. It never publishes. Nova publishes, or says yes to it.
 
+Each download has the licence texts of its libraries and fonts in it (`LICENSES.txt`, from
+`packaging/desktop/licences.py`).
+
 The icon is a globe from Health Icons, public domain (CC0). It stands in until a person makes a mark for n3xu5.
 
 ## 4. Big files: a folder of parts and a list

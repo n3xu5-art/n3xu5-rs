@@ -45,7 +45,7 @@ Each line is one small pull request or a short row of them. Do them in this orde
 | **D-4** | **A download page on n3xu5**, with a link from the home page, mail, Drive and the calendar. It goes live on a deploy day. | find it |
 | **D-5** | Sealed calendars in the app: read, add, change. | keep private events private |
 | **D-6** | **Big files** (§4): a file goes in parts, a break continues where it stopped, and memory use stays small. | send a file of many GB |
-| **D-7** | Room for 2 TB: the sealed remote store (`STORAGE.md`), then a quota for each member that the operator can set. | keep 2 TB |
+| **D-7** | Room for 2 TB. **Not this work:** rows 89 (#148, uploads go to disk) and 90 (#150, sealed files in B2) do the server side. The app uses what they give. | keep 2 TB |
 | **D-8** | Folder sync, on top of D-6. | work in a normal folder |
 | **D-9** | Sent mail, files in letters, import, sessions that last longer on a member's own computer, and keys made in the app. | leave Proton |
 
@@ -84,6 +84,4 @@ This is cryptography. A separate reviewer reads it before it merges (`AGENTS.md`
 
 ## 5. Decisions for Nova
 
-- **The price of 2 TB.** Backblaze B2 asks $6.95 for each TB in a month (read 2026-12-30), so 2 TB costs
-  n3xu5 about $13.90 each month before backups. A free or cheap account of that size loses money.
-- **D-7 needs a new B2 bucket and key.** Only Nova can make them.
+None now. The price of 2 TB and the new B2 bucket are in the storage design (#150, `STORAGE.md` §7 and §8).

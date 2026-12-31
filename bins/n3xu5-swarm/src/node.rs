@@ -2,25 +2,27 @@
 //!
 //! It answers only packets from an address that the meeting point named in the last two minutes, and it understands one
 //! request ([`Request`]). A file that goes from the signed list goes from the node too, in [`Rules::list`] at most.
+//!
+//! It runs in the worker, so all that it writes is in the folder of the worker, also what it believes of the list
+//! ([`Trust`]). A broken worker can damage that: then this node gives bad files, and each app throws them away.
 
 use std::collections::HashMap;
 use std::io::{Read as _, Seek as _, SeekFrom};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use n3xu5_release::{File, List, Site, Trust};
-use n3xu5_swarm_base::folder::{Folder, Status};
-use n3xu5_swarm_base::gate::{Bucket, Wait};
+use n3xu5_swarm_base::gate::{Bucket, Month};
 use n3xu5_swarm_base::quic::{self, Failure, Identity, SILENT};
 use n3xu5_swarm_base::unhex;
 use n3xu5_swarm_base::wire::{MEET, Meeting, PIECES, Request, Say, Token};
 use quinn::{Connection, Endpoint, Incoming, RecvStream, SendStream};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::watch;
 
-use crate::order::{Order, Work};
+use crate::order::{Order, Start, Tell, Word, Work, got};
 
 const TRUST: &str = "trust.json";
 const FILES: &str = "files";
@@ -30,7 +32,10 @@ const PEOPLE: usize = 4;
 const COMES: Duration = Duration::from_secs(120);
 /// Waiting for a request, and for the full answer.
 const ASKS: Duration = Duration::from_secs(10);
-const PIECE_TIME: Duration = Duration::from_secs(300);
+/// A guest waits 20 seconds for a piece, and then goes to our server.
+const PIECE_TIME: Duration = Duration::from_secs(30);
+/// For one guest, so that nobody sits here for ever.
+const VISIT: Duration = Duration::from_secs(600);
 const CHUNK: usize = 8 * 1024;
 
 /// The times of the node. A test has shorter ones.
@@ -48,11 +53,25 @@ pub struct Rules {
 impl Rules {
     pub fn new(can_meet: fn(Ipv4Addr) -> bool) -> Rules {
         Rules {
-            list: Duration::from_secs(60 * 60),
+            // With the time to read it, one hour at most.
+            list: Duration::from_secs(55 * 60),
             stale: Duration::from_secs(24 * 60 * 60),
             again: Duration::from_secs(60),
             can_meet,
         }
+    }
+}
+
+/// Time that also goes on while the computer sleeps, and that a clock which goes back does not stop.
+struct Since(Instant, SystemTime);
+
+impl Since {
+    fn now() -> Since {
+        Since(Instant::now(), SystemTime::now())
+    }
+
+    fn is(&self, time: Duration) -> bool {
+        self.0.elapsed() >= time || self.1.elapsed().is_ok_and(|e| e >= time)
     }
 }
 
@@ -64,7 +83,7 @@ fn seconds() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
-fn month() -> String {
+pub(crate) fn month() -> String {
     jiff::ZonedDateTime::now().strftime("%Y-%m").to_string()
 }
 
@@ -76,70 +95,97 @@ struct Shelf {
 }
 
 struct Shared {
-    folder: Folder,
+    folder: PathBuf,
+    site: Site,
     speed: u32,
     most: u64,
+    disk: u64,
     rules: Rules,
+    /// The newest good list.
+    list: watch::Sender<Option<Arc<List>>>,
+    /// The number of the list whose files are on the shelf, for the meeting point. 0 is "no visitors".
+    ready: watch::Sender<u64>,
     shelf: Mutex<Shelf>,
     /// Who may come: the address, the token, and until when.
     guests: Mutex<Vec<(Ipv4Addr, Token, Instant)>>,
+    /// Who is here. One for each address.
+    here: Mutex<Vec<IpAddr>>,
     bucket: Mutex<Bucket>,
-    month: Mutex<()>,
-    people: AtomicU32,
+    month: Mutex<Month>,
+    /// Sent to guests, and all that moved.
     sent: AtomicU64,
+    moved: AtomicU64,
 }
 
 impl Shared {
-    /// Count bytes of this month before they move. `false` at the limit of the owner, or when the folder is gone.
+    /// Count bytes of this month before they move. `false` at the limit of the owner.
     fn count(&self, bytes: u64) -> bool {
-        let _one = held(&self.month);
-        let month = month();
-        self.folder.month().used(&month) + bytes <= self.most
-            && self.folder.count(&month, bytes).is_ok()
+        let mut used = held(&self.month);
+        let now = month();
+        if used.used(&now).saturating_add(bytes) > self.most {
+            return false;
+        }
+        *used = used.with(&now, bytes);
+        self.moved.fetch_add(bytes, Ordering::Relaxed);
+        true
+    }
+
+    /// Say it only when it changes, because each change is a new connection to the meeting point.
+    fn is_ready(&self, list: u64) {
+        self.ready
+            .send_if_modified(|before| std::mem::replace(before, list) != list);
+    }
+
+    fn is_newest(&self, list: &List) -> bool {
+        let newest = self.list.borrow();
+        newest.as_ref().is_some_and(|n| n.number == list.number)
     }
 }
 
-/// Be a node until something ends this. It says nothing: the window reads its state from the folder.
-pub async fn node(order: &Order, rules: Rules) -> Result<(), Failure> {
+/// Be a node until something ends this.
+pub async fn node(start: &Start, rules: Rules, tell: &Tell) -> Result<(), Failure> {
+    let order = &start.order;
     let Work::Node { speed, month, disk } = order.work else {
         return Err("this is not an order for a node".into());
     };
     let me = Identity::new()?;
-    let socket = order.way.socket()?;
     let end = Endpoint::new(
         quinn::EndpointConfig::default(),
         Some(quic::server(&me, PIECES)?),
-        socket,
+        order.way.socket()?,
         Arc::new(quinn::TokioRuntime),
     )?;
+    let (o, s) = (order.clone(), start.server.clone());
     let shared = Arc::new(Shared {
-        folder: Folder::at(&order.folder),
+        folder: order.folder.clone(),
+        site: tokio::task::spawn_blocking(move || site(&o, &s)).await??,
         speed,
         most: month,
+        disk,
         rules,
+        list: watch::Sender::new(None),
+        ready: watch::Sender::new(0),
         shelf: Mutex::default(),
         guests: Mutex::default(),
+        here: Mutex::default(),
         bucket: Mutex::new(Bucket::new(Instant::now())),
-        month: Mutex::default(),
-        people: AtomicU32::new(0),
+        month: Mutex::new(start.used.clone()),
         sent: AtomicU64::new(0),
+        moved: AtomicU64::new(0),
     });
-    let (tell, list) = watch::channel(0);
     let id = me.id();
-    let work = async {
-        tokio::select! {
-            () = keep_files(&shared, order, disk, &tell) => {}
-            () = meet(&shared, order, &id, &end, list) => {}
-            () = open(&shared, &end) => {}
-            () = say_how_it_goes(&shared) => {}
-        }
-    };
-    work.await;
+    tokio::select! {
+        () = keep_the_list(&shared) => {}
+        () = keep_the_files(&shared) => {}
+        () = meet(&shared, order, &id, &end) => {}
+        () = open(&shared, &end) => {}
+        () = say_how_it_goes(&shared, tell) => {}
+    }
     end.close(0_u8.into(), b"");
     Ok(())
 }
 
-async fn say_how_it_goes(shared: &Arc<Shared>) {
+async fn say_how_it_goes(shared: &Arc<Shared>, tell: &Tell) {
     let mut before = 0;
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     // Over some seconds, because the pieces go in steps.
@@ -149,20 +195,19 @@ async fn say_how_it_goes(shared: &Arc<Shared>) {
         let sent = shared.sent.load(Ordering::Relaxed);
         speed = speed * 0.7 + (sent - before) as f64 * 8.0 / 1000.0 * 0.3;
         before = sent;
-        let (kept, ready) = {
+        let kept: u64 = {
             let shelf = held(&shared.shelf);
-            let sizes = shelf.files.values().map(|(_, f)| f.size);
-            (sizes.sum(), !shelf.files.is_empty())
+            shelf.files.values().map(|(_, f)| f.size).sum()
         };
-        let status = Status {
-            at: seconds(),
-            waits: (!ready).then_some(Wait::Server),
+        let word = Word::Now {
+            ready: kept > 0,
             speed: speed as u32,
-            people: shared.people.load(Ordering::Relaxed),
+            people: held(&shared.here).len() as u32,
             kept,
+            moved: shared.moved.load(Ordering::Relaxed),
         };
-        if shared.folder.set_status(&status).is_err() {
-            // The folder is gone, so the add-on is too.
+        // Without its folder, the add-on is gone.
+        if !tell(&word) || !shared.folder.is_dir() {
             return;
         }
     }
@@ -170,60 +215,90 @@ async fn say_how_it_goes(shared: &Arc<Shared>) {
 
 // ── the files ───────────────────────────────────────────────
 
-async fn keep_files(shared: &Arc<Shared>, order: &Order, disk: u64, tell: &watch::Sender<u64>) {
-    let mut good = Instant::now();
+/// Read the list at its time, whatever the files do, and first of all take away what is not in it any more.
+async fn keep_the_list(shared: &Arc<Shared>) {
+    let mut good = Since::now();
     loop {
-        let (s, o, t) = (shared.clone(), order.clone(), tell.clone());
-        let done = tokio::task::spawn_blocking(move || refresh(&s, &o, disk, &t)).await;
-        if matches!(done, Ok(Ok(()))) {
-            good = Instant::now();
-        } else if good.elapsed() >= shared.rules.stale {
-            *held(&shared.shelf) = Shelf::default();
-            tell.send_replace(0);
+        let read = Since::now();
+        let s = shared.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            let list = Arc::new(read_list(&s.folder, &s.site)?);
+            s.list.send_replace(Some(list.clone()));
+            take_away(&s, &list)
+        });
+        if matches!(done.await, Ok(Ok(()))) {
+            good = Since::now();
         }
-        tokio::time::sleep(shared.rules.list).await;
+        while !read.is(shared.rules.list) {
+            if good.is(shared.rules.stale) {
+                *held(&shared.shelf) = Shelf::default();
+                shared.is_ready(0);
+            }
+            tokio::time::sleep(shared.rules.list.min(Duration::from_secs(20))).await;
+        }
     }
 }
 
-/// Read the list, throw away what is not in it, and get what is new.
-fn refresh(
-    shared: &Shared,
-    order: &Order,
-    disk: u64,
-    tell: &watch::Sender<u64>,
-) -> Result<(), Failure> {
-    let folder = &shared.folder;
-    let site = site(order)?;
-    let list = read_list(folder, &site)?;
-    let all = folder.join(FILES);
-    // First throw away. `tell` ends the connection to the meeting point, which brings only computers with the same list.
+fn take_away(shared: &Shared, list: &List) -> Result<(), Failure> {
     {
         let mut shelf = held(&shared.shelf);
         let in_list = |hash: &[u8; 32]| list.files.iter().any(|f| unhex(&f.sha256) == Some(*hash));
         shelf.files.retain(|hash, _| in_list(hash));
+        // This ends the connection to the meeting point, which brings only computers with the same list.
         if shelf.list != list.number {
             shelf.list = 0;
-            tell.send_replace(0);
+            shared.is_ready(0);
         }
     }
-    make_dir(folder, &all)?;
+    let all = shared.folder.join(FILES);
+    match std::fs::create_dir(&all) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
+        _ => {}
+    }
     for entry in std::fs::read_dir(&all)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
+        // A download can go on now.
+        let name = name.strip_suffix(".part").unwrap_or(&name);
         if !list.files.iter().any(|f| f.sha256 == name) {
             std::fs::remove_file(entry.path())?;
         }
     }
-    let mut kept = 0;
-    let mut missing = None;
+    // What an app got from others one day before, and did not need any more.
     for file in &list.files {
-        if kept + file.size > disk {
-            continue;
+        let old = shared.folder.join(got(&file.name));
+        let age = std::fs::metadata(&old).and_then(|m| m.modified()).ok();
+        if age.is_some_and(|at| at.elapsed().is_ok_and(|e| e.as_secs() > 86_400)) {
+            std::fs::remove_file(old)?;
         }
+    }
+    Ok(())
+}
+
+async fn keep_the_files(shared: &Arc<Shared>) {
+    let mut lists = shared.list.subscribe();
+    while lists.changed().await.is_ok() {
+        let list = lists.borrow_and_update().clone();
+        let s = shared.clone();
+        if let Some(list) = list {
+            let _ = tokio::task::spawn_blocking(move || fill(&s, &list)).await;
+        }
+    }
+}
+
+/// Put the files of this list on the shelf, as many as the owner has room for.
+fn fill(shared: &Shared, list: &List) {
+    let mut kept = 0;
+    for file in &list.files {
         let Some(hash) = unhex(&file.sha256) else {
             continue;
         };
-        let at = all.join(&file.sha256);
+        let at = shared.folder.join(FILES).join(&file.sha256);
+        if kept + file.size > shared.disk {
+            held(&shared.shelf).files.remove(&hash);
+            let _ = std::fs::remove_file(&at);
+            continue;
+        }
         let known = held(&shared.shelf).files.contains_key(&hash);
         if !(known && at.exists()) && !file.is_at(&at) {
             // Its own download counts for the month of the owner too.
@@ -231,65 +306,70 @@ fn refresh(
             let stop = |done: u64| {
                 let next = (done + n3xu5_release::PIECE).min(file.size);
                 let before = counted.fetch_max(next, Ordering::Relaxed);
-                next > before && !shared.count(next - before) || !folder.exists()
+                next > before && !shared.count(next - before) || !shared.is_newest(list)
             };
-            if let Err(e) = site.save(&list, file, &at, stop) {
-                missing = Some(e);
+            if shared.site.save(list, file, &at, stop).is_err() {
                 continue;
             }
         }
         kept += file.size;
         let mut shelf = held(&shared.shelf);
+        // A newer list can be there since the download began, without this file.
+        if !shared.is_newest(list) {
+            return;
+        }
         shelf.files.insert(hash, (at, Arc::new(file.clone())));
     }
-    let ready = !held(&shared.shelf).files.is_empty();
-    if ready {
-        held(&shared.shelf).list = list.number;
-        tell.send_replace(list.number);
-    }
-    missing.map_or(Ok(()), |e| Err(e.into()))
-}
-
-/// Never the folder of the node itself: when that is gone, the add-on is gone.
-fn make_dir(folder: &Folder, dir: &Path) -> std::io::Result<()> {
-    if !folder.exists() {
-        return Err(std::io::ErrorKind::NotFound.into());
-    }
-    match std::fs::create_dir(dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(e),
-        _ => Ok(()),
+    let mut shelf = held(&shared.shelf);
+    if !shelf.files.is_empty() && shared.is_newest(list) {
+        shelf.list = list.number;
+        shared.is_ready(list.number);
     }
 }
 
 /// Our server, over the connection of the order.
-pub(crate) fn site(order: &Order) -> Result<Site, Failure> {
+pub(crate) fn site(order: &Order, server: &[IpAddr]) -> Result<Site, Failure> {
+    let (host, port) = host(&order.files).ok_or("this is not the address of a server")?;
+    let there: Vec<SocketAddr> = server.iter().map(|ip| (*ip, port).into()).collect();
     let way = order.way.clone();
     Ok(Site::new(&order.files, move |http| {
-        let http = http.local_address(IpAddr::V4(way.ip));
+        let http = http
+            .no_proxy()
+            .resolve_to_addrs(host, &there)
+            .local_address(IpAddr::V4(way.ip));
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let http = http.interface(&way.interface);
         http
     })?)
 }
 
-pub(crate) fn read_list(folder: &Folder, site: &Site) -> Result<List, Failure> {
-    let before = Trust::kept(std::fs::read(folder.join(TRUST)).ok().as_deref());
+/// The name and the port in the address of our server.
+pub(crate) fn host(files: &str) -> Option<(&str, u16)> {
+    let (scheme, rest) = files.split_once("://")?;
+    let host = rest.split('/').next()?;
+    match host.rsplit_once(':') {
+        Some((host, port)) => Some((host, port.parse().ok()?)),
+        None => Some((host, if scheme == "http" { 80 } else { 443 })),
+    }
+}
+
+pub(crate) fn read_list(folder: &Path, site: &Site) -> Result<List, Failure> {
+    let at = folder.join(TRUST);
+    let before = Trust::kept(std::fs::read(&at).ok().as_deref());
     let (list, trust) = before.read(&site.list()?, seconds())?;
     if trust != before {
-        folder.write(TRUST, &trust)?;
+        // In one step, and with a name of its own: a node and a `get` can do this at the same time.
+        let part = folder.join(format!("{TRUST}.{}", std::process::id()));
+        std::fs::write(&part, serde_json::to_vec(&trust)?)?;
+        std::fs::rename(part, at)?;
     }
     Ok(list)
 }
 
 // ── the meeting point ───────────────────────────────────────
 
-async fn meet(
-    shared: &Arc<Shared>,
-    order: &Order,
-    id: &str,
-    end: &Endpoint,
-    mut list: watch::Receiver<u64>,
-) {
+async fn meet(shared: &Arc<Shared>, order: &Order, id: &str, end: &Endpoint) {
+    let mut list = shared.ready.subscribe();
     loop {
         let number = *list.borrow_and_update();
         if number == 0 {
@@ -316,6 +396,9 @@ async fn at_the_meeting_point(
     end: &Endpoint,
     list: u64,
 ) -> Result<(), Failure> {
+    if !(shared.rules.can_meet)(*order.meet.at.ip()) {
+        return Err("the meeting point is not on the open internet".into());
+    }
     let config = quic::client(&order.meet.id, MEET)?;
     let there = end.connect_with(config, order.meet.at.into(), "n3xu5")?;
     let there = tokio::time::timeout(ASKS, there).await??;
@@ -362,27 +445,28 @@ impl Drop for Leave {
 // ── the guests ──────────────────────────────────────────────
 
 async fn open(shared: &Arc<Shared>, end: &Endpoint) {
-    let chairs = Arc::new(Semaphore::new(PEOPLE));
     while let Some(incoming) = end.accept().await {
         let from = incoming.remote_address().ip();
         let expected = |(ip, _, until): &(Ipv4Addr, Token, Instant)| {
             IpAddr::V4(*ip) == from && *until > Instant::now()
         };
         if !held(&shared.guests).iter().any(expected) {
-            // A stranger does not learn that something is here.
+            // A stranger gets no answer. Only a packet of another version of QUIC gets one, from the library: the versions.
             incoming.ignore();
             continue;
         }
-        let Ok(chair) = chairs.clone().try_acquire_owned() else {
-            incoming.refuse();
-            continue;
-        };
+        {
+            let mut here = held(&shared.here);
+            if here.len() >= PEOPLE || here.contains(&from) {
+                incoming.refuse();
+                continue;
+            }
+            here.push(from);
+        }
         let shared = shared.clone();
         tokio::spawn(async move {
-            shared.people.fetch_add(1, Ordering::Relaxed);
-            let _ = guest(&shared, incoming, from).await;
-            shared.people.fetch_sub(1, Ordering::Relaxed);
-            drop(chair);
+            let _ = tokio::time::timeout(VISIT, guest(&shared, incoming, from)).await;
+            held(&shared.here).retain(|ip| *ip != from);
         });
     }
 }
@@ -428,17 +512,18 @@ async fn give(shared: &Arc<Shared>, mut to: SendStream, asked: Request) -> Resul
         None => None,
     };
     let Some(piece) = piece else {
-        // Not here. The guest can ask for another one.
+        // A guest has the same list, so it asks for nothing that is not here.
         let _ = to.reset(1_u8.into());
-        return Ok(());
+        return Err("this is not here".into());
     };
-    // The packets around the bytes are approximately 4%.
-    if !shared.count(piece.len() as u64 * 104 / 100) {
-        return Err("the month is at its limit".into());
-    }
     for chunk in piece.chunks(CHUNK) {
-        let wait = held(&shared.bucket).wait(chunk.len() * 104 / 100, shared.speed, Instant::now());
+        // The packets around the bytes are approximately 4%.
+        let bytes = chunk.len() * 104 / 100;
+        let wait = held(&shared.bucket).wait(bytes, shared.speed, Instant::now());
         tokio::time::sleep(wait).await;
+        if !shared.count(bytes as u64) {
+            return Err("the month is at its limit".into());
+        }
         to.write_all(chunk).await?;
         shared.sent.fetch_add(chunk.len() as u64, Ordering::Relaxed);
     }

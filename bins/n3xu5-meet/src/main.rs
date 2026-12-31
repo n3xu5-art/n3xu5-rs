@@ -4,7 +4,8 @@
 //! - `identity`: the certificate of this program. It makes one at the first start, and says its name, which goes in the
 //!   config of n3xu5d.
 //! - `refuse`: who gets nothing, one on each line: an address, a part of the internet (`203.0.113.0/24`), the name of a
-//!   node, or `*` for all. It reads this file again every 10 seconds.
+//!   node, or `*` for all. It reads this file again every 10 seconds. It must be there, and can be empty: without a good
+//!   one, the program gives nothing to anybody, or goes on with the last good one.
 
 use std::path::Path;
 use std::time::Duration;
@@ -36,14 +37,13 @@ fn main() -> Result<(), Failure> {
         meet.refuse(Refused::all());
         let mut bad = false;
         loop {
-            let refused = match std::fs::read_to_string(&file) {
-                Ok(text) => Refused::read(&text),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Refused::default()),
-                Err(_) => None,
-            };
+            let refused = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| Refused::read(&text));
             if refused.is_none() && !bad {
-                eprintln!("The file `refuse` has a mistake in it. The one before counts.");
+                eprintln!("The file `refuse` is not there or has a mistake in it. The one before counts. At the start, this is: refuse all.");
             }
+            meet.forget();
             bad = refused.is_none();
             if let Some(refused) = refused {
                 meet.refuse(refused);

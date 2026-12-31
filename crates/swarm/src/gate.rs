@@ -157,8 +157,15 @@ impl Month {
 
     #[must_use]
     pub fn with(&self, month: &str, bytes: u64) -> Month {
+        // After a clock that was years ahead one time, the next month must start at zero again.
+        let number = |m: &str| -> Option<u32> {
+            let (year, month) = m.split_once('-')?;
+            Some(year.parse::<u32>().ok()? * 12 + month.parse::<u32>().ok()?)
+        };
+        let false_clock = number(&self.month) > number(month).map(|n| n + 1);
+        let last = if false_clock { "" } else { self.month.as_str() };
         Month {
-            month: self.month.as_str().max(month).to_string(),
+            month: last.max(month).to_string(),
             bytes: self.used(month).saturating_add(bytes),
         }
     }
@@ -311,6 +318,10 @@ mod tests {
         let back = m.with("2026-12", 1);
         assert_eq!((back.month.as_str(), back.bytes), ("2027-01", 12));
         assert_eq!(m.with("2027-01", u64::MAX).bytes, u64::MAX);
+        // A clock that was in 2099 one time: this month keeps the count, and the next one starts at zero.
+        let was = m.with("2099-01", 7).with("2027-01", 1);
+        assert_eq!((was.month.as_str(), was.bytes), ("2027-01", 8));
+        assert_eq!(was.used("2027-02"), 0);
     }
 
     #[test]

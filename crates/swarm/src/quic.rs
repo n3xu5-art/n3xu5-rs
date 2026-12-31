@@ -62,7 +62,8 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn transport() -> quinn::TransportConfig {
+/// The meeting point has thousands of connections, and each says one line: it keeps little memory for each.
+fn transport(word: &[u8]) -> quinn::TransportConfig {
     let mut t = quinn::TransportConfig::default();
     t.max_idle_timeout(SILENT.try_into().ok())
         .keep_alive_interval(Some(Duration::from_secs(10)))
@@ -71,6 +72,12 @@ fn transport() -> quinn::TransportConfig {
         .max_concurrent_bidi_streams(4_u8.into())
         .max_concurrent_uni_streams(0_u8.into())
         .datagram_receive_buffer_size(None);
+    if word == crate::wire::MEET {
+        t.max_concurrent_bidi_streams(1_u8.into())
+            .stream_receive_window(4096_u16.into())
+            .receive_window(4096_u16.into())
+            .send_window(16 * 1024);
+    }
     t
 }
 
@@ -83,7 +90,7 @@ pub fn server(me: &Identity, word: &[u8]) -> Result<quinn::ServerConfig, Failure
     tls.alpn_protocols = vec![word.to_vec()];
     let mut config = quinn::ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
     config
-        .transport_config(Arc::new(transport()))
+        .transport_config(Arc::new(transport(word)))
         .migration(false)
         .max_incoming(64);
     Ok(config)
@@ -101,7 +108,7 @@ pub fn client(id: &str, word: &[u8]) -> Result<quinn::ClientConfig, Failure> {
         .with_no_client_auth();
     tls.alpn_protocols = vec![word.to_vec()];
     let mut config = quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
-    config.transport_config(Arc::new(transport()));
+    config.transport_config(Arc::new(transport(word)));
     Ok(config)
 }
 

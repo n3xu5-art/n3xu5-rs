@@ -10,19 +10,37 @@ use crate::order::Way;
 
 /// Power and cost change rarely, and to ask for them takes more work.
 const SLOW: Duration = Duration::from_secs(10);
+/// A part of the system that does not answer.
+const PATIENCE: Duration = Duration::from_secs(3);
+const LATER: Duration = Duration::from_secs(300);
+
+/// Do this, but do not wait longer than `time` for it.
+pub fn within<T: Send + 'static>(
+    time: Duration,
+    what: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (tell, hears) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tell.send(what()));
+    hears.recv_timeout(time).ok()
+}
 
 #[derive(Default)]
 pub struct System {
+    /// Until when it is good, the battery, and the cost.
     slow: Option<(Instant, Option<bool>, Option<bool>)>,
 }
 
 impl System {
     pub fn look(&mut self) -> (Now, Option<Way>) {
         let interface = in_use();
-        let slow = self.slow.filter(|(at, ..)| at.elapsed() < SLOW);
-        let (at, on_battery, metered) =
-            slow.unwrap_or_else(|| (Instant::now(), on_battery(), metered()));
-        self.slow = Some((at, on_battery, metered));
+        let slow = self.slow.filter(|(until, ..)| Instant::now() < *until);
+        let (until, on_battery, metered) = slow.unwrap_or_else(|| {
+            let said = within(PATIENCE, || (on_battery(), metered()));
+            let until = Instant::now() + if said.is_some() { SLOW } else { LATER };
+            let (on_battery, metered) = said.unwrap_or_default();
+            (until, on_battery, metered)
+        });
+        self.slow = Some((until, on_battery, metered));
         let mobile = interface.as_ref().is_some_and(|(i, _)| is_mobile(&i.name));
         let zone = jiff::ZonedDateTime::now();
         let now = Now {

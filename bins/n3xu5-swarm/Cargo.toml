@@ -23,6 +23,7 @@ tokio = { workspace = true, features = ["sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = { workspace = true }
+libc = { workspace = true }
 seccompiler = { workspace = true }
 zbus = { workspace = true }
 
@@ -31,3 +32,6 @@ windows = { workspace = true }
 
 [dev-dependencies]
 n3xu5-meet = { path = "../n3xu5-meet" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["process"] }

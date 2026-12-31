@@ -316,7 +316,7 @@ A node that obeys our program does what this table says. It must also obey when 
 
 | Level | Remove data | Refuse a computer | At the latest |
 |---|---|---|---|
-| **1. Public files** | Sign a new list without the file. Each node reads the list each hour, stops giving the file, and deletes it | Write the address, or a range of addresses, in the file `refuse` of the meeting point. The node gets no more visitors. `*` refuses all nodes | Data: 1 hour. Computer: 10 seconds. A node with no connection to our server gives nothing after 24 hours |
+| **1. Public files** | Sign a new list without the file. Each node reads the list again before one hour ends, stops giving the file, and deletes it | Write the address, or a range of addresses, in the file `refuse` of the meeting point. The node gets no more visitors. `*` refuses all nodes | Data: 1 hour. Computer: 10 seconds. A node with no connection to our server gives nothing after 24 hours |
 | **2. Sealed relay** | We cannot see the content, so we end the connection and not the content. A member who gets bad content reports it, as with a direct message | The permission for a relay ends after 10 minutes. The two devices and the relay need a new one from our server, and the server can say no to each of them | 10 minutes |
 | **3. Storage** | The server deletes the key at once, so nobody can open the parts. Then it tells the nodes to delete | The server gives the node no more parts, does not read from it, and makes its parts again on other nodes (§7) | Data: at once for the key, and 7 days for the parts. Computer: 10 seconds |
 | **4. Small jobs** | The server signs each job. It stops the job, and gives no new job of that kind | The server gives the node no more jobs, and does not use its answers of the last 7 days again before it examines them | 10 minutes. A node asks at that interval if its job is still good |
@@ -329,10 +329,11 @@ A node that obeys our program does what this table says. It must also obey when 
   the operator refuses that.
 - **The operator does not open sealed data to moderate it.** A report from a person who can read it is the way in, as in each other part of n3xu5.
 - **Private work on the computer of a trusted person** (§8.5) is between two people. Each of the two can end it. The operator can refuse the two devices, and cannot see the job.
+- **If somebody breaks into our server, the rule waits.** They can show the last signed list again, and hide the new one. They cannot add or change a file. Nova then turns off the meeting point, or the list ends at its date.
 - **Another swarm.** Our programs are free, so another server can have a swarm with its own list and its own meeting point. It is not the main swarm. Its files and nodes never come into ours, because our apps believe only our keys.
 
 **For level 1, this is built and tested.** A file that goes from the list goes from the nodes. A node with an old list gives nothing. A refused address must go, and gets no visitors
-(`bins/n3xu5-swarm/tests/swarm.rs`, `bins/n3xu5-meet/tests/meet.rs`, `scripts/swarm-homes.sh`). If the file `refuse` has a mistake, the last good one counts. If there is no good one, the meeting point refuses all.
+(`bins/n3xu5-swarm/tests/swarm.rs`, `bins/n3xu5-meet/tests/meet.rs`, `scripts/swarm-homes.sh`). If the file `refuse` is not there or has a mistake, the last good one counts. If there was no good one since the start, the meeting point refuses all. An empty file is good, and refuses nobody.
 
 ## 11. The owner's internet contract, and repayment
 
@@ -487,7 +488,7 @@ This is small, so that each later n3xu5 app can use it. **An add-on is a folder 
 2. The app adds one line to the account menu. A press starts `window`.
 3. When a member unlocked the app, it starts `helper stay` and keeps its input open. When the app ends, also in a crash, the input closes and the helper ends. This is how "only when an app is open" operates, with no service and nothing that starts with the computer.
 4. The app writes the member pass to that input, one line. **Each app asks for the pass each day, with an add-on or without one,** so the request tells our server nothing. The pass is the same for all members (`PODCASTS.md` §8).
-5. For a new version, the app asks `helper get <name>`. The helper answers with a file, or with nothing. The app examines the file against the signed list as always, and uses our server if there is none. So a bad add-on cannot give the app a bad file.
+5. For a new version, the app asks `helper get <name>`. The helper answers with a file, or with nothing. The app keeps the input of the helper open here too: when the app closes, the helper stops. The app makes its own copy and examines that one against the signed list, as always. If there is no file, it uses our server. So a bad add-on cannot give the app a bad file.
 
 **One node for each user account of the computer.** Each app starts a helper, and a lock on one file lets only one of them be the node. If its app closes, the next one continues.
 
@@ -509,16 +510,26 @@ they talk, and the meeting point brings together only nodes with the same list. 
 
 ### 16.4 What holds the node
 
-The node has two processes. **The keeper** decides if the node can run. It knows the settings, the clock, the battery and the network, and it sends nothing. **The worker** talks to the network. It is in a closed box with one folder, and reads no file of the
-owner. If the network or the battery changes, the keeper ends the worker in approximately one second. It starts a new one if the owner permits it.
+The node has two processes.
+
+**The keeper** decides if the node can run. It knows the settings, the clock, the battery and the network. It asks the system for the address of our server, and sends nothing itself.
+
+**The worker** talks to the network. It is in a closed box with a folder of its own, and reads no file of the
+owner. The keeper reads nothing from that folder. The choices of the owner are in a different one, so a broken worker cannot change them.
+
+If the network changes, the keeper ends the worker in approximately one second. If the power cable goes out, this takes 10 seconds at most. It starts a new one if the owner permits it.
 
 | System | How |
 |---|---|
-| **Linux** | Landlock, a part of the kernel, so the kernel must be 5.19 or newer. The worker writes only its own folder. It reads only that and the folders of the system. A second filter (seccomp) stops it from starting a program and from talking to the programs of the desktop |
-| **Mac** | `sandbox-exec`. The worker writes only its own folder, reads nothing else in `/Users` and `/Volumes`, and starts no program |
-| **Windows** | "Low integrity". The two processes can change nothing of the owner. They can still read, so this is weaker than the other two |
+| **Linux** | Landlock, a part of the kernel, so the kernel must be 5.19 or newer. The worker writes only its own folder. It reads only that and the folders of the system. A second filter (seccomp) has a short list of the calls to the system that it can make. It cannot start a program or a second process, change the rights of a file, or talk to the programs of the desktop |
+| **Mac** | `sandbox-exec`. The worker writes only its own folder, reads nothing else in `/Users` and `/Volumes`, starts no program, and asks no other program for anything but the certificates of the system |
+| **Windows** | "Low integrity", for the worker. It can change nothing of the owner. It can still read and start programs with the same low rights, so this is weaker than the other two. The worker is a second copy of the program, because Windows gives this label to a file |
+
+**What no box stops:** a broken worker can use the network, also the home network. The worker itself never does that. If somebody breaks it, the box protects the files and the programs of the owner, and not the other devices at home.
 
 **The connection.** The worker binds its sockets to the one connection that the owner chose. The network has the number of its router as its name, so a different network with the same name is a new network.
 Windows and most Linux desktops say if a connection is metered. A Mac does not say it, so there the owner must know it: the node uses only the networks that the owner chose.
+
+A VPN has no router with a number, so its name and our address in it count. The node then also runs when the VPN goes over a different Wi-Fi, for example in a hotel. The window says this.
 
 If the system refuses this protection, the node does not start, and the window says so.

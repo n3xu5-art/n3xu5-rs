@@ -69,7 +69,11 @@ fn the_node_gets_our_files_from_inside_its_box() {
     let dir = std::env::temp_dir().join(format!("n3xu5-program-{}", std::process::id()));
     let folder = Folder::at(dir.join("swarm"));
     folder.make().unwrap();
-    folder.write("trust.json", &trust()).unwrap();
+    std::fs::write(
+        folder.work().join("trust.json"),
+        serde_json::to_vec(&trust()).unwrap(),
+    )
+    .unwrap();
     let (now, _) = System::default().look();
     let settings = Settings {
         help: true,
@@ -82,13 +86,17 @@ fn the_node_gets_our_files_from_inside_its_box() {
     folder.set_settings(&settings).unwrap();
     let mut exe = PathBuf::from(env!("CARGO_BIN_EXE_n3xu5-swarm"));
     if cfg!(windows) {
-        // The installer gives the label. Without it, nothing starts.
-        let copy = dir.join("n3xu5-swarm.exe");
-        std::fs::copy(&exe, &copy).unwrap();
-        exe = copy;
+        // The installer puts a second copy there, and gives it the label. Without the label, nothing starts.
+        let (keeper, worker) = (
+            dir.join("n3xu5-swarm.exe"),
+            dir.join("n3xu5-swarm-work.exe"),
+        );
+        std::fs::copy(&exe, &worker).unwrap();
+        std::fs::copy(&exe, &keeper).unwrap();
+        exe = keeper;
         stay(&exe, &folder, &files, |waits, _| waits == Some(Wait::Box));
         let label = Command::new("icacls")
-            .arg(&exe)
+            .arg(&worker)
             .args(["/setintegritylevel", "low"])
             .status();
         assert!(label.unwrap().success());
@@ -96,8 +104,8 @@ fn the_node_gets_our_files_from_inside_its_box() {
     if cfg!(target_os = "macos") {
         // Without the box of the keeper, the worker does not start.
         let order = format!(
-            r#"{{"folder":{:?},"files":"","way":{{"ip":"127.0.0.1","interface":"lo0","index":1}},"pass":"","meet":{{"at":"192.0.2.1:1","id":""}},"work":{{"Get":{{"name":"x"}}}}}}"#,
-            folder.path()
+            r#"{{"used":{{"month":"","bytes":0}},"server":[],"order":{{"folder":{:?},"files":"","way":{{"ip":"127.0.0.1","interface":"lo0","index":1}},"pass":"","meet":{{"at":"192.0.2.1:1","id":""}},"work":{{"Get":{{"name":"x"}}}}}}}}"#,
+            folder.work()
         );
         let mut open = Command::new(&exe)
             .arg("work")

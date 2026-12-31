@@ -18,11 +18,13 @@ use n3xu5_swarm_base::{hex, pass, unhex};
 use quinn::{Connection, Endpoint, Incoming};
 use rand::Rng as _;
 use rand::seq::IteratorRandom as _;
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
 /// Nodes behind one address, for example in a shared house.
 const PER_ADDRESS: usize = 4;
-const NODES_MAX: usize = 20_000;
+const NODES_MAX: usize = 5000;
+/// Connections that did not show a pass yet.
+const STRANGERS: usize = 2000;
 /// Connections from one address in a minute.
 const PER_MINUTE: u32 = 20;
 /// Meetings that one node gets in a minute, so that nobody can fill a home connection with strangers.
@@ -58,7 +60,7 @@ impl Refused {
             if line == "*" {
                 refused.all = true;
             } else if unhex::<32>(line).is_some() {
-                refused.nodes.push(line.to_ascii_lowercase());
+                refused.nodes.push(line.to_string());
             } else {
                 let (ip, bits) = line.split_once('/').unwrap_or((line, "32"));
                 let ip: Ipv4Addr = ip.parse().ok()?;
@@ -123,6 +125,7 @@ pub struct Meet {
     /// Which addresses can meet: those of the open internet. A test on one computer has others.
     can_meet: fn(Ipv4Addr) -> bool,
     room: Mutex<Room>,
+    strangers: Arc<Semaphore>,
 }
 
 fn now() -> i64 {
@@ -136,6 +139,7 @@ impl Meet {
             secret,
             can_meet,
             room: Mutex::default(),
+            strangers: Arc::new(Semaphore::new(STRANGERS)),
         })
     }
 
@@ -159,6 +163,11 @@ impl Meet {
             stays
         });
         room.refused = refused;
+    }
+
+    /// Forget who called more than a minute ago.
+    pub fn forget(&self) {
+        let mut room = self.room();
         room.callers.retain(|_, rate| rate.since.elapsed() < MINUTE);
     }
 
@@ -192,13 +201,21 @@ impl Meet {
                 return incoming.refuse();
             }
         }
+        let Ok(stranger) = self.strangers.clone().try_acquire_owned() else {
+            return incoming.refuse();
+        };
         tokio::spawn(async move {
             // Whatever goes wrong, the other side learns nothing and this program says nothing.
-            let _ = self.serve(incoming, at).await;
+            let _ = self.serve(incoming, at, stranger).await;
         });
     }
 
-    async fn serve(&self, incoming: Incoming, at: SocketAddrV4) -> Result<(), Failure> {
+    async fn serve(
+        &self,
+        incoming: Incoming,
+        at: SocketAddrV4,
+        stranger: OwnedSemaphorePermit,
+    ) -> Result<(), Failure> {
         let (connection, (mut to, mut from), said) = tokio::time::timeout(SAYS, async {
             let connection = incoming.await?;
             let (to, mut from) = connection.accept_bi().await?;
@@ -207,6 +224,7 @@ impl Meet {
         })
         .await??;
         let _ = from.stop(0_u8.into());
+        drop(stranger);
         match said {
             Some(Say::Here { pass, id, list }) if pass::is_good(&self.secret, &pass, now()) => {
                 let (tell, mut hears) = mpsc::channel(NODES);

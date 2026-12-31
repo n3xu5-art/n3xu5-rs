@@ -1,6 +1,9 @@
 //! Where the node keeps its things: the choices of the owner, the number of the month, the pass, and n3xu5's files. It
 //! is one folder that only this user can open. The window makes it when the owner turns something on, and "Stop, and
 //! remove everything" empties it. **The node never makes it,** so a folder that went away with the package stays away.
+//!
+//! In it is a second folder, [`WORK`]. The worker, which talks to strangers, has only that one. The keeper and the window
+//! read nothing from it, so a broken worker cannot change the choices of the owner or lead them to another file.
 
 use std::fs::File;
 use std::io::{Error, ErrorKind, Result, Write as _};
@@ -18,7 +21,11 @@ const PACKAGE: &str = "/var/lib/n3xu5-swarm";
 const SETTINGS: &str = "settings.json";
 const MONTH: &str = "month.json";
 const STATUS: &str = "status.json";
-const LOCK: &str = "lock";
+/// The locks of the node, and of a `get`.
+pub const NODE: &str = "lock";
+pub const GETTING: &str = "getting";
+/// The folder of the worker.
+pub const WORK: &str = "work";
 
 /// What the window shows. The node writes it each second.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -76,8 +83,24 @@ impl Folder {
         self.0.join(name)
     }
 
+    /// The folder of the worker.
+    pub fn work(&self) -> PathBuf {
+        self.join(WORK)
+    }
+
+    /// It is there, and it is of this user and closed for others. In the folder of the package, another user can make a
+    /// folder with our number first: that one counts as none.
     pub fn exists(&self) -> bool {
-        self.0.is_dir()
+        let Ok(is) = std::fs::symlink_metadata(&self.0) else {
+            return false;
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            is.is_dir() && is.uid() == rustix::process::getuid().as_raw() && is.mode() & 0o077 == 0
+        }
+        #[cfg(not(unix))]
+        is.is_dir()
     }
 
     /// Make the folder, closed for all others. One that is there already must belong to this user: in the folder of the
@@ -98,17 +121,16 @@ impl Folder {
                 let why = format!("{} belongs to another user", self.0.display());
                 return Err(Error::new(ErrorKind::PermissionDenied, why));
             }
-            std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700))
+            std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700))?;
+            make_dir(&self.work())
         }
         #[cfg(not(unix))]
         {
-            match std::fs::create_dir(&self.0) {
-                Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
-                _ => {}
-            }
-            // The node runs with "low integrity" and can write only where this label is.
+            make_dir(&self.0)?;
+            make_dir(&self.work())?;
+            // The worker runs with "low integrity" and can write only where this label is.
             let label = std::process::Command::new("icacls")
-                .arg(&self.0)
+                .arg(self.work())
                 .args(["/setintegritylevel", "(OI)(CI)low"])
                 .output()?;
             if label.status.success() {
@@ -120,13 +142,20 @@ impl Folder {
     }
 
     pub fn read<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+        if !self.exists() {
+            return None;
+        }
         serde_json::from_slice(&std::fs::read(self.join(name)).ok()?).ok()
     }
 
     /// Write a file in one step, so that nobody reads half of it. It never makes the folder.
     pub fn write(&self, name: &str, what: &impl Serialize) -> Result<()> {
+        if !self.exists() {
+            return Err(ErrorKind::NotFound.into());
+        }
         let part = self.join(&format!("{name}.part"));
-        let mut file = File::create(&part)?;
+        let _ = std::fs::remove_file(&part);
+        let mut file = File::create_new(&part)?;
         file.write_all(&serde_json::to_vec(what)?)?;
         drop(file);
         std::fs::rename(part, self.join(name))
@@ -145,7 +174,7 @@ impl Folder {
         self.read(MONTH).unwrap_or_default()
     }
 
-    /// Count bytes, before they go.
+    /// Count bytes that went or came.
     pub fn count(&self, month: &str, bytes: u64) -> Result<()> {
         self.write(MONTH, &self.month().with(month, bytes))
     }
@@ -158,11 +187,15 @@ impl Folder {
         self.write(STATUS, status)
     }
 
-    /// Only the holder of the lock is the node, or empties the folder. The system lets it go when the process ends.
-    pub fn lock(&self) -> Result<Option<File>> {
+    /// Only the holder of [`NODE`] is the node, and only the holder of [`GETTING`] gets a file. Who has both can empty the
+    /// folder. The system lets a lock go when the process ends.
+    pub fn lock(&self, name: &str) -> Result<Option<File>> {
+        if !self.exists() {
+            return Err(ErrorKind::NotFound.into());
+        }
         let mut options = File::options();
         options.read(true).write(true).create(true).truncate(false);
-        let file = options.open(self.join(LOCK))?;
+        let file = options.open(self.join(name))?;
         match file.try_lock() {
             Ok(()) => Ok(Some(file)),
             Err(std::fs::TryLockError::WouldBlock) => Ok(None),
@@ -181,20 +214,23 @@ impl Folder {
             _ => {}
         }
         let end = Instant::now() + patience;
-        let lock = loop {
-            if let Some(lock) = self.lock()? {
-                break lock;
-            }
-            if Instant::now() > end {
-                let why = "All is off, but the node did not end. Close all n3xu5 apps, then press the button again.";
-                return Err(Error::new(ErrorKind::TimedOut, why));
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        let mut locks = Vec::new();
+        for name in [NODE, GETTING] {
+            locks.push(loop {
+                if let Some(lock) = self.lock(name)? {
+                    break lock;
+                }
+                if Instant::now() > end {
+                    let why = "All is off, but the node did not end. Close all n3xu5 apps, then press the button again.";
+                    return Err(Error::new(ErrorKind::TimedOut, why));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            });
+        }
         for entry in std::fs::read_dir(&self.0)? {
             let entry = entry?;
             let name = entry.file_name();
-            if name == MONTH || name == LOCK {
+            if name == MONTH || name == NODE || name == GETTING {
                 continue;
             }
             if entry.file_type()?.is_dir() {
@@ -204,8 +240,16 @@ impl Folder {
             }
         }
         // Windows does not delete a file that is open.
-        drop(lock);
-        std::fs::remove_file(self.join(LOCK))
+        drop(locks);
+        std::fs::remove_file(self.join(GETTING))?;
+        std::fs::remove_file(self.join(NODE))
+    }
+}
+
+fn make_dir(dir: &Path) -> Result<()> {
+    match std::fs::create_dir(dir) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(e),
+        _ => Ok(()),
     }
 }
 
@@ -254,14 +298,14 @@ mod tests {
         f.count("2027-01", 7).unwrap();
         f.set_status(&Status::default()).unwrap();
         f.write("pass.json", &"pass").unwrap();
-        std::fs::create_dir_all(f.join("files/2027.1.6")).unwrap();
-        std::fs::write(f.join("files/2027.1.6/n3xu5.exe"), "x").unwrap();
+        std::fs::create_dir_all(f.work().join("files")).unwrap();
+        std::fs::write(f.work().join("files/x"), "x").unwrap();
 
         // A node runs, and ends when it sees that the choices are gone.
         let node = f.clone();
         let (tell, ready) = std::sync::mpsc::channel();
         let running = std::thread::spawn(move || {
-            let lock = node.lock().unwrap().unwrap();
+            let lock = node.lock(NODE).unwrap().unwrap();
             tell.send(()).unwrap();
             while node.settings().help {
                 std::thread::sleep(Duration::from_millis(5));
@@ -269,7 +313,7 @@ mod tests {
             drop(lock);
         });
         ready.recv().unwrap();
-        assert!(f.lock().unwrap().is_none(), "only one can be the node");
+        assert!(f.lock(NODE).unwrap().is_none(), "only one can be the node");
         f.stop_and_remove(Duration::from_secs(5)).unwrap();
         running.join().unwrap();
         assert_eq!(here.all(), ["month.json"]);
@@ -285,10 +329,10 @@ mod tests {
         let f = &here.0;
         f.make().unwrap();
         f.set_settings(&Settings::default()).unwrap();
-        let _held = f.lock().unwrap().unwrap();
+        let _held = f.lock(GETTING).unwrap().unwrap();
         let said = f.stop_and_remove(Duration::ZERO).unwrap_err().to_string();
         assert!(said.contains("Close all n3xu5 apps"));
-        assert_eq!(here.all(), ["lock"]);
+        assert_eq!(here.all(), ["getting", "lock", "work"]);
     }
 
     #[test]
@@ -297,7 +341,7 @@ mod tests {
         let f = &here.0;
         assert!(f.count("2027-01", 1).is_err());
         assert!(f.set_status(&Status::default()).is_err());
-        assert!(f.lock().is_err());
+        assert!(f.lock(NODE).is_err());
         assert!(!f.exists());
         assert_eq!(f.settings(), Settings::default());
     }
@@ -305,16 +349,36 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn it_is_closed_for_others_and_never_the_folder_of_another() {
-        use std::os::unix::fs::{MetadataExt as _, symlink};
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt, symlink};
         let here = Here::new("closed");
         let f = &here.0;
         f.make().unwrap();
         f.make().unwrap();
         assert_eq!(std::fs::metadata(f.path()).unwrap().mode() & 0o777, 0o700);
-        std::fs::remove_dir(f.path()).unwrap();
+        // One that is open to others can have choices that the owner did not make.
+        let on = Settings {
+            help: true,
+            ..Settings::default()
+        };
+        f.set_settings(&on).unwrap();
+        let mode = |m| std::fs::set_permissions(f.path(), PermissionsExt::from_mode(m));
+        mode(0o777).unwrap();
+        assert!(!f.exists() && !f.settings().help);
+        assert!(f.write("pass.json", &"pass").is_err() && f.lock(NODE).is_err());
+        mode(0o700).unwrap();
+        assert!(f.settings().help);
+        // A link in the place of a file leads nowhere.
+        let diary = f.join("diary");
+        std::fs::write(&diary, "secret").unwrap();
+        symlink(&diary, f.join("pass.json.part")).unwrap();
+        f.write("pass.json", &"pass").unwrap();
+        assert_eq!(std::fs::read_to_string(&diary).unwrap(), "secret");
         // A link that another user put there first.
-        symlink("/tmp", f.path()).unwrap();
-        assert!(f.make().is_err());
+        let real = Folder::at(f.path().with_extension("real"));
+        std::fs::rename(f.path(), real.path()).unwrap();
+        symlink(real.path(), f.path()).unwrap();
+        assert!(f.make().is_err() && !f.exists() && !f.settings().help);
         std::fs::remove_file(f.path()).unwrap();
+        std::fs::remove_dir_all(real.path()).unwrap();
     }
 }

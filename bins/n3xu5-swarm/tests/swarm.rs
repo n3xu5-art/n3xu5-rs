@@ -6,17 +6,16 @@
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use n3xu5_meet::Meet;
 use n3xu5_release::Trust;
 use n3xu5_swarm::get::get;
 use n3xu5_swarm::node::{Rules, node};
-use n3xu5_swarm::order::{Order, Point, Way, Work};
-use n3xu5_swarm_base::folder::Folder;
-use n3xu5_swarm_base::gate::{Month, Wait};
+use n3xu5_swarm::order::{Order, Point, Start, Way, Word, Work};
+use n3xu5_swarm_base::gate::Month;
 use n3xu5_swarm_base::quic::{self, Identity};
 use n3xu5_swarm_base::wire::{MEET, Nodes, PIECES, Request, Say};
 use n3xu5_swarm_base::{pass, unhex};
@@ -77,6 +76,50 @@ fn publish(dir: &Path, number: u64) {
     assert!(made.status.success(), "{said}");
 }
 
+/// A node that runs, its folder, and its last words.
+struct Home {
+    dir: PathBuf,
+    said: Arc<Mutex<Option<Word>>>,
+    run: tokio::task::JoinHandle<()>,
+}
+
+impl Home {
+    fn start(start: Start) -> Home {
+        let dir = start.order.folder.clone();
+        let said = Arc::new(Mutex::new(None));
+        let hears = said.clone();
+        let run = tokio::spawn(async move {
+            let tell = move |word: &Word| {
+                *hears.lock().unwrap() = Some(word.clone());
+                true
+            };
+            node(&start, quick(), &tell).await.unwrap();
+        });
+        Home { dir, said, run }
+    }
+
+    fn people(&self) -> u32 {
+        match *self.said.lock().unwrap() {
+            Some(Word::Now { people, .. }) => people,
+            _ => 0,
+        }
+    }
+
+    /// (it can give something, kbit/s, bytes that it keeps, bytes that moved)
+    fn now(&self) -> (bool, u32, u64, u64) {
+        match *self.said.lock().unwrap() {
+            Some(Word::Now {
+                ready,
+                speed,
+                kept,
+                moved,
+                ..
+            }) => (ready, speed, kept, moved),
+            _ => (false, 0, 0, 0),
+        }
+    }
+}
+
 impl World {
     fn new(name: &str) -> World {
         let dir = std::env::temp_dir().join(format!("n3sw-{}-{name}", std::process::id()));
@@ -105,20 +148,21 @@ impl World {
     }
 
     /// The folder of one home, with the keys of this test, and an order for it.
-    fn order(&self, home: u8, work: Work) -> (Folder, Order) {
-        let folder = Folder::at(self.dir.join(format!("home-{home}")));
-        folder.make().unwrap();
+    fn start(&self, home: u8, work: Work) -> Start {
+        let folder = self.dir.join(format!("home-{home}"));
+        std::fs::create_dir_all(&folder).unwrap();
         let key = |n| std::fs::read_to_string(self.dir.join(format!("keys/{n}.asc"))).unwrap();
         let trust = Trust {
             keys: [key(1), key(2)],
             ..Trust::default()
         };
-        folder.write("trust.json", &trust).unwrap();
+        let trust = serde_json::to_vec(&trust).unwrap();
+        std::fs::write(folder.join("trust.json"), trust).unwrap();
         let SocketAddr::V4(at) = self.door.local_addr().unwrap() else {
             panic!();
         };
         let order = Order {
-            folder: folder.path().to_path_buf(),
+            folder,
             files: self.files.clone(),
             way: Way {
                 ip: Ipv4Addr::new(127, 0, 0, home),
@@ -132,28 +176,32 @@ impl World {
             },
             work,
         };
-        (folder, order)
+        Start {
+            order,
+            used: Month::default(),
+            server: vec![Ipv4Addr::LOCALHOST.into()],
+        }
     }
 
-    async fn node(&self, home: u8, speed: u32) -> (Folder, tokio::task::JoinHandle<()>) {
+    async fn node(&self, home: u8, speed: u32) -> Home {
         let work = Work::Node {
             speed,
             month: 1 << 40,
             disk: 1 << 40,
         };
-        let (folder, order) = self.order(home, work);
+        let start = self.start(home, work);
         let before = self.meet.count();
-        let runs = tokio::spawn(async move { node(&order, quick()).await.unwrap() });
+        let home = Home::start(start);
         until("the node is at the meeting point", || {
             self.meet.count() == before + 1
         })
         .await;
-        (folder, runs)
+        home
     }
 
     /// Get a file as the app does. It must be the right one, whatever happens.
     async fn get(&self, home: u8, name: &str) -> Duration {
-        let (_, order) = self.order(home, Work::Get { name: name.into() });
+        let order = self.start(home, Work::Get { name: name.into() });
         let start = Instant::now();
         let path = get(&order, name, |ip| ip.is_loopback()).await.unwrap();
         let took = start.elapsed();
@@ -242,18 +290,16 @@ fn serve(site: PathBuf, given: Arc<[AtomicUsize; 256]>) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_comes_from_nodes_and_our_server_gives_nothing() {
     let w = World::new("good");
-    let (a, _a) = w.node(2, 400_000).await;
-    let (_b, _b2) = w.node(3, 400_000).await;
+    let a = w.node(2, 400_000).await;
+    let _b = w.node(3, 400_000).await;
     w.get(9, BIG).await;
     assert_eq!(w.given(9), 0, "all 6 pieces are from the nodes");
     // The owner sees it, and it counts for the month: the files that came, and the pieces that went.
-    let month = a.month().bytes;
-    assert!(month > 6 * MIB as u64, "{month}");
-    until("the state is on the disk", || {
-        a.status().kept == 6 * MIB as u64 + 5
+    until("the owner sees it", || {
+        let (ready, _, kept, moved) = a.now();
+        ready && kept == 6 * MIB as u64 + 5 && moved > kept
     })
     .await;
-    assert_eq!(a.status().waits, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -269,7 +315,7 @@ async fn without_nodes_and_without_the_meeting_point_it_comes_from_our_server() 
 async fn a_slow_node_gives_a_part_and_our_server_the_rest() {
     let w = World::new("slow");
     // One piece takes 2.2 seconds.
-    let (_a, _run) = w.node(2, 4000).await;
+    let _a = w.node(2, 4000).await;
     let took = w.get(9, BIG).await;
     assert!(took < Duration::from_secs(8), "{took:?}");
     let given = w.given(9);
@@ -371,7 +417,8 @@ async fn a_good_node_helps_beside_bad_ones() {
     let asked = Arc::new(AtomicU32::new(0));
     let _x = bad_node(&w, 3, Bad::False, asked.clone()).await;
     let _y = bad_node(&w, 4, Bad::Empty, asked).await;
-    let (_a, _run) = w.node(2, 400_000).await;
+    until("the bad ones are here", || w.meet.count() == 2).await;
+    let _a = w.node(2, 400_000).await;
     w.get(9, BIG).await;
     assert_eq!(w.given(9), 0);
 }
@@ -387,8 +434,8 @@ async fn a_file_that_goes_from_the_list_goes_from_the_nodes() {
         let bytes = w.there(SMALL);
         n3xu5_swarm_base::hash(&bytes)
     };
-    let (a, _run) = w.node(2, 400_000).await;
-    let on_disk = a.join("files").join(&hash);
+    let a = w.node(2, 400_000).await;
+    let on_disk = a.dir.join("files").join(&hash);
     assert!(on_disk.exists());
     let (end, nodes) = w.ask(9, 1).await;
     let c = connect(&end, &nodes.nodes[0]).await.unwrap();
@@ -416,16 +463,14 @@ async fn a_file_that_goes_from_the_list_goes_from_the_nodes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_that_cannot_read_the_list_any_more_gives_nothing() {
     let w = World::new("stale");
-    let (a, _run) = w.node(2, 400_000).await;
+    let a = w.node(2, 400_000).await;
+    until("it says that it is ready", || a.now().0).await;
     std::fs::remove_file(w.dir.join("site/app/list.asc")).unwrap();
     // One failure is not the end.
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(w.meet.count(), 1);
     until("it left the meeting point", || w.meet.count() == 0).await;
-    until("the owner sees why", || {
-        a.status().waits == Some(Wait::Server)
-    })
-    .await;
+    until("the owner sees it", || !a.now().0).await;
     // A thief of the server, with no key, does not bring it back.
     std::fs::write(w.dir.join("site/app/list.asc"), "x").unwrap();
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -459,7 +504,7 @@ async fn piece(c: &Connection, request: Request) -> Option<Vec<u8>> {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_guest_with_its_token_gets_something_and_only_our_files() {
     let w = World::new("guests");
-    let (_a, _run) = w.node(2, 400_000).await;
+    let a = w.node(2, 400_000).await;
     let (end, nodes) = w.ask(9, 1).await;
     let node = nodes.nodes[0].clone();
     // Somebody who knows all of it, but comes from another home: not even an answer.
@@ -485,36 +530,43 @@ async fn only_a_guest_with_its_token_gets_something_and_only_our_files() {
         .is_none()
     );
     c.closed().await;
-    // The good one, and requests that make no sense.
+    // The good one.
     let c = connect(&end, &node).await.unwrap();
     assert!(piece(&c, good).await.unwrap() == w.there(BIG)[5 * MIB..]);
-    assert!(
-        piece(
-            &c,
-            Request {
-                file: [0; 32],
-                ..good
-            }
-        )
-        .await
-        .is_none()
-    );
+    assert!(piece(&c, good).await.is_some(), "it is still there");
+    // Something that makes no sense ends the visit, so nobody can sit here for nothing.
+    let bad = Request {
+        file: [0; 32],
+        ..good
+    };
+    assert!(piece(&c, bad).await.is_none());
+    c.closed().await;
+    // The token was for one connection. After it, this guest is a stranger too.
+    assert!(connect(&end, &node).await.is_none());
+    // One chair for each home.
+    let (end, nodes) = w.ask(9, 1).await;
+    let first = connect(&end, &nodes.nodes[0]).await.unwrap();
+    let (end2, nodes) = w.ask(9, 1).await;
+    assert!(connect(&end2, &nodes.nodes[0]).await.is_none());
+    first.close(0_u8.into(), b"");
+    until("the chair is free", || a.people() == 0).await;
     for piece_ in [6, u32::MAX] {
-        let ask = Request {
+        let (end, nodes) = w.ask(9, 1).await;
+        let c = connect(&end, &nodes.nodes[0]).await.unwrap();
+        let bad = Request {
+            token: unhex(&nodes.nodes[0].token).unwrap(),
             piece: piece_,
             ..good
         };
-        assert!(piece(&c, ask).await.is_none());
+        assert!(piece(&c, bad).await.is_none());
+        c.closed().await;
     }
-    assert!(piece(&c, good).await.is_some(), "it is still there");
-    // The token was for one connection. After it, this guest is a stranger too.
-    assert!(connect(&end, &node).await.is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_speed_and_the_month_of_the_owner_hold() {
     let w = World::new("limits");
-    let (a, _run) = w.node(2, 4000).await;
+    let a = w.node(2, 4000).await;
     let (end, nodes) = w.ask(9, 1).await;
     let node = nodes.nodes[0].clone();
     let c = connect(&end, &node).await.unwrap();
@@ -530,18 +582,56 @@ async fn the_speed_and_the_month_of_the_owner_hold() {
         (1.6..3.5).contains(&took),
         "4 Mbit/s: 2.2 seconds, not {took}"
     );
-    let speed = a.status().speed;
+    let speed = a.now().1;
     assert!((800..6000).contains(&speed), "the owner sees {speed}");
+}
 
-    // There is room for less than one piece this month.
-    let used = Month {
-        month: a.month().month,
-        bytes: (1 << 40) - 1000,
+#[tokio::test(flavor = "multi_thread")]
+async fn the_month_counts_what_goes_and_nothing_goes_after_its_end() {
+    let w = World::new("month");
+    let kept = 6 * MIB as u64 + 5;
+    let work = Work::Node {
+        speed: 8000,
+        // Its own files, and approximately two pieces.
+        month: 1000 + kept + 2 * MIB as u64,
+        disk: 1 << 40,
     };
-    a.write("month.json", &used).unwrap();
+    let mut start = w.start(2, work);
+    let month = jiff::ZonedDateTime::now().strftime("%Y-%m").to_string();
+    start.used = Month::default().with(&month, 1000);
+    let a = Home::start(start);
+    until("the node is ready", || w.meet.count() == 1).await;
+    let hash = unhex(&n3xu5_swarm_base::hash(&w.there(BIG))).unwrap();
+    // Somebody who leaves after the first bytes costs these bytes, and not a full piece.
+    let (end, nodes) = w.ask(9, 1).await;
+    let c = connect(&end, &nodes.nodes[0]).await.unwrap();
+    let ask = Request {
+        token: unhex(&nodes.nodes[0].token).unwrap(),
+        file: hash,
+        piece: 0,
+    };
+    let (mut to, mut from) = c.open_bi().await.unwrap();
+    to.write_all(&ask.bytes()).await.unwrap();
+    from.read_exact(&mut [0; 1]).await.unwrap();
+    c.close(0_u8.into(), b"");
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    let moved = a.now().3 - kept;
+    assert!((1..MIB as u64 * 9 / 10).contains(&moved), "{moved}");
+
+    let (end, nodes) = w.ask(8, 1).await;
+    let c = connect(&end, &nodes.nodes[0]).await.unwrap();
+    let ask = Request {
+        token: unhex(&nodes.nodes[0].token).unwrap(),
+        ..ask
+    };
+    piece(&c, ask).await.unwrap();
     assert!(piece(&c, ask).await.is_none());
     c.closed().await;
-    assert_eq!(a.month(), used);
+    until("the count is at the end", || {
+        a.now().3 > kept + MIB as u64 * 19 / 10
+    })
+    .await;
+    assert!(a.now().3 <= kept + 2 * MIB as u64);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -552,23 +642,59 @@ async fn a_node_keeps_only_what_the_owner_gives_room_for() {
         month: 1 << 40,
         disk: 2 * MIB as u64,
     };
-    let (folder, order) = w.order(2, work);
-    let _run = tokio::spawn(async move { node(&order, quick()).await.unwrap() });
+    let start = w.start(2, work);
+    // The owner had more room before.
+    let files = start.order.folder.join("files");
+    std::fs::create_dir(&files).unwrap();
+    let big = files.join(n3xu5_swarm_base::hash(&w.there(BIG)));
+    std::fs::write(&big, w.there(BIG)).unwrap();
+    let a = Home::start(start);
     until("the node is ready", || w.meet.count() == 1).await;
-    until("the state", || folder.status().kept == MIB as u64).await;
-    assert_eq!(std::fs::read_dir(folder.join("files")).unwrap().count(), 1);
+    until("the state", || a.now().2 == MIB as u64).await;
+    assert_eq!(std::fs::read_dir(files).unwrap().count(), 1);
     assert_eq!(w.given(2), 1);
+}
+
+/// Our server names the meeting point. If somebody breaks into it, no packet goes to the home network.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_point_in_the_home_network_gets_no_packet() {
+    let w = World::new("inside");
+    let trap = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    trap.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let SocketAddr::V4(at) = trap.local_addr().unwrap() else {
+        panic!();
+    };
+    let work = Work::Node {
+        speed: 1000,
+        month: 1 << 40,
+        disk: 1 << 40,
+    };
+    let mut helps = w.start(2, work);
+    let mut gets = w.start(9, Work::Get { name: SMALL.into() });
+    helps.order.meet.at = at;
+    gets.order.meet.at = at;
+    let real = n3xu5_swarm_base::wire::is_public;
+    tokio::spawn(async move {
+        let rules = Rules {
+            can_meet: real,
+            ..quick()
+        };
+        node(&helps, rules, &|_| true).await.unwrap();
+    });
+    get(&gets, SMALL, real).await.unwrap();
+    let heard = tokio::task::spawn_blocking(move || trap.recv(&mut [0; 2000])).await;
+    assert!(heard.unwrap().is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn when_the_add_on_goes_away_the_node_ends_and_makes_nothing_new() {
     let w = World::new("away");
-    let (a, run) = w.node(2, 1000).await;
-    std::fs::remove_dir_all(a.path()).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), run)
+    let a = w.node(2, 1000).await;
+    std::fs::remove_dir_all(&a.dir).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), a.run)
         .await
         .expect("the node ends")
         .unwrap();
     until("the meeting point knows it", || w.meet.count() == 0).await;
-    assert!(!a.exists());
+    assert!(!a.dir.exists());
 }

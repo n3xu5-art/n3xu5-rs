@@ -1,10 +1,10 @@
-//! What the keeper tells the worker: one line of JSON, at its start.
+//! What the keeper tells the worker, one line of JSON at its start, and the few words that come back.
 
-use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
-use n3xu5_swarm_base::gate::{Now, Settings, Wait};
+use n3xu5_swarm_base::gate::{Month, Now, Settings, Wait};
 use serde::{Deserialize, Serialize};
 
 /// The connection that the worker uses. It never uses another one: when this one goes, for example a VPN, no packet of
@@ -37,6 +37,7 @@ pub enum Work {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Order {
+    /// The folder of the worker.
     pub folder: PathBuf,
     /// The address of our server for files.
     pub files: String,
@@ -44,6 +45,41 @@ pub struct Order {
     pub pass: String,
     pub meet: Point,
     pub work: Work,
+}
+
+/// The one line that a worker reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Start {
+    pub order: Order,
+    /// What went in and out before.
+    pub used: Month,
+    /// The addresses of our server. The worker asks nobody for them: such a question can go out on another connection.
+    pub server: Vec<IpAddr>,
+}
+
+/// What a worker says. The keeper believes none of it more than it must: a broken worker can say all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Word {
+    /// The state of a node, each second.
+    Now {
+        ready: bool,
+        speed: u32,
+        people: u32,
+        kept: u64,
+        /// All bytes since it started, in and out.
+        moved: u64,
+    },
+    /// The file is there, as [`got`].
+    Got,
+}
+
+/// `false` if nobody hears it any more.
+pub type Tell = dyn Fn(&Word) -> bool + Send + Sync;
+
+/// The name of a file that a worker got, in its folder.
+pub fn got(name: &str) -> String {
+    format!("got-{name}")
 }
 
 impl Ticket {

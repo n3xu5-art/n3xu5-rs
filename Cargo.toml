@@ -115,6 +115,8 @@ netdev = "0.48.2"
 socket2 = { version = "0.6.5", features = ["all"] }
 # What the node may touch on Linux, and what the system says about power and cost.
 landlock = "0.4.8"
+# The numbers of the calls to Linux.
+libc = "0.2.191"
 seccompiler = "0.5.0"
 zbus = { version = "5.19.2", default-features = false, features = ["async-io", "blocking-api"] }
 windows = { version = "0.62.2", features = ["Networking_Connectivity", "System_Power"] }

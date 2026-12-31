@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::time::Duration;
 
 use n3xu5_release::{File, List, Site, Trouble};
-use n3xu5_swarm_base::folder::Folder;
 use n3xu5_swarm_base::quic::{self, Failure};
 use n3xu5_swarm_base::unhex;
 use n3xu5_swarm_base::wire::{MEET, Node, Nodes, PIECES, Request, Say};
@@ -15,7 +14,7 @@ use quinn::Endpoint;
 use tokio::sync::Notify;
 
 use crate::node::{read_list, site};
-use crate::order::Order;
+use crate::order::{Order, Start, got};
 
 /// How long our server waits for the nodes, at most.
 pub const START: Duration = Duration::from_secs(5);
@@ -79,15 +78,15 @@ type Pieces = mpsc::Sender<(usize, Vec<u8>)>;
 
 /// The file, examined, in the folder of the add-on. The app takes it from there.
 pub async fn get(
-    order: &Order,
+    start: &Start,
     name: &str,
     can_meet: fn(Ipv4Addr) -> bool,
 ) -> Result<PathBuf, Failure> {
-    let folder = Folder::at(&order.folder);
-    let (o, f) = (order.clone(), folder.clone());
+    let order = &start.order;
+    let s = start.clone();
     let (site, list) = tokio::task::spawn_blocking(move || {
-        let site = site(&o)?;
-        let list = read_list(&f, &site)?;
+        let site = site(&s.order, &s.server)?;
+        let list = read_list(&s.order.folder, &site)?;
         Ok::<_, Failure>((site, Arc::new(list)))
     })
     .await??;
@@ -96,7 +95,7 @@ pub async fn get(
             .ok_or("this file is not in the list")?
             .clone(),
     );
-    let to = folder.join(&format!("got-{name}"));
+    let to = order.folder.join(got(name));
     let board = Arc::new(Board {
         pieces: Mutex::new(vec![Piece::Open; file.pieces.len()]),
         news: Notify::new(),
@@ -171,7 +170,7 @@ async fn from_nodes(
         order.way.socket()?,
         Arc::new(quinn::TokioRuntime),
     )?;
-    let found = tokio::time::timeout(START, ask(order, list.number, &end)).await??;
+    let found = tokio::time::timeout(START, ask(order, list.number, &end, can_meet)).await??;
     let mut all = found.nodes.into_iter().filter(|n| can_meet(*n.at.ip()));
     let one = |node: Option<Node>| async {
         if let Some(node) = node {
@@ -184,7 +183,15 @@ async fn from_nodes(
     Ok(())
 }
 
-async fn ask(order: &Order, list: u64, end: &Endpoint) -> Result<Nodes, Failure> {
+async fn ask(
+    order: &Order,
+    list: u64,
+    end: &Endpoint,
+    can_meet: fn(Ipv4Addr) -> bool,
+) -> Result<Nodes, Failure> {
+    if !can_meet(*order.meet.at.ip()) {
+        return Err("the meeting point is not on the open internet".into());
+    }
     let config = quic::client(&order.meet.id, MEET)?;
     let there = end
         .connect_with(config, order.meet.at.into(), "n3xu5")?

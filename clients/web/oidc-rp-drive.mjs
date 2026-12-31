@@ -2,8 +2,11 @@
 // n3xu5d produced (discovery, keys, a token reply), with no network. Prints the claims as JSON,
 // or exits 1 with the OidcError code on stderr.
 //   node clients/web/oidc-rp-drive.mjs <args.json>
+import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { finish } from './oidc-rp.mjs';
+
+globalThis.crypto ??= webcrypto; // Node 18, which Ubuntu 24.04 has, does not make it global
 
 const a = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'Content-Type': 'application/json' } });

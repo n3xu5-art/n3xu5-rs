@@ -208,7 +208,7 @@ Before you start:
 
 2. Read that list. It has the risk of each change, and the things to check after the deploy.
 3. If a file `deploy/n3xu5d-*` changed since the live version, do step 3 of §1.7 again. `redeploy.sh` uses these scripts, but it does not
-   install them.
+   install them. If the list says that a script waits for a yes, do not copy that script.
 4. Tell GitHub to build the image. Wait until the run is green:
 
    ```sh
@@ -234,7 +234,7 @@ curl -s -o /dev/null -w "%{http_code}\n" https://sso.example.org/.well-known/ope
 ```
 
 Both must say `200`. Sign in, and open mail, files and settings. Then write the deploy in `docs/TEST-DEPLOY.md`: the date, the commit
-and the migrations.
+and the migrations. Write the new commit also in the line "Live now" of the next list in `docs/deploys/`.
 
 **Add new keys to `config.toml` only after the deploy.** An old version does not start with a key that it does not know. If the
 deploy fails before step 5, the old version must be able to start again.

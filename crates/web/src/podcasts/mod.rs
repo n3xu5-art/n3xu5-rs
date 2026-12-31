@@ -82,7 +82,7 @@ impl Podcasts {
 
     /// `who`: a member's id, or an IP address. `None`: they wait for enough of these already.
     pub fn wait(&self, who: &str, what: &'static str) -> Option<Waits<'_>> {
-        let key = (who.to_string(), what);
+        let key = (crate::ratelimit::bucket_key(who), what);
         let mut all = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         let n = all.entry(key.clone()).or_default();
         (*n < AT_A_TIME).then(|| {

@@ -151,11 +151,8 @@ async fn save(
     }
     let uid = sess.user_id.0;
     same_keys(sess, &headers)?;
-
-    let soon = state
-        .limiters()
-        .await
-        .allow(Bucket::Podcasts, &format!("saves-{uid}"));
+    let mine = format!("saves-{uid}");
+    let soon = state.limiters().await.allow(Bucket::Podcasts, &mine);
     // Before the body: a few of them at a time, however slowly they come.
     let (true, Some(_waits)) = (soon, podcasts.wait(&uid.to_string(), "saves")) else {
         return Err(AppError::new(

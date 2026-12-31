@@ -6,7 +6,7 @@
 //! pass that is the same for all members keeps everybody else out.
 
 use axum::body::Bytes;
-use axum::extract::{Extension, State};
+use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -30,9 +30,20 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/podcasts/my", get(page))
         .route("/podcasts.mjs", get(module))
-        .route("/api/podcasts/pass", post(pass))
-        .route("/api/podcasts/feeds", post(feed))
+        .route(
+            "/api/podcasts/pass",
+            post(pass).layer(DefaultBodyLimit::max(BODY)),
+        )
+        .route(
+            "/api/podcasts/feeds",
+            post(feed).layer(DefaultBodyLimit::max(BODY)),
+        )
 }
+
+/// Bytes of a request: an address and three names.
+const BODY: usize = 16 << 10;
+/// Bytes of the longest name of a show (docs/formats/podcast-lists). A longer one costs time for each episode.
+const NAME: usize = 64;
 
 /// The newest episodes that one answer has. The show's page has the others.
 const NEWEST: usize = 100;
@@ -58,7 +69,7 @@ pub(super) fn buttons(sess: &Session, data: &str) -> String {
         return "<p class=\"hint\">To follow shows and keep favorites, open <a href=\"/podcasts/my\">My podcasts</a> one time first.</p>".into();
     }
     format!(
-        "{}<div id=\"pod-act\"{data}></div><p id=\"pod-state\" role=\"status\"></p>\
+        "{}<noscript><p class=\"hint\">To follow shows and keep favorites, turn on JavaScript in your browser.</p></noscript><div id=\"pod-act\"{data}></div><p id=\"pod-state\" role=\"status\"></p>\
          <script src=\"/podcasts.mjs\" type=\"module\"></script>",
         unlock_panel(sess)
     )
@@ -83,10 +94,10 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
         "{head}{unlock}<noscript>{why}</noscript>\
          <p id=\"pod-state\" role=\"status\"></p>\
          <div id=\"pod-my\" hidden>\
-         <div class=\"view-toggle\" id=\"pod-tabs\">\
+         <div class=\"view-toggle\" id=\"pod-tabs\" role=\"group\" aria-label=\"Lists\">\
          <button type=\"button\" data-list=\"new\">New</button> <button type=\"button\" data-list=\"queue\">Queue</button> \
          <button type=\"button\" data-list=\"favorites\">Favorites</button> <button type=\"button\" data-list=\"shows\">Shows</button></div>\
-         <section aria-labelledby=\"pod-head\"><h2 id=\"pod-head\" tabindex=\"-1\"></h2><p id=\"pod-more\" class=\"hint\"></p>\
+         <section aria-labelledby=\"pod-head\"><h2 id=\"pod-head\" tabindex=\"-1\"></h2><div id=\"pod-more\" class=\"hint\"></div>\
          <ul class=\"eps\" id=\"pod-list\"></ul></section>\
          <p class=\"hint\">Your lists are encrypted in your browser. The server sees their size, and not what is in them.</p></div>\
          <script src=\"/podcasts.mjs\" type=\"module\"></script>",
@@ -156,6 +167,9 @@ async fn feed(
         return Err(AppError::new(StatusCode::UNAUTHORIZED, "the pass is old"));
     }
     let gone = |why: &str| Err(AppError::new(StatusCode::NOT_FOUND, why));
+    if asked.show.as_ref().is_some_and(|s| s.len() > NAME) {
+        return Err(bad());
+    }
     let address = web_address(&asked.feed).ok_or_else(bad)?;
     let found = podcasts.index.by_feed(&address).await;
     let Ok(found) = found else {

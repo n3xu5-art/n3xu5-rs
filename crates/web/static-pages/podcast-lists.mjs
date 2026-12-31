@@ -34,6 +34,8 @@ const STEPS = {
   },
   // Only the `fields` that it names. Nothing if the item is gone.
   edit: (all = [], { id, fields }) => all.map(x => (idOf(x) === id && typeof x === 'object' ? { ...x, ...fields } : x)),
+  // The same, but a number only grows.
+  most: (all = [], { id, fields }) => all.map(x => (idOf(x) === id && typeof x === 'object' ? { ...x, ...Object.fromEntries(Object.entries(fields).map(([f, n]) => [f, Math.max(n, x[f] ?? 0)])) } : x)),
   drop: (all = [], { id }) => all.filter(x => idOf(x) !== id),
   // Before the item `before`, or to the end if that one is gone.
   move(all = [], { id, before }) {

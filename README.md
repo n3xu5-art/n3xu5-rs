@@ -42,6 +42,7 @@ The short version, on Ubuntu 24.04 or Debian 13:
 git clone https://github.com/n3xu5-art/n3xu5-rs && cd n3xu5-rs
 sudo apt install -y build-essential pkg-config libssl-dev libwayland-dev libxkbcommon-dev git curl python3 nodejs rustup
 cargo install --locked just cargo-nextest cargo-deny typos-cli
+export PATH="$HOME/.cargo/bin:$PATH"
 just check                                          # all checks
 cargo run -p n3xu5-app --example playground         # a full n3xu5 on your computer, with test data
 ```
@@ -50,8 +51,8 @@ cargo run -p n3xu5-app --example playground         # a full n3xu5 on your compu
 
 ## What is live
 
-`n3xu5.art` runs this code since 2026-11-06. It is one server on one computer. [`docs/TEST-DEPLOY.md`](docs/TEST-DEPLOY.md) says which
-version is live now.
+`n3xu5.art` runs this code since 2026-11-06. It is one server on one computer. The newest list in [`docs/deploys/`](docs/deploys/) says
+which version is live now.
 
 - **Accounts** at `sso.n3xu5.art`: passwords, passkeys, codes from an app or by mail, recovery codes, and a test with a PGP key. All people can
   make an account. Other sites can use "Sign in with n3xu5" ([`docs/SSO.md`](docs/SSO.md)).
@@ -92,7 +93,7 @@ The next changes are in [`docs/deploys/`](docs/deploys/), and the work after tha
 | `static/` | Fonts, scripts for the browser, courses, news, the office apps |
 | `scenarios/` | Tests that send full requests to a server |
 | `spec/` | Our rules in a form that a program can check |
-| `docs/` | Guides, designs, deploy lists, records. [`docs/DOCS.md`](docs/DOCS.md) lists all documents |
+| `docs/` | Guides, designs, deploy lists, records. [`docs/DOCS.md`](docs/DOCS.md) says which old documents are not in simple English yet |
 | `tasks/` | Decisions, tasks and the queue |
 | `human/` | The page with Nova's tasks |
 | `upstream/` | What we sent to other projects |

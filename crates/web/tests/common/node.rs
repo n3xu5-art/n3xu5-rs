@@ -26,10 +26,16 @@ pub fn browser(module: &str, script: &str, args: &Value, tz: &str) -> Value {
         let name = from.rsplit('/').next().unwrap();
         std::fs::write(dir.join(name), text.replace("from '/", "from './")).unwrap();
     }
-    // Node 18, which Ubuntu 24.04 has, does not make `crypto` global. A browser does.
+    // What each browser has, and Node 18 does not. Ubuntu 24.04 has Node 18.
     std::fs::write(
         dir.join("browser.mjs"),
-        "import { webcrypto } from 'node:crypto'; globalThis.crypto ??= webcrypto;",
+        "import { webcrypto } from 'node:crypto';
+         globalThis.crypto ??= webcrypto;
+         Array.prototype.toSpliced ??= function (...how) {
+           const copy = [...this];
+           copy.splice(...how);
+           return copy;
+         };",
     )
     .unwrap();
     let run = dir.join("run.mjs");

@@ -211,6 +211,13 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt as _;
 
+    /// One test at a time. If one starts a program while another writes its own, the system says "text file busy".
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// A place as the system has it, with the app and an add-on whose helper is this script.
     struct Place(PathBuf);
 
@@ -279,6 +286,7 @@ mod tests {
 
     #[test]
     fn without_an_add_on_there_is_nothing_and_with_another_interface_it_does_not_run() {
+        let _alone = alone();
         let place = Place::new("old", 0, "echo ran >\"$D/ran\"");
         assert!(find(Path::new("/nowhere/at/all/usr/bin/n3xu5")).is_empty());
         let old = find(&place.exe());
@@ -308,6 +316,7 @@ mod tests {
 
     #[test]
     fn a_helper_hears_each_pass_and_ends_with_the_app() {
+        let _alone = alone();
         let place = Place::new(
             "stay",
             1,
@@ -325,6 +334,7 @@ mod tests {
 
     #[test]
     fn a_file_from_a_helper_is_examined_and_a_bad_one_does_not_arrive() {
+        let _alone = alone();
         let good = b"a new version of n3xu5".as_slice();
         let place = Place::new(
             "get",
@@ -351,6 +361,7 @@ mod tests {
 
     #[test]
     fn a_person_can_stop_a_helper_that_hangs() {
+        let _alone = alone();
         let place = Place::new("hang", 1, "sleep 60");
         let addon = &find(&place.exe())[0];
         let start = std::time::Instant::now();

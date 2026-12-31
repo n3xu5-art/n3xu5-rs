@@ -55,16 +55,16 @@ run the check on the full file. A second reader compares the meaning of old and 
 | `docs/HYGIENE.md` | 702 | rewrite |  | |
 | `docs/LOGGING.md` | 319 | rewrite | it says what the logs keep. Check it on the server first | |
 | `docs/REDUNDANCY.md` | 842 | shorten | keep only the open items | |
-| `docs/RUNBOOK-b2-restore.md` | 520 | rewrite |  | |
+| `docs/RUNBOOK-b2-restore.md` | 520 | rewrite |  | 2026-12-31 |
 | `docs/RUNBOOK-human-test.md` | 1,442 | rewrite | after #211, which changes it | |
-| `docs/RUNBOOK-onion.md` | 942 | rewrite | before January 6 | |
+| `docs/RUNBOOK-onion.md` | 942 | rewrite | before January 6 | 2026-12-31 |
 | `docs/RUNBOOK-weekly-deploy.md` | 2,502 | shorten | the text about past weeks can go | |
 | `docs/cycle/WEEK-TEMPLATE.md` | 168 | rewrite |  | |
 | `scenarios/README.md` | 602 | rewrite |  | |
 | `spec/README.md` | 765 | rewrite |  | |
 | `tasks/QUEUE.md` | 9,465 | shorten | the rows that are done can go to a record | |
 | `upstream/README.md` | 737 | rewrite |  | |
-| `workers/email-gate/README.md` | 240 | rewrite |  | |
+| `workers/email-gate/README.md` | 240 | rewrite |  | 2026-12-31 |
 
 ## Group 4: the designs, in quiet weeks
 

@@ -99,6 +99,10 @@ pub struct Writing {
     pub encrypts: Option<(String, bool)>,
     /// Files that go with it.
     pub files: Vec<PathBuf>,
+    /// It goes as it is, not as Markdown.
+    pub plain: bool,
+    /// It shows as the recipient sees it.
+    pub preview: bool,
 }
 
 impl Writing {
@@ -885,7 +889,7 @@ impl App {
             body: format!("\n\n{} wrote:\n{quoted}", name_of(&letter.from)),
             encrypts: None,
             to: to.clone(),
-            files: Vec::new(),
+            ..Writing::default()
         });
         self.focus = true;
         self.ask(Ask::CanEncrypt(to));
@@ -959,6 +963,7 @@ impl App {
                 to,
                 subject: w.subject.trim().to_string(),
                 body: w.body,
+                markdown: !w.plain,
                 files: w.files,
             });
         }

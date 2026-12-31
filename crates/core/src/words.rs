@@ -47,6 +47,8 @@ words! {
     REPLY = "reply";
     RENDER_MARKDOWN = "render markdown";
     SHOW_PLAIN_TEXT = "show plain text";
+    FORMAT_MARKDOWN = "format with markdown";
+    PREVIEW = "preview";
     MARK_READ = "mark read";
     MARK_UNREAD = "mark unread";
     TO = "to";

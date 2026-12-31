@@ -614,12 +614,14 @@ fn compose_form(f: &Fields, note: &str, sess: &Session) -> Response {
   <label for=\"c-to\">{l_to}</label><input id=\"c-to\" name=\"to\" type=\"email\" value=\"{to}\" required autocomplete=\"off\">
   <label for=\"c-subject\">{l_subject}</label><input id=\"c-subject\" dir=\"auto\" name=\"subject\" value=\"{subject}\">
   <label for=\"c-body\">{l_message}</label><textarea id=\"c-body\" dir=\"auto\" class=\"compose\" name=\"body\" required>{text}</textarea>
-  <label class=\"chk\"><input type=\"checkbox\" name=\"fmt\" value=\"md\"{chk}> format with Markdown</label>
+  <label class=\"chk\"><input type=\"checkbox\" name=\"fmt\" value=\"md\"{chk}> {fmt}</label>
   <label for=\"c-files\">{attach} (up to 20 MB in all, encrypted too when the message is)</label><input id=\"c-files\" name=\"attach\" type=\"file\" multiple>
   <p class=\"hint\">**bold** *italic* `code` [link](https://…) · # headings · - lists · &gt; quotes. Unencrypted mail goes out as styled HTML plus the plain text; encrypted mail carries your Markdown inside the PGP message (plain text in gpg; rendered in n3xu5 webmail).</p>
-  <input type=\"submit\" value=\"preview →\"></form>
+  <input type=\"submit\" value=\"{preview} →\"></form>
 <p class=\"hint\"><a href=\"/mail\">← inbox</a> · encrypted to the recipient if they have a PGP key.</p>",
         compose = words::COMPOSE,
+        fmt = words::FORMAT_MARKDOWN,
+        preview = words::PREVIEW,
         l_to = words::TO,
         l_subject = words::SUBJECT,
         l_message = words::MESSAGE,
@@ -1158,6 +1160,8 @@ async fn api_send(
         .into_response());
     }
     let plain = text(b.get("body"));
+    let html = (keys.is_empty() && b.get("fmt").and_then(Value::as_str) == Some("md"))
+        .then(|| email_html(&render_markdown(&plain)));
     let body_text = if keys.is_empty() {
         plain
     } else {
@@ -1203,7 +1207,7 @@ async fn api_send(
             return Ok(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, why).into_response());
         }
     };
-    if let Err(e) = relay(&state, sess, &id, &to, &subject, body_text, None, ready).await {
+    if let Err(e) = relay(&state, sess, &id, &to, &subject, body_text, html, ready).await {
         return Ok(AppError::new(StatusCode::BAD_GATEWAY, e).into_response());
     }
     if let Some(t) = att {

@@ -43,6 +43,7 @@ pub enum Ask {
         to: String,
         subject: String,
         body: String,
+        markdown: bool,
         files: Vec<PathBuf>,
     },
     /// The system's window to choose files for a letter.
@@ -418,9 +419,12 @@ impl Shared {
                 to,
                 subject,
                 body,
+                markdown,
                 files,
             } => {
-                let sent = self.open()?.member().send_mail(to, subject, body, files)?;
+                let open = self.open()?;
+                let member = open.member();
+                let sent = member.send_mail(to, subject, body, *markdown, files)?;
                 Answer::Sent {
                     encrypted: sent.encrypted,
                 }

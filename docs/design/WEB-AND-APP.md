@@ -52,7 +52,7 @@ request, or a short row of them.
 | **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar, Markdown in a message: done. Oldest first, and Markdown while you write: done. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen, and a bar and a stop for uploads. Done. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). The sealed events in the same month: done. | website |
-| **W-10** | Shared files in the app. To open and download them: done (`crates/member/src/shared.rs`). Then to change them. To share, and to choose people, makes keys for others: that part comes last, with a review of its own. | app |
+| **W-10** | Shared files in the app. To open, download and change them: done (`crates/member/src/shared.rs`). To share, and to choose people, makes keys for others: that part comes last, with a review of its own. | app |
 | **W-11** | Files in parts on the website (`DESKTOP.md` §4). Uses the data key: separate review. | website |
 | **W-12** | Text that reads from right to left in the app: first the messages and names that the app shows, then the fields, then rows that turn around. The best place for the repair is egui itself, for all apps that use it. | app, and egui |
 
@@ -165,7 +165,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Trash, restore | yes, 30 days | yes, 30 days | same | | `/api/files/del` `/api/drive/trash` `/api/drive/restore` `Ask::Trash` `Ask::Restore` |
 | Undo after trash | yes | yes | same | | |
 | Delete forever, empty the trash | yes, after a question | the same | same | | `/api/files/purge` `/api/drive/purge` `Ask::Purge` |
-| Shared files | open, download, change, share, people, leave, stop | open and download; "share files in the browser" for the rest | gap | W-10, second part | `Ask::Shares` `Ask::SharedDrive` `Ask::SharedDownload` `/api/groups` `/api/groups/pubkey` `/api/groups/{id}` `/api/groups/{id}/delete` `/api/groups/{id}/files` `/api/groups/{id}/files/{file}` `/api/groups/{id}/folders` `/api/groups/{id}/leave` `/api/groups/{id}/members` `/api/groups/{id}/members/remove` `/api/groups/{id}/move` `/api/groups/{id}/name` `/api/groups/{id}/purge` `/api/groups/{id}/rename` `/api/groups/{id}/restore` `/api/groups/{id}/trash` `/api/groups/{id}/tree` |
+| Shared files | open, download, change, share, people, leave, stop | the same, but "share files in the browser" to share and to choose people | gap | W-10, last part | `Ask::Shares` `Ask::InShare` `/api/groups` `/api/groups/pubkey` `/api/groups/{id}` `/api/groups/{id}/delete` `/api/groups/{id}/files` `/api/groups/{id}/files/{file}` `/api/groups/{id}/folders` `/api/groups/{id}/leave` `/api/groups/{id}/members` `/api/groups/{id}/members/remove` `/api/groups/{id}/move` `/api/groups/{id}/name` `/api/groups/{id}/purge` `/api/groups/{id}/rename` `/api/groups/{id}/restore` `/api/groups/{id}/trash` `/api/groups/{id}/tree` |
 
 ### 3.6 Only in the app, on purpose
 

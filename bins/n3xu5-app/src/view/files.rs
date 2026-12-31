@@ -15,14 +15,18 @@ use crate::look;
 use crate::work::Ask;
 
 pub fn new_folder(app: &mut App) {
-    // A shared folder changes in the browser.
-    if !app.files.in_trash && app.files.shared.is_none() {
+    if !app.files.in_trash && !lists_shares(app) {
         app.files.naming = Some(Naming {
             item: None,
             name: String::new(),
         });
         app.focus = true;
     }
+}
+
+/// The list of the shared folders is on screen, and no folder.
+fn lists_shares(app: &App) -> bool {
+    app.files.shared.is_some() && app.share().is_none()
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -35,15 +39,16 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         .show(ui, |ui| places(app, ui));
     CentralPanel::default().show(ui, |ui| {
         tools(app, ui);
-        match &app.files.shared {
-            Some(s) if s.open.is_none() => shares(app, ui),
-            _ => list(app, ui),
+        if lists_shares(app) {
+            shares(app, ui);
+        } else {
+            list(app, ui);
         }
     });
-    if !app.files.in_trash && app.files.shared.is_none() {
+    if !app.files.in_trash && !lists_shares(app) {
         let paths = dragged_in(ui, "Drop files or folders here to upload them");
         if !paths.is_empty() {
-            app.upload(paths, app.files.folder);
+            app.upload(app.share(), paths, app.tree().1);
         }
     }
     naming(app, ui);
@@ -54,7 +59,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 /// The list at the side, as on the website.
 fn places(app: &mut App, ui: &mut Ui) {
     ui.add_space(4.0);
-    let shared = app.files.shared.is_some();
+    let (shared, nowhere) = (app.files.shared.is_some(), lists_shares(app));
     ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
         let new = Button::new(words::NEW).fill(look::of(ui).accent.gamma_multiply(0.2));
         let menu = |ui: &mut Ui| {
@@ -64,13 +69,14 @@ fn places(app: &mut App, ui: &mut Ui) {
             }
             if ui.button(words::UPLOAD_FILES).clicked() {
                 app.files.in_trash = false;
-                app.ask(Ask::ChooseFiles(app.files.folder));
+                app.ask_here(Ask::ChooseFiles(app.tree().1));
             }
             if ui.button(words::UPLOAD_FOLDER).clicked() {
                 app.files.in_trash = false;
-                app.ask(Ask::ChooseFolder(app.files.folder));
+                app.ask_here(Ask::ChooseFolder(app.tree().1));
             }
-            if app.files.sync.is_none()
+            if !shared
+                && app.files.sync.is_none()
                 && ui
                     .button("sync this folder")
                     .on_hover_text("Keep a folder on this computer the same as this one")
@@ -80,11 +86,12 @@ fn places(app: &mut App, ui: &mut Ui) {
                 app.ask(Ask::ChooseSync(app.files.folder));
             }
         };
-        ui.add_enabled_ui(!shared, |ui| {
+        ui.add_enabled_ui(!nowhere, |ui| {
             egui::containers::menu::MenuButton::from_button(new).ui(ui, menu);
         });
         ui.add_space(8.0);
-        let trash = app.files.in_trash;
+        // A shared folder has a trash of its own.
+        let trash = app.files.in_trash && !shared;
         let mine = !trash && !shared;
         if ui.selectable_label(mine, words::MY_DRIVE).clicked() {
             app.files.shared = None;
@@ -204,7 +211,8 @@ fn tools(app: &mut App, ui: &mut Ui) {
         });
     });
     if app.files.in_trash {
-        let any = app.files.drive.as_ref().is_some_and(|d| {
+        let mine = app.files.drive.as_ref().filter(|_| app.share().is_none());
+        let any = mine.is_some_and(|d| {
             d.files.iter().any(|f| f.trashed) || d.folders.iter().any(|f| f.trashed)
         });
         ui.horizontal_wrapped(|ui| {
@@ -218,25 +226,22 @@ fn tools(app: &mut App, ui: &mut Ui) {
 
 /// Where this folder is, each step a way back.
 fn way(app: &mut App, ui: &mut Ui) {
-    if app.files.in_trash || !app.files.find.trim().is_empty() {
+    let (shared, trash) = (app.share().is_some(), app.files.in_trash);
+    if trash && !shared || !app.files.find.trim().is_empty() {
         return;
     }
-    let path = app.path();
-    let open = app.files.shared.as_ref().map(|s| s.open.clone());
+    let path = if trash { Vec::new() } else { app.path() };
+    let top = app.top();
     ui.horizontal_wrapped(|ui| {
         let mut go = None;
-        let top = match &open {
-            None => words::MY_DRIVE.to_string(),
-            Some(None) => words::SHARED_FILES.to_string(),
-            Some(Some(share)) => {
-                if ui.link(words::SHARED_FILES).clicked() {
-                    app.open_shared(None);
-                }
-                ui.label("/");
-                shown_name(&share.name)
+        if shared {
+            if ui.link(words::SHARED_FILES).clicked() {
+                app.open_shared(None);
+                return;
             }
-        };
-        if path.is_empty() {
+            ui.label("/");
+        }
+        if path.is_empty() && !trash {
             ui.strong(top);
         } else if ui.link(top).clicked() {
             go = Some(None);
@@ -248,6 +253,17 @@ fn way(app: &mut App, ui: &mut Ui) {
             } else if ui.link(name).clicked() {
                 go = Some(Some(*id));
             }
+        }
+        if trash {
+            ui.label("/");
+            ui.strong(words::TRASH);
+        } else if shared {
+            ui.add_space(12.0);
+            let link = ui.link(words::TRASH);
+            ui.ctx().accesskit_node_builder(link.id, |node| {
+                node.set_label("trash of this shared folder");
+            });
+            app.files.in_trash = link.clicked();
         }
         if let Some(folder) = go {
             app.open_folder(folder);
@@ -345,8 +361,6 @@ fn list(app: &mut App, ui: &mut Ui) {
                     words::NOTHING_MATCHES
                 } else if app.files.in_trash {
                     words::TRASH_IS_EMPTY
-                } else if app.files.shared.is_some() {
-                    "This folder is empty."
                 } else {
                     words::DROP_HERE
                 },
@@ -375,14 +389,13 @@ fn list(app: &mut App, ui: &mut Ui) {
         }))
         .collect();
     heads(ui, app.files.in_trash);
-    let shared = app.files.shared.is_some();
     let mut what = None;
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical()
         .auto_shrink(false)
         .show_rows(ui, HEIGHT, lines.len(), |ui, range| {
             for l in &lines[range] {
-                what = file_row(ui, l, app.files.in_trash, shared).or(what.take());
+                what = file_row(ui, l, app.files.in_trash).or(what.take());
             }
         });
     match what {
@@ -401,8 +414,8 @@ fn list(app: &mut App, ui: &mut Ui) {
             app.focus = true;
         }
         Some(Do::Move(item)) => app.files.moving = Some(item),
-        Some(Do::Trash(item)) => app.ask(Ask::Trash(item)),
-        Some(Do::Restore(item)) => app.ask(Ask::Restore(item)),
+        Some(Do::Trash(item)) => app.ask_here(Ask::Trash(item)),
+        Some(Do::Restore(item)) => app.ask_here(Ask::Restore(item)),
         Some(Do::Purge(item, name)) => app.files.purging = Some(Some((item, name))),
         None => {}
     }
@@ -420,7 +433,7 @@ fn heads(ui: &mut Ui, in_trash: bool) {
     line_to(ui, rect.right_top(), SIZES - 8.0, size);
 }
 
-fn file_row(ui: &mut Ui, l: &Line, in_trash: bool, shared: bool) -> Option<Do> {
+fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
     let mut what = None;
     let folder = l.folder;
     let kind = if folder { "Folder" } else { "File" };
@@ -458,16 +471,9 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool, shared: bool) -> Option<Do> {
             }
             return;
         }
-        // A shared folder has nothing to do but to open it.
-        if shared && folder {
-            return;
-        }
         let more = ui.menu_button("more", |ui| {
             if !folder && ui.button(words::DOWNLOAD).clicked() {
                 what = Some(Do::Download(l.item));
-            }
-            if shared {
-                return;
             }
             if ui.button(words::RENAME).clicked() {
                 what = Some(Do::Rename(l.item, l.name.clone()));
@@ -552,7 +558,7 @@ fn purging(app: &mut App, ui: &mut Ui) {
                 close = true;
             }
             if ui.button(button).clicked() {
-                app.ask(Ask::Purge(what.as_ref().map(|(item, _)| *item)));
+                app.ask_here(Ask::Purge(what.as_ref().map(|(item, _)| *item)));
                 close = true;
             }
         });
@@ -613,7 +619,7 @@ fn moving(app: &mut App, ui: &mut Ui) {
         ui.button(words::CANCEL).clicked()
     });
     if let Some(folder) = to {
-        app.ask(Ask::Move(item, folder));
+        app.ask_here(Ask::Move(item, folder));
     }
     if to.is_some() || modal.inner || modal.should_close() {
         app.files.moving = None;

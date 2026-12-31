@@ -63,10 +63,10 @@ pub enum Ask {
     UploadFolder(PathBuf, Option<i64>),
     Upload(PathBuf, Option<i64>, Arc<Progress>),
     Download(File, Arc<Progress>),
-    /// The folders that several members share, what is in one, and a file of one.
+    /// The folders that several members share.
     Shares,
-    SharedDrive(i64),
-    SharedDownload(i64, File, Arc<Progress>),
+    /// One of the asks about files, for the shared folder with this number.
+    InShare(i64, Box<Ask>),
     /// A folder on this computer to hold what this one in Drive holds.
     ChooseSync(Option<i64>),
     StartSync(PathBuf, Option<i64>),
@@ -87,6 +87,22 @@ pub enum Ask {
 }
 
 impl Ask {
+    /// The same for a shared folder, if there is one.
+    pub fn within(self, share: Option<i64>) -> Ask {
+        match share {
+            Some(id) => Ask::InShare(id, Box::new(self)),
+            None => self,
+        }
+    }
+
+    /// The shared folder that it is for, and what it asks there.
+    pub fn place(&self) -> (Option<i64>, &Ask) {
+        match self {
+            Ask::InShare(id, ask) => (Some(*id), ask),
+            ask => (None, ask),
+        }
+    }
+
     /// Nobody waits for the answer, so the window does not show that it is busy.
     pub fn quiet(&self) -> bool {
         use Ask::*;
@@ -246,13 +262,13 @@ impl Work {
             } => {
                 let (shared, send, wake) = (shared.clone(), send.clone(), wake.clone());
                 // macOS makes this window only on the main thread, and it may be waited for on any.
-                let files =
-                    matches!(ask, Ask::ChooseFiles(_) | Ask::ChooseAttachments).then(|| {
+                let files = matches!(ask.place().1, Ask::ChooseFiles(_) | Ask::ChooseAttachments)
+                    .then(|| {
                         rfd::AsyncFileDialog::new()
                             .set_title("Choose files")
                             .pick_files()
                     });
-                let title = match &ask {
+                let title = match ask.place().1 {
                     Ask::ChooseSync(_) => {
                         Some("Choose the folder on this computer that holds the same files")
                     }
@@ -324,6 +340,47 @@ impl Shared {
 
     fn set(&self, session: Option<Session>) {
         *held(&self.session) = session;
+    }
+
+    fn in_share(&self, id: i64, ask: &Ask) -> Result<Answer, Trouble> {
+        let open = self.open()?;
+        // The keys come again each time: somebody may have left, and that somebody may be you.
+        let share = || open.share(id);
+        match ask {
+            Ask::Drive => return Ok(Answer::Drive(share()?.drive()?)),
+            Ask::Download(file, progress) => {
+                let saved = share()?.save_into(file, &downloads()?, progress)?;
+                return Ok(Answer::Saved(saved));
+            }
+            Ask::UploadFolder(path, folder) => {
+                return Ok(Answer::FolderMade(share()?.make_folders(path, *folder)?));
+            }
+            Ask::Upload(path, folder, progress) => {
+                let _turn = self.turn(path, progress)?;
+                share()?.send_path(path, *folder, progress)?;
+                return Ok(Answer::Uploaded);
+            }
+            Ask::NewFolder(name, parent) => share()?.new_folder(name, *parent).map(drop),
+            Ask::Rename(item, name) => share()?.rename(*item, name),
+            Ask::Move(item, folder) => share()?.move_to(*item, *folder),
+            Ask::Trash(item) => share()?.trash(*item),
+            Ask::Restore(item) => share()?.restore(*item),
+            Ask::Purge(Some(item)) => share()?.purge(*item),
+            _ => {
+                let no = "The app cannot do this in a shared folder.";
+                return Err(Trouble::Said(no.to_string()));
+            }
+        }?;
+        Ok(Answer::DriveChanged)
+    }
+
+    /// Small files go up beside a large one, but each kind one at a time.
+    fn turn(&self, path: &Path, progress: &Progress) -> Result<MutexGuard<'_, ()>, Trouble> {
+        let turn = held(&self.uploads[usize::from(size_of(path)? > WHOLE)]);
+        if progress.stopped() {
+            return Err(Trouble::Said("You stopped it.".to_string()));
+        }
+        Ok(turn)
     }
 
     fn answer(&self, ask: &Ask, early: &dyn Fn(Answer)) -> Result<Answer, Trouble> {
@@ -471,10 +528,7 @@ impl Shared {
                 Answer::FolderMade(self.open()?.make_folders(path, *folder)?)
             }
             Ask::Upload(path, folder, progress) => {
-                let _turn = held(&self.uploads[usize::from(size_of(path)? > WHOLE)]);
-                if progress.stopped() {
-                    return Err(Trouble::Said("You stopped it.".to_string()));
-                }
+                let _turn = self.turn(path, progress)?;
                 self.open()?.send_path(path, *folder, progress)?;
                 Answer::Uploaded
             }
@@ -483,11 +537,7 @@ impl Shared {
                 Answer::Saved(self.open()?.save_into(file, &downloads()?, progress)?)
             }
             Ask::Shares => Answer::Shares(self.open()?.shares()?),
-            Ask::SharedDrive(id) => Answer::Drive(self.open()?.shared_drive(*id)?),
-            Ask::SharedDownload(id, file, progress) => {
-                let dir = downloads()?;
-                Answer::Saved(self.open()?.save_shared(*id, file, &dir, progress)?)
-            }
+            Ask::InShare(id, ask) => self.in_share(*id, ask)?,
             Ask::StartSync(root, folder) => {
                 if home().is_some_and(|h| h == *root) {
                     return Err(Trouble::Said(

@@ -54,7 +54,7 @@ truncate -s 0 "$(docker inspect -f '{{.LogPath}}' caddy)"
 
 Caddy has two files, and this empties only the newest one. After this, Caddy continues to write the address of a connection that fails.
 
-If no old log has an address, change the sentence on the privacy page. The new words need Nova's yes too.
+The privacy page stays true with each result. If no log has an address, the page can say so. The new words need Nova's yes.
 
 ## How to look
 

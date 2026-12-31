@@ -123,7 +123,8 @@ report the copy. Then the original is hidden too. Three rules make this harder:
 - The ticket has no account on it, also if the person is signed in or answers on the private link while signed in.
 - The owner of the page learns that the page is hidden after a report. They do not learn who sent it.
 - The report is deleted 30 days after it is closed. A row with its number, its times and the decision stays, for the count.
-  For a removed image, the fingerprint and the place stay too. If nothing was removed, the place is deleted with the report.
+  For a removed image, the fingerprint and the place stay too. If nothing was removed, the fingerprint and
+  the place are deleted with the report. They stay if the report asked for no notice (NOTICES.md).
 - If the owner deletes a site and makes one with the same name, the address stays hidden.
 
 ## 6. Questions for a lawyer

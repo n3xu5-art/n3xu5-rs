@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 425 (425 distinct method/path pairs)
+- **Registrations:** 428 (428 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -87,13 +87,13 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/cal/sealed/turn` | `turn` | `crates/web/src/apps/sealed_cal.rs:36` | site |
 | POST | `/api/cal/share` | `api_share` | `crates/web/src/apps/calendar.rs:66` | site |
 | POST | `/api/cal/unshare` | `api_unshare` | `crates/web/src/apps/calendar.rs:67` | site |
-| POST | `/api/drive/folders` | `api_create` | `crates/web/src/apps/drive.rs:32` | site |
-| GET | `/api/drive/list` | `api_list` | `crates/web/src/apps/drive.rs:31` | site |
-| POST | `/api/drive/move` | `api_move` | `crates/web/src/apps/drive.rs:34` | site |
-| POST | `/api/drive/purge` | `api_purge` | `crates/web/src/apps/drive.rs:37` | site |
-| POST | `/api/drive/rename` | `api_rename` | `crates/web/src/apps/drive.rs:33` | site |
-| POST | `/api/drive/restore` | `api_restore` | `crates/web/src/apps/drive.rs:36` | site |
-| POST | `/api/drive/trash` | `api_trash` | `crates/web/src/apps/drive.rs:35` | site |
+| POST | `/api/drive/folders` | `api_create` | `crates/web/src/apps/drive.rs:33` | site |
+| GET | `/api/drive/list` | `api_list` | `crates/web/src/apps/drive.rs:32` | site |
+| POST | `/api/drive/move` | `api_move` | `crates/web/src/apps/drive.rs:35` | site |
+| POST | `/api/drive/purge` | `api_purge` | `crates/web/src/apps/drive.rs:38` | site |
+| POST | `/api/drive/rename` | `api_rename` | `crates/web/src/apps/drive.rs:34` | site |
+| POST | `/api/drive/restore` | `api_restore` | `crates/web/src/apps/drive.rs:37` | site |
+| POST | `/api/drive/trash` | `api_trash` | `crates/web/src/apps/drive.rs:36` | site |
 | GET | `/api/files` | `api_list` | `crates/web/src/apps/files.rs:45` | site |
 | POST | `/api/files` | `api_upload` | `crates/web/src/apps/files.rs:45` | site |
 | POST | `/api/files/del` | `api_delete` | `crates/web/src/apps/files.rs:47` | site |
@@ -133,15 +133,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:59` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:41` | site |
 | POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:61` | site |
-| GET | `/api/settings` | `api_settings` | `crates/web/src/apps/settings.rs:31` | site |
-| GET | `/api/mail/attachments` | `api_attachments` | `crates/web/src/apps/mail.rs:41` | site |
-| GET | `/api/mail/list` | `api_list` | `crates/web/src/apps/mail.rs:38` | site |
-| GET | `/api/mail/obj` | `api_obj` | `crates/web/src/apps/mail.rs:39` | site |
-| POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:58` | site |
-| POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:40` | site |
-| POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:59` | site |
 | PUT | `/api/podcasts/records` | `save` | `crates/web/src/apps/podcast_lists.rs:32` | site |
 | GET | `/api/podcasts/records/{name}` | `read` | `crates/web/src/apps/podcast_lists.rs:33` | site |
+| GET | `/api/settings` | `api_settings` | `crates/web/src/apps/settings.rs:31` | site |
 | GET | `/api/sites/{id}` | `info` | `crates/web/src/apps/sites.rs:49` | site |
 | PUT | `/api/sites/{id}/blobs/{sha256}` | `put_blob` | `crates/web/src/apps/sites.rs:54` | site |
 | POST | `/api/sites/{id}/drafts` | `new_draft` | `crates/web/src/apps/sites.rs:50` | site |
@@ -213,9 +207,9 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/chat/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
 | ANY | `/chat/{*rest}` | `page` | `crates/web/src/apps/chat.rs:25` | site |
 | GET | `/credits` | `credits` | `crates/web/src/apps/policy.rs:46` | site |
-| GET | `/drive` | `page` | `crates/web/src/apps/drive.rs:28` | site |
-| GET | `/drive.mjs` | `module` | `crates/web/src/apps/drive.rs:30` | site |
-| GET | `/drive/` | `page` | `crates/web/src/apps/drive.rs:29` | site |
+| GET | `/drive` | `page` | `crates/web/src/apps/drive.rs:29` | site |
+| GET | `/drive.mjs` | `module` | `crates/web/src/apps/drive.rs:31` | site |
+| GET | `/drive/` | `page` | `crates/web/src/apps/drive.rs:30` | site |
 | GET | `/drive/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | POST | `/drive/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | GET | `/drive/logout` | `logout` | `crates/web/src/rp.rs:80` | site |

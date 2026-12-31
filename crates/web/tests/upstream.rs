@@ -1141,7 +1141,7 @@ async fn link_and_unlink_from_the_security_page() {
             .is_redirection()
     );
     let home = f.c.get("/").await;
-    assert!(home.body.contains("Link Peer"), "{}", home.body);
+    assert!(home.body.contains("link Peer"), "{}", home.body);
 
     let r = f.link_from_security_page().await;
     assert_eq!(r.location.as_deref(), Some("/"), "{}", r.body);
@@ -1151,9 +1151,9 @@ async fn link_and_unlink_from_the_security_page() {
         home.body
             .contains("unless you add a passkey or an app code")
     );
-    assert!(!home.body.contains("Link Peer"));
+    assert!(!home.body.contains("link Peer"));
     assert!(
-        home.body.contains("Link GitHub") || home.body.contains("Link Label gh"),
+        home.body.contains("link GitHub") || home.body.contains("link Label gh"),
         "{}",
         home.body
     );

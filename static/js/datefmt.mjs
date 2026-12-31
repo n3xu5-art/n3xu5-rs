@@ -51,19 +51,36 @@ function formatter(withTime) {
   return new Intl.DateTimeFormat(locale, options);
 }
 
+// In a list, as in the desktop app: the time for today, else the day, with the year if it's another.
+// A format that the member picked shows every day in full.
+function short(date) {
+  const parts = (t, fields) => new Intl.DateTimeFormat('en', { timeZone, ...fields }).format(t);
+  const day = { year: 'numeric', month: 'numeric', day: 'numeric' };
+  if (parts(date, day) === parts(new Date(), day)) {
+    return new Intl.DateTimeFormat(locale, { timeZone, numberingSystem, hour: 'numeric', minute: '2-digit', hour12 }).format(date);
+  }
+  const thisYear = parts(date, { year: 'numeric' }) === parts(new Date(), { year: 'numeric' });
+  if (dateFormat !== 'auto' || calendar !== 'gregory' || !thisYear) return formatter(false).format(date);
+  return new Intl.DateTimeFormat(locale, { timeZone, numberingSystem, month: 'short', day: 'numeric' }).format(date);
+}
+
 // Every printed time: replace the server's UTC text with the member's skin.
-for (const el of document.querySelectorAll('time[data-unix]')) {
-  const unix = Number(el.dataset.unix);
-  if (!Number.isFinite(unix)) continue;
-  try {
-    el.textContent =
-      dateFormat === 'unix'
-        ? String(unix)
-        : formatter(true).format(new Date(unix * 1000));
-  } catch {
-    // An unknown zone or calendar: keep the server's text.
+export function showTimes(root) {
+  for (const el of root.querySelectorAll('time[data-unix]')) {
+    const unix = Number(el.dataset.unix);
+    if (!Number.isFinite(unix)) continue;
+    try {
+      const date = new Date(unix * 1000);
+      const full = dateFormat === 'unix' ? String(unix) : formatter(true).format(date);
+      const inList = el.hasAttribute('data-short') && dateFormat !== 'unix';
+      el.textContent = inList ? short(date) : full;
+      if (inList) el.title = full;
+    } catch {
+      // An unknown zone or calendar: keep the server's text.
+    }
   }
 }
+showTimes(document);
 
 // Month-grid days: add the chosen calendar's day number beside the Gregorian one.
 if (calendar !== 'gregory' || numberingSystem !== 'latn') {
@@ -105,6 +122,34 @@ function utcFrom(wall, zone) {
   let t = asUtc - offsetAt(asUtc);
   t = asUtc - offsetAt(t);
   return new Date(t).toISOString();
+}
+
+// The calendar puts an event on its day in the member's zone. Without the setting, only the browser
+// knows the zone: say it one time, and take it along to the next page.
+if (!prefs.time_zone && document.querySelector('[data-ask-zone]')) {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const here = new URL(location.href);
+  if (zone && zone !== 'UTC' && here.searchParams.get('tz') !== zone) {
+    here.searchParams.set('tz', zone);
+    location.replace(here.href);
+  }
+  for (const a of document.querySelectorAll('a[href^="/cal/?"]')) {
+    const to = new URL(a.href);
+    to.searchParams.set('tz', zone);
+    a.href = to.href;
+  }
+}
+
+// A field that has a time already: the server wrote it in UTC, and a member reads their own zone.
+for (const field of document.querySelectorAll('input[type="datetime-local"][data-unix]')) {
+  try {
+    const wall = new Intl.DateTimeFormat('sv-SE', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).format(new Date(Number(field.dataset.unix) * 1000));
+    field.value = field.defaultValue = wall.replace(' ', 'T');
+  } catch {
+    // An unknown zone: the form then sends what is there, which is UTC.
+  }
 }
 
 for (const form of document.querySelectorAll('form')) {

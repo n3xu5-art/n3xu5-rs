@@ -525,7 +525,7 @@ fn lots(game: &Landlord, eyes: &Eyes) -> String {
         })
         .collect();
     format!(
-        "<details><summary>Every lot and franchise: price, rent and owner</summary>
+        "<details><summary>every lot and franchise: price, rent and owner</summary>
 <table><thead><tr><th scope=\"col\">Space</th><th scope=\"col\">Price</th><th scope=\"col\">Rent</th><th scope=\"col\">Owner</th></tr></thead><tbody>{rows}</tbody></table></details>\n"
     )
 }
@@ -543,7 +543,7 @@ fn how_to_play(setup: Setup) -> String {
         )
     };
     format!(
-        "<details><summary>How to play</summary>
+        "<details><summary>how to play</summary>
 <ul class=\"fta-rules\">
 <li><strong>The aim.</strong> Be worth the most when the last player has gone around for the last time: lots at their price, cash, and ${LUXURY_COUNTS} for each luxury, less what you owe the Bank.</li>
 <li><strong>The start.</strong> {start}</li>
@@ -606,9 +606,9 @@ fn body(game: &Landlord, eyes: &Eyes, news: &News) -> String {
 {news}{board}
 <p class=\"hint\">{rules} Nothing is saved: the game lives in this page's link, so bookmark it to come back. The dice are in the link too, so looking ahead only spoils your own game.</p>
 <h2>A new game</h2>
-<form action=\"{PATH}\"><label for=\"setup\">Game</label><select id=\"setup\" name=\"setup\">{setups}</select>
-<label for=\"seats\">Players</label><select id=\"seats\" name=\"seats\">{seats}</select>
-<p><button>Start again</button></p></form>
+<form action=\"{PATH}\"><label for=\"setup\">game</label><select id=\"setup\" name=\"setup\">{setups}</select>
+<label for=\"seats\">players</label><select id=\"seats\" name=\"seats\">{seats}</select>
+<p><button>start again</button></p></form>
 <p class=\"hint\"><a href=\"/games/friends\">play with friends</a> · <a href=\"/games\">all games</a></p>",
         status = super::esc(&status(game, eyes)),
         news = news.html(),

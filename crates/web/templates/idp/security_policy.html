@@ -14,7 +14,7 @@
 {% endif %}
 <form method="post" action="/security/policy">
   <input type="hidden" name="scope" value="{{ scope }}">
-  <label for="second_factor">Second factor</label>
+  <label for="second_factor">second factor</label>
   <select id="second_factor" name="second_factor">
   {% for (value, text) in levels %}<option value="{{ value }}"{% if *value == level %} selected{% endif %}>{{ text }}</option>{% endfor %}
   </select>
@@ -22,16 +22,16 @@
     <label><input type="checkbox" checked disabled> Passkey (always allowed)</label>
     {% for m in methods %}<label><input type="checkbox" name="allow_{{ m.name }}"{% if m.checked %} checked{% endif %}> {{ m.label }}</label>{% endfor %}
   </fieldset>
-  <label for="max_session_hours">Longest session (hours)</label>
+  <label for="max_session_hours">longest session (hours)</label>
   <input id="max_session_hours" name="max_session_hours" inputmode="numeric" value="{{ max_session_hours }}" required>
-  <label for="reauth_minutes">Ask for a recent sign-in (minutes; empty for never)</label>
+  <label for="reauth_minutes">ask for a recent sign-in (minutes; empty for never)</label>
   <input id="reauth_minutes" name="reauth_minutes" inputmode="numeric" value="{{ reauth_minutes }}">
-  <button type="submit">Save</button>
+  <button type="submit">save</button>
 </form>
 {% if has_policy %}
 <form method="post" action="/security/policy/delete">
   <input type="hidden" name="scope" value="{{ scope }}">
-  <button type="submit">Go back to the instance defaults</button>
+  <button type="submit">go back to the instance defaults</button>
 </form>
 {% endif %}
 <p><a href="/security">Back</a></p>

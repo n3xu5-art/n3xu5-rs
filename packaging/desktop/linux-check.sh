@@ -16,7 +16,7 @@ sudo apt-get install -y --no-install-recommends "$DOWNLOADS"/n3xu5-*.deb
 grep -q "SIL OPEN FONT" /usr/share/doc/n3xu5/LICENSES.txt # the licences of the libraries and fonts inside
 HOME="$(mktemp -d)"
 export HOME N3XU5_KEEP=files
-# "Sign in" opens the browser, and a browser that comes up takes the keyboard from the app.
+# "sign in" opens the browser, and a browser that comes up takes the keyboard from the app.
 printf '#!/bin/sh\n' >"$HOME/xdg-open"
 chmod +x "$HOME/xdg-open"
 export PATH="$HOME:$PATH"
@@ -37,7 +37,7 @@ opens() { # <name> <command>
   sleep 5
   kill -0 "$pid" || { echo "error: $1 stopped after it showed its window" >&2; return 1; }
   import -window root "$PICTURES/$1.png"
-  # The clipboard is the system's: "Sign in", then "Copy the address", and another program has it.
+  # The clipboard is the system's: "sign in", then "copy the address", and another program has it.
   xdotool windowfocus --sync "$window" key Tab key Return sleep 3 key Tab key Return
   for _ in {1..20}; do
     sleep 1

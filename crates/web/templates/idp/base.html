@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>n3xu5 // {% block title %}sign in{% endblock %}</title>
 <style>
-:root{--bg:#100d18;--bg2:#0a0812;--border:#2e1f4a;--fg:#e2d9f3;--dim:#9a8bb8;--accent:#c084fc;--accent2:#a855f7;--glow:rgba(192,132,252,.12);--ok:#6ee7a0;--bad:#f87171}
+:root{--bg:#100d18;--bg2:#0a0812;--border:#2e1f4a;--edge:#6b5a8e;--fg:#e2d9f3;--dim:#9a8bb8;--accent:#c084fc;--accent2:#a855f7;--glow:rgba(192,132,252,.12);--ok:#6ee7a0;--bad:#f87171}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--fg);font-family:var(--font-body);line-height:1.5;padding:2rem 1rem}
 .wrap{max-width:420px;margin:0 auto}
@@ -16,10 +16,10 @@ body{background:var(--bg);color:var(--fg);font-family:var(--font-body);line-heig
 h1{font-weight:900;font-size:1.4rem;margin-bottom:.4rem}
 .sub{color:var(--dim);font-size:.9rem;margin-bottom:1.2rem}
 form,.panel{background:var(--bg2);border:1px solid var(--border);padding:1.2rem;margin-bottom:1rem}
-label{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.15em;color:var(--accent2);margin:.8rem 0 .25rem}
-input{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--fg);font-family:inherit;font-size:1rem;padding:.6rem .7rem}
+label{display:block;font-size:.82rem;color:var(--accent2);margin:.8rem 0 .25rem}
+input{width:100%;background:var(--bg);border:1px solid var(--edge);color:var(--fg);font-family:inherit;font-size:1rem;padding:.6rem .7rem}
 input:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.skip{position:absolute;left:-999px;top:0;background:var(--bg2);color:var(--fg);padding:.5rem .8rem;z-index:10}.skip:focus{left:0}
+.skip{position:absolute;inset-inline-start:-999px;top:0;background:var(--bg2);color:var(--fg);padding:.5rem .8rem;z-index:10}.skip:focus{inset-inline-start:0}
 button{margin-top:1rem;width:100%;background:var(--accent2);color:var(--bg);font-weight:600;border:0;font-family:inherit;font-size:1rem;padding:.7rem;cursor:pointer}
 .err{color:var(--bad);margin:.4rem 0}
 .ok{color:var(--ok)}

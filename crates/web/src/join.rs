@@ -413,7 +413,7 @@ fn finish_gone(host: &str) -> Response {
         host,
         StatusCode::NOT_FOUND,
         "That page ran out",
-        "It works once, for 15 minutes. Go back to your films and shows and choose “Choose a password” again.",
+        "It works once, for 15 minutes. Go back to your films and shows and choose “choose a password” again.",
         "/",
     )
 }

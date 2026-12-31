@@ -388,7 +388,7 @@ fn drawn(game: &Conquest, eyes: &Eyes, picked: Option<Node>) -> String {
 
 fn regions(game: &Conquest, eyes: &Eyes) -> String {
     let mut out = String::from(
-        "<details class=\"cq-words\"><summary>The map in words: every territory, its holder and its borders</summary>\n",
+        "<details class=\"cq-words\"><summary>the map in words: every territory, its holder and its borders</summary>\n",
     );
     for (name, nodes) in game.regions() {
         let first = nodes.first().and_then(|&n| game.owner(n));

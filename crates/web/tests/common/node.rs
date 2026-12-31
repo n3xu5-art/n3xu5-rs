@@ -38,6 +38,8 @@ pub fn browser(module: &str, script: &str, args: &Value, tz: &str) -> Value {
          };",
     )
     .unwrap();
+    let words = n3xu5_core::words::module() + include_str!("../../static-pages/shared.mjs");
+    std::fs::write(dir.join("words.mjs"), words).unwrap();
     let run = dir.join("run.mjs");
     std::fs::write(
         &run,

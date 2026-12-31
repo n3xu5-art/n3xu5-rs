@@ -654,7 +654,7 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
                 signal(short);
                 body.push_str(&alarm(text));
                 body.push_str(&format!(
-                    "<details><summary>Read the text of {name}</summary><div class=\"panel canary\"><p>{}</p></div></details>",
+                    "<details><summary>read the text of {name}</summary><div class=\"panel canary\"><p>{}</p></div></details>",
                     esc(raw)
                 ));
                 if name.ends_with(".asc") {
@@ -696,7 +696,7 @@ fn archive_body(config: &Config, cfg: &CanaryConfig, now: i64) -> String {
                     "/canary/key.asc".into()
                 };
                 body.push_str(&format!(
-                    "<details><summary>Read the full text of {date}</summary>{}</details>\n<p>Files: <a href=\"{link}\">the signed canary of {date}</a> and <a href=\"{key_link}\">its public key</a>.</p>",
+                    "<details><summary>read the full text of {date}</summary>{}</details>\n<p>Files: <a href=\"{link}\">the signed canary of {date}</a> and <a href=\"{key_link}\">its public key</a>.</p>",
                     text_html(text)
                 ));
             }

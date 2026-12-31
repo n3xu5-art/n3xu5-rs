@@ -24,7 +24,8 @@ alert() { # <check> <ok|fail> <message>
 }
 
 coop=$(grep -B1 'kind = "coop"' /opt/n3xu5d/config.toml | sed -n 's/^domain = "\(.*\)"/\1/p')
-for site in sso.n3xu5.art "$coop"; do
+idp=$(grep -B1 'kind = "idp"' /opt/n3xu5d/config.toml | sed -n 's/^domain = "\(.*\)"/\1/p')
+for site in "${idp:-sso.n3xu5.art}" "$coop"; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "https://$site/")
   case $code in
     2??|3??) alert "site-$site" ok "https://$site/ answers again ($code)" ;;

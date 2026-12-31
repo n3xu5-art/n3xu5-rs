@@ -172,6 +172,8 @@ A backup goes to a storage service that has the S3 protocol, for example Backbla
    n3xu5d-backup.sh
    ```
 
+   The watch can send one alarm before this step, because there is no backup yet. The next message says that the backups work.
+
 5. Do §4.1. A backup that nobody restored is not a backup.
 
 The backup runs each night at 03:45 UTC. The watch runs each 5 minutes. It sends an alarm in these cases:
@@ -216,6 +218,8 @@ Then:
 deploy/redeploy.sh
 ```
 
+The first deploy also sends the Craft apps, about 640 MB. After that, only new versions of them go to the server.
+
 `VPS=root@example.org deploy/redeploy.sh` does it on another server. `BUILD=here deploy/redeploy.sh` builds the image on your
 computer. Use it if GitHub does not work.
 
@@ -241,7 +245,8 @@ n3xu5d-restore.sh rollback /opt/n3xu5d/snapshots/pre-deploy-n3xu5d-<date>.tar
 ```
 
 It puts the data of the backup back and starts the old image. Everything that members did after the deploy is not in that data. The
-command does not delete it: it is in `/opt/n3xu5d/data.replaced-<date>`.
+command does not delete it: it is in `/opt/n3xu5d/data.replaced-<date>`. That folder has data of members, so delete it when you do not
+need it.
 
 Do not start the old image with the new data. The old version refuses a database with migrations that it does not know.
 

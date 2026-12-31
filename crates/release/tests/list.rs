@@ -362,6 +362,8 @@ fn a_file_comes_whole_or_not_at_all() {
         let at = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
+            // An answer that comes before the question is an error to the client, so wait for the question.
+            let _ = stream.read(&mut [0; 1024]);
             let _ = stream.write_all(b"HTTP/1.1 206 Partial Content\r\n\r\n");
             while stream.write_all(b"x").is_ok() {
                 std::thread::sleep(Duration::from_millis(20));

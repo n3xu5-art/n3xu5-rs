@@ -39,7 +39,7 @@ packaging/repo/publish.sh desktop-<date>
 
 ## 3. Text on the live site
 
-These go live with the next deploy after the merge:
+These are on the live site after the next deploy that follows the merge:
 
 | Text | Where | Rule |
 |---|---|---|

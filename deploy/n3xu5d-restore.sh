@@ -93,6 +93,7 @@ read_only_bucket() {
 boot_and_check() {
   local image=$1
   read_only_bucket
+  docker rm -f "$TEST" >/dev/null 2>&1 || true # left over when the connection to the server broke
   docker run -d --name "$TEST" --network "$NET" \
     -v "$SCRATCH/restored/data:/data" -v "$SCRATCH/restored/keys:/keys:ro" -v "$ROOT/office:/office:ro" \
     -v "$SCRATCH/restored/config.toml:/app/config.toml:ro" "${bucket_mount[@]}" "$image" >/dev/null

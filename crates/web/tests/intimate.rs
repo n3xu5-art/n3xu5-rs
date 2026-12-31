@@ -1357,6 +1357,8 @@ async fn a_report_can_ask_for_no_notice_because_of_danger() {
     for p in ["zine", "two"] {
         page(&state, "bob", p, "<p>1</p>", true).await;
     }
+    let form = on_coop(&state, None).get("/report/intimate").await.body;
+    assert!(form.contains("can still see that it is hidden."), "{form}");
     let id = report_with(&state, "https://bob.n3xu5.art/p/zine", "danger").await;
     assert_eq!(visit(&state, "bob", "/p/zine").await, GONE);
     // No other report about the same page tells them either, and no decision does.

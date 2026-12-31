@@ -1663,11 +1663,8 @@ async fn password_change(
             .bind(s.user_id)
             .execute(&mut *tx)
             .await?;
-        // And connectors: a refresh token would otherwise keep one connected for a month.
-        sqlx::query("DELETE FROM oidc_refresh WHERE user_id = ?")
-            .bind(s.user_id)
-            .execute(&mut *tx)
-            .await?;
+        // And connected apps.
+        crate::oidc::forget(&mut tx, s.user_id).await?;
         tx.commit().await?;
         Ok(())
     }

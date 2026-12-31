@@ -115,7 +115,8 @@ S256, loopback redirect `http://127.0.0.1/callback`). It is registered `webcraft
   error="invalid_token"`, as JMAP.md §3): the bearer's hash is in `oidc_tokens` and not expired;
   its client is `webcraft`; its scope holds `site:<id>` for the `{id}` in the path. Then, with
   fixed `403` text: the member isn't disabled; they are on the site; their role allows the
-  action. A held site answers `451` to everything except reading notes and versions.
+  action. Between the first two of these, the server answers `401` if the member may not use the
+  client any more (`oidc::may_use`). A held site answers `451` to everything except reading notes and versions.
 - **A session cookie is never accepted on the token API, and a token never on the pages of §5.3.**
   Each surface takes one kind of credential.
 

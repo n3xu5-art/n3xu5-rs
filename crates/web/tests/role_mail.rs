@@ -106,6 +106,13 @@ async fn token(state: &AppState, handle: &str, scope: &str) -> String {
         .await
         .unwrap();
     sqlx::query(
+        "INSERT OR IGNORE INTO sso_clients (rp_id, secret_hash, redirects, oidc)
+         VALUES ('claude-inbox', '', '[]', 1)",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+    sqlx::query(
         "INSERT INTO oidc_tokens (token_hash, client_id, user_id, scope, expires_at)
          VALUES (?, 'claude-inbox', ?, ?, unixepoch() + 600)",
     )

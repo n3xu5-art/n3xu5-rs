@@ -28,6 +28,13 @@ async fn user_id(state: &AppState, handle: &str) -> i64 {
 async fn token(state: &AppState, handle: &str, scope: &str) -> String {
     let tok = format!("tok-{handle}-{}", scope.replace(' ', "-"));
     sqlx::query(
+        "INSERT OR IGNORE INTO sso_clients (rp_id, secret_hash, redirects, oidc)
+         VALUES ('claude-calendar', '', '[]', 1)",
+    )
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+    sqlx::query(
         "INSERT INTO oidc_tokens (token_hash, client_id, user_id, scope, expires_at)
          VALUES (?, 'claude-calendar', ?, ?, unixepoch() + 600)",
     )
@@ -473,16 +480,128 @@ async fn token_req(c: &mut Client, secret: &str, fields: &[(&str, &str)]) -> (St
     (r.status, serde_json::from_str(&r.body).unwrap())
 }
 
+fn pkce() -> (String, String) {
+    let mut v = [0u8; 32];
+    getrandom::getrandom(&mut v).unwrap();
+    let verifier = b64u(&v);
+    let challenge = b64u(&Sha256::digest(verifier.as_bytes()));
+    (verifier, challenge)
+}
+
+/// The signed-in member presses "continue" on the consent page: the code Claude gets.
+async fn accept(c: &mut Client, challenge: &str) -> String {
+    let accept = c
+        .post(
+            "/oidc/authorize",
+            &[
+                ("step", "consent"),
+                ("response_type", "code"),
+                ("client_id", "claude-calendar"),
+                ("redirect_uri", CB),
+                ("scope", "openid calendar"),
+                ("state", "s"),
+                ("code_challenge", challenge),
+                ("code_challenge_method", "S256"),
+            ],
+        )
+        .await;
+    let loc = accept.next().expect("continue to Claude");
+    url::Url::parse(&loc)
+        .unwrap()
+        .query_pairs()
+        .find(|(k, _)| k == "code")
+        .unwrap()
+        .1
+        .into_owned()
+}
+
+async fn redeem(c: &mut Client, secret: &str, code: &str, verifier: &str) -> (StatusCode, Value) {
+    let fields = [
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("redirect_uri", CB),
+        ("code_verifier", verifier),
+    ];
+    token_req(c, secret, &fields).await
+}
+
+async fn grant(state: &AppState, handle: &str) {
+    sqlx::query(
+        "INSERT INTO grants (user_id, scope) SELECT id, 'connector:claude' FROM users WHERE handle = ?",
+    )
+    .bind(handle)
+    .execute(&state.db().await)
+    .await
+    .unwrap();
+}
+
+/// Claude, connected for carol: an access token, a refresh token, and a code it has not redeemed.
+struct Connected {
+    secret: String,
+    access: String,
+    refresh: String,
+    code: String,
+    verifier: String,
+}
+
+async fn connect(c: &mut Client, state: &AppState) -> Connected {
+    let secret = register(state).await;
+    grant(state, "carol").await;
+    c.login("carol", "correct-horse-battery").await;
+    let (verifier, challenge) = pkce();
+    let first = accept(c, &challenge).await;
+    let (s, tok) = redeem(c, &secret, &first, &verifier).await;
+    assert_eq!(s, StatusCode::OK, "{tok}");
+    let code = accept(c, &challenge).await;
+    let text = |k: &str| tok[k].as_str().unwrap().to_string();
+    Connected {
+        access: text("access_token"),
+        refresh: text("refresh_token"),
+        secret,
+        code,
+        verifier,
+    }
+}
+
+/// The access token at `/mcp` and at userinfo.
+async fn answers(state: &AppState, access: &str) -> [StatusCode; 2] {
+    let ping = json!({"jsonrpc":"2.0","id":1,"method":"ping"});
+    let mcp = rpc(&mut coop(state), Some(access), ping).await.status;
+    let ask = Request::get("/oidc/userinfo").header("authorization", format!("Bearer {access}"));
+    let who = Client::on(state).send(ask, Body::empty()).await.status;
+    [mcp, who]
+}
+
+/// Nothing that Claude holds works, and trying it gives it nothing new.
+async fn assert_stopped(state: &AppState, k: &Connected, why: &str) {
+    let refused = [StatusCode::UNAUTHORIZED; 2];
+    assert_eq!(answers(state, &k.access).await, refused, "{why}");
+    let mut c = Client::on(state);
+    let fields = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", k.refresh.as_str()),
+    ];
+    for (s, e) in [
+        token_req(&mut c, &k.secret, &fields).await,
+        redeem(&mut c, &k.secret, &k.code, &k.verifier).await,
+    ] {
+        // A client that is gone can't even say who it is.
+        let expected = if why == "the client is gone" {
+            (StatusCode::UNAUTHORIZED, "invalid_client")
+        } else {
+            (StatusCode::BAD_REQUEST, "invalid_grant")
+        };
+        assert_eq!((s, e["error"].as_str().unwrap()), expected, "{why}: {e}");
+    }
+}
+
 #[tokio::test]
 async fn claude_signs_in_gets_a_refresh_token_and_loses_it_with_the_password() {
     let (mut c, state) = Client::new().await;
     let secret = register(&state).await;
     c.login("carol", "correct-horse-battery").await;
 
-    let mut v = [0u8; 32];
-    getrandom::getrandom(&mut v).unwrap();
-    let verifier = b64u(&v);
-    let challenge = b64u(&Sha256::digest(verifier.as_bytes()));
+    let (verifier, challenge) = pkce();
     let mut q = url::form_urlencoded::Serializer::new(String::new());
     q.append_pair("response_type", "code")
         .append_pair("client_id", "claude-calendar")
@@ -496,12 +615,7 @@ async fn claude_signs_in_gets_a_refresh_token_and_loses_it_with_the_password() {
     // Only members holding the connector grant (or admins).
     let r = c.get(&url).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
-    sqlx::query(
-        "INSERT INTO grants (user_id, scope) SELECT id, 'connector:claude' FROM users WHERE handle = 'carol'",
-    )
-    .execute(&state.db().await)
-    .await
-    .unwrap();
+    grant(&state, "carol").await;
     let consent = c.get(&url).await;
     assert_eq!(consent.status, StatusCode::OK);
     assert!(
@@ -511,40 +625,8 @@ async fn claude_signs_in_gets_a_refresh_token_and_loses_it_with_the_password() {
         "{}",
         consent.body
     );
-    let accept = c
-        .post(
-            "/oidc/authorize",
-            &[
-                ("step", "consent"),
-                ("response_type", "code"),
-                ("client_id", "claude-calendar"),
-                ("redirect_uri", CB),
-                ("scope", "openid calendar"),
-                ("state", "s"),
-                ("code_challenge", &challenge),
-                ("code_challenge_method", "S256"),
-            ],
-        )
-        .await;
-    let loc = accept.next().expect("continue to Claude");
-    let code = url::Url::parse(&loc)
-        .unwrap()
-        .query_pairs()
-        .find(|(k, _)| k == "code")
-        .unwrap()
-        .1
-        .into_owned();
-    let (s, tok) = token_req(
-        &mut c,
-        &secret,
-        &[
-            ("grant_type", "authorization_code"),
-            ("code", &code),
-            ("redirect_uri", CB),
-            ("code_verifier", &verifier),
-        ],
-    )
-    .await;
+    let code = accept(&mut c, &challenge).await;
+    let (s, tok) = redeem(&mut c, &secret, &code, &verifier).await;
     assert_eq!(s, StatusCode::OK, "{tok}");
     let access = tok["access_token"].as_str().unwrap().to_string();
     let refresh = tok["refresh_token"].as_str().unwrap().to_string();
@@ -619,6 +701,109 @@ async fn claude_signs_in_gets_a_refresh_token_and_loses_it_with_the_password() {
     )
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn taking_the_permission_away_stops_claude_at_once() {
+    for (why, sql) in [
+        (
+            "the grant is gone",
+            "DELETE FROM grants WHERE scope = 'connector:claude'",
+        ),
+        (
+            "the client is gone",
+            "DELETE FROM sso_clients WHERE rp_id = 'claude-calendar'",
+        ),
+        (
+            "the member is disabled",
+            "UPDATE users SET disabled = 1 WHERE handle = 'carol'",
+        ),
+    ] {
+        let (mut c, state) = Client::new().await;
+        let k = connect(&mut c, &state).await;
+        assert_eq!(answers(&state, &k.access).await, [StatusCode::OK; 2]);
+        sqlx::query(sql).execute(&state.db().await).await.unwrap();
+        assert_stopped(&state, &k, why).await;
+    }
+}
+
+#[tokio::test]
+async fn a_member_who_is_an_admin_no_longer_loses_claude_too() {
+    let (mut c, state) = Client::new().await;
+    let db = state.db().await;
+    let k = connect(&mut c, &state).await;
+    for sql in [
+        "UPDATE users SET role = 'admin' WHERE handle = 'carol'",
+        "DELETE FROM grants WHERE scope = 'connector:claude'",
+    ] {
+        sqlx::query(sql).execute(&db).await.unwrap();
+        assert_eq!(answers(&state, &k.access).await, [StatusCode::OK; 2]);
+    }
+    sqlx::query("UPDATE users SET role = 'user' WHERE handle = 'carol'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_stopped(&state, &k, "no longer an admin").await;
+}
+
+#[tokio::test]
+async fn crew_hold_every_crew_grant_and_no_other() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let alices = token(&state, "alice", "openid calendar").await;
+    let role: String = sqlx::query_scalar("SELECT role FROM users WHERE handle = 'alice'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(role, "crew");
+    for (needs, status) in [
+        ("crew:git", StatusCode::OK),
+        ("connector:claude", StatusCode::UNAUTHORIZED),
+        ("crewgit", StatusCode::UNAUTHORIZED),
+    ] {
+        sqlx::query("UPDATE sso_clients SET require_scope = ? WHERE rp_id = 'claude-calendar'")
+            .bind(needs)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(answers(&state, &alices).await, [status; 2], "{needs}");
+    }
+}
+
+#[tokio::test]
+async fn a_new_password_stops_claude_at_once() {
+    let (mut c, state) = Client::new().await;
+    let k = connect(&mut c, &state).await;
+    let r = c
+        .post(
+            "/password",
+            &[
+                ("current", "correct-horse-battery"),
+                ("next", "a-new-long-password"),
+                ("confirm", "a-new-long-password"),
+            ],
+        )
+        .await;
+    assert!(r.body.contains("Password changed"), "{}", r.body);
+    assert_stopped(&state, &k, "a new password").await;
+}
+
+#[tokio::test]
+async fn sign_out_everywhere_stops_claude_at_once_and_only_for_that_member() {
+    let (mut c, state) = Client::new().await;
+    let k = connect(&mut c, &state).await;
+    let bobs = token(&state, "bob", "openid calendar").await;
+    grant(&state, "bob").await;
+    let carol = user_id(&state, "carol").await.to_string();
+    let mut root = coop(&state);
+    root.jar.insert("n3xu5_session".into(), "root".into());
+    root.post(
+        "/admin/members/act",
+        &[("id", &carol), ("action", "signout")],
+    )
+    .await;
+    assert_stopped(&state, &k, "signed out everywhere").await;
+    assert_eq!(answers(&state, &bobs).await, [StatusCode::OK; 2]);
 }
 
 #[tokio::test]

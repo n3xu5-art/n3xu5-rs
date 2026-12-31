@@ -263,14 +263,59 @@ fn return_ok(base: &str, path: &str) -> bool {
 }
 
 /// The ID token's `amr` (RFC 8176) as space-separated values, for `sessions.amr`.
-fn amr_of(claims: Option<&serde_json::Map<String, serde_json::Value>>) -> Option<String> {
-    let list = claims?.get("amr")?.as_array()?;
+fn amr_of(claims: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    let list = claims.get("amr")?.as_array()?;
     let words: Vec<&str> = list
         .iter()
         .filter_map(serde_json::Value::as_str)
         .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_alphanumeric()))
         .collect();
     (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// A session on this site for a verified ID token: the session's token and its life in seconds.
+/// Only while they may use the client, and the access token that came with the ID token (`at_hash`)
+/// is still there. A "sign out everywhere" deletes that one, so an ID token from before it opens
+/// nothing: `None`.
+async fn open_session(
+    state: &AppState,
+    db: &sqlx::SqlitePool,
+    client_id: &str,
+    claims: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Option<(String, i64)>, AppError> {
+    let text = |k: &str| claims.get(k).and_then(serde_json::Value::as_str);
+    let user_id = text("sub").and_then(|s| s.parse::<i64>().ok());
+    let (Some(user_id), Some(at_hash)) = (user_id, text("at_hash")) else {
+        return Ok(None);
+    };
+    if !oidc::may_use(db, user_id, client_id).await? {
+        return Ok(None);
+    }
+    let ttl = state
+        .0
+        .env
+        .get("SESSION_TTL_H")
+        .and_then(|h| h.parse::<i64>().ok())
+        .unwrap_or(24)
+        * 3600;
+    let session = new_token();
+    let made = sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time, amr)
+         SELECT ?, t.user_id, 'full', unixepoch() + ?, ?, ? FROM oidc_tokens t
+          WHERE t.user_id = ? AND t.client_id = ? AND t.expires_at > unixepoch()
+            AND substr(t.token_hash, 1, 32) = ?
+          LIMIT 1",
+    )
+    .bind(sha256_hex(&session))
+    .bind(ttl)
+    .bind(claims.get("auth_time").and_then(serde_json::Value::as_i64))
+    .bind(amr_of(claims))
+    .bind(user_id)
+    .bind(client_id)
+    .bind(oidc::at_hash_hex(at_hash))
+    .execute(db)
+    .await?;
+    Ok((made.rows_affected() == 1).then_some((session, ttl)))
 }
 
 #[derive(Deserialize)]
@@ -411,42 +456,14 @@ async fn callback(
         },
     )
     .ok();
-    let valid = claims.is_some();
-    let user_id = claims
-        .as_ref()
-        .and_then(|c| c.get("sub"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(|s| s.parse::<i64>().ok());
-    let (true, Some(user_id)) = (valid, user_id) else {
+    let Some(claims) = claims else {
         return AppError::Internal("ID token failed verification".into()).into_response();
     };
-    let ttl = state
-        .0
-        .env
-        .get("SESSION_TTL_H")
-        .and_then(|h| h.parse::<i64>().ok())
-        .unwrap_or(24)
-        * 3600;
-    let session = new_token();
-    if let Err(e) = sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time, amr)
-         VALUES (?, ?, 'full', unixepoch() + ?, ?, ?)",
-    )
-    .bind(sha256_hex(&session))
-    .bind(user_id)
-    .bind(ttl)
-    .bind(
-        claims
-            .as_ref()
-            .and_then(|c| c.get("auth_time"))
-            .and_then(serde_json::Value::as_i64),
-    )
-    .bind(amr_of(claims.as_ref()))
-    .execute(&db)
-    .await
-    {
-        return AppError::from(e).into_response();
-    }
+    let (session, ttl) = match open_session(&state, &db, &site.client_id, &claims).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return fail("You were signed out just now. Start again."),
+        Err(e) => return e.into_response(),
+    };
     let mut res = continue_page("You're signed in.", &p.return_to);
     let h = res.headers_mut();
     h.append(
@@ -502,41 +519,15 @@ async fn native(
         },
     )
     .ok();
-    let user_id = claims
-        .as_ref()
-        .and_then(|c| c.get("sub"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(|s| s.parse::<i64>().ok());
-    let Some(user_id) = user_id else {
-        return AppError::new(StatusCode::UNAUTHORIZED, "invalid id_token").into_response();
+    let refused = || AppError::new(StatusCode::UNAUTHORIZED, "invalid id_token").into_response();
+    let Some(claims) = claims else {
+        return refused();
     };
-    let ttl = state
-        .0
-        .env
-        .get("SESSION_TTL_H")
-        .and_then(|h| h.parse::<i64>().ok())
-        .unwrap_or(24)
-        * 3600;
-    let session = new_token();
-    if let Err(e) = sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, stage, expires_at, auth_time, amr)
-         VALUES (?, ?, 'full', unixepoch() + ?, ?, ?)",
-    )
-    .bind(sha256_hex(&session))
-    .bind(user_id)
-    .bind(ttl)
-    .bind(
-        claims
-            .as_ref()
-            .and_then(|c| c.get("auth_time"))
-            .and_then(serde_json::Value::as_i64),
-    )
-    .bind(amr_of(claims.as_ref()))
-    .execute(&state.db().await)
-    .await
-    {
-        return AppError::from(e).into_response();
-    }
+    let (session, ttl) = match open_session(&state, &state.db().await, &wanted, &claims).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return refused(),
+        Err(e) => return e.into_response(),
+    };
     axum::Json(serde_json::json!({ "token": session, "expires_in": ttl })).into_response()
 }
 

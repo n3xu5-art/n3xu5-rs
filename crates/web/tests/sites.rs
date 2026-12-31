@@ -416,6 +416,7 @@ async fn authorize_refuses_site_scopes_it_cant_honour() {
 async fn the_site_token_check_refuses_in_its_order() {
     let (_, state) = Client::new().await;
     let db = state.db().await;
+    register_webcraft(&db).await;
     let app = api(&state);
     let carol = uid(&db, "carol").await;
     let bob = uid(&db, "bob").await;
@@ -507,6 +508,20 @@ async fn the_site_token_check_refuses_in_its_order() {
         .execute(&db)
         .await
         .unwrap();
+
+    // 401 again while the client asks for a grant that they don't have.
+    for (needs, status) in [
+        ("crew:shop", StatusCode::UNAUTHORIZED),
+        ("", StatusCode::OK),
+    ] {
+        sqlx::query("UPDATE sso_clients SET require_scope = ? WHERE rp_id = 'webcraft'")
+            .bind(needs)
+            .execute(&db)
+            .await
+            .unwrap();
+        let (s, _, _) = call(&app, "GET", &versions, &[("authorization", &auth(&good))]).await;
+        assert_eq!(s, status, "{needs}");
+    }
 
     // 451 on a held site, except reading notes and versions.
     let event: i64 = sqlx::query_scalar(

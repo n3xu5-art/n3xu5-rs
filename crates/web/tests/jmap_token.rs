@@ -174,3 +174,17 @@ async fn a_member_holds_a_bounded_number_of_live_tokens() {
     let r = mint(&mut alice, Some("https://n3xu5.art")).await;
     assert_eq!(r.status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn sign_out_everywhere_ends_a_jmap_token() {
+    let (_, state) = Client::new().await;
+    let db = state.db().await;
+    let mut alice = member(&state, "alice");
+    let tok = token_of(&mint(&mut alice, Some("https://n3xu5.art")).await);
+    assert!(token::verify(&db, &bearer(&tok)).await.unwrap().is_some());
+    let id = user_id(&state, "alice").await.to_string();
+    let mut root = member(&state, "root");
+    root.post("/admin/members/act", &[("id", &id), ("action", "signout")])
+        .await;
+    assert_eq!(token::verify(&db, &bearer(&tok)).await.unwrap(), None);
+}

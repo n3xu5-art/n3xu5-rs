@@ -6,10 +6,11 @@
 
 pub mod import;
 
-use std::str::FromStr;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{SqlitePool, migrate::Migrator};
+use sqlx::{ConnectOptions, SqlitePool, migrate::Migrator};
 
 /// The workspace baseline schema (RS-11).
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -21,14 +22,23 @@ pub async fn open_memory() -> sqlx::Result<SqlitePool> {
 
 /// [`open_memory`] with another schema: a site on `n3xu5-site` passes its own migrations.
 pub async fn open_memory_with(migrator: &Migrator) -> sqlx::Result<SqlitePool> {
-    let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
-    // The database lives only as long as its one connection: sqlx's default idle timeout
-    // (10 min) and max lifetime (30 min) would close it and silently start an empty one.
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let name = format!("/n3xu5-{}", COUNT.fetch_add(1, Ordering::Relaxed));
+    let options = SqliteConnectOptions::new()
+        .filename(name)
+        .vfs("memdb")
+        .create_if_missing(true)
+        .foreign_keys(true);
+    // The database lives only as long as something is connected to it. sqlx closes the pool's
+    // connection when a request is broken off in the middle of a question, and also when it is old.
+    // So one more connection stays open as long as the pool, and does nothing.
+    let stays = Mutex::new(options.connect().await?);
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
-        .min_connections(1)
-        .idle_timeout(None)
-        .max_lifetime(None)
+        .after_connect(move |_, _| {
+            let _ = &stays;
+            Box::pin(async { Ok(()) })
+        })
         .connect_with(options)
         .await?;
     migrator.run(&pool).await?;

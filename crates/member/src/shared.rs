@@ -1,6 +1,6 @@
 //! Folders that several members share (`docs/design/GROUPS.md`). Each has a key of its own, and the
-//! server has it only locked to each member. This side reads and changes what is in them. To share,
-//! which makes keys for others, is not here.
+//! server has it only locked to each member. This side reads and changes what is in them. Who can
+//! open them is in `people.rs`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,7 +28,7 @@ pub struct Share {
 
 /// The keys of one, each with its version, the newest first. A new one comes when somebody leaves,
 /// and what was there before keeps the old one.
-struct Keys(Vec<(i64, [u8; 32])>);
+pub(crate) struct Keys(pub(crate) Vec<(i64, [u8; 32])>);
 
 impl Keys {
     /// AES-GCM opens with the right key only, so the keys are tried in turn.
@@ -47,11 +47,13 @@ const STALE: &str = "stale key_version";
 
 /// One shared folder with its keys open, to read it and to change what is in it.
 pub struct Shared<'a> {
-    me: &'a Unlocked,
-    id: i64,
-    keys: Keys,
+    pub(crate) me: &'a Unlocked,
+    pub(crate) id: i64,
+    pub(crate) keys: Keys,
     /// The key that seals what is new.
-    version: i64,
+    pub(crate) version: i64,
+    /// The key was made here a moment ago, so no other key is right, whatever the server says.
+    pub(crate) made_here: bool,
 }
 
 impl Unlocked {
@@ -82,6 +84,7 @@ impl Unlocked {
                     id: share.id,
                     keys,
                     version: g["key_version"].as_i64().unwrap_or_default(),
+                    made_here: false,
                 };
                 (share, shared)
             })
@@ -107,7 +110,7 @@ impl Shared<'_> {
         format!("/api/groups/{}/{what}", self.id)
     }
 
-    fn post(&self, what: &str, body: serde_json::Value) -> Result<serde_json::Value> {
+    pub(crate) fn post(&self, what: &str, body: serde_json::Value) -> Result<serde_json::Value> {
         self.me.member.post_json(&self.at(what), body)
     }
 
@@ -119,14 +122,16 @@ impl Shared<'_> {
         Ok(n3xu5_client::seal_blob(key, bytes)?)
     }
 
-    fn seal_name(&self, name: &str) -> Result<String> {
+    pub(crate) fn seal_name(&self, name: &str) -> Result<String> {
         Ok(URL_SAFE_NO_PAD.encode(self.seal(name.as_bytes())?))
     }
 
     /// Do it, and one more time with the new key if somebody left in between.
     fn sealing<T>(&self, it: impl Fn(&Shared<'_>) -> Result<T>) -> Result<T> {
         match it(self) {
-            Err(MemberError::Failed(why)) if why == STALE => it(&self.me.share(self.id)?),
+            Err(MemberError::Failed(why)) if why == STALE && !self.made_here => {
+                it(&self.me.share(self.id)?)
+            }
             other => other,
         }
     }
@@ -247,9 +252,18 @@ impl Shared<'_> {
             ));
         }
         let bytes = std::fs::read(path).map_err(cannot)?;
-        let name = name_of(path)?;
+        self.send(name_of(path)?, &bytes, folder, progress)
+    }
+
+    pub(crate) fn send(
+        &self,
+        name: &str,
+        bytes: &[u8],
+        folder: Option<i64>,
+        progress: &Arc<Progress>,
+    ) -> Result<i64> {
         self.sealing(|now| {
-            let body = now.seal(&bytes)?;
+            let body = now.seal(bytes)?;
             let (sealed, version) = (now.seal_name(name)?, now.version);
             let mut path = now.at(&format!("files?name={sealed}&key_version={version}"));
             if let Some(id) = folder {

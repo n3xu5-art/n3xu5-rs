@@ -10,8 +10,8 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Drive, Event, File, Folder, Gone, Item, Kept, Letter, MAIL_PAGE, MailAct,
-    MailFolder, Onto, Opened, Progress, Settings, Share, Synced, address_of, civil, name_of,
-    seconds,
+    MailFolder, Onto, Opened, Person, Progress, Settings, Share, Synced, address_of, civil,
+    name_of, seconds,
 };
 
 use n3xu5_core::look::{TextSize, Theme};
@@ -132,8 +132,31 @@ pub struct Shared {
     pub folder: Option<i64>,
 }
 
+/// What the window about people is for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Of {
+    /// Something of the member's own that is shared next, with its name.
+    Item(Item, String),
+    Share(Share),
+}
+
+/// Who can open something.
+pub struct People {
+    pub of: Of,
+    /// Those who can open it now, when that is known.
+    pub now: Option<Vec<Person>>,
+    pub typed: String,
+    /// Who the names belong to: the member looks before they get a key.
+    pub found: Option<Vec<Person>>,
+    /// The question before somebody goes out.
+    pub out: Option<Person>,
+}
+
 #[derive(Default)]
 pub struct Files {
+    pub people: Option<People>,
+    /// The question before the member leaves a shared folder, or deletes it as its owner.
+    pub parting: Option<Share>,
     /// On screen in place of the member's own files.
     pub shared: Option<Shared>,
     pub sync: Option<SyncFolder>,
@@ -154,6 +177,8 @@ pub struct Files {
 /// A name being typed: a new folder's, or a new one for something.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Naming {
+    /// The name is of this shared folder, and not of something in it.
+    pub share: Option<i64>,
     pub item: Option<Item>,
     pub name: String,
 }
@@ -474,6 +499,50 @@ impl App {
                     s.list = Some(list);
                 }
             }
+            Answer::SharesChanged => {
+                self.files.parting = None;
+                self.open_shared(None);
+            }
+            Answer::PeopleChanged => {
+                if let Ask::AddPeople(people) = ask {
+                    let names: Vec<_> = people.iter().map(|p| p.handle.as_str()).collect();
+                    self.say(format!("{} can open this folder now.", names.join(", ")));
+                } else if let Ask::RemovePerson(who, _) = ask {
+                    self.say(format!(
+                        "{} is out, and the folder has a new key.",
+                        who.handle
+                    ));
+                }
+                if self.people_of(share).is_some() {
+                    self.ask(Ask::People.within(share));
+                }
+            }
+            Answer::People(list) => {
+                let finds = matches!(ask, Ask::FindPeople(_));
+                let place = if finds { None } else { share };
+                if let Some(p) = self.people_of(place) {
+                    p.out = None;
+                    if finds {
+                        p.found = Some(list);
+                    } else {
+                        p.found = None;
+                        p.now = Some(list);
+                    }
+                }
+            }
+            Answer::Shared(done) => {
+                let name = self.end_transfer(ask);
+                self.say(if done.trashed {
+                    format!("{name} is in your shared files. The original is in the trash for 30 days.")
+                } else {
+                    format!("{name} is in your shared files. The original is still in your own files, because it could not go to the trash.")
+                });
+                self.look_at_files(None);
+                if self.files.shared.is_some() && self.share().is_none() {
+                    self.ask(Ask::Shares);
+                }
+                self.start_waiting();
+            }
             Answer::Drive(drive) if share.is_some() => {
                 if self.share() == share
                     && let Some(s) = &mut self.files.shared
@@ -617,9 +686,14 @@ impl App {
             Ask::Letter(id) if self.mail.chosen == Some(*id) => self.close_letter(),
             Ask::Letters(_, Some(_)) => self.mail.coming = false,
             Ask::Drive if share.is_some() && self.share() == share => self.open_shared(None),
+            Ask::People if self.people_of(share).is_some_and(|p| p.now.is_none()) => {
+                self.files.people = None;
+            }
             // A letter hidden or marked before the server agreed is put back as it is there.
             Ask::Mark(..) => self.look_at_mail(),
-            Ask::Upload(_, _, progress) | Ask::Download(_, progress) => {
+            Ask::Upload(_, _, progress)
+            | Ask::Download(_, progress)
+            | Ask::ShareItem(_, _, progress) => {
                 let progress = progress.clone();
                 // The parts that went up show as a file that isn't finished.
                 if matches!(ask, Ask::Upload(..)) && self.files.drive.is_some() {
@@ -1202,6 +1276,73 @@ impl App {
         });
     }
 
+    /// The window about people, if it is about this shared folder. With none, whatever it is about.
+    fn people_of(&mut self, share: Option<i64>) -> Option<&mut People> {
+        self.files.people.as_mut().filter(|p| match (&p.of, share) {
+            (Of::Share(s), Some(id)) => s.id == id,
+            (_, id) => id.is_none(),
+        })
+    }
+
+    pub fn open_people(&mut self, of: Of) {
+        if let Of::Share(s) = &of {
+            self.ask(Ask::People.within(Some(s.id)));
+        }
+        self.focus = matches!(of, Of::Item(..));
+        self.files.people = Some(People {
+            of,
+            now: None,
+            typed: String::new(),
+            found: None,
+            out: None,
+        });
+    }
+
+    /// Find those who are typed.
+    pub fn find_people(&mut self) {
+        let Some(p) = &self.files.people else { return };
+        let split = |c: char| c == ',' || c.is_whitespace();
+        let mut names: Vec<String> = Vec::new();
+        for name in p.typed.split(split).map(|n| n.trim_start_matches('@')) {
+            if !name.is_empty() && !names.iter().any(|n| n == name) {
+                names.push(name.to_string());
+            }
+        }
+        if names.is_empty() {
+            self.complain("Enter the name of a member, such as rosa.");
+        } else {
+            self.ask(Ask::FindPeople(names));
+        }
+    }
+
+    /// Those who were found get a key.
+    pub fn let_in(&mut self) {
+        let Some(p) = &mut self.files.people else {
+            return;
+        };
+        let Some(found) = p.found.take() else { return };
+        match p.of.clone() {
+            Of::Share(s) => {
+                p.typed.clear();
+                self.ask(Ask::AddPeople(found).within(Some(s.id)));
+            }
+            Of::Item(item, name) => {
+                self.files.people = None;
+                let progress = self.transfer(name, true);
+                self.ask(Ask::ShareItem(item, found, progress));
+            }
+        }
+    }
+
+    /// The others get a new key, but only those who are on screen.
+    pub fn take_out(&mut self, who: Person) {
+        let Some(p) = &self.files.people else { return };
+        if let (Of::Share(s), Some(now)) = (&p.of, &p.now) {
+            let ask = Ask::RemovePerson(who, now.clone()).within(Some(s.id));
+            self.ask(ask);
+        }
+    }
+
     /// The files on screen and the folder that is open: of the member, or of a shared folder.
     pub fn tree(&self) -> (Option<&Drive>, Option<i64>) {
         match &self.files.shared {
@@ -1233,7 +1374,10 @@ impl App {
     }
 
     fn end_transfer(&mut self, ask: &Ask) -> String {
-        let (Ask::Upload(_, _, progress) | Ask::Download(_, progress)) = ask else {
+        let (Ask::Upload(_, _, progress)
+        | Ask::Download(_, progress)
+        | Ask::ShareItem(_, _, progress)) = ask
+        else {
             return String::new();
         };
         let list = &mut self.files.transfers;
@@ -1251,6 +1395,10 @@ impl App {
         if name.is_empty() || name.contains(['/', '\\']) {
             self.complain("A name cannot be empty, and it cannot have / or \\ in it.");
             self.files.naming = Some(n);
+            return;
+        }
+        if n.share.is_some() {
+            self.ask(Ask::NameShare(name).within(n.share));
             return;
         }
         self.ask_here(match n.item {

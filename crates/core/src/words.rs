@@ -85,6 +85,11 @@ words! {
     DOWNLOAD = "download";
     RENAME = "rename";
     MOVE = "move";
+    SHARE = "share";
+    PEOPLE = "people";
+    LEAVE = "leave";
+    REMOVE = "remove";
+    DELETE_FOR_EVERYONE = "delete for everyone";
 
     // Sentences that both say.
     DELETE_FOREVER = "delete forever";

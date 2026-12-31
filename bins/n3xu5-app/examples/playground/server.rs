@@ -300,7 +300,8 @@ async fn events(db: &SqlitePool, uid: i64, now: i64) -> Result<(), Failure> {
 }
 
 /// An OpenPGP pair of the kind `udk.mjs` makes: Ed25519 to sign, Curve25519 to encrypt.
-fn keypair() -> Result<(String, String), Failure> {
+/// A secret key and its public key, as a browser makes them.
+pub fn keypair() -> Result<(String, String), Failure> {
     let secret = SecretKeyParamsBuilder::default()
         .key_type(KeyType::Ed25519Legacy)
         .can_certify(true)
@@ -338,6 +339,16 @@ async fn choir(state: &AppState, uid: i64, cert: &n3xu5_pgp::Cert) -> Result<(),
         .bind(uid)
         .execute(&db)
         .await?;
+    // Its owner has a key too, so the list of the people shows one.
+    let owner = "INSERT INTO key_group_members (group_id, user_id, role) SELECT id, owner_id, 'owner' FROM groups WHERE id = ?";
+    sqlx::query(owner).bind(group).execute(&db).await?;
+    sqlx::query(
+        "UPDATE users SET data_pubkey = ? WHERE id = (SELECT owner_id FROM groups WHERE id = ?)",
+    )
+    .bind(keypair()?.1)
+    .bind(group)
+    .execute(&db)
+    .await?;
     for version in [1_u8, 2] {
         let wrapped = n3xu5_pgp::encrypt(
             &[cert],

@@ -35,6 +35,11 @@ Non-members get a **404** on everything, never a 403: a group's existence isn't 
   (`GET /api/groups/pubkey` returns it; the UI shows it). Signal has the same step ("safety
   numbers"), and it's why "whoever serves the JavaScript" stays the honest limit in 00-RESTACK
   until the native client (D-28).
+- **Nothing shows who made a group key** (found 2026-12-31). The server stores each key locked to a member, but not
+  signed. A dishonest operator could make a key, lock it to the members, and call it the newest version. What the
+  members add after that, the operator can read, and nobody sees it. This is true for the browser and for the app. To
+  repair it, the owner signs each locked key with their data key, and each side checks that before it adds something.
+  Until then, the app uses its own key, and not the one that the server returns, when it makes a new shared folder.
 - **Metadata stays visible:** membership, sizes, timing, who posted. Padding is a later step.
 - **No moderation or search inside.** An owner can delete posts and remove members; the operator
   can only remove a whole group, without reading it. The content policy has to say so.
@@ -65,7 +70,9 @@ Non-members get a **404** on everything, never a 403: a group's existence isn't 
   edited and saved in an ArtCraft app from a shared space.
 - **The app** (2026-12-31): `crates/member/src/shared.rs` opens the group keys with the member's data key, lists the
   shared folders, and reads and changes what is in them. What it adds has the newest key. If the key changed in
-  between, it gets the new one and tries one more time. It makes no key, so it cannot share or take people out. It tries the keys from the newest to the
-  oldest, because AES-GCM opens with the right key only.
+  between, it gets the new one and tries one more time. It tries the keys from the newest to the
+  oldest, because AES-GCM opens with the right key only. `crates/member/src/people.rs` makes the keys for others. The
+  app reads the fingerprint from the key itself and shows it before a person gets in. When somebody goes out, the new
+  key goes only to the people whom the owner saw on the list.
 - **Not yet checked:** two people on two real devices.
 

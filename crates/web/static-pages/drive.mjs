@@ -298,7 +298,7 @@ function renderCrumbs() {
   }
   crumbsEl.replaceChildren(...parts.filter((p) => p !== null));
   if (source.shared && view !== 'shared') {
-    const people = el('button', { type: 'button', textContent: 'people', className: 'drive-people' });
+    const people = el('button', { type: 'button', textContent: w.PEOPLE, className: 'drive-people' });
     people.addEventListener('click', acting(() => peopleDialog(source)));
     const trash = el('a', { href: '#', textContent: w.TRASH, className: 'drive-space-trash' });
     trash.addEventListener('click', (e) => { e.preventDefault(); view = 'trash'; render(); });
@@ -339,7 +339,7 @@ function actions(item, kind) {
   if (view === 'shared') {
     const list = [
       [w.OPEN, acting(() => openShared(item))],
-      ['people', acting(async () => peopleDialog(sharedSource(item.group, item.ring, item.name, item.owner)))],
+      [w.PEOPLE, acting(async () => peopleDialog(sharedSource(item.group, item.ring, item.name, item.owner)))],
     ];
     if (item.owner) {
       list.push([w.RENAME, acting(async () => {
@@ -350,14 +350,14 @@ function actions(item, kind) {
         });
         await load();
       })]);
-      list.push(['delete for everyone', acting(async () => {
+      list.push([w.DELETE_FOR_EVERYONE, acting(async () => {
         if (!(await confirmIt('Delete "' + item.name + '" for everyone?', 'Everything in it goes, for everyone. This can\'t be undone.', w.DELETE))) return;
         await deleteGroup(item.id);
         await load();
       })]);
     } else {
-      list.push(['leave', acting(async () => {
-        if (!(await confirmIt('Leave "' + item.name + '"?', 'You won\'t be able to open it any more.', 'leave'))) return;
+      list.push([w.LEAVE, acting(async () => {
+        if (!(await confirmIt('Leave "' + item.name + '"?', 'You won\'t be able to open it any more.', w.LEAVE))) return;
         await leaveGroup(item.id);
         await load();
       })]);
@@ -388,7 +388,7 @@ function actions(item, kind) {
   else if (desktop) list.push(inBrowser, desktop);
   else list.push(inBrowser);
   if (kind === 'file') list.push([w.DOWNLOAD, acting(() => download(item))]);
-  if (!source.shared) list.push(['share', acting(() => shareDialog(item, kind))]);
+  if (!source.shared) list.push([w.SHARE, acting(() => shareDialog(item, kind))]);
   list.push(
     [w.RENAME, acting(async () => {
       const name = await askName(w.RENAME, item.name);
@@ -740,7 +740,7 @@ async function shareDialog(item, kind) {
     return form(done, 'Share "' + item.name + '"', [
       input,
       el('p', { className: 'hint', textContent: 'It moves to your shared files, encrypted so only you and these people can read it.' }),
-    ], 'share', () => input.value);
+    ], w.SHARE, () => input.value);
   });
   if (!text) return;
   const { handle: me } = await (await fetch('/auth/session')).json();
@@ -789,10 +789,10 @@ async function peopleDialog(src) {
     const rows = detail.members.map((m) => {
       const line = el('li', {}, m.handle + (m.role === 'owner' ? ' (owner)' : ''));
       if (owner && m.role !== 'owner') {
-        const remove = el('button', { type: 'button', textContent: 'remove' });
+        const remove = el('button', { type: 'button', textContent: w.REMOVE });
         remove.addEventListener('click', acting(async () => {
           done(null);
-          if (!(await confirmIt('Remove ' + m.handle + '?', 'They keep anything they already saved, but can\'t read what comes next.', 'remove'))) return;
+          if (!(await confirmIt('Remove ' + m.handle + '?', 'They keep anything they already saved, but can\'t read what comes next.', w.REMOVE))) return;
           say('Removing ' + m.handle + ' and changing the key…');
           await removeMember(group, detail, m.user_id);
           say('Removed ' + m.handle + '.');

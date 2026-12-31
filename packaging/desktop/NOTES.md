@@ -19,21 +19,26 @@ You need a n3xu5 account. Open your mail in a browser one time before you use th
 
 ## What works
 
-- Read, search and write mail, and put letters in the trash.
+- Read, search and write mail. Mark letters or put them in the trash, one or many, and undo it.
+- See a letter with its Markdown, and save the files that came with it.
 - Copy and paste with other programs, in each field.
 - See the calendar, and add, change and delete events.
-- Upload and download files, and move, rename and delete them.
+- Upload files and full folders, download files, and move, rename and delete them. The app can also empty the trash of Drive.
 - Large files go in parts. If the connection stops, the app continues where it was. A browser shows a file larger than 96 MB as a folder of parts, so open it with the app.
 - Keep one folder on your computer the same as one folder in Drive, while the app is open. Start with a new, empty folder.
+- The app looks like the website, and it uses the same words.
 
 ## What waits for the next n3xu5 update
 
-- Letters older than the newest 200.
-- The mail trash. Until then, use the browser to see it.
+The app has these, but the server at n3xu5.art does not have its part yet. Until then, use the browser:
+
+- Files in the letters that you write, and Markdown in them.
+- Letters older than the newest 200, and the mail trash.
+- Your clock, time zone, look and text size from the settings of the website.
 
 ## What is not there yet
 
-- Sent mail, and files in the letters that you write.
+- Sent mail, and drafts.
 - Import of mail from a different service.
 - Emoji, and letters of Chinese, Japanese, Korean, Arabic, Hebrew and Indic languages. They show as empty boxes, but the app keeps them.
 

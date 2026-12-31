@@ -109,8 +109,8 @@ stops reload "Caddy did not take"
 stops certificate "packages.n3xu5.art does not give our repository"
 stops site "a site stopped"
 stops stop ""
-mkdir "$T/few"; ln -s /usr/bin/* "$T/few/"; rm "$T/few/rsync"
-PATH="$T/bin:$T/few" stops "" "the box has no rsync"
+mkdir "$T/few"; ln -s /usr/bin/* "$T/few/"; rm "$T/few/rsync" "$T/few/flock"
+PATH="$T/bin:$T/few" stops "" "the box does not have: flock rsync\."
 exec 8<"$OPT/caddy/Caddyfile"; flock 8; stops "" "runs already"; exec 8<&-
 for lines in 0 1 2 3; do # nobody reads the output from here on, as when the connection stops
   FAIL=certificate "$HERE/start.sh" 2>&1 | head -n "$lines" >"$T/out" || true

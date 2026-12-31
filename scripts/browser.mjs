@@ -103,6 +103,10 @@ async function step(what, fn) {
   } catch (e) {
     failed++;
     console.log(`  FAIL ${what}: ${e.message}`);
+    // What the page is, and what it says: most failures are plain from this.
+    const at = await wd('GET', '/url').catch((e) => e.message);
+    const says = await all('main').then((m) => wd('GET', `/element/${m[0]}/text`)).catch((e) => e.message);
+    console.log(`       at ${at}: ${says.replace(/\s+/g, ' ').slice(0, 600)}`);
     console.log(`::error title=${browser}, scripts ${scripts}::${what}: ${e.message.replaceAll('%', '%25')}`);
     await picture('fail-' + what.replace(/[^a-z]+/gi, '-')).catch(() => {});
   }

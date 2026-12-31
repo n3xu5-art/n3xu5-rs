@@ -1440,6 +1440,60 @@ async fn the_danger_box_holds_without_an_item_and_after_the_ticket() {
     }
 }
 
+/// The third review of 2026-12-31: an admin can end a silence, and nothing else changes.
+#[tokio::test]
+async fn an_admin_ends_a_silence_and_the_decision_stays() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    let id = report_with(&state, "https://bob.n3xu5.art/p/zine", "danger").await;
+    let mut root = on_coop(&state, Some("root"));
+    let to = format!("/admin/intimate/{id}");
+    root.post(&to, &[("do", "kept"), ("why", "permitted"), ("quiet", "1")])
+        .await;
+    // Hidden by hand, from this ticket: it is quiet only while the report is.
+    let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    root.post(
+        &format!("/admin/ticket/{id}/hide"),
+        &[("what", &format!("{bob}:zine"))],
+    )
+    .await;
+    assert_eq!(visit(&state, "bob", "/p/zine").await, GONE);
+    assert!(notices(&state, "bob").await.is_empty());
+    let ticket = root.get(&format!("/admin/ticket/{id}")).await.body;
+    assert!(ticket.contains("value=\"notice\""), "{ticket}");
+    root.post(&to, &[("do", "notice")]).await;
+    let decision: String = sqlx::query_scalar("SELECT decision FROM intimate_reports")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(decision, "kept");
+    let list = notices(&state, "bob").await;
+    assert!(list.len() == 1 && list[0].contains("is hidden"), "{list:?}");
+}
+
+/// The same review: a page that is not public names its member too, and the silence is about the page only.
+#[tokio::test]
+async fn a_quiet_report_about_a_page_for_members_is_not_about_all_of_the_member() {
+    let state = instance().await;
+    for p in ["club", "zine"] {
+        page(&state, "bob", p, "<p>1</p>", true).await;
+    }
+    let id = report_with(&state, "https://bob.n3xu5.art/p/club", "danger").await;
+    sqlx::query("INSERT INTO report_names (ticket_id, user_id, slug) SELECT ?, id, '*' FROM users WHERE handle = 'bob'")
+        .bind(id)
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    report(&state, "https://bob.n3xu5.art/p/club").await;
+    assert!(notices(&state, "bob").await.is_empty());
+    report(&state, "https://bob.n3xu5.art/p/zine").await;
+    let list = notices(&state, "bob").await;
+    assert!(list.len() == 1 && list[0].contains("zine"), "{list:?}");
+}
+
 /// The second review, point 4: a usual report that was a mistake does not end the silence of a different one.
 #[tokio::test]
 async fn a_usual_mistake_does_not_end_a_silence() {

@@ -853,9 +853,13 @@ impl Report {
 {quiet}<button name=\"do\" value=\"kept\">do not remove it, show it again</button></form>",
             id = self.ticket_id
         );
+        // The notice alone: the decision stays.
+        let notice = format!(
+            "{to}{quiet}<button name=\"do\" value=\"notice\">save this about the notice</button></form>"
+        );
         match self.decision.as_deref() {
-            Some("removed") => show,
-            Some(_) => remove,
+            Some("removed") => show + "\n" + &notice,
+            Some(_) => remove + "\n" + &notice,
             None => remove + "\n" + &show,
         }
     }
@@ -962,7 +966,8 @@ pub(super) async fn all(db: &SqlitePool) -> Result<String, AppError> {
             _ => String::new(),
         }
     );
-    for r in list.iter().take(200) {
+    // An admin can always reach a quiet one: its silence ends only here.
+    for (_, r) in list.iter().enumerate().filter(|(n, r)| *n < 200 || r.quiet) {
         html.push_str(&format!(
             "<details><summary>#{}, {} UTC: {}</summary>\n<p>{}</p>\n{}</details>\n",
             r.ticket_id,
@@ -1012,6 +1017,7 @@ async fn decide(
     let f: BTreeMap<String, String> = crate::util::form_pairs(&body).into_iter().collect();
     let field = |k: &str| f.get(k).map_or("", String::as_str);
     let (did, reason) = match field("do") {
+        "notice" => ("change the notice about", ""),
         "removed" => ("remove", ""),
         "kept" if !why(field("why")).is_empty() => ("show again", field("why")),
         _ => {
@@ -1030,16 +1036,22 @@ async fn decide(
             .ok_or_else(AppError::not_found)?;
     super::admin_tickets::record(&db, me, &format!("{did} what report {id} names")).await?;
     // The first decision's time stays: the count says how long people waited.
-    sqlx::query(
-        "UPDATE intimate_reports SET decision = ?, why = ?, quiet = ?, decided_at = COALESCE(decided_at, unixepoch())
-          WHERE ticket_id = ?",
-    )
-    .bind(field("do"))
-    .bind(reason)
-    .bind(field("quiet") == "1")
-    .bind(id)
-    .execute(&db)
-    .await?;
+    if field("do") != "notice" {
+        sqlx::query(
+            "UPDATE intimate_reports SET decision = ?, why = ?, decided_at = COALESCE(decided_at, unixepoch())
+              WHERE ticket_id = ?",
+        )
+        .bind(field("do"))
+        .bind(reason)
+        .bind(id)
+        .execute(&db)
+        .await?;
+    }
+    sqlx::query("UPDATE intimate_reports SET quiet = ? WHERE ticket_id = ?")
+        .bind(field("quiet") == "1")
+        .bind(id)
+        .execute(&db)
+        .await?;
     if was_quiet && field("quiet") != "1" {
         super::notices::no_longer_quiet(&db, id).await?;
     }

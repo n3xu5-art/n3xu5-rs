@@ -352,6 +352,14 @@ pub(super) async fn delete_account(
         .bind(&sess.handle)
         .execute(&mut *tx)
         .await?;
+    // Other addresses that were theirs: mail to them must not go to the admins (`crate::role_mail`).
+    sqlx::query(
+        "INSERT OR IGNORE INTO deleted_handles (handle)
+         SELECT substr(address, 1, instr(address, '@') - 1) FROM crew_emails WHERE user_id = ? AND instr(address, '@') > 1",
+    )
+    .bind(uid)
+    .execute(&mut *tx)
+    .await?;
     // Their own calendar goes with them: deleting the project takes its events.
     sqlx::query("DELETE FROM projects WHERE id = ?")
         .bind(format!("me:{uid}"))

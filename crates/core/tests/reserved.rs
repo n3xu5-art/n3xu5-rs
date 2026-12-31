@@ -43,7 +43,7 @@ fn a_reserved_word_with_more_beside_it_is_refused() {
         "n3xu5-support admin-team Admin_Bob AdminBob my-admin official-n3xu5 n3xu5fan theadministratorx",
     );
     refused(
-        "support-team supportteam billing-support it-support claude-ai security-alert staff_member",
+        "theadmin helpme contactus customercare support-team supportteam billing-support it-support claude-ai security-alert staff_member",
     );
 }
 

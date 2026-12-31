@@ -302,3 +302,17 @@ async fn it_needs_a_fresh_sign_in_and_the_last_admin_cannot() {
         1
     );
 }
+
+/// Mail to an address that a crew member had must come back, and never go to the admins (`role_mail.rs`).
+#[tokio::test]
+async fn all_addresses_of_a_deleted_account_are_retired() {
+    let (_, state) = Client::new().await;
+    sqlx::query("INSERT INTO crew_emails (address, user_id, forward_to) SELECT 'press@n3xu5.art', id, 'x@example.org' FROM users WHERE handle = 'alice'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+    let mut alice = member(&state, "alice", true).await;
+    alice.post("/account/delete", &[("confirm", "alice")]).await;
+    let gone = "SELECT COUNT(*) FROM deleted_handles WHERE handle IN ('alice', 'press')";
+    assert_eq!(count(&state, gone).await, 2);
+}

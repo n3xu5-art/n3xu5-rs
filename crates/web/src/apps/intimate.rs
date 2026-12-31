@@ -105,6 +105,7 @@ pub(super) fn form(
   <p class=\"hint\" id=\"where-hint\">Write the address of the image. If you do not have it, the address of the page is also OK. Give {most} addresses at most. <strong>Do not send us the image.</strong></p>
   <label for=\"who\">who is in the image?</label><select id=\"who\" name=\"who\" required><option value=\"\"{none}>choose one</option><option value=\"me\"{me}>I am</option><option value=\"other\"{other}>another person, who asked me to report it</option></select>
   <label class=\"chk\"><input type=\"checkbox\" name=\"child\" value=\"yes\"{child}> The person was less than 18 years old in the image.</label>
+  <label class=\"chk\"><input type=\"checkbox\" name=\"danger\" value=\"yes\"{danger}> A notice can put the person in the image in danger. Do not send one.</label>
   <label for=\"about\">can you tell us more? (optional)</label><textarea id=\"about\" name=\"about\" aria-describedby=\"about-hint\">{about}</textarea>
   <p class=\"hint\" id=\"about-hint\">For example: how do you know that the person did not permit it? One sentence is sufficient.</p>
   <label for=\"contact\">how can we contact you?</label><input id=\"contact\" name=\"contact\" aria-describedby=\"contact-hint\" required value=\"{contact}\">
@@ -141,6 +142,7 @@ pub(super) fn form(
         me = on("who", "me", " selected"),
         other = on("who", "other", " selected"),
         child = on("child", "yes", " checked"),
+        danger = on("danger", "yes", " checked"),
         statement = on("statement", "yes", " checked"),
     );
     super::doc(
@@ -208,8 +210,9 @@ async fn page(
     }
 
     let child = field("child") == "yes";
+    let danger = field("danger") == "yes";
     let words = format!(
-        "kind: {KIND}\nwhere: {}\nin the image: {}\nless than 18 years old in the image: {}\nstatement: {STATEMENT}\nsignature: {}\n\n{}",
+        "kind: {KIND}\nwhere: {}\nin the image: {}\nless than 18 years old in the image: {}\na notice can put the person in danger: {}\nstatement: {STATEMENT}\nsignature: {}\n\n{}",
         field("where"),
         if field("who") == "me" {
             "the person who reports"
@@ -217,6 +220,7 @@ async fn page(
             "another person, who asked for this report"
         },
         if child { "yes" } else { "not said" },
+        if danger { "yes" } else { "not said" },
         field("signature"),
         field("about"),
     );
@@ -225,6 +229,7 @@ async fn page(
         contact: field("contact").to_string(),
         where_: field("where").to_string(),
         child,
+        danger,
         reader: match Caller::of(app.session.as_ref()) {
             Caller::Member(id) => Some(id),
             _ => None,
@@ -393,7 +398,10 @@ fn embedded(html: &str) -> impl Iterator<Item = String> + '_ {
 
 /// Pages that members share with members only, by the address where these read them
 /// (`/share/read/bob/zine`).
-async fn shared_pages(db: &SqlitePool, where_: &str) -> Result<Vec<(i64, String)>, AppError> {
+pub(super) async fn shared_pages(
+    db: &SqlitePool,
+    where_: &str,
+) -> Result<Vec<(i64, String)>, AppError> {
     let mut out = Vec::new();
     for raw in where_.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
         let Some((_, rest)) = raw.split_once("/share/read/") else {
@@ -496,6 +504,8 @@ struct New {
     contact: String,
     where_: String,
     child: bool,
+    /// A notice to the owner can put the person in the image in danger.
+    danger: bool,
     /// Who sends it, only to know what they can read. It is stored nowhere.
     reader: Option<i64>,
 }
@@ -553,13 +563,14 @@ async fn received(
         Some(0)
     };
     sqlx::query(
-        "INSERT INTO intimate_reports (ticket_id, hide_at, copies_at, quiet)
-         VALUES (?1, unixepoch() + ?2, unixepoch() + ?3, ?4)",
+        "INSERT INTO intimate_reports (ticket_id, hide_at, copies_at, quiet, danger)
+         VALUES (?1, unixepoch() + ?2, unixepoch() + ?3, ?4, ?5)",
     )
     .bind(made.id)
     .bind(hide_after)
     .bind(COPIES)
-    .bind(new.child)
+    .bind(new.child || new.danger)
+    .bind(new.danger)
     .execute(&mut *tx)
     .await?;
     for i in &items {
@@ -742,6 +753,7 @@ struct Report {
     why: String,
     decided_at: Option<i64>,
     quiet: bool,
+    danger: bool,
     pages: i64,
     sites: i64,
     images: i64,
@@ -752,7 +764,7 @@ struct Report {
 macro_rules! reports {
     ($rest:literal) => {
         concat!(
-            "SELECT r.ticket_id, r.at, r.hide_at, r.decision, r.why, r.decided_at, r.quiet,
+            "SELECT r.ticket_id, r.at, r.hide_at, r.decision, r.why, r.decided_at, r.quiet, r.danger,
                     COUNT(i.slug) FILTER (WHERE i.sha256 IS NULL AND i.slug NOT LIKE '%:%') AS pages,
                     COUNT(i.slug) FILTER (WHERE i.sha256 IS NULL AND i.slug LIKE 'site:%') AS sites,
                     COUNT(i.slug) FILTER (WHERE i.path IS NOT NULL AND i.slug LIKE 'site:%') AS images,
@@ -825,7 +837,7 @@ impl Report {
             .map(|(k, w)| format!("<option value=\"{k}\">{w}</option>"))
             .collect();
         let quiet = format!(
-            "<label class=\"chk\"><input type=\"checkbox\" name=\"quiet\" value=\"1\"{}> Send no notice to the owner: a child is possibly in the image, or the police asked for this.</label>",
+            "<label class=\"chk\"><input type=\"checkbox\" name=\"quiet\" value=\"1\"{}> Send no notice to the owner: a child is possibly in the image, a notice can put a person in danger, or the police asked for this.</label>",
             if self.quiet { " checked" } else { "" }
         );
         let remove = format!(
@@ -894,8 +906,21 @@ pub(super) async fn panel(db: &SqlitePool, ticket: i64) -> Result<String, AppErr
     } else {
         String::new()
     };
+    let quiet = match (r.quiet, r.danger) {
+        (false, false) => "",
+        (false, true) => {
+            "<p class=\"err\"><strong>The person who reported this wrote that a notice can put the person in the image in danger.</strong> An admin permitted the notice.</p>\n"
+        }
+        (true, danger) => {
+            if danger {
+                "<p class=\"err\"><strong>The owner gets no notice.</strong> The person who reported this wrote that a notice can put the person in the image in danger. If the owner asks, answer only: \"We hid it after a report. We do not send a notice each time.\" Do not say that a person asked for this.</p>\n"
+            } else {
+                "<p class=\"err\"><strong>The owner gets no notice.</strong> If the owner asks, answer only: \"We hid it after a report. We do not send a notice each time.\"</p>\n"
+            }
+        }
+    };
     Ok(format!(
-        "<div class=\"panel\"><p>{}.</p>\n<p>{}{copies}</p>\n{}\n<p class=\"hint\">You can decide without looking at the image, and you can change the decision later.</p></div>",
+        "<div class=\"panel\"><p>{}.</p>\n<p>{}{copies}</p>\n{quiet}{}\n<p class=\"hint\">You can decide without looking at the image, and you can change the decision later.</p></div>",
         r.state(),
         r.found(),
         r.forms()
@@ -1017,6 +1042,9 @@ async fn decide(
     .bind(id)
     .execute(&db)
     .await?;
+    if field("quiet") != "1" {
+        super::notices::no_longer_quiet(&db, id).await?;
+    }
     super::notices::tell_now(&state).await;
     let ticket: Option<i64> = sqlx::query_scalar("SELECT 1 FROM tickets WHERE id = ?")
         .bind(id)

@@ -49,7 +49,9 @@ macro_rules! name {
             ".slug LIKE 'site:%'
                   THEN (SELECT s.name FROM sites s WHERE 'site:' || s.id = ",
             $t,
-            ".slug)
+            ".slug AND s.host_user = ",
+            $t,
+            ".user_id)
                   ELSE (SELECT p.slug FROM user_pages p WHERE p.user_id = ",
             $t,
             ".user_id AND p.slug = ",
@@ -60,57 +62,118 @@ macro_rules! name {
     };
 }
 
-macro_rules! may_tell {
+/// Whether its owner must hear nothing about it: a report asks for this, about it or about a copy of its image.
+macro_rules! quiet {
     ($t:literal) => {
         concat!(
-            "NOT EXISTS (SELECT 1 FROM kept_quiet q
-                          WHERE q.user_id = ",
+            "(EXISTS (SELECT 1 FROM kept_quiet q
+                       WHERE q.user_id = ", $t, ".user_id AND (q.slug = ", $t, ".slug OR q.slug = '*'))
+              OR EXISTS (SELECT 1 FROM intimate_items i JOIN quiet_images q ON q.sha256 = i.sha256
+                          WHERE i.user_id = ", $t, ".user_id AND i.slug = ", $t, ".slug
+                            AND (", $t, ".path = '' OR i.path = ", $t, ".path)))"
+        )
+    };
+}
+
+/// The last row about the same thing as `$t`.
+macro_rules! last {
+    ($t:literal) => {
+        concat!(
+            "(SELECT MAX(n.id) FROM notices n
+               WHERE n.user_id = ",
             $t,
-            ".user_id AND (q.slug = ",
+            ".user_id AND n.slug = ",
             $t,
-            ".slug OR q.slug = '*'))
-             AND ",
-            name!($t),
-            " IS NOT NULL"
+            ".slug AND n.path = ",
+            $t,
+            ".path)"
+        )
+    };
+}
+
+/// `$l`: things that were hidden or removed, and are not hidden now for any reason. Its rows: `l`.
+macro_rules! shown {
+    () => {
+        concat!(
+            "FROM notices l
+              WHERE l.state != 'shown' AND l.id = ", last!("l"), " AND ", name!("l"), " IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM to_tell t
+                                 WHERE t.user_id = l.user_id AND t.slug = l.slug AND t.path = l.path)
+                AND NOT EXISTS (SELECT 1 FROM hidden_now h WHERE h.user_id = l.user_id AND h.slug = l.slug)
+                AND NOT EXISTS (SELECT 1 FROM content_holds h WHERE h.lifted_at IS NULL
+                                 AND h.user_id = l.user_id AND h.slug IN (l.slug, '*'))
+                AND NOT EXISTS (SELECT 1 FROM blocked_images b
+                                 WHERE b.slug = l.slug AND b.path = l.path)
+                AND NOT EXISTS (SELECT 1 FROM sites s JOIN site_files f ON f.version_id = s.live_version
+                                  JOIN blocked_images b ON b.sha256 = f.sha256
+                                 WHERE l.path != '' AND 'site:' || s.id = l.slug AND f.path = l.path
+                                   AND (b.only_at IS NULL OR b.only_at = l.slug))"
         )
     };
 }
 
 /// Write a notice for each thing whose state changed since its owner heard of it, and send the letters.
 /// Answers how many notices are new.
+///
+/// If the owner must hear nothing, the row is `silent`: nobody sees it. Without it, the same change would look new
+/// when the reason for the silence ends.
 pub async fn tell(state: &AppState) -> Result<u64, AppError> {
     let db = state.db().await;
+    // A page can also have a copy of a removed image in it, and only its text says so.
+    let pages: Vec<(i64, i64, String)> = sqlx::query_as(concat!(
+        "SELECT l.id, l.user_id, l.slug ",
+        shown!(),
+        " AND l.slug NOT LIKE '%:%'"
+    ))
+    .fetch_all(&db)
+    .await?;
+    let mut still = Vec::new();
+    for (id, user, slug) in pages {
+        if crate::user_pages::shows_removed(state, &db, user, &slug).await? {
+            still.push(id);
+        }
+    }
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let mut new = 0;
     for sql in [
         concat!(
-            "INSERT INTO notices (user_id, slug, path, name, state, rule, person)
-             SELECT t.user_id, t.slug, t.path, ", name!("t"), ", t.state, t.rule, t.person
-               FROM to_tell t LEFT JOIN notices l ON l.id =
-                    (SELECT MAX(id) FROM notices n WHERE n.user_id = t.user_id AND n.slug = t.slug AND n.path = t.path)
-              WHERE (l.id IS NULL OR l.state != t.state OR l.rule != t.rule) AND ",
-            may_tell!("t")
+            "INSERT INTO notices (user_id, slug, path, name, state, rule, person, silent)
+             SELECT t.user_id, t.slug, t.path, ",
+            name!("t"),
+            ", t.state, t.rule, t.person, ",
+            quiet!("t"),
+            "
+               FROM to_tell t LEFT JOIN notices l ON l.id = ",
+            last!("t"),
+            "
+              WHERE (l.id IS NULL OR l.state != t.state OR l.rule != t.rule) AND ?1 = ?1 AND ",
+            name!("t"),
+            " IS NOT NULL RETURNING silent"
         ),
+        // If the owner did not hear that it was hidden, they do not hear that it is shown again.
         concat!(
-            "INSERT INTO notices (user_id, slug, path, name, state, rule, person)
-             SELECT l.user_id, l.slug, l.path, ", name!("l"), ", 'shown', l.rule, 1
-               FROM notices l
-              WHERE l.state != 'shown'
-                AND l.id = (SELECT MAX(id) FROM notices n
-                             WHERE n.user_id = l.user_id AND n.slug = l.slug AND n.path = l.path)
-                AND NOT EXISTS (SELECT 1 FROM to_tell t
-                                 WHERE t.user_id = l.user_id AND t.slug = l.slug AND t.path = l.path)
-                AND ",
-            may_tell!("l")
+            "INSERT INTO notices (user_id, slug, path, name, state, rule, person, silent)
+             SELECT l.user_id, l.slug, l.path, ",
+            name!("l"),
+            ", 'shown', l.rule, 1, l.silent OR ",
+            quiet!("l"),
+            " ",
+            shown!(),
+            " AND l.id NOT IN (SELECT value FROM json_each(?1)) RETURNING silent"
         ),
     ] {
-        new += sqlx::query(sql).execute(&mut *tx).await?.rows_affected();
-    }
-    // One letter for each member. If it fails, the notice still stands.
-    let mut to: Vec<i64> =
-        sqlx::query_scalar("UPDATE notices SET mailed = 1 WHERE mailed = 0 RETURNING user_id")
+        let rows: Vec<bool> = sqlx::query_scalar(sql)
+            .bind(serde_json::json!(still).to_string())
             .fetch_all(&mut *tx)
             .await?;
+        new += rows.iter().filter(|silent| !**silent).count() as u64;
+    }
+    // One letter for each member. If it fails, the notice still stands.
+    let mut to: Vec<i64> = sqlx::query_scalar(
+        "UPDATE notices SET mailed = 1 WHERE mailed = 0 AND NOT silent RETURNING user_id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
     to.sort_unstable();
     to.dedup();
@@ -137,6 +200,21 @@ pub(super) async fn tell_now(state: &AppState) {
     }
 }
 
+/// An admin decided that the owner may hear about what this report names, or that a report about a child was wrong.
+/// Forget what was kept from them, so that the next [`tell`] says how it is now.
+pub(super) async fn no_longer_quiet(db: &SqlitePool, ticket: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM notices WHERE silent AND EXISTS (
+            SELECT 1 FROM (SELECT user_id, slug FROM intimate_items WHERE ticket_id = ?1
+                           UNION ALL SELECT user_id, slug FROM report_names WHERE ticket_id = ?1) q
+             WHERE q.user_id = notices.user_id AND q.slug IN (notices.slug, '*'))",
+    )
+    .bind(ticket)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// "There is a notice." It goes through the servers of other companies, so it says no more, and it has no link: a
 /// false letter would have one.
 async fn letter(state: &AppState, user: i64) -> Result<(), AppError> {
@@ -149,11 +227,17 @@ async fn letter(state: &AppState, user: i64) -> Result<(), AppError> {
     let Some(handle) = handle.filter(|_| state.0.mailer.is_on()) else {
         return Ok(());
     };
-    let own = crate::mail_bridge::email_domain(state).map(|d| format!("{handle}@{d}"));
+    let domain = crate::mail_bridge::email_domain(state).unwrap_or("");
+    // An admin can give the address of one member to a different one.
+    let own = format!("{handle}@{domain}");
+    let own = crate::mail_bridge::resolve(state, &db, &own)
+        .await?
+        .filter(|r| r.0 == user)
+        .map(|_| own);
     let outside = crate::recover::outside_address(state, &db, user).await?;
-    // Only if an answer to it arrives somewhere.
-    let from = crate::mail_bridge::email_domain(state)
-        .and_then(|d| crate::role_mail::role_address(state, &format!("moderation@{d}")));
+    // Only if somebody reads an answer to it.
+    let from =
+        crate::role_mail::read_by_someone(state, &db, &format!("moderation@{domain}")).await?;
     let answer = if from.is_some() {
         "You can answer this letter, but a letter is not private. For private matters, use the support page on n3xu5: only our admins can read what you write there."
     } else {
@@ -211,7 +295,7 @@ struct Notice {
 impl Notice {
     fn html(&self) -> String {
         let name = esc(&self.name);
-        let thing = match (self.slug.starts_with("site:"), self.path.is_empty()) {
+        let thing = match (self.slug.contains(':'), self.path.is_empty()) {
             (true, true) => format!("Your site <strong>{name}</strong>"),
             (true, false) => format!(
                 "The image <strong>{}</strong> on your site <strong>{name}</strong>",
@@ -257,7 +341,7 @@ impl Notice {
 /// The notices of a member, for their account page. From here on they have seen them.
 pub(super) async fn panel(db: &SqlitePool, user: i64) -> Result<String, AppError> {
     let list: Vec<Notice> = sqlx::query_as(
-        "SELECT slug, path, name, state, rule, person, at FROM notices WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+        "SELECT slug, path, name, state, rule, person, at FROM notices WHERE user_id = ? AND NOT silent ORDER BY id DESC LIMIT 50",
     )
     .bind(user)
     .fetch_all(db)
@@ -265,7 +349,7 @@ pub(super) async fn panel(db: &SqlitePool, user: i64) -> Result<String, AppError
     if list.is_empty() {
         return Ok(String::new());
     }
-    sqlx::query("UPDATE notices SET seen_at = unixepoch() WHERE user_id = ? AND seen_at IS NULL")
+    sqlx::query("UPDATE notices SET seen_at = unixepoch() WHERE user_id = ? AND seen_at IS NULL AND NOT silent")
         .bind(user)
         .execute(db)
         .await?;

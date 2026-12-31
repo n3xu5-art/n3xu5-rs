@@ -88,6 +88,18 @@ pub(super) async fn keep_names(
         .execute(db)
         .await?;
     }
+    // Addresses that only some people can open. They name the member too.
+    let mut others = super::safety::linked_pages(db, where_).await?;
+    others.extend(super::intimate::shared_pages(db, where_).await?);
+    for (user, _) in others {
+        sqlx::query(
+            "INSERT OR IGNORE INTO report_names (ticket_id, user_id, slug) VALUES (?, ?, '*')",
+        )
+        .bind(ticket)
+        .bind(user)
+        .execute(db)
+        .await?;
+    }
     Ok(())
 }
 
@@ -213,13 +225,15 @@ async fn points_at(db: &SqlitePool, t: &Ticket) -> Result<String, AppError> {
             .map(|(k, words)| format!("<option value=\"{k}\">{}</option>", esc(words)))
             .collect();
         format!(
-            "<select name=\"rule\" aria-label=\"which rule: the owner reads this\"><option value=\"{CHECK}\">no rule yet: we look at the report</option>{rules}<option value=\"{NONE}\">send no notice: a child is possibly in it, or the police asked for this</option></select>"
+            "<select name=\"rule\" aria-label=\"which rule: the owner reads this\"><option value=\"{CHECK}\">no rule yet: we look at the report</option>{rules}<option value=\"{NONE}\">send no notice: a child is possibly in it, a notice can put a person in danger, or the police asked for this</option></select>"
         )
     };
     let mut list = String::new();
     for (user, slug, handle) in named {
         let what = if slug == "*" {
             "the member, not one page".to_string()
+        } else if let Some(name) = slug.strip_prefix("gone:") {
+            format!("their site {}, which they deleted", esc(name))
         } else if super::safety::held(db, user, &slug).await? {
             format!("{}. Held: nobody sees it", place(&slug))
         } else {
@@ -280,7 +294,7 @@ async fn hide(
     let t = Ticket::get(&db, id).await?;
     let what = sent(&body, "what");
     let user: Option<i64> = sqlx::query_scalar(
-        "SELECT user_id FROM report_names WHERE ticket_id = ? AND user_id || ':' || slug = ? AND slug != '*'",
+        "SELECT user_id FROM report_names WHERE ticket_id = ? AND user_id || ':' || slug = ? AND slug != '*' AND slug NOT LIKE 'gone:%'",
     )
     .bind(id)
     .bind(&what)
@@ -318,7 +332,7 @@ async fn hide(
     };
     sqlx::query(
         "INSERT INTO hidden_pages (user_id, slug, rule) VALUES (?, ?, ?)
-         ON CONFLICT (user_id, slug) DO UPDATE SET rule = excluded.rule",
+         ON CONFLICT (user_id, slug) DO UPDATE SET rule = excluded.rule WHERE rule != 'none'",
     )
     .bind(user)
     .bind(slug)
@@ -566,6 +580,10 @@ async fn status(
         let result = sent(&body, "result");
         if super::results::is_result(&result) {
             super::results::note(&db, id, kind, &result).await?;
+            if matches!(result.as_str(), "mistake" | "false") {
+                super::notices::no_longer_quiet(&db, id).await?;
+            }
+            super::notices::tell_now(&state).await;
         } else if ends(&to) && super::results::given(&db, id).await?.is_none() {
             let note = bad("say first if the report was true");
             return page(&db, me, &t, &note, None).await;

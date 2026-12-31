@@ -42,9 +42,13 @@ jobs:
       - name: Toolchain (rust-toolchain.toml)
         shell: bash
         run: rustup show active-toolchain || rustup toolchain install
+      - name: More addresses on this Mac, for the false homes of a test
+        if: runner.os == 'macOS'
+        run: for i in {2..40}; do sudo ifconfig lo0 alias "127.0.0.$i" up; done
       - name: Tests
         run: cargo test -p n3xu5-swarm-base --all-features -p n3xu5-meet -p n3xu5-swarm
       - name: In its closed box, with our server on the internet
+        if: ${{ !cancelled() }}
         env:
           N3XU5_TEST_FILES: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}/bins/n3xu5-swarm/tests/site
         run: cargo test -p n3xu5-swarm --test program -- --ignored

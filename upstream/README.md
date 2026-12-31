@@ -1,40 +1,26 @@
-# Contributing upstream (PLAN-2026-11 §0.2)
+# Work for other projects
 
-n3xu5 bridges free projects instead of rebuilding them (D-24). When using one shows us something
-missing or broken, we fix it **in that project**, by its rules, and carry nothing of our own that
-they'd take. This folder is the pipeline and its record. It's written for a vibe coder: a
-person working with an AI agent, who cares about the result more than the mechanics. **The same
-steps, pointed the other way, are how people contribute to n3xu5** (see `CONTRIBUTING.md`).
+n3xu5 connects free projects, and does not build them again (D-24). If we use a project and find something that is missing or broken, we repair it **in that project**, by its rules. We do not keep our own copy of anything that they would take (PLAN-2026-11 §0.2).
+
+This folder has the steps and the record. It is for a person who works with an AI agent, and cares more about the result than about the tools. The steps also work without an agent. **People who contribute to n3xu5 use the same steps in the other direction** (see `CONTRIBUTING.md`).
 
 ## The steps
 
-1. **Notice.** Something in a partner's app gets in the way while using it on n3xu5. Write it
-   down at once as `upstream/<project>/NNNN-short-name.md` (template below): what happened, how
-   to see it, what we think would fix it. Evidence over opinion.
-2. **Check it's theirs to want.** Read the project's own rules first (ArtCraft:
-   `craft-contrib` RFC-0000, each app's `AGENTS.md`/`CLAUDE.md`). Search their issues and RFCs:
-   maybe it's known, planned or refused. Decide the shape:
-   - **an issue** when they should decide how;
-   - **a pull request** when it's small and clearly in their direction;
-   - **an RFC** when it touches several apps or changes shared behaviour (ArtCraft's rule).
-3. **Build it where it belongs.** A clone under `DevOps/OSS/forks/<project>/` with two remotes,
-   `upstream` (theirs) and `origin` (Nova's fork). Follow their `AGENTS.md` to the letter: their
-   gate (`cargo xtask ci` for the craft apps), their commit style (a task id), their limits (no
-   CI changes in a feature PR, clean-room assets, no panics). Never commit our own conventions
-   into their repo.
-4. **Prove it.** Their gate passes. For anything n3xu5 needs, also show it working in n3xu5
-   (the office host, a test) and say so in the write-up.
-5. **Nova reviews and posts.** Everything goes out under Nova's account, so she reads the final
-   text and diff and posts it herself (or tells the agent to, explicitly, per post). Say plainly
-   that an AI agent helped, the way the project asks; credit follows their rules (ArtCraft:
-   `contributors/people.toml`, only her own entry, only if she opts in).
-6. **Carry it through.** Answer review the same day if possible. Record the link and every
-   state change in the write-up. When it merges, bump our pinned version (`fetch-office.sh`) and
-   drop any local workaround.
-7. **Say thanks, in public.** Merged work goes into the partners page (UPSTREAM.md §5) with a
-   link. Their work saved us months; ours should show up for them.
+1. **Notice it.** Something in the app of another project causes a problem when you use it on n3xu5. Write it down immediately, in `upstream/<project>/NNNN-short-name.md`, with the template below. Write what occurred, how to see it, and what we think is the
+   repair. Give evidence, and not opinions.
+2. **Find out if they want it.** First read the rules of the project. For ArtCraft, these are `craft-contrib` RFC-0000, and `AGENTS.md` or `CLAUDE.md` of each app. Look in their issues and RFCs: perhaps they know it, plan it or refused it. Then choose the shape:
+   - **an issue,** if they must decide how to do it
+   - **a pull request,** if it is small and clearly in their direction
+   - **an RFC,** if it changes more than one app, or behaviour that the apps share (a rule of ArtCraft).
+3. **Build it in their project.** Make a clone in `DevOps/OSS/forks/<project>/` with two remotes: `upstream` is theirs, and `origin` is the fork of Nova. Obey their `AGENTS.md` exactly: their gate (`cargo xtask ci` for the Craft apps), the style of their
+   commits (a task id), and their limits. For example, they permit no change of CI in a pull request that adds a feature, only clean-room assets, and no panics. Never put our own conventions into their repository.
+4. **Prove it.** Their gate passes. If n3xu5 needs the change, also show that it works in n3xu5 (the office host, or a test). Write this in the file of the entry.
+5. **Nova reviews it and posts it.** Everything goes out with Nova's account. So Nova reads the final text and the diff, and posts it. Nova can also tell the agent to post it, with a clear yes for each post. If an AI agent helped, say so plainly, in the way
+   that the project asks. Credit follows their rules. For ArtCraft, this is `contributors/people.toml`: only Nova's own entry, and only if Nova wants it.
+6. **Stay with it.** Answer a review on the same day if you can. Write the link and each change of its state in the file. When they merge it, increase the version that we use (`fetch-office.sh`), and remove our own workaround.
+7. **Say thanks in public.** Work that they merged goes on the page of partners, with a link (UPSTREAM.md §5). Their work saved us months, so our work must help them too.
 
-## Write-up template
+## The template
 
 ```
 # NNNN: <short name>  (project: <repo>, shape: issue | PR | RFC)

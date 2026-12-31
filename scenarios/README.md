@@ -1,20 +1,17 @@
 # Scenarios
 
-Language-neutral HTTP checks. The same files run against the JS reference
-(`just ref-serve`, `:8787`) and against `n3xu5d`. **A port task is done when its scenarios pass
-on both.** Run: `just smoke` (reference) or `just smoke http://127.0.0.1:8080` (Rust).
+A scenario is a check over HTTP that does not depend on a language. The same files run against the old JavaScript server, the *reference* (`just ref-serve`, `:8787`), and against `n3xu5d`. **A port task is complete when its scenarios pass on the two servers.**
+
+- For the reference, run `just smoke`.
+- For the Rust server, run `just serve-test`, and then `just smoke-rs` in a second terminal.
 
 ## Files
 
-- `seed.json`: the shared starting state (users, roles, passwords, session cookies, env vars,
-  rate limits). Both servers load it in test mode.
-- `<area>/*.toml`: one scenario per file, run in path order. Each file starts from a fresh
-  seed (the runner calls `POST /__test/reset`, a test-mode-only endpoint) unless it sets
-  `reset = false`.
-
-**`pages/` is different:** page-parity specs (`[[page]]`) for `crates/web/tests/parity.rs`,
-which runs the reference itself and compares whole pages byte for byte (the typeface aside:
-see `same_font` there). `n3x smoke` skips it.
+- `seed.json` is the state at the start: users, roles, passwords, session cookies, environment variables and rate limits. The two servers load it in test mode.
+- `<area>/*.toml` has one scenario in each file. They run in the order of their paths. Each file starts with a new seed, because the runner calls `POST /__test/reset`. This address exists only in test mode. With `reset = false`, the file continues with the
+  state of the file before it.
+- `pages/` is different. It has the specifications for page parity (`[[page]]`), for `crates/web/tests/parity.rs`. That test runs the reference itself, and compares whole pages byte for byte. Only the typeface can be different (see `same_font` there). `n3x smoke` ignores
+  this folder.
 
 ## Format
 
@@ -51,24 +48,18 @@ json = { "/m.homeserver/base_url" = "https://x" }  # JSON Pointer (RFC 6901) →
 tid = { from = "location", regex = '/board/t/(\d+)' }   # from = location | body | header:<name>
 ```
 
-**Servers.** Run with `--server reference` (default) or `--server n3xu5d` (`just smoke-rs`). A
-scenario with `servers = [...]` is skipped on any server not listed, and says so in the output.
-Use it only where the port deliberately diverges, and say why in a comment.
+**Servers.** `--server reference` is the default. For the Rust server, use `--server n3xu5d` (`just smoke-rs`). If a scenario has `servers = [...]`, the runner skips it on all other servers, and says so. Use this only where the port is different on purpose, and
+write the reason in a comment.
 
-**Cookies.** Each scenario keeps its own cookie jar. `Set-Cookie` values from responses are
-sent on later steps, attributes aside (`Secure` is honoured by the servers, not the runner,
-because tests talk plain HTTP to localhost). `as = "<user>"` overrides the session cookie for
-one step.
+**Cookies.** Each scenario has its own cookies. The runner sends the values from `Set-Cookie` in the later steps, and ignores the attributes. For example, `Secure` is for the servers and not for the runner, because the tests use plain HTTP to localhost.
+`as = "<user>"` replaces the session cookie for one step.
 
-**Client IP.** Rate limits key on the client address. The runner sends a per-file IP as
-`CF-Connecting-IP` (what the reference reads) and `X-Forwarded-For` (what `n3xu5d` will read
-behind Caddy), so one file's login attempts can't throttle another's.
+**Address of the client.** The rate limits count by the address of the client. The runner sends a different address for each file, in two headers. The reference reads `CF-Connecting-IP`. `n3xu5d` reads `X-Forwarded-For`, which Caddy sets in normal use. So the sign-ins of one file cannot use up the limit of
+another file.
 
-## Rules for writing them
+## Rules for new scenarios
 
-- Assert **behaviour a user or relying party can see**: status, redirect target, form
-  fields, visible text, headers. Don't assert internal markup that a faithful port could
-  legitimately change; if a check needs a regex over HTML, prefer `region` + `contains`.
-- Scenarios are written **before** the port (by Claude), and must be green against the
-  reference first. A scenario that only passes on one server is a finding, not a flake.
-- No real secrets, keys or personal data, ever. Test values only, as in `seed.json`.
+- **Check behaviour that a user or a connected site can see:** the status, the target of a redirect, form fields, visible text and headers. Do not check markup inside the page that a correct port can change. If a check needs a regular expression on HTML, `region` with
+  `contains` is better.
+- **Write the scenario before the port** (Claude does this). It must first pass on the reference. If a scenario passes on only one server, this is a finding, and not a test that fails by chance.
+- **Never use real secrets, keys or personal data.** Use only test values, as in `seed.json`.

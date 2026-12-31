@@ -1,74 +1,67 @@
-# spec: n3xu5's standards in logical notation
+# spec: the standards of n3xu5 in a notation that a program can check
 
-The standards system says a rule with no check is a convention, and "a convention that calls
-itself a standard is a standard you'll wrongly trust". This folder is where n3xu5's rules stop
-being only prose: each is written in a notation a machine can check, and `just spec` (CI:
-`.github/workflows/spec.yml`) fails when one is broken.
+Our standards system says that a rule with no check is a convention, and that "a convention that calls itself a standard is a standard you'll wrongly trust". So we write the rules of n3xu5 here, in a notation that a program can check. `just spec` fails when something breaks a rule that
+has a check. CI runs it too (`.github/workflows/spec.yml`).
 
 ```bash
 just spec                      # or: python3 -I scripts/spec-check.py
 ```
 
-It ends with `SPEC PASS` or `SPEC FAIL` and exits 0 or 1. Needs Python 3.11+ and
-`jsonschema` 4.26 (`python3 -m pip install 'jsonschema==4.26.0'`).
+The last line is `SPEC PASS` or `SPEC FAIL`, and the exit code is 0 or 1. It needs Python 3.11 or newer, and `jsonschema` 4.26 (`python3 -m pip install 'jsonschema==4.26.0'`).
 
-## What's here
+## What is here
 
-| Path | What it states |
+| Path | What it has |
 |---|---|
-| `INDEX.json` | Every rule written so far, classified as standard, convention, procedure or pipeline, with its stage and the recipe that enforces it. The standards-system template made checkable. |
-| `schema/*.schema.json` | The formats, as JSON Schema 2020-12: the index itself, scenarios, the route contract, the Learn course list, the static and Craft-app manifests, and the behaviour-model format. |
-| `machines/*.json` | Behaviour as finite state machines with JsonLogic rules: the four kinds of rule and their promotions, the nigredo/albedo/rubedo cycle and its exit, and one weekly deploy window. |
-| `pages/*.json` | The copy in logic of an important page, statement by statement (`docs/design/TRANSLATIONS.md` §9). The English page counts. The terms page is the trial. |
+| `INDEX.json` | Each rule that is written so far. It says if the rule is a standard, a convention, a procedure or a pipeline, its stage, and the recipe that checks it. This is the template of the standards system, in a form that a program can check |
+| `schema/*.schema.json` | The formats, as JSON Schema 2020-12: the index itself, scenarios, the contract of the routes, the list of courses, the manifests of static files and Craft apps, and the format of the models |
+| `machines/*.json` | Behaviour, as finite state machines with rules in JsonLogic: the four kinds of rule and their promotions, the cycle of nigredo, albedo and rubedo with its exit, and one weekly deploy window |
+| `pages/*.json` | The copy of an important page in logic, one statement at a time (`docs/design/TRANSLATIONS.md` §9). The English page is the one that counts. The terms page is the trial |
 
-`scripts/spec-check.py` checks, in order: every schema is valid; every governed file matches its
-schema; the cross-references hold (a standard's recipe is in the justfile, its files and sources
-exist, a cited decision `D-<n>` is in `tasks/00-RESTACK.md`, vendored files match their pinned
-hashes, course files exist, Craft-app pins agree with their tags); and every machine is explored
-state by state. For a machine, every invariant must hold in every reachable state, every action
-must fire somewhere (no dead rules), every `reachable` target must be reached (so an invariant
-can't pass by making everything impossible), and a state with no way forward must satisfy
-`terminal`. A failure prints the path of actions that led there. Last, each copy in `pages/` must quote each word of its page, in
-sequence.
+## What the check does
 
-## Decision: which notation (Claude, 2026-12-14)
+`scripts/spec-check.py` makes these checks, and some more. The text at the start of the script has the full list.
 
-**Formats: JSON Schema 2020-12.** It is the notation Webcraft already uses for its file and
-command formats (`webcraft/docs/schema/`), so the ArtCraft side and n3xu5 read one language
-(D-51). Validators exist in every language we touch, Rust included (`jsonschema`), so a later
-`xtask` can replace the Python without changing a schema. TOML files (scenarios) are checked as
-the JSON they parse to. CDDL was the other candidate; it fits CBOR wire formats better than
-config and manifests, and nothing here is CBOR yet.
+1. Each schema is valid, and each file matches its schema.
+2. The references are correct:
+   - the recipe of a standard is in the justfile, and its files and sources exist
+   - a decision `D-<n>` is in `tasks/00-RESTACK.md`
+   - files from other projects match their fixed hashes
+   - the files of the courses exist, and the versions of the Craft apps agree with their tags.
+3. It goes through each state of each machine:
+   - each invariant is true in each state that the machine can reach
+   - each action occurs at some point, so there are no dead rules
+   - the machine reaches each target in `reachable`. Without this check, an invariant could pass only because the machine can do nothing
+   - a state with no way forward satisfies `terminal`.
 
-**Behaviour: explicit state machines with JsonLogic rules, checked exhaustively.** The rules
-(guards, updates, invariants) are JsonLogic (jsonlogic.com), restricted to `var == != < <= > >=
-and or ! in + - if`, so any JsonLogic library in any language evaluates them the same way. The
-explorer is about 150 lines in `scripts/spec-check.py`. The obvious alternatives were TLA+ (TLC)
-and Alloy; both are better tools for concurrency and larger state spaces, and both need a Java
-toolchain and a downloaded checker in CI and on the laptop. The models here are small (8 to 115
-states), single-actor and finite, so an exhaustive breadth-first search is a complete check, not
-an approximation. **When a model needs concurrency** (federation, the mail bridge, sign-in across
-two servers), it should move to TLA+ and this note should be revised; the machine format maps
-onto a TLA+ `Init`/`Next`/invariant spec line for line.
+   If this fails, it prints the actions that led to the state.
+4. Each copy in `pages/` quotes each word of its page, in sequence.
 
-**Why not Lean or Coq:** they prove properties of unbounded systems, which none of these rules
-need yet, at a much higher cost to write and read. Nova is learning the stack through the Code to
-Course lessons; JSON plus a small logic vocabulary is readable without a proof assistant.
+## Why this notation (Claude, 2026-12-14)
 
-## Honesty rules for this folder
+**For formats: JSON Schema 2020-12.** WebCraft already uses it for its files and commands (`webcraft/docs/schema/`). So the ArtCraft side and n3xu5 read one language (D-51). There are validators in each language that we use, also in Rust (`jsonschema`). So a later `xtask` can
+replace the Python with no change of a schema. The check reads TOML files (scenarios) as the JSON that they become. The other candidate was CDDL. It is better for CBOR on a wire than for configuration and manifests, and nothing here is CBOR yet.
 
-- A rule whose check is only a model (the cycle, the deploy) proves the rule is **consistent**,
-  not that anyone **follows** it. Those stay `convention` or `procedure` in the index, with the
-  model named, until something checks real evidence.
-- Stages in `INDEX.json` are Claude's first estimate (12-14). Nova corrects them.
-- The charter and `standards-system.md` live in Nova's Vault and `~/DevOps/STANDARDS.md` on the
-  laptop, not in any repo the cloud can read. Sources marked `vault:` or `devops:` aren't checked
-  to exist; the models follow those documents as `static/learn/the-standards/` quotes them.
+**For behaviour: state machines with rules in JsonLogic, and a check of all states.** The rules (guards, updates, invariants) are JsonLogic (jsonlogic.com). They use only `var == != < <= > >= and or ! in + - if`. So each JsonLogic library, in each language, gives the same result.
+The part that goes through the states has about 150 lines, in `scripts/spec-check.py`.
 
-## Adding a rule
+The alternatives were TLA+ (TLC) and Alloy. The two are better for things that occur at the same time, and for many states. But the two need Java and a downloaded checker, in CI and on the laptop. Our models are small (8 to 115 states), finite, and have one actor. So a search through
+all states is a complete check, and not an estimate.
 
-1. Add an entry to `INDEX.json`. If nothing fails when it's broken, it's a `convention` with
-   `"enforced_by": null`. Say so; don't pretend.
-2. To promote it, write the check: a schema in `schema/`, a model in `machines/`, or a recipe in
-   the `justfile`, and name it in the entry. `just spec` refuses a schema or model that no entry
-   names, and a standard whose recipe doesn't exist.
+**If a model must show things that occur at the same time,** it should move to TLA+. Then this text should change. Examples are federation, the mail bridge, and a sign-in with two servers. Each line of the machine format has a place in a TLA+ specification (`Init`, `Next`, invariant).
+
+**Why not Lean or Coq:** they prove things about systems with no limit. None of these rules needs that yet, and it costs much more to write and to read. Nova learns the stack with the Code to Course lessons. A person can read JSON and a small set of logic words without a proof
+assistant.
+
+## Be honest in this folder
+
+- If the only check of a rule is a model (the cycle, the deploy), this proves that the rule is **consistent**. It does not prove that anyone **obeys** it. Such a rule stays a `convention` or a `procedure` in the index, with the name of the model, until something checks real
+  evidence.
+- The stages in `INDEX.json` are the first estimate of Claude (2026-12-14). Nova corrects them.
+- The charter and `standards-system.md` are in Nova's Vault and in `~/DevOps/STANDARDS.md` on the laptop. No repository that the cloud can read has them. So nothing checks that a source with `vault:` or `devops:` exists. The models follow these documents as
+  `static/learn/the-standards/` quotes them.
+
+## Add a rule
+
+1. Add an entry to `INDEX.json`. If nothing fails when somebody breaks the rule, it is a `convention`, with `"enforced_by": null`. Say so.
+2. To promote it, write the check: a schema in `schema/`, a model in `machines/`, or a recipe in the `justfile`. Write its name in the entry. `just spec` refuses a schema or a model that no entry names. It also refuses a standard whose recipe does not exist.

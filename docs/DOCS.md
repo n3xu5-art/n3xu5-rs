@@ -49,7 +49,7 @@ run the check on the full file. A second reader compares the meaning of old and 
 |---|---|---|---|---|
 | `.github/pull_request_template.md` | 104 | rewrite |  | |
 | `AGENTS.md` | 997 | rewrite |  | |
-| `crates/api/tests/fixtures/README.md` | 119 | rewrite |  | |
+| `crates/api/tests/fixtures/README.md` | 119 | rewrite |  | 2026-12-31 |
 | `docs/ARCHIVE-JS.md` | 1,116 | shorten | keep only the open steps | |
 | `docs/CYCLE.md` | 1,250 | rewrite |  | |
 | `docs/HYGIENE.md` | 702 | rewrite |  | |
@@ -60,10 +60,10 @@ run the check on the full file. A second reader compares the meaning of old and 
 | `docs/RUNBOOK-onion.md` | 942 | rewrite | before January 6 | 2026-12-31 |
 | `docs/RUNBOOK-weekly-deploy.md` | 2,502 | shorten | the text about past weeks can go | |
 | `docs/cycle/WEEK-TEMPLATE.md` | 168 | rewrite |  | |
-| `scenarios/README.md` | 602 | rewrite |  | |
-| `spec/README.md` | 765 | rewrite |  | |
+| `scenarios/README.md` | 602 | rewrite |  | 2026-12-31 |
+| `spec/README.md` | 765 | rewrite |  | 2026-12-31 |
 | `tasks/QUEUE.md` | 9,465 | shorten | the rows that are done can go to a record | |
-| `upstream/README.md` | 737 | rewrite |  | |
+| `upstream/README.md` | 737 | rewrite |  | 2026-12-31 |
 | `workers/email-gate/README.md` | 240 | rewrite |  | 2026-12-31 |
 
 ## Group 4: the designs, in quiet weeks

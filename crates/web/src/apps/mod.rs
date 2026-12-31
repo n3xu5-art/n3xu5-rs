@@ -53,6 +53,7 @@ pub mod games;
 pub mod group_drive;
 pub mod groups;
 pub mod hub;
+pub mod intimate;
 pub mod invite;
 pub mod js;
 pub mod jsdate;
@@ -63,9 +64,11 @@ pub mod mail;
 pub mod mail_send;
 pub mod news;
 pub mod place;
+pub mod podcast_lists;
 pub mod podcasts;
 pub mod policy;
 pub mod project;
+pub mod results;
 pub mod rows;
 pub mod safety;
 pub mod sealed_cal;
@@ -107,6 +110,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(settings::routes())
         .merge(share::routes())
         .merge(policy::routes())
+        .merge(intimate::routes())
         .merge(canary::routes())
         .merge(learn::routes())
         .merge(news::routes())
@@ -115,6 +119,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(site_pages::routes())
         .merge(watch::routes())
         .merge(podcasts::routes())
+        .merge(podcast_lists::routes())
         .merge(invite::routes())
         .merge(kids::routes())
         .merge(export::routes())

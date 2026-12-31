@@ -27,6 +27,12 @@ async fn the_policies_are_readable_signed_out() {
     let privacy = guest.get("/privacy").await;
     assert_eq!(privacy.status, StatusCode::OK);
     assert!(privacy.body.contains("keep no access logs"));
+    // The promise of 48 hours, and what we keep after such a report (Nova, 2026-12-30).
+    assert!(terms.body.contains(
+        r#"<a href="/report/intimate">Report them here</a>. We remove them in 48 hours"#
+    ));
+    assert!(privacy.body.contains("We keep a fingerprint of a removed"));
+    assert_eq!(guest.get("/report/intimate").await.status, StatusCode::OK);
 }
 
 #[tokio::test]

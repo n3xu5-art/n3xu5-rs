@@ -74,7 +74,7 @@ pub fn resolve(member_domains: &[String], where_: &str) -> Vec<Target> {
     for raw in &tokens {
         let tok = raw
             .trim()
-            .trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\''));
+            .trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\'' | '.'));
         if tok.is_empty() {
             continue;
         }
@@ -238,8 +238,8 @@ pub async fn named(
     for page in linked_pages(db, where_).await? {
         add((page.0, page.1, true));
     }
-    for (host, site) in site_addresses(state, db, where_).await? {
-        add((host, site_hold_slug(site), true));
+    for at in site_addresses(state, db, where_).await? {
+        add((at.host, site_hold_slug(at.site), true));
     }
     for a in addresses(where_) {
         if let Some((uid, ..)) = crate::mail_bridge::resolve(state, db, &a).await? {
@@ -252,7 +252,10 @@ pub async fn named(
 /// Member pages whose private links the "where" gives (`https://bob.n3xu5.art/s/<secret>`): a link
 /// holds the page it opens, ended or not, while its share is kept. One that was stopped is gone, so
 /// its address only lists the member ([`resolve`]).
-async fn linked_pages(db: &SqlitePool, where_: &str) -> Result<Vec<(i64, String)>, AppError> {
+pub(super) async fn linked_pages(
+    db: &SqlitePool,
+    where_: &str,
+) -> Result<Vec<(i64, String)>, AppError> {
     let mut out = Vec::new();
     for raw in where_.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
         let secret: String = match raw.split_once("/s/") {
@@ -273,18 +276,30 @@ async fn linked_pages(db: &SqlitePool, where_: &str) -> Result<Vec<(i64, String)
     Ok(out)
 }
 
+/// An address on a member site or a draft.
+#[derive(PartialEq, Eq)]
+pub(super) struct SiteAt {
+    /// The member who hosts the site.
+    pub host: i64,
+    pub site: i64,
+    /// The version that answers there.
+    pub version: Option<i64>,
+    /// As the address has it, still encoded.
+    pub path: String,
+}
+
 /// Member sites and drafts whose addresses the "where" gives (`shop.bob.n3xu5.art`,
-/// `https://<secret>.drafts.n3xu5.art/x`): `(the site's host, the site)`. A draft is found by its
+/// `https://<secret>.drafts.n3xu5.art/x`). A draft is found by its
 /// secret while the link's share is kept, so an ended link still finds its site. One that was
 /// stopped or closed is gone.
-async fn site_addresses(
+pub(super) async fn site_addresses(
     state: &AppState,
     db: &SqlitePool,
     where_: &str,
-) -> Result<Vec<(i64, i64)>, AppError> {
+) -> Result<Vec<SiteAt>, AppError> {
     let mut out = Vec::new();
     for raw in where_.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
-        let tok = raw.trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\''));
+        let tok = raw.trim_matches(|c| matches!(c, '<' | '>' | '(' | ')' | '"' | '\'' | '.'));
         if tok.is_empty() || tok.contains('@') {
             continue;
         }
@@ -293,19 +308,19 @@ async fn site_addresses(
         } else {
             format!("https://{tok}")
         };
-        let Some(host) = url::Url::parse(&with_scheme)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_lowercase))
-        else {
+        let Ok(url) = url::Url::parse(&with_scheme) else {
+            continue;
+        };
+        let Some(host) = url.host_str().map(str::to_lowercase) else {
             continue;
         };
         let Ok(domain) = n3xu5_core::Domain::parse(&host) else {
             continue;
         };
-        let site: Option<(i64, i64)> = match crate::apps::site_hosts::site_host(state, &domain) {
+        let site: Option<(i64, i64, Option<i64>)> = match crate::apps::site_hosts::site_host(state, &domain) {
             Some(crate::apps::site_hosts::SiteHost::Live { name, handle }) => {
                 sqlx::query_as(
-                    "SELECT s.host_user, s.id FROM sites s JOIN users u ON u.id = s.host_user
+                    "SELECT s.host_user, s.id, s.live_version FROM sites s JOIN users u ON u.id = s.host_user
                       WHERE u.handle = ? COLLATE NOCASE AND s.name = ?",
                 )
                 .bind(handle)
@@ -323,7 +338,7 @@ async fn site_addresses(
                 match version {
                     Some(v) => {
                         sqlx::query_as(
-                            "SELECT s.host_user, s.id FROM site_versions v
+                            "SELECT s.host_user, s.id, v.id FROM site_versions v
                                    JOIN sites s ON s.id = v.site_id WHERE v.id = ?",
                         )
                         .bind(v)
@@ -335,10 +350,16 @@ async fn site_addresses(
             }
             None => None,
         };
-        if let Some(found) = site
-            && !out.contains(&found)
-        {
-            out.push(found);
+        if let Some((host, site, version)) = site {
+            let found = SiteAt {
+                host,
+                site,
+                version,
+                path: url.path().to_string(),
+            };
+            if !out.contains(&found) {
+                out.push(found);
+            }
         }
     }
     Ok(out)
@@ -376,10 +397,10 @@ pub async fn site_held(db: &SqlitePool, site_id: i64) -> Result<bool, AppError> 
     Ok(n.is_some())
 }
 
-/// Whether an admin hid this page, or this site ([`site_hold_slug`]), after a report. Its owner can
-/// still change or delete it.
+/// Whether this page, or this site ([`site_hold_slug`]), is hidden after a report: by an admin, or by
+/// machine ([`super::intimate`]). Its owner can still change or delete it.
 pub async fn hidden(db: &SqlitePool, user_id: i64, slug: &str) -> sqlx::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM hidden_pages WHERE user_id = ? AND slug = ?)")
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM hidden_now WHERE user_id = ? AND slug = ?)")
         .bind(user_id)
         .bind(slug)
         .fetch_one(db)
@@ -388,7 +409,7 @@ pub async fn hidden(db: &SqlitePool, user_id: i64, slug: &str) -> sqlx::Result<b
 
 /// [`hidden`], for a site.
 pub async fn site_hidden(db: &SqlitePool, site_id: i64) -> sqlx::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM hidden_pages WHERE slug = ?)")
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM hidden_now WHERE slug = ?)")
         .bind(site_hold_slug(site_id))
         .fetch_one(db)
         .await
@@ -627,6 +648,8 @@ async fn page(
         }
         html.push_str("</ul>\n");
     }
+    html.push_str(&super::intimate::all(&db).await?);
+    html.push_str(&super::results::count(&db).await?);
     if events.is_empty() {
         html.push_str("<p>No events.</p>");
     }
@@ -791,6 +814,11 @@ mod tests {
         assert_eq!(
             resolve(&d, "(https://bob.n3xu5.art/p/a) bob.n3xu5.art/p/a"),
             vec![t("bob", "a")]
+        );
+        assert_eq!(
+            resolve(&d, "It is at (https://bob.n3xu5.art/p/a)."),
+            vec![t("bob", "a")],
+            "the end of a sentence isn't part of the address"
         );
         assert!(resolve(&d, "x").is_empty(), "one letter isn't a handle");
         assert_eq!(resolve(&d, "bob"), vec![th("bob")], "a lone handle");

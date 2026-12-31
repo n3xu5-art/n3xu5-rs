@@ -416,7 +416,7 @@ on 12-23:
 | `RL_DROP_KIB` | 65536 per 3600 s | KiB one client may leave in drops (64 MiB an hour). |
 | `RL_DROP_TAKE` | 6 per 3600 s | Bundles one client may take. |
 | `RL_MEDIA_SIGN_IN` | 20 per 60 s | Sign-ins one address may start at members' Jellyfin links (MEDIA-LINKS.md). |
-| `RL_PODCASTS` | 60 per 60 s | Podcast pages one member may open, searches too (PODCASTS.md). |
+| `RL_PODCASTS` | 60 per 60 s | Podcast pages one member may open, searches too, and apart from that saves of their lists (PODCASTS.md). |
 | `RL_SLOWED` | 1 per 60 s | Sends for a member slowed by abuse reports; the note they see quotes this. |
 
 The podcast page is off until this table is there (PODCASTS.md; not before its deploy day, P-9):
@@ -425,6 +425,7 @@ The podcast page is off until this table is there (PODCASTS.md; not before its d
 [podcasts]
 index = "data/podcasts/index.db"  # what deploy/podcasts-index.sh makes; this is the default
 cache_bytes = 134217728           # 128 MiB of feeds in memory
+lists_max_bytes = 4194304         # 4 MiB of sealed lists for each member
 own_addresses = ["203.0.113.7"]   # this server's public addresses, IPv4 and IPv6: no feed may lead here
 ```
 
@@ -489,6 +490,7 @@ reporters = 3
 window_days = 30
 reporter_min_age_days = 7
 max_auto_holds = 5
+max_hidden_waiting = 20           # hidden after reports of intimate images, with no decision yet
 
 [limits.sign_in]                  # review on deploy day before changing
 email_code_tries = 5

@@ -65,10 +65,13 @@ pub async fn keep_less(
     let mut changed = 0;
     for (statement, days) in [
         // A finished ticket and its messages (by cascade). Not one behind a safety event, which is
-        // preserved, nor one whose report still slows a member: they may contest it.
+        // preserved, nor one whose report still slows a member: they may contest it. Nor a report of an
+        // intimate image that nobody has decided on.
         (
             "DELETE FROM tickets WHERE status IN ('closed', 'resolved') AND updated_at < unixepoch() - ?
                 AND NOT EXISTS (SELECT 1 FROM safety_events e WHERE e.ticket_id = tickets.id)
+                AND NOT EXISTS (SELECT 1 FROM intimate_reports i
+                                 WHERE i.ticket_id = tickets.id AND i.decision IS NULL)
                 AND NOT EXISTS (SELECT 1 FROM report_targets r
                                  WHERE r.ticket_id = tickets.id AND r.decision = 'upheld')",
             keep.closed_ticket_days,
@@ -97,6 +100,9 @@ pub async fn keep_less(
         "UPDATE users SET last_sign_in = last_sign_in - (last_sign_in - 345600) % 604800
           WHERE (last_sign_in - 345600) % 604800 != 0",
         "DELETE FROM admin_log WHERE at <= unixepoch() - 31536000",
+        // What a report named that led to nothing. The report's own row, only times, stays for the count.
+        "DELETE FROM intimate_items WHERE ticket_id IN (SELECT ticket_id FROM intimate_reports r
+          WHERE r.decision = 'kept' AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = r.ticket_id))",
         "DELETE FROM media_usage WHERE month < strftime('%Y-%m', 'now', 'start of month', '-1 month')",
         "DELETE FROM storage_usage WHERE month < strftime('%Y-%m', 'now', 'start of month', '-1 month')",
     ] {

@@ -145,8 +145,9 @@ pub(super) async fn queue(db: &SqlitePool) -> Result<String, AppError> {
     ))
     .fetch_all(db)
     .await?;
+    let waiting = super::intimate::waiting(db).await?;
     if rows.is_empty() {
-        return Ok("<p class=\"hint\">no open tickets.</p>".into());
+        return Ok(waiting + "<p class=\"hint\">no open tickets.</p>");
     }
     let list: String = rows
         .iter()
@@ -162,7 +163,7 @@ pub(super) async fn queue(db: &SqlitePool) -> Result<String, AppError> {
         })
         .collect();
     Ok(format!(
-        "<table><tr><th>ticket</th><th>status</th><th>last change</th></tr>{list}</table>"
+        "{waiting}<table><tr><th>ticket</th><th>status</th><th>last change</th></tr>{list}</table>"
     ))
 }
 
@@ -268,7 +269,7 @@ async fn page(
     note: &str,
     words: Option<String>,
 ) -> Result<Response, AppError> {
-    let names = points_at(db, t).await?;
+    let names = super::intimate::panel(db, t.id).await? + &points_at(db, t).await?;
     let words = words.unwrap_or_else(|| {
         format!(
             "<form method=\"post\" action=\"/admin/ticket/{}/open\"><input type=\"submit\" value=\"open it →\"></form>
@@ -292,7 +293,7 @@ async fn page(
 {reply}
 <form method=\"post\" action=\"/admin/ticket/{id}/status\">
   <label for=\"status\">set status</label><select id=\"status\" name=\"status\">{options}</select>
-  <input type=\"submit\" value=\"update →\"></form>",
+{result}  <input type=\"submit\" value=\"update →\"></form>",
         id = t.id,
         nav = nav(),
         reply = if t.key_admins.is_some() {
@@ -304,6 +305,11 @@ async fn page(
   <input type=\"submit\" value=\"send reply →\"></form>",
                 t.id
             )
+        },
+        result = match super::policy::kind_of(&t.subject) {
+            Some(kind) =>
+                super::results::question(kind, super::results::given(db, t.id).await?.as_deref()),
+            None => String::new(),
         },
         kind = esc(kind(&t.subject)),
         from = if t.member { "a member" } else { "a guest" },
@@ -487,6 +493,15 @@ async fn status(
     if !is_status(&to) {
         return page(&db, me, &t, &bad("invalid status"), None).await;
     }
+    if let Some(kind) = super::policy::kind_of(&t.subject) {
+        let result = sent(&body, "result");
+        if super::results::is_result(&result) {
+            super::results::note(&db, id, kind, &result).await?;
+        } else if ends(&to) && super::results::given(&db, id).await?.is_none() {
+            let note = bad("say first if the report was true");
+            return page(&db, me, &t, &note, None).await;
+        }
+    }
     set_status(&db, id, &to).await?;
     let t = Ticket::get(&db, id).await?;
     page(&db, me, &t, &good("status set"), None).await
@@ -521,12 +536,28 @@ pub(super) fn is_status(s: &str) -> bool {
     STATUSES.contains(&s)
 }
 
+/// Whether a ticket with this status is finished.
+pub(super) fn ends(status: &str) -> bool {
+    matches!(status, "resolved" | "closed")
+}
+
 pub(super) async fn set_status(db: &SqlitePool, id: i64, status: &str) -> Result<(), AppError> {
     sqlx::query("UPDATE tickets SET status = ?, updated_at = unixepoch() WHERE id = ?")
         .bind(status)
         .bind(id)
         .execute(db)
         .await?;
+    // The panel's API does not ask for a result, so a report that it closes has none that we know.
+    let subject: Option<String> = sqlx::query_scalar("SELECT subject FROM tickets WHERE id = ?")
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    if ends(status)
+        && let Some(kind) = super::policy::kind_of(&subject.unwrap_or_default())
+        && super::results::given(db, id).await?.is_none()
+    {
+        super::results::note(db, id, kind, "unknown").await?;
+    }
     Ok(())
 }
 
@@ -595,7 +626,7 @@ async fn monthly(app: App, State(state): State<AppState>) -> Result<Response, Ap
         "<h1>moderation, counted</h1>
 <p>Admins see that a ticket or report exists, not its words, until they open it. Each opening is written down first, and so is each page or site they hide after a report. This counts both, up to a year back.</p>
 {table}
-<p class=\"hint\">Not counted here: what is held by machine after a report of child abuse, which nobody looks at. See <a href=\"/privacy\">privacy</a>.</p>"
+<p class=\"hint\">Not counted here: what the machine holds after a report of child abuse, which nobody looks at, and what it hides after a report of an intimate image. See <a href=\"/privacy\">privacy</a>.</p>"
     );
     Ok(super::doc(
         "moderation",

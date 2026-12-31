@@ -110,9 +110,16 @@ pub struct PodcastsConfig {
     /// The most memory for the copies of feeds. Default: 128 MiB.
     #[serde(default = "default_podcasts_cache")]
     pub cache_bytes: usize,
+    /// The most that the sealed podcast lists of one member take. Default: 4 MiB.
+    #[serde(default = "default_podcasts_lists")]
+    pub lists_max_bytes: usize,
     /// This server's own public addresses. A feed that leads to one is refused.
     #[serde(default)]
     pub own_addresses: Vec<std::net::IpAddr>,
+}
+
+fn default_podcasts_lists() -> usize {
+    4 << 20
 }
 
 fn default_podcasts_cache() -> usize {

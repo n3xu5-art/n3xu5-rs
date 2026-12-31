@@ -296,7 +296,7 @@ The canary is the last page to get a copy, and we ask the lawyer first.
 
 ### The trial: the terms page
 
-`spec/pages/terms.json` has 69 statements and 133 words for a page of about 550 words. The check has 17 samples of its own
+`spec/pages/terms.json` has 75 statements and 137 words for a page of about 550 words. The check has 17 samples of its own
 (`scripts/spec-check.py`). What we learned:
 
 - Each sentence of the page fits. Seven statements have a line `lost`.

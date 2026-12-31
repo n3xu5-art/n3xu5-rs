@@ -2,7 +2,7 @@
   "$schema": "../schema/page.schema.json",
   "page": "terms",
   "source": "crates/web/static-pages/terms.html",
-  "links": ["/account", "/support", "/report", "/privacy", "/report", "/finances"],
+  "links": ["/report/intimate", "/account", "/support", "/report", "/privacy", "/report", "/finances"],
   "words": {
     "anyone": {"en": "any person"},
     "member": {"en": "a member"},
@@ -60,6 +60,10 @@
     "stores": {"en": "stores", "same_as": "odrl:archive"},
     "sends": {"en": "sends"},
     "here": {"en": "it occurs on n3xu5"},
+    "intimate-image": {"en": "a nude or sexual image of a person, real or made by a computer"},
+    "not-permitted": {"en": "the person in the image did not permit it"},
+    "intimate-page": {"en": "the report page for intimate images"},
+    "time-since-report": {"en": "the time since the report"},
     "helps": {"en": "helps"},
     "trafficking": {"en": "human trafficking"},
     "calls-for": {"en": "calls for"},
@@ -141,7 +145,7 @@
   "parts": [
     {"quote": "terms", "no_logic": "It is a heading."},
     {"quote": "Plain words, short on purpose.", "no_logic": "It is about the text and not about n3xu5."},
-    {"quote": "Last changed 2026-11-04.", "no_logic": "It is the date of the text."},
+    {"quote": "Last changed 2027-01-06.", "no_logic": "It is the date of the text."},
     {"quote": "who we are", "no_logic": "It is a heading."},
     {
       "quote": "n3xu5 is a co-op in the making: people pooling a server to host mail, files, calendars, a forum and personal pages, without ads or tracking.",
@@ -236,6 +240,27 @@
         {"kind": "prohibition", "who": "anyone", "does": "sends", "what": ["csam"], "if": ["here"]},
         {"kind": "obligation", "who": "n3xu5", "does": "reports", "what": ["csam"], "to": "the-law-says"},
         {"kind": "obligation", "who": "n3xu5", "does": "removes", "what": ["csam"], "lost": "\"At once\" has no number."}
+      ]
+    },
+    {
+      "quote": "Nude or sexual images of a person who did not permit them, real or made by a computer.",
+      "says": [
+        {"kind": "prohibition", "who": "anyone", "does": "publishes", "what": ["intimate-image"], "if": ["here", "not-permitted"]},
+        {"kind": "prohibition", "who": "anyone", "does": "stores", "what": ["intimate-image"], "if": ["here", "not-permitted"]},
+        {"kind": "prohibition", "who": "anyone", "does": "sends", "what": ["intimate-image"], "if": ["here", "not-permitted"]}
+      ]
+    },
+    {
+      "quote": "Report them here.",
+      "says": [
+        {"kind": "permission", "who": "anyone", "does": "reports", "what": ["intimate-image"], "to": "intimate-page", "if": ["not-permitted"]}
+      ]
+    },
+    {
+      "quote": "We remove them in 48 hours at the latest.",
+      "says": [
+        {"kind": "obligation", "who": "n3xu5", "does": "removes", "what": ["intimate-image"], "if": ["here", "not-permitted"]},
+        {"kind": "fact", "not": true, "who": "n3xu5", "does": "keeps", "what": ["intimate-image"], "if": ["not-permitted", {"left": "time-since-report", "is": "gt", "right": "PT48H"}]}
       ]
     },
     {

@@ -88,7 +88,7 @@ async fn open<'a>(
     };
     let member = format!("m{}", sess.user_id.0);
     let soon = state.limiters().await.allow(Bucket::Podcasts, &member);
-    let (true, Some(waits)) = (soon, podcasts.wait(sess.user_id.0)) else {
+    let (true, Some(waits)) = (soon, podcasts.wait(sess.user_id.0, "pages")) else {
         return Err(Box::new(note(
             sess,
             "Too fast",

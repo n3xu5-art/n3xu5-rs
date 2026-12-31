@@ -66,6 +66,7 @@ pub mod mail;
 pub mod mail_send;
 pub mod news;
 pub mod place;
+pub mod podcast_lists;
 pub mod podcasts;
 pub mod policy;
 pub mod project;
@@ -120,6 +121,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(site_pages::routes())
         .merge(watch::routes())
         .merge(podcasts::routes())
+        .merge(podcast_lists::routes())
         .merge(invite::routes())
         .merge(kids::routes())
         .merge(export::routes())

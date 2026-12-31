@@ -79,6 +79,10 @@ Thus no job must run to keep an image hidden. Only the alarms need the hourly jo
 An alarm says the number of the report, the time left, and if the machine could hide something. It does not say what the
 report is about, because the alarm goes through the service of another company. `/admin` shows the time left at the top.
 
+**Later: an alarm from our own Android app.** Today the alarm goes to the phone through the ntfy app, and it possibly does not
+wake a person at night. An alarm that does this needs more of our Android app. Nova puts that work in 2027-01-06 to
+2027-01-11 (said on 2026-12-30). Until then, one silent night does not break the 48 hours: there are five alarms in the first 44 hours.
+
 The machine cannot hide things in the forum, the chat or the git server, because these are other programs. There, only a
 person can keep the promise: open the report, and delete the post, the message or the file by hand.
 

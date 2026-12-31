@@ -14,15 +14,15 @@ use crate::net::{Ours, Outside};
 pub struct Podcasts {
     pub index: index::Index,
     pub feeds: feeds::Feeds,
-    /// How many pages each member waits for now.
-    waiting: Mutex<HashMap<i64, usize>>,
+    /// How many answers each member waits for now, by what it is.
+    waiting: Mutex<HashMap<(i64, &'static str), usize>>,
 }
 
-/// Pages that one member can wait for at a time, so that no member fills the room for reads.
+/// Answers that one member can wait for at a time, so that no member fills the room for reads.
 const AT_A_TIME: usize = 4;
 
-/// One page that a member waits for.
-pub struct Waits<'a>(&'a Podcasts, i64);
+/// One answer that a member waits for.
+pub struct Waits<'a>(&'a Podcasts, (i64, &'static str));
 
 impl Drop for Waits<'_> {
     fn drop(&mut self) {
@@ -59,13 +59,13 @@ impl Podcasts {
         })
     }
 
-    /// `None`: this member waits for enough pages already.
-    pub fn wait(&self, member: i64) -> Option<Waits<'_>> {
+    /// `what`: `pages` or `saves`. `None`: this member waits for enough of them already.
+    pub fn wait(&self, member: i64, what: &'static str) -> Option<Waits<'_>> {
         let mut all = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
-        let n = all.entry(member).or_default();
+        let n = all.entry((member, what)).or_default();
         (*n < AT_A_TIME).then(|| {
             *n += 1;
-            Waits(self, member)
+            Waits(self, (member, what))
         })
     }
 }

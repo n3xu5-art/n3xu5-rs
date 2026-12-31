@@ -82,7 +82,7 @@ with the square of their number; old mail stayed if the role addresses were turn
 
 1. Deploy n3xu5d as usual, then add under `[mail_bridge]` in `/opt/n3xu5d/config.toml` on
    n3xu5-box: `role_addresses = ["*"]`, and restart. Before that, give each group a holder (`n3x inbox hold`, above).
-2. Deploy email-gate (`workers/email-gate/README.md`, "Deploying").
+2. Deploy email-gate (`workers/email-gate/README.md`, "Deploy it").
 3. Send a test message to abuse@n3xu5.art from outside.
 4. Register the connector's client, like the calendar's (`docs/CONNECTOR-CALENDAR.md`, "For the operator", step 2),
    with `--id claude-inbox --label "Claude inbox" --scope inbox`, and add it in Claude as a second

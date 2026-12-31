@@ -1,19 +1,16 @@
-# n3xu5's onion address
+# The onion address of n3xu5
 
-**Status: drafted and tested off the box, 2026-12-24. Nothing is installed. Every step that changes
-the box waits for Nova's go**, in a Wednesday window (`docs/RUNBOOK-weekly-deploy.md`).
+**State:** drafted, and tested away from the server, on 2026-12-24. Nothing is installed. **Each step that changes the server needs Nova's yes on the day,** in a
+Wednesday window ([`RUNBOOK-weekly-deploy.md`](RUNBOOK-weekly-deploy.md)).
 
-It gives n3xu5's public pages a second address that nobody sells, renews or can take back: whoever
-holds the key holds the name (decision D-12, `docs/design/PROTECTION-MODES.md` §4a). The address
-doesn't change when n3xu5's ordinary domain does, so it can go in first and carry people across.
+An onion address is a second address for the public pages of n3xu5. Nobody sells it, renews it or can take it back: the person who has the key has the name (decision D-12,
+[`design/PROTECTION-MODES.md`](design/PROTECTION-MODES.md) §4a). If the usual domain of n3xu5 changes, the onion address stays the same. So it can come first, and help people to find the new
+domain.
 
 ## When
 
-1. **The window of Wednesday 2027-01-06** (Nova, 2026-12-24): steps 1 to 3. The address works, and only
-   Nova knows it. It isn't 2026-12-30 because that window is busy with other server changes. Going live
-   still waits for Nova's yes on the day.
-2. **The window of Wednesday 2027-06-30:** step 4, ready for n3xu5's birthday on July 1, together with
-   the domain move (Nova, 2026-12-24).
+1. **Wednesday 2027-01-06** (Nova, 2026-12-24): steps 1 to 3. The address works, and only Nova knows it.
+2. **Wednesday 2027-06-30** (Nova, 2026-12-24): step 4. It is ready for the birthday of n3xu5 on July 1, together with the move of the domain.
 
 ## What it does
 
@@ -21,100 +18,114 @@ doesn't change when n3xu5's ordinary domain does, so it can go in first and carr
 Tor Browser, Brave ── Tor ── onion-tor ── a socket ── onion-web ── n3xu5d
 ```
 
-- **Public pages only:** the home page, `/learn`, `/games`, `/sneakernet`, `/finances`, `/terms`,
-  `/privacy`, `/credits`, the canary and its archive. Anything else says where the ordinary address is. The list is
-  in `deploy/onion/Caddyfile`; a new public page isn't on the onion until it's added there.
-- **Read-only, signed out:** only `GET` and `HEAD` pass, and cookies are dropped both ways.
-- **Kept apart:** the live Caddy isn't touched, no port is opened, and n3xu5d needs no new build. Tor's
-  container shares one socket with `onion-web` and can't reach n3xu5d or anything else on the box.
-- **One shared rate limit:** all onion visitors count as one visitor, called `onion`. A flood there can
-  slow the game pages for onion visitors, never for anyone else.
+- **It shows public pages only:** the home page, `/news`, `/learn`, `/games`, `/sneakernet`, `/finances`, `/terms`, `/privacy`, `/credits`, the canary and its archive. For all other pages, it gives the
+  usual address. The list is in `deploy/onion/Caddyfile`. A new public page is not on the onion address until you add it there.
+- **People can only read.** Only `GET` and `HEAD` go through. It removes cookies in the two directions, so nobody is signed in.
+- **It is separate.** The live Caddy does not change, no port opens, and `n3xu5d` needs no new build. The container of Tor shares one socket with `onion-web`. It cannot reach `n3xu5d` or other things on the
+  server.
+- **All onion visitors share one rate limit,** with the name `onion`. If many requests come from there, the game pages can become slow for onion visitors, and not for other people.
 
-**What it isn't:** a hiding place. The box's address is public already. Sign-in waits, because the
-cookies need HTTPS and passkeys belong to one domain, so both need their own design.
+**It does not hide the server.** The address of the server is public already.
 
-## Before
+**Sign-in is not possible there yet.** The cookies need HTTPS, and a passkey belongs to one domain. So the two need their own design.
 
-On the laptop: `python3 -I deploy/onion/test.py` must end in `all passed`. It needs Docker or Podman's
-`docker` command; without either, CI or a cloud session can run it. Tor must be installed there for
-step 1 (`sudo apt install tor`, then `sudo systemctl disable --now tor`, since only the program is
-needed).
+## Before you start
 
-On the box, about 400 MB of memory is the most both containers may use. Check there's room: `free -m`.
+1. On the laptop, run `python3 -I deploy/onion/test.py`. The last line must be `all passed`. It needs Docker, or Podman with the command `docker`. If you have neither, CI or a cloud computer can run it.
+2. Install Tor on the laptop. Only the program is necessary, so stop the service:
 
-## 1. Make the key (laptop, once)
+   ```bash
+   sudo apt install tor
+   sudo systemctl disable --now tor
+   ```
+
+3. Look at the free memory of the server: `ssh n3xu5-box free -m`. The two containers use 400 MB at most. If the column `available` does not show more than 400, stop.
+
+## 1. Make the key (on the laptop, one time)
 
 ```bash
 deploy/onion/onion.sh key
 ```
 
-It makes the key in the laptop's memory, sends it to the box over SSH, forgets it, and prints the
-address. It refuses if the box already has one. The key is never shown.
+The script makes the key in the memory of the laptop, and sends it to the server over SSH. Then it forgets the key, and prints the address. It never shows the key. If the server already has a key, the script refuses.
 
-**A readable start** such as `n3xu5…` is possible with `mkp224o`. It isn't in this draft because Debian's
-package couldn't be checked from here. Choose before this step: another start means another address. It's
-decoration, too: anyone can make an address that starts the same.
+**An address with a start that you can read,** such as `n3xu5…`, is possible with `mkp224o`. This draft does not use it, because nobody has checked the Debian package yet. Check it before you use it: it makes the secret key. Decide before this step, because a different start is a
+different address. Such a start does not prove anything: other people can make an address with the same start.
 
 ## 2. Start it
 
-```bash
-deploy/onion/onion.sh up
-```
+1. Start the containers:
 
-It ends with `connected:` and the address. Then install the backup script that includes the key, and
-check that tonight's run succeeds:
+   ```bash
+   deploy/onion/onion.sh up
+   ```
 
-```bash
-ssh n3xu5-box 'cat > /usr/local/sbin/services-backup.sh.new && chmod 700 /usr/local/sbin/services-backup.sh.new && mv /usr/local/sbin/services-backup.sh.new /usr/local/sbin/services-backup.sh' < deploy/services-backup.sh
-```
+   The last line must be `connected:`, with the address.
+2. Compare the backup script on the server with the one in the repository. Only the lines about the onion key can be different. If there are more differences, stop: a change that is only on the server would be lost.
 
-First compare the box's copy with the repo's, so nothing changed only on the box is lost:
-`ssh n3xu5-box cat /usr/local/sbin/services-backup.sh | diff - deploy/services-backup.sh` should show only
-the onion lines.
+   ```bash
+   ssh n3xu5-box cat /usr/local/sbin/services-backup.sh | diff - deploy/services-backup.sh
+   ```
+
+3. Install the new backup script. It also copies the key:
+
+   ```bash
+   ssh n3xu5-box 'cat > /usr/local/sbin/services-backup.sh.new && chmod 700 /usr/local/sbin/services-backup.sh.new && mv /usr/local/sbin/services-backup.sh.new /usr/local/sbin/services-backup.sh' < deploy/services-backup.sh
+   ```
+
+4. On the next day, look at the backup of the night: `ssh n3xu5-box tail -5 /var/log/services-backup.log`. The line with `archive ok` must name `opt/onion/tor/service`, and the last line must end with `success`.
 
 ## 3. Check it
 
-In Brave on a computer (menu, **New private window with Tor**) or Tor Browser, open the address:
+Open the address in Tor Browser, or in Brave on a computer (menu, **New private window with Tor**).
 
-- the home page, a course and a game load, and look right with Tor Browser at **Safest**;
-- **sign in** shows the note that points to the ordinary address;
-- `https://n3xu5.art` still answers, and `docker logs onion-tor` shows no warnings that repeat.
+- The home page, a course and a game open. They look correct in Tor Browser at the level **Safest**.
+- **sign in** shows the note with the usual address.
+- `https://n3xu5.art` still answers.
+- In `ssh n3xu5-box docker logs onion-tor`, the same warning does not come again and again. One warning is not a problem.
 
-## 4. Announce it (its own go, for July 1)
+## 4. Announce it (for July 1, with its own yes)
 
-1. Put the address in `deploy/onion/address` and commit it. From then on every canary names it, so run
-   `scripts/canary-sign.sh` as usual: the signature is how people know the address is ours.
-2. In `/opt/caddy/Caddyfile`, inside the site's own block, add these two lines. Tor Browser then offers
-   the onion by itself.
+1. Write the address in `deploy/onion/address`, and commit it. From then on, each canary names it.
+2. Run `scripts/canary-sign.sh` as usual. The signature shows people that the address is ours.
+3. In `/opt/caddy/Caddyfile`, add these two lines in the block of the site. Tor Browser then offers the onion address by itself.
 
    ```
    @onion path / /news /news/* /learn /learn/* /games /games/* /sneakernet /finances /terms /privacy /credits /canary /canary/archive
    header @onion Onion-Location http://<the address>{uri}
    ```
 
-   Change the file **in place**, compare the two checksums, validate and reload, as
-   `docs/deploys/2026-12-24-jellyfin.md` step 4 describes.
-3. **If the domain moves the same day:** set `SITE` for `onion-web` in `deploy/onion/compose.yml`
-   (`environment: { SITE: <new domain> }`) and run `deploy/onion/onion.sh up`. The onion address stays the
-   same.
+   Change the file **in place**. Then compare the two checksums, validate the file, and reload Caddy, as step 4 of [`deploys/2026-12-24-jellyfin.md`](deploys/2026-12-24-jellyfin.md) describes.
+4. **If the domain moves on the same day:** set `SITE` for `onion-web` in `deploy/onion/compose.yml` (`environment: { SITE: <new domain> }`), and run `deploy/onion/onion.sh up`. The onion address stays the same.
 
-## Going back
+## Go back
 
-- **Stop it:** `deploy/onion/onion.sh off`. Nothing else notices. `up` brings the same address back.
-- **Unannounce it:** take the two lines out of the Caddyfile and reload.
-- **The key leaked or was lost:** `off`, move `/opt/onion/tor/service` aside, make a new key, and announce
-  the new address in a signed canary. The old address can't be recovered or revoked by anyone.
+- **To stop it:** run `deploy/onion/onion.sh off`. Nothing else changes. `up` brings the same address back.
+- **To remove the announcement:** remove the two lines from the Caddyfile, and reload Caddy. Also remove the address from `deploy/onion/address`, because each new canary names the address in it.
+- **If the key is lost,** first look for it in the backup of the services. With the old key, the address stays the same.
+- **If somebody else has the key, or no backup has it:**
+  1. Run `off`.
+  2. Move `/opt/onion/tor/service` to a different place.
+  3. Make a new key with step 1.
+  4. Run `deploy/onion/onion.sh up`.
+  5. If the old address was announced, write the new address in `deploy/onion/address` and in the Caddyfile. Reload Caddy.
+  6. Announce the new address in a signed canary. Nobody can cancel the old address. A person with the old key can still use it.
 
-## Upkeep
+## Keep it safe
 
-Tor needs its security updates. Rebuild monthly, and when Tor announces one:
-`ssh n3xu5-box 'cd /opt/onion && docker compose build --pull --no-cache && docker compose up -d'`.
+Tor needs its security updates. Build the containers again each month, and when Tor announces an update:
 
-## What was tested, and what wasn't
+```bash
+ssh n3xu5-box 'cd /opt/onion && docker compose build --pull --no-cache && docker compose up -d'
+```
 
-Tested in a cloud session on 2026-12-24: the page filter, with each rule removed in turn to see its test
-fail; both containers with the limits in `compose.yml`; making and sending a key to a stand-in box; and a
-page opened end to end through a private Tor network, with the same address after Tor restarted.
+## What the tests covered
 
-**Not tested:** the real box, the real n3xu5d behind it (a stand-in answered), the image with Debian 12's
-own Tor (Ubuntu's 0.4.9.11 stood in), the public Tor network, and how the pages look there.
+**Tested** on a cloud computer on 2026-12-24:
+
+- the filter of the pages. Each rule was removed one time, and its test then failed
+- the two containers, with the limits in `compose.yml`
+- how the script makes a key and sends it to a test server
+- a page through a private Tor network, from end to end. The address was the same after a restart of Tor.
+
+**Not tested:** the real server, the real `n3xu5d` behind it, the public Tor network, and how the pages look there. Also not the image with the Tor of Debian 12, because the test used 0.4.9.11 from Ubuntu.

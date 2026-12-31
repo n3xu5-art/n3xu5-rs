@@ -3527,7 +3527,10 @@ async fn the_terms_and_the_privacy_page_speak_of_children() {
     let state = instance("").await;
     let mut c = stranger(&state);
     for (path, says) in [
-        ("/terms", "parent or the\nguardian of the child, or have the permission"),
+        (
+            "/terms",
+            "parent or the\nguardian of the child, or have the permission",
+        ),
         ("/privacy", "Children's Watch profiles:"),
     ] {
         let r = c.get(path).await;

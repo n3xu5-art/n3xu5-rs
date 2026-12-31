@@ -107,10 +107,13 @@ are much faster. These commands are parts of it, for work in small steps:
 | `just scenarios` | Full requests against a server that runs |
 | `just steps-check` | The list of tasks that only Nova can do (`human/steps.json`) |
 | `just cycle` | The records of the weekly cycle |
-| `just english` | Warnings about the text that you changed. It stops nothing |
+
+The gate has some smaller checks too. `just` shows all commands, and the line `check:` in `justfile` has the parts of the gate.
+
+`just english` gives warnings about the text that you changed. It is not in the gate and stops nothing.
 
 `just spec` checks the rules in `spec/`. It is not in the gate, but GitHub runs it. It needs one Python package:
-`python3 -m pip install 'jsonschema==4.26.0'`, in a virtual environment.
+`python3 -m pip install 'jsonschema==4.26.0'`, in a virtual environment (package `python3-venv`).
 
 ## 4. Make a change
 
@@ -125,7 +128,7 @@ are much faster. These commands are parts of it, for work in small steps:
    - `Cycle:` with `nigredo` (new work), `albedo` (criticism and corrections), `rubedo` (other people use it), `exit` or `upkeep`
      (maintenance). If you do not know, write `upkeep`.
    - `Deploy review:` with the risk for the live server, or `nothing to weigh`.
-8. GitHub runs the same checks. Merge only when all checks of the last commit are green. A maintainer merges.
+8. GitHub runs the same checks, but not `just scenarios`. Merge only when all checks of the last commit are green. A maintainer merges.
 
 A merge does not change the live server. [`operate.md`](operate.md) tells how a new version gets there.
 

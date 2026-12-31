@@ -48,8 +48,9 @@ The files for sign-in are beside `apps/`: `idp.rs`, `passkey.rs`, `oidc.rs`, `re
 5. The function returns a page or an error. `AppError` in `error.rs` makes the answer for errors.
 6. A last layer adds the security headers.
 
-There are two important kinds of site. `idp` is `sso.n3xu5.art`, the only place where a person types a password. `coop` is
-`n3xu5.art`, with everything else. They have separate sessions and separate cookies.
+There are two important kinds of site. `idp` is `sso.n3xu5.art`, the only place where a person signs in. `coop` is `n3xu5.art`, with
+everything else. They have separate sessions and separate cookies. `n3xu5.art` can ask for the password again, only to open the keys of
+the person in the browser.
 
 ## 3. The data
 
@@ -160,10 +161,10 @@ before you change something large.
 
 | Decision | Reason | More |
 |---|---|---|
-| **One server program, one SQLite file.** No Kubernetes, no database server, no message queue | One person must be able to operate it on a small, cheap server. A backup is then a copy of some files | `tasks/00-RESTACK.md` |
-| **Rust everywhere.** The browser scripts and the mail Worker are the exceptions that remain | One language for the server and the apps. The compiler finds many errors before a test does | D-28, D-33 |
-| **The operator cannot read the data of members** | A promise is weak. What the server cannot read, nobody can demand, steal or sell | `docs/design/OPERATOR-BLIND.md` |
-| **Only `sso.n3xu5.art` asks for a password** | People learn one address, so a false page is easy to see. Pages of members are on other names of the same domain, and must not get the session | D-15, D-16 |
+| **One server program, one SQLite file.** No Kubernetes, no database server, no message queue | It costs little, and we can run it on our own small server. A backup is then a copy of some files | `tasks/00-RESTACK.md` |
+| **Rust everywhere.** The browser scripts and the mail Worker are the exceptions that remain | One language for the server, the browser and the apps | D-28, D-33 |
+| **The aim: the operator cannot read the data of members.** Mail and files are sealed now. The document lists what is not | What the server cannot read, nobody can take from it | `docs/design/OPERATOR-BLIND.md` |
+| **A person signs in only at `sso.n3xu5.art`** | People learn one address, so a false page is easy to see. Pages of members are on other names of the same domain, and must not get the session | D-15, D-16 |
 | **All important pages work without JavaScript.** Mail and files need it, because the browser must decrypt | Tor Browser at its safest level has no JavaScript | D-28 |
 | **No person pastes a private key** | People paste keys in the wrong place. The browser makes the keys and keeps them closed | D-27, `docs/design/KEYS.md` |
 | **Limits protect security, not usage** | n3xu5 must not decide how much a member does. Limits stay on sign-in, codes and unknown senders | D-52 |
@@ -171,7 +172,7 @@ before you change something large.
 | **Connect to free projects, and do not build a copy.** Send repairs to them first | Their people know the subject. A copy needs work forever | D-24, `docs/design/UPSTREAM.md` |
 | **One way for each job, inside our code** | Each second way doubles the errors and the work | D-38, D-50, `docs/design/SLIM.md` |
 | **Little code, many tests** | Code is what we must keep. A test shows that it still works | `AGENTS.md` |
-| **Merge each day, deploy one time each week** | Small changes are easy to read. One fixed hour makes a deploy a habit, with a person who is awake for it | `docs/CYCLE.md` |
+| **Merge each day, deploy one time each week** | A merge is not a deploy: on the deploy day, a person decides what is good enough for the live site | `docs/RUNBOOK-weekly-deploy.md` |
 | **Each deploy runs first on a copy of the live data** | A migration that fails on the copy hurts nobody | D-29, [`operate.md`](operate.md) |
 | **MIT or Apache-2.0 for code, CC0 for documents** | All people can copy it, for each use. Nobody can take it away from n3xu5 | D-13 |
 
@@ -187,4 +188,4 @@ Some words in the code and in old documents need an explanation:
 - **nigredo, albedo, rubedo** are the steps of the weekly cycle: make it, criticize it, let other people use it.
 - **crew** are the people who help to operate n3xu5. An **admin** can do more than the crew.
 - **canary** has two meanings. The *deploy canary* is a new version that runs on a copy of the data. The *warrant canary* is a signed text
-  that says that no secret order forced us to do something. [`release.md`](release.md) tells how to sign it.
+  with four statements, for example that there was no secret order. [`release.md`](release.md) tells how to sign it.

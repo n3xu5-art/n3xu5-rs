@@ -29,6 +29,7 @@ test:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ ! -e reference/workers/auth/src/index.js ]; then
+        if [ "${PARITY:-}" = 1 ]; then echo "test: PARITY=1 needs ./reference (just ref-sync)" >&2; exit 1; fi
         echo "test: no ./reference (the old JavaScript site, which is not public): the tests that compare with it do not run"
         exec cargo nextest run --workspace --features n3xu5-oidc-rp/http --no-tests=pass \
             -E 'not (package(n3xu5-web) & binary(parity)) and not test(the_patched_reference_email_gate_delivers_end_to_end)'

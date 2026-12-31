@@ -37,21 +37,27 @@ release of the app:
 packaging/repo/publish.sh desktop-<date>
 ```
 
+If there is no release for 180 days, `apt update` shows an error to each person. To prevent it, run
+`packaging/repo/publish.sh --again` before that day.
+
 ## 3. Text on the live site
 
 These are on the live site after the next deploy that follows the merge:
 
 | Text | Where | Rule |
 |---|---|---|
-| News | `static/news/`, one Markdown file for each post | A merge makes the post public. Its README has the form of the file |
+| News | `static/news/`, one Markdown file for each post | Nova says yes to the words before the merge. Its README has the form of the file |
 | Courses | `static/learn/<name>/` | `static/learn/COURSES.json` lists them |
-| Terms and privacy | `crates/web/static-pages/` | Nova says yes to the exact words first. Change the date on the page too |
+| Terms and privacy | `crates/web/static-pages/` | Nova says yes to the exact words first. Change the date too. It is in four places: both pages, `spec/pages/terms.json` and `home.html` |
 | The office apps | `static/office/MANIFEST.json` | `scripts/fetch-office.sh <app> <version>` gets a new version and checks its hash |
 
 ## 4. The warrant canary
 
-The canary is a text with a signature. It says that no secret order forced the operator to do something. If the operator cannot say so
+The canary is a text with a signature. It makes four statements, for example that there was no secret order. If the operator cannot say so
 any more, they do not sign, and the text becomes too old. So a late canary means something, and you must be on time.
+
+These steps are for `n3xu5.art`. For a different server, read the first lines of `scripts/canary-sign.sh`: the first canary needs three
+lines in `config.toml` and the option `--first-time`.
 
 Only the person who has the canary key can sign. The key is never on the server.
 

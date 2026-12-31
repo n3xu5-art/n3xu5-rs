@@ -14,7 +14,8 @@ You need:
 
 - a computer with Debian 12 or 13, 2 GB of memory and 20 GB of disk, with a public address
 - a domain. Two names must point to the server: `example.org` and `sso.example.org`
-- on your own computer: this repository, `podman`, and SSH to the server
+- on your own computer: this repository, SSH to the server, and the programs `podman`, `age` and `rclone`. The tools of
+  [`develop.md`](develop.md) §1 too. To deploy with the image from GitHub, you need `gh`, signed in
 
 ### 1.1 The base
 
@@ -198,15 +199,17 @@ It cannot send an alarm when the server itself is dead. `deploy/outside-watch.sh
 
 Before you start:
 
-1. Read all changes since the live version. The last entry in [`../TEST-DEPLOY.md`](../TEST-DEPLOY.md) has the live commit:
+1. Read all changes since the live version. The newest list in `docs/deploys/` has the live commit, in the line "Live now":
 
    ```sh
    git log --oneline <the live commit>..HEAD
    ls crates/db/migrations
    ```
 
-2. Read the newest list in `docs/deploys/`. It has the risk of each change, and the things to check after the deploy.
-3. Tell GitHub to build the image. Wait until the run is green:
+2. Read that list. It has the risk of each change, and the things to check after the deploy.
+3. If a file `deploy/n3xu5d-*` changed since the live version, do step 3 of §1.7 again. `redeploy.sh` uses these scripts, but it does not
+   install them.
+4. Tell GitHub to build the image. Wait until the run is green:
 
    ```sh
    gh workflow run image.yml --ref main
@@ -305,9 +308,12 @@ You need the backup, your key `backup-key.txt`, and the domain.
 5. Do §1.6. Then point the domain to the new address.
 6. Do §1.7 again, with the same public key.
 
-Three things are not in this backup:
+These things are not in this backup:
 
 - **The canary.** Sign it again: [`release.md`](release.md).
+- **The Craft apps** in `/opt/n3xu5d/office`. The next `deploy/redeploy.sh` sends them again.
+- **The files that you wrote by hand:** `/opt/caddy/Caddyfile`, the folder `/etc/gitea-backup`, and the keys of a storage service in
+  `/opt/n3xu5d/b2` and `/opt/n3xu5d/b2-read`. Keep the keys in your password manager.
 - **Files of members in a storage service**, if you use one. They are still there. Do
   [`../RUNBOOK-b2-files.md`](../RUNBOOK-b2-files.md), "After a restore".
 - **The other services on the same computer** (Matrix, Gitea, the forum). `deploy/services-backup.sh` and `deploy/lemmy-backup.sh` make their backups.
@@ -330,7 +336,7 @@ df -h /opt/n3xu5d
 | The browser says `502` | Caddy works and `n3xu5d` does not | `docker logs n3xu5d`, then `docker start n3xu5d` |
 | The browser says `unknown host` | The name is in no `[[tenant]]` | Add it, and restart |
 | The browser shows an error about the certificate | Caddy cannot get one: the DNS is wrong, or ports 80 and 443 are closed | `docker logs caddy`. Correct the DNS record |
-| Uploads stop | The server keeps 2 GB free and refuses more | Delete old files in `/opt/n3xu5d/snapshots` and old images (`docker image prune -a`), or get a larger disk |
+| Uploads stop | The server keeps 2 GB free and refuses more | Delete old files in `/opt/n3xu5d/snapshots`, but keep the newest `pre-deploy-…tar`. Run `docker image prune`, without `-a`: `-a` also deletes the image `n3xu5d:prev`, which a rollback needs. Or get a larger disk |
 | `BACKUP FAILED` in a deploy | The storage service refused the upload | The old version runs again by itself. Read `/var/log/n3xu5d-backup.log`. Often a key is too old, or the bucket is full |
 | `CANARY FAILED` in a deploy | The new version does not work with the live data | Nothing changed on the live server. Read `/var/log/n3xu5d-canary.log` and correct the program |
 | A person lost the second factor and all recovery codes | | There is no way in, also not for an administrator. A new password does not remove the second factor. Tell each member to keep the recovery codes on paper, and to add two different factors |
@@ -345,5 +351,6 @@ If you find a new fault, add a line to this table.
 | Each week | Deploy, or write why not |
 | Each 30 days | Sign the canary, if you have one |
 | Each month | `apt update && apt upgrade` on the server, then restart it |
+| Each five months | If you have a package repository and made no release: `packaging/repo/publish.sh --again`. After 180 days, `apt update` shows an error to each person |
 | Each three months | §4.1. Look at the disk, and at the bill of each service |
 | Each year | Look at the end date of the domain and of each key |

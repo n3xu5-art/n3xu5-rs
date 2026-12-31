@@ -23,13 +23,13 @@ run the check on the full file. A second reader compares the meaning of old and 
 
 | Document | Words | Decision | Note | State |
 |---|---|---|---|---|
-| `CONTRIBUTING.md` | 600 | rewrite | after #94, which changes it | |
-| `README.md` | 1,312 | rewrite | also the facts: the live version, the new parts | |
+| `CONTRIBUTING.md` | 600 | rewrite | "Security problems" waits for #94, which changes it | 2026-12-31 |
+| `README.md` | 1,312 | rewrite | also the facts: the live version, the new parts | 2026-12-31 |
 | `bins/n3xu5-link/README.md` | 277 | rewrite | after #196 and #208, which change it | |
 | `clients/web/PORTING.md` | 687 | rewrite | for people who build sites | |
 | `docs/CONNECTOR-CALENDAR.md` | 803 | shorten | a guide for members, without the build notes | |
 | `docs/SSO.md` | 1,488 | rewrite | for people who build sites | |
-| `human/README.md` | 485 | rewrite |  | |
+| `human/README.md` | 485 | rewrite |  | 2026-12-31 |
 
 ## Group 2: the courses
 

@@ -105,68 +105,6 @@ pub enum StartError {
     Static(#[from] std::io::Error),
 }
 
-/// Handles a member can't take: each would be `<handle>.<coop domain>` for a member's page,
-/// and these are infrastructure, roles or other services' names (or would impersonate one),
-/// including the hosts mail programs look up under a domain: `openpgpkey` (WKD), `autoconfig`,
-/// `autodiscover` and `mta-sts` (D-59, IS-0).
-const RESERVED_HANDLES: &[&str] = &[
-    "abuse",
-    "admin",
-    "administrator",
-    "api",
-    "auth",
-    "autoconfig",
-    "autodiscover",
-    "beta",
-    "cal",
-    "calendar",
-    "cdn",
-    "chat",
-    "dev",
-    "drafts",
-    "element",
-    "files",
-    "ftp",
-    "git",
-    "gitea",
-    "headscale",
-    "help",
-    "hostmaster",
-    "hs",
-    "imap",
-    "info",
-    "irc",
-    "mail",
-    "management",
-    "matrix",
-    "moderator",
-    "mta-sts",
-    "n3xu5",
-    "news",
-    "no-reply",
-    "noreply",
-    "openpgpkey",
-    "operator",
-    "packages",
-    "pop",
-    "portal",
-    "postmaster",
-    "root",
-    "security",
-    "smtp",
-    "sso",
-    "staff",
-    "staging",
-    "static",
-    "status",
-    "support",
-    "sysadmin",
-    "system",
-    "test",
-    "webmaster",
-    "www",
-];
-
 /// Checks a tenant's test-mode `origin`: only in test mode, `http` or `https`, its host the
 /// tenant's own domain, nothing after the port. Gives it back without a trailing slash.
 fn local_origin(origin: &str, domain: &str, test_mode: bool) -> Result<String, String> {
@@ -565,10 +503,6 @@ impl AppState {
         self.0.live.read().await.db.clone()
     }
 
-    /// Is `handle` reserved for a new member or a rename? The fixed list above, plus the first
-    /// label of every configured tenant that sits one level under a member-pages domain (so a
-    /// member's page can never shadow `sso.`, `beta.` or a portal). Existing accounts keep
-    /// whatever handle they have.
     /// A handle a deleted account held: retired for good (migration 0017).
     pub async fn retired_handle(&self, handle: &str) -> Result<bool, sqlx::Error> {
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM deleted_handles WHERE handle = ?")
@@ -578,9 +512,14 @@ impl AppState {
         Ok(n > 0)
     }
 
+    /// Is `handle` reserved for a new member or a rename? The list in
+    /// `crates/core/reserved-names.txt` and what looks like it, plus the first
+    /// label of every configured tenant that sits one level under a member-pages domain (so a
+    /// member's page can never shadow `sso.`, `beta.` or a portal). Existing accounts keep
+    /// whatever handle they have.
     pub fn reserved_handle(&self, handle: &str) -> bool {
         let h = handle.to_ascii_lowercase();
-        RESERVED_HANDLES.contains(&h.as_str())
+        n3xu5_core::reserved::reserved(handle)
             || self.0.tenants.keys().any(|d| {
                 d.as_str().split_once('.').is_some_and(|(label, parent)| {
                     label == h

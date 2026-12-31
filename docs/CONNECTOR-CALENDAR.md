@@ -1,84 +1,85 @@
-# The calendar connector: Claude reads and changes your n3xu5 calendar
+# The calendar connector
 
-Nova, 12-14: "I'm trying to start using n3xu5 calendar; if you can't connect to that, you can build
-a way to and deploy it." This is that way: n3xu5d serves a remote MCP server, and Claude connects to
-it as a custom connector.
+With this connector, Claude can read and change your n3xu5 calendar.
 
-## What it is
+The server program `n3xu5d` has a remote MCP server. Claude connects to it as a custom connector.
 
-- **Where:** `https://n3xu5.art/mcp`, on the co-op tenant (`crates/web/src/mcp.rs`). MCP's
-  Streamable HTTP transport, stateless: each `POST` carries one JSON-RPC message and gets one JSON
-  answer. `GET` and `DELETE` answer `405`.
-- **Tools:** `list_events`, `get_event`, `free_busy`, `list_calendars` (read only), and
-  `create_event`, `update_event`, `delete_event`. They call the same code as `/cal` and
-  `/api/cal/*` (`apps::calendar`), as the signed-in member, so a connector can do exactly what that
-  member can do on the calendar page and nothing more. New events go on the member's own calendar,
-  private, unless the call names another calendar or `public`.
-- **Times:** in as ISO 8601 with an offset or `Z` (a time with no offset is refused rather than
-  guessed); out in UTC, with the member's own time-zone setting alongside when they've set one.
-  A recurring series lists once per occurrence, all with the series' id.
+Nova asked for it on 2026-12-14: "I'm trying to start using n3xu5 calendar; if you can't connect to that, you can build a way to and deploy it."
 
-## How it signs in (deploy-day review)
+## Connect it
 
-The co-op is an OAuth resource server; the IdP (`sso.n3xu5.art`) is the authorization server, as
-MCP's authorization spec has it.
+The operator gives you the client secret privately. Put it only in Claude, and do not send it to other people. Your account must be an admin, or have the grant `connector:claude`.
 
-1. Claude calls `/mcp` with no token and gets `401` with
-   `WWW-Authenticate: Bearer resource_metadata="https://n3xu5.art/.well-known/oauth-protected-resource/mcp"`.
-2. That metadata (RFC 9728) names `https://sso.n3xu5.art` as the authorization server. The IdP
-   now also answers `/.well-known/oauth-authorization-server` (RFC 8414), the same facts as its
-   OpenID discovery plus `refresh_token`.
-3. The member signs in at the IdP as for any site, then sees a consent page that says, in bold,
-   that Claude can **read, add, change and delete events on your calendar**, for as long as they
-   stay connected, and that changing their password disconnects it.
-4. The token endpoint issues an access token (1 hour, as before) with scope `openid calendar`, and a
-   refresh token.
-5. `/mcp` accepts only an unexpired access token whose scope holds `calendar`, for a member who
-   isn't disabled. A session cookie, a JMAP token or an ordinary OpenID token is refused.
+1. In Claude, open **Settings > Plugins > Add custom connector**. If Settings shows "Connections" and not "Plugins", use that.
+2. Name: `n3xu5 calendar`. Address: `https://n3xu5.art/mcp`.
+3. In **Advanced settings**, type the client ID `claude-calendar` and the secret.
+4. Press Connect, and sign in at `sso.n3xu5.art`.
+5. Read the consent page, and accept it. It says that Claude can **read, add, change and delete events on your calendar** until you disconnect it.
 
-What's new on the sign-in side (migration `0036_oidc_refresh.sql`):
+**To disconnect it,** change your password. An admin can also press **sign out everywhere** for you on `/admin/members`. After this, Claude can still use the calendar for one hour at
+most. To stop it immediately, the admin must disable your account.
 
-- **The `calendar` scope.** A client may ask for it only if it was registered with
-  `--scope calendar`; for every other client it's dropped like any unknown scope. Such a client
-  always gets `openid`, and an empty scope means "everything it's registered for", as MCP clients
-  send. Nothing changes for existing clients (`extra_scopes` defaults to empty).
-- **Refresh tokens**, only for clients registered with `--refresh`: 30 days, stored as SHA-256,
-  single use (redeeming one deletes it and issues a new pair; reusing the old one fails), and bound
-  to the client that got it. Every one of a member's refresh tokens is deleted when they change
-  their password, reset it by recovery, or an admin signs them out everywhere. Expired ones are
-  purged with the other expired rows.
-- **Not re-checked on refresh:** `require_scope` and the member's role are checked at sign-in, not
-  at each refresh. A grant taken away still leaves a connector working until it next needs a
-  sign-in (at most 30 days) unless the member is also signed out everywhere or disabled; a
-  disabled member's tokens stop working at once (`/mcp` checks `users.disabled`).
-- **Who may connect:** the client is registered with `--require-scope connector:claude`, so only
-  admins and members holding that grant can sign in to it.
+## What Claude can do
 
-## Deploy notes (the laptop, in the weekly window, with Nova's go)
+- **Read:** `list_events`, `get_event`, `free_busy`, `list_calendars`.
+- **Change:** `create_event`, `update_event`, `delete_event`.
 
-No new environment variables and no new config keys. One migration (`0036`), applied on start.
+The connector uses the same code as `/cal`, as the member who signed in. So it can do exactly what that member can do on the calendar page, and nothing more.
 
-1. Deploy `main` as usual: `cd ~/DevOps/Native/n3xu5-rs && deploy/redeploy.sh`.
-2. Check the two new metadata documents answer `200`:
+- A new event goes on the member's own calendar, and is private. The call can name another calendar, or `public`.
+- If the member keeps the calendar sealed, the private events are not in the answers, and Claude cannot add a private event. `list_events` and `free_busy` tell Claude that private events are not there. So a time that looks free
+  can have an event.
+- Times go in as ISO 8601, with an offset or `Z`. The server refuses a time with no offset. Times come out in UTC. If the member set a time zone, the answer has it too.
+- An event that repeats shows one time for each date. All of them have the same id.
+
+## For the operator: set it up
+
+1. Make sure that the server answers:
 
    ```bash
    curl -s -o /dev/null -w "resource %{http_code}\n" https://n3xu5.art/.well-known/oauth-protected-resource/mcp && curl -s -o /dev/null -w "as %{http_code}\n" https://sso.n3xu5.art/.well-known/oauth-authorization-server && curl -s -o /dev/null -w "mcp %{http_code}\n" -X POST https://n3xu5.art/mcp
    ```
 
-   Expect `resource 200`, `as 200`, `mcp 401`.
-3. Register Claude as a client, on the box (its own go; it prints a client secret **once**, which
-   Nova copies straight into Claude and nowhere else):
+   The correct answers are `resource 200`, `as 200` and `mcp 401`.
+2. Register Claude as a client. The command prints the secret **one time**. Give it privately to the members who can connect. Each of them puts it only in Claude:
 
    ```bash
    ssh n3xu5-box 'docker exec n3xu5d n3x oidc client add --db /data/n3xu5.db --id claude-calendar --label "Claude" --redirect https://claude.ai/api/mcp/auth_callback --redirect https://claude.com/api/mcp/auth_callback --scope calendar --refresh --require-scope connector:claude'
    ```
 
-   Nova is an admin, so she needs no grant. Anyone else who should connect gets the
-   `connector:claude` grant.
-4. In Claude: **Settings > Plugins > Add custom connector** (Connections, where Settings shows
-   that). Name: `n3xu5 calendar`. URL: `https://n3xu5.art/mcp`. Under **Advanced settings**, client
-   ID `claude-calendar` and the secret from step 3. Then Connect, sign in at `sso.n3xu5.art`, and
-   accept the consent page.
+3. Give the grant `connector:claude` to each member who can connect. An admin does not need it.
 
-To disconnect it: change the password, or press **sign out everywhere** for the member on `/admin/members`.
-To remove it for good, delete the `claude-calendar` row from `sso_clients`.
+To remove the connector for all members, delete the row `claude-calendar` from the table `sso_clients`. An access token that Claude already has can work for one hour more.
+
+## For developers: how it works
+
+The code is in `crates/web/src/mcp.rs`, and the tests are in `crates/web/tests/mcp_calendar.rs`.
+
+**The transport** is Streamable HTTP of MCP, with no state. Each `POST` has one JSON-RPC message, and gets one JSON answer. `GET` and `DELETE` get `405`.
+
+**The sign-in** follows the authorization part of MCP. The co-op is the resource server, and `sso.n3xu5.art` is the authorization server.
+
+1. Claude calls `/mcp` with no token. It gets `401`, with
+   `WWW-Authenticate: Bearer resource_metadata="https://n3xu5.art/.well-known/oauth-protected-resource/mcp"`.
+2. That address (RFC 9728) names `https://sso.n3xu5.art`. There, `/.well-known/oauth-authorization-server` (RFC 8414) has the same facts as the OpenID discovery, and also
+   `refresh_token`.
+3. The member signs in, and accepts the consent page.
+4. Claude gets an access token for one hour, with the scope `openid calendar`, and a refresh token.
+5. `/mcp` accepts only an access token that is still valid. The calendar tools need the scope `calendar`. With the scope `inbox`, an admin can use only the tools for the role mail. The member must not be disabled. The server refuses a session cookie, a JMAP token and a usual OpenID
+   token.
+
+**The `calendar` scope:** only a client with `--scope calendar` can ask for it. For all other clients, the server ignores it, as it does with any unknown scope. A client with this option always gets `openid` too.
+MCP clients send an empty scope, and this means "all that the client has".
+
+**Refresh tokens:** only a client with `--refresh` gets them. Each one is valid for 30 days, and works one time. Then the client gets a new pair. A token belongs to one client, and the server stores only
+its SHA-256. The server deletes all refresh tokens of a member in these cases:
+
+- the member changes the password
+- the member sets a new password with a recovery
+- an admin signs the member out everywhere.
+
+**A limit that you must know:** the server checks the grant and the role at the sign-in, and not at each refresh. Each refresh starts a new 30 days. So if you take the grant away, a connector in regular use
+continues to work, with no time limit.
+
+- To stop it immediately, disable the member.
+- If you sign the member out everywhere, it stops after one hour at most.

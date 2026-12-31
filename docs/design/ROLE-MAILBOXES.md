@@ -22,6 +22,47 @@ inbox inside n3xu5 over forwarding them to Gmail ("n3xu5 inbox", 2026-12-23).
   Links come back defanged (`hxxps://example[.]org`), because abuse reports can point at
   material nobody should open by accident (`alerts.rs` takes the same care).
 
+## All reserved names, and who holds them
+
+Nova asked on 2026-12-30 for access to "all the essential handles", and then: "Passoff/share for those need to exist once we
+have democracy/fallback".
+
+**One rule for the names.** `role_addresses = ["*"]` collects the mail to each name under `[inbox …]` in
+`crates/core/reserved-names.txt`. A person can edit that list. The names are in five groups: general, safety, security, law
+and money. These three get no mail here:
+
+- Names that only send, such as `noreply`, and look-alikes, such as `adm1n`. Mail to them comes back to its sender.
+- A name that a member has from before. Their mail stays theirs, sealed.
+- A name of a disabled member or a deleted account. Mail to them comes back, and no admin reads it.
+
+**Holders.** Each group has a list of holders (`role_holders`, migration 0057). Only a holder can read the mail of the group.
+An admin who holds nothing sees nothing. For each group and each holder, their connector (Claude) can read it or cannot.
+Claude has no account of its own there. It reads for a holder, and it cannot send, delete or change anything.
+
+**No login.** Nobody signs in as `support` or `admin`, so no password for these names can leak. A holder reads the mail
+at `/admin/inbox`, in their own account. Nothing here sends a letter. When we build answers, the admin log must show who sent
+each one.
+
+**To change a holder.** Only a person with access to the server can do it, and the database writes each change in the admin
+log:
+
+```bash
+n3x inbox hold --db /data/n3xu5.db --handle <handle> --group all --connector
+n3x inbox drop --db /data/n3xu5.db --handle <handle> --group money
+```
+
+**Later. Not built.**
+
+- *Who can change holders.* Now it is Nova. When n3xu5 has voting members, a vote of these members decides (`VOTES.md`).
+- *A holder leaves.* Their account goes, and the database removes them from each list. Each group needs two holders before that
+  day, so that no inbox has nobody.
+- *A holder does not answer.* If nobody opened the mail of a group for 7 days, the other holders get an alarm. If the group has
+  no other holder, the voting members get a message and can vote.
+- *A machine alone never gives a person access.* A clock or a program can send an alarm and can ask for a vote. A person must
+  do the step that puts a name on the list.
+- *A holder who is not an admin.* Now a holder must also be an admin. A fallback team possibly needs the inbox and no more than
+  that.
+
 ## The trade
 
 Role mail is **not encrypted** to anyone. Members' mail still is, untouched. Role mail is
@@ -40,7 +81,7 @@ with the square of their number; old mail stayed if the role addresses were turn
 ## Turning it on (Nova, deploy day)
 
 1. Deploy n3xu5d as usual, then add under `[mail_bridge]` in `/opt/n3xu5d/config.toml` on
-   n3xu5-box: `role_addresses = ["abuse", "security", "webmaster", "postmaster"]`, and restart.
+   n3xu5-box: `role_addresses = ["*"]`, and restart. Before that, give each group a holder (`n3x inbox hold`, above).
 2. Deploy email-gate (`workers/email-gate/README.md`, "Deploying").
 3. Send a test message to abuse@n3xu5.art from outside.
 4. Register the connector's client, like the calendar's (`docs/CONNECTOR-CALENDAR.md` step 3),
@@ -52,4 +93,3 @@ No DNS change: n3xu5.art's mail already reaches email-gate.
 ## Later
 
 When Stalwart (RS-42) replaces email-gate, role routing moves there; the table and the tools stay.
-An admin page for role mail on `/admin` is the obvious next step for people who aren't Claude.

@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 432 (432 distinct method/path pairs)
+- **Registrations:** 434 (434 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -33,6 +33,8 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | ANY | `/account/{*rest}` | `account` | `crates/web/src/apps/account.rs:43` | site |
 | ANY | `/admin` | `page` | `crates/web/src/apps/admin.rs:35` | site |
 | ANY | `/admin/` | `page` | `crates/web/src/apps/admin.rs:36` | site |
+| GET | `/admin/inbox` | `list` | `crates/web/src/apps/admin_inbox.rs:20` | site |
+| GET | `/admin/inbox/{id}` | `one` | `crates/web/src/apps/admin_inbox.rs:21` | site |
 | POST | `/admin/intimate/{id}` | `decide` | `crates/web/src/apps/intimate.rs:73` | site |
 | GET | `/admin/invites` | `invites` | `crates/web/src/apps/admin_members.rs:37` | site |
 | POST | `/admin/invites/revoke` | `invite_revoke` | `crates/web/src/apps/admin_members.rs:38` | site |

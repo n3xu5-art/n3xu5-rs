@@ -113,7 +113,6 @@ async fn one(
 ) -> Result<Response, AppError> {
     let me = try_r!(admin(&app));
     let db = state.db().await;
-    record(&db, me, &format!("opened role mail {id}")).await?;
     let reader = Reader {
         user: me.user_id.0,
         connector: false,
@@ -121,6 +120,8 @@ async fn one(
     let Some(m) = role_mail::open(&db, reader, id).await? else {
         return Err(AppError::not_found());
     };
+    // If this cannot be written, nobody reads the letter.
+    record(&db, me, &format!("opened role mail {id}")).await?;
     let checks = if m.auth.is_empty() { "none" } else { &m.auth };
     Ok(super::doc(
         "inbox",

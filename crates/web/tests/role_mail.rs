@@ -535,6 +535,12 @@ async fn only_a_holder_reads_and_each_change_is_in_the_log() {
     let letter = root.get("/admin/inbox/1").await.body;
     assert!(letter.contains("hxxps://bad[.]example[.]org"), "{letter}");
     assert!(!letter.contains("https://bad"));
+    let opened = "SELECT did FROM admin_log WHERE admin = 'root' AND did NOT LIKE '%connector'";
+    let opened: Vec<String> = sqlx::query_scalar(opened)
+        .fetch_all(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(opened, ["opened role mail 1"]);
     assert_eq!(
         root.get("/admin/inbox/2").await.status,
         StatusCode::NOT_FOUND

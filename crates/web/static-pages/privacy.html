@@ -1,127 +1,150 @@
 <h1>privacy</h1>
-<p class="hint">What we hold, who else is involved, and what we'd hand over. Last changed 2027-01-06.</p>
+<p class="hint">This page says what we have, who else is involved, and what we would give to an authority. Last changed
+2027-01-06.</p>
 
-<h2>what we can't read</h2>
+<h2>what we cannot read</h2>
 <ul>
-<li><strong>Your files and their names, and your mail</strong> are encrypted in your browser. We
-store only the locked versions.</li>
-<li><strong>Private events on your own calendar, if you <a href="/cal/sealed">seal it</a></strong>. We
-see how many there are and roughly how long each one is.</li>
-<li><strong>Support tickets and reports</strong> are sealed as they arrive. You read yours with its private link,
-and admins with their own keys. The words pass through our server when they're sent and when the link is
-used. Tickets from before we began sealing them aren't.</li>
-<li><strong>Your keys and recovery phrase</strong> never leave your browser unlocked.</li>
+<li><strong>Your files, their names, and your mail.</strong> Your browser encrypts them. We store only the
+locked versions. Mail from other servers, and mail that you send to them, is not locked for a short time before
+that. See <a href="#others">who else is involved</a>.</li>
+<li><strong>Private events on your own calendar, if you <a href="/cal/sealed">seal it</a>.</strong> We see how many there are, and about
+how long each one is.</li>
+<li><strong>Support tickets and reports.</strong> We seal them when they arrive. You read yours with its private
+link, and admins read them with their own keys. The words go through our server when you send them, and when
+someone uses the link. Tickets from before we started to seal them are not sealed.</li>
+<li><strong>Your keys and your recovery phrase.</strong> They never leave your browser unlocked.</li>
 </ul>
 
-<h2>what we do hold</h2>
+<h2>what we have</h2>
 <ul>
-<li><strong>Your account:</strong> your handle, a hash of your password (not the password), your
-role, your settings, and the week you last signed in, not the day or time. No email address is
-required. Who invited you is forgotten once your account is set up, and a used invite 30 days after it
-was made.</li>
-<li><strong>Your password:</strong> your browser turns it into a value to sign in with and a
-separate key, so our server never receives the password itself. With JavaScript off it does pass
-through our server, and is then forgotten. Unless you turn it off, your password also unlocks your
-encryption keys on a new device. We serve the code that does all this, so someone running that server
-could change that code to capture a password and open your files and mail. <a href="/mail/keys">Your encryption settings</a> let you use a
-recovery phrase instead.</li>
-<li><strong>Upgrades:</strong> if we give your account more storage or pages, we keep a record of
-it, and of a donation's amount and transaction id if we noted them. It's in your data export.</li>
-<li><strong>Your second factors</strong>, if you add them: passkeys, authenticator secrets (sealed
-with a server key), and an outside email address if you choose email codes.</li>
-<li><strong>Around your encrypted data:</strong> sizes and times of files and mail.</li>
-<li><strong>Things that aren't encrypted:</strong> calendar events you haven't sealed, forum posts and the
-forum's private messages, project pages, pages you haven't published, site drafts and their review notes,
-code on our git server, and your public pages, which are public on purpose. See
-<a href="#admins">what our admins can see</a>.</li>
-<li><strong>Children's Watch profiles:</strong> a nickname, the limits their adult set, and minutes
-watched on the latest day. Whoever runs the Jellyfin can see the name and what's played.</li>
-<li><strong>Games with friends:</strong> who's playing and every move, until a week after the game
-ends, or a month after the last move if nobody finishes it. Only the players can open a game.</li>
-<li><strong>Sneakernet mailboxes</strong>, if you register any: which ones are yours, and how many
-bundles wait for you, how big, and until when. We can't open them or tell who left them.</li>
-<li><strong>Notices</strong> about something of yours that we hid, removed or showed again after a report: what it was, the
-rule and the date. We delete a notice after half a year, or later if the thing is still hidden.</li>
-<li><strong>Mail to abuse@, security@, webmaster@ and postmaster@:</strong> the sender's address, the
-subject and the text, not attachments. It isn't encrypted. Our admins read it, with help from Claude, an AI
-run by Anthropic. We delete it after 30 days, or 7 days after it's first opened.</li>
-<li><strong>Sessions:</strong> a cookie that keeps you signed in. The sign-in site also remembers
-which look and text size you chose (light, dark, …; larger text) in a cookie, and nothing
-else about you. No tracking or
-advertising cookies, and no analytics.</li>
+<li><strong>Your account:</strong> your handle, a hash of your password (not the password), your role and your
+settings. We also have the week of your last sign-in, but not the day or the time. The server has the exact time
+only while you are signed in, and for up to an hour after the sign-in.
+<p>You do not need an email address. We forget who invited you when your account is complete. We forget a used
+invitation 30 days after someone made it.</p></li>
+<li><strong>Your password:</strong> your browser makes two things from it: a value to sign in with, and a
+separate key. So our server never gets the password itself. If JavaScript is off, the password goes through our
+server, and the server then forgets it.
+<p>Your password also unlocks your encryption keys on a new device, unless you turn this off. We send your
+browser the code that does all this. So anyone who runs that server could change the code, get a password, and
+open your files and mail. In <a href="/mail/keys">your encryption settings</a>, you can use a recovery phrase instead.</p></li>
+<li><strong>Upgrades:</strong> if we give your account more storage or pages, we keep a record of it. The record
+of a donation has its amount and its transaction id, if we noted them. It is in your data export.</li>
+<li><strong>Your second factors,</strong> if you add them: passkeys, authenticator secrets (sealed with a key of
+the server), and an outside email address if you choose codes by email.</li>
+<li><strong>Data about your encrypted data:</strong> the sizes and times of files and mail.</li>
+<li><strong>Things that are not encrypted:</strong>
+<ul>
+<li>calendar events that you did not seal</li>
+<li>forum posts, and the private messages of the forum</li>
+<li>project pages, and pages that you did not publish</li>
+<li>drafts of sites, and their review notes</li>
+<li>code on our git server</li>
+<li>your public pages, which are public on purpose</li>
+</ul>
+<p>See <a href="#admins">what our admins can see</a>.</p></li>
+<li><strong>Watch profiles of children:</strong> a nickname, the limits that their adult set, and the minutes
+watched on the latest day. Anyone who runs the Jellyfin can see the name and what plays.</li>
+<li><strong>Watch:</strong> the Jellyfin that you watch from also gets your IP address, because our server sends
+it.</li>
+<li><strong>Games with friends:</strong> who plays, and every move. We keep this until a week after the game
+ends. If nobody finishes the game, we keep it until a month after the last move. Only the players can open a
+game.</li>
+<li><strong>Sneakernet mailboxes,</strong> if you register any: which ones are yours, how many bundles wait for
+you, how large they are, and until when they wait. We cannot open them, and we cannot tell who left them.</li>
+<li><strong>Notices</strong> about something of yours that we hid, removed or showed again after a report: what
+it was, the rule and the date. We delete a notice after half a year, or later if the thing is still hidden.</li>
+<li><strong>Mail to abuse@, security@, webmaster@ and postmaster@:</strong> the address of the sender, the
+subject and the text, but not attachments. It is not encrypted. Our admins read it, with help from Claude, an AI
+that Anthropic runs. We delete it after 30 days, or 7 days after someone first opens it.</li>
+<li><strong>Sessions:</strong> a cookie that keeps you signed in. The sign-in site also keeps the look and the
+text size that you chose (light, dark, …, larger text) in a cookie. That cookie has nothing else about you. We
+have no cookies for tracking or advertising, and no analytics.</li>
 </ul>
 
 <h2 id="admins">what our admins can see</h2>
-<p>The admin pages show an account's handle, role, dates, limits, which kinds of second factor it
-has, any donation we noted, and how much it streams through Watch, not what. If you pay for storage, how
-much you store, as an average for each month. We keep it for two months.
-They don't show your files, mail, personal calendar, unpublished pages or drafts, or the calendar of a
-project the admin isn't on. An admin can add themselves to a project, which its list of members then shows. An
-admin of the git server can open private repositories.</p>
-<p><strong>Support tickets and reports</strong> show an admin only what kind they are, until they open one. Each
-opening is written down first, and your private link to the ticket shows you the day. A ticket is deleted 30 days
-after it's closed or resolved, unless the law or a decision about a report needs it kept. <a href="/moderation">How
-many were opened, and how many pages were hidden</a>, is public, month by month.</p>
-<p><strong>After a report</strong>, an admin can hide the page or site it names without looking at it. It says so
-where you manage it, and you can still change or delete it. If the report is about an intimate image that the person in it
-did not permit, our machine hides the address at once, and an admin decides after that. We keep a fingerprint of a removed
-image and the address where it was, so that the image does not come back. We do not connect such a report to the sender's
-account. When an admin closes a report, they note if it was true. After the report is deleted, we keep only a count of these
-results, by type and by month.</p>
-<p><strong>Whoever runs the server itself</strong> could still read anything here that isn't encrypted. That's
-why we keep less of it, for less time, and are encrypting more.</p>
+<p>The admin pages show the handle of an account, its role, dates and limits, and which kinds of second factor
+it has. They show any donation that we noted. They show how much it streams through Watch, but not what. If you
+pay for storage, they show how much you store, as an average for each month. We keep this for two months.</p>
+<p>They do not show your files, mail, personal calendar, unpublished pages or drafts. They do not show the
+calendar of a project if the admin is not on that project. An admin can add themselves to a project. The list of
+members of the project then shows it. An admin of the git server can open private repositories.</p>
+<p><strong>Support tickets and reports:</strong> until an admin opens one, they do not see the words. They see
+its kind, its status, its dates, how many messages it has, and if a member or a guest wrote it. For a report,
+they also see the member and the page or site that it names. We write down each opening before it occurs, and
+your private link to the ticket shows you the day. We delete a ticket 30 days after it is closed or resolved. We
+keep it longer only if the law or a decision about a report requires it. <a href="/moderation">The numbers are public</a>, month by month:
+how many were opened, and how many pages were hidden.</p>
+<p><strong>After a report,</strong> an admin can hide the page or site that it names, without looking at it. The
+place where you manage the page or site says so, and you can still change or delete it.</p>
+<p>If the report is about an intimate image that the person in it did not permit, our machine hides the address
+at once, and an admin decides after that. If a report names more than five things, or if very many reports wait,
+this can take longer. We keep a fingerprint of a removed image and the address where it was, so that the image
+does not come back. We do not connect such a report to the sender's account. When an admin closes a report, they
+note if it was true. After the report is deleted, we keep only a count of these results, by type and by month.
+If a report asks us to send no notice, we also keep the address that it names, but not its words.</p>
+<p><strong>Anyone who runs the server itself</strong> could still read all things here that are not encrypted.
+For this reason, we keep less of them, for less time, and we encrypt more and more. In a shared folder or a
+private board, a dishonest person who runs the server could give the members a false key, and then read what
+they add or change after that.</p>
 
 <h2>what we log</h2>
-<p>The sites on this page (sign-in, files, mail, calendar, forum, pages) keep no access logs and
-don't record your IP address: it's held in memory briefly to limit how fast anyone can try
-passwords or sign up, then forgotten.</p>
+<p>The sites on this page (sign-in, files, mail, calendar, forum, pages) keep no access logs, and do not record
+your IP address. The server has the address in its memory for a short time, to limit how fast someone can try
+passwords or sign up. Then it forgets the address.</p>
 <p>Our chat web app (Element) and git server stopped recording visitors' IP addresses on
 2026-11-04. <strong>Not yet true everywhere:</strong> logs written before that date still hold
 some until they're cleared, and the proxy in front of our servers notes the IP address of a
 connection that fails.</p>
 
-<h2>who else is involved</h2>
+<h2 id="others">who else is involved</h2>
 <ul>
 <li><strong>Servers.guru</strong> (the Netherlands) rents us the server.</li>
-<li><strong>Backblaze B2</strong> stores our nightly backups, encrypted before they leave the
-server with a key that isn't on it. Copies made on the server before an update aren't encrypted, and
-go after two weeks.</li>
-<li><strong>Cloudflare</strong> answers DNS for our domains and, for now, receives incoming mail
-for <code>n3xu5.art</code> addresses and encrypts it to you before passing it on. It sees mail
-briefly in plaintext while doing so; moving that onto our own server is planned.</li>
+<li><strong>Backblaze B2</strong> stores our nightly backups. We encrypt them before they leave the server, with
+a key that is not on the server. Copies that we make on the server before an update are not encrypted. We delete
+them after two weeks.</li>
+<li><strong>Cloudflare</strong> answers DNS for our domains. For now, it also receives the mail that comes to
+<code>n3xu5.art</code> addresses. It encrypts the mail to you, and then sends it on. While it does this, it sees
+the mail in plain text for a short time. We plan to move this to our own server.</li>
 <li><strong>Let's Encrypt</strong> issues our HTTPS certificates.</li>
-<li>Email sign-in codes, if you use them, are sent through an outside mail service.</li>
-<li><strong>Signing in with another account</strong> (GitHub, or another provider the instance
-lists), if you choose to: that provider learns that its account signs in to n3xu5, and when you
-sign in or link it here. It doesn't learn your handle, your mail or files, or which n3xu5 site you
-were going to. We keep only a scrambled form of its account number (so a copy of our database
-doesn't say which account it is), which provider it is, and when you last used it, never your
-name, email or username there, and we drop its tokens at once.</li>
-<li><strong>Mail you send</strong> passes through our server, which encrypts it when the recipient
-has a key, and is delivered by an outside mail service (Resend), which sees whatever wasn't
-encrypted. Attachments you add wait on our server for up to an hour between the preview and
-sending, encrypted with a key that is only in the server's memory, and are then deleted.</li>
+<li><strong>An outside mail service</strong> sends the sign-in codes by email, if you use them.</li>
+<li><strong>Signing in with another account</strong> (GitHub, or another provider that the instance lists), if
+you choose it:
+<ul>
+<li>That provider learns that its account signs in to n3xu5, and when you sign in or link it here. It does not
+learn your handle, your mail or files, or which n3xu5 site you wanted to open.</li>
+<li>We keep only a scrambled form of its account number, which provider it is, and when you last used it. So a
+copy of our database does not say which account it is. We never keep your name, email or username there, and we
+drop its tokens at once.</li>
+</ul></li>
+<li><strong>Mail that you send</strong> goes through our server, which encrypts it if the recipient has a key.
+An outside mail service (Resend) delivers it, and sees each part of that mail that is not encrypted. Attachments
+that you add wait on our server for up to an hour, between the preview and the sending. They are encrypted with
+a key that is only in the memory of the server. After that, we delete them.</li>
 </ul>
 
 <h2>if someone asks us for your data</h2>
-<p>We answer lawful requests only, and only with what we hold: for encrypted things that's
-locked data we can't open. We'll tell you about a request unless the law forbids it, and we'll
-publish how many we get. Our <a href="/canary">canary</a> is a signed statement we renew every
-month; if it goes stale, assume we've been told to keep quiet.</p>
-<p>One exception we act on without being asked: if a public page or site is reported as sexual material
-involving a child, it's hidden at once and kept unchanged (only the page or site the report gives
-the address of; a report naming more than five is checked by a person first), and we report it to NCMEC, as US law
-requires of providers, with what we hold about the account: its handle and dates, and the page's
-address and size. Nobody here looks at the material, and the record we keep of the event holds no
-content.</p>
+<p>We answer only lawful requests, and only with what we have. For encrypted things, that is locked data that we
+cannot open. We will tell you about a request, unless the law forbids it, and we will publish how many we get.
+Our <a href="/canary">canary</a> is a signed statement that we renew every month. If it goes stale, assume that someone told us to
+keep quiet.</p>
+<p>There is one exception, where we act without a request. If someone reports a public page or site as sexual
+material that involves a child, we hide it at once, and keep it unchanged. Our machine does this only for the
+page or site whose address the report gives. If a report names more than five, or names only a member, a person
+checks the report first, but not the material. That person can then hide everything of the member.</p>
+<p>We then report it to NCMEC, as US law requires of providers. We include what we have about the account (its
+handle and dates), and the address and size of the page. Nobody here looks at the material. The record that we
+keep of the event has no content.</p>
 
 <h2>your choices</h2>
 <ul>
 <li>See and change your settings at <a href="/settings">settings</a>.</li>
-<li>Leave at any time: deleting your account on your <a href="/account">account</a> page
-removes it and its data at once, and retires your handle. Copies in backups remain until those
-backups age out. Before you go, the same page gives you everything we hold about you in one
-archive.</li>
+<li>Leave at any time. When you delete your account on your <a href="/account">account</a> page, this removes it and its data at once,
+and retires your handle. Your support tickets stay until their usual time ends, but without your account. The
+titles of your forum threads stay, without your name. If we cannot delete your account at that time, the page
+asks you to write to support.
+<p>Copies in backups stay until those backups are too old and go. Before you leave, the same page gives you
+everything that we have about you, in one archive.</p></li>
 <li>Questions: <a href="/support">support</a>.</li>
 </ul>
 

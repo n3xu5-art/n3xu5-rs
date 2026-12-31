@@ -3531,7 +3531,7 @@ async fn the_terms_and_the_privacy_page_speak_of_children() {
             "/terms",
             "parent or the\nguardian of the child, or have the permission",
         ),
-        ("/privacy", "Children's Watch profiles:"),
+        ("/privacy", "Watch profiles of children:"),
     ] {
         let r = c.get(path).await;
         assert!(r.body.contains(says), "{path}: {}", r.body);

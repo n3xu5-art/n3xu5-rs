@@ -30,9 +30,10 @@ overrides:
       - libxkbcommon.so.0()(64bit)
       - libxkbcommon-x11.so.0()(64bit)
       - libwayland-client.so.0()(64bit)
+      - libfontconfig.so.1()(64bit)
     recommends: [xdg-utils, xdg-desktop-portal]
   archlinux:
-    depends: [glibc, gcc-libs, openssl, libglvnd, libx11, libxcursor, libxi, libxkbcommon, libxkbcommon-x11, wayland]
+    depends: [glibc, gcc-libs, openssl, libglvnd, libx11, libxcursor, libxi, libxkbcommon, libxkbcommon-x11, wayland, fontconfig]
 archlinux:
   packager: n3xu5
 rpm:

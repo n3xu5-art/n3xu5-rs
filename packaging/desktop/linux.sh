@@ -46,7 +46,7 @@ Architecture: $(dpkg --print-architecture)
 Maintainer: n3xu5 <n0v4@n3xu5.art>
 Section: net
 Priority: optional
-Depends: libc6 (>= 2.35), libgcc-s1, libssl3t64 | libssl3, libegl1, libgl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0
+Depends: libc6 (>= 2.35), libgcc-s1, libssl3t64 | libssl3, libegl1, libgl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1
 Recommends: xdg-utils, xdg-desktop-portal
 Homepage: https://n3xu5.art
 Description: Your n3xu5 mail, calendar and files

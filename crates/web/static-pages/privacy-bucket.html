@@ -1,6 +1,7 @@
-<li><strong>Backblaze B2</strong> stores the files you put in Drive and in groups. Your app encrypts them
-before we receive them, and we encrypt them again. Backblaze sees random names, approximate sizes and times.
-It does not see your name or what is in a file. When you delete a file, we destroy its key immediately, and
-Backblaze deletes the data 14 days later. There is one copy of your files there. Our backups hold their keys,
-not the files, so keep your own copy of anything you can't lose. Backblaze also stores our nightly backups,
-encrypted before they leave the server with a key that isn't on it.
+<li><strong>Backblaze B2</strong> stores the files that you put in Drive and in groups. Your app encrypts them
+before we receive them, and we encrypt them again. Backblaze sees random names, approximate sizes and times. It
+does not see your name or what is in a file. When you delete a file, we destroy its key on the server
+immediately, and Backblaze deletes the data 14 days later. A copy of the key stays in our old backups until
+those backups go. There is one copy of your files there. Our backups have the keys, but not the files. So keep
+your own copy of all that you must not lose. Backblaze also stores our nightly backups. We encrypt them before
+they leave the server, with a key that is not on the server.

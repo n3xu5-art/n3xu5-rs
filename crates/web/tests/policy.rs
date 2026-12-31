@@ -26,12 +26,32 @@ async fn the_policies_are_readable_signed_out() {
     assert!(terms.body.contains("<h1>terms</h1>") && terms.body.contains("be 16 or older"));
     let privacy = guest.get("/privacy").await;
     assert_eq!(privacy.status, StatusCode::OK);
-    assert!(privacy.body.contains("keep no access logs"));
+    assert!(
+        privacy
+            .body
+            .contains("keep no access logs, and do not record")
+    );
     // The promise of 48 hours, and what we keep after such a report (Nova, 2026-12-30).
     assert!(terms.body.contains(
         r#"<a href="/report/intimate">Report them here</a>. We remove them in 48 hours"#
     ));
-    assert!(privacy.body.contains("We keep a fingerprint of a removed"));
+    assert!(
+        privacy
+            .body
+            .contains("We keep a fingerprint of a removed image")
+    );
+    // Nova approved the page on 2026-12-31: a change to its words needs a new yes.
+    let words = privacy
+        .body
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for kept in [
+        "If a report asks us to send no notice, we also keep the address that it names, but not its words.",
+        "could give the members a false key, and then read what they add or change after that.",
+    ] {
+        assert!(words.contains(kept), "{kept}");
+    }
     assert_eq!(guest.get("/report/intimate").await.status, StatusCode::OK);
 }
 

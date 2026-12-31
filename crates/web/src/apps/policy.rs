@@ -31,8 +31,8 @@ const PRIVACY: &str = include_str!("../../static-pages/privacy.html");
 /// What the page says of Backblaze B2 while it has only our backups, and once `[files.remote]` sends
 /// members' files there: the page says so from the same start on that the files may go.
 const BACKUPS_ONLY: &str =
-    "<li><strong>Backblaze B2</strong> stores our nightly backups, encrypted before they leave the
-server with a key that isn't on it.";
+    "<li><strong>Backblaze B2</strong> stores our nightly backups. We encrypt them before they leave the server, with
+a key that is not on the server.";
 const FILES_TOO: &str = include_str!("../../static-pages/privacy-bucket.html");
 const CREDITS: &str = concat!(
     include_str!("../../static-pages/credits.html"),
@@ -60,6 +60,9 @@ struct IdpPolicy<'a> {
     title: &'a str,
     body: &'a str,
 }
+
+/// The terms and the privacy page are long text, so their paragraphs and lists get space. The look has none.
+const SPACE: &str = "<style>.wrap p:not(.brand,.fine),.wrap li{margin:0 0 .6rem}.wrap ul{margin:.4rem 0;margin-inline-start:1.2rem}</style>";
 
 pub(super) fn policy(
     state: &AppState,
@@ -109,7 +112,7 @@ async fn terms(
     Extension(t): Extension<Tenant>,
     app: Result<App, AppError>,
 ) -> Response {
-    policy(&state, &t, app, "terms", TERMS)
+    policy(&state, &t, app, "terms", &[SPACE, TERMS].concat())
 }
 
 async fn privacy(
@@ -121,7 +124,7 @@ async fn privacy(
         Some(_) => PRIVACY.replace(BACKUPS_ONLY, FILES_TOO),
         None => PRIVACY.to_string(),
     };
-    policy(&state, &t, app, "privacy", &page)
+    policy(&state, &t, app, "privacy", &[SPACE, &page].concat())
 }
 
 async fn credits(

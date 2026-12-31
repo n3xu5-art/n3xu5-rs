@@ -4,9 +4,9 @@ export const SETTINGS = { speed: 1, back: 15, forward: 30, go_on: true };
 const SPEEDS = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const SKIPS = [5, 10, 15, 30, 45, 60, 90];
 const MINUTES = [5, 10, 15, 30, 45, 60, 90];
-// A place is saved each two minutes, and when the sound stops or the page goes out of view.
-const EACH = 120e3;
-// Seconds. Who heard less than this has not started.
+// How often a place is saved while the sound runs. Also when it stops, or the page goes out of view.
+const EACH = 30e3;
+// Seconds. Who heard less than this has not started, and who has less than this left is at the end.
 const STARTED = 5;
 
 // 1:02:03, or 2:03.
@@ -17,13 +17,23 @@ export const clock = s => [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.f
 //   settings()          what the member chose
 //   set(name, value)    a new choice
 //   keep([place, length], first)   saves the place. `first`: for the first time since the start
+//   latest()            the saved place, read again
 //   ended(goOn)         the episode is finished. `goOn`: play the next one
+//   stop()              the sleep timer: nothing starts by itself now
 //   next                the "next" button of a phone, if there is a queue
-//   say(text, cls)
+//   say(text, cls, ...more)
 export function player(media, box, does) {
   let episode = null; // { title, show, place }
-  let started = false, kept = 0, at = 0, sleep = null, last = false;
-  const settings = () => ({ ...SETTINGS, ...does.settings() });
+  let started = false, kept = 0, at = 0, sleep = null, last = false, rate = null;
+  // The settings can come from another app, so each has its limits.
+  const settings = () => {
+    const now = { ...SETTINGS, ...does.settings() };
+    const within = (name, low, high) => { now[name] = now[name] >= low && now[name] <= high ? +now[name] : SETTINGS[name]; };
+    within('speed', 0.5, 3);
+    within('back', 1, 600);
+    within('forward', 1, 600);
+    return now;
+  };
 
   const label = (text, field) => {
     const l = document.createElement('label');
@@ -39,6 +49,13 @@ export function player(media, box, does) {
   const button = act => { const b = document.createElement('button'); b.type = 'button'; b.addEventListener('click', act); return b; };
 
   const skip = by => {
+    if (media.readyState < 1) {
+      // Nothing plays yet: only the place where it starts moves.
+      if (!episode) return;
+      episode.place = Math.max(0, (episode.place || 0) + by);
+      does.say(`It starts at ${clock(episode.place)}.`);
+      return;
+    }
     const to = Math.max(0, media.currentTime + by);
     media.currentTime = media.duration > 0 ? Math.min(to, media.duration) : to;
   };
@@ -47,7 +64,7 @@ export function player(media, box, does) {
   const timer = select([['', 'no'], ...MINUTES.map(n => [n, n + ' minutes']), ['end', 'the end of this episode']], v => {
     clearTimeout(sleep);
     last = v === 'end';
-    if (+v) sleep = setTimeout(() => { media.pause(); timer.value = ''; does.say('The sleep timer stopped the sound.'); }, v * 60e3);
+    if (+v) sleep = setTimeout(() => { media.pause(); does.stop?.(); timer.value = ''; does.say('The sleep timer stopped the sound.'); }, v * 60e3);
   });
   const seconds = SKIPS.map(n => [n, n + ' seconds']);
   const backBy = select(seconds, v => does.set('back', +v)), forwardBy = select(seconds, v => does.set('forward', +v));
@@ -62,22 +79,31 @@ export function player(media, box, does) {
   main.append(back, forward, label('speed', speed), label('stop after', timer));
   box.replaceChildren(main, more);
 
+  // Another app can have a number that is not in our list.
+  function show(field, n, unit) {
+    if (![...field.children].some(o => o.value === String(n))) {
+      const o = document.createElement('option');
+      [o.value, o.textContent] = [String(n), n + unit];
+      field.append(o);
+    }
+    field.value = String(n);
+  }
   // The buttons, as the settings say.
   function draw() {
     const now = settings();
     back.textContent = `back ${now.back} s`;
     forward.textContent = `forward ${now.forward} s`;
-    // `load` puts the ordinary speed back, and the default speed stays.
-    media.defaultPlaybackRate = media.playbackRate = now.speed;
-    speed.value = String(now.speed);
-    backBy.value = String(now.back);
-    forwardBy.value = String(now.forward);
+    // Only a new choice: the browser's own menu can have another speed for this episode.
+    if (rate !== now.speed) media.defaultPlaybackRate = media.playbackRate = rate = now.speed;
+    show(speed, now.speed, '×');
+    show(backBy, now.back, ' seconds');
+    show(forwardBy, now.forward, ' seconds');
     goOn.checked = now.go_on;
   }
 
   function keep() {
     const s = Math.floor(media.currentTime);
-    if (!episode || media.ended || s < STARTED || s === kept) return;
+    if (!episode || media.readyState < 1 || media.ended || s < STARTED || s === kept || s < episode.least) return;
     at = Date.now();
     kept = s;
     does.keep([s, Number.isFinite(media.duration) ? Math.floor(media.duration) : 0], !started);
@@ -88,15 +114,36 @@ export function player(media, box, does) {
     const place = episode?.place;
     if (!place || media.readyState < 1) return;
     episode.place = null;
-    // It moved already, or only the last words are left.
-    if (media.currentTime >= STARTED || place > media.duration - STARTED) return;
+    if (place > media.duration - STARTED) return;
+    if (Math.abs(media.currentTime - kept) < 2 * STARTED) { goTo(place); return; }
+    // The member listens already, or chose another place: only they can say.
+    const there = button(() => goTo(place));
+    there.textContent = `go on at ${clock(place)}`;
+    does.say('You were at a different place before. ', 'hint', there);
+  }
+  function goTo(place) {
+    const its = episode;
+    media.addEventListener('seeked', () => {
+      if (episode !== its) return;
+      if (Math.abs(media.currentTime - place) < STARTED) { its.least = 0; does.say(`It goes on at ${clock(place)}.`); return; }
+      does.say('This show\'s server gives the sound only from the start.', 'err');
+    }, { once: true });
+    // A place is not lost if that server can't go there.
+    its.least = place;
     media.currentTime = kept = place;
-    does.say(`It goes on at ${clock(place)}.`);
+  }
+  // The page can be open for days, and the member listens on the phone in between.
+  async function renew() {
+    const its = episode, known = its?.from;
+    const place = await does.latest?.().catch(() => null);
+    if (!place || episode !== its || started || place === known) return;
+    its.place = place;
+    resume();
   }
   media.addEventListener('loadedmetadata', resume);
-  media.addEventListener('play', () => { at = Date.now(); session(); });
+  media.addEventListener('play', () => { at = Date.now(); session(); if (!started) renew(); });
   media.addEventListener('pause', keep);
-  media.addEventListener('timeupdate', () => { if (!media.paused && Date.now() - at >= EACH) keep(); });
+  media.addEventListener('timeupdate', () => { if (!media.paused && Date.now() - at >= (started ? EACH : STARTED * 1e3)) keep(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep(); });
   media.addEventListener('ended', () => {
     const stop = last;
@@ -123,13 +170,16 @@ export function player(media, box, does) {
   draw();
   return {
     draw,
-    // `episode`: { title, show, place }, `place` in seconds. `src`: another sound than the page has.
+    keep,
+    // `its`: { title, show, place }, `place` in seconds. `src`: another sound than the page has.
     open(its, src) {
       keep();
-      episode = its;
+      episode = { ...its, from: its.place, least: 0 };
       [started, kept] = [false, 0];
-      if (src) { media.src = src; draw(); }
+      if (src) media.src = src;
       resume();
     },
+    // It is finished, although the sound still runs: its place is not saved again.
+    forget() { episode = null; },
   };
 }

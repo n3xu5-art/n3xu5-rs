@@ -131,10 +131,14 @@ const LISTS = { library: 'your shows and your queue', favorites: 'your favorites
 // `lists`: the member's sealed lists. The page is one of the two below.
 export async function start(lists, read = feedReader()) {
   const state = byId('state');
-  const page = { lists, read, say, failed, save, load, listen, broken: new Set(), library: {}, favorites: {}, heard: {}, places: {}, private: {} };
+  const places = new Map(); // Places that are not saved yet, by episode: only the newest one of each.
+  const page = { lists, read, flush, say, failed, save, load, listen, place, unsaved: places, newPlaces, broken: new Set(), library: {}, favorites: {}, heard: {}, places: {}, private: {} };
   const view = (byId('act') ? showPage : myPage)(page);
 
-  function say(text, cls = 'ok', ...more) {
+  // What waits to be saved stays in sight, whatever else there is to say.
+  const waits = e => (stuck && e !== stuck ? [` ${stuck.message} `, button('again', 'try again', flush)] : []);
+  function say(text, cls = 'ok', ...more) { put(text, cls, [...more, ...waits()]); }
+  function put(text, cls, more) {
     const had = state.contains(document.activeElement);
     state.className = cls;
     state.replaceChildren(text, ...spaced(more));
@@ -142,11 +146,11 @@ export async function start(lists, read = feedReader()) {
     if (had) (state.querySelector('button') || state).focus();
   }
   function failed(e, again) {
-    say(e.message + ' ', 'err', again && button('again', 'try again', again), e.record && button('empty', 'start that list again, empty', async () => {
+    put(e.message + ' ', 'err', [again && button('again', 'try again', again), e.record && button('empty', 'start that list again, empty', async () => {
       if (!confirm(`Nobody can open it any more. Delete ${LISTS[e.record]} and start again?`)) return;
       try { await lists.startAgain(e.record); } catch (x) { return failed(x, again); }
       await go();
-    }));
+    }), ...waits(e)]);
   }
   // One that doesn't open doesn't close the others.
   async function load(...names) {
@@ -165,62 +169,82 @@ export async function start(lists, read = feedReader()) {
 
   // What the member did, until it is saved. If a save fails, it stays here, and nothing is forgotten.
   const todo = [];
-  let saving = false, stuck = false;
+  let stuck = null; // `stuck`: why the last save failed.
   addEventListener('beforeunload', e => { if (todo.length) e.preventDefault(); });
-  async function flush() {
-    if (saving) return;
-    saving = true;
+  let run = null;
+  function flush() { return (run ??= saveAll().finally(() => { run = null; })); }
+  async function saveAll() {
     let refused = null;
     try {
       while (todo.length) {
-        const [what, said] = todo[0];
+        const [what, said, saved] = todo[0];
         try {
           // From the newest list, since another device can have changed it.
           if (typeof what === 'function') page.library = await lists.read('library');
           Object.assign(page, await lists.change(typeof what === 'function' ? await what(page) : what));
-          if (said || stuck) say(said || '');
-          stuck = false;
+          const old = stuck;
+          stuck = null;
+          if (said || old) say(said || '');
+          saved?.();
         } catch (e) {
           // Another try can't change this answer, and it must not stop the steps after it.
           if (![400, 413].includes(e.status) && !e.record) throw e;
           refused = e;
+          saved?.();
         }
         todo.shift();
       }
       if (refused) failed(Object.assign(refused, { message: 'Not saved: ' + refused.message }));
     } catch (e) {
-      stuck = true;
-      failed(Object.assign(e, { message: 'Not saved yet: ' + e.message }), flush);
+      stuck = Object.assign(e, { message: 'Not saved yet: ' + e.message });
+      failed(e, flush);
     }
-    saving = false;
     await view.draw();
   }
   // `what`: the steps, or a function that makes them from the lists. `said`: the words for after, if any.
-  function save(what, said) { todo.push([what, said]); return flush(); }
+  // `saved`: what to do after it is saved, or refused.
+  function save(what, said, saved) { todo.push([what, said, saved]); return flush(); }
 
   async function go() {
     say('');
     try { await view.open(); } catch (e) { failed(e, go); }
   }
-  // The player. `item`: a function that gives the episode that plays now, from the lists.
-  function listen(media, box, item, more) {
-    let waits = null; // A place that is not saved yet. A newer one takes its place.
+  let placing = false;
+  function savePlaces() {
+    if (placing) return flush();
+    placing = true;
+    let sent;
+    return save(async lists => {
+      sent = [...places];
+      const all = await Promise.all(sent.map(async ([, p]) => steps.place(await p.item(lists), p.at, p.first)));
+      return Object.fromEntries(['places', 'library'].map(name => [name, all.flatMap(s => s[name] || [])]).filter(([, s]) => s.length));
+    }, null, () => {
+      placing = false;
+      for (const [id, p] of sent) if (places.get(id) === p) places.delete(id);
+      if (places.size) savePlaces();
+    });
+  }
+  // The place in an episode, in seconds.
+  function place(id) { return (places.get(id)?.at || page.places.at?.[id])?.[0]; }
+  // The player. `now()`: the episode that plays: its `id`, and `item(lists)` as the lists keep it.
+  function listen(media, box, now, more) {
     return player(media, box, {
       say,
       settings: () => page.private.settings || {},
-      set: async (name, value) => { await save(steps.setting(name, value)); },
+      set(name, value) {
+        page.private.settings = { ...page.private.settings, [name]: value };
+        view.draw();
+        save(steps.setting(name, value));
+      },
       keep(at, first) {
-        if (waits) { waits.at = at; return; }
-        const mine = waits = { at, item: item() };
-        save(async lists => {
-          const what = await mine.item(lists);
-          if (waits === mine) waits = null;
-          return steps.place(what, mine.at, first);
-        });
+        const { id, item } = now();
+        places.set(id, { item, at, first: first || places.get(id)?.first });
+        savePlaces();
       },
       ...more,
     });
   }
+  async function newPlaces() { page.places = await lists.read('places'); }
   state.tabIndex = -1;
   await go();
 }
@@ -264,14 +288,16 @@ function showPage(page) {
     await page.load('library', 'favorites', 'places', 'private');
     if (media && !its) {
       const ended = async () => {
+        page.unsaved.delete(id);
         await page.save(async lists => steps.heard((await item(lists)).id), 'Finished.');
         if (!page.library.queue?.length) return;
         const a = el('a', 'Your queue');
         a.href = '/podcasts/my#queue';
         page.say('Finished. ', 'ok', a);
       };
-      its = page.listen(media, byId('player'), () => item, { ended });
-      its.open({ title: d.episodeTitle, show: d.title, place: page.places.at?.[(await item(page)).id]?.[0] });
+      const { id } = await item(page);
+      its = page.listen(media, byId('player'), () => ({ id, item }), { ended, latest: async () => { await page.newPlaces(); return page.place(id); } });
+      its.open({ title: d.episodeTitle, show: d.title, place: page.place(id) });
     }
     await draw();
   }
@@ -299,43 +325,79 @@ function myPage(page) {
     if (!got.episodes.length) throw new Error('the show does not list this episode any more');
     return got.episodes[0];
   }
+  // A page that goes away saves nothing, so the place goes first.
+  async function leave(to) {
+    its.keep();
+    await page.flush();
+    location.href = to;
+  }
   async function open(item, e) {
     e.preventDefault();
-    try { location.href = (await find(item)).page; } catch (x) { page.failed(x); }
+    try { await leave((await find(item)).page); } catch (x) { page.failed(x); }
   }
-  // `pressed`: by the member, and not because the one before it ended.
+  let asked = 0; // Only the last press counts.
+  // `pressed`: by the member, and not because the one before it ended. False if it can't be played.
   async function play(item, pressed) {
+    const mine = ++asked;
     try {
-      const e = await find(item);
-      say('');
-      if (e.video && pressed) { location.href = e.page; return; }
-      if (e.video) { say(`The next one in your queue is a video: ${item.title}. Press "play" in its row.`, 'hint'); return; }
-      its.open({ title: item.title, show: item.show_title, place: page.places.at?.[item.id]?.[0] }, e.sound);
-      playing = item;
-      now.hidden = false;
-      byId('title').textContent = item.title;
-      byId('show').textContent = item.show_title;
+      const same = playing?.id === item.id && !media.ended && !media.error;
+      if (!same) {
+        its.keep();
+        const [e] = await Promise.all([find(item), page.newPlaces().catch(() => {})]);
+        if (mine !== asked) return true;
+        say('');
+        if (e.video && pressed) { await leave(e.page); return true; }
+        // The page of a video opens only when the member asks.
+        if (e.video) { say(`A video in your queue waits: ${item.title}.`, 'hint'); return false; }
+        its.open({ title: item.title, show: item.show_title, place: page.place(item.id) }, e.sound);
+        playing = item;
+        now.hidden = false;
+        byId('title').textContent = item.title;
+        byId('show').textContent = item.show_title;
+      }
       if (pressed) byId('title').focus();
       await media.play();
     } catch (x) {
+      if (mine !== asked) return true;
       if (x.name === 'NotAllowedError') say('Your browser waits for you: press play in the player.', 'hint');
-      else if (x.name !== 'AbortError') page.failed(x);
+      // The player says what is wrong with a sound.
+      else if (x.name !== 'AbortError' && !media.error) { page.failed(x); return false; }
+    }
+    return true;
+  }
+  // What comes after `playing`, also when that one is not in the queue any more.
+  let ahead = [];
+  function rest() {
+    const all = queue(), i = all.findIndex(e => e.id === playing?.id);
+    if (i >= 0) return all.slice(i + 1);
+    const still = ahead.filter(id => has(all, id));
+    return ahead.length ? all.filter(e => still.includes(e.id)) : all;
+  }
+  // The first one that can be played.
+  async function goOn() {
+    const from = asked;
+    let n = 0;
+    for (const item of rest()) {
+      if (asked !== from + n++) return;
+      if (await play(item, false)) return;
     }
   }
-  // The one after `playing`, or the first one if that is not in the queue.
-  function after() {
-    const all = queue(), i = all.findIndex(e => e.id === playing?.id);
-    return all[i + 1];
-  }
-  const next = () => { const item = after(); if (item) play(item, false); };
-  const its = page.listen(media, byId('player'), () => { const item = playing; return () => item; }, {
-    next,
-    async ended(goOn) {
-      const done = playing, item = after();
-      await save(steps.heard(done.id), 'Finished.');
-      if (goOn && item && playing === done) await play(item, false);
+  const its = page.listen(media, byId('player'), () => { const item = playing; return { id: item.id, item: () => item }; }, {
+    next: goOn,
+    stop: () => { asked++; },
+    async ended(more) {
+      const from = asked;
+      ahead = rest().map(e => e.id);
+      await finished(playing, 'Finished.');
+      if (more && asked === from) await goOn();
     },
   });
+  // Its place is not saved again, also if the sound still runs.
+  function finished(item, said) {
+    if (playing?.id === item.id) its.forget();
+    page.unsaved.delete(item.id);
+    return save(steps.heard(item.id), said);
+  }
   function row(id, name, href, text, ...buttons) {
     const li = el('li'), a = el(href ? 'a' : 'span', name);
     li.dataset.id = id;
@@ -344,7 +406,7 @@ function myPage(page) {
     return li;
   }
   function episode(item, href, facts, ...buttons) {
-    const [at, length] = page.places.at?.[item.id] || [];
+    const [at, length] = page.unsaved.get(item.id)?.at || page.places.at?.[item.id] || [];
     const place = at && `at ${clock(at)}` + (length ? ` of ${clock(length)}` : '');
     buttons.unshift(button('play', 'play', () => play(item, true), item.title));
     const li = row(item.id, item.title || 'Episode', href || '#', [item.show_title, ...facts, place].filter(Boolean).join(' · '), ...buttons);
@@ -371,7 +433,7 @@ function myPage(page) {
       else if (bad) more.replaceChildren(`Some of your shows can't be read now: ${bad}. See "shows". `, button('again', 'try again', readFeeds));
       if (!all.length) return left ? [] : only(shows().length ? 'Nothing new.' : 'You follow no shows yet. Search for one, open it, and press "follow".');
       const rows = all.slice(0, ROWS).map(e => episode(e.item, e.page, [day(e.published), e.duration && long(e.duration), e.explicit && 'explicit'],
-        toQueue(e.item), toFavorites(e.item), button('done', 'done', () => save(steps.heard(e.id), 'Done.'), e.title)));
+        toQueue(e.item), toFavorites(e.item), button('done', 'done', () => finished(e.item, 'Done.'), e.title)));
       if (left) return rows;
       const last = row('all', all.length > ROWS ? `The newest ${ROWS} of ${all.length} are here.` : '', '', '', button('seen', 'mark all as seen', () => save(steps.allSeen(news(), Math.floor(Date.now() / 1000)), 'All marked as seen.')));
       return [...rows, last];

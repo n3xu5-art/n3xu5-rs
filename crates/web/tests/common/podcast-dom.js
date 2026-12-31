@@ -17,7 +17,7 @@ class El {
   set textContent(t) { this.replaceChildren(...(t ? [t] : [])); }
   get textContent() { return this.all.map(c => c.textContent ?? c).join(''); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
-  addEventListener(what, act) { (this.on[what] ??= []).push(act); }
+  addEventListener(what, act, { once } = {}) { const run = once ? e => { this.on[what] = this.on[what].filter(a => a !== run); act(e); } : act; (this.on[what] ??= []).push(run); }
   contains(el) { for (; el; el = el.parent) if (el === this) return true; return false; }
   get inside() { return this.children.flatMap(c => [c, ...c.inside]); }
   querySelectorAll(s) { const is = s.match(/^\[data-is="(.*)"\]$/)?.[1]; return this.inside.filter(e => (is ? e.dataset.is === is : e.tag === s)); }
@@ -31,9 +31,12 @@ class El {
   // As <audio>: `runs(60)` plays a minute.
   play() { if (this.blocked) return Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })); this.meta(); this.paused = this.ended = false; this.fire('play'); return Promise.resolve(); }
   pause() { if (!this.paused) { this.paused = true; this.fire('pause'); } }
+  get currentTime() { return this.now || 0; }
+  // A new place, by a script or by the member.
+  set currentTime(s) { if (this.fixed) s = 0; this.now = s; if (this.readyState) this.fire('seeked'); }
   meta() { if (this.readyState) return; this.readyState = 1; this.duration = 600; this.fire('loadedmetadata'); }
-  runs(s) { this.currentTime += s; this.fire('timeupdate'); if (this.currentTime >= this.duration) { this.currentTime = this.duration; this.ended = true; this.pause(); this.fire('ended'); } }
-  set src(v) { Object.assign(this, { from: v, currentTime: 0, readyState: 0, paused: true, ended: false, duration: NaN, playbackRate: this.defaultPlaybackRate }); }
+  runs(s) { this.now = this.currentTime + s; this.fire('timeupdate'); if (this.currentTime >= this.duration) { this.now = this.duration; this.ended = true; this.pause(); this.fire('ended'); } }
+  set src(v) { Object.assign(this, { from: v, readyState: 0, now: 0, error: null, paused: true, ended: false, duration: NaN, playbackRate: this.defaultPlaybackRate }); }
   get src() { return this.from; }
   click() { const e = { target: this, preventDefault() {} }; for (let n = this; n; n = n.parent) (n.on.click || []).forEach(act => act(e)); }
 }

@@ -102,6 +102,7 @@ mail/          your mail: <id>.pgp is each message (OpenPGP), index.json its enc
                summary (sender, subject, date) and flags
 pages/         your public pages as you wrote them (Markdown or HTML), index.json the titles
 calendar.json  events you created, your sealed ones as stored (see 4 below), and your RSVPs
+podcasts.json  your podcast lists, sealed as stored (see 6 below)
 forum.json     your forum threads and posts
 board.json     your crew-board posts (encrypted to the crew, as stored)
 upgrades.json  extra storage or pages given to your account, and any donation noted with them
@@ -131,6 +132,10 @@ How to open the encrypted parts with your passphrase (what your browser does on 
 5. data_privkey_wrapped (base64) opens the same way to your mail key, an armored OpenPGP private
    key; mail/<id>.pgp and mail/index.json's summaries are OpenPGP messages to it (gpg can read
    them once you've imported that key).
+6. Each record in podcasts.json opens like a sealed event, with one more thing: its additional data
+   is its name with n3xu5 before it and v1 after it, for example: n3xu5 podcasts-library v1. podcasts-key and podcasts-private open with the data key, and
+   the others with the key inside podcasts-key (base64url).
+   docs/formats/podcast-lists in n3xu5's code says what is in them.
 
 Mail from before passphrase unlock may be encrypted to your own PGP key instead.
 ";
@@ -188,6 +193,12 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
         "sealed": rows_json(&db, "SELECT id, body FROM sealed_events WHERE user_id = ? ORDER BY id", uid).await?,
         "my_rsvps": rows_json(&db, "SELECT event_id, stance, rsvp, updated_at FROM event_actions WHERE user_id = ?", uid).await?,
     });
+    let podcasts = rows_json(
+        &db,
+        "SELECT name, key_no, body FROM sealed_records WHERE user_id = ? ORDER BY name",
+        uid,
+    )
+    .await?;
     let forum = json!({
         "threads": rows_json(&db, "SELECT id, forum_id, title, created_at, deleted_at FROM forum_threads WHERE author_id = ? ORDER BY id", uid).await?,
         "posts": rows_json(&db, "SELECT id, thread_id, body, created_at, edited_at, deleted_at FROM forum_posts WHERE author_id = ? ORDER BY id", uid).await?,
@@ -287,6 +298,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     head.extend(tar_entry("mail/index.json", &pretty(&mail), now));
     head.extend(tar_entry("pages/index.json", &pretty(&pages), now));
     head.extend(tar_entry("calendar.json", &pretty(&calendar), now));
+    head.extend(tar_entry("podcasts.json", &pretty(&podcasts), now));
     head.extend(tar_entry("forum.json", &pretty(&forum), now));
     head.extend(tar_entry("board.json", &pretty(&board), now));
     head.extend(tar_entry("tickets.json", &pretty(&tickets), now));

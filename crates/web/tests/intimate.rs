@@ -46,6 +46,7 @@ async fn instance_with(limits: &str) -> AppState {
         [[tenant]]
         domain = "{HOST}"
         kind = "idp"
+        email_domain = "{COOP}"
         [[tenant]]
         domain = "{COOP}"
         kind = "coop"
@@ -1068,4 +1069,236 @@ async fn many_reports_at_the_same_time_are_all_complete() {
         assert_eq!(count(&state, table).await, 60, "{table}");
     }
     assert_eq!(alarms(&state).len(), 60);
+}
+
+// ── what the owner hears ─────────────────────────────────────────────────────────────────
+
+/// The notices on a member's account page, the newest first.
+async fn notices(state: &AppState, member: &str) -> Vec<String> {
+    let body = on_coop(state, Some(member)).get("/account").await.body;
+    let Some((_, rest)) = body.split_once("<h2 id=\"notices\">") else {
+        return Vec::new();
+    };
+    let list = rest.split_once("</ul>").unwrap().0;
+    list.split("<li>").skip(1).map(str::to_string).collect()
+}
+
+fn letters(state: &AppState) -> Vec<n3xu5_web::mailer::Message> {
+    state.0.mailer.outbox().clone()
+}
+
+#[tokio::test]
+async fn the_owner_hears_each_step_once_and_never_who_reported() {
+    let state = instance_with(
+        "[mail_bridge]\npublic_key = \"11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\"\nrole_addresses = [\"abuse\"]",
+    )
+    .await;
+    page(&state, "bob", "zine", "<p>mine</p>", true).await;
+    let hub = on_coop(&state, Some("bob")).get("/sso").await;
+    assert!(!hub.body.contains("notice"), "{}", hub.body);
+    report(&state, "https://bob.n3xu5.art/p/zine").await;
+
+    // The start page says that there is one, until they read it.
+    let hub = on_coop(&state, Some("bob")).get("/sso").await;
+    assert!(hub.body.contains("There is a notice for you"));
+    let first = notices(&state, "bob").await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    for words in [
+        "Your page <strong>zine</strong> is hidden",
+        "Our machine",
+        "did not permit them",
+    ] {
+        assert!(first[0].contains(words), "{words}: {first:?}");
+    }
+    let hub = on_coop(&state, Some("bob")).get("/sso").await;
+    assert!(!hub.body.contains("There is a notice for you"));
+
+    // The letter names no page, no rule and no link: it goes through the servers of other companies.
+    let sent = letters(&state);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].to, "bob@n3xu5.art");
+    assert_eq!(sent[0].from, None, "moderation@ receives nothing yet");
+    assert!(sent[0].text.contains("Do not answer this letter"));
+    for private in ["zine", "://", "image", "hidden", NAME, CONTACT, WORDS] {
+        assert!(!sent[0].text.contains(private), "{private}");
+    }
+
+    // Nothing changed, so nobody hears it again.
+    assert_eq!(n3xu5_web::apps::notices::tell(&state).await.unwrap(), 0);
+    decide(&state, 1, "removed", "").await;
+    decide(&state, 1, "removed", "").await;
+    decide(&state, 1, "kept", "permitted").await;
+    let all = notices(&state, "bob").await;
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert!(all[0].contains("is shown again"), "{all:?}");
+    assert!(all[1].contains("is removed") && all[1].contains("An admin decided"));
+    for private in [NAME, CONTACT, WORDS, "root"] {
+        assert!(!all.concat().contains(private), "{private}");
+    }
+    assert!(notices(&state, "alice").await.is_empty());
+    assert_eq!(letters(&state).len(), 3);
+}
+
+#[tokio::test]
+async fn an_image_of_a_site_is_named_by_its_address() {
+    let state = instance().await;
+    let one = photo(1);
+    site(
+        &state,
+        "bob",
+        "shop",
+        &[("index.html", b"<p>hi</p>"), ("a/1.gif", &one)],
+    )
+    .await;
+    report(&state, "https://shop.bob.n3xu5.art/a/1.gif").await;
+    let list = notices(&state, "bob").await;
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert!(
+        list[0].contains("<strong>a/1.gif</strong> on your site <strong>shop</strong> is hidden"),
+        "{list:?}"
+    );
+    // With no mail set up, the notice stands all the same.
+    assert!(letters(&state).is_empty());
+}
+
+#[tokio::test]
+async fn nobody_is_warned_when_a_child_is_possibly_in_the_image() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    page(&state, "bob", "two", "<p>2</p>", true).await;
+    let mut form = answers("https://bob.n3xu5.art/p/zine");
+    form.push(("child", "yes"));
+    on_coop(&state, None).post("/report/intimate", &form).await;
+    assert_eq!(visit(&state, "bob", "/p/zine").await, GONE);
+    // The box is ticked for the admin.
+    let ticket = on_coop(&state, Some("root")).get("/admin/ticket/1").await;
+    assert!(
+        ticket.body.contains("value=\"1\" checked"),
+        "{}",
+        ticket.body
+    );
+    // An admin who takes the tick away tells the owner, but not while the page is held.
+    decide(&state, 1, "removed", "").await;
+    assert!(notices(&state, "bob").await.is_empty());
+
+    // An admin finds a child in a different report.
+    report(&state, "https://bob.n3xu5.art/p/two").await;
+    assert_eq!(notices(&state, "bob").await.len(), 1);
+    on_coop(&state, Some("root"))
+        .post("/admin/intimate/2", &[("do", "removed"), ("quiet", "1")])
+        .await;
+    assert_eq!(
+        notices(&state, "bob").await.len(),
+        1,
+        "nothing about the decision"
+    );
+}
+
+#[tokio::test]
+async fn what_the_owner_deleted_needs_no_notice_and_old_notices_go() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    report(&state, "https://bob.n3xu5.art/p/zine").await;
+    on_coop(&state, Some("bob"))
+        .post("/account/page/delete", &[("slug", "zine")])
+        .await;
+    decide(&state, 1, "removed", "").await;
+    assert_eq!(notices(&state, "bob").await.len(), 1);
+
+    let db = state.db().await;
+    let keep = n3xu5_web::limits::Retention::default();
+    let old = "UPDATE notices SET at = at - 181 * 86400";
+    page(&state, "bob", "two", "<p>1</p>", true).await;
+    report(&state, "https://bob.n3xu5.art/p/two").await;
+    decide(&state, 2, "removed", "").await;
+    sqlx::query(old).execute(&db).await.unwrap();
+    n3xu5_web::purge::keep_less(&db, &keep).await.unwrap();
+    // The last word about what is hidden still stands, so that nobody hears it again.
+    let left = notices(&state, "bob").await;
+    assert!(
+        left.iter()
+            .any(|n| n.contains("two") && n.contains("is removed")),
+        "{left:?}"
+    );
+    assert!(
+        !left
+            .iter()
+            .any(|n| n.contains("two") && n.contains("is hidden")),
+        "{left:?}"
+    );
+    assert_eq!(n3xu5_web::apps::notices::tell(&state).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn the_rules_that_an_admin_can_name_are_the_words_of_the_terms() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    let mut guest = on_coop(&state, None);
+    guest
+        .post(
+            "/report",
+            &[("kind", "spam"), ("where", "https://bob.n3xu5.art/p/zine")],
+        )
+        .await;
+    let mut root = on_coop(&state, Some("root"));
+    let ticket = root.get("/admin/ticket/1").await.body;
+    let terms = guest.get("/terms").await.body.replace('\n', " ");
+    let rules: Vec<(String, String)> =
+        regex::Regex::new("<option value=\"([a-z]+)\">([^<]+)</option>")
+            .unwrap()
+            .captures_iter(
+                ticket
+                    .split_once("name=\"rule\"")
+                    .unwrap()
+                    .1
+                    .split_once("</select>")
+                    .unwrap()
+                    .0,
+            )
+            .map(|c| (c[1].to_string(), c[2].to_string()))
+            .collect();
+    assert_eq!(rules.len(), 8);
+    for (k, words) in &rules[1..7] {
+        assert!(terms.contains(words.as_str()), "{k}: {words}");
+    }
+
+    let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let what = format!("{bob}:zine");
+    // First it is hidden, and later the admin knows the rule.
+    root.post(
+        "/admin/ticket/1/hide",
+        &[("what", &what), ("rule", "check")],
+    )
+    .await;
+    let list = notices(&state, "bob").await;
+    assert!(
+        list[0].contains("We did not decide yet") && list[0].contains("An admin did this"),
+        "{list:?}"
+    );
+    let ticket = root.get("/admin/ticket/1").await.body;
+    assert!(ticket.contains("send the rule"), "{ticket}");
+    root.post("/admin/ticket/1/hide", &[("what", &what), ("rule", "spam")])
+        .await;
+    let list = notices(&state, "bob").await;
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert!(list[0].contains("harassing or threatening"), "{list:?}");
+    root.post("/admin/safety", &[("show", &what)]).await;
+    assert!(notices(&state, "bob").await[0].contains("is shown again"));
+
+    // A report about a child: no notice, whatever the form says.
+    guest
+        .post(
+            "/report",
+            &[
+                ("kind", "child-abuse"),
+                ("where", "https://bob.n3xu5.art/p/zine"),
+            ],
+        )
+        .await;
+    root.post("/admin/ticket/2/hide", &[("what", &what), ("rule", "spam")])
+        .await;
+    assert_eq!(notices(&state, "bob").await.len(), 3);
 }

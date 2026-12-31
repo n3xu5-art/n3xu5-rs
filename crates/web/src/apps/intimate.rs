@@ -118,6 +118,7 @@ pub(super) fn form(
 <li>The law in the United States says that a report like this must have four parts: the address, the statement, a way to contact you, and a signature. We ask for these and for nothing more. If you do not want to give them, use the <a href=\"/report\">usual report</a>. We read that too.</li>
 <li>Only our admins can read your report. Each time that an admin opens it, we write that down, and your link shows you the day.</li>
 <li>We do not show your name or your report to the person who published the image, or to the public, unless the law says that we must. If you are signed in, we do not connect the report to your account.</li>
+<li>The person who published the image gets a notice: what we did, and which rule it is about. It does not say who sent the report. If the person in the image was less than 18 years old, tick the box above, and we send no notice.</li>
 <li>We delete your report {days} days after we close it, unless the law says that we must keep it.</li>
 <li>We keep a fingerprint of a removed image. It is a number that we calculate from the image. No one can make the image from it. It helps us to stop identical copies. We also keep the address of the removed image.</li>
 </ul>
@@ -552,12 +553,13 @@ async fn received(
         Some(0)
     };
     sqlx::query(
-        "INSERT INTO intimate_reports (ticket_id, hide_at, copies_at)
-         VALUES (?1, unixepoch() + ?2, unixepoch() + ?3)",
+        "INSERT INTO intimate_reports (ticket_id, hide_at, copies_at, quiet)
+         VALUES (?1, unixepoch() + ?2, unixepoch() + ?3, ?4)",
     )
     .bind(made.id)
     .bind(hide_after)
     .bind(COPIES)
+    .bind(new.child)
     .execute(&mut *tx)
     .await?;
     for i in &items {
@@ -592,6 +594,7 @@ async fn received(
     if let Err(e) = super::admin_tickets::keep_names(state, &db, made.id, &new.where_).await {
         tracing::error!(error = ?e, "keeping what report {} points at failed", made.id);
     }
+    super::notices::tell_now(state).await;
     Ok((made, hide_after == Some(0)))
 }
 
@@ -738,6 +741,7 @@ struct Report {
     decision: Option<String>,
     why: String,
     decided_at: Option<i64>,
+    quiet: bool,
     pages: i64,
     sites: i64,
     images: i64,
@@ -748,7 +752,7 @@ struct Report {
 macro_rules! reports {
     ($rest:literal) => {
         concat!(
-            "SELECT r.ticket_id, r.at, r.hide_at, r.decision, r.why, r.decided_at,
+            "SELECT r.ticket_id, r.at, r.hide_at, r.decision, r.why, r.decided_at, r.quiet,
                     COUNT(i.slug) FILTER (WHERE i.sha256 IS NULL AND i.slug NOT LIKE '%:%') AS pages,
                     COUNT(i.slug) FILTER (WHERE i.sha256 IS NULL AND i.slug LIKE 'site:%') AS sites,
                     COUNT(i.slug) FILTER (WHERE i.path IS NOT NULL AND i.slug LIKE 'site:%') AS images,
@@ -820,8 +824,12 @@ impl Report {
             .iter()
             .map(|(k, w)| format!("<option value=\"{k}\">{w}</option>"))
             .collect();
+        let quiet = format!(
+            "<label class=\"chk\"><input type=\"checkbox\" name=\"quiet\" value=\"1\"{}> Send no notice to the owner: a child is possibly in the image, or the police asked for this.</label>",
+            if self.quiet { " checked" } else { "" }
+        );
         let remove = format!(
-            "{to}<button name=\"do\" value=\"removed\">{}</button></form>",
+            "{to}{quiet}<button name=\"do\" value=\"removed\">{}</button></form>",
             if self.pages + self.sites + self.images == 0 {
                 "I removed it by hand"
             } else {
@@ -830,7 +838,7 @@ impl Report {
         );
         let show = format!(
             "{to}<label for=\"why-{id}\">if you do not remove it: why (the person who reported it reads this)</label><select id=\"why-{id}\" name=\"why\">{whys}</select>
-<button name=\"do\" value=\"kept\">do not remove it, show it again</button></form>",
+{quiet}<button name=\"do\" value=\"kept\">do not remove it, show it again</button></form>",
             id = self.ticket_id
         );
         match self.decision.as_deref() {
@@ -1000,14 +1008,16 @@ async fn decide(
     super::admin_tickets::record(&db, me, &format!("{did} what report {id} names")).await?;
     // The first decision's time stays: the count says how long people waited.
     sqlx::query(
-        "UPDATE intimate_reports SET decision = ?, why = ?, decided_at = COALESCE(decided_at, unixepoch())
+        "UPDATE intimate_reports SET decision = ?, why = ?, quiet = ?, decided_at = COALESCE(decided_at, unixepoch())
           WHERE ticket_id = ?",
     )
     .bind(field("do"))
     .bind(reason)
+    .bind(field("quiet") == "1")
     .bind(id)
     .execute(&db)
     .await?;
+    super::notices::tell_now(&state).await;
     let ticket: Option<i64> = sqlx::query_scalar("SELECT 1 FROM tickets WHERE id = ?")
         .bind(id)
         .fetch_optional(&db)

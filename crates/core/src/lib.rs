@@ -6,6 +6,7 @@
 
 pub mod error;
 pub mod ids;
+pub mod look;
 pub mod markdown;
 pub mod names;
 pub mod policy;
@@ -13,6 +14,8 @@ pub mod reserved;
 pub mod roles;
 pub mod security;
 pub mod sites;
+pub mod when;
+pub mod words;
 
 pub use error::CoreError;
 pub use ids::*;

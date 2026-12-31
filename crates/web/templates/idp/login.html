@@ -10,11 +10,11 @@
 <form method="post" action="/login">
   {% if !return_to.is_empty() %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
   {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
-  <label for="handle">Handle</label>
+  <label for="handle">handle</label>
   <input id="handle" name="handle" autocomplete="username" required value="{{ handle }}">
-  <label for="password">Password</label>
+  <label for="password">password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
-  <button type="submit">Sign in</button>
+  <button type="submit">sign in</button>
 </form>
 {% if !providers.is_empty() %}
 <p class="fine">Or sign in with{% for p in providers %} <a href="{{ p.href }}">{{ p.label }}</a>{% if !loop.last %},{% endif %}{% endfor %}.</p>

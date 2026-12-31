@@ -1,12 +1,14 @@
 //! The member's Drive: folders and files, their names and bodies sealed under the data key.
 
 use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use crate::parts::Parts;
+use crate::sync::{cannot, is_litter};
 use crate::{MemberError, Result, Unlocked, b64_decode, fail, host_of};
 
 /// What sealing adds to a file: the IV before it and the tag after it.
@@ -37,6 +39,14 @@ pub struct Folder {
     /// `None` when the name doesn't open.
     pub name: Option<String>,
     pub trashed: bool,
+}
+
+/// What a folder of this computer holds, on its way to Drive.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Going {
+    pub files: Vec<(PathBuf, Option<i64>)>,
+    /// Things that can't go.
+    pub left: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,6 +197,50 @@ impl Unlocked {
             .ok_or_else(|| fail("n3xu5 did not say which folder it made"))
     }
 
+    /// Make a folder of this computer in Drive, with the folders in it: what is there with the same
+    /// name is used. Gives each file with the folder it goes to, and how many things can't go: links,
+    /// and names that are no text. Nothing is made if a part can't be read.
+    pub fn make_folders(&self, root: &Path, parent: Option<i64>) -> Result<Going> {
+        let mut going = Going::default();
+        // Each folder comes after the one it is in.
+        let mut folders = vec![(root.to_path_buf(), 0)];
+        let mut files = Vec::new();
+        let mut at = 0;
+        while let Some((folder, _)) = folders.get(at).cloned() {
+            let entries = std::fs::read_dir(&folder).map_err(|e| cannot("read", &folder, &e))?;
+            for entry in entries {
+                let entry = entry.map_err(|e| cannot("read", &folder, &e))?;
+                let kind = entry.file_type().map_err(|e| cannot("read", &folder, &e))?;
+                let name = entry.file_name();
+                match name.to_str() {
+                    Some(name) if is_litter(name) => {}
+                    Some(_) if kind.is_dir() => folders.push((entry.path(), at)),
+                    Some(_) if kind.is_file() => files.push((entry.path(), at)),
+                    _ => going.left += 1,
+                }
+            }
+            at += 1;
+        }
+        let there = self.drive()?.folders;
+        let mut ids: Vec<Option<i64>> = Vec::new();
+        for (path, inside) in &folders {
+            let name = (path.file_name().and_then(|n| n.to_str()))
+                .ok_or_else(|| fail("The app cannot use the name of this folder."))?;
+            let parent = ids.get(*inside).copied().unwrap_or(parent);
+            let same =
+                |f: &&Folder| !f.trashed && f.parent == parent && f.name.as_deref() == Some(name);
+            ids.push(Some(match there.iter().find(same) {
+                Some(f) => f.id,
+                None => self.new_folder(name, parent)?,
+            }));
+        }
+        going.files = files
+            .into_iter()
+            .map(|(path, at)| (path, ids[at]))
+            .collect();
+        Ok(going)
+    }
+
     pub fn rename(&self, item: Item, name: &str) -> Result<()> {
         let (kind, id) = item.parts();
         let body = serde_json::json!({ "kind": kind, "id": id, "name_ct": self.seal_name(name)? });
@@ -216,6 +270,22 @@ impl Unlocked {
         let (kind, id) = item.parts();
         let body = serde_json::json!({ "kind": kind, "id": id });
         self.member.post_json("/api/drive/restore", body).map(drop)
+    }
+
+    /// Delete something in the trash forever: a folder with everything in it.
+    pub fn purge(&self, item: Item) -> Result<()> {
+        let (kind, id) = item.parts();
+        let path = match item {
+            Item::Folder(_) => "/api/drive/purge",
+            Item::File(_) => "/api/files/purge",
+        };
+        let body = serde_json::json!({ "kind": kind, "id": id });
+        self.member.post_json(path, body).map(drop)
+    }
+
+    pub fn empty_trash(&self) -> Result<()> {
+        let all = serde_json::json!({ "all": true });
+        self.member.post_json("/api/files/purge", all).map(drop)
     }
 
     /// Download a file and open it.

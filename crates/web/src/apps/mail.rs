@@ -18,6 +18,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use base64::Engine as _;
+use n3xu5_core::words;
 use n3xu5_store::{Key, Namespace};
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -51,6 +52,12 @@ fn page(title: &str, body: &str, status: StatusCode, sess: Option<&Session>) -> 
 
 fn get_param<'a>(q: &'a [(String, String)], k: &str) -> Option<&'a str> {
     q.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str())
+}
+
+/// A time that `datefmt.mjs` shows as the member chose; UTC without scripts. `short` is for a list.
+fn time(t: i64, short: bool) -> String {
+    let short = if short { " data-short" } else { "" };
+    format!("<time data-unix=\"{t}\"{short}>{} UTC</time>", minute(t))
 }
 
 /// `new Date(t * 1000).toISOString().slice(0, 16).replace('T', ' ')`.
@@ -434,6 +441,7 @@ async fn inbox(
         .iter()
         .map(|m| {
             let d = format!("{} UTC", minute(m.received_at));
+            let at = time(m.received_at, true);
             let em = m
                 .enc_meta
                 .as_deref()
@@ -441,7 +449,7 @@ async fn inbox(
                 .map(|s| base64::engine::general_purpose::STANDARD.encode(s.as_bytes()))
                 .unwrap_or_default();
             format!(
-                "<tr class=\"{}\" data-id=\"{id}\" data-enc=\"{em}\"><td class=\"chk\"><input type=\"checkbox\" name=\"id\" value=\"{id}\" aria-label=\"select message received {d}\"></td><td class=\"subj-col\">{d}</td><td>{} KB</td><td>{}</td><td><a href=\"/mail/dl?id={id}\">download .gpg →</a></td></tr>",
+                "<tr class=\"{}\" data-id=\"{id}\" data-enc=\"{em}\"><td class=\"chk\"><input type=\"checkbox\" name=\"id\" value=\"{id}\" aria-label=\"select message received {d}\"></td><td class=\"subj-col\">an encrypted message, {} KB</td><td>{at}</td><td>{}</td><td><a href=\"/mail/dl?id={id}\">download .gpg →</a></td></tr>",
                 if m.read != 0 { "" } else { "unread" },
                 to_fixed(m.size as f64 / 1024.0, 1),
                 if m.read != 0 { "" } else { "<span class=\"ok\">new</span>" },
@@ -464,10 +472,11 @@ async fn inbox(
                 String::new()
             } else {
                 format!(
-                    " · <form class=\"bare\" method=\"post\" action=\"/mail/act\" style=\"display:inline\"><input type=\"hidden\" name=\"action\" value=\"restore\">{}<button type=\"submit\">undo</button></form>",
+                    " · <form class=\"bare\" method=\"post\" action=\"/mail/act\" style=\"display:inline\"><input type=\"hidden\" name=\"action\" value=\"restore\">{}<button type=\"submit\">{}</button></form>",
                     undo.iter()
                         .map(|i| format!("<input type=\"hidden\" name=\"id\" value=\"{i}\">"))
-                        .collect::<String>()
+                        .collect::<String>(),
+                    words::UNDO
                 )
             };
             format!(
@@ -483,7 +492,7 @@ async fn inbox(
     };
     let last = last
         .filter(|&l| l != 0)
-        .map(|l| format!("{} UTC", minute(l)))
+        .map(|l| time(l, false))
         .unwrap_or_default();
     let plural = |n: i64| if n == 1 { "" } else { "s" };
     let summary = if trash {
@@ -512,7 +521,7 @@ async fn inbox(
     let empty = if !rows.is_empty() {
         String::new()
     } else if trash {
-        "<p class=\"hint\">trash is empty.</p>".into()
+        format!("<p class=\"hint\">{}</p>", words::TRASH_IS_EMPTY)
     } else if unread_only {
         format!(
             "<p class=\"hint\">no unread messages. <a href=\"{}\">show all</a></p>",
@@ -536,9 +545,17 @@ async fn inbox(
             "<div class=\"mail-tools\"><input type=\"hidden\" name=\"view\" value=\"{}\">{}</div>",
             if trash { "trash" } else { "" },
             if trash {
-                "<button type=\"submit\" name=\"action\" value=\"restore\">restore selected</button>"
+                format!(
+                    "<button type=\"submit\" name=\"action\" value=\"restore\">{}</button>",
+                    words::RESTORE
+                )
             } else {
-                "<button type=\"submit\" name=\"action\" value=\"read\">mark read</button><button type=\"submit\" name=\"action\" value=\"unread\">mark unread</button><button type=\"submit\" name=\"action\" value=\"trash\">move to trash</button>"
+                format!(
+                    "<button type=\"submit\" name=\"action\" value=\"read\">{}</button><button type=\"submit\" name=\"action\" value=\"unread\">{}</button><button type=\"submit\" name=\"action\" value=\"trash\">{}</button>",
+                    words::MARK_READ,
+                    words::MARK_UNREAD,
+                    words::MOVE_TO_TRASH
+                )
             }
         )
     };
@@ -569,16 +586,20 @@ async fn inbox(
     let js = sess.js_enabled;
     let reader = if js {
         format!(
-            "{}
-<div id=\"msg-read\" class=\"panel\" hidden tabindex=\"-1\"><h2 id=\"msg-subj\"></h2><p class=\"hint\" id=\"msg-meta\"></p><pre id=\"msg-body\" style=\"white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow:auto\"></pre><div id=\"msg-md\" class=\"md-read\" hidden></div>
+            "<p id=\"msg-none\" class=\"hint\">{none}</p>
+<div id=\"msg-read\" class=\"panel\" hidden tabindex=\"-1\"><h2 id=\"msg-subj\" dir=\"auto\"></h2><p class=\"hint\" id=\"msg-meta\"></p><pre id=\"msg-body\" dir=\"auto\"></pre><div id=\"msg-md\" class=\"md-read\" dir=\"auto\" hidden></div>
 <div class=\"mail-tools\">
   <button type=\"button\" id=\"msg-back\">← back to list</button>
-  <button type=\"button\" id=\"msg-fmt\" aria-pressed=\"false\">render Markdown</button>
-  <form class=\"bare\" method=\"post\" action=\"/mail/compose\"><input type=\"hidden\" name=\"to\" id=\"rp-to\"><input type=\"hidden\" name=\"subject\" id=\"rp-subject\"><input type=\"hidden\" name=\"body\" id=\"rp-body\"><button type=\"submit\">reply →</button></form>
-  <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"unread\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">mark unread</button></form>
-  <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"trash\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">move to trash</button></form>
+  <form class=\"bare\" method=\"post\" action=\"/mail/compose\"><input type=\"hidden\" name=\"to\" id=\"rp-to\"><input type=\"hidden\" name=\"subject\" id=\"rp-subject\"><input type=\"hidden\" name=\"body\" id=\"rp-body\"><button type=\"submit\">{reply}</button></form>
+  <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"unread\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">{unread}</button></form>
+  <form class=\"bare\" method=\"post\" action=\"/mail/act\"><input type=\"hidden\" name=\"action\" value=\"trash\"><input type=\"hidden\" name=\"id\" class=\"rp-id\"><button type=\"submit\">{trash}</button></form>
+  <button type=\"button\" id=\"msg-fmt\" aria-pressed=\"false\">{markdown}</button>
 </div></div>",
-            super::unlock_panel(sess),
+            none = words::CHOOSE_A_MESSAGE,
+            markdown = words::RENDER_MARKDOWN,
+            reply = words::REPLY,
+            unread = words::MARK_UNREAD,
+            trash = words::MOVE_TO_TRASH,
         )
     } else {
         "<p class=\"hint\">Messages are encrypted to your key: download one and <code>gpg -d n3xu5-mail-&lt;id&gt;.gpg</code> locally. To read them here instead, turn on in-browser decryption in <a href=\"/account\">account</a>.</p>".into()
@@ -587,23 +608,33 @@ async fn inbox(
         String::new()
     } else {
         format!(
-            "<form class=\"bare\" method=\"post\" action=\"/mail/act\">{tools}<table class=\"stack\"><tr><th scope=\"col\" aria-label=\"select\"></th><th scope=\"col\" class=\"subj-col\">received</th><th scope=\"col\">size</th><th scope=\"col\">status</th><th scope=\"col\">open</th></tr>{list}</table></form>{pager}"
+            "<form class=\"bare\" method=\"post\" action=\"/mail/act\">{tools}<table class=\"stack\"><tr><th scope=\"col\" aria-label=\"select\"></th><th scope=\"col\" class=\"subj-col\">message</th><th scope=\"col\">received</th><th scope=\"col\">status</th><th scope=\"col\">open</th></tr>{list}</table></form>{pager}"
         )
     };
     let body = format!(
         "<h1>webmail — {handle}</h1>
 {flash}<p class=\"summary\">{summary}</p>
-<a class=\"cta\" href=\"/mail/compose\">compose →</a>
+<a class=\"cta\" href=\"/mail/compose\">{compose}</a>
 <nav class=\"mail-tabs\" aria-label=\"mail views\">
-  <a href=\"{l_inbox}\"{on_inbox}>inbox</a>
-  <a href=\"{l_unread}\"{on_unread}>unread{unread_n}</a>
-  <a href=\"{l_trash}\"{on_trash}>trash{trash_n}</a>
-  <a href=\"{l_sort}\">sort: {sort_label}</a>
+  <a href=\"{l_inbox}\"{on_inbox}>{inbox}</a>
+  <a href=\"{l_unread}\"{on_unread}>{w_unread}{unread_n}</a>
+  <a href=\"{l_trash}\"{on_trash}>{w_trash}{trash_n}</a>
+  <a href=\"{l_sort}\">{sort_label}</a>
 </nav>
-{reader}
-{empty}{table}
+{unlock}
+<div id=\"mail\"><div id=\"mail-list\">{search}{empty}{table}</div>
+<div id=\"mail-read\">{reader}</div></div>
 {script}",
+        unlock = if js {
+            super::unlock_panel(sess)
+        } else {
+            String::new()
+        },
         handle = esc(&sess.handle),
+        compose = words::COMPOSE,
+        inbox = words::INBOX,
+        w_unread = words::UNREAD,
+        w_trash = words::TRASH,
         l_inbox = link(Some(""), None, Some(""), Some(String::new())),
         on_inbox = on(!trash && !unread_only),
         l_unread = link(Some(""), None, Some("unread"), Some(String::new())),
@@ -627,9 +658,18 @@ async fn inbox(
             Some(String::new())
         ),
         sort_label = if oldest {
-            "oldest first"
+            words::OLDEST_FIRST
         } else {
-            "newest first"
+            words::NEWEST_FIRST
+        },
+        search = if js && !rows.is_empty() {
+            "<div id=\"mail-find\" data-trash=\"{t}\" data-unread=\"{u}\" hidden><input type=\"search\" id=\"mail-search\" aria-label=\"{s}\" placeholder=\"{s}\"><p class=\"hint\" id=\"mail-found\" role=\"status\"></p><button type=\"button\" id=\"mail-older\" hidden>{older}</button></div>"
+                .replace("{t}", if trash { "1" } else { "" })
+                .replace("{u}", if unread_only { "1" } else { "" })
+                .replace("{s}", words::SEARCH_MAIL)
+                .replace("{older}", words::LOOK_AT_OLDER)
+        } else {
+            String::new()
         },
         script = if js {
             "<script src=\"/mail.mjs\" type=\"module\"></script>"

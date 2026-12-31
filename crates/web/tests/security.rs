@@ -219,7 +219,7 @@ async fn signing_in_to_the_projects_app_steps_up_to_its_requirement() {
         !v.body.contains("recovery code"),
         "not allowed by this policy"
     );
-    assert!(v.body.contains("Not now"));
+    assert!(v.body.contains("not now"));
     let done = c
         .post("/verify", &[("code", &totp::code_at(&secret, unix_now()))])
         .await;
@@ -297,7 +297,7 @@ async fn not_now_undoes_a_step_up_but_never_skips_the_login_factor() {
         "back to the full session"
     );
 
-    // A fresh login with a factor owes it; "Not now" can't skip that.
+    // A fresh login with a factor owes it; "not now" can't skip that.
     c.post("/logout", &[]).await;
     c.login("carol", "correct-horse-battery").await;
     c.post("/step-up/cancel", &[]).await;

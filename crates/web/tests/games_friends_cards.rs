@@ -225,7 +225,7 @@ async fn whole_game<G: Hands>(seats: &str, pick: impl Fn(&[String], &mut Rng) ->
         let page = c.get(&path).await;
         assert!(page.body.contains("The game is over: "), "{}", page.body);
         assert!(moves(&page.body).is_empty(), "{}", page.body);
-        assert!(!page.body.contains("Take my seat back"), "{}", page.body);
+        assert!(!page.body.contains("take my seat back"), "{}", page.body);
         over += i32::from(page.body.contains("you win."));
     }
     assert!(over <= 1, "one winner at most");
@@ -842,7 +842,7 @@ async fn a_game_is_set_up_only_with_the_seats_it_has() {
         let r = alice.post("/games/friends", &form).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{game} {seats}");
         assert!(r.body.contains(why), "{game} {seats}: {}", r.body);
-        assert!(r.body.contains("Set it up"), "the form again: {}", r.body);
+        assert!(r.body.contains("set it up"), "the form again: {}", r.body);
     }
     let tables = "SELECT COUNT(*) FROM game_tables";
     assert_eq!(one::<i64>(&state.db().await, tables).await, 0);

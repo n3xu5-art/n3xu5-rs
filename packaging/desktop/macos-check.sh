@@ -52,9 +52,9 @@ for time in 1 2 3 4 5; do
   for _ in {1..12}; do
     sleep 2
     said="$(words 2>&1 || true)"
-    [[ "$said" = *"Sign in"* ]] && break
+    [[ "$said" = *"sign in"* ]] && break
   done
-  [[ "$said" = *"Sign in"* ]] || wrong "start $time: the window does not say Sign in, but: ${said:0:200}"
+  [[ "$said" = *"sign in"* ]] || wrong "start $time: the window does not say sign in, but: ${said:0:200}"
   screencapture -x "$PICTURES/macos.png"
   pkill -f "$WORK/n3xu5.app"
   sleep 1

@@ -252,8 +252,8 @@ async fn list_page(state: &AppState, sess: &Session, said: &str) -> Result<Respo
         } else {
             invites.push_str(&format!(
                 "<li><form method=\"post\" action=\"/sites/invitations/{id}\">{} asks you to be {role} of <b>{}</b>. \
-                 <button name=\"answer\" value=\"accept\">Accept</button> \
-                 <button name=\"answer\" value=\"decline\">Decline</button></form></li>",
+                 <button name=\"answer\" value=\"accept\">accept</button> \
+                 <button name=\"answer\" value=\"decline\">decline</button></form></li>",
                 esc(host),
                 esc(name)
             ));
@@ -277,9 +277,9 @@ async fn list_page(state: &AppState, sess: &Session, said: &str) -> Result<Respo
     if account::may_publish(state, &db, sess.user_id.0).await? {
         body.push_str(
             "<h2>New site</h2><form method=\"post\" action=\"/sites/new\">\
-             <label for=\"name\">Name</label> \
+             <label for=\"name\">name</label> \
              <input id=\"name\" name=\"name\" required maxlength=\"32\" pattern=\"[a-z0-9]([a-z0-9-]*[a-z0-9])?\" autocapitalize=\"none\" spellcheck=\"false\" aria-describedby=\"name-hint\"> \
-             <button>Make it</button>\
+             <button>make it</button>\
              <p class=\"fine\" id=\"name-hint\">Lowercase letters, digits and hyphens. It becomes part of the site's address.</p></form>",
         );
     }
@@ -482,7 +482,7 @@ async fn site_page(
             };
             if owner && !held && s.live_version != Some(*v) {
                 action.push_str(&format!(
-                    " <form method=\"post\" action=\"/sites/{}/versions/{v}/delete\" class=\"inline\"><button>Delete version {v}</button></form>",
+                    " <form method=\"post\" action=\"/sites/{}/versions/{v}/delete\" class=\"inline\"><button>delete version {v}</button></form>",
                     s.id
                 ));
             }
@@ -578,7 +578,7 @@ async fn site_page(
         body.push_str(&format!(
             "<h2>Settings</h2><form method=\"post\" action=\"/sites/{id}/settings\">\
              <label><input type=\"checkbox\" name=\"golive_mfa\" value=\"1\"{}> Making a version live needs a second factor</label> \
-             <button>Save</button></form>",
+             <button>save</button></form>",
             if s.golive_mfa { " checked" } else { "" },
             id = s.id
         ));
@@ -586,7 +586,7 @@ async fn site_page(
             body.push_str(&format!(
                 "<h2>Delete this site</h2><form method=\"post\" action=\"/sites/{id}/delete\">\
                  <label for=\"confirm\">Type the site's name to delete it, with every version and note</label> \
-                 <input id=\"confirm\" name=\"confirm\" required autocomplete=\"off\"> <button>Delete for good</button>\
+                 <input id=\"confirm\" name=\"confirm\" required autocomplete=\"off\"> <button>delete for good</button>\
                  <p class=\"fine\">This needs a sign-in within the last {} minutes.</p></form>",
                 FRESH_SECS / 60,
                 id = s.id
@@ -748,7 +748,7 @@ async fn delete_version(
              Files that other versions use are kept.</p>\
              <form method=\"post\" action=\"/sites/{sid}/versions/{version}/delete\">\
              <input type=\"hidden\" name=\"confirm\" value=\"yes\">\
-             <button>Delete version {version} for good</button></form>\
+             <button>delete version {version} for good</button></form>\
              <p><a href=\"/sites/{sid}\">No, keep it</a></p>",
             name = esc(&s.name),
             sid = s.id
@@ -1137,7 +1137,7 @@ async fn approval(
         ),
     };
     let decline = if matches!(ask, Ask::Request(_)) {
-        "<button name=\"answer\" value=\"decline\">Not yet</button>"
+        "<button name=\"answer\" value=\"decline\">not yet</button>"
     } else {
         ""
     };
@@ -1154,7 +1154,7 @@ async fn approval(
         String::new()
     };
     let buttons = format!(
-        "<form method=\"post\" action=\"{}\"><button name=\"answer\" value=\"make\">Make this live</button> {decline}</form>",
+        "<form method=\"post\" action=\"{}\"><button name=\"answer\" value=\"make\">make this live</button> {decline}</form>",
         esc(path)
     );
     let body = format!(

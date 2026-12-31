@@ -116,10 +116,10 @@ fn fields(l: Option<&Limits>, n: i64, clock_24h: bool) -> String {
         })
         .collect();
     format!(
-        "<label for=\"rating{n}\">Films and shows up to</label><select id=\"rating{n}\" name=\"rating\">{ratings}</select>\
-         <label for=\"opens{n}\">From</label><input id=\"opens{n}\" name=\"opens\" type=\"time\" value=\"{}\" required>\
-         <label for=\"closes{n}\">Until (the same time twice is all day)</label><input id=\"closes{n}\" name=\"closes\" type=\"time\" value=\"{}\" required>\
-         <label for=\"minutes{n}\">Minutes a day (empty is no limit)</label><input id=\"minutes{n}\" name=\"minutes\" type=\"number\" min=\"1\" max=\"1440\" value=\"{}\">\
+        "<label for=\"rating{n}\">films and shows up to</label><select id=\"rating{n}\" name=\"rating\">{ratings}</select>\
+         <label for=\"opens{n}\">from</label><input id=\"opens{n}\" name=\"opens\" type=\"time\" value=\"{}\" required>\
+         <label for=\"closes{n}\">until (the same time twice is all day)</label><input id=\"closes{n}\" name=\"closes\" type=\"time\" value=\"{}\" required>\
+         <label for=\"minutes{n}\">minutes a day (empty is no limit)</label><input id=\"minutes{n}\" name=\"minutes\" type=\"number\" min=\"1\" max=\"1440\" value=\"{}\">\
          <label for=\"ahead{n}\">What time is it where they are?</label><select id=\"ahead{n}\" name=\"ahead\" required><option value=\"\">Choose</option>{clocks}</select>",
         time(l.map_or(480, |l| l.opens)),
         time(l.map_or(1200, |l| l.closes)),
@@ -157,7 +157,7 @@ pub(super) async fn section(
         b.push_str(&format!(
             "<details><summary>{0}: {used} min today{1}</summary>\
              <form method=\"post\" action=\"/watch/kids\"><input type=\"hidden\" name=\"kid\" value=\"{2}\">{3}\
-             <p><button name=\"do\" value=\"remove\" formnovalidate>Remove {0}</button> \
+             <p><button name=\"do\" value=\"remove\" formnovalidate>remove {0}</button> \
              <span class=\"hint\">removing takes their watch history too</span></p></form></details>",
             esc(&k.name),
             if k.minutes == ALL_DAY {
@@ -168,7 +168,7 @@ pub(super) async fn section(
             k.id,
             if media.kids {
                 format!(
-                    "{}<p><button name=\"do\" value=\"save\">Save</button></p>",
+                    "{}<p><button name=\"do\" value=\"save\">save</button></p>",
                     fields(Some(&l), k.id, sess.clock_24h)
                 )
             } else {
@@ -184,13 +184,13 @@ pub(super) async fn section(
         .map(|h| format!("<option value=\"{0}\">{0}'s Jellyfin</option>", esc(h)))
         .collect();
     b.push_str(&format!(
-        "<details><summary>Make a profile for a child</summary><form method=\"post\" action=\"/watch/kids\">\
+        "<details><summary>make a profile for a child</summary><form method=\"post\" action=\"/watch/kids\">\
          <p>It's part of your account: no n3xu5 account, no password, and nothing a child can change. To sign them in, choose Quick Connect on their phone or TV, type its six digits above, and say it's for them.</p>\
-         <label for=\"kid-name\">What to call them (a nickname is fine)</label><input id=\"kid-name\" name=\"name\" maxlength=\"40\" autocomplete=\"off\" required>\
-         <label for=\"kid-on\">On</label><select id=\"kid-on\" name=\"handle\">{whose}</select>{}\
+         <label for=\"kid-name\">what to call them (a nickname is fine)</label><input id=\"kid-name\" name=\"name\" maxlength=\"40\" autocomplete=\"off\" required>\
+         <label for=\"kid-on\">on</label><select id=\"kid-on\" name=\"handle\">{whose}</select>{}\
          <p><label><input type=\"checkbox\" name=\"mine\" value=\"1\" required> I'm their parent or guardian, or have that person's OK</label></p>\
          <p class=\"hint\">Films with no rating don't show. After the clocks change, choose the time here again. Whoever runs the Jellyfin can see the name and what's played.</p>\
-         <p><button name=\"do\" value=\"add\">Make it</button></p></form></details>",
+         <p><button name=\"do\" value=\"add\">make it</button></p></form></details>",
         fields(None, 0, sess.clock_24h)
     ));
     Ok(())

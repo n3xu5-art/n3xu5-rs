@@ -8,74 +8,63 @@ stage: nigredo
 enforced-by: n3xu5-cycle (rules C, W and P below; `just cycle`, and CI on every pull request)
 ```
 
-Nova, 2026-12-14: set up "the Magnum Opus inspired week-by-week development cycle" for n3xu5 and
-Webcraft, and get agents to follow it reliably. This is that cycle. It is the charter's cycle
-(Vault `00-core/charter.md`, taught in `/learn/the-standards`, §3) laid over the week we already
-have: work merges all week (rolling release), and production changes go out in one window,
-**Wednesdays about 01:00 US Eastern, with Nova's go** (`docs/RUNBOOK-weekly-deploy.md`).
+Nova, 2026-12-14: set up "the Magnum Opus inspired week-by-week development cycle" for n3xu5 and WebCraft, and get agents to follow it reliably. This document is that cycle.
 
-This is vibeware made with care. The cycle is here to keep a fast-moving stack honest, not to
-slow it down: no stage ever forbids a merge, and a missed day costs a warning, not a red build.
+It puts the cycle of the charter (Vault `00-core/charter.md`, and §3 of `/learn/the-standards`) on top of the week that we already have. We merge work during the whole week. Production changes go out in one window: **Wednesdays at about 01:00 US
+Eastern, with Nova's yes** (`docs/RUNBOOK-weekly-deploy.md`). Production is the live server, the Workers, and all else that members use.
+
+The cycle keeps fast work honest. It must not make the work slow. No stage forbids a merge, and a day that nobody used gives a warning, and not a red build.
 
 ## 1. The three stages and the exit
 
-Every artifact (a standard, a library, a service, a procedure, an app feature) is in one stage.
-Each stage ends with evidence, never a feeling:
+Each artifact is in one stage. An artifact is a standard, a library, a service, a procedure or a function of an app. Each stage ends with evidence, and never with a feeling.
 
-| Stage | What happens | It ends when (the evidence) |
+| Stage | What we do | It ends when there is this evidence |
 |---|---|---|
-| **Nigredo** | Make it exist, or put out the fire. Ugly is allowed, unverified is not. | A human watched it work, and the date is written down (`witnessed`). |
-| **Albedo** | Critique it in writing, refine, cut what's redundant, let others touch it. | A written critique exists and its rulings are resolved or explicitly deferred (`critique`). |
-| **Rubedo** | Hand it to someone who didn't build it, and record their friction. | Their friction is recorded (`friction`). That friction is next week's Nigredo. |
-| **Exit** | It is boring: all eight Eightfold conditions hold (charter §3). | `eightfold` is 8/8. It leaves the active list and frees the attention. |
+| **Nigredo** | Make it exist, or repair what is broken. It can be ugly, but not unverified | A human saw it work, and the date is written down (`witnessed`) |
+| **Albedo** | Write a critique of it, improve it, remove what is not necessary, and let other people use it | There is a written critique. Each ruling is resolved, or clearly deferred (`critique`) |
+| **Rubedo** | Give it to a person who did not build it, and write down their friction | The friction is written down (`friction`). It is the Nigredo of the next week |
+| **Exit** | It is boring: all eight conditions of the Eightfold are true (charter §3) | `eightfold` is 8/8. It leaves the active list, and needs no more attention |
 
-Fewer than eight conditions, and the missing ones are the scope of the next Nigredo. Citrinitas,
-the fourth classical stage, isn't used: the charter folds it into Albedo.
+If fewer than eight conditions are true, the others are the work of the next Nigredo. We do not use Citrinitas, the fourth stage of the old texts, because the charter puts it into Albedo.
 
 ## 2. The week
 
-The week is named by the Wednesday window that closes it (the week of `2026-12-16` runs from
-Wednesday 12-09 after the window to Tuesday 12-15). Each day has a **focus**, the stage agents
-prefer when choosing what to pick up. A focus is a preference, never a lock: a fire on Sunday is
-still put out on Sunday.
+The name of a week is the Wednesday of its window. For example, the week of `2026-12-16` goes from Wednesday 12-09, after the window, to Tuesday 12-15. Each day has a **focus**: the stage that agents prefer when they choose work. It is only a
+preference. If something breaks on Sunday, repair it on Sunday.
 
-| Day | Focus | What gets done |
+| Day | Focus | What we do |
 |---|---|---|
-| Wednesday (after the window) | **Open** | Write `docs/cycle/weeks/<next Wednesday>.md` from `WEEK-TEMPLATE.md`. Last week's Rubedo friction goes in as this week's first Nigredo items. |
-| Thursday to Saturday | **Nigredo** | Build. Take the queue (`tasks/QUEUE.md`; WebCraft: `docs/gaps.md`) and the friction. Merge on a green gate. |
-| Sunday | **Albedo** | Critique the week's merged work in writing (`docs/cycle/critiques/<date>-<topic>.md`), resolve or defer each ruling, and land the cleanups: duplicates removed, standards checks passing. |
-| Monday | **Rubedo** | Human tasks: Nova or someone outside the build uses what changed, and the friction is written down. WebCraft: dogfood the newest build. |
-| Tuesday | **Deploy day** | Nova decides what's worthy of the window. The agent reads her the list from `git log <live>..HEAD`, each PR's `Deploy review:` line first, and fills `## Deploy review`. Promotions and exits go into the ledger. |
-| Wednesday ~01:00 | **The window** | The runbook, with Nova's go for every production step. |
+| Wednesday (after the window) | **Open** | Write `docs/cycle/weeks/<next Wednesday>.md` from `WEEK-TEMPLATE.md`. The friction from the Rubedo of last week is the first Nigredo of this week |
+| Thursday to Saturday | **Nigredo** | Build. Take the queue (`tasks/QUEUE.md`, and `docs/gaps.md` for WebCraft) and the friction. Merge when the gate is green |
+| Sunday | **Albedo** | Write a critique of the work that we merged this week (`docs/cycle/critiques/<date>-<topic>.md`). Resolve or defer each ruling. Merge the cleanups: remove duplicates, and make the checks of the standards pass |
+| Monday | **Rubedo** | Human tasks: Nova, or a person who did not build it, uses what changed. Write down the friction. For WebCraft, use the newest build for real work |
+| Tuesday | **Deploy day** | Nova decides what goes into the window. The agent shows Nova the list from `git log <live>..HEAD`, with the `Deploy review:` line of each pull request first, and fills in `## Deploy review`. Promotions and exits go into the ledger |
+| Wednesday, about 01:00 | **The window** | The runbook, with Nova's yes for each production step |
 
-Holiday or quiet weeks (12-23 and 12-30 this year) say so at the top of their record and are
-fix-only. Agents never deploy, sign or publish; those stay Nova's (AGENTS.md).
+A holiday week or a quiet week says so at the top of its record, and has only repairs. Agents never deploy, sign or publish. Only Nova does this (AGENTS.md).
 
 ## 3. The records
 
-- **`docs/cycle/LEDGER.md`**: one row per artifact: its stage, since when, and the evidence
-  that got it there. Change a row in the same PR that earns the promotion.
-- **`docs/cycle/weeks/YYYY-MM-DD.md`**: one per week, named by its Wednesday window, with the
-  sections `## Nigredo`, `## Albedo`, `## Rubedo`, `## Deploy review`, `## Exits`, in that order.
-- **`docs/cycle/critiques/`**: the written critiques Albedo produces (or a link to one elsewhere).
+- **`docs/cycle/LEDGER.md`** has one row for each artifact: its stage, since when, and the evidence. Change the row in the same pull request that gives the evidence.
+- **`docs/cycle/weeks/YYYY-MM-DD.md`** is the record of one week. It has these sections, in this order: `## Nigredo`, `## Albedo`, `## Rubedo`, `## Deploy review`, `## Exits`.
+- **`docs/cycle/critiques/`** has the critiques that Albedo makes, or a link to one in a different place.
 
 ## 4. Pull requests
 
-Every pull request's description carries two lines, so deploy day can sort the week at a glance:
+The description of each pull request has two lines. So deploy day can sort the week quickly:
 
 ```
 Cycle: nigredo | albedo | rubedo | exit | upkeep
 Deploy review: <what deploy day should weigh: sign-in, migrations, money, members' data> or "nothing to weigh"
 ```
 
-`upkeep` is for CI, dependencies and tooling that move no artifact. Name the artifact after the
-stage when there is one (`Cycle: albedo, the sealing format`).
+`upkeep` is for CI, dependencies and tools, when no artifact changes its stage. If there is an artifact, write its name after the stage (`Cycle: albedo, the sealing format`).
 
-## 5. The rules, written to be checked
+## 5. The rules, in a form that a program can check
 
-Notation: `a` ranges over ledger rows, `w` over week records, `p` over pull requests.
-`stage(a) ∈ Stage = {nigredo < albedo < rubedo < exited}`; `⊨ x` means "x resolves" (a path that
-exists in the repository, or an `https://` address); `today` is the UTC date the check runs.
+**Notation:** `a` is a row of the ledger, `w` is the record of a week, and `p` is a pull request. `stage(a) ∈ Stage = {nigredo < albedo < rubedo < exited}`. `⊨ x` means "x resolves": it is a path that exists in the repository, or an `https://` address. `today` is the UTC date
+when the check runs.
 
 | Rule | Formally | Enforced by | On failure |
 |---|---|---|---|
@@ -95,18 +84,14 @@ exists in the repository, or an `https://` address); `today` is the UTC date the
 | H1 | Each day's focus is the stage in §2's table | nothing yet: a convention | — |
 | H2 | Albedo produces a written critique, not only meta-docs (standards-system: "a week that produced only meta-docs is failing") | nothing yet: deploy day reads the week | — |
 
-W3 and W4 warn instead of failing on purpose: a red main would block every merge until someone
-wrote a document, which is the treadmill the charter warns about. H1 and H2 are conventions and
-are called that; the promotion path is a check.
+W3 and W4 only warn, and this is deliberate. If they made `main` red, nobody could merge until someone wrote a document. The charter warns about exactly this. H1 and H2 are conventions, and we call them that. To promote one, write a check for it.
 
-The checker is one standard-library file, `bins/cycle/src/cycle.rs`; WebCraft's `cargo xtask ci`
-carries a copy (`xtask/src/cycle.rs`). Change both together.
+The checker is one file with only the standard library, `bins/cycle/src/cycle.rs`. `cargo xtask ci` in WebCraft has a copy (`xtask/src/cycle.rs`). Change the two together.
 
-## 6. The standards this cycle works against
+## 6. The standards behind this cycle
 
-The n3xu5 standards are in `spec/` in checkable notation (`spec/README.md`, checked by
-`just spec`). The cycle's own logic is the state machine `spec/machines/opus-cycle.json`, and the
-Wednesday window is `spec/machines/weekly-deploy.json`. This procedure is `weekly-cycle` in
-`spec/INDEX.json`, and the ledger check above is what makes `opus-cycle` a standard rather than a
-convention. Albedo critiques against `spec/INDEX.json`; a rule added or changed in a week goes
-into it with the recipe that checks it.
+The standards of n3xu5 are in `spec/`, in a notation that a program can check (`spec/README.md`, `just spec`).
+
+- The logic of the cycle is the state machine `spec/machines/opus-cycle.json`. The Wednesday window is `spec/machines/weekly-deploy.json`.
+- This procedure is `weekly-cycle` in `spec/INDEX.json`. The check of the ledger makes `opus-cycle` a standard, and not only a convention.
+- Albedo compares the work with `spec/INDEX.json`. If a rule is new or changes in a week, it goes into that file with the recipe that checks it.

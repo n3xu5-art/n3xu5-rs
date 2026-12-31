@@ -43,7 +43,24 @@ async fn following_the_first_legal_link_twenty_times_keeps_returning_200() {
         };
         at = next;
     }
-    assert_eq!(c.get(&at).await.status, StatusCode::OK);
+    let page = c.get(&at).await;
+    assert_eq!(page.status, StatusCode::OK, "{at}: {}", page.body);
+}
+
+#[tokio::test]
+async fn who_can_only_pass_can_pass() {
+    let mut c = coop_guest().await;
+    // Games in which the hand has nothing to commit, play or swap.
+    for g in [
+        "5fa58db8425e3e28.000002a5000000000000a50000000100010050",
+        "83ae00d3e640db17.00010001020100010001020001005000000000",
+    ] {
+        let page = c.get(&format!("/games/collection?g={g}")).await;
+        assert_eq!(moves(&page.body).len(), 1, "{}", page.body);
+        let passed = c.get(&moves(&page.body)[0]).await;
+        assert_eq!(passed.status, StatusCode::OK, "{}", passed.body);
+        assert!(passed.body.contains("You passed."), "{}", passed.body);
+    }
 }
 
 #[tokio::test]

@@ -301,6 +301,7 @@ const AUTH_ROUTES: &[&str] = &[
     "/watch",
     "/watch/*",
     "/podcast-lists.mjs",
+    "/podcasts.mjs",
     "/podcasts",
     "/podcasts/*",
     "/share",

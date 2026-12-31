@@ -14,15 +14,20 @@ use crate::net::{Ours, Outside};
 pub struct Podcasts {
     pub index: index::Index,
     pub feeds: feeds::Feeds,
-    /// How many answers each member waits for now, by what it is.
-    waiting: Mutex<HashMap<(i64, &'static str), usize>>,
+    /// How many answers each member, or each IP address, waits for now, by what it is.
+    waiting: Mutex<HashMap<(String, &'static str), usize>>,
+    /// Makes the passes. New at each start, and then each page gets a new pass by itself.
+    secret: String,
 }
 
-/// Answers that one member can wait for at a time, so that no member fills the room for reads.
+/// In seconds.
+const DAY: i64 = 86_400;
+
+/// Answers that one of them can wait for at a time, so that nobody fills the room for reads.
 const AT_A_TIME: usize = 4;
 
-/// One answer that a member waits for.
-pub struct Waits<'a>(&'a Podcasts, (i64, &'static str));
+/// One answer that somebody waits for.
+pub struct Waits<'a>(&'a Podcasts, (String, &'static str));
 
 impl Drop for Waits<'_> {
     fn drop(&mut self) {
@@ -56,16 +61,33 @@ impl Podcasts {
             index: index::Index::new(path),
             feeds: feeds::Feeds::new(outside, podcasts.cache_bytes),
             waiting: Mutex::default(),
+            secret: crate::idp::new_token(),
         })
     }
 
-    /// `what`: `pages` or `saves`. `None`: this member waits for enough of them already.
-    pub fn wait(&self, member: i64, what: &'static str) -> Option<Waits<'_>> {
+    /// The pass of a day: the same for all members, so it shows "a member" and not which one.
+    fn pass_of(&self, day: i64) -> String {
+        crate::session::sha256_hex(&format!("{} {day}", self.secret))
+    }
+
+    pub fn pass(&self, now: i64) -> String {
+        self.pass_of(now / DAY)
+    }
+
+    /// Good on its day and on the next one.
+    pub fn pass_ok(&self, pass: &str, now: i64) -> bool {
+        let is = |day| n3xu5_auth::ct_eq(self.pass_of(day).as_bytes(), pass.as_bytes());
+        is(now / DAY) || is(now / DAY - 1)
+    }
+
+    /// `who`: a member's id, or an IP address. `None`: they wait for enough of these already.
+    pub fn wait(&self, who: &str, what: &'static str) -> Option<Waits<'_>> {
+        let key = (crate::ratelimit::bucket_key(who), what);
         let mut all = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
-        let n = all.entry((member, what)).or_default();
+        let n = all.entry(key.clone()).or_default();
         (*n < AT_A_TIME).then(|| {
             *n += 1;
-            Waits(self, (member, what))
+            Waits(self, key)
         })
     }
 }

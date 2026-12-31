@@ -21,6 +21,7 @@ use n3xu5_podcast::{Episode, Feed, Kind, Person, episode_id, show_id, web_addres
 use sqlx::SqlitePool;
 
 use super::jsdate::parts;
+use super::podcast_mine::buttons;
 use super::{App, esc, redirect};
 use crate::access::now;
 use crate::error::AppError;
@@ -48,12 +49,12 @@ const MAX_WORDS: usize = 4096;
 /// Episodes on one page of a show.
 const EPISODES: usize = 100;
 
-const STYLE: &str = "<style>.wrap{max-width:760px}.pod{list-style:none;padding:0}.pod li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.2rem .9rem;padding:.8rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.pod p{margin:0}.pod .art{grid-row:span 3}.art{display:flex;align-items:center;justify-content:center;width:3rem;height:3rem;background:var(--bg2);border:1px solid var(--accent2);color:var(--accent);font-weight:900}.tag{border:1px solid var(--dim);color:var(--dim);font-size:.7rem;padding:0 .35rem;margin-inline-start:.4rem;white-space:nowrap}.words p,.words ul{margin:.6rem 0;overflow-wrap:anywhere}.words ul{padding-inline-start:1.2rem}audio,video{width:100%;margin:.6rem 0}.eps{padding:0;list-style:none}.eps li{padding:.6rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}</style>";
+const STYLE: &str = "<style>#pod-tabs{flex-wrap:wrap}#pod-tabs [aria-pressed=true]{background:var(--accent);color:var(--bg)}.wrap{max-width:760px}.pod{list-style:none;padding:0}.pod li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.2rem .9rem;padding:.8rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.pod p{margin:0}.pod .art{grid-row:span 3}.art{display:flex;align-items:center;justify-content:center;width:3rem;height:3rem;background:var(--bg2);border:1px solid var(--accent2);color:var(--accent);font-weight:900}.tag{border:1px solid var(--dim);color:var(--dim);font-size:.7rem;padding:0 .35rem;margin-inline-start:.4rem;white-space:nowrap}.words p,.words ul{margin:.6rem 0;overflow-wrap:anywhere}.words ul{padding-inline-start:1.2rem}audio,video{width:100%;margin:.6rem 0}.eps{padding:0;list-style:none}.eps li{padding:.6rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}</style>";
 
 // ── shared ───────────────────────────────────────────────────────────────────────────────
 
 /// `title` is the text of the page's heading, not escaped.
-fn html(sess: &Session, title: &str, body: &str, status: StatusCode) -> Response {
+pub(super) fn html(sess: &Session, title: &str, body: &str, status: StatusCode) -> Response {
     let page = format!("{STYLE}{body}");
     let title = format!("{title} · podcasts");
     let mut res = super::doc(&title, &page, status, Some(sess), "");
@@ -88,7 +89,7 @@ async fn open<'a>(
     };
     let member = format!("m{}", sess.user_id.0);
     let soon = state.limiters().await.allow(Bucket::Podcasts, &member);
-    let (true, Some(waits)) = (soon, podcasts.wait(sess.user_id.0, "pages")) else {
+    let (true, Some(waits)) = (soon, podcasts.wait(&member, "pages")) else {
         return Err(Box::new(note(
             sess,
             "Too fast",
@@ -100,12 +101,12 @@ async fn open<'a>(
 }
 
 /// A feed without `http` or `https`: the same show is often in the index with both.
-fn bare(feed: &str) -> &str {
+pub(super) fn bare(feed: &str) -> &str {
     feed.split_once("://").map_or(feed, |(_, rest)| rest)
 }
 
 /// The shows that an admin blocked, as [`bare`] gives them.
-async fn blocks(db: &SqlitePool) -> Result<HashSet<String>, AppError> {
+pub(super) async fn blocks(db: &SqlitePool) -> Result<HashSet<String>, AppError> {
     let all: Vec<String> = sqlx::query_scalar("SELECT feed FROM podcast_blocks")
         .fetch_all(db)
         .await?;
@@ -222,6 +223,7 @@ async fn front(app: App, State(state): State<AppState>) -> Result<Response, AppE
     } else {
         b.push_str("<p>There's no list of shows here yet, so there's nothing to search.</p>");
     }
+    b.push_str("<p><a href=\"/podcasts/my\">My podcasts</a></p>");
     if sess.role == Role::Admin {
         b.push_str("<p><a href=\"/podcasts/blocked\">Blocked shows</a></p>");
     }
@@ -401,6 +403,30 @@ async fn read(
     Ok((show, answer))
 }
 
+/// What the buttons of `/podcasts.mjs` save. A show has a second name (`alt`) for a list in which a
+/// different show has the first one.
+fn data(show: &Show, feed: &Feed, e: Option<&Episode>) -> String {
+    let (id, alt) = (name_of(show, feed), show_id(None, &show.feed));
+    // A date in the future would hide each new episode until then.
+    let newest = feed.episodes.iter().filter_map(|e| e.published).max();
+    let newest = newest.map(|t| t.min(now()));
+    let mut all = vec![
+        ("show", id),
+        ("alt", alt),
+        ("feed", show.feed.clone()),
+        ("title", feed.title.clone()),
+        ("newest", newest.unwrap_or(0).to_string()),
+    ];
+    if let Some(e) = e {
+        all.push(("guid", e.guid.clone()));
+        all.push(("episode-title", e.title.clone()));
+    }
+    all.iter().fold(String::new(), |mut out, (name, value)| {
+        let _ = write!(out, " data-{name}=\"{}\"", esc(value));
+        out
+    })
+}
+
 /// Which voice a screen reader uses for the show's own words.
 fn lang(feed: &Feed) -> String {
     let tag = |l: &&String| l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
@@ -481,6 +507,8 @@ async fn show(
     }
     ways.extend(complain(&state, &app, sess, id));
     let _ = write!(b, "<p>{}</p>", ways.join(" · "));
+    // After what the member came to read, and before the list.
+    b.push_str(&buttons(sess, &data(&show, feed, None)));
     people(&feed.people, &mut b);
 
     let name = name_of(&show, feed);
@@ -541,7 +569,7 @@ async fn show(
 // ── an episode ───────────────────────────────────────────────────────────────────────────
 
 /// The browser plays nothing that comes without https, and most servers have both.
-fn over_https(address: &str) -> String {
+pub(super) fn over_https(address: &str) -> String {
     match address.strip_prefix("http://") {
         Some(rest) => format!("https://{rest}"),
         None => address.to_string(),
@@ -601,6 +629,7 @@ async fn episode(
         tag = if e.sound.is_video() { "video" } else { "audio" },
         src = esc(&sound),
     );
+    b.push_str(&buttons(sess, &data(&show, feed, Some(e))));
     let _ = write!(b, "<div class=\"words\"{}>{}</div>", lang(feed), e.notes);
     people(&e.people, &mut b);
     let mut ways: Vec<String> = e

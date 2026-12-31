@@ -4,6 +4,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -12,6 +13,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use common::*;
 use n3xu5_podcast::{episode_id, show_id};
+use n3xu5_web::access::now;
 use n3xu5_web::podcasts::index::{Limits, build};
 use n3xu5_web::state::AppState;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -59,6 +61,8 @@ const SHOWS: &[Row] = &[
     (3, "http://gone.test/feed", "Rust Gone", "", "", 0),
     (4, "http://closed.test/feed", "Rust Closed", "", "", 0),
     (5, "http://long.test/feed", "The Long One", "", "", 0),
+    (17, "http://later.test/feed", "Later", "", "", 0),
+    (18, "http://tired.test/feed", "Tired", "", "", 0),
     (
         6,
         "http://evil.test/feed",
@@ -185,6 +189,26 @@ async fn publisher(State(asked): State<Arc<Mutex<Vec<String>>>>, req: Request) -
             200,
             feed("Rust Closed", "<podcast:block>yes</podcast:block>"),
         ),
+        "tired.test" => {
+            static ASKED: AtomicUsize = AtomicUsize::new(0);
+            let first = ASKED.fetch_add(1, Ordering::SeqCst) == 0;
+            (if first { 200 } else { 503 }, feed("Tired", ""))
+        }
+        "many.test" => {
+            // How many are read from this host at the same time.
+            static NOW: AtomicUsize = AtomicUsize::new(0);
+            let n = NOW.fetch_add(1, Ordering::SeqCst) + 1;
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            NOW.fetch_sub(1, Ordering::SeqCst);
+            (200, feed(&format!("Read with {n}"), ""))
+        }
+        "later.test" => (
+            200,
+            feed(
+                "Later",
+                "<podcast:guid>917393e3-1b1e-5cef-ace4-edaa54e1f810</podcast:guid><item><title>In 2099</title><guid>x</guid><pubDate>Thu, 01 Jan 2099 10:00:00 GMT</pubDate><enclosure url=\"https://a.example/x.mp3\"/></item>",
+            ),
+        ),
         "long.test" => {
             let items: String = (0..250)
                 .map(|i| format!("<item><title>Part {i} of it</title><guid>{i}</guid><enclosure url=\"https://a.example/{i}.mp3\"/></item>"))
@@ -252,10 +276,17 @@ async fn without_the_setting_there_is_no_page() {
         "/podcasts/show/1",
         "/podcasts/show/1/x",
         "/podcasts/blocked",
+        "/podcasts/my",
+        "/podcasts.mjs",
     ] {
         assert_eq!(c.get(at).await.status, StatusCode::NOT_FOUND, "{at}");
     }
-    for at in ["/podcasts", "/podcasts/blocked"] {
+    for at in [
+        "/podcasts",
+        "/podcasts/blocked",
+        "/api/podcasts/pass",
+        "/api/podcasts/feeds",
+    ] {
         assert_eq!(
             c.post(at, &[("q", "x")]).await.status,
             StatusCode::NOT_FOUND,
@@ -608,7 +639,7 @@ async fn one_member_cant_fill_the_room_for_reads() {
         .await
         .unwrap();
     let four: Vec<_> = (0..4)
-        .map(|_| podcasts.wait(bob, "pages").unwrap())
+        .map(|_| podcasts.wait(&format!("m{bob}"), "pages").unwrap())
         .collect();
     let r = w.as_("bob").get("/podcasts/show/1").await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
@@ -881,9 +912,21 @@ async fn neither_the_log_nor_the_database_learns_what_a_member_looks_for() {
     ] {
         c.post("/podcasts", &[("q", q)]).await;
     }
+    let p = pass(&w, "bob").await;
+    let body = |feed: &str| serde_json::json!({ "pass": p, "feed": feed, "show": "its-name", "episode": "its-episode" });
+    for feed in [
+        "http://one.test/feed",
+        "http://two.test/feed",
+        "https://private.test/feed?token=s3cret",
+        "ftp://one.test",
+    ] {
+        ask(&w, body(feed), &[]).await;
+    }
     // Also when something breaks.
     std::fs::write(w.dir.join("index.db"), "not a database").unwrap();
     c.post("/podcasts", &[("q", "bones")]).await;
+    let broken = ask(&w, body("http://one.test/feed"), &[]).await;
+    assert_eq!(broken.status, StatusCode::SERVICE_UNAVAILABLE);
     let log = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(log.contains("the log works"));
     let db = w.state.db().await;
@@ -911,6 +954,8 @@ async fn neither_the_log_nor_the_database_learns_what_a_member_looks_for() {
     }
     assert!(all.contains("bob"), "the tables were read");
     for not in [
+        "its-name",
+        "its-episode",
         "one.test",
         "two.test",
         "gone.test",
@@ -921,4 +966,680 @@ async fn neither_the_log_nor_the_database_learns_what_a_member_looks_for() {
     ] {
         assert!(!all.contains(not), "{not}");
     }
+}
+
+#[tokio::test]
+async fn one_host_gives_two_feeds_at_a_time() {
+    let w = world().await;
+    let feeds = &w.state.0.podcasts.as_ref().unwrap().feeds;
+    let all = (0..6).map(|i| async move {
+        let at = format!("http://many.test/{i}");
+        feeds.get(&at, now()).await.unwrap().feed.title.clone()
+    });
+    let all = futures_util::future::join_all(all).await;
+    assert!(all.contains(&"Read with 2".to_string()), "{all:?}");
+    assert!(
+        all.iter()
+            .all(|t| ["Read with 1", "Read with 2"].contains(&t.as_str())),
+        "{all:?}"
+    );
+}
+
+#[tokio::test]
+async fn one_household_waits_for_four_answers_with_all_its_addresses() {
+    let w = world().await;
+    let podcasts = w.state.0.podcasts.as_ref().unwrap();
+    let all: Vec<_> = (1..9)
+        .map(|i| podcasts.wait(&format!("2001:db8::{i}"), "feeds"))
+        .collect();
+    assert_eq!(all.iter().filter(|w| w.is_some()).count(), 4);
+    assert!(podcasts.wait("2001:db8:0:1::1", "feeds").is_some());
+}
+
+/// A question for a show as `/podcasts.mjs` asks it: no cookie, and the pass that members get.
+async fn ask(w: &World, body: serde_json::Value, headers: &[(&'static str, &str)]) -> Res {
+    let mut c = Client::on(&w.state);
+    c.host = COOP.into();
+    let mut req = Request::post("/api/podcasts/feeds").header("content-type", "application/json");
+    for (n, v) in headers {
+        req = req.header(*n, *v);
+    }
+    c.send(req, body.to_string().into()).await
+}
+
+async fn pass(w: &World, who: &str) -> String {
+    let mut c = w.as_(who);
+    let req = Request::post("/api/podcasts/pass").header("content-type", "application/json");
+    let r = c.send(req, "{}".into()).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    v["pass"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_page_reads_feeds_with_a_pass_that_names_nobody() {
+    use serde_json::{Value, json};
+    let w = world().await;
+    let pass_bob = pass(&w, "bob").await;
+    assert_eq!(pass_bob, pass(&w, "alice").await, "the same for all");
+    let mut nobody = Client::on(&w.state);
+    nobody.host = COOP.into();
+    let req = || Request::post("/api/podcasts/pass").header("content-type", "application/json");
+    let r = nobody.send(req(), "{}".into()).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let other = req().header("origin", "https://evil.example");
+    let r = w.as_("bob").send(other, "{}".into()).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    let one = "http://one.test/feed";
+    let r = ask(&w, json!({ "pass": pass_bob, "feed": one }), &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.headers["cache-control"], "no-store");
+    let got: Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(
+        (&got["title"], &got["page"], &got["old"]),
+        (
+            &json!("Rust & Bones"),
+            &json!("/podcasts/show/1"),
+            &json!(false)
+        )
+    );
+    let e = &got["episodes"][0];
+    assert_eq!(e["page"], episode("g2").as_str());
+    assert_eq!(e["id"], episode_id(&show_id(None, one), "g2"));
+    assert_eq!(
+        (&e["duration"], &e["video"], &got["episodes"][1]["video"]),
+        (&json!(3723), &json!(false), &json!(true))
+    );
+    assert!(
+        e["sound"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://sound.example/2.mp3")
+    );
+    assert_eq!(
+        (&e["explicit"], &got["episodes"][1]["explicit"]),
+        (&json!(false), &json!(true))
+    );
+    // With the name that a member's list has for the show, its episodes have the names of that list.
+    let named = json!({ "pass": pass_bob, "feed": one, "show": "another", "episode": episode_id("another", "g1") });
+    let got: Value = serde_json::from_str(&ask(&w, named, &[]).await.body).unwrap();
+    assert_eq!(got["episodes"].as_array().unwrap().len(), 1);
+    assert_eq!(got["episodes"][0]["page"], episode("g1").as_str());
+    // Only the newest ones, or the one that is asked for.
+    let long = "http://long.test/feed";
+    let got: Value = serde_json::from_str(
+        &ask(&w, json!({ "pass": pass_bob, "feed": long }), &[])
+            .await
+            .body,
+    )
+    .unwrap();
+    assert_eq!(got["episodes"].as_array().unwrap().len(), 100);
+    let last = json!({ "pass": pass_bob, "feed": long, "episode": episode_id(&show_id(None, long), "249") });
+    let got: Value = serde_json::from_str(&ask(&w, last, &[]).await.body).unwrap();
+    assert_eq!(got["episodes"][0]["title"], "Part 249 of it");
+
+    w.asked();
+    let root = |feed: &str| json!({ "pass": pass_bob, "feed": feed });
+    for (body, status) in [
+        (json!({ "pass": "", "feed": one }), StatusCode::UNAUTHORIZED),
+        (
+            json!({ "pass": "0".repeat(64), "feed": one }),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (json!({ "feed": one }), StatusCode::BAD_REQUEST),
+        // Each episode's name is made from it, so a long one would take seconds.
+        (
+            json!({ "pass": pass_bob, "feed": one, "show": "x".repeat(65) }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "pass": pass_bob, "feed": one, "episode": "x".repeat(20_000) }),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (root("file:///etc/passwd"), StatusCode::BAD_REQUEST),
+        (
+            root("https://private.test/feed?token=s3cret"),
+            StatusCode::NOT_FOUND,
+        ),
+        (root("http://gone.test/feed"), StatusCode::NOT_FOUND),
+        (root("http://closed.test/feed"), StatusCode::NOT_FOUND),
+        (root("http://two.test/feed"), StatusCode::BAD_GATEWAY),
+    ] {
+        let r = ask(&w, body.clone(), &[]).await;
+        assert_eq!(r.status, status, "{body}: {}", r.body);
+        assert!(!r.body.contains("episodes"));
+    }
+    assert!(w.asked().iter().all(|a| !a.contains("private.test")));
+    let r = ask(&w, root(one), &[("origin", "https://evil.example")]).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    w.as_("root")
+        .post("/podcasts/blocked", &[("show", "1"), ("why", "x")])
+        .await;
+    assert_eq!(ask(&w, root(one), &[]).await.status, StatusCode::NOT_FOUND);
+
+    // One address waits for four answers at most, and members are not in the way of each other.
+    let podcasts = w.state.0.podcasts.as_ref().unwrap();
+    // No address reaches a test, so it is "unknown" here.
+    let one: Vec<_> = (0..4)
+        .map(|_| podcasts.wait("unknown", "feeds").unwrap())
+        .collect();
+    assert_eq!(
+        ask(&w, root(long), &[]).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    drop(one);
+    let other: Vec<_> = (0..4)
+        .map(|_| podcasts.wait("192.0.2.9", "feeds").unwrap())
+        .collect();
+    assert_eq!(ask(&w, root(long), &[]).await.status, StatusCode::OK);
+    drop(other);
+}
+
+#[tokio::test]
+async fn a_pass_is_good_for_two_days() {
+    let w = world().await;
+    let podcasts = w.state.0.podcasts.as_ref().unwrap();
+    let day = 86_400;
+    let noon = 20_000 * day + day / 2;
+    let p = podcasts.pass(noon);
+    for (at, good) in [
+        (noon, true),
+        (noon + day, true),
+        (noon + 2 * day, false),
+        (noon - day, false),
+    ] {
+        assert_eq!(podcasts.pass_ok(&p, at), good, "{at}");
+    }
+    let other = world().await;
+    assert!(
+        !other.state.0.podcasts.as_ref().unwrap().pass_ok(&p, noon),
+        "each server has its own"
+    );
+}
+
+#[tokio::test]
+async fn the_buttons_are_for_a_member_with_keys_and_javascript() {
+    let w = world().await;
+    let db = w.state.db().await;
+    let mut bob = w.as_("bob");
+    let set = |sql: &'static str| sqlx::raw_sql(sql).execute(&db);
+    set("UPDATE users SET data_pubkey = NULL, js_enabled = 1 WHERE handle = 'bob'")
+        .await
+        .unwrap();
+    let r = bob.get("/podcasts/show/1").await;
+    assert!(
+        r.body.contains("one time first")
+            && !r.body.contains("/podcasts.mjs")
+            && !r.body.contains("/unlock.mjs")
+    );
+    set("UPDATE users SET data_pubkey = 'a key' WHERE handle = 'bob'")
+        .await
+        .unwrap();
+    let r = bob.get(&episode("g2")).await;
+    let name = show_id(None, "http://one.test/feed");
+    for has in [
+        "src=\"/podcasts.mjs\"",
+        &format!("data-show=\"{name}\""),
+        "data-feed=\"http://one.test/feed\"",
+        "data-guid=\"g2\"",
+        "data-newest=\"1798538400\"",
+    ] {
+        assert!(r.body.contains(has), "{has}");
+    }
+    // A show that says its own name has a second one, from its address. A date in the future hides
+    // nothing that comes before it.
+    let later = bob.get("/podcasts/show/17").await.body;
+    let data = |name: &str| {
+        later
+            .split(&format!("data-{name}=\""))
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+    };
+    assert_eq!(data("show"), "917393e3-1b1e-5cef-ace4-edaa54e1f810");
+    assert_eq!(data("alt"), show_id(None, "http://later.test/feed"));
+    assert!((now() - data("newest").parse::<i64>().unwrap()).abs() < 60);
+    let my = bob.get("/podcasts/my").await;
+    assert!(my.body.contains("id=\"pod-list\"") && my.body.contains("<noscript>"));
+    set("UPDATE users SET js_enabled = 0 WHERE handle = 'bob'")
+        .await
+        .unwrap();
+    assert!(
+        !bob.get("/podcasts/show/1")
+            .await
+            .body
+            .contains("/podcasts.mjs")
+    );
+    let my = bob.get("/podcasts/my").await;
+    assert!(my.body.contains("JavaScript is off") && !my.body.contains("pod-list"));
+    let mut nobody = Client::on(&w.state);
+    nobody.host = COOP.into();
+    assert!(
+        nobody
+            .get("/podcasts/my")
+            .await
+            .body
+            .contains("/podcasts/login?return=/podcasts/my")
+    );
+}
+
+/// Runs `script` on `/podcasts.mjs` as `t`, with `a` as its data.
+fn in_browser(script: &str, args: &serde_json::Value) -> serde_json::Value {
+    common::node::browser("podcasts.mjs", script, args, "UTC")
+}
+
+#[test]
+fn the_browser_gives_shows_and_episodes_their_names() {
+    use serde_json::json;
+    let feed = "http://one.test/feed";
+    let odd = "käse \u{1f9c0} & <b>";
+    let args = json!({ "feed": feed, "odd": odd });
+    let got = in_browser(
+        "
+        const d = { show: 'its-name', alt: 'other-name', feed: a.feed, title: 'T', newest: '7' };
+        const follow = (shows, more) => t.steps.follow({ library: { shows }, ...more }, d).library[0].item;
+        return {
+          ids: [await t.episodeId('its-name', 'g2'), await t.episodeId('ü', a.odd), await t.episodeId('x', 'y'.repeat(2000))],
+          first: follow(), other: follow([{ id: 'its-name', feed: 'http://b.test/' }]).id,
+          kept: follow([], { favorites: { episodes: [{ show: 'its-name', feed: 'http://b.test/' }] } }).id,
+          again: follow([{ id: 'its-name', feed: a.feed }]).id,
+        };",
+        &args,
+    );
+    let ids = [
+        episode_id("its-name", "g2"),
+        episode_id("ü", odd),
+        episode_id("x", &"y".repeat(2000)),
+    ];
+    assert_eq!(got["ids"], json!(ids));
+    assert_eq!(
+        got["first"],
+        json!({ "id": "its-name", "feed": feed, "title": "T", "seen": 7 })
+    );
+    assert_eq!(
+        (&got["other"], &got["kept"], &got["again"]),
+        (
+            &json!("other-name"),
+            &json!("other-name"),
+            &json!("its-name")
+        )
+    );
+}
+
+#[test]
+fn an_episode_is_new_until_it_is_heard_or_all_are_seen() {
+    use serde_json::json;
+    let got = in_browser(
+        "
+        const e = (id, published) => ({ id, published, title: id.toUpperCase() });
+        const shows = [{ id: 's', feed: 'f', title: 'S', seen: 10 }, { id: 'u', feed: 'g', title: 'U' }, { id: 'broken', feed: 'h', title: 'B', seen: 0 }];
+        const feeds = new Map([['s', { episodes: [e('a', 30), e('b', 11), e('c', 10), e('undated', null)] }], ['u', { episodes: [e('d', 20)] }]]);
+        const all = t.fresh(shows, ['b'], feeds);
+        return { ids: all.map(e => e.id), item: all[0].item, none: t.fresh(undefined, undefined, new Map()) };",
+        &json!({}),
+    );
+    assert_eq!(got["ids"], json!(["a", "d"]));
+    assert_eq!(
+        got["item"],
+        json!({ "id": "a", "show": "s", "feed": "f", "title": "A", "show_title": "S" })
+    );
+    assert_eq!(got["none"], json!([]));
+}
+
+/// "Done" with the real lists: not new, not in the queue, and no place in it.
+#[test]
+fn each_button_changes_only_its_own_part() {
+    use serde_json::json;
+    let got = in_browser(
+        "
+        const { change } = await import('./podcast-lists.mjs');
+        const item = id => ({ id, show: 's', feed: 'f', title: id, show_title: 'S' });
+        let all = { library: { shows: [{ id: 's', feed: 'f', title: 'S', seen: 1 }], queue: ['a', 'b', 'c'].map(item), later: 1 }, favorites: { episodes: [item('a')] }, places: { at: { a: { s: 5 }, b: { s: 6 } } }, heard: { episodes: ['z'] } };
+        const seen = [];
+        for (const [name, ...with_] of [['heard', 'a'], ['before', 'c', 'b'], ['before', 'c', null], ['favorite', item('b')], ['favorite', item('b')], ['unfavorite', 'a'], ['queue', item('b')], ['queue', item('d')], ['unqueue', 'c'], ['allSeen', [{ id: 'y', published: 9, item: { show: 's' } }, { id: 'x', published: 4, item: { show: 's' } }], 9], ['allSeen', [{ id: 'x', published: 4, item: { show: 's' } }], 9], ['allSeen', [{ id: 'later', published: 99, item: { show: 's' } }], 9], ['unfollow', 's']]) {
+          for (const [record, steps] of Object.entries(t.steps[name](...with_))) all = { ...all, [record]: change(all[record], steps) };
+          seen.push(name + ' ' + [all.library.queue, all.favorites.episodes].map(l => l.map(e => e.id).join('+')).join(' ') + ' ' + (all.library.shows[0]?.seen ?? '-'));
+        }
+        return { seen, most: t.steps.heard('x').heard[0].max, heard: all.heard.episodes, at: all.places.at, later: all.library.later };",
+        &json!({}),
+    );
+    let steps = [
+        "heard b+c a 1",
+        "before c+b a 1",
+        "before b+c a 1",
+        "favorite b+c b+a 1",
+        "favorite b+c b+a 1",
+        "unfavorite b+c b 1",
+        "queue b+c b 1",
+        "queue b+c+d b 1",
+        "unqueue b+d b 1",
+        "allSeen b+d b 9",
+        "allSeen b+d b 9",
+        "allSeen b+d b 9",
+        "unfollow b+d b -",
+    ];
+    assert_eq!(got["seen"], json!(steps));
+    assert_eq!(got["most"], json!(10_000), "docs/formats/podcast-lists");
+    assert_eq!(
+        (&got["heard"], &got["at"], &got["later"]),
+        (
+            &json!(["later", "a", "z"]),
+            &json!({ "b": { "s": 6 } }),
+            &json!(1)
+        )
+    );
+}
+
+/// It asks for feeds without the sign-in, a few at a time, and gets one new pass for all of them.
+#[test]
+fn the_browser_asks_for_feeds_without_the_sign_in() {
+    use serde_json::json;
+    let got = in_browser(
+        "
+        let good = 'old', passes = 0, now = 0, most = 0, busy = 2;
+        const asked = [], waits = [], cookies = new Set();
+        const give = (status, body) => new Response(JSON.stringify(body), { status });
+        globalThis.fetch = async (path, init) => {
+          const body = JSON.parse(init.body);
+          most = Math.max(most, ++now);
+          await new Promise(ok => setTimeout(ok, 2));
+          now--;
+          if (path.endsWith('/pass')) { passes++; return give(200, { pass: good }); }
+          cookies.add(init.credentials);
+          if (body.pass !== good) return give(401, { error: 'old' });
+          if (body.feed === 'busy' && busy-- > 0) return give(429, { error: 'wait' });
+          if (body.feed === 'gone') return give(404, { error: 'not in the list' });
+          if (body.feed === 'always') return give(429, { error: 'wait' });
+          asked.push(body);
+          return give(200, { title: body.feed });
+        };
+        const read = t.feedReader(async ms => { waits.push(ms); });
+        await read({ feed: 'one', show: 's' });
+        good = 'new';
+        const seen = [];
+        await t.each(['a', 'b', 'c', 'd', 'e', 'f', 'g'], async feed => { seen.push((await read({ feed })).title); });
+        const passes_after = passes, most_after = most;
+        await read({ feed: 'busy' });
+        const gone = await read({ feed: 'gone' }).catch(e => e.message);
+        const always = await read({ feed: 'always' }).catch(e => e.status);
+        const feeds = [...asked].map(b => b.feed).join('');
+        return { feeds, first: asked[0], seen: seen.sort().join(''), passes_after, most_after, gone, always, waits, cookies: [...cookies] };",
+        &json!({}),
+    );
+    assert_eq!(
+        got["first"],
+        json!({ "pass": "old", "feed": "one", "show": "s" })
+    );
+    assert_eq!(
+        (&got["seen"], &got["passes_after"], &got["most_after"]),
+        (&json!("abcdefg"), &json!(2), &json!(3))
+    );
+    assert_eq!(
+        (&got["gone"], &got["always"], &got["cookies"]),
+        (&json!("not in the list"), &json!(429), &json!(["omit"]))
+    );
+    assert_eq!(
+        got["waits"],
+        json!([1000, 2000, 1000, 2000, 3000, 4000, 5000])
+    );
+}
+
+/// Runs `script` with `common/podcast-dom.js`: a small page, and our server with real sealed lists.
+fn on_page(script: &str) -> serde_json::Value {
+    let all = format!("{}\n{script}", include_str!("common/podcast-dom.js"));
+    in_browser(&all, &serde_json::json!({}))
+}
+
+#[test]
+fn the_keyboard_stays_on_the_same_button_or_does_nothing() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        await phone.change({ library: [show('s', 'f'), ...queued('1', '2', '3')] });
+        site.feeds.f = feed(ep('b', 30), ep('a', 20));
+        let p = await mine('#queue');
+        const seen = [p.ids()];
+        const after = async act => { await act; seen.push(p.ids() + ' ' + p.focus()); };
+        await after(p.press('Down', 0));
+        await after(p.enter());
+        await after(p.press('Up', 2));
+        await after(p.enter());
+        await after(p.press('Remove', 1));
+        await after(p.enter());
+        await after(p.enter());
+        // The same row in another list, and its button does what that list says.
+        await phone.change({ library: queued('9'), favorites: [{ do: 'add', in: 'episodes', item: item('9') }] });
+        const two = await mine('#queue');
+        two.tab('favorites');
+        await two.press('Remove', 0);
+        const other = [(await phone.read('library')).queue.length, (await phone.read('favorites')).episodes.length];
+        await phone.change({ library: [{ do: 'drop', in: 'queue', id: '9' }] });
+        p = await mine();
+        await after(p.press('Add to queue', 0));
+        await after(p.press('Favorite', 0));
+        await after(p.press('Done', 0));
+        await after(p.press('Mark all as seen'));
+        // Nothing is on the list twice, and a link goes to its page.
+        const all = await phone.read('library');
+        return { seen, other, queue: all.queue.length, favorites: (await phone.read('favorites')).episodes.map(e => e.id), shows: all.shows[0].seen };",
+    );
+    let seen = [
+        "123",
+        "213 Down: E1",
+        "231 link E1",
+        "213 Up: E1",
+        "123 link E1",
+        "13 Remove: E3",
+        "1 Remove: E1",
+        " Queue",
+        "baall link Eb",
+        "baall link Eb",
+        "aall Done: Ea",
+        " New episodes",
+    ];
+    assert_eq!(got["seen"], json!(seen));
+    assert_eq!(got["other"], json!([1, 0]));
+    assert_eq!(
+        (&got["queue"], &got["favorites"], &got["shows"]),
+        (&json!(0), &json!(["b"]), &json!(20))
+    );
+}
+
+#[test]
+fn a_change_that_is_not_saved_stays_and_one_that_is_refused_stops_nothing() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        await phone.change({ library: [show('s', 'f'), ...queued('1', '2')] });
+        site.feeds.f = feed(ep('a', 20));
+        const p = await mine();
+        const free = p.closes();
+        let off = true;
+        site.fail = (path, body) => (body?.records && off ? 'net' : null);
+        await p.press('Favorite', 0);
+        const lost = [p.state.className, p.state.textContent.trim(), p.closes(), p.focus()];
+        await p.press('Try again');
+        const still = [p.focus(), p.closes()];
+        off = false;
+        await p.enter();
+        const saved = [p.state.className, p.state.textContent, p.closes(), p.focus(), (await phone.read('favorites')).episodes.length];
+        // Too large: no other try helps, and what frees space must go through.
+        site.fail = (path, body) => (body?.records?.some(r => r.name === 'favorites') ? [413, { error: 'too large' }] : null);
+        p.tab('favorites');
+        await p.press('Remove', 0);
+        const refused = [p.state.textContent.trim(), p.closes()];
+        p.tab('queue');
+        await p.press('Remove', 0);
+        return { free, lost, still, saved, refused, then: [p.state.textContent, (await phone.read('library')).queue.length] };",
+    );
+    assert_eq!(got["free"], json!(true));
+    assert_eq!(
+        got["lost"],
+        json!([
+            "err",
+            "Not saved yet: no network Try again",
+            false,
+            "Favorite: Ea"
+        ])
+    );
+    assert_eq!(got["still"], json!(["Try again", false]));
+    assert_eq!(
+        got["saved"],
+        json!([
+            "ok",
+            "Added to your favorites.",
+            true,
+            "Added to your favorites.",
+            1
+        ])
+    );
+    assert_eq!(got["refused"], json!(["Not saved: too large", true]));
+    assert_eq!(got["then"], json!(["Removed from your queue.", 1]));
+}
+
+#[test]
+fn a_list_that_does_not_open_closes_no_other_one() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        await phone.change({ library: [show('s', 'f'), ...queued('1')], favorites: [{ do: 'add', in: 'episodes', item: item('9') }], heard: [{ do: 'add', in: 'episodes', item: 'a' }] });
+        site.feeds.f = feed(ep('b', 30), ep('a', 20));
+        const body = site.records.favorites.body;
+        site.records.favorites.body = (body[0] === 'A' ? 'B' : 'A') + body.slice(1);
+        const p = await mine();
+        const first = [p.ids(), p.state.className, p.state.textContent.includes('Start that list again')];
+        p.tab('favorites');
+        const bad = p.text();
+        p.tab('queue');
+        const queue = p.ids();
+        await p.press('Start that list again, empty');
+        p.tab('favorites');
+        return { first, bad, queue, after: [p.text(), p.state.textContent], asked: site.asked.length };",
+    );
+    assert_eq!(got["first"], json!(["ball", "err", true]));
+    assert_eq!(
+        (&got["bad"], &got["queue"]),
+        (&json!(["This list doesn't open."]), &json!("1"))
+    );
+    assert_eq!(got["after"], json!([["No favorites yet."], ""]));
+    assert_eq!(got["asked"], json!(1), "no feed is read twice");
+}
+
+#[test]
+fn shows_that_can_not_be_read_can_be_tried_again() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        await phone.change({ library: [show('s', 'f'), show('u', 'g'), show('v', 'h')] });
+        site.feeds.f = feed(ep('b', 30));
+        let off = true, busy = 1;
+        site.fail = path => (path.endsWith('/pass') && off ? 'net' : null);
+        const p = await mine('#constructor');
+        const more = () => p.at['pod-more'].textContent.trim();
+        const none = [more(), site.passes, site.asked.length];
+        off = false;
+        site.feeds.g = feed();
+        await p.press('Try again');
+        const one = [more(), p.ids(), site.passes, p.focus()];
+        // The first load fails, and then works: one listener, and no old error.
+        let first = true;
+        site.fail = path => (path.endsWith('/library') && first ? (first = false, 'net') : null);
+        const q = await mine();
+        const failed = q.state.textContent.trim();
+        await q.press('Try again');
+        // The server has no place for us, three times: the page asks again, and loses no show.
+        let full = 3;
+        const real = t.feedReader();
+        const r = await mine('', async want => { if (full-- > 0) throw Object.assign(new Error('wait'), { status: 429 }); return real(want); });
+        const waited = [full, r.ids(), r.at['pod-more'].textContent.trim()];
+        return { none, one, waited, failed, after: [q.state.textContent, q.ids(), q.at['pod-tabs'].on.click.length] };",
+    );
+    assert_eq!(
+        got["none"],
+        json!([
+            "Some of your shows can't be read now: 3. See \"Shows\". Try again",
+            0,
+            0
+        ])
+    );
+    assert_eq!(
+        got["one"],
+        json!([
+            "Some of your shows can't be read now: 1. See \"Shows\". Try again",
+            "ball",
+            1,
+            "New episodes"
+        ])
+    );
+    assert_eq!(
+        (&got["waited"][1], &got["waited"][2]),
+        (&json!("ball"), &got["one"][0])
+    );
+    assert_eq!(
+        (&got["failed"], &got["after"]),
+        (&json!("no network Try again"), &json!(["", "ball", 1]))
+    );
+}
+
+#[test]
+fn the_buttons_of_an_episode_know_what_is_in_the_lists() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        // The member follows a different show that says it has the same name, and has its episode 1.
+        const old = await t.episodeId('g', '1');
+        await phone.change({ library: [show('g', 'other')], favorites: [{ do: 'add', in: 'episodes', item: item(old, 'g', 'other') }] });
+        const p = await its({ feed: 'f', guid: '1', episodeTitle: 'One' });
+        const seen = [p.text().join()];
+        for (const b of ['Favorite', 'Add to queue', 'Follow']) { await p.press(b); seen.push(p.text().join() + ' | ' + p.focus()); }
+        const [library, favorites] = [await phone.read('library'), await phone.read('favorites')];
+        const names = [library.shows.map(s => s.id), library.queue.map(e => e.show), favorites.episodes.map(e => e.show)];
+        const alt = await t.episodeId('alt', '1');
+        // The feed says another name now. The list keeps the one that it has.
+        const q = await its({ show: 'new-name', feed: 'f', guid: '1' });
+        const later = q.text().join();
+        for (const b of ['Remove from favorites', 'Remove from queue', 'Stop following']) await q.press(b);
+        const left = [await phone.read('library'), await phone.read('favorites')];
+        const only = await its({ feed: 'f' });
+        return { seen, names, right: favorites.episodes[0].id === alt, later, left: [left[0].shows.length, left[0].queue.length, left[1].episodes.length], only: only.text() };",
+    );
+    let seen = [
+        "Follow,Favorite,Add to queue",
+        "Follow,Remove from favorites,Add to queue | Remove from favorites",
+        "Follow,Remove from favorites,Remove from queue | Remove from queue",
+        "Stop following,Remove from favorites,Remove from queue | Stop following",
+    ];
+    assert_eq!(got["seen"], json!(seen));
+    assert_eq!(got["names"], json!([["g", "alt"], ["alt"], ["alt", "g"]]));
+    assert_eq!(
+        (&got["right"], &got["later"]),
+        (
+            &json!(true),
+            &json!("Stop following,Remove from favorites,Remove from queue")
+        )
+    );
+    assert_eq!(
+        (&got["left"], &got["only"]),
+        (&json!([1, 0, 1]), &json!(["Follow"]))
+    );
+}
+
+#[tokio::test]
+async fn an_old_copy_says_so_and_600_a_minute_are_enough() {
+    let w = world().await;
+    let tired = "http://tired.test/feed";
+    let podcasts = w.state.0.podcasts.as_ref().unwrap();
+    podcasts.feeds.get(tired, now() - 3 * 86_400).await.unwrap();
+    let body = serde_json::json!({ "pass": pass(&w, "bob").await, "feed": tired });
+    let r = ask(&w, body.clone(), &[]).await;
+    assert!(r.body.contains("\"old\":true"), "{}", r.body);
+    let limits = w.state.limiters().await;
+    while limits.allow(n3xu5_web::ratelimit::Bucket::PodcastFeeds, "unknown") {}
+    assert_eq!(
+        ask(&w, body, &[]).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
 }

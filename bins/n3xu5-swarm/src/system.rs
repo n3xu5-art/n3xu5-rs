@@ -28,6 +28,8 @@ pub fn within<T: Send + 'static>(
 pub struct System {
     /// Until when it is good, the battery, and the cost.
     slow: Option<(Instant, Option<bool>, Option<bool>)>,
+    /// The connection has no router that we could know again, so it is probably a VPN.
+    pub vpn: bool,
 }
 
 impl System {
@@ -41,6 +43,7 @@ impl System {
             (until, on_battery, metered)
         });
         self.slow = Some((until, on_battery, metered));
+        self.vpn = interface.as_ref().is_some_and(|(i, _)| !has_router(i));
         let mobile = interface.as_ref().is_some_and(|(i, _)| is_mobile(&i.name));
         let zone = jiff::ZonedDateTime::now();
         let now = Now {
@@ -71,12 +74,17 @@ fn in_use() -> Option<(Interface, Ipv4Addr)> {
     Some((interface, ip))
 }
 
+fn has_router(i: &Interface) -> bool {
+    let named = i.gateway.as_ref().is_some_and(|g| !g.ipv4.is_empty());
+    named && !i.is_point_to_point()
+}
+
 /// The name that a network has each time: the router's own number for a normal network. A VPN has no such router, so its
 /// name and our address in it count. Nothing of this leaves the computer.
 fn network(i: &Interface, ip: Ipv4Addr) -> Option<Network> {
     let label = i.friendly_name.clone().unwrap_or_else(|| i.name.clone());
     let id = match &i.gateway {
-        Some(router) if !router.ipv4.is_empty() && !i.is_point_to_point() => {
+        Some(router) if has_router(i) => {
             // The system does not know the router yet: look again in a moment.
             if router.mac_addr == netdev::MacAddr::zero() {
                 return None;

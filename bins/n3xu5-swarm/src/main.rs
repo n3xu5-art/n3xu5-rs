@@ -36,8 +36,15 @@ fn main() -> ExitCode {
             Some(path) => println!("{}", path.display()),
             None => return ExitCode::FAILURE,
         },
-        // What the node would see of this computer. It stays here.
-        ["look"] => println!("{:#?}", system::System::default().look()),
+        // What the node would see of this computer, for the window. It stays here.
+        ["look"] => {
+            let mut system = system::System::default();
+            let (now, _) = system.look();
+            println!(
+                "{}",
+                serde_json::json!({ "network": now.network, "vpn": system.vpn })
+            );
+        }
         ["work"] => return work(),
         _ => {
             eprintln!("usage: n3xu5-swarm stay | get <name> | look | --version");

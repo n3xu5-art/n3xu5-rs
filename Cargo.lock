@@ -4044,6 +4044,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "n3xu5-swarm-window"
+version = "0.0.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "egui_kittest",
+ "jiff",
+ "n3xu5-core",
+ "n3xu5-swarm-base",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "n3xu5-web"
 version = "0.0.0"
 dependencies = [

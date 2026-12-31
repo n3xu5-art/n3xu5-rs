@@ -126,7 +126,7 @@ home() { # <a or b> <command…>
 mkfifo "$T/app" "$T/open"
 exec 8<>"$T/open"
 get() { home b get "$FILE" <&8; } # an app keeps the input open
-network() { home "$1" look | sed -n 's/^ *id: "\(.*\)",/\1/p'; }
+network() { home "$1" look | jq -r '.network.id // empty'; }
 choose() { # <a or b> <network> <the switch>: what the window writes
   echo "{\"$3\":true,\"speed\":80000,\"networks\":[{\"id\":\"$2\",\"name\":\"x\"}]}" >"$T/$1/settings.json"
 }

@@ -28,7 +28,7 @@ turn=()
 rc=$?
 # Who read the WORKFLOW §3 changes (critique ruling 21). Here, not in `just check`: OpenCode runs that.
 scripts/review-check.sh >>"$log" 2>&1 || { [ "$rc" = 0 ] && rc=1; }
-grep -a -E "Summary \[|parity skipped|^parity:|passed, [0-9]+ failed|ROUTES-RS.md is|advisories (ok|FAILED)|^review:|^dependency trees|desktop-only|tree (grew|matches|shrank)|^scenarios" "$log" | sed 's/^ */  /'
+grep -a -E "Summary \[|parity skipped|^parity:|passed, [0-9]+ failed|ROUTES-RS.md is|advisories (ok|FAILED)|^review:|^dependency trees|desktop-only|tree (grew|matches|shrank)|^scenarios|^test: " "$log" | sed 's/^ */  /'
 if [ "$rc" = 0 ]; then
   echo "GATE PASS"
 else

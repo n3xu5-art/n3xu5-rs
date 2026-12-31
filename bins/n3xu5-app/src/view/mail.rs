@@ -385,7 +385,7 @@ fn attached(ui: &mut Ui, files: &mut Vec<PathBuf>) {
 
 fn write(app: &mut App, ui: &mut Ui) {
     let mut focus = std::mem::take(&mut app.focus);
-    let sending = app.sending;
+    let (sending, formats) = (app.sending, app.formats());
     let (mut check, mut send, mut discard, mut attach) = (false, false, false, false);
     let Some(w) = &mut app.mail.writing else {
         return;
@@ -406,9 +406,28 @@ fn write(app: &mut App, ui: &mut Ui) {
             None => dim(ui, "The app checks if a message to this address is encrypted."),
         });
         field(ui, words::SUBJECT, &mut w.subject);
+        if formats {
+        ui.horizontal(|ui| {
+            let mut on = !w.plain;
+            ui.checkbox(&mut on, words::FORMAT_MARKDOWN);
+            w.plain = !on;
+            w.preview &= on;
+            if on && ui.selectable_label(w.preview, words::PREVIEW).clicked() {
+                w.preview = !w.preview;
+            }
+        });
+        }
         let label = ui.label(words::MESSAGE);
         let below = 44.0 + if w.files.is_empty() { 0.0 } else { 38.0 };
         let room = ui.available_size() - vec2(0.0, below);
+        if w.preview {
+            ui.allocate_ui(room, |ui| {
+                ScrollArea::vertical()
+                    .id_salt("preview")
+                    .auto_shrink(false)
+                    .show(ui, |ui| markdown::show(ui, &w.body));
+            });
+        } else {
         let id = ui.make_persistent_id("message");
         let edit = TextEdit::multiline(&mut w.body)
             .id(id)
@@ -426,6 +445,7 @@ fn write(app: &mut App, ui: &mut Ui) {
         if body.has_focus() {
             let keys = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
             send |= ui.input_mut(|i| i.consume_shortcut(&keys));
+        }
         }
         attached(ui, &mut w.files);
         ui.horizontal(|ui| {

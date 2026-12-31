@@ -49,7 +49,7 @@ request, or a short row of them.
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a message from the app. Done. | app |
-| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar, Markdown in a message: done. Then oldest first, and Markdown while you write. | app |
+| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar, Markdown in a message: done. Oldest first: done. Then Markdown while you write. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen, and a bar and a stop for uploads. Done. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). Then the sealed events in the same month. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
@@ -124,8 +124,8 @@ Until W-12, a member who writes or reads such text must use the website.
 |---|---|---|---|---|---|
 | The list | sender, subject and the member's own time; 50 on a page | sender, subject and local time; older ones by a button | same | | `/mail` `/api/mail/list` `Ask::Letters` |
 | Search | senders and subjects, in the newest 200 and then older ones by a button; needs scripts, because only the browser can open them | senders and subjects | same | | |
-| Only unread | a tab with a number | a box to tick, the number is on the tab "Mail" | same | | |
-| Oldest first | yes | no | gap | W-7 | |
+| Only unread | a tab with a number | the same; the number is also in the menu | same | | |
+| Oldest first | yes | yes; the app gets the whole list for it | same | | |
 | Read a message | opens beside the list; on a small screen, or with scripts off, not beside it | opens beside the list | same | | `/api/mail/obj` `/api/mail/read` `Ask::Letter` |
 | Markdown in a message | "render markdown" shows it | the same; a link also shows its address | same | | |
 | Links in a message | in the text, with the whole address | a list of links under the message, with the whole address | same | | `Ask::Link` |
@@ -165,7 +165,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Trash, restore | yes, 30 days | yes, 30 days | same | | `/api/files/del` `/api/drive/trash` `/api/drive/restore` `Ask::Trash` `Ask::Restore` |
 | Undo after trash | yes | yes | same | | |
 | Delete forever, empty the trash | yes, after a question | the same | same | | `/api/files/purge` `/api/drive/purge` `Ask::Purge` |
-| Shared files | share, people, leave, stop | none | gap | W-10 | `/api/groups` `/api/groups/pubkey` `/api/groups/{id}` `/api/groups/{id}/delete` `/api/groups/{id}/files` `/api/groups/{id}/files/{file}` `/api/groups/{id}/folders` `/api/groups/{id}/leave` `/api/groups/{id}/members` `/api/groups/{id}/members/remove` `/api/groups/{id}/move` `/api/groups/{id}/name` `/api/groups/{id}/purge` `/api/groups/{id}/rename` `/api/groups/{id}/restore` `/api/groups/{id}/trash` `/api/groups/{id}/tree` |
+| Shared files | share, people, leave, stop | "shared files" opens them in the browser | gap | W-10 | `/api/groups` `/api/groups/pubkey` `/api/groups/{id}` `/api/groups/{id}/delete` `/api/groups/{id}/files` `/api/groups/{id}/files/{file}` `/api/groups/{id}/folders` `/api/groups/{id}/leave` `/api/groups/{id}/members` `/api/groups/{id}/members/remove` `/api/groups/{id}/move` `/api/groups/{id}/name` `/api/groups/{id}/purge` `/api/groups/{id}/rename` `/api/groups/{id}/restore` `/api/groups/{id}/trash` `/api/groups/{id}/tree` |
 
 ### 3.6 Only in the app, on purpose
 
@@ -182,7 +182,7 @@ Until W-12, a member who writes or reads such text must use the website.
 |---|---|---|---|---|---|
 | Posts of a group | yes | none | on purpose | the group pages are web pages; the app opens them | `/api/groups/{id}/posts` `/api/groups/{id}/posts/{post}/delete` |
 | Podcasts | in work (`PODCASTS.md`) | none | on purpose | not part of daily mail, calendar and files. Look again when it is live | |
-| Apps, games, learn, news, chat, support, admin | yes | none | on purpose | they are places of their own, and a browser opens them | |
+| Apps, games, learn, news, chat, support, admin | yes | none | on purpose | they are places of their own, and a browser opens them. The app has what a person does each day: mail, calendar and files. Look at chat again when W-10 is done, because it uses the same keys of a group | |
 
 ## 4. The check
 

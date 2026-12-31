@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use egui::{
-    Align, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui, vec2,
+    Align, Button, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui,
+    vec2,
 };
 use n3xu5_core::words::{self, size};
 use n3xu5_member::{Gone, Item};
@@ -24,24 +25,15 @@ pub fn new_folder(app: &mut App) {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
-    Panel::bottom("space").show(ui, |ui| {
-        synced(app, ui);
-        if let Some(d) = &app.files.drive {
-            let used = (d.used as f64 / d.quota.max(1) as f64) as f32;
-            let text = format!("{} of {} used", size(d.used), size(d.quota));
-            ui.horizontal(|ui| {
-                ui.label(dim(ui, &text));
-                ui.add(
-                    ProgressBar::new(used)
-                        .desired_width(180.0)
-                        .desired_height(8.0),
-                );
-            });
-        }
-    });
+    if app.files.sync.is_some() {
+        Panel::bottom("sync").show(ui, |ui| synced(app, ui));
+    }
+    Panel::left("places")
+        .default_size(180.0)
+        .size_range(140.0..=300.0)
+        .show(ui, |ui| places(app, ui));
     CentralPanel::default().show(ui, |ui| {
         tools(app, ui);
-        way(app, ui);
         list(app, ui);
     });
     if !app.files.in_trash {
@@ -53,6 +45,63 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     naming(app, ui);
     moving(app, ui);
     purging(app, ui);
+}
+
+/// The list at the side, as on the website.
+fn places(app: &mut App, ui: &mut Ui) {
+    ui.add_space(4.0);
+    ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
+        let new = Button::new(words::NEW).fill(look::of(ui).accent.gamma_multiply(0.2));
+        egui::containers::menu::MenuButton::from_button(new).ui(ui, |ui| {
+            if ui.button(words::NEW_FOLDER).clicked() {
+                app.files.in_trash = false;
+                new_folder(app);
+            }
+            if ui.button(words::UPLOAD_FILES).clicked() {
+                app.files.in_trash = false;
+                app.ask(Ask::ChooseFiles(app.files.folder));
+            }
+            if ui.button(words::UPLOAD_FOLDER).clicked() {
+                app.files.in_trash = false;
+                app.ask(Ask::ChooseFolder(app.files.folder));
+            }
+            if app.files.sync.is_none()
+                && ui
+                    .button("sync this folder")
+                    .on_hover_text("Keep a folder on this computer the same as this one")
+                    .clicked()
+            {
+                app.files.in_trash = false;
+                app.ask(Ask::ChooseSync(app.files.folder));
+            }
+        });
+        ui.add_space(8.0);
+        let trash = app.files.in_trash;
+        if ui.selectable_label(!trash, words::MY_DRIVE).clicked() {
+            app.files.in_trash = false;
+            app.files.folder = None;
+            app.files.find.clear();
+        }
+        if ui
+            .selectable_label(false, words::SHARED_FILES)
+            .on_hover_text("Opens your shared files in your browser")
+            .clicked()
+        {
+            app.ask(Ask::Page("/drive#shared"));
+        }
+        if ui.selectable_label(trash, words::TRASH).clicked() {
+            app.files.in_trash = true;
+            app.files.find.clear();
+        }
+        let Some(d) = &app.files.drive else { return };
+        let used = (d.used as f64 / d.quota.max(1) as f64) as f32;
+        ui.add_space(8.0);
+        ui.label(dim(
+            ui,
+            format!("{} of {} used", size(d.used), size(d.quota)),
+        ));
+        ui.add(ProgressBar::new(used).desired_height(8.0));
+    });
 }
 
 /// How the synced folder is, and what the member has to decide.
@@ -141,45 +190,23 @@ fn size_of(bytes: u64) -> String {
 
 fn tools(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
-        if app.files.in_trash {
-            if ui.button(words::MY_DRIVE).clicked() {
-                app.files.in_trash = false;
-            }
-            let any = app.files.drive.as_ref().is_some_and(|d| {
-                d.files.iter().any(|f| f.trashed) || d.folders.iter().any(|f| f.trashed)
-            });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let width = (ui.available_width() / 2.0).clamp(80.0, 220.0);
+            search(ui, words::SEARCH_FILES, &mut app.files.find, width);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| way(app, ui));
+        });
+    });
+    if app.files.in_trash {
+        let any = app.files.drive.as_ref().is_some_and(|d| {
+            d.files.iter().any(|f| f.trashed) || d.folders.iter().any(|f| f.trashed)
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(dim(ui, words::KEPT_30_DAYS));
             if any && ui.button(words::EMPTY_TRASH).clicked() {
                 app.files.purging = Some(None);
             }
-            ui.label(dim(ui, words::KEPT_30_DAYS));
-        } else {
-            if main_button(ui, words::UPLOAD_FILES).clicked() {
-                app.ask(Ask::ChooseFiles(app.files.folder));
-            }
-            if ui.button(words::UPLOAD_FOLDER).clicked() {
-                app.ask(Ask::ChooseFolder(app.files.folder));
-            }
-            if ui.button(words::NEW_FOLDER).clicked() {
-                new_folder(app);
-            }
-            if app.files.sync.is_none()
-                && ui
-                    .button("sync this folder")
-                    .on_hover_text("Keep a folder on this computer the same as this one")
-                    .clicked()
-            {
-                app.ask(Ask::ChooseSync(app.files.folder));
-            }
-            if ui.button(words::TRASH).clicked() {
-                app.files.in_trash = true;
-                app.files.find.clear();
-            }
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let width = ui.available_width().clamp(80.0, 220.0);
-            search(ui, words::SEARCH_FILES, &mut app.files.find, width);
         });
-    });
+    }
 }
 
 /// Where this folder is, each step a way back.
@@ -210,6 +237,13 @@ fn way(app: &mut App, ui: &mut Ui) {
 }
 
 const HEIGHT: f32 = 36.0;
+const SIZES: f32 = 90.0;
+const DAYS: f32 = 110.0;
+
+/// The room for the buttons of a row.
+fn menu(in_trash: bool) -> f32 {
+    if in_trash { 240.0 } else { 84.0 }
+}
 
 /// What a line needs, whether it's a folder or a file.
 struct Line {
@@ -272,6 +306,7 @@ fn list(app: &mut App, ui: &mut Ui) {
             },
         }))
         .collect();
+    heads(ui, app.files.in_trash);
     let mut what = None;
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical()
@@ -305,25 +340,35 @@ fn list(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// The names of the columns, as on the website.
+fn heads(ui: &mut Ui, in_trash: bool) {
+    let wide = vec2(ui.available_width() - menu(in_trash), 20.0);
+    let (rect, _) = ui.allocate_exact_size(wide, egui::Sense::hover());
+    let rect = rect.shrink2(vec2(8.0, 0.0));
+    let head = |text: &str| RichText::new(text).small().color(look::of(ui).accent);
+    let (name, day, size) = (head(words::NAME), head(words::MODIFIED), head(words::SIZE));
+    line(ui, rect.min + vec2(28.0, 0.0), 100.0, name);
+    line_to(ui, rect.right_top() - vec2(SIZES, 0.0), DAYS - 8.0, day);
+    line_to(ui, rect.right_top(), SIZES - 8.0, size);
+}
+
 fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
     let mut what = None;
     let folder = l.folder;
     let kind = if folder { "Folder" } else { "File" };
     ui.horizontal(|ui| {
-        let menu = if in_trash { 240.0 } else { 84.0 };
-        ui.allocate_ui(vec2(ui.available_width() - menu, HEIGHT), |ui| {
-            let says = [kind, l.name.as_str(), &l.size, &l.day];
+        ui.allocate_ui(vec2(ui.available_width() - menu(in_trash), HEIGHT), |ui| {
+            let says = [kind, l.name.as_str(), &l.day, &l.size];
             let said: Vec<&str> = says.into_iter().filter(|s| !s.is_empty()).collect();
             let r = row(ui, HEIGHT, false, &said.join(". "));
             let rect = r.rect.shrink2(vec2(8.0, 8.0));
-            let (sizes, days) = (90.0, 110.0);
             icon(ui, rect.left_center() + vec2(9.0, 0.0), folder);
             let name = RichText::new(&l.name);
             let at = rect.min + vec2(28.0, 0.0);
-            line(ui, at, rect.width() - 28.0 - sizes - days, name);
-            let at = rect.right_top() - vec2(days, 0.0);
-            line_to(ui, at, sizes - 8.0, dim(ui, &l.size));
-            line_to(ui, rect.right_top(), days - 8.0, dim(ui, &l.day));
+            line(ui, at, rect.width() - 28.0 - SIZES - DAYS, name);
+            let at = rect.right_top() - vec2(SIZES, 0.0);
+            line_to(ui, at, DAYS - 8.0, dim(ui, &l.day));
+            line_to(ui, rect.right_top(), SIZES - 8.0, dim(ui, &l.size));
             let hint = if folder {
                 "Opens the folder"
             } else {

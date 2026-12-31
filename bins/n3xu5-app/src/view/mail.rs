@@ -2,12 +2,13 @@
 
 use std::path::PathBuf;
 
-use egui::{CentralPanel, Panel, RichText, ScrollArea, TextEdit, Ui, vec2};
+use egui::{Button, CentralPanel, Panel, RichText, ScrollArea, TextEdit, Ui, vec2};
 use n3xu5_core::words::{self, size};
 use n3xu5_member::{Letter, MailAct, MailFolder, address_of, civil, name_of};
 
 use super::{
-    ALL, dim, field, focus_first, line, line_to, main_button, markdown, row, search, with_clipboard,
+    ALL, dim, field, focus_first, line, line_to, main_button, markdown, row, search, tab,
+    with_clipboard,
 };
 use crate::app::App;
 use crate::look;
@@ -41,25 +42,50 @@ fn list(app: &mut App, ui: &mut Ui) {
         if main_button(ui, name).clicked() {
             app.write();
         }
-        for (folder, name) in [
-            (MailFolder::Inbox, words::INBOX),
-            (MailFolder::Trash, words::TRASH),
+    });
+    ui.horizontal_wrapped(|ui| {
+        let unread = match app.unread() {
+            0 => words::UNREAD.to_string(),
+            n => format!("{} ({n})", words::UNREAD),
+        };
+        let (inbox, trash) = (MailFolder::Inbox, MailFolder::Trash);
+        for (folder, only_unread, name) in [
+            (inbox, false, words::INBOX),
+            (inbox, true, unread.as_str()),
+            (trash, false, words::TRASH),
         ] {
-            if ui
-                .selectable_label(app.mail.folder == folder, name)
-                .clicked()
-            {
+            let on = (app.mail.folder, app.mail.only_unread) == (folder, only_unread);
+            if tab(ui, on, name).clicked() {
+                app.mail.only_unread = only_unread;
                 app.open_mail_folder(folder);
             }
+        }
+        let name = if app.mail.oldest {
+            words::OLDEST_FIRST
+        } else {
+            words::NEWEST_FIRST
+        };
+        if tab(ui, false, name).clicked() {
+            app.turn_letters();
         }
     });
     let width = ui.available_width();
     search(ui, words::SEARCH_MAIL, &mut app.mail.find, width);
-    ui.checkbox(&mut app.mail.only_unread, words::UNREAD);
     let Some(all) = app.mail.letters.as_ref().map(Vec::len) else {
         ui.label(dim(ui, "Your messages are on their way."));
         return;
     };
+    if app.mail.oldest && app.mail.more {
+        ui.label(dim(
+            ui,
+            format!("The app gets your older messages. It has {all}."),
+        ));
+        // Something stopped it.
+        if !app.mail.coming && ui.button(words::LOOK_AT_OLDER).clicked() {
+            app.older_letters();
+        }
+        return;
+    }
     let letters = app.found_letters();
     let (mut open, mut older) = (None, false);
     if letters.is_empty() {
@@ -110,13 +136,11 @@ fn list(app: &mut App, ui: &mut Ui) {
     }
 }
 
-/// What to do with the letters that have a mark. It is below the list, so the list stays in place.
+/// What to do with the letters that have a mark. The buttons are always there, as on the website,
+/// and the count is below the list: so the list stays in its place.
 fn picked(app: &mut App, ui: &mut Ui, shown: &[Letter]) {
     let on = |l: &&Letter| app.mail.picked.contains(&l.id);
     let ids: Vec<i64> = shown.iter().filter(on).map(|l| l.id).collect();
-    if ids.is_empty() {
-        return;
-    }
     let acts: &[_] = match app.mail.folder {
         MailFolder::Trash => &[(words::RESTORE, MailAct::Restore)],
         MailFolder::Inbox => &[
@@ -125,22 +149,31 @@ fn picked(app: &mut App, ui: &mut Ui, shown: &[Letter]) {
             (words::MOVE_TO_TRASH, MailAct::Trash),
         ],
     };
+    let count = format!("{} selected", ids.len());
+    ui.horizontal_wrapped(|ui| {
+        for (name, act) in acts {
+            let r = ui.add_enabled(!ids.is_empty(), Button::new(*name));
+            // The open message has buttons with the same words.
+            let says = format!("{name}, {count}");
+            ui.ctx()
+                .accesskit_node_builder(r.id, |node| node.set_label(says));
+            if r.clicked() {
+                app.mark(ids.clone(), *act);
+            }
+        }
+    });
+    if ids.is_empty() {
+        return;
+    }
     Panel::bottom("picked").show(ui, |ui| {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label(format!("{} selected", ids.len()));
+            ui.label(count);
             if ids.len() < shown.len() && ui.button("select all").clicked() {
                 app.mail.picked.extend(shown.iter().map(|l| l.id));
             }
             if ui.button("select none").clicked() {
                 app.mail.picked.clear();
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            for (name, act) in acts {
-                if ui.button(*name).clicked() {
-                    app.mark(ids.clone(), *act);
-                }
             }
         });
         ui.add_space(4.0);

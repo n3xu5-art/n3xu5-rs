@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bytes::Bytes;
+use n3xu5_core::words;
 use serde_json::{Map, Value, json as j};
 
 use super::App;
@@ -47,9 +48,9 @@ async fn module() -> Response {
 
 const SHELL: &str = "<noscript><style>#drive{display:none}</style></noscript><div class=\"drive\" id=\"drive\">
 <aside class=\"drive-side\">
-<div class=\"drive-new\"><button id=\"new-btn\" type=\"button\" aria-haspopup=\"true\" aria-expanded=\"false\">+ new</button>
+<div class=\"drive-new\"><button id=\"new-btn\" type=\"button\" aria-haspopup=\"true\" aria-expanded=\"false\">{new}</button>
 </div>
-<nav aria-label=\"drive\"><a href=\"#\" id=\"go-root\">my drive</a><a href=\"#\" id=\"go-shared\">shared files</a><a href=\"#\" id=\"go-trash\">trash</a></nav>
+<nav aria-label=\"drive\"><a href=\"#\" id=\"go-root\">{mine}</a><a href=\"#\" id=\"go-shared\">{shared}</a><a href=\"#\" id=\"go-trash\">{trash}</a></nav>
 <p id=\"drive-used\" class=\"hint\"></p>
 </aside>
 <section class=\"drive-main\" id=\"drive-main\" aria-label=\"files\">
@@ -78,9 +79,14 @@ async fn page(app: App, State(state): State<AppState>) -> Response {
     let (office, csp) = super::files::office_panel(&state, app.site.domain(), sess, true)
         .unwrap_or_else(|| (String::new(), crate::headers::PAGE_CSP.to_string()));
     let body = format!(
-        "<style>.wrap{{max-width:980px}}</style><h1 class=\"drive-title\">drive</h1>{unlock}{office}{SHELL}
+        "<style>.wrap{{max-width:980px}}</style><h1 class=\"drive-title\">drive</h1>{unlock}{office}{shell}
 <script src=\"/drive.mjs\" type=\"module\" id=\"drive-module\" data-max-upload=\"{most}\"></script>",
         unlock = super::unlock_panel(sess),
+        shell = SHELL
+            .replace("{new}", words::NEW)
+            .replace("{mine}", words::MY_DRIVE)
+            .replace("{shared}", words::SHARED_FILES)
+            .replace("{trash}", words::TRASH),
         most = state.0.config.limits.files.max_upload_bytes,
     );
     let mut response = super::doc("drive", &body, StatusCode::OK, Some(sess), "");

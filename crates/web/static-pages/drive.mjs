@@ -280,9 +280,9 @@ function renderCrumbs() {
     if (folder !== undefined) dropTarget(a, folder);
     return a;
   };
-  if (source.shared && view !== 'shared') parts.push(link('shared files', acting(showShared)), ' / ');
+  if (source.shared && view !== 'shared') parts.push(link(w.SHARED_FILES, acting(showShared)), ' / ');
   if (view === 'shared') {
-    parts.push(el('span', { textContent: 'shared files' }));
+    parts.push(el('span', { textContent: w.SHARED_FILES }));
   } else {
     const rootName = source.shared ? source.name : w.MY_DRIVE;
     const chain = [];
@@ -502,7 +502,7 @@ function render() {
     }));
     return;
   }
-  const head = el('tr', {}, ...[w.NAME, view === 'trash' ? 'deleted' : 'modified', 'size', ''].map((t) => el('th', { scope: 'col', textContent: t })));
+  const head = el('tr', {}, ...[w.NAME, view === 'trash' ? 'deleted' : w.MODIFIED, w.SIZE, ''].map((t) => el('th', { scope: 'col', textContent: t })));
   const table = el('table', { className: 'drive-table' }, head, ...rowsFolders.map((f) => row(f, 'folder')), ...rowsFiles.map((f) => row(f, 'file')));
   const parts = [table];
   if (view === 'trash') {
@@ -832,6 +832,8 @@ if (starting) {
   const row = sharedRows.find((r) => r.id === Number(asked[1]));
   if (row) await openShared(row);
   else { view = 'shared'; render(); }
+} else if (location.hash === '#shared') {
+  await showShared();
 } else {
   await load();
 }

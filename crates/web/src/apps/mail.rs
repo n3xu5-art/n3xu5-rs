@@ -619,7 +619,7 @@ async fn inbox(
   <a href=\"{l_inbox}\"{on_inbox}>{inbox}</a>
   <a href=\"{l_unread}\"{on_unread}>{w_unread}{unread_n}</a>
   <a href=\"{l_trash}\"{on_trash}>{w_trash}{trash_n}</a>
-  <a href=\"{l_sort}\">sort: {sort_label}</a>
+  <a href=\"{l_sort}\">{sort_label}</a>
 </nav>
 {unlock}
 <div id=\"mail\"><div id=\"mail-list\">{search}{empty}{table}</div>
@@ -658,9 +658,9 @@ async fn inbox(
             Some(String::new())
         ),
         sort_label = if oldest {
-            "oldest first"
+            words::OLDEST_FIRST
         } else {
-            "newest first"
+            words::NEWEST_FIRST
         },
         search = if js && !rows.is_empty() {
             "<div id=\"mail-find\" data-trash=\"{t}\" data-unread=\"{u}\" hidden><input type=\"search\" id=\"mail-search\" aria-label=\"{s}\" placeholder=\"{s}\"><p class=\"hint\" id=\"mail-found\" role=\"status\"></p><button type=\"button\" id=\"mail-older\" hidden>{older}</button></div>"

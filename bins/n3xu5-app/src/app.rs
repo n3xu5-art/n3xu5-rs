@@ -71,9 +71,13 @@ pub struct Mail {
     pub folder: MailFolder,
     /// Older letters are at the server, not here yet.
     pub more: bool,
+    /// A page of older ones is on its way.
+    pub coming: bool,
     pub letters: Option<Vec<Letter>>,
     pub find: String,
     pub only_unread: bool,
+    /// The oldest is at the top. The list needs all letters for that.
+    pub oldest: bool,
     /// The letters with a mark in their box. Only those that the list shows count.
     pub picked: BTreeSet<i64>,
     pub chosen: Option<i64>,
@@ -570,6 +574,7 @@ impl App {
             Ask::Lock => self.leave(Screen::Locked),
             Ask::SignOut => self.leave(Screen::SignedOut),
             Ask::Letter(id) if self.mail.chosen == Some(*id) => self.close_letter(),
+            Ask::Letters(_, Some(_)) => self.mail.coming = false,
             // A letter hidden or marked before the server agreed is put back as it is there.
             Ask::Mark(..) => self.look_at_mail(),
             Ask::Upload(_, _, progress) | Ask::Download(_, progress) => {
@@ -726,7 +731,7 @@ impl App {
         if folder != self.mail.folder {
             self.mail.folder = folder;
             self.mail.letters = None;
-            self.mail.more = false;
+            (self.mail.more, self.mail.coming) = (false, false);
             self.mail.picked.clear();
             self.close_letter();
             self.look_at_mail();
@@ -735,13 +740,14 @@ impl App {
 
     pub fn older_letters(&mut self) {
         let last = self.mail.letters.iter().flatten().last().map(|l| l.id);
-        if last.is_some() && !self.busy() {
+        if last.is_some() && !std::mem::replace(&mut self.mail.coming, true) {
             self.ask(Ask::Letters(self.mail.folder, last));
         }
     }
 
     /// Put a page of letters in its place: at the end, or at the top with what was below it kept.
     fn letters_came(&mut self, page: Vec<Letter>, older: bool) {
+        self.mail.coming &= !older;
         let whole = page.len() == MAIL_PAGE;
         let have = self.mail.letters.take().unwrap_or_default();
         let (mut all, rest) = if older { (have, page) } else { (page, have) };
@@ -764,6 +770,19 @@ impl App {
             self.close_letter();
         }
         self.mail.letters = Some(all);
+        self.rest_of_letters();
+    }
+
+    /// Oldest first begins at the end of the list, so the app gets the list to its end.
+    fn rest_of_letters(&mut self) {
+        if self.mail.oldest && self.mail.more {
+            self.older_letters();
+        }
+    }
+
+    pub fn turn_letters(&mut self) {
+        self.mail.oldest = !self.mail.oldest;
+        self.rest_of_letters();
     }
 
     fn letter(&self, id: i64) -> Option<&Letter> {
@@ -780,7 +799,11 @@ impl App {
                     || l.subject.to_lowercase().contains(&find))
         };
         let all = self.mail.letters.iter().flatten();
-        all.filter(hit).cloned().collect()
+        let mut found: Vec<_> = all.filter(hit).cloned().collect();
+        if self.mail.oldest {
+            found.reverse();
+        }
+        found
     }
 
     pub fn unread(&self) -> usize {

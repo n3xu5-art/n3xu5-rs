@@ -637,7 +637,9 @@ fn many_letters_at_a_time() {
         w.get_by_label_contains(&name).click();
         settle(w);
     };
-    assert!(!says(&w, "selected"));
+    // The buttons are there, and wait for a mark.
+    press(&mut w, "mark read, 0 selected");
+    assert!(asked(&mut w).is_empty() && w.query_by_label("select none").is_none());
     pick(&mut w, "Dinner");
     assert!(says(&w, "1 selected"));
     press(&mut w, "select all");
@@ -646,25 +648,61 @@ fn many_letters_at_a_time() {
     w.state_mut().mail.find = "library".to_string();
     settle(&mut w);
     assert!(says(&w, "1 selected"));
-    press(&mut w, "mark unread");
+    press(&mut w, "mark unread, 1 selected");
     assert_eq!(names(&asked(&mut w)), ["Mark([2], Unread)"]);
     w.state_mut().mail.find.clear();
     settle(&mut w);
     assert!(says(&w, "1 selected"), "the hidden one keeps its mark");
     press(&mut w, "select all");
-    press(&mut w, "mark read");
+    press(&mut w, "mark read, 2 selected");
     assert_eq!(names(&asked(&mut w)), ["Mark([1, 2], Read)"]);
-    assert!(w.query_by_label("mail").is_some() && !says(&w, "selected"));
+    assert!(w.query_by_label("mail").is_some() && says(&w, "0 selected"));
 
     pick(&mut w, "Dinner");
     press(&mut w, "select all");
-    press(&mut w, "move to trash");
+    press(&mut w, "move to trash, 2 selected");
     let ask = asked(&mut w).remove(0);
     assert_eq!(names(std::slice::from_ref(&ask)), ["Mark([1, 2], Trash)"]);
     answer(&mut w, ask, Answer::Marked(vec![1, 2], MailAct::Trash));
     assert!(says(&w, "2 messages are in the trash.") && says(&w, "Your inbox is empty."));
     press(&mut w, "undo");
     assert_eq!(names(&asked(&mut w)), ["Mark([1, 2], Restore)"]);
+}
+
+#[test]
+fn the_oldest_letter_can_be_first() {
+    let mut w = home();
+    let page = |ids: std::ops::Range<i64>| -> Vec<Letter> {
+        ids.map(|i| letter(i, "a@b.example", "s", true)).collect()
+    };
+    let first = |w: &Window| w.state().found_letters()[0].id;
+    answer(&mut w, inbox(), Answer::Letters(page(0..200)));
+    assert_eq!(first(&w), 0);
+    asked(&mut w);
+    // It is at the end of the list, so all of the list comes, a page after a page.
+    press(&mut w, "sort: newest first");
+    assert!(says(&w, "It has 200."));
+    let next = asked(&mut w);
+    assert_eq!(names(&next), ["Letters(Inbox, Some(199))"]);
+    // A look at the newest in between does not ask a second time.
+    answer(&mut w, inbox(), Answer::Letters(page(0..200)));
+    assert!(asked(&mut w).is_empty());
+    answer(&mut w, next[0].clone(), Answer::Letters(page(200..400)));
+    let next = asked(&mut w);
+    assert_eq!(names(&next), ["Letters(Inbox, Some(399))"]);
+    // The connection stops: a button is the way on.
+    refuse(
+        &mut w,
+        next[0].clone(),
+        Trouble::Said("No connection.".into()),
+    );
+    press(&mut w, "look at older messages");
+    let next = asked(&mut w);
+    answer(&mut w, next[0].clone(), Answer::Letters(page(400..450)));
+    assert!(asked(&mut w).is_empty());
+    assert_eq!(first(&w), 449);
+    press(&mut w, "sort: oldest first");
+    assert_eq!(first(&w), 0);
 }
 
 #[test]
@@ -774,7 +812,12 @@ fn folders_open_and_the_way_back_is_there() {
     assert!(says(&w, "Nothing here yet."));
     press(&mut w, "photos");
     assert!(says(&w, "cat.jpg"));
-    press(&mut w, "my drive");
+    // In the list at the side, and in the way back.
+    let mine = w.query_all_by_label("my drive").collect::<Vec<_>>();
+    assert_eq!(mine.len(), 2);
+    mine[1].click();
+    drop(mine);
+    settle(&mut w);
     assert_eq!(w.state().files.folder, None);
 
     // A search looks in every folder.
@@ -787,6 +830,7 @@ fn folders_open_and_the_way_back_is_there() {
 fn a_folder_made_renamed_and_moved() {
     let mut w = home();
     tab(&mut w, Tab::Files);
+    press(&mut w, "+ new");
     press(&mut w, "new folder");
     w.event(egui::Event::Text("a/b".to_string()));
     w.run_steps(1);
@@ -835,8 +879,8 @@ fn a_file_in_parts_is_a_file_in_the_window() {
     answer(&mut w, Ask::Drive, Answer::Drive(drive));
     tab(&mut w, Tab::Files);
     press(&mut w, "Folder. photos");
-    assert!(says(&w, "File. film.mkv. 2.8 GB. not finished"));
-    press(&mut w, "File. film.mkv. 2.8 GB. not finished");
+    assert!(says(&w, "File. film.mkv. not finished. 2.8 GB"));
+    press(&mut w, "File. film.mkv. not finished. 2.8 GB");
     assert!(
         matches!(&asked(&mut w)[..], [Ask::Download(f, _)] if f.item() == Item::Folder(10)),
         "a press downloads it and does not open a folder"
@@ -853,6 +897,7 @@ fn a_synced_folder_says_how_it_is_and_asks_before_many_deletions() {
     let mut w = home();
     tab(&mut w, Tab::Files);
     press(&mut w, "Folder. photos");
+    press(&mut w, "+ new");
     press(&mut w, "sync this folder");
     let ask = asked(&mut w).remove(0);
     assert!(matches!(ask, Ask::ChooseSync(Some(1))));
@@ -936,6 +981,7 @@ fn the_trash_shows_a_folder_and_not_what_went_with_it() {
 fn a_folder_goes_up_a_few_files_at_a_time() {
     let mut w = home();
     tab(&mut w, Tab::Files);
+    press(&mut w, "+ new");
     press(&mut w, "upload folder");
     let ask = asked(&mut w).remove(0);
     assert_eq!(names(std::slice::from_ref(&ask)), ["ChooseFolder(None)"]);
@@ -1311,7 +1357,7 @@ fn every_tab_fits_the_smallest_window_in_both_themes() {
         w.set_size(egui::vec2(720.0, 480.0));
         for (key, name) in [
             (Key::Num2, "new event"),
-            (Key::Num3, "upload files"),
+            (Key::Num3, "+ new"),
             (Key::Num1, "compose"),
         ] {
             w.key_press_modifiers(Modifiers::COMMAND, key);

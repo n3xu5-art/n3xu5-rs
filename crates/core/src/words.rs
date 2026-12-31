@@ -38,6 +38,8 @@ words! {
     COMPOSE = "compose";
     INBOX = "inbox";
     UNREAD = "unread";
+    NEWEST_FIRST = "sort: newest first";
+    OLDEST_FIRST = "sort: oldest first";
     SEARCH_MAIL = "search senders and subjects";
     CHOOSE_A_MESSAGE = "Choose a message to read it here.";
     LOOK_AT_OLDER = "look at older messages";
@@ -68,8 +70,12 @@ words! {
     NOT_GOING = "not going";
 
     // Drive.
+    NEW = "+ new";
     MY_DRIVE = "my drive";
+    SHARED_FILES = "shared files";
     SEARCH_FILES = "search your files";
+    MODIFIED = "modified";
+    SIZE = "size";
     UPLOAD_FOLDER = "upload folder";
     NEW_FOLDER = "new folder";
     UPLOAD_FILES = "upload files";

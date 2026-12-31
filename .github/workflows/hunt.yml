@@ -38,6 +38,7 @@ jobs:
         env:
           AT_ONCE: ${{ matrix.at_once }}
         run: |
+          set +e
           rf=$(ls -t target/debug/deps/remote_files-* | grep -v '\.d$' | head -1)
           up=$(ls -t target/debug/deps/uploads-* | grep -v '\.d$' | head -1)
           rf=$PWD/$rf; up=$PWD/$up; out=$RUNNER_TEMP/out; mkdir -p "$out"; cd crates/web
@@ -49,7 +50,7 @@ jobs:
           if [ "$AT_ONCE" -lt 6 ]; then while [ $SECONDS -lt $end ]; do "$up" > "$out/u" 2>&1 || { grep -A3 panicked "$out/u" >> "$out/uploads"; }; done & fi
           wait
           echo "RESULT runs $(wc -l < "$out/count"), failed $(ls "$out" | grep -c '^bad' || true)"
-          sort "$out/said" | cut -c1-400 | uniq -c | sort -rn | head -20
+          sort "$out/said" 2>/dev/null | cut -c1-400 | uniq -c | sort -rn | head -20
           cat "$out"/bad.* 2>/dev/null | cut -c1-3000 | head -100
           sort "$out/uploads" 2>/dev/null | uniq -c | head -20
-          ! ls "$out"/bad.* 2>/dev/null
+          echo END; ! ls "$out"/bad.* 2>/dev/null

@@ -66,16 +66,17 @@ These commands change nothing. Do them as root on the server.
    docker ps -q | xargs docker inspect -f '{{.Name}} {{json .HostConfig.LogConfig.Config}}'
    ```
 
-2. Count the public IPv4 addresses in each log. The command shows only the number, and no address:
+2. Count the public addresses in each log, IPv4 and IPv6. The command shows only the number, and no address:
 
    ```bash
    for c in $(docker ps --format '{{.Names}}'); do
-     n=$(docker logs "$c" 2>&1 | grep -oE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' | grep -cvE '^(0|10|127|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.')
+     docker logs --tail 1 "$c" >/dev/null 2>&1 || { echo "$c NOT READ"; continue; }
+     n=$(docker logs "$c" 2>&1 | grep -oE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b|\b2[0-9a-f]{3}:[0-9a-f:]{4,}' | grep -cvE '^(0|10|127|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.')
      echo "$c $n"
    done
    ```
 
-   A version number with four parts counts too. If a number is not zero, look at some lines of that log.
+   `NOT READ` is not a zero: Docker cannot read that log. A version number with four parts counts too. If a number is not zero, look at some lines of that log.
 3. See the size and the limits of the system log:
 
    ```bash

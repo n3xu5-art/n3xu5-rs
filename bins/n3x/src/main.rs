@@ -238,6 +238,12 @@ enum MailBridgeCmd {
 
 #[derive(Subcommand)]
 enum UserCmd {
+    /// List the members whose handle is on the list of reserved names (`crates/core/reserved-names.txt`), or looks
+    /// like one. It changes nothing: they keep their handle.
+    Reserved {
+        #[arg(long)]
+        db: PathBuf,
+    },
     /// Add a member. The password is read from the terminal (not echoed), twice.
     Add {
         /// The n3xu5d database (`<data_dir>/n3xu5.db`).
@@ -327,6 +333,9 @@ fn main() -> ExitCode {
         Cmd::User {
             cmd: UserCmd::Add { db, handle, role },
         } => admin::user_add(&db, &handle, &role).map(|()| true),
+        Cmd::User {
+            cmd: UserCmd::Reserved { db },
+        } => admin::user_reserved(&db).map(|()| true),
         Cmd::Oidc {
             cmd: OidcCmd::Keygen { out },
         } => admin::keygen(&out).map(|()| true),

@@ -737,9 +737,9 @@ async fn list_page(state: &AppState, sess: &Session, note: &str) -> Result<Respo
 {note}{games}
 <h2>A new game</h2>
 <form method=\"post\" action=\"{PATH}\">
-<label for=\"game\">Game</label><select id=\"game\" name=\"game\">{options}</select>
-<label for=\"seats\">Players, with the computer in any seat your friends leave empty</label><select id=\"seats\" name=\"seats\">{counts}</select>
-<p><button>Set it up</button></p>
+<label for=\"game\">game</label><select id=\"game\" name=\"game\">{options}</select>
+<label for=\"seats\">players, with the computer in any seat your friends leave empty</label><select id=\"seats\" name=\"seats\">{counts}</select>
+<p><button>set it up</button></p>
 </form>
 <p class=\"hint\">You'll get a link to send to whoever you want to play. Only the players can see a game. It's deleted a while after it ends. <a href=\"/games\">All games</a></p>",
         games = if items.is_empty() {
@@ -925,7 +925,7 @@ fn door(room: &Room, sess: &Session, note: &str) -> Response {
             "<p>Every seat is taken.</p>".to_string()
         } else {
             format!(
-                "<form method=\"post\" action=\"{}\"><p><button name=\"do\" value=\"join\">Take a seat</button></p></form>",
+                "<form method=\"post\" action=\"{}\"><p><button name=\"do\" value=\"join\">take a seat</button></p></form>",
                 room.path()
             )
         }
@@ -967,8 +967,8 @@ fn lobby(room: &Room, sess: &Session, me: &Player, link: &str, note: &str) -> Re
 <p class=\"hint\" role=\"status\" id=\"said\">Not started yet. {n} of {seats} seats taken.</p>
 <div id=\"game\" tabindex=\"-1\" data-rev=\"{rev}\">{note}<p>{title}. Here so far: {who}. {fill}</p>
 <p>Send this link to whoever you want to play. Anyone who has it can take a seat until the start.</p>
-<label for=\"link\">The link</label><input id=\"link\" readonly value=\"{link}\">
-<form method=\"post\" action=\"{path}\"><input type=\"hidden\" name=\"rev\" value=\"{rev}\">{start}<p><button name=\"do\" value=\"leave\">Leave</button></p></form>
+<label for=\"link\">the link</label><input id=\"link\" readonly value=\"{link}\">
+<form method=\"post\" action=\"{path}\"><input type=\"hidden\" name=\"rev\" value=\"{rev}\">{start}<p><button name=\"do\" value=\"leave\">leave</button></p></form>
 <p class=\"hint\"><a href=\"{path}\">look again</a> · <a href=\"{PATH}\">your games with friends</a></p></div>",
         n = room.players.len(),
         seats = room.table.seats,
@@ -1013,7 +1013,7 @@ impl News {
         }
         if !older.is_empty() {
             out.push_str(&format!(
-                "<details><summary>Earlier</summary><ol class=\"hint\">{older}</ol></details>\n"
+                "<details><summary>earlier</summary><ol class=\"hint\">{older}</ol></details>\n"
             ));
         }
         out
@@ -1061,15 +1061,15 @@ fn board<G: Hosted>(
         .collect();
     let mut switches = String::new();
     if running && me.away {
-        switches = "<p>The computer is playing for you. <button name=\"do\" value=\"back\">Take my seat back</button></p>".into();
+        switches = "<p>The computer is playing for you. <button name=\"do\" value=\"back\">take my seat back</button></p>".into();
     } else if running {
         if let Some(p) = room.waits_for().filter(|p| overdue && p.seat != me.seat) {
             switches = format!(
-                "<p>@{} hasn't moved for a while. <button name=\"do\" value=\"standin\">Let the computer play for them</button> They can take their seat back whenever they return.</p>",
+                "<p>@{} hasn't moved for a while. <button name=\"do\" value=\"standin\">let the computer play for them</button> They can take their seat back whenever they return.</p>",
                 esc(&p.handle)
             );
         }
-        switches.push_str("<details><summary>Can't play on?</summary><p><button name=\"do\" value=\"away\">Let the computer play for me</button> You can take your seat back whenever you like.</p></details>");
+        switches.push_str("<details><summary>Can't play on?</summary><p><button name=\"do\" value=\"away\">let the computer play for me</button> You can take your seat back whenever you like.</p></details>");
     }
     Ok(format!(
         "<h1>{title} with friends</h1>

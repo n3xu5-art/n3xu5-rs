@@ -736,7 +736,7 @@ async fn call(
                 Ok(r) => r,
                 Err(e) => return Ok(tool_err(&e)),
             };
-            let all = calendar::occurrences(db, sess, from, to).await?;
+            let all = calendar::occurrences(db, sess, from, to, &calendar::zone_set(sess)).await?;
             let truncated = all.len() > limits.calendar.max_occurrences;
             let events: Vec<Value> = all
                 .iter()
@@ -757,7 +757,7 @@ async fn call(
                 Ok(r) => r,
                 Err(e) => return Ok(tool_err(&e)),
             };
-            let all = calendar::occurrences(db, sess, from, to).await?;
+            let all = calendar::occurrences(db, sess, from, to, &calendar::zone_set(sess)).await?;
             let (busy, free) = free_busy(&all, from, to);
             let iv = |v: &[(i64, i64)]| -> Vec<Value> {
                 v.iter()

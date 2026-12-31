@@ -85,6 +85,6 @@ that deploy it. After the deploy, send a message with a file from an outside add
 
 Write what you did, on the same day:
 
-- a deploy: in `docs/TEST-DEPLOY.md`
+- a deploy: in `docs/TEST-DEPLOY.md`, and in the line "Live now" of the next list in `docs/deploys/`
 - a change that people see: in the release notes, in `docs/deploys/<date>-release-notes.md`
 - a decision: in `tasks/00-RESTACK.md` §7, with its reason

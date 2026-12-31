@@ -9,14 +9,14 @@
 <form method="post" action="{{ action }}">
   {% if let Some(e) = error %}<p class="err" role="alert">{{ e }}</p>{% endif %}
   {% if let Some(id) = factor_id %}<input type="hidden" name="factor_id" value="{{ id }}">{% endif %}
-  <label for="code">Code</label>
+  <label for="code">code</label>
   <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" required autofocus>
-  <button type="submit">Confirm</button>
+  <button type="submit">confirm</button>
 </form>
 {% if let Some(again) = resend %}
-<form method="post" action="{{ again }}"><button type="submit">Send another code</button></form>
+<form method="post" action="{{ again }}"><button type="submit">send another code</button></form>
 <p><a href="/verify">Use another way</a></p>
 {% else %}
-<p><a href="/factors/email/new">Start again</a></p>
+<p><a href="/factors/email/new">start again</a></p>
 {% endif %}
 {% endblock %}

@@ -57,7 +57,7 @@ dpkg-deb --root-owner-group --build "$DEB" "$DIST/n3xu5-linux-$ARCH.deb"
 
 # ── AppImage ── the tool, and the part that starts the app, are each checked against the file that we know.
 fetch() { # <address> <sha256> <file>
-  curl --proto '=https' -fsSL -o "$3" "$1"
+  curl --retry 5 --retry-all-errors --proto '=https' -fsSL -o "$3" "$1"
   echo "$2  $3" | sha256sum -c -
 }
 case "$ARCH" in

@@ -579,8 +579,14 @@ async fn status(
     if let Some(kind) = super::policy::kind_of(&t.subject) {
         let result = sent(&body, "result");
         if super::results::is_result(&result) {
+            let about_a_child: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM child_reports WHERE ticket_id = ?)",
+            )
+            .bind(id)
+            .fetch_one(&db)
+            .await?;
             super::results::note(&db, id, kind, &result).await?;
-            if matches!(result.as_str(), "mistake" | "false") {
+            if about_a_child && matches!(result.as_str(), "mistake" | "false") {
                 super::notices::no_longer_quiet(&db, id).await?;
             }
             super::notices::tell_now(&state).await;

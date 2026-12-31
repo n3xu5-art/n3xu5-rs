@@ -1383,6 +1383,8 @@ async fn a_report_can_ask_for_no_notice_because_of_danger() {
     sql(&state, "DELETE FROM tickets; DELETE FROM intimate_items").await;
     assert!(notices(&state, "bob").await.is_empty());
     assert!(letters(&state).is_empty());
+    let sso = on_coop(&state, Some("bob")).get("/sso").await.body;
+    assert!(!sso.contains("There is a notice for you"), "{sso}");
     let export = "SELECT COUNT(*) FROM notices WHERE NOT silent";
     let loud: i64 = sqlx::query_scalar(export)
         .fetch_one(&state.db().await)
@@ -1399,6 +1401,72 @@ async fn a_report_can_ask_for_no_notice_because_of_danger() {
         list[0].contains("two") && list[0].contains("is removed"),
         "{list:?}"
     );
+}
+
+/// The second review of 2026-12-31, points 2 and 3: a report that names only the member, and a ticket that is deleted.
+#[tokio::test]
+async fn the_danger_box_holds_without_an_item_and_after_the_ticket() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    page(&state, "alice", "zine", "<p>1</p>", true).await;
+    for (who, where_) in [("bob", "bob"), ("alice", "https://alice.n3xu5.art/p/zine")] {
+        let id = report_with(&state, where_, "danger").await;
+        let quiet = [("do", "kept"), ("why", "permitted"), ("quiet", "1")];
+        on_coop(&state, Some("root"))
+            .post(&format!("/admin/intimate/{id}"), &quiet)
+            .await;
+        close(&state, id, "mistake").await;
+        sql(
+            &state,
+            "UPDATE tickets SET updated_at = 0, status = 'closed'",
+        )
+        .await;
+        n3xu5_web::purge::keep_less(&state.db().await, &Default::default())
+            .await
+            .unwrap();
+        assert_eq!(count(&state, "tickets").await, 0);
+        let page = format!("https://{who}.n3xu5.art/p/zine");
+        report(&state, &page).await;
+        assert!(notices(&state, who).await.is_empty(), "{who}");
+        // An admin can still take the tick away.
+        decide(&state, id, "kept", "permitted").await;
+        let list = notices(&state, who).await;
+        assert!(list.len() == 1 && list[0].contains("is hidden"), "{list:?}");
+        sql(
+            &state,
+            "UPDATE intimate_reports SET decision = 'kept', why = 'permitted', decided_at = 1",
+        )
+        .await;
+    }
+}
+
+/// The second review, point 4: a usual report that was a mistake does not end the silence of a different one.
+#[tokio::test]
+async fn a_usual_mistake_does_not_end_a_silence() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    for where_ in ["https://bob.n3xu5.art/p/zine", "bob"] {
+        on_coop(&state, None)
+            .post("/report", &[("kind", "spam"), ("where", where_)])
+            .await;
+    }
+    let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let what = format!("{bob}:zine");
+    let mut root = on_coop(&state, Some("root"));
+    for rule in ["check", "none"] {
+        root.post(
+            "/admin/ticket/1/hide",
+            &[("what", what.as_str()), ("rule", rule)],
+        )
+        .await;
+    }
+    root.post("/admin/safety", &[("show", &what)]).await;
+    let before = notices(&state, "bob").await;
+    close(&state, 2, "mistake").await;
+    assert_eq!(notices(&state, "bob").await, before);
 }
 
 /// The review of 2026-12-31, point 2: a report about a child that holds nothing, or whose hold is lifted.
@@ -1462,6 +1530,12 @@ async fn a_copy_of_the_image_in_a_quiet_report_is_quiet_too() {
     report(&state, "https://three.alice.n3xu5.art/z.gif").await;
     assert!(notices(&state, "bob").await.is_empty());
     assert!(notices(&state, "alice").await.is_empty());
+    // When the reason ends, each owner hears of their own copy.
+    decide(&state, 1, "removed", "").await;
+    for who in ["bob", "alice"] {
+        let list = notices(&state, who).await;
+        assert!(!list.is_empty(), "{who}");
+    }
 }
 
 /// Point 1: the number of a deleted site belongs to the next site, also of a different member.

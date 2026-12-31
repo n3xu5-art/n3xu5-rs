@@ -1022,14 +1022,12 @@ async fn decide(
         }
     };
     let db = state.db().await;
-    let there: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM intimate_reports WHERE ticket_id = ?")
+    let was_quiet: bool =
+        sqlx::query_scalar("SELECT quiet FROM intimate_reports WHERE ticket_id = ?")
             .bind(id)
             .fetch_optional(&db)
-            .await?;
-    if there.is_none() {
-        return Err(AppError::not_found());
-    }
+            .await?
+            .ok_or_else(AppError::not_found)?;
     super::admin_tickets::record(&db, me, &format!("{did} what report {id} names")).await?;
     // The first decision's time stays: the count says how long people waited.
     sqlx::query(
@@ -1042,7 +1040,7 @@ async fn decide(
     .bind(id)
     .execute(&db)
     .await?;
-    if field("quiet") != "1" {
+    if was_quiet && field("quiet") != "1" {
         super::notices::no_longer_quiet(&db, id).await?;
     }
     super::notices::tell_now(&state).await;

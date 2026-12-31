@@ -206,7 +206,11 @@ pub(super) async fn no_longer_quiet(db: &SqlitePool, ticket: i64) -> sqlx::Resul
     sqlx::query(
         "DELETE FROM notices WHERE silent AND EXISTS (
             SELECT 1 FROM (SELECT user_id, slug FROM intimate_items WHERE ticket_id = ?1
-                           UNION ALL SELECT user_id, slug FROM report_names WHERE ticket_id = ?1) q
+                           UNION ALL
+                           SELECT c.user_id, c.slug FROM intimate_items i
+                             JOIN intimate_items c ON c.sha256 = i.sha256 WHERE i.ticket_id = ?1
+                           UNION ALL SELECT user_id, slug FROM report_names WHERE ticket_id = ?1
+                           UNION ALL SELECT user_id, slug FROM quiet_names WHERE ticket_id = ?1) q
              WHERE q.user_id = notices.user_id AND q.slug IN (notices.slug, '*'))",
     )
     .bind(ticket)
@@ -274,7 +278,7 @@ async fn letter(state: &AppState, user: i64) -> Result<(), AppError> {
 /// Whether a member has a notice that they did not see.
 pub(super) async fn unseen(db: &SqlitePool, user: i64) -> sqlx::Result<bool> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM notices WHERE user_id = ? AND seen_at IS NULL)",
+        "SELECT EXISTS (SELECT 1 FROM notices WHERE user_id = ? AND seen_at IS NULL AND NOT silent)",
     )
     .bind(user)
     .fetch_one(db)

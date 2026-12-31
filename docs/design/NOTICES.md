@@ -39,15 +39,19 @@ image in danger. Do not send one." Nova approved it on 2026-12-31. The admin see
 
 **An admin decides so,** if they find one of these two later or if the police ask for it.
 
-In each case no other report about the same thing sends a notice, and no report about a copy of the same image does. If an
-admin takes the tick away on the ticket, the owner hears how it is then.
+In each case no other report about the same thing sends a notice. If the report names only the member, it holds for all their
+things. No report about a copy of the same image sends a notice, if the first report was an intimate report. A report of child
+abuse keeps no fingerprint of the image, so a report about a copy in a different place can send one. If an admin takes the tick
+away on the ticket, the owner hears how it is then. If nobody does, the silence stays, also after the closed ticket is deleted.
+For this we keep only whom and what the report names, not the words of the person who reported.
 
 **What we answer.** The page of the member shows that the thing is hidden after a report, as before. If they ask why they got
 no notice, an admin says only this: "We hid it after a report. We do not send a notice each time." It is true for each case.
 An admin never says that a person asked for this.
 
 **The limit.** The owner can still see that the thing is hidden, and can think of the person in the image. The box stops the
-notice and the letter, and nothing more.
+notice and the letter, and nothing more. The page of a site says the same for each reason. But after a report of child abuse we
+must keep the evidence, so that site cannot change or be deleted, and its owner can see this when they try.
 
 ## 4. How it works
 

@@ -17,6 +17,19 @@ CREATE VIEW child_reports AS
      AND NOT EXISTS (SELECT 1 FROM report_results r
                       WHERE r.ticket_id = e.ticket_id AND r.result IN ('mistake', 'false'));
 
+-- Whom and what a quiet report names, after its ticket is deleted. The words of the person who reported go with the ticket.
+CREATE TABLE quiet_names (
+  ticket_id  INTEGER NOT NULL REFERENCES intimate_reports(ticket_id) ON DELETE CASCADE,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  slug       TEXT NOT NULL,
+  PRIMARY KEY (ticket_id, user_id, slug)
+) WITHOUT ROWID;
+CREATE TRIGGER quiet_names_stay BEFORE DELETE ON tickets
+  WHEN EXISTS (SELECT 1 FROM intimate_reports r WHERE r.ticket_id = OLD.id AND r.quiet)
+BEGIN
+  INSERT OR IGNORE INTO quiet_names SELECT ticket_id, user_id, slug FROM report_names WHERE ticket_id = OLD.id;
+END;
+
 -- Things about which their owner hears nothing now. '*': nothing of theirs.
 DROP VIEW kept_quiet;
 CREATE VIEW kept_quiet AS
@@ -24,6 +37,10 @@ CREATE VIEW kept_quiet AS
    WHERE lifted_at IS NULL OR event_id IN (SELECT event_id FROM child_reports)
   UNION ALL
   SELECT n.user_id, n.slug FROM report_names n JOIN child_reports c ON c.ticket_id = n.ticket_id
+  UNION ALL
+  SELECT n.user_id, n.slug FROM intimate_reports r
+    JOIN (SELECT * FROM report_names UNION ALL SELECT * FROM quiet_names) n ON n.ticket_id = r.ticket_id
+   WHERE r.quiet
   UNION ALL
   SELECT user_id, slug FROM hidden_pages WHERE rule = 'none'
   UNION ALL
@@ -39,8 +56,11 @@ CREATE VIEW quiet_images AS
 CREATE TRIGGER notice_site_gone AFTER DELETE ON sites BEGIN
   UPDATE notices SET slug = 'gone:' || OLD.name WHERE slug = 'site:' || OLD.id;
   UPDATE OR REPLACE report_names SET slug = 'gone:' || OLD.name WHERE slug = 'site:' || OLD.id;
+  UPDATE OR REPLACE quiet_names SET slug = 'gone:' || OLD.name WHERE slug = 'site:' || OLD.id;
 END;
 CREATE TRIGGER notice_site_back AFTER INSERT ON sites BEGIN
   UPDATE OR REPLACE report_names SET slug = 'site:' || NEW.id
+   WHERE slug = 'gone:' || NEW.name AND user_id = NEW.host_user;
+  UPDATE OR REPLACE quiet_names SET slug = 'site:' || NEW.id
    WHERE slug = 'gone:' || NEW.name AND user_id = NEW.host_user;
 END;

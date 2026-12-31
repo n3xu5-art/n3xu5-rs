@@ -198,6 +198,7 @@ async fn baseline_matches_reference_schema() {
 /// Triggers migrations 0002+ add to reference tables (0038: a share goes with its object).
 const POST_BASELINE_TRIGGERS: &[(&str, &str)] = &[
     ("projects", "shares_gone_projects"),
+    ("tickets", "quiet_names_stay"),
     ("events", "shares_gone_events"),
     ("user_pages", "shares_gone_user_pages"),
     ("user_files", "shares_gone_user_files"),
@@ -286,6 +287,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "report_counts",     // 0055
     "notices",           // 0056
     "role_holders",      // 0057
+    "quiet_names",       // 0058
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

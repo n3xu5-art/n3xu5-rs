@@ -23,7 +23,7 @@ async fn the_policies_are_readable_signed_out() {
     let mut guest = on_coop(&state, None);
     let terms = guest.get("/terms").await;
     assert_eq!(terms.status, StatusCode::OK);
-    assert!(terms.body.contains("<h1>terms</h1>") && terms.body.contains("least 16"));
+    assert!(terms.body.contains("<h1>terms</h1>") && terms.body.contains("be 16 or older"));
     let privacy = guest.get("/privacy").await;
     assert_eq!(privacy.status, StatusCode::OK);
     assert!(privacy.body.contains("keep no access logs"));

@@ -71,7 +71,13 @@ To make sure that the stick is good, take it out, put it in again, and run `gpg 
 deploy/packages/start.sh
 ```
 
-It looks first at the DNS name, the box, the main sites, the Caddyfile and the names of the members. If something is not as it must be, it
+The box needs `rsync`, because `publish.sh` sends the files with it. If the box does not have it:
+
+```bash
+ssh n3xu5-box 'apt-get update && apt-get install -y rsync'
+```
+
+The script looks first at the DNS name, the tools on the box, the main sites, the Caddyfile and the names of the members. If something is not as it must be, it
 stops and changes nothing. Then it starts one container, keeps a copy of the Caddyfile with the date, adds our block, and looks at the sites
 again. If a check fails, it puts all back. The last line must start with `ON:`.
 

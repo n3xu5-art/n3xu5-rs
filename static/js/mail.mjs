@@ -1,14 +1,19 @@
 import { decrypt, readMessage } from '/openpgp.min.mjs';
 import { renderMarkdown } from '/md.mjs';
+import { showTimes } from '/datefmt.mjs';
 import { whenUnlocked } from '/unlock.mjs';
+import { NO_SUBJECT, RENDER_MARKDOWN, SAVE, SHOW_PLAIN_TEXT, splitLinks } from '/words.mjs';
 const unlocked = [];   // the data private key, once the shared unlock prompt (/unlock.mjs) opens it
+const mail = document.getElementById('mail');
 const msgRead = document.getElementById('msg-read');
 const msgSubj = document.getElementById('msg-subj');
 const msgMeta = document.getElementById('msg-meta');
 const msgBody = document.getElementById('msg-body');
-whenUnlocked().then(async dataKey => {
+const ready = whenUnlocked().then(async dataKey => {
   unlocked.push(dataKey);
   const dr = await decryptList();
+  if (find) find.hidden = false;
+  if (listed) mail.className = 'open'; // From here a message opens in the page: beside the list, or in its place.
   const note = document.getElementById('unlock');
   if (note && dr.total && dr.ok < dr.total) {
     const p = document.createElement('p');
@@ -17,11 +22,10 @@ whenUnlocked().then(async dataKey => {
     note.appendChild(p);
   }
 });
-async function decryptMeta(encB64) {
-  if (!encB64 || !unlocked.length) return null;
+const decryptMeta = (encB64) => openMeta(encB64 && new TextDecoder().decode(Uint8Array.from(atob(encB64), c => c.charCodeAt(0))));
+async function openMeta(armored) {
+  if (!armored || !unlocked.length) return null;
   try {
-    const bytes = Uint8Array.from(atob(encB64), c => c.charCodeAt(0));
-    const armored = new TextDecoder().decode(bytes);
     const msg = await decrypt({ message: await readMessage({ armoredMessage: armored }), decryptionKeys: unlocked });
     return JSON.parse(msg.data);
   } catch { return null; }
@@ -38,21 +42,99 @@ async function decryptList() {
       if (!meta) return;
       ok++;
       tr.dataset.done = '1';
-      const cell = tr.querySelector('.subj-col');
-      const a = document.createElement('a');
-      a.href = '/mail/dl?id=' + tr.getAttribute('data-id');
-      a.textContent = meta.subject || '(no subject)';
-      const sm = document.createElement('div');
-      sm.className = 'hint';
-      sm.textContent = (meta.from || 'unknown') + ' · ' + cell.textContent;
-      cell.textContent = '';
-      cell.append(a, sm);
-      const dl = tr.querySelector('td:last-child a');
-      if (dl) dl.textContent = 'open →';
+      tr.querySelector('.subj-col').replaceChildren(nameOf(tr.getAttribute('data-id'), meta));
+      tr.querySelector('td:last-child').textContent = ''; // The name opens it now.
     }));
   }
+  const heading = document.querySelector('table.stack th:last-child');
+  if (heading && ok && ok === trs.length) heading.textContent = '';
   return { ok, total: trs.length };
 }
+// Who wrote, then what about, as in the desktop app. Both are one link.
+function nameOf(id, meta) {
+  const a = document.createElement('a');
+  a.className = 'mail-name';
+  a.href = '/mail/dl?id=' + id;
+  const from = document.createElement('strong');
+  from.dir = 'auto';
+  from.textContent = (meta.from || 'unknown').replace(/\s*<[^<>]*>$/, '').replace(/^"(.*)"$/, '$1') || meta.from;
+  const subject = document.createElement('span');
+  subject.dir = 'auto';
+  subject.textContent = meta.subject || NO_SUBJECT;
+  a.append(from, ' ', subject);
+  return a;
+}
+
+// Search. The server can't read who wrote or what about, so this opens the list here, up to 200
+// messages at a time, and looks in what is open.
+const find = document.getElementById('mail-find');
+const search = document.getElementById('mail-search');
+const foundLine = document.getElementById('mail-found');
+const older = document.getElementById('mail-older');
+const listed = document.querySelector('table.stack');
+const opened = []; // { id, read, received_at, meta }, newest first
+let more = true;
+let results = null;
+async function openMore() {
+  const q = new URLSearchParams(find.dataset.trash ? { view: 'trash' } : {});
+  if (opened.length) q.set('before', opened.at(-1).id);
+  const res = await fetch('/api/mail/list?' + q);
+  if (!res.ok) throw new Error('server error ' + res.status);
+  const rows = await res.json();
+  more = rows.length === 200;
+  for (const m of rows) opened.push({ ...m, meta: (await openMeta(m.enc_meta)) || {} });
+}
+function found() {
+  const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+  results?.remove();
+  results = null;
+  listed.hidden = words.length > 0;
+  // A box that nobody sees is not sent.
+  listed.querySelectorAll('input').forEach((i) => { i.disabled = words.length > 0; });
+  document.querySelector('.pager')?.toggleAttribute('hidden', words.length > 0);
+  older.hidden = !words.length || !more;
+  foundLine.textContent = '';
+  if (!words.length) return;
+  const hits = opened.filter((m) => (!find.dataset.unread || !m.read)
+    && words.every((w) => ((m.meta.from || '') + ' ' + (m.meta.subject || '')).toLowerCase().includes(w)));
+  foundLine.textContent = (hits.length ? hits.length + ' found' : 'nothing found') + ' in ' + (more ? 'the newest ' + opened.length : 'all ' + opened.length) + ' messages.';
+  results = listed.cloneNode(false);
+  for (const m of hits) {
+    const tr = document.createElement('tr');
+    tr.dataset.id = m.id;
+    if (!m.read) tr.className = 'unread';
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', name: 'id', value: m.id });
+    box.setAttribute('aria-label', 'select ' + (m.meta.subject || NO_SUBJECT));
+    const time = document.createElement('time');
+    time.dataset.unix = m.received_at;
+    time.dataset.short = '';
+    for (const [name, what] of [['chk', box], ['subj-col', nameOf(m.id, m.meta)], ['', time]]) {
+      const td = document.createElement('td');
+      td.className = name;
+      td.append(what);
+      tr.append(td);
+    }
+    results.append(tr);
+  }
+  showTimes(results);
+  results.hidden = false;
+  listed.after(results);
+}
+async function look(again) {
+  try {
+    if (search.value.trim() && (again || !opened.length)) {
+      foundLine.textContent = 'Opening your messages…';
+      older.disabled = true;
+      await openMore();
+    }
+    found();
+  } catch (e) { foundLine.textContent = 'The search did not work: ' + e.message; }
+  older.disabled = false;
+}
+let looking = ready; // One at a time, so no page of the list opens twice.
+search?.addEventListener('input', () => { looking = looking.then(() => look(false)); });
+older?.addEventListener('click', () => { looking = looking.then(() => look(true)); });
+
 function parseMsg(text) {
   const lines = text.split(/\r?\n/);
   let subj = '', from = '', date = '', bodyStart = 0;
@@ -65,12 +147,14 @@ function parseMsg(text) {
   return { subj, from, date, body: lines.slice(bodyStart).join('\n') };
 }
 let openId = null;
+// The line of the open message, in the search when there is one.
+const chosen = () => (results || document).querySelector('tr[data-id="' + openId + '"]');
 let curBody = '';
 const fmtBtn = document.getElementById('msg-fmt');
 const msgMd = document.getElementById('msg-md');
 function showFormat(md) {
   fmtBtn.setAttribute('aria-pressed', md ? 'true' : 'false');
-  fmtBtn.textContent = md ? 'show plain text' : 'render Markdown';
+  fmtBtn.textContent = md ? SHOW_PLAIN_TEXT : RENDER_MARKDOWN;
   msgBody.hidden = md;
   msgMd.hidden = !md;
   // renderMarkdown() escapes all input first and emits a fixed tag set, so this is safe.
@@ -80,20 +164,32 @@ fmtBtn.addEventListener('click', () => showFormat(fmtBtn.getAttribute('aria-pres
 async function openMsg(id) {
   openId = id;
   msgRead.hidden = false;
+  mail.classList.add('reading');
+  document.querySelectorAll('tr[aria-current]').forEach((tr) => tr.removeAttribute('aria-current'));
+  chosen()?.setAttribute('aria-current', 'true');
   msgSubj.textContent = 'loading...';
   msgMeta.textContent = '';
   msgBody.textContent = '';
-  msgRead.scrollIntoView({ block: 'start' });
-  msgRead.focus();
+  msgRead.focus({ preventScroll: true });
+  if (msgRead.getBoundingClientRect().top < 0) msgRead.scrollIntoView({ block: 'start' });
   try {
     const res = await fetch('/api/mail/obj?id=' + encodeURIComponent(id));
     if (!res.ok) throw new Error(res.status === 410 ? 'the stored message is missing (410)' : res.status === 404 ? 'message not found' : 'server error ' + res.status);
     const bin = new Uint8Array(await res.arrayBuffer());
     const decrypted = await decrypt({ message: await readMessage({ binaryMessage: bin }), decryptionKeys: unlocked });
     const m = parseMsg(decrypted.data);
-    msgSubj.textContent = m.subj || '(no subject)';
-    msgMeta.textContent = (m.from ? 'from: ' + m.from + ' · ' : '') + (m.date || '');
-    msgBody.textContent = m.body;
+    msgSubj.textContent = m.subj || NO_SUBJECT;
+    msgMeta.textContent = m.from ? 'from: ' + m.from : '';
+    const came = document.querySelector('tr[data-id="' + id + '"] time')?.cloneNode(true);
+    if (came) {
+      came.removeAttribute('data-short');
+      msgMeta.append(' · ', came);
+      showTimes(msgMeta);
+    }
+    msgBody.replaceChildren(...splitLinks(m.body).map((part, i) => {
+      if (i % 2 === 0) return part;
+      return Object.assign(document.createElement('a'), { href: part, textContent: part, target: '_blank', rel: 'noopener noreferrer' });
+    }));
     curBody = m.body;
     showFormat(false);
     const addr = (m.from.match(/<([^>]+)>/) || [])[1] || m.from;
@@ -103,8 +199,8 @@ async function openMsg(id) {
     document.querySelectorAll('.rp-id').forEach(i => { i.value = id; });
     showAttachments(id);
     await fetch('/api/mail/read', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({id}) });
-    const tr = document.querySelector('tr[data-id="'+id+'"]');
-    if (tr) { tr.classList.remove('unread'); const nc = tr.querySelector('.ok'); if (nc) nc.remove(); }
+    for (const tr of document.querySelectorAll('tr[data-id="'+id+'"]')) { tr.classList.remove('unread'); tr.querySelector('.ok')?.remove(); }
+    for (const m of opened) if (m.id === Number(id)) m.read = 1;
   } catch (e) { msgSubj.textContent = 'could not open message'; msgBody.textContent = e.message; }
 }
 // Attachments come as their own encrypted objects. Each is decrypted here, only when asked for,
@@ -125,7 +221,7 @@ async function showAttachments(id) {
       meta = JSON.parse(d.data);
     } catch {}
     const label = (meta.name || 'attachment') + ' (' + Math.ceil(a.size / 1024) + ' KB)';
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'save ' + label;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = SAVE + ' ' + label;
     b.addEventListener('click', async () => {
       b.disabled = true;
       try {
@@ -150,7 +246,7 @@ document.addEventListener('click', e => {
 });
 document.getElementById('msg-back').addEventListener('click', () => {
   msgRead.hidden = true;
-  const tr = document.querySelector('tr[data-id="'+openId+'"]');
-  const a = tr && tr.querySelector('a');
+  mail.classList.remove('reading');
+  const a = chosen()?.querySelector('a');
   if (a) { a.scrollIntoView({ block: 'center' }); a.focus(); }
 });

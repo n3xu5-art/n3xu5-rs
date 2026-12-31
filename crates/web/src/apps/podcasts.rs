@@ -49,7 +49,7 @@ const MAX_WORDS: usize = 4096;
 /// Episodes on one page of a show.
 const EPISODES: usize = 100;
 
-const STYLE: &str = "<style>#pod-tabs{flex-wrap:wrap}#pod-tabs [aria-pressed=true]{background:var(--accent);color:var(--bg)}.wrap{max-width:760px}.pod{list-style:none;padding:0}.pod li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.2rem .9rem;padding:.8rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.pod p{margin:0}.pod .art{grid-row:span 3}.art{display:flex;align-items:center;justify-content:center;width:3rem;height:3rem;background:var(--bg2);border:1px solid var(--accent2);color:var(--accent);font-weight:900}.tag{border:1px solid var(--dim);color:var(--dim);font-size:.7rem;padding:0 .35rem;margin-left:.4rem;white-space:nowrap}.words p,.words ul{margin:.6rem 0;overflow-wrap:anywhere}.words ul{padding-left:1.2rem}audio,video{width:100%;margin:.6rem 0}.eps{padding:0;list-style:none}.eps li{padding:.6rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}</style>";
+const STYLE: &str = "<style>#pod-tabs{flex-wrap:wrap}#pod-tabs [aria-pressed=true]{background:var(--accent);color:var(--bg)}.wrap{max-width:760px}.pod{list-style:none;padding:0}.pod li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.2rem .9rem;padding:.8rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.pod p{margin:0}.pod .art{grid-row:span 3}.art{display:flex;align-items:center;justify-content:center;width:3rem;height:3rem;background:var(--bg2);border:1px solid var(--accent2);color:var(--accent);font-weight:900}.tag{border:1px solid var(--dim);color:var(--dim);font-size:.7rem;padding:0 .35rem;margin-inline-start:.4rem;white-space:nowrap}.words p,.words ul{margin:.6rem 0;overflow-wrap:anywhere}.words ul{padding-inline-start:1.2rem}audio,video{width:100%;margin:.6rem 0}.eps{padding:0;list-style:none}.eps li{padding:.6rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}</style>";
 
 // ── shared ───────────────────────────────────────────────────────────────────────────────
 
@@ -202,10 +202,10 @@ fn complain(state: &AppState, app: &App, sess: &Session, id: i64) -> Vec<String>
 
 fn search_form(words: &str, hide: bool) -> String {
     format!(
-        "<form method=\"post\" action=\"/podcasts\" role=\"search\"><label for=\"q\">Name, person or subject, or the address of a feed</label>\
+        "<form method=\"post\" action=\"/podcasts\" role=\"search\"><label for=\"q\">name, person or subject, or the address of a feed</label>\
          <input id=\"q\" name=\"q\" type=\"search\" value=\"{}\" maxlength=\"4096\" required autocomplete=\"off\">\
-         <p><input id=\"hide\" name=\"hide\" type=\"checkbox\" value=\"1\" style=\"width:auto\"{}> <label for=\"hide\" style=\"display:inline\">Hide explicit shows</label></p>\
-         <input type=\"submit\" value=\"Search\"></form>",
+         <p><input id=\"hide\" name=\"hide\" type=\"checkbox\" value=\"1\" style=\"width:auto\"{}> <label for=\"hide\" style=\"display:inline\">hide explicit shows</label></p>\
+         <input type=\"submit\" value=\"search\"></form>",
         esc(words),
         if hide { " checked" } else { "" }
     )
@@ -671,10 +671,10 @@ async fn blocked(app: App, State(state): State<AppState>, uri: Uri) -> Result<Re
         .and_then(|(_, v)| v.parse().ok());
     let mut b = format!(
         "<p><a href=\"/podcasts\">Podcasts</a></p><h1>Blocked shows</h1>\
-         <form method=\"post\" action=\"/podcasts/blocked\"><label for=\"show\">Number of the show (at the end of its address)</label>\
+         <form method=\"post\" action=\"/podcasts/blocked\"><label for=\"show\">number of the show (at the end of its address)</label>\
          <input id=\"show\" name=\"show\" inputmode=\"numeric\" required value=\"{}\">\
-         <label for=\"why\">Why, for the other admins</label><input id=\"why\" name=\"why\" maxlength=\"300\" required>\
-         <input type=\"submit\" value=\"Block it for everybody\"></form>",
+         <label for=\"why\">why, for the other admins</label><input id=\"why\" name=\"why\" maxlength=\"300\" required>\
+         <input type=\"submit\" value=\"block it for everybody\"></form>",
         show.map(|n| n.to_string()).unwrap_or_default()
     );
     if all.is_empty() {
@@ -684,7 +684,7 @@ async fn blocked(app: App, State(state): State<AppState>, uri: Uri) -> Result<Re
         let _ = write!(
             b,
             "<form method=\"post\" action=\"/podcasts/blocked\"><p><strong>{}</strong></p><p>{}</p><p class=\"hint\">{when} · {} · <code>{}</code></p>\
-             <button name=\"lift\" value=\"{}\">Show it again</button></form>",
+             <button name=\"lift\" value=\"{}\">show it again</button></form>",
             esc(&title),
             esc(&why),
             esc(who.as_deref().unwrap_or("an admin who left")),

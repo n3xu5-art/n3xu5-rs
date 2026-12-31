@@ -26,6 +26,8 @@ axum = { workspace = true }
 flate2 = { workspace = true }
 n3xu5-podcast = { workspace = true }
 hyper = { workspace = true }
+# With the list of time zones inside: the server's image may have none, or an old one.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 hyper-util = { workspace = true }
 askama = { workspace = true }
 base64 = { workspace = true }

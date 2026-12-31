@@ -1,11 +1,11 @@
 //! The member's calendar, sealed or not (`docs/design/OPERATOR-BLIND.md` §3), as events on days.
 //!
 //! A repeat keeps its clock time where the member is, summer and winter, as `/cal/sealed` does.
-//! `/cal` and the feeds repeat in UTC, so there a weekly event moves by an hour when the clocks do.
+//! The feeds repeat in UTC, so there a weekly event moves by an hour when the clocks do.
 
-use jiff::civil::DateTime;
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use jiff::{Span, Timestamp};
+use n3xu5_core::when;
 use serde_json::{Map, Value, json};
 
 use crate::{Result, Unlocked, b64_decode, fail};
@@ -24,6 +24,17 @@ pub enum Kept {
     Sealed(i64),
     /// Somebody else's, to look at only.
     Theirs(i64),
+}
+
+/// The calendar that a new event goes on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Onto {
+    #[default]
+    Own,
+    /// The member's own, sealed under their key.
+    Sealed,
+    /// One that others see too, by its id.
+    Shared(String),
 }
 
 /// One time an event happens. Times are seconds since 1970, UTC.
@@ -109,43 +120,13 @@ impl Event {
         Value::Object(o).to_string()
     }
 
-    /// Every start of this event that overlaps `[from, to]`, each repeat following from the one
-    /// before, as `/sealed-cal.mjs` counts them.
     fn starts(&self, from: i64, to: i64, zone: &TimeZone) -> Vec<i64> {
-        let lasts = self.lasts();
-        let step = match self.repeats.as_str() {
-            "daily" => (0, 0, 1),
-            "weekly" => (0, 0, 7),
-            "monthly" | "full-moon" | "new-moon" => (0, 1, 0),
-            "yearly" => (1, 0, 0),
-            _ => {
-                let here = self.starts_at <= to && self.starts_at + lasts >= from;
-                return if here { vec![self.starts_at] } else { vec![] };
-            }
-        };
-        let Some(first) = civil(self.starts_at, zone) else {
-            return vec![];
-        };
-        let mut day = first.date();
-        let mut at = self.starts_at;
-        let mut out = Vec::new();
-        while at <= to {
-            if at + lasts >= from {
-                out.push(at);
-            }
-            // The 31st of a month without one is a day of the next, as in the browser.
-            let next = day
-                .first_of_month()
-                .checked_add(Span::new().years(step.0).months(step.1))
-                .and_then(|d| d.checked_add(Span::new().days(i64::from(day.day()) - 1 + step.2)));
-            let Ok(next) = next else { break };
-            day = next;
-            let Some(then) = seconds(day.to_datetime(first.time()), zone) else {
-                break;
-            };
-            at = then;
-        }
-        out
+        when::starts(
+            (self.starts_at, self.lasts()),
+            &self.repeats,
+            (from, to),
+            zone,
+        )
     }
 
     fn lasts(&self) -> i64 {
@@ -153,26 +134,16 @@ impl Event {
     }
 }
 
-/// The clock and the date, there, at a moment.
-pub fn civil(secs: i64, zone: &TimeZone) -> Option<DateTime> {
-    Timestamp::from_second(secs)
-        .ok()
-        .map(|t| zone.to_datetime(t))
-}
-
-/// The moment a clock there shows a date and time. One the clocks jump over is an hour later.
-pub fn seconds(at: DateTime, zone: &TimeZone) -> Option<i64> {
-    zone.to_timestamp(at).ok().map(Timestamp::as_second)
-}
-
 const PAD: usize = 512;
 
 impl Unlocked {
     /// What happens between two moments, soonest first.
     pub fn calendar(&self, from: i64, to: i64, zone: &TimeZone) -> Result<Calendar> {
-        let own = self
-            .member
-            .get_json(&format!("/api/cal/sealed?from={from}&to={to}"))?;
+        let mut path = format!("/api/cal/sealed?from={from}&to={to}");
+        if let Some(name) = zone.iana_name() {
+            path.push_str(&format!("&tz={name}"));
+        }
+        let own = self.member.get_json(&path)?;
         let rows = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
         let sealed = own["on"].as_bool().unwrap_or(false);
         let mut out = Calendar {
@@ -264,7 +235,7 @@ impl Unlocked {
     }
 
     /// Add an event to the member's own calendar, sealed if the calendar is, or change one.
-    pub fn save_event(&self, was: Option<Kept>, event: &Event, sealed: bool) -> Result<()> {
+    pub fn save_event(&self, was: Option<Kept>, event: &Event, onto: &Onto) -> Result<()> {
         if event.title.trim().is_empty() {
             return Err(fail("An event needs a title."));
         }
@@ -287,15 +258,29 @@ impl Unlocked {
                 let body = json!({ "id": id, "body": self.seal_event(event)? });
                 self.member.post_json("/api/cal/sealed/put", body).map(drop)
             }
-            None if sealed => {
+            None if *onto == Onto::Sealed => {
                 let body = json!({ "body": self.seal_event(event)? });
                 self.member.post_json("/api/cal/sealed/put", body).map(drop)
             }
             None => {
-                open["project"] = json!(self.own_calendar());
+                open["project"] = json!(match onto {
+                    Onto::Shared(id) => id.clone(),
+                    _ => self.own_calendar(),
+                });
                 self.member.post_json("/api/cal/event", open).map(drop)
             }
         }
+    }
+
+    /// The calendars of others that the member can add to: id and name.
+    pub fn calendars(&self) -> Result<Vec<(String, String)>> {
+        let own = self.own_calendar();
+        let all = self.member.get_json("/api/cal/projects")?;
+        let text = |c: &Value, k: &str| c[k].as_str().unwrap_or_default().to_string();
+        Ok((all.as_array().into_iter().flatten())
+            .map(|c| (text(c, "id"), text(c, "name")))
+            .filter(|(id, _)| !id.is_empty() && *id != own)
+            .collect())
     }
 
     /// Delete an event and all its repeats.
@@ -323,112 +308,6 @@ impl Unlocked {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn zone() -> TimeZone {
-        TimeZone::get("America/New_York").expect("a zone every system has")
-    }
-
-    fn at(when: &str) -> i64 {
-        seconds(when.parse().expect("a date and time"), &zone()).expect("a moment")
-    }
-
-    fn starts(first: &str, repeats: &str, from: &str, to: &str) -> Vec<String> {
-        let event = Event {
-            starts_at: at(first),
-            ends_at: Some(at(first) + 3600),
-            repeats: repeats.to_string(),
-            ..Event::default()
-        };
-        event
-            .starts(at(from), at(to), &zone())
-            .into_iter()
-            .map(|s| {
-                civil(s, &zone())
-                    .unwrap()
-                    .strftime("%m-%d %H:%M")
-                    .to_string()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_repeat_that_began_long_ago_still_happens() {
-        let got = starts(
-            "2026-01-05T19:00",
-            "weekly",
-            "2026-12-01T00:00",
-            "2026-12-15T00:00",
-        );
-        assert_eq!(got, ["12-07 19:00", "12-14 19:00"]);
-    }
-
-    #[test]
-    fn a_repeat_keeps_its_clock_time_when_the_clocks_change() {
-        // New York went back an hour on November 1st, 2026.
-        let got = starts(
-            "2026-10-30T19:00",
-            "daily",
-            "2026-10-30T00:00",
-            "2026-11-03T00:00",
-        );
-        assert_eq!(
-            got,
-            ["10-30 19:00", "10-31 19:00", "11-01 19:00", "11-02 19:00"]
-        );
-    }
-
-    #[test]
-    fn months_without_the_day_go_on_as_in_the_browser() {
-        // `new Date(Date.UTC(2027, 1, 31))` is March 3rd, and the repeats go on from there.
-        let got = starts(
-            "2027-01-31T09:00",
-            "monthly",
-            "2027-01-01T00:00",
-            "2027-05-01T00:00",
-        );
-        assert_eq!(got, ["01-31 09:00", "03-03 09:00", "04-03 09:00"]);
-        let got = starts(
-            "2028-02-29T09:00",
-            "yearly",
-            "2028-01-01T00:00",
-            "2030-12-01T00:00",
-        );
-        assert_eq!(got, ["02-29 09:00", "03-01 09:00", "03-01 09:00"]);
-    }
-
-    #[test]
-    fn one_that_is_still_on_counts_and_one_that_is_over_does_not() {
-        assert_eq!(
-            starts(
-                "2026-12-01T23:30",
-                "",
-                "2026-12-02T00:00",
-                "2026-12-03T00:00"
-            )
-            .len(),
-            1
-        );
-        assert_eq!(
-            starts(
-                "2026-12-01T22:30",
-                "",
-                "2026-12-02T00:00",
-                "2026-12-03T00:00"
-            )
-            .len(),
-            0
-        );
-        assert_eq!(
-            starts(
-                "2026-12-04T00:30",
-                "",
-                "2026-12-02T00:00",
-                "2026-12-03T00:00"
-            )
-            .len(),
-            0
-        );
-    }
 
     #[test]
     fn a_sealed_event_keeps_what_the_app_does_not_show() {

@@ -1070,7 +1070,7 @@ async fn how_a_link_runs_is_kept_without_who_or_what() {
         .execute(&db)
         .await
         .unwrap();
-    assert!(!bob.get("/watch").await.body.contains("How it's running"));
+    assert!(!bob.get("/watch").await.body.contains("how it's running"));
 
     let get = async |path: &str| {
         at_link(
@@ -1514,10 +1514,10 @@ async fn a_member_sets_up_their_own_with_nobodys_help() {
     let state = instance("[media]\nmembers = true").await;
     let (jf, at, boss) = jellyfin().await;
     let mut bob = member(&state, "bob");
-    assert!(bob.get("/watch").await.body.contains("Set it up"));
+    assert!(bob.get("/watch").await.body.contains("set it up"));
     let r = bob.post("/watch/server", &[("do", "start")]).await;
     assert!(r.body.contains("isn't connected to n3xu5"), "{}", r.body);
-    assert!(!r.body.contains("Connect it"), "nothing to connect yet");
+    assert!(!r.body.contains("connect it"), "nothing to connect yet");
     let n3xu5 = listening(&state).await;
     let program = run(&n3xu5, &new_key(&state).await, &at);
     until("the computer is there", async || {
@@ -1578,7 +1578,7 @@ async fn a_member_sets_up_their_own_with_nobodys_help() {
 async fn setting_up_alone_is_the_operators_to_allow() {
     let state = instance(ON).await;
     let mut bob = member(&state, "bob");
-    assert!(!bob.get("/watch").await.body.contains("Set it up"));
+    assert!(!bob.get("/watch").await.body.contains("set it up"));
     let r = bob.post("/watch/server", &[("do", "start")]).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     // An operator can still give one member a link that calls in.
@@ -1789,7 +1789,7 @@ async fn one_press_makes_an_account_that_opens_the_jellyfin() {
         "say you're 16 or older",
         "https://sso.n3xu5.art/terms",
         "can see what's played",
-        "Start watching",
+        "start watching",
     ] {
         assert!(page.body.contains(told), "{told}: {}", page.body);
     }
@@ -1809,8 +1809,8 @@ async fn one_press_makes_an_account_that_opens_the_jellyfin() {
             .starts_with("https://media.bob.n3xu5.art/n3xu5/finish#")
     );
     let r = c.get("/watch").await;
-    assert!(r.body.contains("bob's Jellyfin") && r.body.contains("Choose a password"));
-    for not_theirs in ["/mail", "Set it up", "Operator"] {
+    assert!(r.body.contains("bob's Jellyfin") && r.body.contains("choose a password"));
+    for not_theirs in ["/mail", "set it up", "Operator"] {
         assert!(!r.body.contains(not_theirs), "{not_theirs}");
     }
 }
@@ -1973,7 +1973,7 @@ async fn an_invitation_that_cant_be_kept_costs_nothing() {
     ] {
         let r = press(&mut c, &path, &f, &[with]).await;
         assert!(r.body.contains(says), "{with:?}: {}", r.body);
-        assert!(r.body.contains("Start watching"), "still here to press");
+        assert!(r.body.contains("start watching"), "still here to press");
     }
     let mut crossed = Request::post(&path)
         .header("content-type", "application/x-www-form-urlencoded")
@@ -2028,7 +2028,7 @@ async fn invitations_are_no_way_round_closed_or_capped_sign_up() {
     let path = invite(&state, "Sam").await;
     let mut c = stranger(&state);
     let page = c.get(&path).await;
-    assert!(page.body.contains("I have one: sign in") && !page.body.contains("Start watching"));
+    assert!(page.body.contains("I have one: sign in") && !page.body.contains("start watching"));
     let once = "x".repeat(43);
     c.post(
         &path,
@@ -2107,7 +2107,7 @@ async fn whoever_invited_them_can_let_them_back_in_until_they_finish() {
             .get("/watch")
             .await
             .body
-            .contains("Send a new link")
+            .contains("send a new link")
     );
     let link = |r: &Res| cap(&r.body, r"https://n3xu5\.art(/watch/join/[A-Za-z0-9_-]+)");
     let old = link(&again("bob", &id).await);
@@ -2757,7 +2757,7 @@ async fn profiles_for_children_are_the_operators_to_allow() {
     assert_eq!(count(&state, "SELECT used FROM media_kids").await, 0);
     // Its adult still sees it, and can be rid of it.
     let page = bob.get("/watch").await.body;
-    assert!(page.contains("Remove Robin") && !page.contains("Make a profile"));
+    assert!(page.contains("remove Robin") && !page.contains("make a profile"));
     let id = cap(&page, r#"name="kid" value="(\d+)""#);
     bob.post("/watch/kids", &[("do", "remove"), ("kid", &id)])
         .await;
@@ -3150,7 +3150,7 @@ async fn a_guest_has_children_too() {
     let mut c = sam(&state).await;
     let (id, account) = profile(&state, &mut c, &[]).await;
     let body = c.get("/watch").await.body;
-    assert!(body.contains("Robin: 0 min") && body.contains("Choose a password"));
+    assert!(body.contains("Robin: 0 min") && body.contains("choose a password"));
     let db = state.db().await;
     let finish = async || {
         sqlx::query(FINISH_SAM).execute(&db).await.unwrap();

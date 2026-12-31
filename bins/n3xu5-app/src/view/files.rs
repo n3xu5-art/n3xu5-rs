@@ -1,11 +1,14 @@
 //! The member's files: a folder at a time, a trash, and what is on its way.
 
-use egui::{
-    Align, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui, vec2,
-};
-use n3xu5_member::{Gone, Item, civil};
+use std::path::PathBuf;
 
-use super::mail::size;
+use egui::{
+    Align, Button, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui,
+    vec2,
+};
+use n3xu5_core::words::{self, size};
+use n3xu5_member::{Gone, Item};
+
 use super::{dim, entered, field, focus_first, line, line_to, main_button, row, search};
 use crate::app::{App, Naming, shown_name};
 use crate::look;
@@ -22,29 +25,83 @@ pub fn new_folder(app: &mut App) {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
-    Panel::bottom("space").show(ui, |ui| {
-        synced(app, ui);
-        if let Some(d) = &app.files.drive {
-            let used = (d.used as f64 / d.quota.max(1) as f64) as f32;
-            let text = format!("{} of {} used", size(d.used), size(d.quota));
-            ui.horizontal(|ui| {
-                ui.label(dim(ui, &text));
-                ui.add(
-                    ProgressBar::new(used)
-                        .desired_width(180.0)
-                        .desired_height(8.0),
-                );
-            });
-        }
-    });
+    if app.files.sync.is_some() {
+        Panel::bottom("sync").show(ui, |ui| synced(app, ui));
+    }
+    Panel::left("places")
+        .default_size(180.0)
+        .size_range(140.0..=300.0)
+        .show(ui, |ui| places(app, ui));
     CentralPanel::default().show(ui, |ui| {
         tools(app, ui);
-        way(app, ui);
         list(app, ui);
     });
-    dropped(app, ui);
+    if !app.files.in_trash {
+        let paths = dragged_in(ui, "Drop files or folders here to upload them");
+        if !paths.is_empty() {
+            app.upload(paths, app.files.folder);
+        }
+    }
     naming(app, ui);
     moving(app, ui);
+    purging(app, ui);
+}
+
+/// The list at the side, as on the website.
+fn places(app: &mut App, ui: &mut Ui) {
+    ui.add_space(4.0);
+    ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
+        let new = Button::new(words::NEW).fill(look::of(ui).accent.gamma_multiply(0.2));
+        egui::containers::menu::MenuButton::from_button(new).ui(ui, |ui| {
+            if ui.button(words::NEW_FOLDER).clicked() {
+                app.files.in_trash = false;
+                new_folder(app);
+            }
+            if ui.button(words::UPLOAD_FILES).clicked() {
+                app.files.in_trash = false;
+                app.ask(Ask::ChooseFiles(app.files.folder));
+            }
+            if ui.button(words::UPLOAD_FOLDER).clicked() {
+                app.files.in_trash = false;
+                app.ask(Ask::ChooseFolder(app.files.folder));
+            }
+            if app.files.sync.is_none()
+                && ui
+                    .button("sync this folder")
+                    .on_hover_text("Keep a folder on this computer the same as this one")
+                    .clicked()
+            {
+                app.files.in_trash = false;
+                app.ask(Ask::ChooseSync(app.files.folder));
+            }
+        });
+        ui.add_space(8.0);
+        let trash = app.files.in_trash;
+        if ui.selectable_label(!trash, words::MY_DRIVE).clicked() {
+            app.files.in_trash = false;
+            app.files.folder = None;
+            app.files.find.clear();
+        }
+        if ui
+            .selectable_label(false, words::SHARED_FILES)
+            .on_hover_text("Opens your shared files in your browser")
+            .clicked()
+        {
+            app.ask(Ask::Page("/drive#shared"));
+        }
+        if ui.selectable_label(trash, words::TRASH).clicked() {
+            app.files.in_trash = true;
+            app.files.find.clear();
+        }
+        let Some(d) = &app.files.drive else { return };
+        let used = (d.used as f64 / d.quota.max(1) as f64) as f32;
+        ui.add_space(8.0);
+        ui.label(dim(
+            ui,
+            format!("{} of {} used", size(d.used), size(d.quota)),
+        ));
+        ui.add(ProgressBar::new(used).desired_height(8.0));
+    });
 }
 
 /// How the synced folder is, and what the member has to decide.
@@ -98,15 +155,15 @@ fn synced(app: &mut App, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(says).color(color));
         if let Some(n) = gone {
-            if ui.button("Make it the same").clicked() {
+            if ui.button("make it the same").clicked() {
                 app.sync(Gone::Agree(n));
             }
-            if ui.button("Bring them back").clicked() {
+            if ui.button("bring them back").clicked() {
                 app.sync(Gone::PutBack);
             }
         }
         if !left.is_empty() {
-            ui.menu_button(format!("Files that did not sync: {}", left.len()), |ui| {
+            ui.menu_button(format!("files that did not sync: {}", left.len()), |ui| {
                 ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                     for (path, why) in &left {
                         ui.label(format!("{path}: {why}"));
@@ -114,11 +171,11 @@ fn synced(app: &mut App, ui: &mut Ui) {
                 });
             });
         }
-        if ui.button("Open the folder").clicked() {
+        if ui.button("open the folder").clicked() {
             app.ask(Ask::ShowFolder(root));
         }
         if ui
-            .button("Stop the sync")
+            .button("stop the sync")
             .on_hover_text("The files stay on both sides")
             .clicked()
         {
@@ -133,38 +190,23 @@ fn size_of(bytes: u64) -> String {
 
 fn tools(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
-        if app.files.in_trash {
-            if ui.button("Back to my files").clicked() {
-                app.files.in_trash = false;
-            }
-            ui.label(dim(
-                ui,
-                "The server deletes these 30 days after you moved them here.",
-            ));
-        } else {
-            if main_button(ui, "Upload files").clicked() {
-                app.ask(Ask::ChooseFiles(app.files.folder));
-            }
-            if ui.button("New folder").clicked() {
-                new_folder(app);
-            }
-            if app.files.sync.is_none()
-                && ui
-                    .button("Sync this folder")
-                    .on_hover_text("Keep a folder on this computer the same as this one")
-                    .clicked()
-            {
-                app.ask(Ask::ChooseSync(app.files.folder));
-            }
-            if ui.button("Trash").clicked() {
-                app.files.in_trash = true;
-                app.files.find.clear();
-            }
-        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            search(ui, "Search all names", &mut app.files.find, 220.0);
+            let width = (ui.available_width() / 2.0).clamp(80.0, 220.0);
+            search(ui, words::SEARCH_FILES, &mut app.files.find, width);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| way(app, ui));
         });
     });
+    if app.files.in_trash {
+        let any = app.files.drive.as_ref().is_some_and(|d| {
+            d.files.iter().any(|f| f.trashed) || d.folders.iter().any(|f| f.trashed)
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(dim(ui, words::KEPT_30_DAYS));
+            if any && ui.button(words::EMPTY_TRASH).clicked() {
+                app.files.purging = Some(None);
+            }
+        });
+    }
 }
 
 /// Where this folder is, each step a way back.
@@ -176,8 +218,8 @@ fn way(app: &mut App, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         let mut go = None;
         if path.is_empty() {
-            ui.strong("My files");
-        } else if ui.link("My files").clicked() {
+            ui.strong(words::MY_DRIVE);
+        } else if ui.link(words::MY_DRIVE).clicked() {
             go = Some(None);
         }
         for (i, (id, name)) in path.iter().enumerate() {
@@ -195,6 +237,13 @@ fn way(app: &mut App, ui: &mut Ui) {
 }
 
 const HEIGHT: f32 = 36.0;
+const SIZES: f32 = 90.0;
+const DAYS: f32 = 110.0;
+
+/// The room for the buttons of a row.
+fn menu(in_trash: bool) -> f32 {
+    if in_trash { 240.0 } else { 84.0 }
+}
 
 /// What a line needs, whether it's a folder or a file.
 struct Line {
@@ -212,6 +261,7 @@ enum Do {
     Move(Item),
     Trash(Item),
     Restore(Item),
+    Purge(Item, String),
 }
 
 fn list(app: &mut App, ui: &mut Ui) {
@@ -226,11 +276,11 @@ fn list(app: &mut App, ui: &mut Ui) {
             ui.label(dim(
                 ui,
                 if !app.files.find.trim().is_empty() {
-                    "No name matches."
+                    words::NOTHING_MATCHES
                 } else if app.files.in_trash {
-                    "The trash is empty."
+                    words::TRASH_IS_EMPTY
                 } else {
-                    "This folder is empty. Drop files on the window, or press Upload files."
+                    words::DROP_HERE
                 },
             ));
         });
@@ -245,20 +295,18 @@ fn list(app: &mut App, ui: &mut Ui) {
             size: String::new(),
             day: String::new(),
         })
-        .chain(files.iter().map(|f| {
-            let day = civil(f.uploaded_at, &app.zone);
-            Line {
-                item: f.item(),
-                folder: false,
-                name: shown_name(&f.name),
-                size: size(f.size),
-                day: match &f.parts {
-                    Some(p) if !p.finished() => "Not finished".to_string(),
-                    _ => day.map_or_else(String::new, |t| t.strftime("%b %-d, %Y").to_string()),
-                },
-            }
+        .chain(files.iter().map(|f| Line {
+            item: f.item(),
+            folder: false,
+            name: shown_name(&f.name),
+            size: size(f.size),
+            day: match &f.parts {
+                Some(p) if !p.finished() => "not finished".to_string(),
+                _ => app.day_text(f.uploaded_at),
+            },
         }))
         .collect();
+    heads(ui, app.files.in_trash);
     let mut what = None;
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical()
@@ -287,8 +335,21 @@ fn list(app: &mut App, ui: &mut Ui) {
         Some(Do::Move(item)) => app.files.moving = Some(item),
         Some(Do::Trash(item)) => app.ask(Ask::Trash(item)),
         Some(Do::Restore(item)) => app.ask(Ask::Restore(item)),
+        Some(Do::Purge(item, name)) => app.files.purging = Some(Some((item, name))),
         None => {}
     }
+}
+
+/// The names of the columns, as on the website.
+fn heads(ui: &mut Ui, in_trash: bool) {
+    let wide = vec2(ui.available_width() - menu(in_trash), 20.0);
+    let (rect, _) = ui.allocate_exact_size(wide, egui::Sense::hover());
+    let rect = rect.shrink2(vec2(8.0, 0.0));
+    let head = |text: &str| RichText::new(text).small().color(look::of(ui).accent);
+    let (name, day, size) = (head(words::NAME), head(words::MODIFIED), head(words::SIZE));
+    line(ui, rect.min + vec2(28.0, 0.0), 100.0, name);
+    line_to(ui, rect.right_top() - vec2(SIZES, 0.0), DAYS - 8.0, day);
+    line_to(ui, rect.right_top(), SIZES - 8.0, size);
 }
 
 fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
@@ -296,20 +357,18 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
     let folder = l.folder;
     let kind = if folder { "Folder" } else { "File" };
     ui.horizontal(|ui| {
-        let menu = 84.0;
-        ui.allocate_ui(vec2(ui.available_width() - menu, HEIGHT), |ui| {
-            let says = [kind, l.name.as_str(), &l.size, &l.day];
+        ui.allocate_ui(vec2(ui.available_width() - menu(in_trash), HEIGHT), |ui| {
+            let says = [kind, l.name.as_str(), &l.day, &l.size];
             let said: Vec<&str> = says.into_iter().filter(|s| !s.is_empty()).collect();
             let r = row(ui, HEIGHT, false, &said.join(". "));
             let rect = r.rect.shrink2(vec2(8.0, 8.0));
-            let (sizes, days) = (90.0, 110.0);
             icon(ui, rect.left_center() + vec2(9.0, 0.0), folder);
             let name = RichText::new(&l.name);
             let at = rect.min + vec2(28.0, 0.0);
-            line(ui, at, rect.width() - 28.0 - sizes - days, name);
-            let at = rect.right_top() - vec2(days, 0.0);
-            line_to(ui, at, sizes - 8.0, dim(ui, &l.size));
-            line_to(ui, rect.right_top(), days - 8.0, dim(ui, &l.day));
+            line(ui, at, rect.width() - 28.0 - SIZES - DAYS, name);
+            let at = rect.right_top() - vec2(SIZES, 0.0);
+            line_to(ui, at, DAYS - 8.0, dim(ui, &l.day));
+            line_to(ui, rect.right_top(), SIZES - 8.0, dim(ui, &l.size));
             let hint = if folder {
                 "Opens the folder"
             } else {
@@ -323,27 +382,30 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
             }
         });
         if in_trash {
-            if ui.button("Restore").clicked() {
+            if ui.button(words::RESTORE).clicked() {
                 what = Some(Do::Restore(l.item));
+            }
+            if ui.button(words::DELETE_FOREVER).clicked() {
+                what = Some(Do::Purge(l.item, l.name.clone()));
             }
             return;
         }
-        let more = ui.menu_button("More", |ui| {
-            if !folder && ui.button("Download").clicked() {
+        let more = ui.menu_button("more", |ui| {
+            if !folder && ui.button(words::DOWNLOAD).clicked() {
                 what = Some(Do::Download(l.item));
             }
-            if ui.button("Rename").clicked() {
+            if ui.button(words::RENAME).clicked() {
                 what = Some(Do::Rename(l.item, l.name.clone()));
             }
-            if ui.button("Move").clicked() {
+            if ui.button(words::MOVE).clicked() {
                 what = Some(Do::Move(l.item));
             }
-            if ui.button("Move to trash").clicked() {
+            if ui.button(words::MOVE_TO_TRASH).clicked() {
                 what = Some(Do::Trash(l.item));
             }
         });
         ui.ctx().accesskit_node_builder(more.response.id, |node| {
-            node.set_label(format!("More for {}", l.name));
+            node.set_label(format!("actions for {}", l.name));
         });
     });
     what
@@ -365,19 +427,13 @@ fn icon(ui: &Ui, center: egui::Pos2, folder: bool) {
     }
 }
 
-/// Files dragged in from the file manager go to the folder on screen.
-fn dropped(app: &mut App, ui: &mut Ui) {
-    if app.files.in_trash {
-        return;
-    }
+/// The files just dropped on the window. While some are held over it, the window says so.
+pub fn dragged_in(ui: &mut Ui, says: &str) -> Vec<PathBuf> {
     let (over, paths) = ui.input(|i| {
         let dropped = i.raw.dropped_files.iter();
         let paths: Vec<_> = dropped.map(|f| f.path().to_path_buf()).collect();
         (!i.raw.hovered_files.is_empty(), paths)
     });
-    if !paths.is_empty() {
-        app.upload(paths, app.files.folder);
-    }
     if over {
         let p = look::of(ui);
         let rect = ui.ctx().content_rect();
@@ -387,10 +443,47 @@ fn dropped(app: &mut App, ui: &mut Ui) {
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            "Drop the files here to upload them",
+            says,
             egui::FontId::proportional(22.0),
             p.fg,
         );
+    }
+    paths
+}
+
+fn purging(app: &mut App, ui: &mut Ui) {
+    let Some(what) = app.files.purging.clone() else {
+        return;
+    };
+    let (title, says, button) = match &what {
+        Some((_, name)) => (
+            "Delete it forever?",
+            format!("This deletes {name} forever. You cannot undo it."),
+            words::DELETE_FOREVER,
+        ),
+        None => (
+            "Empty the trash?",
+            "This deletes everything in it forever. You cannot undo it.".to_string(),
+            words::EMPTY_TRASH,
+        ),
+    };
+    let mut close = false;
+    let modal = Modal::new(Id::unique("purging")).show(ui.ctx(), |ui| {
+        ui.set_width(380.0);
+        ui.heading(title);
+        ui.label(says);
+        ui.horizontal(|ui| {
+            if main_button(ui, "keep it").clicked() {
+                close = true;
+            }
+            if ui.button(button).clicked() {
+                app.ask(Ask::Purge(what.as_ref().map(|(item, _)| *item)));
+                close = true;
+            }
+        });
+    });
+    if close || modal.should_close() {
+        app.files.purging = None;
     }
 }
 
@@ -399,19 +492,19 @@ fn naming(app: &mut App, ui: &mut Ui) {
         return;
     };
     let (title, button) = match n.item {
-        None => ("New folder", "Make it"),
-        Some(_) => ("Rename", "Rename"),
+        None => (words::NEW_FOLDER, "make it"),
+        Some(_) => (words::RENAME, words::RENAME),
     };
     let (mut done, mut keep) = (false, true);
     let modal = Modal::new(Id::unique("naming")).show(ui.ctx(), |ui| {
         ui.set_width(360.0);
         ui.heading(title);
-        let r = field(ui, "Name", &mut n.name);
+        let r = field(ui, words::NAME, &mut n.name);
         focus_first(&mut app.focus, &r);
         done = entered(ui, &r);
         ui.horizontal(|ui| {
             done |= main_button(ui, button).clicked();
-            keep = !ui.button("Cancel").clicked();
+            keep = !ui.button(words::CANCEL).clicked();
         });
     });
     if keep && !modal.should_close() || done {
@@ -428,7 +521,7 @@ fn moving(app: &mut App, ui: &mut Ui) {
     let mut to = None;
     let modal = Modal::new(Id::unique("moving")).show(ui.ctx(), |ui| {
         ui.set_width(380.0);
-        ui.heading("Move to");
+        ui.heading(words::MOVE);
         if places.is_empty() {
             ui.label("There is no other folder. Make one first.");
         }
@@ -442,7 +535,7 @@ fn moving(app: &mut App, ui: &mut Ui) {
                 }
             }
         });
-        ui.button("Cancel").clicked()
+        ui.button(words::CANCEL).clicked()
     });
     if let Some(folder) = to {
         app.ask(Ask::Move(item, folder));
@@ -453,17 +546,32 @@ fn moving(app: &mut App, ui: &mut Ui) {
 }
 
 /// What goes up and comes down, on every tab, so that it can always be stopped.
+/// Transfers that have a line of their own.
+const LINES: usize = 30;
+
 pub fn transfers(app: &mut App, ui: &mut Ui) {
     let mut gone = None;
+    let mut stop_all = false;
+    let all = app.files.transfers.len();
+    if all > 3 {
+        ui.horizontal(|ui| {
+            ui.label(format!("{all} files are on their way."));
+            stop_all = ui.button("stop all uploads").clicked();
+        });
+    }
     ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-        for t in &app.files.transfers {
+        for t in app.files.transfers.iter().take(LINES) {
             ui.horizontal(|ui| {
                 let (sent, whole) = t.progress.so_far();
                 let verb = if t.up { "Upload" } else { "Download" };
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let button = if t.failed.is_some() { "Close" } else { "Stop" };
+                    let button = if t.failed.is_some() {
+                        "close"
+                    } else {
+                        words::STOP
+                    };
                     if ui.button(button).clicked() {
-                        gone = Some((t.id, t.failed.is_some()));
+                        gone = Some(t.id);
                     }
                     let part = sent as f32 / whole.max(1) as f32;
                     if t.failed.is_none() && whole > 0 {
@@ -494,14 +602,11 @@ pub fn transfers(app: &mut App, ui: &mut Ui) {
             });
         }
     });
-    match gone {
-        Some((id, true)) => app.files.transfers.retain(|t| t.id != id),
-        Some((id, false)) => {
-            if let Some(t) = app.files.transfers.iter().find(|t| t.id == id) {
-                t.progress.stop();
-            }
-        }
-        None => {}
+    if let Some(id) = gone {
+        app.stop_transfer(id);
+    }
+    if stop_all {
+        app.stop_uploads();
     }
     // The bars move by themselves only while something does.
     if app.files.transfers.iter().any(|t| t.failed.is_none()) {

@@ -687,12 +687,12 @@ async fn an_owner_deletes_a_version_and_the_sweep_frees_only_what_it_alone_named
     // The button's form asks first; nothing goes yet.
     let res = post(&mut a, &path, &[]).await;
     assert_eq!(res.status, StatusCode::OK);
-    assert!(res.body.contains(&format!("Delete version {v3} for good")));
+    assert!(res.body.contains(&format!("delete version {v3} for good")));
     assert!(version_exists(&t.db, v3).await);
     // The site page offers the button with a plain label, for v2 and v3 but not the live v1.
     let page = a.get(&format!("/sites/{}", t.shop)).await.body;
-    assert!(page.contains(&format!("<button>Delete version {v3}</button>")));
-    assert!(!page.contains(&format!("<button>Delete version {}</button>", t.v1)));
+    assert!(page.contains(&format!("<button>delete version {v3}</button>")));
+    assert!(!page.contains(&format!("<button>delete version {}</button>", t.v1)));
 
     // A form from elsewhere is refused.
     let res = a
@@ -817,6 +817,6 @@ async fn the_live_version_a_held_site_and_an_editor_cant_delete_a_version() {
         !a.get(&format!("/sites/{}", t.shop))
             .await
             .body
-            .contains("<button>Delete version")
+            .contains("<button>delete version")
     );
 }

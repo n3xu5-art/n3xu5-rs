@@ -4,6 +4,7 @@
 mod calendar;
 mod files;
 mod mail;
+mod markdown;
 mod start;
 
 use egui::{
@@ -11,12 +12,18 @@ use egui::{
     Modal, Modifiers, Panel, Response, RichText, TextEdit, Ui, ViewportCommand, WidgetText, vec2,
 };
 
+use n3xu5_core::words;
+
 use crate::app::{App, Screen, Tab, Then};
 use crate::fresh::{Kind, State};
 use crate::look;
 use crate::work::Ask;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
+    if let Some((theme, size)) = app.look.take() {
+        look::choose(ui.ctx(), theme);
+        ui.ctx().set_zoom_factor(size.scale());
+    }
     fresh(app, ui);
     if app.screen != Screen::Home {
         note(app, ui);
@@ -41,7 +48,7 @@ pub fn closing(app: &App, ui: &Ui) -> Option<bool> {
     let what = if app.files.transfers.iter().any(|t| t.failed.is_none()) {
         "Files are still on their way. If you close n3xu5 now, they stop."
     } else {
-        "You did not send the letter that you wrote. If you close n3xu5 now, you lose it."
+        "You did not send the message that you wrote. If you close n3xu5 now, you lose it."
     };
     let mut answer = None;
     let modal = Modal::new(Id::unique("closing")).show(ui.ctx(), |ui| {
@@ -49,10 +56,10 @@ pub fn closing(app: &App, ui: &Ui) -> Option<bool> {
         ui.heading("Close n3xu5?");
         ui.label(what);
         ui.horizontal(|ui| {
-            if main_button(ui, "Keep it open").clicked() {
+            if main_button(ui, "keep it open").clicked() {
                 answer = Some(false);
             }
-            if ui.button("Close n3xu5").clicked() {
+            if ui.button("close n3xu5").clicked() {
                 answer = Some(true);
             }
         });
@@ -96,47 +103,47 @@ fn bar(app: &mut App, ui: &mut Ui) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         let mail = match app.unread() {
-            0 => "Mail".to_string(),
-            n => format!("Mail ({n})"),
+            0 => words::MAIL.to_string(),
+            n => format!("{} ({n})", words::MAIL),
         };
-        for (tab, name, keys) in [
+        for (at, name, keys) in [
             (Tab::Mail, mail.as_str(), "Ctrl+1"),
-            (Tab::Calendar, "Calendar", "Ctrl+2"),
-            (Tab::Files, "Files", "Ctrl+3"),
+            (Tab::Calendar, words::CALENDAR, "Ctrl+2"),
+            (Tab::Files, words::DRIVE, "Ctrl+3"),
         ] {
-            let r = ui.selectable_label(app.tab == tab, name);
+            let r = tab(ui, app.tab == at, name);
             if r.on_hover_text(hint(keys)).clicked() {
-                app.tab = tab;
+                app.tab = at;
             }
         }
         if ui
-            .button("Forum")
+            .add(Button::new(dim(ui, "forum")).frame_when_inactive(false))
             .on_hover_text("Opens the forum in your browser")
             .clicked()
         {
             app.ask(Ask::Forum);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.menu_button("Account", |ui| {
-                if ui.button("Account settings in the browser").clicked() {
+            ui.menu_button(words::ACCOUNT, |ui| {
+                if ui.button("settings in the browser").clicked() {
                     app.ask(Ask::Page("/account"));
                 }
                 if ui
-                    .button("Report a problem or an image")
+                    .button("report a problem or an image")
                     .on_hover_text("Opens the report page in your browser")
                     .clicked()
                 {
                     app.ask(Ask::Page("/report"));
                 }
-                if ui.button("Lock").clicked() {
+                if ui.button("lock").clicked() {
                     app.ask(Ask::Lock);
                 }
-                if ui.button("Sign out").clicked() {
+                if ui.button(words::SIGN_OUT).clicked() {
                     app.ask(Ask::SignOut);
                 }
                 ui.label(dim(ui, format!("n3xu5 {}", crate::VERSION)));
             });
-            if ui.button("Refresh").on_hover_text("F5").clicked() {
+            if ui.button("refresh").on_hover_text("F5").clicked() {
                 app.refresh_all();
             }
             if app.busy() {
@@ -144,6 +151,21 @@ fn bar(app: &mut App, ui: &mut Ui) {
             }
         });
     });
+}
+
+/// One of a row of names, as in the website's menus: a line under the one that is open.
+fn tab(ui: &mut Ui, on: bool, name: &str) -> Response {
+    let p = look::of(ui);
+    let text = RichText::new(name).color(if on { p.accent } else { p.dim });
+    // The keyboard and the mouse still show a frame.
+    let r = ui.add(Button::new(text).frame_when_inactive(false));
+    ui.ctx()
+        .accesskit_node_builder(r.id, |node| node.set_toggled(on.into()));
+    if on {
+        let y = r.rect.bottom() - 2.0;
+        ui.painter().hline(r.rect.x_range(), y, (1.0, p.accent));
+    }
+    r
 }
 
 fn hint(keys: &str) -> String {
@@ -240,12 +262,12 @@ fn note(app: &mut App, ui: &mut Ui) {
     Panel::bottom("note").frame(frame).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Close").clicked() {
+                if ui.button("close").clicked() {
                     app.note = None;
                 }
                 let button = note.then.as_ref().map(|then| match then {
-                    Then::Undo(_) => "Undo",
-                    Then::ShowFolder(_) => "Open the folder",
+                    Then::Undo(_) => words::UNDO,
+                    Then::ShowFolder(_) => "open the folder",
                 });
                 if let (Some(button), Some(then)) = (button, &note.then)
                     && ui.button(button).clicked()
@@ -267,16 +289,9 @@ fn note(app: &mut App, ui: &mut Ui) {
     });
 }
 
+/// The button that a person most likely wants: the only one with a color behind it.
 fn main_button(ui: &mut Ui, text: &str) -> Response {
-    let p = look::of(ui);
-    let r = ui.add(Button::new(RichText::new(text).color(p.bg).strong()).fill(p.accent));
-    if r.has_focus() {
-        // The usual edge has the button's own colour.
-        let edge = egui::Stroke::new(2.0, p.fg);
-        let outside = egui::StrokeKind::Outside;
-        ui.painter().rect_stroke(r.rect, 6.0, edge, outside);
-    }
-    r
+    ui.add(Button::new(text).fill(look::of(ui).accent.gamma_multiply(0.2)))
 }
 
 /// A named field on a line of its own.
@@ -287,7 +302,7 @@ fn field(ui: &mut Ui, name: &str, value: &mut String) -> Response {
 }
 
 /// The menu of a field. A password has only the last of it.
-const ALL: [&str; 3] = ["Cut", "Copy", "Paste"];
+const ALL: [&str; 3] = ["cut", "copy", "paste"];
 
 /// A field of one line. The line break that a password manager or a terminal copies along with
 /// the words is not part of them, and egui would paste it as a space.
@@ -325,7 +340,14 @@ fn with_clipboard(
     add: impl FnOnce(&mut Ui) -> Response,
 ) -> Response {
     let chosen = TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range());
+    // What a person types is text, and not a button's word.
+    let p = look::of(ui);
+    let button = ui.visuals().widgets.inactive;
+    let field = &mut ui.visuals_mut().widgets.inactive;
+    field.fg_stroke.color = p.fg;
+    field.bg_stroke.color = p.edge;
     let r = add(ui);
+    ui.visuals_mut().widgets.inactive = button;
     let other_button = ui.input(|i| i.pointer.secondary_down() || i.pointer.secondary_released());
     if (other_button || r.context_menu_opened())
         && let Some(chosen) = chosen.filter(|c| !c.is_empty())
@@ -336,13 +358,13 @@ fn with_clipboard(
     }
     let ask = |name: &str| {
         ui.ctx().send_viewport_cmd(match name {
-            "Cut" => ViewportCommand::RequestCut,
-            "Copy" => ViewportCommand::RequestCopy,
+            "cut" => ViewportCommand::RequestCut,
+            "copy" => ViewportCommand::RequestCopy,
             _ => ViewportCommand::RequestPaste,
         });
     };
     if r.has_focus() {
-        for (held, name) in [(Modifiers::SHIFT, "Paste"), (Modifiers::CTRL, "Copy")] {
+        for (held, name) in [(Modifiers::SHIFT, "paste"), (Modifiers::CTRL, "copy")] {
             if ui.input_mut(|i| i.consume_key(held, Key::Insert)) {
                 ask(name);
             }
@@ -405,11 +427,11 @@ fn row(ui: &mut Ui, height: f32, chosen: bool, says: &str) -> Response {
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 6.0, fill);
+    ui.painter().rect_filled(rect, 0.0, fill);
     if r.has_focus() {
         let edge = egui::Stroke::new(2.0, p.accent);
         let inside = egui::StrokeKind::Inside;
-        ui.painter().rect_stroke(rect, 6.0, edge, inside);
+        ui.painter().rect_stroke(rect, 0.0, edge, inside);
     }
     r
 }

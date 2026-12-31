@@ -158,7 +158,7 @@ pub async fn table(db: &SqlitePool, link: i64) -> Result<String, sqlx::Error> {
         return Ok(String::new());
     }
     let mut b = String::from(
-        "<details><summary>How it's running</summary><table><tr><th>week of</th><th></th><th>requests</th><th>answers in</th><th>over 1 s</th><th>went quiet</th><th>failed</th></tr>",
+        "<details><summary>how it's running</summary><table><tr><th>week of</th><th></th><th>requests</th><th>answers in</th><th>over 1 s</th><th>went quiet</th><th>failed</th></tr>",
     );
     for (week, what, n, first, slow, stalls, stalled, failed) in rows {
         b.push_str(&format!(

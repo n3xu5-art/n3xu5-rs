@@ -490,7 +490,7 @@ async fn sheet(
     }
     if stoppable > 1 && t.manages() && !matches!(t.obj, ObjectRef::Site(_)) {
         body.push_str(&format!(
-            "<form method=\"post\" action=\"{path}\"><input type=\"hidden\" name=\"do\" value=\"stop-all\"><button>Stop all of it</button></form>"
+            "<form method=\"post\" action=\"{path}\"><input type=\"hidden\" name=\"do\" value=\"stop-all\"><button>stop all of it</button></form>"
         ));
     }
 
@@ -571,7 +571,7 @@ async fn openers(
     let mut out = String::new();
     let public = form(
         "public",
-        "<button>Make it public…</button><p class=\"hint\">Anyone on the internet can see it.</p>",
+        "<button>make it public…</button><p class=\"hint\">Anyone on the internet can see it.</p>",
     );
     if !t.manages() {
         // On a calendar with others: its people choose public or not, its maker the rest.
@@ -585,9 +585,9 @@ async fn openers(
     if let ObjectRef::Site(id) = &t.obj {
         out.push_str(&form(
             "people",
-            "<label for=\"handles\">Invite someone by handle</label> <input id=\"handles\" name=\"handles\" required autocapitalize=\"none\" spellcheck=\"false\"> \
-             <label for=\"role\">They will be</label> <select id=\"role\" name=\"role\"><option value=\"editor\">an editor</option><option value=\"owner\">an owner</option></select> \
-             <button>Invite</button>\
+            "<label for=\"handles\">invite someone by handle</label> <input id=\"handles\" name=\"handles\" required autocapitalize=\"none\" spellcheck=\"false\"> \
+             <label for=\"role\">they will be</label> <select id=\"role\" name=\"role\"><option value=\"editor\">an editor</option><option value=\"owner\">an owner</option></select> \
+             <button>invite</button>\
              <p class=\"hint\">They accept on their own sites page. Editors make drafts and ask; owners also make versions live and choose the site's people.</p>",
         ));
         if !open("anyone") {
@@ -600,8 +600,8 @@ async fn openers(
     if t.is_event_or_page() {
         out.push_str(&form(
             "people",
-            "<label for=\"handles\">Members, by handle</label> <input id=\"handles\" name=\"handles\" required autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"ana, bo\"> \
-             <button>Share with them</button>\
+            "<label for=\"handles\">members, by handle</label> <input id=\"handles\" name=\"handles\" required autocapitalize=\"none\" spellcheck=\"false\" placeholder=\"ana, bo\"> \
+             <button>share with them</button>\
              <p class=\"hint\">They can see it, not change it.</p>",
         ));
         let more: String = groups
@@ -617,8 +617,8 @@ async fn openers(
             out.push_str(&form(
                 "group",
                 &format!(
-                    "<label for=\"group\">One of your groups</label> <select id=\"group\" name=\"group\">{more}</select> \
-                     <button>Share with the group</button>\
+                    "<label for=\"group\">one of your groups</label> <select id=\"group\" name=\"group\">{more}</select> \
+                     <button>share with the group</button>\
                      <p class=\"hint\">Whoever joins the group later sees it too, and whoever leaves stops seeing it.</p>"
                 ),
             ));
@@ -640,16 +640,16 @@ async fn openers(
             })
             .collect();
         let role = if matches!(t.obj, ObjectRef::SiteVersion(_)) {
-            "<label for=\"role\">Whoever has it</label> <select id=\"role\" name=\"role\"><option value=\"comment\">sees it and leaves notes</option><option value=\"read\">only sees it</option></select> "
+            "<label for=\"role\">whoever has it</label> <select id=\"role\" name=\"role\"><option value=\"comment\">sees it and leaves notes</option><option value=\"read\">only sees it</option></select> "
         } else {
             ""
         };
         out.push_str(&form(
             "link",
             &format!(
-                "<label for=\"label\">Name of a new link{}</label> <input id=\"label\" name=\"label\" maxlength=\"80\" placeholder=\"{}\"> \
-                 <label for=\"days\">It works for</label> <select id=\"days\" name=\"days\">{days}</select> {role}\
-                 <button>Make a link…</button>\
+                "<label for=\"label\">name of a new link{}</label> <input id=\"label\" name=\"label\" maxlength=\"80\" placeholder=\"{}\"> \
+                 <label for=\"days\">it works for</label> <select id=\"days\" name=\"days\">{days}</select> {role}\
+                 <button>make a link…</button>\
                  <p class=\"hint\">Name it after who gets it, so you know which one to stop.{}</p>",
                 if feed { ", one for each calendar app" } else { "" },
                 if feed { "my phone" } else { "for the printer" },
@@ -665,7 +665,7 @@ async fn openers(
         if !open("members") && !open("anyone") {
             out.push_str(&form(
                 "members",
-                "<button>Share it with every member…</button>",
+                "<button>share it with every member…</button>",
             ));
         }
         if !open("anyone") {

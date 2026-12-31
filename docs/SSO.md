@@ -144,6 +144,8 @@ A client that is not one of n3xu5's own gets a consent page each time. The page 
 
 - An access token is valid for one hour. After that, get a new code.
 - If your client has `--refresh`, it also gets refresh tokens. Each one is valid for 30 days, and works one time.
+- All tokens of a member stop at a new password, at a recovery, and when an admin signs the member out everywhere. A token also
+  stops when the member loses the grant that your client requires, or when the client is removed.
 - To ask for a new sign-in, add `prompt=login` to the authorize request. With `max_age=<seconds>`, the member signs in again only if the last sign-in is older. Check `auth_time` in the ID
   token before an important action.
 - Members change their password only at `https://sso.n3xu5.art/password`.

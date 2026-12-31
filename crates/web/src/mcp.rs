@@ -11,8 +11,8 @@
 //!   the authorization server. The IdP issues the token (`crate::oidc`) to a client registered
 //!   with the `calendar` scope (`n3x oidc client add --scope calendar --refresh`), after the
 //!   member signs in and consents there. Only `Authorization: Bearer` is read, never a cookie,
-//!   and only an unexpired `oidc_tokens` row whose scopes hold `calendar`, for a member who isn't
-//!   disabled.
+//!   and only an unexpired `oidc_tokens` row whose scopes hold `calendar`, for a member who may
+//!   still use the client (`oidc::may_use`).
 //! - **What a token can do:** exactly what that member can do on `/cal` and `/api/cal/*`. The
 //!   tools call the same code (`apps::calendar`), as that member; nothing here widens it.
 //!
@@ -131,16 +131,19 @@ pub async fn verify(
     let Some(tok) = crate::jmap::token::bearer(headers) else {
         return Ok(None);
     };
-    let row: Option<(i64, String)> = sqlx::query_as(
-        "SELECT t.user_id, t.scope FROM oidc_tokens t JOIN users u ON u.id = t.user_id
-         WHERE t.token_hash = ? AND t.expires_at > unixepoch() AND u.disabled = 0",
+    let row: Option<(i64, String, String)> = sqlx::query_as(
+        "SELECT user_id, client_id, scope FROM oidc_tokens
+         WHERE token_hash = ? AND expires_at > unixepoch()",
     )
     .bind(sha256_hex(tok))
     .fetch_optional(db)
     .await?;
-    let Some((user_id, scope)) = row else {
+    let Some((user_id, client_id, scope)) = row else {
         return Ok(None);
     };
+    if !crate::oidc::may_use(db, user_id, &client_id).await? {
+        return Ok(None);
+    }
     let has = |want: &str| scope.split(' ').any(|s| s == want);
     let (calendar, inbox) = (has(CALENDAR_SCOPE), has(INBOX_SCOPE));
     if !calendar && !inbox {

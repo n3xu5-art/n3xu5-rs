@@ -136,17 +136,23 @@ async fn mint(State(state): State<AppState>, req: Request) -> Result<Response, A
         ));
     }
     let token = crate::idp::new_token();
-    sqlx::query(
+    // Only while the session still stands: a "sign out everywhere" in this same moment wins.
+    let made = sqlx::query(
         "INSERT INTO oidc_tokens (token_hash, client_id, user_id, scope, expires_at)
-         VALUES (?, ?, ?, ?, unixepoch() + ?)",
+         SELECT ?, ?, ?, ?, unixepoch() + ?
+          WHERE EXISTS (SELECT 1 FROM sessions WHERE token_hash = ?)",
     )
     .bind(sha256_hex(&token))
     .bind(CLIENT_ID)
     .bind(sess.user_id.0)
     .bind(SCOPE)
     .bind(TTL)
+    .bind(&sess.token_hash)
     .execute(&db)
     .await?;
+    if made.rows_affected() == 0 {
+        return Err(AppError::new(StatusCode::UNAUTHORIZED, "no session"));
+    }
     let body = serde_json::json!({ "token": token, "expires_in": TTL }).to_string();
     let mut r = crate::util::json(StatusCode::OK, body);
     r.headers_mut()

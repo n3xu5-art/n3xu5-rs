@@ -20,6 +20,9 @@
 //! single-use even when redemption fails; client secrets are stored as SHA-256 and compared
 //! in constant time; `require_scope` gates who may sign in to a client; 503 everywhere without
 //! a signing key.
+//!
+//! Tokens end early in two ways: [`may_use`] is asked again at each use, and [`forget`] deletes
+//! them.
 
 use askama::Template;
 use axum::Router;
@@ -35,7 +38,7 @@ use base64::Engine as _;
 use n3xu5_api::federation::{Claims, Discovery, TokenResponse};
 use n3xu5_api::wire::OAuthError;
 use serde::Deserialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::error::AppError;
 use crate::idp::{
@@ -477,19 +480,45 @@ async fn check(db: &SqlitePool, iss: &str, mut p: AuthParams) -> Result<Checked,
     })
 }
 
-/// The reference's `scopeOK`: no requirement, admin, crew for `crew:*`, or an explicit grant.
-async fn scope_ok(db: &SqlitePool, s: &IdpSession, scope: &str) -> Result<bool, AppError> {
-    if scope.is_empty() || s.role == "admin" || (s.role == "crew" && scope.starts_with("crew:")) {
-        return Ok(true);
-    }
-    Ok(
-        sqlx::query_scalar::<_, i64>("SELECT 1 FROM grants WHERE user_id = ? AND scope = ?")
-            .bind(s.user_id)
-            .bind(scope)
-            .fetch_optional(db)
-            .await?
-            .is_some(),
+/// Whether a member may use a client now: it is still registered, they aren't disabled, and they
+/// have what its `require_scope` asks (nothing, admin, crew for `crew:*`, or a grant). Asked at
+/// sign-in and again each time a token is issued or used, so it stops at once when any of that is
+/// taken away.
+pub(crate) async fn may_use(
+    db: impl sqlx::SqliteExecutor<'_>,
+    user_id: i64,
+    client_id: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM sso_clients c JOIN users u ON u.id = ?1
+            WHERE c.rp_id = ?2 AND c.oidc = 1 AND u.disabled = 0
+              AND (c.require_scope = '' OR u.role = 'admin'
+                   OR (u.role = 'crew' AND substr(c.require_scope, 1, 5) = 'crew:')
+                   OR EXISTS (SELECT 1 FROM grants g
+                               WHERE g.user_id = u.id AND g.scope = c.require_scope)))",
     )
+    .bind(user_id)
+    .bind(client_id)
+    .fetch_one(db)
+    .await
+}
+
+/// Take back everything issued to clients for a member: unredeemed codes, access tokens (site and
+/// `/jmap/` tokens too) and refresh tokens. Part of every "sign out everywhere": a new password,
+/// a recovery, an admin's button. Answers how many refresh tokens went.
+pub(crate) async fn forget(db: &mut SqliteConnection, user_id: i64) -> sqlx::Result<u64> {
+    for sql in [
+        "DELETE FROM oidc_codes WHERE user_id = ?",
+        "DELETE FROM oidc_tokens WHERE user_id = ?",
+    ] {
+        sqlx::query(sql).bind(user_id).execute(&mut *db).await?;
+    }
+    let gone = sqlx::query("DELETE FROM oidc_refresh WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *db)
+        .await?;
+    Ok(gone.rows_affected())
 }
 
 #[derive(Template)]
@@ -615,7 +644,7 @@ async fn authorize(
         );
         return res;
     }
-    match scope_ok(&db, &s, &client.require_scope).await {
+    match may_use(&db, s.user_id, &p.client_id).await {
         Ok(true) => {}
         Ok(false) => {
             return message(
@@ -630,7 +659,7 @@ async fn authorize(
                 "/",
             );
         }
-        Err(e) => return e.into_response(),
+        Err(e) => return AppError::from(e).into_response(),
     }
     // The member's floor and the project's own requirements (RS-22f): step up if short.
     match crate::security::enforce(
@@ -811,10 +840,12 @@ async fn issue_code(
     via_form: bool,
 ) -> Response {
     let code = crate::idp::new_token();
-    if let Err(e) = sqlx::query(
+    // Only while this sign-in still stands: a "sign out everywhere" in this same moment wins.
+    let made = sqlx::query(
         "INSERT INTO oidc_codes (code_hash, client_id, user_id, redirect_uri, scope, nonce,
                                  code_challenge, auth_time, expires_at, factors_used, first_factor)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?, ?, ?)",
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?, ?, ?
+          WHERE EXISTS (SELECT 1 FROM idp_sessions WHERE token_hash = ?)",
     )
     .bind(sha256_hex(&code))
     .bind(&p.client_id)
@@ -827,10 +858,13 @@ async fn issue_code(
     .bind(CODE_TTL)
     .bind(&s.factors_used)
     .bind(&s.first_factor)
+    .bind(&s.token_hash)
     .execute(db)
-    .await
-    {
-        return AppError::from(e).into_response();
+    .await;
+    match made {
+        Ok(done) if done.rows_affected() == 1 => {}
+        Ok(_) => return redirect("/login"),
+        Err(e) => return AppError::from(e).into_response(),
     }
     let Ok(mut u) = url::Url::parse(&p.redirect_uri) else {
         return bad(iss, StatusCode::BAD_REQUEST, "redirect_uri is not a URL");
@@ -1059,8 +1093,10 @@ pub(crate) async fn redeem(
     sqlx::query("DELETE FROM oidc_tokens WHERE expires_at < unixepoch() - 3600")
         .execute(&db)
         .await?;
-    // Claim the code before checking anything else: whatever happens next, it can never
-    // be used twice.
+    // Claim the code before checking anything else: whatever the checks say, it can never be used
+    // twice. The claim and the new tokens are one transaction, so a "sign out everywhere"
+    // (`forget`) comes before both or takes back both.
+    let mut tx = db.begin().await?;
     let row: Option<CodeRow> = sqlx::query_as(
         "UPDATE oidc_codes SET used = 1
           WHERE code_hash = ? AND used = 0 AND expires_at > unixepoch()
@@ -1068,11 +1104,40 @@ pub(crate) async fn redeem(
                     factors_used, first_factor",
     )
     .bind(sha256_hex(code))
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await?;
-    let Some(row) = row else {
-        return Ok(Err("code is invalid, expired or already used"));
+    let answer = match row {
+        Some(row) => {
+            redeem_claimed(
+                state,
+                t,
+                &mut tx,
+                client,
+                client_id,
+                redirect_uri,
+                verifier,
+                &row,
+            )
+            .await?
+        }
+        None => Err("code is invalid, expired or already used"),
     };
+    tx.commit().await?;
+    Ok(answer)
+}
+
+/// The rest of [`redeem`], for a code that is claimed.
+#[allow(clippy::too_many_arguments)] // `redeem`'s own, with the code's row
+async fn redeem_claimed(
+    state: &AppState,
+    t: &Tenant,
+    db: &mut SqliteConnection,
+    client: &TokenClient,
+    client_id: &str,
+    redirect_uri: &str,
+    verifier: &str,
+    row: &CodeRow,
+) -> Result<Result<TokenResponse, &'static str>, AppError> {
     if row.client_id != client_id || row.redirect_uri != redirect_uri {
         return Ok(Err(
             "client or redirect_uri does not match the authorization request",
@@ -1095,7 +1160,7 @@ pub(crate) async fn redeem(
     issue_tokens(
         state,
         t,
-        &db,
+        db,
         &Grant {
             client_id,
             user_id: row.user_id,
@@ -1124,11 +1189,12 @@ struct Grant<'a> {
 }
 
 /// The ID token, the access token and (for a refresh client) a refresh token for `g`.
-/// `Ok(Err(_))` when the account can't sign in any more (disabled or gone).
+/// `Ok(Err(_))` when the account can't sign in to this client any more (disabled, gone, or without
+/// what the client requires).
 async fn issue_tokens(
     state: &AppState,
     t: &Tenant,
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     g: &Grant<'_>,
 ) -> Result<Result<TokenResponse, &'static str>, AppError> {
     let Some(keys) = &state.0.oidc else {
@@ -1137,6 +1203,9 @@ async fn issue_tokens(
             "OIDC is not configured",
         ));
     };
+    if !may_use(&mut *db, g.user_id, g.client_id).await? {
+        return Ok(Err("account is unavailable"));
+    }
     let scopes: Vec<&str> = g.scope.split(' ').collect();
     let Some(claims) = claims(state, t, db, g.user_id, &scopes).await? else {
         return Ok(Err("account is unavailable"));
@@ -1154,6 +1223,7 @@ async fn issue_tokens(
         obj.insert("nonce".into(), g.nonce.into());
     }
     let access = crate::idp::new_token();
+    obj.insert("at_hash".into(), at_hash(&access).into());
     sqlx::query(
         "INSERT INTO oidc_tokens (token_hash, client_id, user_id, scope, expires_at)
          VALUES (?, ?, ?, ?, unixepoch() + ?)",
@@ -1163,7 +1233,7 @@ async fn issue_tokens(
     .bind(g.user_id)
     .bind(g.scope)
     .bind(ACCESS_TTL)
-    .execute(db)
+    .execute(&mut *db)
     .await?;
     let refresh_token = if g.refresh {
         let r = crate::idp::new_token();
@@ -1180,7 +1250,7 @@ async fn issue_tokens(
         .bind(g.factors_used)
         .bind(g.first_factor)
         .bind(REFRESH_TTL)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
         Some(r)
     } else {
@@ -1196,6 +1266,23 @@ async fn issue_tokens(
     }))
 }
 
+/// OIDC Core §3.1.3.6, for ES256: the left half of the access token's SHA-256. It ties an ID token
+/// to the access token that came with it.
+fn at_hash(access: &str) -> String {
+    b64u(&sha2::Sha256::digest(access.as_bytes())[..16])
+}
+
+/// An ID token's `at_hash` as `oidc_tokens` has it: the first 32 characters of `token_hash`. Empty,
+/// which matches nothing, when it isn't one.
+pub(crate) fn at_hash_hex(at_hash: &str) -> String {
+    use std::fmt::Write as _;
+    let bytes = crate::util::unb64u(at_hash).unwrap_or_default();
+    bytes.iter().fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    })
+}
+
 #[derive(sqlx::FromRow)]
 struct RefreshRow {
     client_id: String,
@@ -1209,7 +1296,7 @@ struct RefreshRow {
 /// `grant_type=refresh_token` for an authenticated refresh client. The token is claimed
 /// (deleted) before anything else is checked, so it's single use whatever happens next; the
 /// answer carries its replacement. A token issued to another client is refused, and so is any
-/// token once the member is disabled.
+/// token once the member may not use the client ([`may_use`]).
 async fn refresh(
     state: &AppState,
     t: &Tenant,
@@ -1223,35 +1310,36 @@ async fn refresh(
     sqlx::query("DELETE FROM oidc_refresh WHERE expires_at < unixepoch()")
         .execute(&db)
         .await?;
+    // One transaction, as in `redeem`.
+    let mut tx = db.begin().await?;
     let row: Option<RefreshRow> = sqlx::query_as(
         "DELETE FROM oidc_refresh WHERE token_hash = ? AND expires_at > unixepoch()
          RETURNING client_id, user_id, scope, auth_time, factors_used, first_factor",
     )
     .bind(sha256_hex(token))
-    .fetch_optional(&db)
+    .fetch_optional(&mut *tx)
     .await?;
-    let Some(row) = row else {
-        return Ok(Err("refresh token is invalid, expired or already used"));
+    let answer = match row {
+        None => Err("refresh token is invalid, expired or already used"),
+        Some(row) if row.client_id != client_id => {
+            Err("refresh token was issued to another client")
+        }
+        Some(row) => {
+            let grant = Grant {
+                client_id,
+                user_id: row.user_id,
+                scope: &row.scope,
+                nonce: "",
+                auth_time: row.auth_time,
+                factors_used: &row.factors_used,
+                first_factor: &row.first_factor,
+                refresh: true,
+            };
+            issue_tokens(state, t, &mut tx, &grant).await?
+        }
     };
-    if row.client_id != client_id {
-        return Ok(Err("refresh token was issued to another client"));
-    }
-    issue_tokens(
-        state,
-        t,
-        &db,
-        &Grant {
-            client_id,
-            user_id: row.user_id,
-            scope: &row.scope,
-            nonce: "",
-            auth_time: row.auth_time,
-            factors_used: &row.factors_used,
-            first_factor: &row.first_factor,
-            refresh: true,
-        },
-    )
-    .await
+    tx.commit().await?;
+    Ok(answer)
 }
 
 use sha2::Digest as _;
@@ -1284,14 +1372,14 @@ fn amr(first_factor: &str, factors_used: &str) -> Vec<String> {
 async fn claims(
     state: &AppState,
     t: &Tenant,
-    db: &SqlitePool,
+    db: &mut SqliteConnection,
     user_id: i64,
     scopes: &[&str],
 ) -> Result<Option<Claims>, AppError> {
     let user: Option<(i64, String, String)> =
         sqlx::query_as("SELECT id, handle, role FROM users WHERE id = ? AND disabled = 0")
             .bind(user_id)
-            .fetch_optional(db)
+            .fetch_optional(&mut *db)
             .await?;
     let Some((id, handle, role)) = user else {
         return Ok(None);
@@ -1315,7 +1403,7 @@ async fn claims(
             "SELECT address FROM crew_emails WHERE user_id = ? ORDER BY rowid LIMIT 1",
         )
         .bind(id)
-        .fetch_optional(db)
+        .fetch_optional(&mut *db)
         .await?;
         let email_domain = state
             .0
@@ -1339,7 +1427,7 @@ async fn claims(
     if scopes.contains(&"groups") {
         let grants: Vec<String> = sqlx::query_scalar("SELECT scope FROM grants WHERE user_id = ?")
             .bind(id)
-            .fetch_all(db)
+            .fetch_all(&mut *db)
             .await?;
         let mut g = vec![role];
         g.extend(grants);
@@ -1381,8 +1469,9 @@ async fn userinfo(
         return unauth();
     };
     let db = state.db().await;
-    let row: Option<(i64, String)> = match sqlx::query_as(
-        "SELECT user_id, scope FROM oidc_tokens WHERE token_hash = ? AND expires_at > unixepoch()",
+    let row: Option<(i64, String, String)> = match sqlx::query_as(
+        "SELECT user_id, client_id, scope FROM oidc_tokens
+         WHERE token_hash = ? AND expires_at > unixepoch()",
     )
     .bind(sha256_hex(tok))
     .fetch_optional(&db)
@@ -1391,7 +1480,7 @@ async fn userinfo(
         Ok(r) => r,
         Err(e) => return AppError::from(e).into_response(),
     };
-    let Some((user_id, scope)) = row else {
+    let Some((user_id, client_id, scope)) = row else {
         return unauth();
     };
     let scopes: Vec<&str> = scope.split(' ').collect();
@@ -1400,7 +1489,14 @@ async fn userinfo(
     if !scopes.contains(&"openid") {
         return unauth();
     }
-    match claims(&state, &t, &db, user_id, &scopes).await {
+    let who = async {
+        let mut conn = db.acquire().await?;
+        if !may_use(&mut *conn, user_id, &client_id).await? {
+            return Ok(None);
+        }
+        claims(&state, &t, &mut conn, user_id, &scopes).await
+    };
+    match who.await {
         Ok(Some(c)) => no_store(axum::Json(c).into_response()),
         Ok(None) => unauth(),
         Err(e) => e.into_response(),
@@ -1436,6 +1532,13 @@ mod tests {
             !loopback_match("http://127.0.0.1:8000/cb", "http://127.0.0.1:9000/cb"),
             "a registered port is exact"
         );
+    }
+
+    #[test]
+    fn an_at_hash_finds_the_stored_hash_of_its_token() {
+        let stored = sha256_hex("an access token");
+        assert_eq!(at_hash_hex(&at_hash("an access token")), stored[..32]);
+        assert_eq!(at_hash_hex("not base64!"), "");
     }
 
     /// RFC 7636 Appendix B: the S256 challenge for its example verifier.

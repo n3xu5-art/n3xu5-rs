@@ -16,8 +16,8 @@ The operator gives you the client secret privately. Put it only in Claude, and d
 4. Press Connect, and sign in at `sso.n3xu5.art`.
 5. Read the consent page, and accept it. It says that Claude can **read, add, change and delete events on your calendar** until you disconnect it.
 
-**To disconnect it,** change your password. An admin can also press **sign out everywhere** for you on `/admin/members`. After this, Claude can still use the calendar for one hour at
-most. To stop it immediately, the admin must disable your account.
+**To disconnect it,** change your password. An admin can also press **sign out everywhere** for you on `/admin/members`, or take the grant away. Each of these stops Claude immediately.
+An admin does not need the grant. To stop Claude for an admin, use the password or **sign out everywhere**.
 
 ## What Claude can do
 
@@ -49,7 +49,7 @@ The connector uses the same code as `/cal`, as the member who signed in. So it c
 
 3. Give the grant `connector:claude` to each member who can connect. An admin does not need it.
 
-To remove the connector for all members, delete the row `claude-calendar` from the table `sso_clients`. An access token that Claude already has can work for one hour more.
+To remove the connector for all members, delete the row `claude-calendar` from the table `sso_clients`. Claude stops immediately.
 
 ## For developers: how it works
 
@@ -72,14 +72,18 @@ The code is in `crates/web/src/mcp.rs`, and the tests are in `crates/web/tests/m
 MCP clients send an empty scope, and this means "all that the client has".
 
 **Refresh tokens:** only a client with `--refresh` gets them. Each one is valid for 30 days, and works one time. Then the client gets a new pair. A token belongs to one client, and the server stores only
-its SHA-256. The server deletes all refresh tokens of a member in these cases:
+its SHA-256.
+
+**When the tokens stop:** the server deletes all codes, access tokens and refresh tokens of a member in these cases:
 
 - the member changes the password
 - the member sets a new password with a recovery
 - an admin signs the member out everywhere.
 
-**A limit that you must know:** the server checks the grant and the role at the sign-in, and not at each refresh. Each refresh starts a new 30 days. So if you take the grant away, a connector in regular use
-continues to work, with no time limit.
+The server also asks these questions each time that a client uses or refreshes a token. If one answer is no, it refuses the token:
 
-- To stop it immediately, disable the member.
-- If you sign the member out everywhere, it stops after one hour at most.
+- Is the client still registered?
+- Is the member not disabled?
+- Does the member still have the grant or the role that the client needs?
+
+If you give the grant back, an access token that is still valid works again. To prevent that, also sign the member out everywhere.

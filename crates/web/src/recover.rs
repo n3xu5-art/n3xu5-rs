@@ -567,13 +567,13 @@ async fn reset(
         "DELETE FROM idp_sessions WHERE user_id = ?",
         "DELETE FROM sessions WHERE user_id = ?",
         "DELETE FROM recovery_tokens WHERE user_id = ?",
-        "DELETE FROM oidc_refresh WHERE user_id = ?",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user_id)
             .execute(&mut *tx)
             .await?;
     }
+    crate::oidc::forget(&mut tx, user_id).await?;
     tx.commit().await?;
     tracing::info!(method = via.name(), "password reset by recovery");
     if let Some(to) = outside_address(state, db, user_id).await? {

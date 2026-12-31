@@ -40,6 +40,16 @@ async fn carol_with_codes(state: &AppState) -> (Client, Vec<String>) {
 async fn a_recovery_code_sets_a_new_password_and_signs_out_everywhere() {
     let (_, state) = Client::new().await;
     let (mut carol, codes) = carol_with_codes(&state).await;
+    let db = state.db().await;
+    for sql in [
+        "INSERT INTO oidc_tokens (token_hash, client_id, user_id, expires_at)
+         VALUES ('an app', 'an-app', ?, unixepoch() + 600)",
+        "INSERT INTO oidc_refresh (token_hash, client_id, user_id, auth_time, expires_at)
+         VALUES ('an app', 'an-app', ?, 0, unixepoch() + 600)",
+    ] {
+        let q = sqlx::query(sql).bind(uid(&state, "carol").await);
+        q.execute(&db).await.unwrap();
+    }
     let settings = carol.get("/recovery").await;
     assert!(
         settings.body.contains("A recovery code"),
@@ -81,6 +91,13 @@ async fn a_recovery_code_sets_a_new_password_and_signs_out_everywhere() {
         Some("/login"),
         "signed out"
     );
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM oidc_tokens) + (SELECT COUNT(*) FROM oidc_refresh)",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, 0, "and so are connected apps");
     let old = Client::on(&state).login("carol", CAROL_PW).await;
     assert_ne!(
         old.status,

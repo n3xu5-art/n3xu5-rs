@@ -217,20 +217,19 @@ async fn members(
 }
 
 async fn sign_out_everywhere(db: &SqlitePool, id: i64) -> Result<u64, AppError> {
+    let mut tx = db.begin().await?;
     let a = sqlx::query("DELETE FROM idp_sessions WHERE user_id = ?")
         .bind(id)
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
     let b = sqlx::query("DELETE FROM sessions WHERE user_id = ?")
         .bind(id)
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
-    // Connectors' refresh tokens too, or one would stay connected for a month.
-    let c = sqlx::query("DELETE FROM oidc_refresh WHERE user_id = ?")
-        .bind(id)
-        .execute(db)
-        .await?;
-    Ok(a.rows_affected() + b.rows_affected() + c.rows_affected())
+    // Connected apps too.
+    let c = crate::oidc::forget(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(a.rows_affected() + b.rows_affected() + c)
 }
 
 async fn member_act(

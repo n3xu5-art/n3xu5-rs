@@ -7,8 +7,9 @@
 //!    exactly one well-formed `Authorization: Bearer`; its SHA-256 is in `oidc_tokens` and not
 //!    expired; its client is [`CLIENT_ID`]; its scope holds `site:<id>` for the `{id}` in the
 //!    path.
-//! 2. `403`, with fixed text: the member isn't disabled; they are on the site now (an accepted
-//!    row in `site_people`, read on every request, so removing someone ends their token at once).
+//! 2. `403`, with fixed text: the member isn't disabled (then a `401` if they may not use the
+//!    client any more, `oidc::may_use`); they are on the site now (an accepted row in
+//!    `site_people`, read on every request, so removing someone ends their token at once).
 //!    Every §5.1 route is open to editors and owners alike, so being on the site is the role check;
 //!    [`SiteToken::role`] is there for a handler that ever needs more.
 //! 3. `451` when the site is held (CP-11), for everything except reading the notes and the
@@ -146,6 +147,12 @@ impl FromRequestParts<AppState> for SiteToken {
 
         if disabled {
             return Err(forbidden("this account is disabled"));
+        }
+        if !crate::oidc::may_use(&db, user_id, &client_id)
+            .await
+            .map_err(|e| AppError::from(e).into_response())?
+        {
+            return Err(unauthorized());
         }
         let role = role_on(&db, site_id, user_id)
             .await

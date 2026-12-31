@@ -1284,7 +1284,7 @@ async fn the_rules_that_an_admin_can_name_are_the_words_of_the_terms() {
         .await;
     let list = notices(&state, "bob").await;
     assert_eq!(list.len(), 2, "{list:?}");
-    assert!(list[0].contains("harassing or threatening"), "{list:?}");
+    assert!(list[0].contains("Harassing or threatening"), "{list:?}");
     root.post("/admin/safety", &[("show", &what)]).await;
     assert!(notices(&state, "bob").await[0].contains("is shown again"));
 

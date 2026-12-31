@@ -3,11 +3,10 @@
 `docs/design/STORAGE.md` is the design. Nova gives a yes for each step that is marked **(yes)**. An agent does not
 do these steps alone.
 
-**STOP: do not turn B2 on.** The cause of one failed test is not known. `docs/deploys/2027-01-06.md` tells you more.
-
 ## Before you start
 
-- The live build must have this code for one full update. An older build does not start with `[files.remote]`, and
+- The live build must have this code for one full update, with the correction of 2026-12-31 (`forget` in
+  `crates/web/src/remote_files.rs` changes a row only from the state that it saw). An older build does not start with `[files.remote]`, and
   it cannot find files that are in B2.
 - `docs/RUNBOOK-b2-restore.md` must be complete. After this change, the backups hold the only keys to all files
   in B2. Nova reported on 2026-12-30 that the test passed. Read `/opt/n3xu5d/.restore-test-pass` on the box first.

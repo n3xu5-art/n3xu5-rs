@@ -1,54 +1,55 @@
 # n3xu5-link
 
-Puts the Jellyfin on your computer at `media.<your handle>.n3xu5.art`, for you and the people you
-choose, signed in with n3xu5 accounts.
+This program puts the Jellyfin on your computer at `media.<your handle>.n3xu5.art`. You can use it there, and so can the people that you choose. All of you sign in with n3xu5
+accounts.
 
-It calls out to n3xu5 and waits. You open no port on your router and join no private network, and
-n3xu5 can reach nothing on your computer but that Jellyfin. Films stay with you: what someone watches
-passes through n3xu5's server on its way to them and isn't kept. Share only what you may share.
+The program connects from your computer to n3xu5, and waits. So you open no port on your router, and join no private network. n3xu5 can reach only that Jellyfin on your computer, and
+nothing else.
+
+Your films stay with you. What a person watches goes through the server of n3xu5, and the server does not keep it. Share only what you have the right to share.
 
 ## Set it up
 
-1. On [n3xu5.art/watch](https://n3xu5.art/watch), under **Your own server**, make its key. It is
-   shown once. Treat it like a password.
-2. Run the program beside your Jellyfin, with the key in a file only you can read:
+1. Open [n3xu5.art/watch](https://n3xu5.art/watch). Below **Your own server**, make its key. The page shows the key one time. Keep it safe, like a password.
+2. Put the key in a file that only you can read.
+3. Start the program on the computer with your Jellyfin:
 
    ```
    n3xu5-link --key-file ~/.config/n3xu5-link.key
    ```
 
-   It says `Connected to n3xu5.art.` Leave it running. If Jellyfin isn't on this computer's port
-   8096, say where it is: `--jellyfin 192.168.1.20:8096`.
-3. Open the Watch page again and press **connect it**. It shows six digits. Enter them in your
-   Jellyfin, signed in as its administrator: tap your picture at the top right, then **Quick Connect**. On
-   a page of settings that doesn't list it, tap the picture again there.
+   It says `Connected to n3xu5.art.` Do not stop it. If Jellyfin is not on port 8096 of this computer, give its address: `--jellyfin 192.168.1.20:8096`.
+4. Open the Watch page again, and press **connect it**. It shows six digits.
+5. In your Jellyfin, sign in as its administrator. Tap your picture at the top right, and then **Quick Connect**. If you are on a page of settings that does not have it, tap the picture
+   again there.
+6. Type the six digits.
 
-To take it all back: **take n3xu5's key back** on the Watch page, and stop the program.
+**To take it back,** press **take n3xu5's key back** on the Watch page, and stop the program.
 
 ## Build it
 
-`cargo build --release -p n3xu5-link` gives `target/release/n3xu5-link`. On Linux it needs OpenSSL 3;
-on Windows and macOS it uses the system's own.
+`cargo build --release -p n3xu5-link` makes `target/release/n3xu5-link`. On Linux, it needs OpenSSL 3. On Windows and macOS, it uses what the system has.
 
-## Keep it running (Linux, systemd)
+## Start it automatically (Linux, systemd)
 
-`~/.config/systemd/user/n3xu5-link.service`:
+1. Copy the program to `~/.local/bin/n3xu5-link`.
+2. Write the file `~/.config/systemd/user/n3xu5-link.service`:
 
-```ini
-[Unit]
-Description=My Jellyfin at n3xu5
-After=network-online.target
+   ```ini
+   [Unit]
+   Description=My Jellyfin at n3xu5
+   After=network-online.target
 
-[Service]
-ExecStart=%h/.local/bin/n3xu5-link --key-file %h/.config/n3xu5-link.key
-Restart=always
-RestartSec=10
-NoNewPrivileges=yes
-ProtectSystem=strict
+   [Service]
+   ExecStart=%h/.local/bin/n3xu5-link --key-file %h/.config/n3xu5-link.key
+   Restart=always
+   RestartSec=10
+   NoNewPrivileges=yes
+   ProtectSystem=strict
 
-[Install]
-WantedBy=default.target
-```
+   [Install]
+   WantedBy=default.target
+   ```
 
-Then `systemctl --user enable --now n3xu5-link`, and `loginctl enable-linger` so it runs while you
-are signed out.
+3. Run `systemctl --user enable --now n3xu5-link`.
+4. Run `loginctl enable-linger`. Then the program also runs when you are signed out.

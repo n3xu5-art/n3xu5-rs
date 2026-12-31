@@ -1,60 +1,66 @@
-# Moving a site onto "Sign in with n3xu5" (a spec to hand to a cheap model)
+# Move a site to "Sign in with n3xu5"
 
-Used on 2026-11-11 for MythOS and Forsyth Zines: a Haiku subagent did both from this spec in four
-minutes, and the review found nothing wrong in the protocol code. Copy the section below into the
-agent's prompt, fill in the angle brackets, and review as the last section says.
+This page is a list of steps to move the sign-in of an existing site to OpenID Connect. A person can follow it, and you can also give it to a small AI model. On 2026-11-11, a small model moved MythOS and Forsyth
+Zines with it, and the review found no fault in the protocol code.
 
-## The spec
+To give it to a model, copy the part "The steps" into its prompt, and fill in the angle brackets. Then do the review at the end.
 
-Port `<repo path>`'s sign-in from `<what it uses now>` to OpenID Connect, using an existing, tested
-module. Do exactly what's specified; where something is unclear, stop and report. Never commit,
-push, deploy, run wrangler, or install packages. Never print or write real secrets. Only edit files
-inside `<repo path>`.
+## The steps
 
-1. Read `clients/web/oidc-rp.mjs`, `clients/web/oidc-rp.test.mjs` (it has a stand-in provider with
-   a real ES256 key: copy it into the site's tests) and `docs/SSO.md` ("Integrating a website").
-2. Copy the module byte for byte (`cp`) to `<repo>/<worker dir>/src/oidc-rp.mjs`. Never edit the copy.
-3. Read `<the site's sign-in file>` fully. Keep everything that isn't the protocol: session cookie
-   format and signing, return-path checks, what the app reads back (`/auth/me` or equivalent),
-   sign-out, and how failure is shown.
-4. Config: `OIDC_ISSUER` (default `https://sso.n3xu5.art`), `OIDC_CLIENT_ID` (`<id>`), a secret
-   `<PREFIX>_OIDC_SECRET` replacing the old shared secret. The cookie key stays.
-5. Starting a sign-in: `begin({ issuer, clientId, redirectUri: <origin>/<callback path>, scope:
-   'openid profile groups' })`. Keep `pending` (state, nonce, verifier) and any return path in the
-   state cookie as `<body>.<sig>`: body = base64url of JSON, sig = the site's existing HMAC with its
-   cookie key. 300 seconds, `Secure; HttpOnly; SameSite=Lax; Path=/`.
-6. The callback: verify the state cookie's HMAC in constant time (the module exports `same`), then
+Move the sign-in of `<repo path>` from `<what it uses now>` to OpenID Connect, with a module that exists and has tests. Do exactly these steps. If something is not clear, stop and
+report it.
+
+- Do not commit, push, deploy, run wrangler, or install packages.
+- Never print or write real secrets.
+- Change only files in `<repo path>`.
+
+1. Read `clients/web/oidc-rp.mjs`, `docs/SSO.md` ("Connect a website") and `clients/web/oidc-rp.test.mjs`. The test file has a provider for tests, with a real ES256 key. Copy that provider into the tests of the site.
+2. Copy the module with `cp` to `<repo>/<worker dir>/src/oidc-rp.mjs`. Never change the copy.
+3. Read all of `<the site's sign-in file>`. Keep all that is not part of the protocol:
+   - the format and the signature of the session cookie
+   - the checks of the return path
+   - what the app reads back (`/auth/me` or similar)
+   - the sign-out, and how the site shows a failure.
+4. Make these settings: `OIDC_ISSUER` (default `https://sso.n3xu5.art`), `OIDC_CLIENT_ID` (`<id>`), and a secret `<PREFIX>_OIDC_SECRET` in place of the old shared secret. Keep the key of the cookie.
+5. **Start a sign-in** with `begin({ issuer, clientId, redirectUri: <origin>/<callback path>, scope: 'openid profile groups' })`.
+   - Keep `pending` (state, nonce, verifier) and the return path in the state cookie, as `<body>.<sig>`. The body is base64url of JSON. The sig is the existing HMAC of the site, with the key of its cookie.
+   - The cookie is valid for 300 seconds, with `Secure; HttpOnly; SameSite=Lax; Path=/`.
+6. **Take the callback.** First check the HMAC of the state cookie in constant time. The module exports `same` for this. Then call
    `finish({ issuer, clientId, clientSecret, redirectUri, params: url.searchParams, pending })`.
-   - cookie missing or bad, or `OidcError` `state_mismatch`: `400 'sso state mismatch — start again'`;
-   - any other failure: **a site that works signed out** falls back to it (`303 /?auth=failed`);
-     **a gate** answers `403 'sign-in failed — start again'` and never serves what it guards. Never
-     show the error's text to the visitor.
-7. From the claims: key the session on `claims.sub`; handle = `claims.preferred_username`; role =
-   `claims.n3xu5_role`; grants = `claims.groups` (an array). A gate that needs a grant requires
-   `Array.isArray(claims.groups) && claims.groups.includes('<grant>')`, else `403`.
-8. A gate with no cookie key or no client secret configured answers `503` and serves nothing guarded.
-   If the provider can't be reached when starting: an optional sign-in falls back to signed out; a
-   gate answers `503`.
-9. Tests, plain `node <dir>/test.mjs`, exit 1 on any failure, stubbing global `fetch` with the
-   stand-in provider (call `_forget()` between cases): the redirect carries `response_type=code`,
-   `code_challenge_method=S256`, the exact callback and sets the state cookie; a good callback makes
-   a session; a token signed by another key doesn't; a tampered state cookie gets 400; the secret
-   goes only to the token endpoint; and each rule in 6 to 8 that applies.
-10. In the worker's README, numbered steps for Nova: register the client (`n3x oidc client add --db
-    <database> --id <id> --label "<label>" --redirect <callback URL>` plus `--require-scope <grant>`
-    for a gate; it prints the secret once), set the secret (`wrangler secret put`), deploy in the
-    weekly window, delete the old secret after. Say that nothing was registered or deployed.
+   - If there is no cookie, or the cookie is bad, or the `OidcError` is `state_mismatch`, answer `400 'sso state mismatch — start again'`.
+   - For all other failures, a **site that works when a person is signed out** goes back to that: `303 /?auth=failed`.
+   - For all other failures, a **gate** answers `403 'sign-in failed — start again'`. It never shows what it guards.
+   - Never show the text of the error to the visitor.
+7. **Read the claims.** The key of the session is `claims.sub`. The handle is `claims.preferred_username`, the role is `claims.n3xu5_role`, and the grants are `claims.groups` (an array). A gate that needs a grant
+   checks `Array.isArray(claims.groups) && claims.groups.includes('<grant>')`. If this is false, it answers `403`.
+8. If a gate has no cookie key or no client secret, it answers `503`, and shows nothing that it guards. If the site cannot reach the provider at the start, a gate answers `503`. A site with an optional sign-in continues with
+   the person signed out.
+9. **Write tests** that run with plain `node <dir>/test.mjs`, and exit with 1 on any failure. Replace the global `fetch` with the provider for tests, and call `_forget()` between the cases. Test these things:
+   - the redirect has `response_type=code`, `code_challenge_method=S256` and the exact callback, and sets the state cookie
+   - a good callback makes a session
+   - a token with the signature of another key makes no session
+   - a state cookie that somebody changed gets 400
+   - the secret goes only to the token endpoint
+   - each rule from steps 6 to 8 that applies.
+10. **Write the steps for the operator** in the README of the worker, with numbers:
+    - register the client: `n3x oidc client add --db <database> --id <id> --label "<label>" --redirect <callback URL>`, and `--require-scope <grant>` for a gate. It prints the secret one time
+    - set the secret (`wrangler secret put`)
+    - deploy in the weekly window
+    - then delete the old secret.
 
-Report: files changed, the test summary line verbatim, `cmp` of the copied module against the
-canonical one, anything the spec didn't cover, anything not verified.
+    Also write that you registered and deployed nothing.
 
-## Reviewing the result (Sonnet or better; ten minutes)
+**Report:** the files that you changed, the summary line of the tests, word for word, and `cmp` of the copied module with the original. Also report what these steps do not cover, and what you did not check.
 
-- `cmp` the copied module yourself. Run the tests yourself.
-- Read the request handler top to bottom for these four things only: nothing guarded is served
-  before the session check; every failure path of the callback ends in 400, 403 or the signed-out
-  fallback; the state cookie is verified before `finish`; no secret or error text reaches a URL or a
-  page.
-- Check whether the repo deploys itself on a push (Workers Builds: look for it in the repo's deploy
-  notes). If it does, push to `gitea` only until the deploy window.
-- Check whether the GitHub repo is public before pushing working notes to it (`gh repo view --json visibility`).
+## Review the result
+
+Another person or a stronger model does this.
+
+1. Run `cmp` on the copied module yourself. Run the tests yourself.
+2. Read the code that handles requests from top to bottom. Look only for these four things:
+   - the site shows nothing that it guards before it checks the session
+   - each failure of the callback ends in 400, 403, or the site as a signed-out person sees it
+   - the code checks the state cookie before it calls `finish`
+   - no secret and no text of an error goes into an address or a page.
+3. Find out if the repository deploys itself after a push (Workers Builds). Its deploy notes say so. If it does, push only to `gitea` until the deploy window.
+4. Find out if the GitHub repository is public before you push working notes to it: `gh repo view --json visibility`.

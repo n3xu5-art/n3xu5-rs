@@ -10,7 +10,8 @@
 //!   sealed as tickets are would be closed to it. That's the trade Nova chose on 2026-12-23. So it
 //!   is kept briefly: `limits.retention.role_mail_days` (30), or `role_mail_opened_days` (7) once
 //!   opened. Each reading is written in the admins' log (`/admin/log`).
-//! - **Out:** [`list`] and [`get`], for the MCP tools. Links in what they return are defanged
+//! - **Who reads:** only a holder of the group that the address belongs to (`role_holders`).
+//! - **Out:** [`list`] and [`open`], for the MCP tools and for `/admin/inbox`. Links in what they return are defanged
 //!   (`hxxps://example[.]org`), because abuse reports can point at material nobody should open
 //!   by accident (the same care `alerts.rs` takes).
 
@@ -18,6 +19,7 @@ use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use n3xu5_core::reserved;
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
@@ -32,6 +34,9 @@ const MAX_TEXT: usize = 64 * 1024;
 const MAX_SUBJECT: usize = 998;
 const MAX_SENDER: usize = 320;
 
+/// In `role_addresses`: each name of the list `[inbox …]` in `crates/core/reserved-names.txt`.
+const ALL: &str = "*";
+
 /// `address` as a role address on the email domain, lower-cased, or `None`.
 pub(crate) fn role_address(state: &AppState, address: &str) -> Option<String> {
     let cfg = state.0.config.mail_bridge.as_ref()?;
@@ -42,7 +47,7 @@ pub(crate) fn role_address(state: &AppState, address: &str) -> Option<String> {
     }
     cfg.role_addresses
         .iter()
-        .any(|r| r.eq_ignore_ascii_case(local))
+        .any(|r| r.eq_ignore_ascii_case(local) || (r == ALL && reserved::inbox(local).is_some()))
         .then(|| {
             format!(
                 "{}@{}",
@@ -50,6 +55,30 @@ pub(crate) fn role_address(state: &AppState, address: &str) -> Option<String> {
                 ours.to_ascii_lowercase()
             )
         })
+}
+
+/// Whether the config names this address, and not only `*`. A member can have a reserved name from before, and with `*`
+/// their mail stays theirs.
+pub(crate) fn is_named(state: &AppState, role: &str) -> bool {
+    let local = role.split('@').next().unwrap_or("");
+    let named = state.0.config.mail_bridge.iter();
+    named
+        .flat_map(|b| &b.role_addresses)
+        .any(|r| r.eq_ignore_ascii_case(local))
+}
+
+/// Whether this address is, or was, a person's: a member who is disabled now, or a deleted account. Mail to them comes
+/// back to its sender, and does not go to the admins.
+pub(crate) async fn was_a_member(db: &SqlitePool, role: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE handle = ?1 COLLATE NOCASE)
+             OR EXISTS (SELECT 1 FROM deleted_handles WHERE handle = ?1 COLLATE NOCASE)
+             OR EXISTS (SELECT 1 FROM crew_emails WHERE address = ?2 COLLATE NOCASE)",
+    )
+    .bind(role.split('@').next().unwrap_or(""))
+    .bind(role)
+    .fetch_one(db)
+    .await
 }
 
 #[derive(Deserialize)]
@@ -131,8 +160,8 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
     }
     let done = sqlx::query(
         "INSERT OR IGNORE INTO role_mail
-           (msg_key, address, sender, subject, sent_at, received_at, auth, body, attachments)
-         VALUES (?, ?, ?, ?, ?, unixepoch(), ?, ?, ?)",
+           (msg_key, address, sender, subject, sent_at, received_at, auth, body, attachments, grp)
+         VALUES (?, ?, ?, ?, ?, unixepoch(), ?, ?, ?, ?)",
     )
     .bind(&d.key)
     .bind(&address)
@@ -142,6 +171,13 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
     .bind(one_line(&d.auth, 200))
     .bind(&text)
     .bind(d.attachments.clamp(0, 1000))
+    .bind(
+        address
+            .split('@')
+            .next()
+            .and_then(reserved::inbox)
+            .unwrap_or("general"),
+    )
     .execute(&db)
     .await?;
     let answer = if done.rows_affected() == 0 {
@@ -213,39 +249,102 @@ pub struct RoleMail {
     pub auth: String,
     pub body: String,
     pub attachments: i64,
+    pub grp: String,
+}
+
+/// Who reads: a holder of a group (`role_holders`), on their own page or through their connector. Nobody else gets
+/// anything, an admin neither.
+#[derive(Debug, Clone, Copy)]
+pub struct Reader {
+    pub user: i64,
+    pub connector: bool,
 }
 
 /// Newest first, at most `limit`; only `address`'s when given, only after `before` (an id) when
 /// given, for paging.
 pub async fn list(
     db: &SqlitePool,
+    reader: Reader,
     address: Option<&str>,
     before: Option<i64>,
     limit: i64,
 ) -> Result<Vec<RoleMail>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, address, sender, subject, sent_at, received_at, auth,
-                substr(body, 1, 300) AS body, attachments
+                substr(body, 1, 300) AS body, attachments, grp
            FROM role_mail
           WHERE (?1 IS NULL OR address = ?1) AND (?2 IS NULL OR id < ?2)
+            AND grp IN (SELECT h.grp FROM role_holders h WHERE h.user_id = ?4 AND h.connector >= ?5)
           ORDER BY id DESC LIMIT ?3",
     )
     .bind(address.map(str::to_ascii_lowercase))
     .bind(before)
     .bind(limit.clamp(1, 100))
+    .bind(reader.user)
+    .bind(reader.connector)
     .fetch_all(db)
     .await
 }
 
 /// One message, whole. From here on it has `role_mail_opened_days` left.
-pub async fn open(db: &SqlitePool, id: i64) -> Result<Option<RoleMail>, sqlx::Error> {
+pub async fn open(
+    db: &SqlitePool,
+    reader: Reader,
+    id: i64,
+) -> Result<Option<RoleMail>, sqlx::Error> {
     sqlx::query_as(
-        "UPDATE role_mail SET opened_at = COALESCE(opened_at, unixepoch()) WHERE id = ?
-         RETURNING id, address, sender, subject, sent_at, received_at, auth, body, attachments",
+        "UPDATE role_mail SET opened_at = COALESCE(opened_at, unixepoch()) WHERE id = ?1
+            AND grp IN (SELECT h.grp FROM role_holders h WHERE h.user_id = ?2 AND h.connector >= ?3)
+         RETURNING id, address, sender, subject, sent_at, received_at, auth, body, attachments, grp",
     )
     .bind(id)
+    .bind(reader.user)
+    .bind(reader.connector)
     .fetch_optional(db)
     .await
+}
+
+/// The groups of reserved names that have an inbox.
+pub const GROUPS: [&str; 5] = ["general", "safety", "security", "law", "money"];
+
+/// Who holds each inbox: the group, their handle, and if their connector reads it too.
+pub async fn holders(db: &SqlitePool) -> Result<Vec<(String, String, bool)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT h.grp, u.handle, h.connector FROM role_holders h JOIN users u ON u.id = h.user_id
+          ORDER BY h.grp, u.handle",
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// `n3x inbox hold` and `n3x inbox drop`: give or take one inbox. `connector`: `None` takes it. Answers whether
+/// there is a member with this handle. The database writes the change in the admins' log.
+pub async fn set_holder(
+    db: &SqlitePool,
+    handle: &str,
+    group: &str,
+    connector: Option<bool>,
+) -> Result<bool, sqlx::Error> {
+    let user: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0")
+            .bind(handle)
+            .fetch_optional(db)
+            .await?;
+    let Some(user) = user else { return Ok(false) };
+    let sql = match connector {
+        Some(_) => {
+            "INSERT INTO role_holders (user_id, grp, connector) VALUES (?1, ?2, ?3)
+             ON CONFLICT (grp, user_id) DO UPDATE SET connector = ?3 WHERE connector != ?3"
+        }
+        None => "DELETE FROM role_holders WHERE user_id = ?1 AND grp = ?2 AND ?3 IS NULL",
+    };
+    sqlx::query(sql)
+        .bind(user)
+        .bind(group)
+        .bind(connector)
+        .execute(db)
+        .await?;
+    Ok(true)
 }
 
 #[cfg(test)]

@@ -131,13 +131,23 @@ async fn rcpt(State(state): State<AppState>, req: Request) -> Result<Response, A
     };
     // A role address (`crate::role_mail`) belongs to the co-op, not a member: email-gate sends
     // its text to `/internal/mail/role` instead of encrypting it to anyone.
-    if let Some(role) = crate::role_mail::role_address(&state, &l.address) {
-        return Ok(Json(serde_json::json!({ "role": role })).into_response());
+    let role = crate::role_mail::role_address(&state, &l.address);
+    let is_role = |r: String| Ok(Json(serde_json::json!({ "role": r })).into_response());
+    if let Some(r) = role
+        .clone()
+        .filter(|r| crate::role_mail::is_named(&state, r))
+    {
+        return is_role(r);
     }
     let db = state.db().await;
     let Some((user_id, pgp_pubkey, data_pubkey, forward_to)) =
         resolve(&state, &db, l.address.trim()).await?
     else {
+        if let Some(r) = role
+            && !crate::role_mail::was_a_member(&db, &r).await?
+        {
+            return is_role(r);
+        }
         return Ok(json(
             StatusCode::NOT_FOUND,
             "{\"error\":\"no such address\"}".to_string(),

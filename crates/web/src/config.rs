@@ -376,7 +376,8 @@ pub struct MailBridgeConfig {
     pub max_skew: i64,
     /// Role addresses on the email domain whose mail n3xu5d keeps for admins, as local parts
     /// (`["abuse", "security", "webmaster", "postmaster"]`). Empty (the default): none, and
-    /// those addresses bounce as before (docs/design/ROLE-MAILBOXES.md).
+    /// those addresses bounce as before (docs/design/ROLE-MAILBOXES.md). `["*"]`: each name under
+    /// `[inbox …]` in `crates/core/reserved-names.txt` that no member has.
     #[serde(default)]
     pub role_addresses: Vec<String>,
 }

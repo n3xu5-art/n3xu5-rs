@@ -1,6 +1,6 @@
 //! The reserved names (Nova, 2026-12-30): what looks like an admin or the system is refused, and a usual name is not.
 
-use n3xu5_core::reserved::reserved;
+use n3xu5_core::reserved::{inbox, reserved};
 
 #[track_caller]
 fn refused(names: &str) {
@@ -107,6 +107,10 @@ fn the_list_has_only_small_letters_and_numbers() {
     let text = include_str!("../reserved-names.txt");
     let mut section = "";
     for line in text.lines().filter(|l| !l.starts_with('#')) {
+        if line.starts_with("[inbox ") {
+            section = line;
+            continue;
+        }
         if line.starts_with('[') {
             assert!(
                 [
@@ -150,4 +154,48 @@ fn a_long_name_does_not_take_long() {
         reserved(&n);
     }
     assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
+}
+
+#[test]
+fn mail_to_a_name_goes_to_one_group() {
+    // RFC 2142 wants these.
+    for (name, group) in [
+        ("postmaster", "general"),
+        ("Webmaster", "general"),
+        ("hostmaster", "general"),
+        ("abuse", "safety"),
+        ("moderation", "safety"),
+        ("help-desk", "safety"),
+        ("security", "security"),
+        ("noc", "security"),
+        ("dmca", "law"),
+        ("billing", "money"),
+    ] {
+        assert_eq!(inbox(name), Some(group), "{name}");
+    }
+    // Names that only send, names of others, look-alikes, and members.
+    for name in [
+        "noreply",
+        "no-reply",
+        "mailer-daemon",
+        "claude",
+        "cdn",
+        "adm1n",
+        "support-team",
+        "bob",
+        "",
+    ] {
+        assert_eq!(inbox(name), None, "{name}");
+    }
+    let text = include_str!("../reserved-names.txt");
+    let names = text.split_once("[inbox general]").unwrap().1;
+    let mut all: Vec<&str> = names
+        .lines()
+        .filter(|l| !l.starts_with(['#', '[']))
+        .flat_map(str::split_whitespace)
+        .collect();
+    let n = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), n, "a name is in two groups");
 }

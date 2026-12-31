@@ -72,7 +72,7 @@ fn back(path: &str, msg: &str) -> Response {
 }
 
 pub(super) fn nav() -> &'static str {
-    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/upgrades\">upgrades</a> · <a href=\"/admin/invites\">invites</a> · <a href=\"/admin/log\">what admins did</a></p>"
+    "<p class=\"hint\"><a href=\"/admin\">← admin</a> · <a href=\"/admin/members\">members</a> · <a href=\"/admin/upgrades\">upgrades</a> · <a href=\"/admin/invites\">invites</a> · <a href=\"/admin/inbox\">inbox</a> · <a href=\"/admin/log\">what admins did</a></p>"
 }
 
 // ── the member directory ────────────────────────────────────────────────────────────────

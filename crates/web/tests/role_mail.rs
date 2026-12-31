@@ -240,6 +240,7 @@ async fn role_mail_is_kept_once_and_only_for_a_role_address() {
 #[tokio::test]
 async fn only_an_admin_s_inbox_token_reads_role_mail_and_links_come_defanged() {
     let (state, key) = bridged().await;
+    hold(&state, "root", "safety", Some(true)).await;
     let uuid = "2b9b7c2e-4f5a-4d3e-9a1b-2c3d4e5f6a7b";
     let r = signed(
         &state,
@@ -311,6 +312,16 @@ async fn only_an_admin_s_inbox_token_reads_role_mail_and_links_come_defanged() {
     );
 }
 
+/// Give a member an inbox (`n3x inbox hold`).
+async fn hold(state: &AppState, handle: &str, group: &str, connector: Option<bool>) {
+    let db = state.db().await;
+    assert!(
+        n3xu5_web::role_mail::set_holder(&db, handle, group, connector)
+            .await
+            .unwrap()
+    );
+}
+
 async fn call(state: &AppState, tok: &str, tool: &str, args: Value) -> Value {
     let r = rpc(
         state,
@@ -333,6 +344,7 @@ async fn keys(state: &AppState) -> Vec<String> {
 #[tokio::test]
 async fn role_mail_goes_and_sooner_once_opened() {
     let (state, _) = bridged().await;
+    hold(&state, "root", "general", Some(true)).await;
     let db = state.db().await;
     sqlx::raw_sql(
         "INSERT INTO role_mail (id, msg_key, address, sender, subject, received_at, body, opened_at) VALUES
@@ -370,6 +382,7 @@ async fn role_mail_goes_and_sooner_once_opened() {
 #[tokio::test]
 async fn reading_role_mail_is_written_down() {
     let (state, key) = bridged().await;
+    hold(&state, "root", "safety", Some(true)).await;
     let uuid = "3b9b7c2e-4f5a-4d3e-9a1b-2c3d4e5f6a7b";
     let mail = delivery(uuid, "abuse@n3xu5.art");
     signed(
@@ -387,10 +400,11 @@ async fn reading_role_mail_is_written_down() {
         call(&state, &root, "list_role_mail", json!({})).await;
         call(&state, &root, "get_role_mail", json!({"id": 1})).await;
     }
-    let log: Vec<(String, String)> = sqlx::query_as("SELECT admin, did FROM admin_log")
-        .fetch_all(&state.db().await)
-        .await
-        .unwrap();
+    let log: Vec<(String, String)> =
+        sqlx::query_as("SELECT admin, did FROM admin_log WHERE admin = 'root'")
+            .fetch_all(&state.db().await)
+            .await
+            .unwrap();
     let said = |did: &str| ("root".to_string(), format!("{did} through a connector"));
     assert_eq!(log, [said("listed role mail"), said("opened role mail 1")]);
 }
@@ -416,4 +430,174 @@ async fn strangers_cannot_fill_the_disk() {
     let r = signed(&state, &key, path, "nonce-full-ccccccccccc", &mail).await;
     assert_eq!(r.status, StatusCode::INSUFFICIENT_STORAGE);
     assert_eq!(keys(&state).await.len(), 2);
+}
+
+/// With `*`, each name on the list has an inbox, and a member who has one of these names keeps their mail.
+#[tokio::test]
+async fn one_rule_collects_the_mail_to_all_reserved_names() {
+    let (state, key) = bridged().await;
+    let mut config = state.0.config.clone();
+    config.mail_bridge.as_mut().unwrap().role_addresses = vec!["*".into(), "abuse".into()];
+    let state = AppState::build(config).await.unwrap();
+    let db = state.db().await;
+    sqlx::raw_sql(
+        "INSERT INTO users (handle, pass_hash, role) VALUES ('support', 'x', 'user'), ('abuse', 'x', 'user');
+         INSERT INTO users (handle, pass_hash, role, disabled) VALUES ('billing', 'x', 'user', 1);
+         INSERT INTO deleted_handles (handle) VALUES ('legal');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let ask = |n: usize, name: &'static str| {
+        let (state, key) = (state.clone(), key.clone());
+        async move {
+            let body = json!({"address": format!("{name}@n3xu5.art")});
+            let nonce = format!("nonce-star-{n:012}");
+            let r = signed(&state, &key, "/internal/mail/rcpt", &nonce, &body).await;
+            (
+                r.status.as_u16(),
+                serde_json::from_str::<Value>(&r.body).unwrap(),
+            )
+        }
+    };
+    for (n, name) in ["moderation", "Security", "dmca", "help-desk", "postmaster"]
+        .iter()
+        .enumerate()
+    {
+        let (status, v) = ask(n, name).await;
+        assert_eq!(status, 200, "{name}");
+        assert_eq!(v["role"], format!("{}@n3xu5.art", name.to_lowercase()));
+    }
+    // Names that only send, look-alikes, and people who are gone: the mail comes back to its sender.
+    for (n, name) in [
+        "noreply",
+        "claude",
+        "adm1n",
+        "billing",
+        "legal",
+        "nobody-here",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(ask(10 + n, name).await.0, 404, "{name}");
+    }
+    // This member had the name before. The config names abuse@ itself, so that one is ours in each case.
+    let (status, v) = ask(20, "support").await;
+    assert!(status == 200 && v.get("role").is_none(), "{v}");
+    assert_eq!(ask(21, "abuse").await.1["role"], "abuse@n3xu5.art");
+}
+
+#[tokio::test]
+async fn only_a_holder_reads_and_each_change_is_in_the_log() {
+    let (state, key) = bridged_with("").await;
+    for (n, to) in [(6, "abuse@n3xu5.art"), (7, "security@n3xu5.art")] {
+        let mut mail = delivery(&format!("{n}b9b7c2e-4f5a-4d3e-9a1b-2c3d4e5f6a7b"), to);
+        mail["subject"] = json!(format!("<b>to {to}"));
+        let nonce = format!("nonce-hold-{n:012}");
+        let r = signed(&state, &key, "/internal/mail/role", &nonce, &mail).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+    let mut root = Client::on(&state);
+    root.host = COOP.into();
+    root.jar.insert("n3xu5_session".into(), "root".into());
+    let tok = token(&state, "root", "openid inbox").await;
+    let count = |v: Value| v["structuredContent"]["messages"].as_array().unwrap().len();
+
+    // An admin with no inbox sees nothing, by any way.
+    let page = root.get("/admin/inbox").await;
+    assert!(
+        page.body.contains("You do not hold an inbox"),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("reporter@"));
+    assert_eq!(
+        root.get("/admin/inbox/1").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        count(call(&state, &tok, "list_role_mail", json!({})).await),
+        0
+    );
+    assert_eq!(
+        call(&state, &tok, "get_role_mail", json!({"id": 1})).await["isError"],
+        true
+    );
+
+    // They hold one group, and their connector does not read it.
+    hold(&state, "root", "safety", Some(false)).await;
+    let page = root.get("/admin/inbox").await.body;
+    assert!(
+        page.contains("to abuse@") && !page.contains("to security@"),
+        "{page}"
+    );
+    let letter = root.get("/admin/inbox/1").await.body;
+    assert!(letter.contains("hxxps://bad[.]example[.]org"), "{letter}");
+    assert!(!letter.contains("https://bad"));
+    assert_eq!(
+        root.get("/admin/inbox/2").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        count(call(&state, &tok, "list_role_mail", json!({})).await),
+        0
+    );
+
+    // Now the connector reads it too. The same command again changes nothing and logs nothing.
+    hold(&state, "root", "safety", Some(true)).await;
+    hold(&state, "root", "safety", Some(true)).await;
+    assert_eq!(
+        count(call(&state, &tok, "list_role_mail", json!({})).await),
+        1
+    );
+    hold(&state, "root", "safety", None).await;
+    assert_eq!(
+        count(call(&state, &tok, "list_role_mail", json!({})).await),
+        0
+    );
+    assert_eq!(
+        root.get("/admin/inbox/1").await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // An inbox is not a way in for a person who is no admin.
+    hold(&state, "bob", "safety", Some(true)).await;
+    let mut bob = Client::on(&state);
+    bob.host = COOP.into();
+    bob.jar.insert("n3xu5_session".into(), "bob".into());
+    assert_eq!(
+        bob.get("/admin/inbox/1").await.status,
+        StatusCode::FORBIDDEN
+    );
+    sqlx::query("DELETE FROM users WHERE handle = 'bob'")
+        .execute(&state.db().await)
+        .await
+        .unwrap();
+
+    let log: Vec<String> =
+        sqlx::query_scalar("SELECT did FROM admin_log WHERE admin = '(the server)' ORDER BY id")
+            .fetch_all(&state.db().await)
+            .await
+            .unwrap();
+    let log: Vec<String> = log
+        .iter()
+        .map(|l| {
+            l.split_once(' ')
+                .unwrap()
+                .1
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .to_string()
+        })
+        .collect();
+    assert_eq!(
+        log,
+        [
+            " now holds the safety inbox",
+            " holds the safety inbox, and so does their connector",
+            " no longer holds the safety inbox",
+            " now holds the safety inbox, and so does their connector",
+            " no longer holds the safety inbox",
+        ]
+    );
 }

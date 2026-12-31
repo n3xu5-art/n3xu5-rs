@@ -30,7 +30,7 @@ impl IntoResponse for AppError {
         let (status, error) = match self {
             AppError::Status(s, m) => (s, m),
             AppError::Internal(detail) => {
-                tracing::error!(%detail, "internal error");
+                eprintln!("HUNT internal: {detail}");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal error".to_string(),

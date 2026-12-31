@@ -132,7 +132,7 @@ pub async fn open(state: &AppState, r2_key: &str) -> Result<Option<(u64, ChunkSt
             return match found {
                 Ok(found) => Ok(Some((size as u64, found))),
                 Err(e) => {
-                    tracing::warn!(%e, "a file in the bucket can't be read");
+                    eprintln!("HUNT fetch: {e:?}");
                     Err(AppError::new(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "this file is safe, but its storage doesn't answer right now; please try again in a few minutes",
@@ -279,7 +279,7 @@ impl Mover<'_> {
         if self.in_a_row == GIVE_UP {
             return Err(e.into());
         }
-        tracing::warn!(%e, "{what}");
+        eprintln!("HUNT {what}: {e:?}");
         Ok(())
     }
 

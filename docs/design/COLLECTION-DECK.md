@@ -111,10 +111,10 @@ under 200 characters). Replay is linear in moves. Nothing is written anywhere.
 > Based on *Collection Deck*, designed by David Clopper for the CIA and released through FOIA
 > requests by Mitchell Kolter and Douglas Palmer (public domain, 17 U.S.C. § 105). With thanks to
 > the 2018 editions by Aretskin-Hariton Games (CC BY) and by Techdirt, Diegetic Games and Randy
-> Lubin (*CIA: Collect It All*, CC0). n3xu5 edition rules and cards: GPL-3.0-or-later.
+> Lubin (*CIA: Collect It All*, CC0). n3xu5 edition: the rules are CC0, the cards and the code are MIT OR Apache-2.0.
 
 When §7 imports card text, the line gains which cards came from which edition and the CC BY
-licence link, and those cards keep their licence (CC BY text can sit in a GPL program; the
+licence link, and those cards keep their licence (CC BY text can sit in an MIT program; the
 notice says which is which).
 
 ## 7. Next: the priors' own cards (needs the files)

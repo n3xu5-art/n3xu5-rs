@@ -31,6 +31,7 @@ n3xu5-api = { path = "crates/api" }
 n3xu5-pgp = { path = "crates/pgp" }
 n3xu5-podcast = { path = "crates/podcast" }
 n3xu5-release = { path = "crates/release" }
+n3xu5-swarm-base = { path = "crates/swarm" }
 n3xu5-db = { path = "crates/db" }
 n3xu5-store = { path = "crates/store" }
 n3xu5-client = { path = "crates/client" }
@@ -104,6 +105,21 @@ ed25519-dalek = "3.0.0"
 totp-rs = { version = "6.0.0", default-features = false, features = ["std"] }
 chacha20poly1305 = "0.11.0"
 qrcodegen = "1.8.0"
+# The swarm add-on and its meeting point (docs/design/SWARM.md): QUIC with one certificate that each side knows before.
+# Never in the app or the server; scripts/tree-check.sh examines that.
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
+# Which connection the computer uses now, and a socket that stays on it.
+netdev = "0.48.2"
+socket2 = { version = "0.6.5", features = ["all"] }
+# What the node may touch on Linux, and what the system says about power and cost.
+landlock = "0.4.8"
+# The numbers of the calls to Linux.
+libc = "0.2.191"
+seccompiler = "0.5.0"
+zbus = { version = "5.19.2", default-features = false, features = ["async-io", "blocking-api"] }
+windows = { version = "0.62.2", features = ["Networking_Connectivity", "System_Power"] }
 # plumbing
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

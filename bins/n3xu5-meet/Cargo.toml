@@ -1,0 +1,19 @@
+[package]
+name = "n3xu5-meet"
+description = "The meeting point of the swarm: tells two devices of each other, in memory only (docs/design/SWARM.md S-4)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+n3xu5-swarm-base = { workspace = true, features = ["quic"] }
+quinn = { workspace = true }
+rand = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

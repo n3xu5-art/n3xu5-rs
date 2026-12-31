@@ -1,0 +1,71 @@
+# The swarm add-on (docs/design/SWARM.md) on each system: its closed box, its sight of the computer, and two false homes
+# that meet. The normal tests run in check.yml. Nothing here publishes, and nothing runs on n3xu5's server.
+name: swarm
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/swarm.yml"
+      - "bins/n3xu5-meet/**"
+      - "bins/n3xu5-swarm/**"
+      - "crates/release/**"
+      - "crates/swarm/**"
+      - "packaging/repo/list.sh"
+      - "scripts/swarm-homes.sh"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swarm-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  program:
+    name: The node on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: More addresses on this Mac, for the false homes of a test
+        if: runner.os == 'macOS'
+        run: for i in {2..40}; do sudo ifconfig lo0 alias "127.0.0.$i" up; done
+      - name: Tests
+        run: cargo test -p n3xu5-swarm-base --all-features -p n3xu5-meet -p n3xu5-swarm
+      - name: In its closed box, with our server on the internet
+        if: ${{ !cancelled() }}
+        env:
+          N3XU5_TEST_FILES: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}/bins/n3xu5-swarm/tests/site
+        run: cargo test -p n3xu5-swarm --test program -- --ignored
+
+  homes:
+    name: Two homes meet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends iproute2 nftables tcpdump iputils-ping xxd jq gpg
+      - run: cargo build -p n3xu5-swarm -p n3xu5-meet
+      - run: sudo -E scripts/swarm-homes.sh

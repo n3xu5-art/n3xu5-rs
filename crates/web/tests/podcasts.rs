@@ -1637,9 +1637,12 @@ async fn an_old_copy_says_so_and_600_a_minute_are_enough() {
     let r = ask(&w, body.clone(), &[]).await;
     assert!(r.body.contains("\"old\":true"), "{}", r.body);
     let limits = w.state.limiters().await;
-    while limits.allow(n3xu5_web::ratelimit::Bucket::PodcastFeeds, "unknown") {}
-    assert_eq!(
-        ask(&w, body, &[]).await.status,
-        StatusCode::TOO_MANY_REQUESTS
-    );
+    // Each tenth of a second lets one more in, and a busy computer can take longer than that.
+    for _ in 0..50 {
+        while limits.allow(n3xu5_web::ratelimit::Bucket::PodcastFeeds, "unknown") {}
+        if ask(&w, body.clone(), &[]).await.status == StatusCode::TOO_MANY_REQUESTS {
+            return;
+        }
+    }
+    panic!("nothing was refused");
 }

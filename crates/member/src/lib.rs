@@ -15,6 +15,7 @@ mod drive;
 mod keep;
 mod mail;
 mod parts;
+mod shared;
 mod sync;
 
 use std::collections::BTreeMap;
@@ -34,6 +35,7 @@ pub use keep::Keep;
 pub use mail::{Letter, MailAct, MailFolder, Opened, PAGE as MAIL_PAGE, address_of, name_of};
 pub use n3xu5_core::when::{civil, seconds};
 pub use parts::{PART, Parts, WHOLE};
+pub use shared::{Share, Shared};
 pub use sync::{Gone, Synced};
 
 /// The public client native apps sign in as.

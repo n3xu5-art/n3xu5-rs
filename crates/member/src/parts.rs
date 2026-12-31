@@ -214,11 +214,11 @@ fn damaged() -> MemberError {
     fail("This file is damaged at the server. The app did not save it.")
 }
 
-fn cannot_read(path: &Path, e: &std::io::Error) -> MemberError {
+pub(crate) fn cannot_read(path: &Path, e: &std::io::Error) -> MemberError {
     fail(format!("The app cannot read {}: {e}", path.display()))
 }
 
-fn name_of(path: &Path) -> Result<&str> {
+pub(crate) fn name_of(path: &Path) -> Result<&str> {
     let name = path.file_name().and_then(|n| n.to_str());
     name.ok_or_else(|| {
         fail(format!(
@@ -228,7 +228,7 @@ fn name_of(path: &Path) -> Result<&str> {
     })
 }
 
-fn saved_name(file: &File) -> String {
+pub(crate) fn saved_name(file: &File) -> String {
     safe_file_name(file.name.as_deref().unwrap_or("file"))
 }
 
@@ -497,7 +497,7 @@ impl Progress {
     }
 
     /// Do it, and while nothing answers or the server is busy, wait and do it again, until the member stops it.
-    fn keep_trying<T>(&self, mut it: impl FnMut() -> Result<T>) -> Result<T> {
+    pub(crate) fn keep_trying<T>(&self, mut it: impl FnMut() -> Result<T>) -> Result<T> {
         let mut pause = 1;
         loop {
             let done = if self.stopped() {

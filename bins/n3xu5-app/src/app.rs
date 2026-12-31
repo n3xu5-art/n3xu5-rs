@@ -10,7 +10,8 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Drive, Event, File, Folder, Gone, Item, Kept, Letter, MAIL_PAGE, MailAct,
-    MailFolder, Onto, Opened, Progress, Settings, Synced, address_of, civil, name_of, seconds,
+    MailFolder, Onto, Opened, Progress, Settings, Share, Synced, address_of, civil, name_of,
+    seconds,
 };
 
 use n3xu5_core::look::{TextSize, Theme};
@@ -62,7 +63,8 @@ pub enum Then {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Undo {
     Letters(Vec<i64>),
-    Item(Item),
+    /// The shared folder that it is in, else the member's own files.
+    Item(Option<i64>, Item),
     Writing(Writing),
 }
 
@@ -121,8 +123,19 @@ pub struct SyncFolder {
     next: Instant,
 }
 
+/// The shared folders, and the one that is open.
+#[derive(Default)]
+pub struct Shared {
+    pub list: Option<Vec<Share>>,
+    pub open: Option<Share>,
+    pub drive: Option<Drive>,
+    pub folder: Option<i64>,
+}
+
 #[derive(Default)]
 pub struct Files {
+    /// On screen in place of the member's own files.
+    pub shared: Option<Shared>,
     pub sync: Option<SyncFolder>,
     pub drive: Option<Drive>,
     pub folder: Option<i64>,
@@ -381,6 +394,7 @@ impl App {
     }
 
     fn arrived(&mut self, ask: &Ask, answer: Answer) {
+        let (share, ask) = ask.place();
         match answer {
             Answer::SignedOut => {
                 self.leave(Screen::SignedOut);
@@ -455,6 +469,20 @@ impl App {
                     "The message is on its way. It is not encrypted, because that address has no key."
                 });
             }
+            Answer::Shares(list) => {
+                if let Some(s) = &mut self.files.shared {
+                    s.list = Some(list);
+                }
+            }
+            Answer::Drive(drive) if share.is_some() => {
+                if self.share() == share
+                    && let Some(s) = &mut self.files.shared
+                {
+                    let there = |f: i64| drive.folders.iter().any(|d| d.id == f && !d.trashed);
+                    s.folder = s.folder.filter(|f| there(*f));
+                    s.drive = Some(drive);
+                }
+            }
             Answer::Drive(drive) => {
                 // The folder on screen may have been trashed somewhere else.
                 if self
@@ -480,7 +508,7 @@ impl App {
                     self.ask(Ask::StartSync(root.clone(), *folder));
                 }
                 if let Ask::ChooseFiles(folder) | Ask::ChooseFolder(folder) = ask {
-                    self.upload(paths, *folder);
+                    self.upload(share, paths, *folder);
                 } else if matches!(ask, Ask::ChooseAttachments) {
                     self.attach(paths);
                 }
@@ -490,23 +518,31 @@ impl App {
                     Ask::Trash(item) => {
                         self.offer(
                             "It is in the trash. The server deletes it after 30 days.",
-                            Then::Undo(Undo::Item(*item)),
+                            Then::Undo(Undo::Item(share, *item)),
                         );
+                    }
+                    Ask::Restore(_) if share.is_some() => {
+                        self.say("It is back in the shared folder.")
                     }
                     Ask::Restore(_) => self.say("It is back in your files."),
                     Ask::Purge(Some(_)) => self.say("It is gone forever."),
                     Ask::Purge(None) => self.say("The trash is empty."),
                     _ => {}
                 }
-                self.ask(Ask::Drive);
+                self.look_at_files(share);
             }
             Answer::Uploaded => {
                 let name = self.end_transfer(ask);
-                self.say(format!("{name} is in your files."));
+                let whose = if share.is_some() {
+                    "the shared folder"
+                } else {
+                    "your files"
+                };
+                self.say(format!("{name} is in {whose}."));
                 self.start_waiting();
                 // Many files: the list comes again when the last of them go up.
-                if self.files.waits.is_empty() {
-                    self.ask(Ask::Drive);
+                if !self.files.waits.iter().any(|a| a.place().0 == share) {
+                    self.look_at_files(share);
                 }
             }
             Answer::FolderMade(going) => {
@@ -517,9 +553,9 @@ impl App {
                     ));
                 }
                 for (path, folder) in going.files {
-                    self.send_up(path, folder);
+                    self.send_up(share, path, folder);
                 }
-                self.ask(Ask::Drive);
+                self.look_at_files(share);
             }
             Answer::Saved(path) => {
                 self.end_transfer(ask);
@@ -558,6 +594,7 @@ impl App {
     }
 
     fn failed(&mut self, ask: &Ask, why: String) {
+        let (share, ask) = ask.place();
         match ask {
             Ask::Start => {
                 // Kept, but it couldn't be tried: the password, or a second try, is the way on.
@@ -579,13 +616,14 @@ impl App {
             Ask::SignOut => self.leave(Screen::SignedOut),
             Ask::Letter(id) if self.mail.chosen == Some(*id) => self.close_letter(),
             Ask::Letters(_, Some(_)) => self.mail.coming = false,
+            Ask::Drive if share.is_some() && self.share() == share => self.open_shared(None),
             // A letter hidden or marked before the server agreed is put back as it is there.
             Ask::Mark(..) => self.look_at_mail(),
             Ask::Upload(_, _, progress) | Ask::Download(_, progress) => {
                 let progress = progress.clone();
                 // The parts that went up show as a file that isn't finished.
                 if matches!(ask, Ask::Upload(..)) && self.files.drive.is_some() {
-                    self.ask(Ask::Drive);
+                    self.look_at_files(share);
                 }
                 let at = |t: &&mut Transfer| Arc::ptr_eq(&t.progress, &progress);
                 if progress.stopped() {
@@ -678,6 +716,11 @@ impl App {
         self.ask(Ask::Settings);
         self.look_at_mail();
         self.ask(Ask::Drive);
+        if self.share().is_some() {
+            self.look_at_files(self.share());
+        } else if self.files.shared.is_some() {
+            self.ask(Ask::Shares);
+        }
         self.look_at_days();
     }
 
@@ -912,7 +955,7 @@ impl App {
         match then {
             Then::ShowFolder(path) => self.ask(Ask::ShowFolder(path)),
             Then::Undo(Undo::Letters(ids)) => self.ask(Ask::Mark(ids, MailAct::Restore)),
-            Then::Undo(Undo::Item(item)) => self.ask(Ask::Restore(item)),
+            Then::Undo(Undo::Item(share, item)) => self.ask(Ask::Restore(item).within(share)),
             Then::Undo(Undo::Writing(w)) => {
                 self.mail.writing = Some(w);
                 self.mail.aside = false;
@@ -979,7 +1022,7 @@ impl App {
     /// What the folder on screen holds, or the trash, or what a search finds anywhere: folders
     /// first, by name.
     pub fn listed(&self) -> (Vec<Folder>, Vec<File>) {
-        let Some(drive) = &self.files.drive else {
+        let (Some(drive), folder) = self.tree() else {
             return Default::default();
         };
         let find = self.files.find.trim().to_lowercase();
@@ -989,7 +1032,7 @@ impl App {
                 return trashed == self.files.in_trash && named(name).contains(&find);
             }
             if !self.files.in_trash {
-                return !trashed && parent == self.files.folder;
+                return !trashed && parent == folder;
             }
             // In the trash, what went with its folder is inside it, not beside it.
             let inside = drive
@@ -1010,8 +1053,8 @@ impl App {
     /// The way from the top to the folder on screen.
     pub fn path(&self) -> Vec<(i64, String)> {
         let mut out = Vec::new();
-        let mut at = self.files.folder;
-        let folders = self.files.drive.as_ref().map_or(&[][..], |d| &d.folders);
+        let (drive, mut at) = self.tree();
+        let folders = drive.map_or(&[][..], |d| &d.folders);
         while let Some(f) = at.and_then(|id| folders.iter().find(|f| f.id == id)) {
             out.push((f.id, shown_name(&f.name)));
             at = f.parent;
@@ -1025,7 +1068,7 @@ impl App {
 
     /// Folders something can move into: not where it is, and not inside itself.
     pub fn places(&self, item: Item) -> Vec<(Option<i64>, String)> {
-        let Some(drive) = &self.files.drive else {
+        let (Some(drive), _) = self.tree() else {
             return Vec::new();
         };
         let mut files = drive.files.iter();
@@ -1048,27 +1091,28 @@ impl App {
             }
         }
         out.sort_by_cached_key(|(_, n): &(_, String)| n.to_lowercase());
-        out.insert(0, (None, words::MY_DRIVE.to_string()));
+        out.insert(0, (None, self.top()));
         out.retain(|(id, _)| Some(*id) != now);
         out
     }
 
-    pub fn upload(&mut self, paths: Vec<PathBuf>, folder: Option<i64>) {
+    /// Into a folder of a shared folder, or of the member's own files.
+    pub fn upload(&mut self, share: Option<i64>, paths: Vec<PathBuf>, folder: Option<i64>) {
         for path in paths {
             if path.is_dir() {
-                self.ask(Ask::UploadFolder(path, folder));
+                self.ask(Ask::UploadFolder(path, folder).within(share));
             } else {
-                self.send_up(path, folder);
+                self.send_up(share, path, folder);
             }
         }
     }
 
-    fn send_up(&mut self, path: PathBuf, folder: Option<i64>) {
+    fn send_up(&mut self, share: Option<i64>, path: PathBuf, folder: Option<i64>) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let progress = self.transfer(name.into_owned(), true);
         self.files
             .waits
-            .push_back(Ask::Upload(path, folder, progress));
+            .push_back(Ask::Upload(path, folder, progress).within(share));
         self.start_waiting();
     }
 
@@ -1089,7 +1133,8 @@ impl App {
             return;
         };
         let t = &self.files.transfers[i];
-        let this = |a: &Ask| matches!(a, Ask::Upload(_, _, p) if Arc::ptr_eq(p, &t.progress));
+        let this =
+            |a: &Ask| matches!(a.place().1, Ask::Upload(_, _, p) if Arc::ptr_eq(p, &t.progress));
         let waits = self.files.waits.iter().position(this);
         if let Some(w) = waits {
             self.files.waits.remove(w);
@@ -1110,7 +1155,68 @@ impl App {
     pub fn download(&mut self, file: &File) {
         let name = shown_name(&file.name);
         let progress = self.transfer(name, false);
-        self.ask(Ask::Download(file.clone(), progress));
+        self.ask_here(Ask::Download(file.clone(), progress));
+    }
+
+    /// The number of the shared folder on screen.
+    pub fn share(&self) -> Option<i64> {
+        let shared = self.files.shared.as_ref()?;
+        shared.open.as_ref().map(|s| s.id)
+    }
+
+    /// Ask for the files on screen: of the member, or of the shared folder that is open.
+    pub fn ask_here(&mut self, ask: Ask) {
+        self.ask(ask.within(self.share()));
+    }
+
+    /// What they are now, but a shared folder only while it is open.
+    fn look_at_files(&mut self, share: Option<i64>) {
+        if share.is_none() || share == self.share() {
+            self.ask(Ask::Drive.within(share));
+        }
+    }
+
+    /// The name of the place where the folders on screen begin.
+    pub fn top(&self) -> String {
+        let shared = self.files.shared.as_ref().map(|s| s.open.as_ref());
+        match shared {
+            None => words::MY_DRIVE.to_string(),
+            Some(None) => words::SHARED_FILES.to_string(),
+            Some(Some(share)) => shown_name(&share.name),
+        }
+    }
+
+    /// The list of the shared folders, or one of them.
+    pub fn open_shared(&mut self, share: Option<Share>) {
+        self.files.find.clear();
+        self.files.in_trash = false;
+        let list = self.files.shared.take().and_then(|s| s.list);
+        self.ask(match &share {
+            Some(s) => Ask::Drive.within(Some(s.id)),
+            None => Ask::Shares,
+        });
+        self.files.shared = Some(Shared {
+            list,
+            open: share,
+            ..Shared::default()
+        });
+    }
+
+    /// The files on screen and the folder that is open: of the member, or of a shared folder.
+    pub fn tree(&self) -> (Option<&Drive>, Option<i64>) {
+        match &self.files.shared {
+            Some(s) => (s.drive.as_ref(), s.folder),
+            None => (self.files.drive.as_ref(), self.files.folder),
+        }
+    }
+
+    pub fn open_folder(&mut self, folder: Option<i64>) {
+        match &mut self.files.shared {
+            Some(s) => s.folder = folder,
+            None => self.files.folder = folder,
+        }
+        self.files.in_trash = false;
+        self.files.find.clear();
     }
 
     fn transfer(&mut self, name: String, up: bool) -> Arc<Progress> {
@@ -1147,9 +1253,9 @@ impl App {
             self.files.naming = Some(n);
             return;
         }
-        self.ask(match n.item {
+        self.ask_here(match n.item {
             Some(item) => Ask::Rename(item, name),
-            None => Ask::NewFolder(name, self.files.folder),
+            None => Ask::NewFolder(name, self.tree().1),
         });
     }
 

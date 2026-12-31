@@ -81,6 +81,39 @@ fn a_day_of_mail_files_and_calendar() {
     assert_eq!(with[0].filename, "two words.txt");
     assert_eq!(with[0].bytes, b"plain\r\n--words");
     files(&me);
+    shared_files(&me, &home);
+    // Somebody leaves while the folder is open: what is new gets the new key, or it does not go.
+    let run = |sql: &'static str| {
+        runtime.block_on(async {
+            sqlx::query(sql).execute(&state.db().await).await.unwrap();
+        });
+    };
+    let open = me.share(me.shares().unwrap()[0].id).unwrap();
+    run(
+        "INSERT INTO group_keys (group_id, version, user_id, wrapped)
+         SELECT group_id, 3, user_id, wrapped FROM group_keys WHERE version = 2",
+    );
+    run("UPDATE groups SET key_version = 3 WHERE kind = 'shared'");
+    let made = open.new_folder("Autumn", None).unwrap();
+    let folders = open.drive().unwrap().folders;
+    let autumn = folders.iter().find(|f| f.id == made).unwrap();
+    assert_eq!(autumn.name.as_deref(), Some("Autumn"));
+    run("DELETE FROM group_keys WHERE version = 3");
+    let no = open.new_folder("Winter", None).unwrap_err().to_string();
+    assert!(no.contains("newest key"), "{no}");
+    let large = home.join("large.bin");
+    let file = std::fs::File::create(&large).unwrap();
+    file.set_len(n3xu5_member::WHOLE + 1).unwrap();
+    let no = open.send_path(&large, None, &Arc::default()).unwrap_err();
+    assert!(no.to_string().contains("96 MB"), "{no}");
+    // Out of the folder: nothing of it shows, whatever the window still has.
+    let choir = me.shares().unwrap().remove(0).id;
+    runtime.block_on(async {
+        let out = sqlx::query("DELETE FROM key_group_members WHERE user_id = ?");
+        let out = out.bind(me.member().id());
+        out.execute(&state.db().await).await.unwrap();
+    });
+    assert!(me.shares().unwrap().is_empty() && me.share(choir).is_err());
     calendar(&me);
     // A calendar of others: one that she may add to, and one that she may only read.
     assert!(me.calendars().unwrap().is_empty());
@@ -184,6 +217,92 @@ fn mail(me: &Unlocked) {
     let own = format!("{}@example.test", server::HANDLE);
     assert!(me.member().can_encrypt(&own).unwrap());
     assert!(me.member().can_encrypt("not an address").is_err());
+}
+
+fn shared_files(me: &Unlocked, dir: &std::path::Path) {
+    let shares = me.shares().unwrap();
+    assert_eq!(shares.len(), 1);
+    assert_eq!(
+        (shares[0].name.as_deref(), shares[0].owner),
+        (Some("The choir"), false)
+    );
+    // The names and the files open with the key of their own time.
+    let choir = me.share(shares[0].id).unwrap();
+    let drive = choir.drive().unwrap();
+    assert_eq!(drive.folders[0].name.as_deref(), Some("Spring"));
+    let names: Vec<_> = drive
+        .files
+        .iter()
+        .map(|f| f.name.as_deref().unwrap())
+        .collect();
+    assert_eq!(names, ["Songs.txt", "Dates.txt"]);
+    assert_eq!(drive.files[1].folder, Some(drive.folders[0].id));
+    let progress = Arc::new(Progress::default());
+    for f in &drive.files {
+        let at = choir.save_into(f, dir, &progress).unwrap();
+        let text = std::fs::read_to_string(&at).unwrap();
+        assert_eq!(
+            text,
+            format!("{} of the choir\n", f.name.as_deref().unwrap())
+        );
+        assert_eq!(f.size, text.len() as i64);
+    }
+    assert!(me.share(shares[0].id + 1).is_err());
+
+    // What she adds has the newest key, and everyone in the folder can open it.
+    let house = dir.join("house");
+    std::fs::create_dir_all(house.join("inside")).unwrap();
+    std::fs::write(house.join("inside/Hall.txt"), "row 5").unwrap();
+    let going = choir.make_folders(&house, None).unwrap();
+    assert_eq!((going.files.len(), going.left), (1, 0));
+    let again = choir.make_folders(&house, None).unwrap();
+    assert_eq!(again.files, going.files, "the folders are there already");
+    let (path, inside) = &going.files[0];
+    let hall = Item::File(choir.send_path(path, *inside, &progress).unwrap());
+    assert_eq!(progress.so_far().0, progress.so_far().1);
+    let find = |item: Item| {
+        let drive = me.share(shares[0].id).unwrap().drive().unwrap();
+        drive.files.into_iter().find(|f| f.item() == item)
+    };
+    let file = find(hall).unwrap();
+    assert_eq!(
+        (file.name.as_deref(), file.folder),
+        (Some("Hall.txt"), *inside)
+    );
+    let at = choir.save_into(&file, dir, &progress).unwrap();
+    assert_eq!(std::fs::read_to_string(at).unwrap(), "row 5");
+    choir.rename(hall, "Hall 2.txt").unwrap();
+    choir.move_to(hall, None).unwrap();
+    let file = find(hall).unwrap();
+    assert_eq!(
+        (file.name.as_deref(), file.folder),
+        (Some("Hall 2.txt"), None)
+    );
+    choir.trash(hall).unwrap();
+    assert!(find(hall).unwrap().trashed);
+    choir.restore(hall).unwrap();
+    assert!(!find(hall).unwrap().trashed);
+    // Forever: her own file, but not a file or a folder of somebody else.
+    choir.trash(hall).unwrap();
+    choir.purge(hall).unwrap();
+    assert!(find(hall).is_none());
+    for (item, whose) in [
+        (drive.files[0].item(), "the person who uploaded"),
+        (Item::Folder(drive.folders[0].id), "Only the owner"),
+    ] {
+        choir.trash(item).unwrap();
+        let no = choir.purge(item).unwrap_err().to_string();
+        assert!(no.contains(whose), "{no}");
+        choir.restore(item).unwrap();
+    }
+    // Her own files do not have them.
+    assert!(
+        me.drive()
+            .unwrap()
+            .files
+            .iter()
+            .all(|f| f.name.as_deref() != Some("Songs.txt"))
+    );
 }
 
 fn files(me: &Unlocked) {

@@ -236,7 +236,8 @@ CREATE TABLE sealed_records (
 - A person who controls the server can give back an old record, or say that there is none. This is also true for Drive. An open page notices a record that is missing, and a podcast key that is older than the one it knows. **It does not notice** an old list
   under the same key, and a new page notices none of these. The page then saves on top of the old list, and what is newer is lost. With an old podcast key, this also undoes a "Disconnect" (§11).
 - If a save works and its answer is lost, the page does the same step again. If a different device removed that show in between, it is there again.
-- If a save fails, the page keeps the steps, says "Not saved yet" and offers "Try again". The browser asks before it closes such a page. A page that closes all the same loses the steps.
+- If the server refuses a save, for example because the lists are too large, the page says "Not saved" and goes on with the next step.
+- If a save fails for a different reason, the page keeps the steps, says "Not saved yet" and offers "Try again". The browser asks before it closes such a page. A page that closes all the same loses the steps.
 - **If a member loses all keys, the lists are lost,** and that account cannot start new ones, because its data key cannot be replaced today. The page offers the OPML export as a copy.
 
 **Import and export (OPML).** The browser reads the file of a different app, because it can contain secret addresses. It then finds the shows one at a time.

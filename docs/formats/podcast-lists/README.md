@@ -37,7 +37,7 @@ private shows.
 
 - **A show** has the name (`id`) that it got when the person followed it: its `podcast:guid`, if that is a UUID, in small letters. If it has none, or if a different show
   in the list has that name, it is `H("n3xu5 show v1", address)`, in hex. The address is the feed address as the URL Standard writes it (WHATWG), without `#` and what follows. The name stays the
-  same, also if the feed gets a different `podcast:guid`.
+  same, also if the feed gets a different `podcast:guid`. The show of an episode in the favorites or the queue gets its name in the same way, also if the person does not follow that show.
 - **An episode** has the first 16 hex characters of `H("n3xu5 episode v1", show, guid)`: the name of its show, and the `guid` of the episode.
   - The `guid` has no spaces at its start and end, no control characters, and none of U+202A to U+202E, U+2066 to U+2069 and U+FEFF. It ends after 2,000 bytes, or before the character that goes over this limit.
   - If the episode has no `guid`, the address of the sound is in its place, as the URL Standard writes it, with `#` and what follows. This is so for all episodes that share one `guid`.

@@ -132,7 +132,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:58` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:40` | site |
 | POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:59` | site |
-| POST | `/api/podcasts/feeds` | `feed` | `crates/web/src/apps/podcast_mine.rs:34` | site |
+| POST | `/api/podcasts/feeds` | `feed` | `crates/web/src/apps/podcast_mine.rs:37` | site |
 | POST | `/api/podcasts/pass` | `pass` | `crates/web/src/apps/podcast_mine.rs:33` | site |
 | PUT | `/api/podcasts/records` | `save` | `crates/web/src/apps/podcast_lists.rs:32` | site |
 | GET | `/api/podcasts/records/{name}` | `read` | `crates/web/src/apps/podcast_lists.rs:33` | site |

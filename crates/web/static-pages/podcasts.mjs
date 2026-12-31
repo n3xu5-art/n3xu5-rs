@@ -122,9 +122,9 @@ const the = (box, is) => box.querySelector(`[data-is="${is}"]`);
 
 const LISTS = { library: 'your shows and your queue', favorites: 'your favorites', heard: 'the episodes that you finished', places: 'your places in episodes', key: 'all your podcast lists except private shows' };
 // `lists`: the member's sealed lists. The page is one of the two below.
-export async function start(lists) {
+export async function start(lists, read = feedReader()) {
   const state = byId('state');
-  const page = { lists, read: feedReader(), say, failed, save, load, broken: new Set(), library: {}, favorites: {}, heard: {} };
+  const page = { lists, read, say, failed, save, load, broken: new Set(), library: {}, favorites: {}, heard: {} };
   const view = (byId('act') ? showPage : myPage)(page);
 
   function say(text, cls = 'ok', ...more) {

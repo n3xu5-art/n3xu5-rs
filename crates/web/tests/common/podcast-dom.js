@@ -63,7 +63,7 @@ const ep = (id, published) => ({ id, title: 'E' + id, published, duration: 60, e
 const feed = (...episodes) => ({ title: 'S', page: '/podcasts/show/1', old: false, episodes });
 
 // Opens a page. `ids`: its places, `[id, tag, data]`.
-async function open(ids, hash = '') {
+async function open(ids, hash = '', read = undefined) {
   const body = new El('body'), at = {};
   globalThis.document = { body, activeElement: body, getElementById: id => at[id] || null, createElement: tag => new El(tag) };
   globalThis.location = { hash, href: '' };
@@ -72,7 +72,7 @@ async function open(ids, hash = '') {
   const on = {};
   globalThis.addEventListener = (what, act) => { on[what] = act; };
   for (const [id, tag, data] of ids) { at[id] = new El(tag); Object.assign(at[id].dataset, data); body.append(at[id]); }
-  await t.start(device());
+  await t.start(device(), read);
   const state = at['pod-state'], list = at['pod-list'] || at['pod-act'];
   const p = {
     at, state, list,
@@ -90,8 +90,8 @@ async function open(ids, hash = '') {
   };
   return p;
 }
-async function mine(hash) {
-  const p = open([['pod-state', 'p'], ['pod-my', 'div'], ['pod-tabs', 'div'], ['pod-head', 'h2'], ['pod-more', 'div'], ['pod-list', 'ul']], hash);
+async function mine(hash, read) {
+  const p = open([['pod-state', 'p'], ['pod-my', 'div'], ['pod-tabs', 'div'], ['pod-head', 'h2'], ['pod-more', 'div'], ['pod-list', 'ul']], hash, read);
   for (const l of ['new', 'queue', 'favorites', 'shows']) { const b = new El('button'); b.dataset.list = l; b.append(l); document.getElementById('pod-tabs').append(b); }
   return p;
 }

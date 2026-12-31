@@ -1400,7 +1400,8 @@ fn the_keyboard_stays_on_the_same_button_or_does_nothing() {
         "
         await phone.change({ library: [show('s', 'f'), ...queued('1', '2', '3')] });
         site.feeds.f = feed(ep('b', 30), ep('a', 20));
-        const p = await mine('#queue'), seen = [p.ids()];
+        let p = await mine('#queue');
+        const seen = [p.ids()];
         const after = async act => { await act; seen.push(p.ids() + ' ' + p.focus()); };
         await after(p.press('Down', 0));
         await after(p.enter());
@@ -1409,14 +1410,21 @@ fn the_keyboard_stays_on_the_same_button_or_does_nothing() {
         await after(p.press('Remove', 1));
         await after(p.enter());
         await after(p.enter());
-        await p.tab('new');
+        // The same row in another list, and its button does what that list says.
+        await phone.change({ library: queued('9'), favorites: [{ do: 'add', in: 'episodes', item: item('9') }] });
+        const two = await mine('#queue');
+        two.tab('favorites');
+        await two.press('Remove', 0);
+        const other = [(await phone.read('library')).queue.length, (await phone.read('favorites')).episodes.length];
+        await phone.change({ library: [{ do: 'drop', in: 'queue', id: '9' }] });
+        p = await mine();
         await after(p.press('Add to queue', 0));
         await after(p.press('Favorite', 0));
         await after(p.press('Done', 0));
         await after(p.press('Mark all as seen'));
         // Nothing is on the list twice, and a link goes to its page.
         const all = await phone.read('library');
-        return { seen, queue: all.queue.length, favorites: (await phone.read('favorites')).episodes.map(e => e.id), shows: all.shows[0].seen };",
+        return { seen, other, queue: all.queue.length, favorites: (await phone.read('favorites')).episodes.map(e => e.id), shows: all.shows[0].seen };",
     );
     let seen = [
         "123",
@@ -1433,6 +1441,7 @@ fn the_keyboard_stays_on_the_same_button_or_does_nothing() {
         " New episodes",
     ];
     assert_eq!(got["seen"], json!(seen));
+    assert_eq!(got["other"], json!([1, 0]));
     assert_eq!(
         (&got["queue"], &got["favorites"], &got["shows"]),
         (&json!(0), &json!(["b"]), &json!(20))
@@ -1541,7 +1550,12 @@ fn shows_that_can_not_be_read_can_be_tried_again() {
         const q = await mine();
         const failed = q.state.textContent.trim();
         await q.press('Try again');
-        return { none, one, failed, after: [q.state.textContent, q.ids(), q.at['pod-tabs'].on.click.length] };",
+        // The server has no place for us, three times: the page asks again, and loses no show.
+        let full = 3;
+        const real = t.feedReader();
+        const r = await mine('', async want => { if (full-- > 0) throw Object.assign(new Error('wait'), { status: 429 }); return real(want); });
+        const waited = [full, r.ids(), r.at['pod-more'].textContent.trim()];
+        return { none, one, waited, failed, after: [q.state.textContent, q.ids(), q.at['pod-tabs'].on.click.length] };",
     );
     assert_eq!(
         got["none"],
@@ -1559,6 +1573,10 @@ fn shows_that_can_not_be_read_can_be_tried_again() {
             1,
             "New episodes"
         ])
+    );
+    assert_eq!(
+        (&got["waited"][1], &got["waited"][2]),
+        (&json!("ball"), &got["one"][0])
     );
     assert_eq!(
         (&got["failed"], &got["after"]),

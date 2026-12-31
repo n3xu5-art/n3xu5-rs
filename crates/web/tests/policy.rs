@@ -47,7 +47,8 @@ async fn the_policies_are_readable_signed_out() {
         .collect::<Vec<_>>()
         .join(" ");
     for kept in [
-        "If a report asks us to send no notice, we also keep the address that it names, but not its words.",
+        "If a report asks us to send no notice, we also keep the address or the member that it names, and the fingerprint of the image. We do not keep its words.",
+        "Our chat web app (Element) and our git server can have the IP addresses of visitors in their logs. The proxy in front of our servers notes the IP address of a connection that fails.",
         "could give the members a false key, and then read what they add or change after that.",
     ] {
         assert!(words.contains(kept), "{kept}");

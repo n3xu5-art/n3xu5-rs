@@ -48,7 +48,7 @@ fingerprint of the image, so a report about a copy in a different place can send
 
 An admin can take the tick away on the ticket or on the safety page. The decision stays, and the owner hears how it is then.
 If nobody does this, the silence stays, also after the closed ticket is deleted. For this we keep only whom and what the report
-names, not the words of the person who reported.
+names, and the fingerprint of the image. We do not keep the words of the person who reported.
 
 **What we answer.** The page of the member shows that the thing is hidden after a report, as before. If they ask why they got
 no notice, an admin says only this: "We hid it after a report. We do not send a notice each time." It is true for each case.

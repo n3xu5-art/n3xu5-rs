@@ -82,7 +82,8 @@ at once, and an admin decides after that. If a report names more than five thing
 this can take longer. We keep a fingerprint of a removed image and the address where it was, so that the image
 does not come back. We do not connect such a report to the sender's account. When an admin closes a report, they
 note if it was true. After the report is deleted, we keep only a count of these results, by type and by month.
-If a report asks us to send no notice, we also keep the address that it names, but not its words.</p>
+If a report asks us to send no notice, we also keep the address or the member that it names, and the
+fingerprint of the image. We do not keep its words.</p>
 <p><strong>Anyone who runs the server itself</strong> could still read all things here that are not encrypted.
 For this reason, we keep less of them, for less time, and we encrypt more and more. In a shared folder or a
 private board, a dishonest person who runs the server could give the members a false key, and then read what
@@ -92,10 +93,8 @@ they add or change after that.</p>
 <p>The sites on this page (sign-in, files, mail, calendar, forum, pages) keep no access logs, and do not record
 your IP address. The server has the address in its memory for a short time, to limit how fast someone can try
 passwords or sign up. Then it forgets the address.</p>
-<p>Our chat web app (Element) and git server stopped recording visitors' IP addresses on
-2026-11-04. <strong>Not yet true everywhere:</strong> logs written before that date still hold
-some until they're cleared, and the proxy in front of our servers notes the IP address of a
-connection that fails.</p>
+<p>Our chat web app (Element) and our git server can have the IP addresses of visitors in their logs. The proxy in
+front of our servers notes the IP address of a connection that fails.</p>
 
 <h2 id="others">who else is involved</h2>
 <ul>

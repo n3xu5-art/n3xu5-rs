@@ -42,7 +42,7 @@ The limit of `journald` is in `/etc/systemd/journald.conf.d/n3xu5-minimal-logs.c
 
 ## The old logs
 
-On the old server, the logs of `element`, `gitea` and Caddy had addresses. Nova turned that server off on 2026-11-27. The privacy page says that some old logs still have addresses. Count them first ("How to look", step 2): possibly this server has none.
+On the old server, the logs of `element`, `gitea` and Caddy had addresses. Nova turned that server off on 2026-11-27. The privacy page says that the logs of Element and Gitea can have addresses. Count them first ("How to look", step 2): possibly this server has none.
 
 **These commands delete the logs permanently, so they need Nova's yes first:**
 

@@ -186,6 +186,11 @@ function sharedSource(group, ring, name, owner) {
           if (!keep) throw new Error('Not saved: someone else\'s version stays.');
           return await this.upload(copyName(text), bytes, null, folder);
         }
+        // No longer in the folder: `refresh` says so. Still in it: the file is gone.
+        if (r.status === 404) {
+          await this.refresh();
+          throw new Error('This file is not in the folder any more, so it was not saved.');
+        }
         if (!r.ok) throw new Error(j.error || 'save failed (' + r.status + ')');
         revs.set(file.id, j.rev);
         return file.id;

@@ -26,6 +26,8 @@ pub fn browser(module: &str, script: &str, args: &Value, tz: &str) -> Value {
         let name = from.rsplit('/').next().unwrap();
         std::fs::write(dir.join(name), text.replace("from '/", "from './")).unwrap();
     }
+    let words = n3xu5_core::words::module() + include_str!("../../static-pages/shared.mjs");
+    std::fs::write(dir.join("words.mjs"), words).unwrap();
     let run = dir.join("run.mjs");
     std::fs::write(
         &run,

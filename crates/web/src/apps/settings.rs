@@ -20,12 +20,37 @@ use crate::idp::origin_ok;
 use crate::session::Session;
 use crate::state::AppState;
 use crate::theme::{TextSize, Theme};
+use n3xu5_core::words;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/settings", any(page))
         .route("/settings/", any(page))
         .route("/theme.css", axum::routing::get(theme_css))
+        .route("/words.mjs", axum::routing::get(words_module))
+        .route("/api/settings", axum::routing::get(api_settings))
+}
+
+/// How the member wants dates, times and colors, for the desktop app.
+async fn api_settings(app: App) -> Response {
+    let Some(s) = app.session.as_ref() else {
+        return AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response();
+    };
+    let body = serde_json::json!({
+        "week_start": s.week_start,
+        "clock_24h": s.clock_24h,
+        "date_format": s.date_format,
+        "time_zone": s.time_zone,
+        "theme": s.theme.name(),
+        "text_size": s.text_size.name(),
+    });
+    crate::util::json(StatusCode::OK, body.to_string())
+}
+
+/// The shared names (`n3xu5_core::words`) for the website's scripts, and `size`.
+async fn words_module() -> Response {
+    let js = words::module() + include_str!("../../static-pages/shared.mjs");
+    ([(CONTENT_TYPE, "text/javascript; charset=utf-8")], js).into_response()
 }
 
 const WEEKDAYS: [&str; 7] = [

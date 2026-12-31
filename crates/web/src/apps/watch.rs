@@ -262,15 +262,15 @@ pub(super) async fn front(
             )
         } else {
             format!(
-                "<label for=\"handle\">Which Jellyfin</label><select id=\"handle\" name=\"handle\">{options}</select>"
+                "<label for=\"handle\">which Jellyfin</label><select id=\"handle\" name=\"handle\">{options}</select>"
             )
         };
         b.push_str(&format!(
             "<h2>Let an app or a TV in</h2><form method=\"post\" action=\"/watch\">\
              <p>In the app, choose Quick Connect. It shows six digits.</p>{which}\
-             <label for=\"code\">The six digits</label>\
+             <label for=\"code\">the six digits</label>\
              <input id=\"code\" name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"9\" required>\
-             <input type=\"submit\" value=\"Next\"></form>"
+             <input type=\"submit\" value=\"next\"></form>"
         ));
     }
     let on: Vec<String> = open.into_iter().map(|(handle, _)| handle).collect();
@@ -299,7 +299,7 @@ async fn yours(
         if media.open_to_members {
             b.push_str(&format!(
                 "<h2>Your own server</h2><form method=\"post\" action=\"/watch/server\"><p>Have a Jellyfin at home? Put it at <code>{}</code>, for you and the people you choose.</p>\
-                 <button name=\"do\" value=\"start\">Set it up</button>\
+                 <button name=\"do\" value=\"start\">set it up</button>\
                  <p class=\"hint\">Films stay on your computer, and pass through n3xu5 on the way to whoever watches. Share only what you may share.</p></form>",
                 esc(&host_of(&sess.handle, coop))
             ));
@@ -322,13 +322,13 @@ async fn yours(
             b.push_str(&format!(
                 "<form method=\"post\" action=\"/watch/server\"><p>In your own Jellyfin, signed in as an administrator, tap your picture at the top right and choose <b>Quick Connect</b>. Enter:</p>\
                  <h1>{}</h1><button name=\"do\" value=\"connected\">I've entered it</button> \
-                 <button name=\"do\" value=\"connect\">Show a new code</button>\
+                 <button name=\"do\" value=\"connect\">show a new code</button>\
                  <p class=\"hint\">On a page of settings that doesn't list it? Tap your picture again there: it's in the menu, just above Sign Out. Or, in a browser, open your Jellyfin's address with <code>/web/#/quickconnect</code> after it. If it asks which user, choose yourself.</p></form>",
                 spaced(&code)
             ));
         } else {
             b.push_str("<form method=\"post\" action=\"/watch/server\"><p>n3xu5 can reach your Jellyfin's computer. Connect the two so your people can sign in with their n3xu5 accounts.</p>\
-                 <button name=\"do\" value=\"connect\">Connect it</button>\
+                 <button name=\"do\" value=\"connect\">connect it</button>\
                  <p class=\"hint\">n3xu5 gets a key that manages your Jellyfin. It uses it to make accounts for the people you add and to sign them in. It's stored sealed, and you can take it back here or in Jellyfin's dashboard.</p></form>");
         }
         return Ok(());
@@ -367,11 +367,11 @@ async fn yours(
         } else {
             format!(
                 "<form class=\"bare\" method=\"post\" action=\"/watch/people\"><input type=\"hidden\" name=\"user\" value=\"{id}\">\
-                 <button name=\"do\" value=\"remove\" aria-label=\"Remove {0}\">Remove</button>{1}{2}</form>",
+                 <button name=\"do\" value=\"remove\" aria-label=\"remove {0}\">remove</button>{1}{2}</form>",
                 esc(handle),
                 if *guest == 1 {
                     format!(
-                        " <button name=\"do\" value=\"again\" aria-label=\"Send {} a new link\">Send a new link</button>",
+                        " <button name=\"do\" value=\"again\" aria-label=\"send {} a new link\">send a new link</button>",
                         esc(handle)
                     )
                 } else {
@@ -411,16 +411,16 @@ async fn yours(
         b.push_str("<p class=\"err\">n3xu5's key to your Jellyfin doesn't open any more. Connect it again below.</p>");
     }
     b.push_str(&format!(
-        "<form method=\"post\" action=\"/watch/people\"><label for=\"who\">Add a member by handle</label>\
+        "<form method=\"post\" action=\"/watch/people\"><label for=\"who\">add a member by handle</label>\
          <input id=\"who\" name=\"handle\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"32\" required>{}\
-         <p><button name=\"do\" value=\"add\">Add</button></p></form>\
+         <p><button name=\"do\" value=\"add\">add</button></p></form>\
          <form method=\"post\" action=\"/watch/people\"><p>Someone with no n3xu5 account yet? Send them a link. It works once, for {} days.</p>\
-         <label for=\"note\">Their first name (they'll see it)</label><input id=\"note\" name=\"note\" maxlength=\"40\">\
-         <p><button name=\"do\" value=\"invite\">Make a link</button></p></form>",
+         <label for=\"note\">their first name (they'll see it)</label><input id=\"note\" name=\"note\" maxlength=\"40\">\
+         <p><button name=\"do\" value=\"invite\">make a link</button></p></form>",
         if existing.is_empty() {
             String::new()
         } else {
-            format!("<label for=\"as\">Their Jellyfin account</label><select id=\"as\" name=\"as\"><option value=\"\">Make a new one</option>{existing}</select>")
+            format!("<label for=\"as\">their Jellyfin account</label><select id=\"as\" name=\"as\"><option value=\"\">Make a new one</option>{existing}</select>")
         },
         state.0.config.limits.media.invite_days
     ));
@@ -440,7 +440,7 @@ async fn yours(
         b.push_str("<h2>Links not used yet</h2><table>");
         for (hash, words, until) in invites {
             b.push_str(&format!(
-                "<tr><td>{}</td><td>until {} UTC</td><td><form class=\"bare\" method=\"post\" action=\"/watch/people\"><input type=\"hidden\" name=\"invite\" value=\"{}\"><button name=\"do\" value=\"uninvite\">Cancel</button></form></td></tr>",
+                "<tr><td>{}</td><td>until {} UTC</td><td><form class=\"bare\" method=\"post\" action=\"/watch/people\"><input type=\"hidden\" name=\"invite\" value=\"{}\"><button name=\"do\" value=\"uninvite\">cancel</button></form></td></tr>",
                 if words.is_empty() { "a link".into() } else { esc(&words) },
                 super::mail::minute(until),
                 esc(&hash)
@@ -452,8 +452,8 @@ async fn yours(
         "<h2>Settings</h2><form method=\"post\" action=\"/watch/server\">\
          <button name=\"do\" value=\"{0}\">{1}</button> \
          <button name=\"do\" value=\"{2}\">{3}</button> \
-         <button name=\"do\" value=\"connect\">Connect it again</button> \
-         <button name=\"do\" value=\"disconnect\">Take n3xu5's key back</button>\
+         <button name=\"do\" value=\"connect\">connect it again</button> \
+         <button name=\"do\" value=\"disconnect\">take n3xu5's key back</button>\
          <p class=\"hint\">{4}</p></form>",
         if link.paused { "resume" } else { "pause" },
         if link.paused {
@@ -639,7 +639,7 @@ async fn code_get(
         &format!(
             "<h1>Let this device in?</h1><form method=\"post\"><p>The code is <strong>{}</strong>, for {}'s Jellyfin.</p>{what}\
              <p>Say yes only if you started this yourself and your device shows the same code.{whose}\
-             <input type=\"submit\" value=\"Yes, let it in\"></form><p><a href=\"/watch\">No, go back</a></p>",
+             <input type=\"submit\" value=\"yes, let it in\"></form><p><a href=\"/watch\">No, go back</a></p>",
             spaced(&code),
             esc(&link.handle)
         ),
@@ -1332,11 +1332,11 @@ async fn operator_view(
         }
         b.push_str("</table>");
     }
-    b.push_str("<form method=\"post\" action=\"/watch/operator\"><label for=\"op-handle\">Member</label>\
+    b.push_str("<form method=\"post\" action=\"/watch/operator\"><label for=\"op-handle\">member</label>\
          <input id=\"op-handle\" name=\"handle\" autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"32\" required>\
-         <label for=\"op-at\">Their Jellyfin's address on the private network</label>\
+         <label for=\"op-at\">their Jellyfin's address on the private network</label>\
          <input id=\"op-at\" name=\"at\" placeholder=\"100.64.0.1:8096\" maxlength=\"60\">\
-         <p><button name=\"do\" value=\"add\">Give them an address</button></p>\
+         <p><button name=\"do\" value=\"add\">give them an address</button></p>\
          <p class=\"hint\">Leave the address empty and their computer calls in, with a program they run. For someone who has one already, this moves it, and they connect it again.</p></form>");
     Ok(())
 }

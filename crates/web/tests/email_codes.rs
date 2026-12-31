@@ -96,7 +96,7 @@ async fn add_an_address_then_sign_in_with_a_code() {
     c.post("/logout", &[]).await;
     c.login("carol", "correct-horse-battery").await;
     let v = c.get("/verify").await;
-    assert!(v.body.contains("Email me a code"), "{}", v.body);
+    assert!(v.body.contains("email me a code"), "{}", v.body);
     let sent = c.post("/verify/email/send", &[]).await;
     assert!(sent.body.contains("c***@example.org"));
     let mail = state.0.mailer.outbox().pop().unwrap();

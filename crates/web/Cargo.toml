@@ -28,6 +28,8 @@ n3xu5-podcast = { workspace = true }
 # Only the pass of a member: not one node, and no connections.
 n3xu5-swarm-base = { workspace = true }
 hyper = { workspace = true }
+# With the list of time zones inside: the server's image may have none, or an old one.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 hyper-util = { workspace = true }
 askama = { workspace = true }
 base64 = { workspace = true }

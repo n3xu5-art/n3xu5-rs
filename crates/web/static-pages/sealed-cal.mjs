@@ -1,3 +1,4 @@
+import * as w from '/words.mjs';
 import { b64urlEncode, decryptBlob, encryptBlob, udkAesGcm } from '/udk.mjs';
 // A member's own calendar, sealed in this browser (`apps/sealed_cal.rs`, OPERATOR-BLIND.md §3).
 // An event is JSON with its times and repeats inside, padded, and encrypted under the member's
@@ -124,7 +125,7 @@ async function start() {
       if (/^https?:\/\//i.test(o.chat_url)) { const a = el('a', 'join chat →'); a.href = o.chat_url; a.rel = 'noreferrer'; const p = el('p'); p.append(a); card.append(p); }
       if (o.badge === 'sealed') {
         const p = el('p');
-        p.append(button('change', () => edit(o.id)), ' ', button('delete', () => remove(o.id, `"${o.title}"${o.recurrence ? ' and all its repeats' : ''}`)));
+        p.append(button(w.CHANGE, () => edit(o.id)), ' ', button(w.DELETE, () => remove(o.id, `"${o.title}"${o.recurrence ? ' and all its repeats' : ''}`)));
         card.append(p);
       }
       list.append(card);
@@ -134,7 +135,7 @@ async function start() {
   function edit(id) {
     editing = id;
     const ev = mine.get(id) || {};
-    byId('form-head').textContent = id ? 'change it' : 'new event';
+    byId('form-head').textContent = id ? w.CHANGE : w.NEW_EVENT;
     for (const f of ['title', 'location', 'descr']) byId(f).value = ev[f] || '';
     byId('chat').value = ev.chat_url || '';
     byId('starts').value = ev.starts_at ? local(ev.starts_at) : '';

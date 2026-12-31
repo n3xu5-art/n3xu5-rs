@@ -49,7 +49,7 @@ const MAX_WORDS: usize = 4096;
 /// Episodes on one page of a show.
 const EPISODES: usize = 100;
 
-const STYLE: &str = "<style>#pod-tabs{flex-wrap:wrap}#pod-tabs [aria-pressed=true]{background:var(--accent);color:var(--bg)}.wrap{max-width:760px}.pod{list-style:none;padding:0}.pod li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.2rem .9rem;padding:.8rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.pod p{margin:0}.pod .art{grid-row:span 3}.art{display:flex;align-items:center;justify-content:center;width:3rem;height:3rem;background:var(--bg2);border:1px solid var(--accent2);color:var(--accent);font-weight:900}.tag{border:1px solid var(--dim);color:var(--dim);font-size:.7rem;padding:0 .35rem;margin-inline-start:.4rem;white-space:nowrap}.words p,.words ul{margin:.6rem 0;overflow-wrap:anywhere}.words ul{padding-inline-start:1.2rem}audio,video{width:100%;margin:.6rem 0}.eps{padding:0;list-style:none}.eps li{padding:.6rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}</style>";
+const STYLE: &str = "<style>#pod-tabs{flex-wrap:wrap}.pod-keys{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.6rem 0}#pod-player label{display:inline-flex;gap:.4rem;align-items:center;margin:.2rem .8rem .2rem 0}#pod-player select{width:auto}#pod-tabs [aria-pressed=true]{background:var(--accent);color:var(--bg)}.wrap{max-width:760px}.pod{list-style:none;padding:0}.pod li{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.2rem .9rem;padding:.8rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.pod p{margin:0}.pod .art{grid-row:span 3}.art{display:flex;align-items:center;justify-content:center;width:3rem;height:3rem;background:var(--bg2);border:1px solid var(--accent2);color:var(--accent);font-weight:900}.tag{border:1px solid var(--dim);color:var(--dim);font-size:.7rem;padding:0 .35rem;margin-inline-start:.4rem;white-space:nowrap}.words p,.words ul{margin:.6rem 0;overflow-wrap:anywhere}.words ul{padding-inline-start:1.2rem}audio,video{width:100%;margin:.6rem 0}.eps{padding:0;list-style:none}.eps li{padding:.6rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}</style>";
 
 // ── shared ───────────────────────────────────────────────────────────────────────────────
 
@@ -614,9 +614,9 @@ async fn episode(
     // `preload="none"`: nothing goes to that server before play.
     let _ = write!(
         b,
-        "<{tag} controls preload=\"none\" aria-label=\"{}\" aria-describedby=\"who-sees\" src=\"{src}\"></{tag}>\
+        "<{tag} id=\"pod-media\" controls preload=\"none\" aria-label=\"{}\" aria-describedby=\"who-sees\" src=\"{src}\"></{tag}><div id=\"pod-player\"></div>\
          <p class=\"hint\" id=\"who-sees\">When you press play or download, the show's server (<code>{}</code>) sees your internet address (IP address), as with each podcast app. Before that, it sees nothing.</p>\
-         <p><a class=\"cta\" href=\"{src}\" rel=\"noopener noreferrer nofollow\" target=\"_blank\" download>Download</a>{}</p>",
+         <p><a class=\"cta\" href=\"{src}\" rel=\"noopener noreferrer nofollow\" target=\"_blank\" download>download</a>{}</p>",
         esc(&format!("Play {}", e.title)),
         esc(&host),
         e.sound
@@ -639,13 +639,16 @@ async fn episode(
         .collect();
     ways.extend(complain(&state, &app, sess, id));
     let _ = write!(b, "<p>{}</p>", ways.join(" · "));
-    let mut res = html(sess, &e.title, &b, StatusCode::OK);
-    // Sound and video may come from any host over https. All other rules of our pages stay.
+    Ok(with_sound(html(sess, &e.title, &b, StatusCode::OK)))
+}
+
+/// Sound and video can come from any host over https. All other rules of our pages stay.
+pub(super) fn with_sound(mut page: Response) -> Response {
     let csp = format!("{PAGE_CSP}; media-src 'self' https:");
     if let Ok(v) = HeaderValue::from_str(&csp) {
-        res.headers_mut().insert(CONTENT_SECURITY_POLICY, v);
+        page.headers_mut().insert(CONTENT_SECURITY_POLICY, v);
     }
-    Ok(res)
+    page
 }
 
 // ── blocks ───────────────────────────────────────────────────────────────────────────────

@@ -52,4 +52,5 @@ private shows.
 - **A new podcast key** replaces the old one in one save, together with all records that the old key sealed. The number of the key goes up by one. The number inside the record `key` and the number that the server stores for it
   must be the same. An app never goes back to a key with a lower number.
 - **If a record that was there is missing, stop.** Do not save an empty one without a question to the person.
+- **Settings** (in `private`): `speed` (1 is the ordinary speed), `back` and `forward` (the skips, in seconds), and `go_on` (true: the queue continues after an episode). An app uses its own value for one that is not there.
 - A record does not say when it was changed.

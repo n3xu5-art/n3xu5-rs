@@ -1,4 +1,5 @@
 import { Lists, server } from '/podcast-lists.mjs';
+import { clock, player } from '/podcast-player.mjs';
 import { keysOf, udkAesGcm } from '/udk.mjs';
 // The member's own podcasts: "Follow", "Favorite" and "Add to queue" on the pages of shows, and the
 // page /podcasts/my (`apps/podcast_mine.rs`, PODCASTS.md §2). What is in the lists: docs/formats.
@@ -23,6 +24,12 @@ export const steps = {
   queue: item => ({ library: [{ do: 'add', in: 'queue', item }] }),
   unqueue: id => ({ library: [{ do: 'drop', in: 'queue', id }] }),
   before: (id, before) => ({ library: [{ do: 'move', in: 'queue', id, before }] }),
+  // An episode that somebody starts goes to the top of the queue: there they find it again.
+  place: (item, at, first) => ({
+    places: [{ do: 'set', in: 'at', id: item.id, value: at }],
+    ...(first && { library: [{ do: 'add', in: 'queue', item, first: true }] }),
+  }),
+  setting: (name, value) => ({ private: [{ do: 'set', in: 'settings', id: name, value }] }),
   // Finished: not new, not next, and no place to go on from.
   heard: id => ({
     heard: [{ do: 'add', ...EPISODES, item: id, first: true, max: HEARD_MAX }],
@@ -120,11 +127,11 @@ function button(is, text, act, what) {
 const spaced = all => all.filter(Boolean).flatMap(b => [b, ' ']);
 const the = (box, is) => box.querySelector(`[data-is="${is}"]`);
 
-const LISTS = { library: 'your shows and your queue', favorites: 'your favorites', heard: 'the episodes that you finished', places: 'your places in episodes', key: 'all your podcast lists except private shows' };
+const LISTS = { library: 'your shows and your queue', favorites: 'your favorites', heard: 'the episodes that you finished', places: 'your places in episodes', private: 'your private shows and your settings', key: 'all your podcast lists except private shows' };
 // `lists`: the member's sealed lists. The page is one of the two below.
 export async function start(lists, read = feedReader()) {
   const state = byId('state');
-  const page = { lists, read, say, failed, save, load, broken: new Set(), library: {}, favorites: {}, heard: {} };
+  const page = { lists, read, say, failed, save, load, listen, broken: new Set(), library: {}, favorites: {}, heard: {}, places: {}, private: {} };
   const view = (byId('act') ? showPage : myPage)(page);
 
   function say(text, cls = 'ok', ...more) {
@@ -135,7 +142,7 @@ export async function start(lists, read = feedReader()) {
     if (had) (state.querySelector('button') || state).focus();
   }
   function failed(e, again) {
-    say(e.message + ' ', 'err', again && button('again', 'Try again', again), e.record && button('empty', 'Start that list again, empty', async () => {
+    say(e.message + ' ', 'err', again && button('again', 'try again', again), e.record && button('empty', 'start that list again, empty', async () => {
       if (!confirm(`Nobody can open it any more. Delete ${LISTS[e.record]} and start again?`)) return;
       try { await lists.startAgain(e.record); } catch (x) { return failed(x, again); }
       await go();
@@ -158,7 +165,7 @@ export async function start(lists, read = feedReader()) {
 
   // What the member did, until it is saved. If a save fails, it stays here, and nothing is forgotten.
   const todo = [];
-  let saving = false;
+  let saving = false, stuck = false;
   addEventListener('beforeunload', e => { if (todo.length) e.preventDefault(); });
   async function flush() {
     if (saving) return;
@@ -171,7 +178,8 @@ export async function start(lists, read = feedReader()) {
           // From the newest list, since another device can have changed it.
           if (typeof what === 'function') page.library = await lists.read('library');
           Object.assign(page, await lists.change(typeof what === 'function' ? await what(page) : what));
-          say(said);
+          if (said || stuck) say(said || '');
+          stuck = false;
         } catch (e) {
           // Another try can't change this answer, and it must not stop the steps after it.
           if (![400, 413].includes(e.status) && !e.record) throw e;
@@ -180,16 +188,38 @@ export async function start(lists, read = feedReader()) {
         todo.shift();
       }
       if (refused) failed(Object.assign(refused, { message: 'Not saved: ' + refused.message }));
-    } catch (e) { failed(Object.assign(e, { message: 'Not saved yet: ' + e.message }), flush); }
+    } catch (e) {
+      stuck = true;
+      failed(Object.assign(e, { message: 'Not saved yet: ' + e.message }), flush);
+    }
     saving = false;
     await view.draw();
   }
-  // `what`: the steps, or a function that makes them from the lists.
+  // `what`: the steps, or a function that makes them from the lists. `said`: the words for after, if any.
   function save(what, said) { todo.push([what, said]); return flush(); }
 
   async function go() {
     say('');
     try { await view.open(); } catch (e) { failed(e, go); }
+  }
+  // The player. `item`: a function that gives the episode that plays now, from the lists.
+  function listen(media, box, item, more) {
+    let waits = null; // A place that is not saved yet. A newer one takes its place.
+    return player(media, box, {
+      say,
+      settings: () => page.private.settings || {},
+      set: async (name, value) => { await save(steps.setting(name, value)); },
+      keep(at, first) {
+        if (waits) { waits.at = at; return; }
+        const mine = waits = { at, item: item() };
+        save(async lists => {
+          const what = await mine.item(lists);
+          if (waits === mine) waits = null;
+          return steps.place(what, mine.at, first);
+        });
+      },
+      ...more,
+    });
   }
   state.tabIndex = -1;
   await go();
@@ -207,27 +237,45 @@ function showPage(page) {
   async function has(all) {
     for (const e of all || []) if (e.feed === d.feed && e.id === await episodeId(e.show, d.guid)) return e.id;
   }
+  const media = byId('media');
+  let its = null;
   async function draw() {
+    its?.draw();
     const show = followed(page.library.shows, d.feed);
     const all = [show
-      ? button('follow', 'Stop following', () => page.save(steps.unfollow(show.id), 'You don\'t follow this show any more.'))
-      : button('follow', 'Follow', () => page.save(lists => steps.follow(lists, d), 'You follow this show.'))];
+      ? button('follow', 'stop following', () => page.save(steps.unfollow(show.id), 'You don\'t follow this show any more.'))
+      : button('follow', 'follow', () => page.save(lists => steps.follow(lists, d), 'You follow this show.'))];
     if (d.guid) {
       const favorite = await has(page.favorites.episodes), queued = await has(page.library.queue);
       all.push(
         favorite
-          ? button('favorite', 'Remove from favorites', () => page.save(steps.unfavorite(favorite), 'Removed from your favorites.'))
-          : button('favorite', 'Favorite', () => page.save(async lists => steps.favorite(await item(lists)), 'Added to your favorites.')),
+          ? button('favorite', 'remove from favorites', () => page.save(steps.unfavorite(favorite), 'Removed from your favorites.'))
+          : button('favorite', 'favorite', () => page.save(async lists => steps.favorite(await item(lists)), 'Added to your favorites.')),
         queued
-          ? button('queue', 'Remove from queue', () => page.save(steps.unqueue(queued), 'Removed from your queue.'))
-          : button('queue', 'Add to queue', () => page.save(async lists => steps.queue(await item(lists)), 'Added to your queue.')));
+          ? button('queue', 'remove from queue', () => page.save(steps.unqueue(queued), 'Removed from your queue.'))
+          : button('queue', 'add to queue', () => page.save(async lists => steps.queue(await item(lists)), 'Added to your queue.')));
     }
     const had = box.contains(document.activeElement) && document.activeElement.dataset.is;
     box.replaceChildren(...spaced(all));
     // The button that was pressed has a new name now, and stays where the keyboard was.
     if (had) the(box, had)?.focus();
   }
-  return { draw, open: async () => { await page.load('library', 'favorites'); await draw(); } };
+  async function open() {
+    await page.load('library', 'favorites', 'places', 'private');
+    if (media && !its) {
+      const ended = async () => {
+        await page.save(async lists => steps.heard((await item(lists)).id), 'Finished.');
+        if (!page.library.queue?.length) return;
+        const a = el('a', 'Your queue');
+        a.href = '/podcasts/my#queue';
+        page.say('Finished. ', 'ok', a);
+      };
+      its = page.listen(media, byId('player'), () => item, { ended });
+      its.open({ title: d.episodeTitle, show: d.title, place: page.places.at?.[(await item(page)).id]?.[0] });
+    }
+    await draw();
+  }
+  return { draw, open };
 }
 
 const HEADS = { new: 'New episodes', queue: 'Queue', favorites: 'Favorites', shows: 'Shows' };
@@ -237,21 +285,57 @@ function myPage(page) {
   const list = byId('list'), more = byId('more'), tabs = byId('tabs');
   const feeds = new Map(), wrong = new Map();
   const { save, say, broken } = page;
+  const now = byId('now'), media = byId('media');
+  let playing = null; // The episode in the player.
   let left = 0, see = location.hash.slice(1);
   if (!Object.hasOwn(HEADS, see)) see = 'new';
   const shows = () => page.library.shows || [], queue = () => page.library.queue || [], favorites = () => page.favorites.episodes || [];
 
-  // Favorites and the queue keep no address of a page: the numbers of shows change. So it is found
-  // when somebody opens one.
+  // Favorites and the queue keep no address of a page or of the sound: both change. So they are found
+  // when somebody asks.
+  async function find(item) {
+    say('Opening…', 'hint');
+    const got = await page.read({ feed: item.feed, show: item.show, episode: item.id });
+    if (!got.episodes.length) throw new Error('the show does not list this episode any more');
+    return got.episodes[0];
+  }
   async function open(item, e) {
     e.preventDefault();
-    say('Opening…', 'hint');
-    try {
-      const got = await page.read({ feed: item.feed, show: item.show, episode: item.id });
-      if (!got.episodes.length) throw new Error('the show does not list this episode any more');
-      location.href = got.episodes[0].page;
-    } catch (x) { page.failed(x); }
+    try { location.href = (await find(item)).page; } catch (x) { page.failed(x); }
   }
+  // `pressed`: by the member, and not because the one before it ended.
+  async function play(item, pressed) {
+    try {
+      const e = await find(item);
+      say('');
+      if (e.video && pressed) { location.href = e.page; return; }
+      if (e.video) { say(`The next one in your queue is a video: ${item.title}. Press "play" in its row.`, 'hint'); return; }
+      its.open({ title: item.title, show: item.show_title, place: page.places.at?.[item.id]?.[0] }, e.sound);
+      playing = item;
+      now.hidden = false;
+      byId('title').textContent = item.title;
+      byId('show').textContent = item.show_title;
+      if (pressed) byId('title').focus();
+      await media.play();
+    } catch (x) {
+      if (x.name === 'NotAllowedError') say('Your browser waits for you: press play in the player.', 'hint');
+      else if (x.name !== 'AbortError') page.failed(x);
+    }
+  }
+  // The one after `playing`, or the first one if that is not in the queue.
+  function after() {
+    const all = queue(), i = all.findIndex(e => e.id === playing?.id);
+    return all[i + 1];
+  }
+  const next = () => { const item = after(); if (item) play(item, false); };
+  const its = page.listen(media, byId('player'), () => { const item = playing; return () => item; }, {
+    next,
+    async ended(goOn) {
+      const done = playing, item = after();
+      await save(steps.heard(done.id), 'Finished.');
+      if (goOn && item && playing === done) await play(item, false);
+    },
+  });
   function row(id, name, href, text, ...buttons) {
     const li = el('li'), a = el(href ? 'a' : 'span', name);
     li.dataset.id = id;
@@ -260,15 +344,18 @@ function myPage(page) {
     return li;
   }
   function episode(item, href, facts, ...buttons) {
-    const li = row(item.id, item.title || 'Episode', href || '#', [item.show_title, ...facts].filter(Boolean).join(' · '), ...buttons);
+    const [at, length] = page.places.at?.[item.id] || [];
+    const place = at && `at ${clock(at)}` + (length ? ` of ${clock(length)}` : '');
+    buttons.unshift(button('play', 'play', () => play(item, true), item.title));
+    const li = row(item.id, item.title || 'Episode', href || '#', [item.show_title, ...facts, place].filter(Boolean).join(' · '), ...buttons);
     if (!href) the(li, 'open').addEventListener('click', e => open(item, e));
     return li;
   }
   const only = text => [el('li', text)];
   const DAMAGED = 'This list doesn\'t open.';
   const has = (all, id) => all.some(e => e.id === id);
-  const toQueue = item => !has(queue(), item.id) && button('queue', 'Add to queue', () => save(steps.queue(item), 'Added to your queue.'), item.title);
-  const toFavorites = item => !has(favorites(), item.id) && button('favorite', 'Favorite', () => save(steps.favorite(item), 'Added to your favorites.'), item.title);
+  const toQueue = item => !has(queue(), item.id) && button('queue', 'add to queue', () => save(steps.queue(item), 'Added to your queue.'), item.title);
+  const toFavorites = item => !has(favorites(), item.id) && button('favorite', 'favorite', () => save(steps.favorite(item), 'Added to your favorites.'), item.title);
   // One place up (-1) or down (1), from where it is when the button is pressed.
   function move(id, by) {
     const all = queue(), to = all.findIndex(e => e.id === id) + by;
@@ -281,12 +368,12 @@ function myPage(page) {
       if (broken.has('library')) return only(DAMAGED);
       const all = news(), bad = shows().filter(s => wrong.has(s.id)).length;
       if (left) more.replaceChildren(`Reading your shows: ${left} left…`);
-      else if (bad) more.replaceChildren(`Some of your shows can't be read now: ${bad}. See "Shows". `, button('again', 'Try again', readFeeds));
-      if (!all.length) return left ? [] : only(shows().length ? 'Nothing new.' : 'You follow no shows yet. Search for one, open it, and press "Follow".');
+      else if (bad) more.replaceChildren(`Some of your shows can't be read now: ${bad}. See "shows". `, button('again', 'try again', readFeeds));
+      if (!all.length) return left ? [] : only(shows().length ? 'Nothing new.' : 'You follow no shows yet. Search for one, open it, and press "follow".');
       const rows = all.slice(0, ROWS).map(e => episode(e.item, e.page, [day(e.published), e.duration && long(e.duration), e.explicit && 'explicit'],
-        toQueue(e.item), toFavorites(e.item), button('done', 'Done', () => save(steps.heard(e.id), 'Done.'), e.title)));
+        toQueue(e.item), toFavorites(e.item), button('done', 'done', () => save(steps.heard(e.id), 'Done.'), e.title)));
       if (left) return rows;
-      const last = row('all', all.length > ROWS ? `The newest ${ROWS} of ${all.length} are here.` : '', '', '', button('seen', 'Mark all as seen', () => save(steps.allSeen(news(), Math.floor(Date.now() / 1000)), 'All marked as seen.')));
+      const last = row('all', all.length > ROWS ? `The newest ${ROWS} of ${all.length} are here.` : '', '', '', button('seen', 'mark all as seen', () => save(steps.allSeen(news(), Math.floor(Date.now() / 1000)), 'All marked as seen.')));
       return [...rows, last];
     },
     queue() {
@@ -294,15 +381,15 @@ function myPage(page) {
       const all = queue();
       if (!all.length) return only('Your queue is empty.');
       return all.map((item, i) => episode(item, '', [],
-        i > 0 && button('up', 'Up', () => move(item.id, -1), item.title),
-        i < all.length - 1 && button('down', 'Down', () => move(item.id, 1), item.title),
-        button('remove', 'Remove', () => save(steps.unqueue(item.id), 'Removed from your queue.'), item.title)));
+        i > 0 && button('up', 'up', () => move(item.id, -1), item.title),
+        i < all.length - 1 && button('down', 'down', () => move(item.id, 1), item.title),
+        button('remove', 'remove', () => save(steps.unqueue(item.id), 'Removed from your queue.'), item.title)));
     },
     favorites() {
       if (broken.has('favorites')) return only(DAMAGED);
       if (!favorites().length) return only('No favorites yet.');
       return favorites().map(item => episode(item, '', [], toQueue(item),
-        button('remove', 'Remove', () => save(steps.unfavorite(item.id), 'Removed from your favorites.'), item.title)));
+        button('remove', 'remove', () => save(steps.unfavorite(item.id), 'Removed from your favorites.'), item.title)));
     },
     shows() {
       if (broken.has('library')) return only(DAMAGED);
@@ -310,11 +397,12 @@ function myPage(page) {
       return [...shows()].sort((a, b) => a.title.localeCompare(b.title)).map(show => {
         const got = feeds.get(show.id);
         const why = wrong.get(show.id) || (got?.old && 'This is an old copy: we couldn\'t read a newer one.');
-        return row(show.id, show.title, got?.page, why, button('unfollow', 'Stop following', () => save(steps.unfollow(show.id), `You don't follow ${show.title} any more.`), show.title));
+        return row(show.id, show.title, got?.page, why, button('unfollow', 'stop following', () => save(steps.unfollow(show.id), `You don't follow ${show.title} any more.`), show.title));
       });
     },
   };
   function draw() {
+    its.draw();
     byId('head').textContent = HEADS[see];
     for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.list === see);
     // Where the keyboard is, for after.
@@ -370,7 +458,7 @@ function myPage(page) {
   return {
     draw,
     async open() {
-      await page.load('library', 'favorites', 'heard');
+      await page.load('library', 'favorites', 'heard', 'places', 'private');
       byId('my').hidden = false;
       await readFeeds();
     },

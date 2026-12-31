@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 432 (432 distinct method/path pairs)
+- **Registrations:** 433 (433 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -133,8 +133,8 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/mail/preview` | `api_preview` | `crates/web/src/apps/mail_send.rs:59` | site |
 | POST | `/api/mail/read` | `api_read` | `crates/web/src/apps/mail.rs:41` | site |
 | POST | `/api/mail/send` | `api_send` | `crates/web/src/apps/mail_send.rs:61` | site |
-| POST | `/api/podcasts/feeds` | `feed` | `crates/web/src/apps/podcast_mine.rs:37` | site |
-| POST | `/api/podcasts/pass` | `pass` | `crates/web/src/apps/podcast_mine.rs:33` | site |
+| POST | `/api/podcasts/feeds` | `feed` | `crates/web/src/apps/podcast_mine.rs:38` | site |
+| POST | `/api/podcasts/pass` | `pass` | `crates/web/src/apps/podcast_mine.rs:34` | site |
 | PUT | `/api/podcasts/records` | `save` | `crates/web/src/apps/podcast_lists.rs:32` | site |
 | GET | `/api/podcasts/records/{name}` | `read` | `crates/web/src/apps/podcast_lists.rs:33` | site |
 | GET | `/api/settings` | `api_settings` | `crates/web/src/apps/settings.rs:31` | site |
@@ -306,6 +306,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/password` | `password_page` | `crates/web/src/idp.rs:74` | idp |
 | POST | `/password` | `password_change` | `crates/web/src/idp.rs:74` | idp |
 | GET | `/podcast-lists.mjs` | `module` | `crates/web/src/apps/podcast_lists.rs:31` | site |
+| GET | `/podcast-player.mjs` | `player` | `crates/web/src/apps/podcast_mine.rs:33` | site |
 | GET | `/podcasts` | `front` | `crates/web/src/apps/podcasts.rs:40` | site |
 | POST | `/podcasts` | `search` | `crates/web/src/apps/podcasts.rs:40` | site |
 | GET | `/podcasts.mjs` | `module` | `crates/web/src/apps/podcast_mine.rs:32` | site |

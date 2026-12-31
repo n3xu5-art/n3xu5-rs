@@ -1403,41 +1403,41 @@ fn the_keyboard_stays_on_the_same_button_or_does_nothing() {
         let p = await mine('#queue');
         const seen = [p.ids()];
         const after = async act => { await act; seen.push(p.ids() + ' ' + p.focus()); };
-        await after(p.press('Down', 0));
+        await after(p.press('down', 0));
         await after(p.enter());
-        await after(p.press('Up', 2));
+        await after(p.press('up', 2));
         await after(p.enter());
-        await after(p.press('Remove', 1));
+        await after(p.press('remove', 1));
         await after(p.enter());
         await after(p.enter());
         // The same row in another list, and its button does what that list says.
         await phone.change({ library: queued('9'), favorites: [{ do: 'add', in: 'episodes', item: item('9') }] });
         const two = await mine('#queue');
         two.tab('favorites');
-        await two.press('Remove', 0);
+        await two.press('remove', 0);
         const other = [(await phone.read('library')).queue.length, (await phone.read('favorites')).episodes.length];
         await phone.change({ library: [{ do: 'drop', in: 'queue', id: '9' }] });
         p = await mine();
-        await after(p.press('Add to queue', 0));
-        await after(p.press('Favorite', 0));
-        await after(p.press('Done', 0));
-        await after(p.press('Mark all as seen'));
+        await after(p.press('add to queue', 0));
+        await after(p.press('favorite', 0));
+        await after(p.press('done', 0));
+        await after(p.press('mark all as seen'));
         // Nothing is on the list twice, and a link goes to its page.
         const all = await phone.read('library');
         return { seen, other, queue: all.queue.length, favorites: (await phone.read('favorites')).episodes.map(e => e.id), shows: all.shows[0].seen };",
     );
     let seen = [
         "123",
-        "213 Down: E1",
+        "213 down: E1",
         "231 link E1",
-        "213 Up: E1",
+        "213 up: E1",
         "123 link E1",
-        "13 Remove: E3",
-        "1 Remove: E1",
+        "13 remove: E3",
+        "1 remove: E1",
         " Queue",
         "baall link Eb",
         "baall link Eb",
-        "aall Done: Ea",
+        "aall done: Ea",
         " New episodes",
     ];
     assert_eq!(got["seen"], json!(seen));
@@ -1459,9 +1459,9 @@ fn a_change_that_is_not_saved_stays_and_one_that_is_refused_stops_nothing() {
         const free = p.closes();
         let off = true;
         site.fail = (path, body) => (body?.records && off ? 'net' : null);
-        await p.press('Favorite', 0);
+        await p.press('favorite', 0);
         const lost = [p.state.className, p.state.textContent.trim(), p.closes(), p.focus()];
-        await p.press('Try again');
+        await p.press('try again');
         const still = [p.focus(), p.closes()];
         off = false;
         await p.enter();
@@ -1469,10 +1469,10 @@ fn a_change_that_is_not_saved_stays_and_one_that_is_refused_stops_nothing() {
         // Too large: no other try helps, and what frees space must go through.
         site.fail = (path, body) => (body?.records?.some(r => r.name === 'favorites') ? [413, { error: 'too large' }] : null);
         p.tab('favorites');
-        await p.press('Remove', 0);
+        await p.press('remove', 0);
         const refused = [p.state.textContent.trim(), p.closes()];
         p.tab('queue');
-        await p.press('Remove', 0);
+        await p.press('remove', 0);
         return { free, lost, still, saved, refused, then: [p.state.textContent, (await phone.read('library')).queue.length] };",
     );
     assert_eq!(got["free"], json!(true));
@@ -1480,12 +1480,12 @@ fn a_change_that_is_not_saved_stays_and_one_that_is_refused_stops_nothing() {
         got["lost"],
         json!([
             "err",
-            "Not saved yet: no network Try again",
+            "Not saved yet: no network try again",
             false,
-            "Favorite: Ea"
+            "favorite: Ea"
         ])
     );
-    assert_eq!(got["still"], json!(["Try again", false]));
+    assert_eq!(got["still"], json!(["try again", false]));
     assert_eq!(
         got["saved"],
         json!([
@@ -1510,12 +1510,12 @@ fn a_list_that_does_not_open_closes_no_other_one() {
         const body = site.records.favorites.body;
         site.records.favorites.body = (body[0] === 'A' ? 'B' : 'A') + body.slice(1);
         const p = await mine();
-        const first = [p.ids(), p.state.className, p.state.textContent.includes('Start that list again')];
+        const first = [p.ids(), p.state.className, p.state.textContent.includes('start that list again')];
         p.tab('favorites');
         const bad = p.text();
         p.tab('queue');
         const queue = p.ids();
-        await p.press('Start that list again, empty');
+        await p.press('start that list again, empty');
         p.tab('favorites');
         return { first, bad, queue, after: [p.text(), p.state.textContent], asked: site.asked.length };",
     );
@@ -1542,14 +1542,14 @@ fn shows_that_can_not_be_read_can_be_tried_again() {
         const none = [more(), site.passes, site.asked.length];
         off = false;
         site.feeds.g = feed();
-        await p.press('Try again');
+        await p.press('try again');
         const one = [more(), p.ids(), site.passes, p.focus()];
         // The first load fails, and then works: one listener, and no old error.
         let first = true;
         site.fail = path => (path.endsWith('/library') && first ? (first = false, 'net') : null);
         const q = await mine();
         const failed = q.state.textContent.trim();
-        await q.press('Try again');
+        await q.press('try again');
         // The server has no place for us, three times: the page asks again, and loses no show.
         let full = 3;
         const real = t.feedReader();
@@ -1560,7 +1560,7 @@ fn shows_that_can_not_be_read_can_be_tried_again() {
     assert_eq!(
         got["none"],
         json!([
-            "Some of your shows can't be read now: 3. See \"Shows\". Try again",
+            "Some of your shows can't be read now: 3. See \"shows\". try again",
             0,
             0
         ])
@@ -1568,7 +1568,7 @@ fn shows_that_can_not_be_read_can_be_tried_again() {
     assert_eq!(
         got["one"],
         json!([
-            "Some of your shows can't be read now: 1. See \"Shows\". Try again",
+            "Some of your shows can't be read now: 1. See \"shows\". try again",
             "ball",
             1,
             "New episodes"
@@ -1580,7 +1580,7 @@ fn shows_that_can_not_be_read_can_be_tried_again() {
     );
     assert_eq!(
         (&got["failed"], &got["after"]),
-        (&json!("no network Try again"), &json!(["", "ball", 1]))
+        (&json!("no network try again"), &json!(["", "ball", 1]))
     );
 }
 
@@ -1594,23 +1594,23 @@ fn the_buttons_of_an_episode_know_what_is_in_the_lists() {
         await phone.change({ library: [show('g', 'other')], favorites: [{ do: 'add', in: 'episodes', item: item(old, 'g', 'other') }] });
         const p = await its({ feed: 'f', guid: '1', episodeTitle: 'One' });
         const seen = [p.text().join()];
-        for (const b of ['Favorite', 'Add to queue', 'Follow']) { await p.press(b); seen.push(p.text().join() + ' | ' + p.focus()); }
+        for (const b of ['favorite', 'add to queue', 'follow']) { await p.press(b); seen.push(p.text().join() + ' | ' + p.focus()); }
         const [library, favorites] = [await phone.read('library'), await phone.read('favorites')];
         const names = [library.shows.map(s => s.id), library.queue.map(e => e.show), favorites.episodes.map(e => e.show)];
         const alt = await t.episodeId('alt', '1');
         // The feed says another name now. The list keeps the one that it has.
         const q = await its({ show: 'new-name', feed: 'f', guid: '1' });
         const later = q.text().join();
-        for (const b of ['Remove from favorites', 'Remove from queue', 'Stop following']) await q.press(b);
+        for (const b of ['remove from favorites', 'remove from queue', 'stop following']) await q.press(b);
         const left = [await phone.read('library'), await phone.read('favorites')];
         const only = await its({ feed: 'f' });
         return { seen, names, right: favorites.episodes[0].id === alt, later, left: [left[0].shows.length, left[0].queue.length, left[1].episodes.length], only: only.text() };",
     );
     let seen = [
-        "Follow,Favorite,Add to queue",
-        "Follow,Remove from favorites,Add to queue | Remove from favorites",
-        "Follow,Remove from favorites,Remove from queue | Remove from queue",
-        "Stop following,Remove from favorites,Remove from queue | Stop following",
+        "follow,favorite,add to queue",
+        "follow,remove from favorites,add to queue | remove from favorites",
+        "follow,remove from favorites,remove from queue | remove from queue",
+        "stop following,remove from favorites,remove from queue | stop following",
     ];
     assert_eq!(got["seen"], json!(seen));
     assert_eq!(got["names"], json!([["g", "alt"], ["alt"], ["alt", "g"]]));
@@ -1618,12 +1618,12 @@ fn the_buttons_of_an_episode_know_what_is_in_the_lists() {
         (&got["right"], &got["later"]),
         (
             &json!(true),
-            &json!("Stop following,Remove from favorites,Remove from queue")
+            &json!("stop following,remove from favorites,remove from queue")
         )
     );
     assert_eq!(
         (&got["left"], &got["only"]),
-        (&json!([1, 0, 1]), &json!(["Follow"]))
+        (&json!([1, 0, 1]), &json!(["follow"]))
     );
 }
 
@@ -1641,5 +1641,194 @@ async fn an_old_copy_says_so_and_600_a_minute_are_enough() {
     assert_eq!(
         ask(&w, body, &[]).await.status,
         StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[test]
+fn an_episode_goes_on_where_it_stopped_on_another_device() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        const id = await t.episodeId('g', '1');
+        const p = await its({ feed: 'f', guid: '1', episodeTitle: 'One' });
+        const said = () => p.state.textContent.trim();
+        const at = async () => (await phone.read('places')).at?.[id];
+        // Three seconds are not a start. A minute is, and it is saved when the sound stops.
+        p.sound.play(); p.sound.runs(3); p.sound.pause(); await p.done();
+        const seen = [await at()];
+        p.sound.play(); p.sound.runs(60.7); p.sound.pause(); await p.done();
+        seen.push(await at(), (await phone.read('library')).queue.map(e => [e.id === id, e.show, e.title]), p.text().join());
+        // Two minutes later while it plays, and when the page goes out of view.
+        const real = Date.now;
+        p.sound.play(); p.sound.runs(10); await p.done();
+        seen.push(await at());
+        Date.now = () => real() + 121e3;
+        p.sound.runs(10); await p.done();
+        Date.now = real;
+        seen.push(await at());
+        p.sound.runs(5); p.hide(); await p.done();
+        seen.push(await at(), said());
+        // The member takes it out of the queue: it does not come back by itself.
+        await p.press('remove from queue');
+        p.sound.runs(5); p.sound.pause(); await p.done();
+        seen.push(p.text().join());
+        // A different device. Nothing moves before the member presses play.
+        const q = await its({ feed: 'f', guid: '1', episodeTitle: 'One' });
+        const before = q.sound.currentTime;
+        await phone.change({ library: queued('2') });
+        q.sound.play();
+        const goes = [before, q.sound.currentTime, q.state.textContent];
+        q.sound.runs(600); await q.done();
+        return { seen, goes, end: [await at(), (await phone.read('heard')).episodes[0] === id, q.state.textContent, q.state.querySelector('a').href] };",
+    );
+    let after = "follow,favorite,remove from queue";
+    assert_eq!(
+        got["seen"],
+        json!([
+            null,
+            [63, 600],
+            [[true, "g", "One"]],
+            after,
+            [63, 600],
+            [83, 600],
+            [88, 600],
+            "",
+            "follow,favorite,add to queue"
+        ])
+    );
+    assert_eq!(got["goes"], json!([0, 93, "It goes on at 1:33."]));
+    assert_eq!(
+        got["end"],
+        json!([null, true, "Finished. Your queue ", "/podcasts/my#queue"])
+    );
+}
+
+#[test]
+fn a_place_waits_for_the_network_and_only_the_newest_one_is_saved() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        const p = await its({ feed: 'f', guid: '1', episodeTitle: 'One' });
+        let off = true, saves = 0;
+        site.fail = (path, body) => (body?.records ? (saves++, off ? 'net' : null) : null);
+        p.sound.play(); p.sound.runs(30); p.sound.pause(); await p.done();
+        const lost = [p.state.textContent.trim(), p.closes()];
+        off = false;
+        p.sound.play(); p.sound.runs(30); p.sound.pause(); await p.done();
+        const at = Object.values((await phone.read('places')).at);
+        return { lost, at, after: [p.state.textContent, p.closes()] };",
+    );
+    assert_eq!(
+        got["lost"],
+        json!(["Not saved yet: no network try again", false])
+    );
+    assert_eq!(
+        (&got["at"], &got["after"]),
+        (&json!([[60, 600]]), &json!(["", true]))
+    );
+}
+
+#[test]
+fn the_queue_goes_on_until_the_member_or_the_timer_stops_it() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        await phone.change({ library: queued('1', '2', '3', '4'), places: [{ do: 'set', in: 'at', id: '2', value: [100, 600] }, { do: 'set', in: 'at', id: '4', value: [598, 600] }] });
+        site.feeds.f = feed(ep('1', 1), ep('2', 2), { ...ep('3', 3), video: true }, ep('4', 4));
+        const p = await mine('#queue');
+        const now = () => [p.at['pod-title'].textContent, p.sound.src.slice(-5), Math.round(p.sound.currentTime), p.sound.paused, p.state.textContent];
+        const rows = p.text().slice(1, 2);
+        const seen = [p.at['pod-now'].hidden ?? true];
+        const saw = async act => { act(); await p.done(); seen.push([...now(), p.ids()]); };
+        await saw(() => p.press('play', 0));
+        const focus = p.focus();
+        await saw(() => p.sound.runs(600));
+        await saw(() => p.sound.runs(600));
+        // It was nearly at its end, so it starts again.
+        await saw(() => p.press('play', 1));
+        await saw(() => p.press('up', 1));
+        await saw(() => p.press('play', 0));
+        p.field('stop after').choose('end');
+        await saw(() => p.sound.runs(600));
+        const timer = p.field('stop after').value;
+        p.sound.blocked = true;
+        await phone.change({ library: queued('1') });
+        const q = await mine('#queue');
+        q.sound.blocked = true;
+        await q.press('play', 1);
+        return { rows, seen, focus, timer, wait: q.state.textContent };",
+    );
+    assert_eq!(
+        got["rows"],
+        json!(["E2S · at 1:40 of 10:00play up down remove"])
+    );
+    let seen = json!([
+        true,
+        ["E1", "1.mp3", 0, false, "", "1234"],
+        ["E2", "2.mp3", 100, false, "It goes on at 1:40.", "234"],
+        [
+            "E2",
+            "2.mp3",
+            600,
+            true,
+            "The next one in your queue is a video: E3. Press \"play\" in its row.",
+            "34"
+        ],
+        ["E4", "4.mp3", 0, false, "", "34"],
+        ["E4", "4.mp3", 0, false, "Now number 1.", "43"],
+        ["E4", "4.mp3", 0, false, "", "43"],
+        ["E4", "4.mp3", 600, true, "Finished.", "3"],
+    ]);
+    assert_eq!(got["seen"], seen);
+    assert_eq!((&got["focus"], &got["timer"]), (&json!("E1"), &json!("")));
+    assert_eq!(
+        got["wait"],
+        json!("Your browser waits for you: press play in the player.")
+    );
+}
+
+#[test]
+fn the_player_remembers_speed_and_skips_and_obeys_the_headphones() {
+    use serde_json::json;
+    let got = on_page(
+        "
+        const p = await its({ feed: 'f', guid: '1', episodeTitle: 'One' });
+        const keys = () => p.at['pod-player'].querySelectorAll('button').map(b => b.textContent).join();
+        const first = [keys(), p.sound.playbackRate];
+        p.field('speed').choose('1.5'); await p.done();
+        p.field('skip back').choose('10'); await p.done();
+        p.sound.play(); p.sound.runs(100);
+        const press = n => { p.at['pod-player'].querySelectorAll('button')[n].click(); return p.sound.currentTime; };
+        const skips = [press(0), press(1)];
+        phoneButtons.seekbackward(); skips.push(p.sound.currentTime);
+        phoneButtons.seekto({ seekTime: 595 }); skips.push(press(1));
+        phoneButtons.seekto({ seekTime: 4 }); skips.push(press(0));
+        const says = navigator.mediaSession.metadata;
+        // The timer, with a clock that runs fast.
+        const real = globalThis.setTimeout;
+        let timer = null;
+        globalThis.setTimeout = (act, ms) => { timer = [ms, act]; };
+        p.field('stop after').choose('30');
+        globalThis.setTimeout = real;
+        timer[1](); await p.done();
+        const slept = [timer[0], p.sound.paused, p.state.textContent];
+        await phone.change({ library: queued('1') });
+        site.feeds.f = feed(ep('1', 1));
+        const q = await mine('#queue');
+        await q.press('play', 0);
+        q.field('go on').checked = false; q.field('go on').fire('change'); await q.done();
+        return { first, skips, says: [says.title, says.artist], slept, other: [q.sound.playbackRate, q.field('skip back').value], kept: (await phone.read('private')).settings };",
+    );
+    assert_eq!(got["first"], json!(["back 15 s,forward 30 s", 1]));
+    assert_eq!(got["skips"], json!([90, 120, 110, 600, 0]));
+    assert_eq!(got["says"], json!(["One", "S"]));
+    assert_eq!(
+        got["slept"],
+        json!([1_800_000, true, "The sleep timer stopped the sound."])
+    );
+    assert_eq!(got["other"], json!([1.5, "10"]));
+    assert_eq!(
+        got["kept"],
+        json!({ "speed": 1.5, "back": 10, "go_on": false })
     );
 }

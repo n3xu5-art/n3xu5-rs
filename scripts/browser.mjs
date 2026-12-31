@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Uses mail, Drive and the calendar in a real browser, as a member does (docs/design/WEB-AND-APP.md §4).
+// Uses mail, Drive, the calendar and the podcast player in a real browser, as a member does (docs/design/WEB-AND-APP.md §4).
 //
 //   node scripts/browser.mjs <playground> <firefox|chrome> <on|off> [folder for pictures]
 //
@@ -8,6 +8,7 @@
 // (`geckodriver` or `chromedriver`). The playground is `cargo build -p n3xu5-app --example playground`.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -251,6 +252,60 @@ async function withScripts() {
   });
 }
 
+/** A page with only the podcast player and 40 seconds of a quiet tone, because no show is on this computer. */
+function soundPage() {
+  const rate = 8000, n = rate * 40, wav = Buffer.alloc(44 + n);
+  wav.write('RIFF'); wav.writeUInt32LE(36 + n, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28);
+  wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) wav[44 + i] = 128 + (i % 20);
+  const page = `<!doctype html><title>player</title><h1 id="h">A tone</h1><audio id="a" controls preload="none" aria-labelledby="h" src="/a.wav"></audio>
+    <button id="play">play</button><div id="b"></div><p id="said"></p><script type="module">
+    import { player } from '/podcast-player.mjs';
+    const a = document.getElementById('a');
+    window.kept = []; window.set = {}; window.ended = null;
+    const p = player(a, document.getElementById('b'), { settings: () => window.set, set(k, v) { window.set[k] = v; p.draw(); }, keep(at) { window.kept.push(at); },
+      ended(goOn) { window.ended = goOn; }, next() {}, say(t) { document.getElementById('said').textContent = t; } });
+    p.open({ title: 'A tone', show: 'Tones', place: 20 });
+    document.getElementById('play').onclick = () => a.play();
+    </script>`;
+  const site = http.createServer((q, r) => {
+    if (q.url === '/podcast-player.mjs') return r.setHeader('content-type', 'text/javascript').end(fs.readFileSync('crates/web/static-pages/podcast-player.mjs'));
+    if (q.url !== '/a.wav') return r.setHeader('content-type', 'text/html').end(page);
+    const from = Number(/bytes=(\d+)/.exec(q.headers.range || '')?.[1] ?? 0);
+    r.writeHead(q.headers.range ? 206 : 200, { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-length': wav.length - from,
+      ...(q.headers.range && { 'content-range': `bytes ${from}-${wav.length - 1}/${wav.length}` }) }).end(wav.subarray(from));
+  });
+  site.listen(8101, '127.0.0.1');
+}
+
+async function sound() {
+  const now = (script) => wd('POST', '/execute/sync', { script: `const a = document.getElementById('a'); ${script}`, args: [] });
+  const must = (is, what) => { if (!is) throw new Error(what); };
+  await step('the podcast player goes on at the saved place, and saves a new one', async () => {
+    soundPage();
+    await go('http://127.0.0.1:8101/');
+    await control('forward 30 s');
+    must(await now('return a.readyState === 0'), 'it asked for the sound before play');
+    await click(await one('#play'));
+    await until('the sound to run', () => now('return !a.paused && a.currentTime > 21'));
+    must((await now("return document.getElementById('said').textContent")) === 'It goes on at 0:20.', 'it does not say where it goes on');
+    await press('back 15 s');
+    await until('15 seconds back', () => now('return a.currentTime < 15'));
+    await wd('POST', `/element/${(await all('option[value="1.5"]'))[0]}/click`);
+    await until('the speed', () => now('return a.playbackRate === 1.5 && a.preservesPitch !== false'));
+    await now('a.pause()');
+    await until('the place', () => now('return window.kept.length === 1 && window.kept[0][0] > 5 && window.kept[0][1] === 40'));
+    await named(CONTROLS + ', select, input');
+    await picture('player');
+  });
+  await step('the podcast player knows the end', async () => {
+    await now('a.play()');
+    await press('forward 30 s');
+    await until('the end', () => now('return window.ended === true'));
+  });
+}
+
 async function withoutScripts() {
   const says = 'Scripts are off in this browser';
   await step('mail says what to do, and gives each message as a file', async () => {
@@ -281,6 +336,7 @@ try {
   console.log(`${made.capabilities.browserName} ${made.capabilities.browserVersion}, scripts ${scripts}`);
   await both();
   await (js ? withScripts : withoutScripts)();
+  if (js) await sound();
   await wd('DELETE', '');
 } catch (e) {
   failed++;

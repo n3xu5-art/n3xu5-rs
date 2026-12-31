@@ -385,7 +385,7 @@ fn attached(ui: &mut Ui, files: &mut Vec<PathBuf>) {
 
 fn write(app: &mut App, ui: &mut Ui) {
     let mut focus = std::mem::take(&mut app.focus);
-    let sending = app.sending;
+    let (sending, formats) = (app.sending, app.formats());
     let (mut check, mut send, mut discard, mut attach) = (false, false, false, false);
     let Some(w) = &mut app.mail.writing else {
         return;
@@ -406,6 +406,7 @@ fn write(app: &mut App, ui: &mut Ui) {
             None => dim(ui, "The app checks if a message to this address is encrypted."),
         });
         field(ui, words::SUBJECT, &mut w.subject);
+        if formats {
         ui.horizontal(|ui| {
             let mut on = !w.plain;
             ui.checkbox(&mut on, words::FORMAT_MARKDOWN);
@@ -415,6 +416,7 @@ fn write(app: &mut App, ui: &mut Ui) {
                 w.preview = !w.preview;
             }
         });
+        }
         let label = ui.label(words::MESSAGE);
         let below = 44.0 + if w.files.is_empty() { 0.0 } else { 38.0 };
         let room = ui.available_size() - vec2(0.0, below);

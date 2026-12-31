@@ -532,6 +532,9 @@ fn a_letter_opens_and_is_read() {
 fn a_letter_in_markdown_can_be_seen_before_it_goes() {
     let mut w = home();
     press(&mut w, "compose");
+    // A server without the settings does not know Markdown either, so nothing promises it.
+    assert!(w.query_by_label("format with markdown").is_none());
+    answer(&mut w, Ask::Settings, Answer::Settings(settings("dark")));
     type_in(&mut w, "to", "rosa@example.net");
     type_in(&mut w, "message", "**Yes**, at seven");
     press(&mut w, "preview");

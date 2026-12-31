@@ -133,7 +133,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Mark read, mark unread, trash, restore | one or many | the same; also "select all", "select none" and "undo" | same | | `Ask::Mark` |
 | Undo after trash | yes | yes | same | | |
 | Reply | yes, with the text of the message | the same | same | | |
-| Write | to, subject, text, Markdown, files up to 20 MB; a page to look at it before it goes | the same, and "preview" shows it in its place; says if it is encrypted while you write | same | the app of 2026-12-30 sends the text as it is; the server has to be newer than that for Markdown | `/api/mail/preview` `/api/mail/attach` `/api/mail/send` `Ask::CanEncrypt` `Ask::ChooseAttachments` `Ask::Send` |
+| Write | to, subject, text, Markdown, files up to 20 MB; a page to look at it before it goes | the same, and "preview" shows it in its place; says if it is encrypted while you write | same | with a server that has no `/api/settings`, the app sends the text as it is and does not offer Markdown | `/api/mail/preview` `/api/mail/attach` `/api/mail/send` `Ask::CanEncrypt` `Ask::ChooseAttachments` `Ask::Send` |
 | A message that is not sent yet | stays only in the page | waits while the member reads others, and the app asks before it closes | gap | D-9, drafts | |
 | Your own keys and `gpg` | `/mail/keys`, and a download of each message as `.gpg` | none | on purpose | for a browser with scripts off. The app opens the message itself | |
 

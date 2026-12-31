@@ -947,6 +947,11 @@ impl App {
         }
     }
 
+    /// The server makes a styled page of Markdown: one that knows the settings is new enough.
+    pub fn formats(&self) -> bool {
+        self.chosen.is_some()
+    }
+
     pub fn send(&mut self) {
         let Some(w) = self.mail.writing.clone() else {
             return;
@@ -963,7 +968,7 @@ impl App {
                 to,
                 subject: w.subject.trim().to_string(),
                 body: w.body,
-                markdown: !w.plain,
+                markdown: self.formats() && !w.plain,
                 files: w.files,
             });
         }

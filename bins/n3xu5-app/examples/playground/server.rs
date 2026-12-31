@@ -139,6 +139,7 @@ async fn furnish(state: &AppState) -> Result<(), Failure> {
         )
         .await?;
     }
+    choir(state, uid, &cert).await?;
     let seal = |name: &str| -> Result<String, Failure> {
         Ok(URL_SAFE_NO_PAD.encode(n3xu5_client::seal_blob(&udk, name.as_bytes())?))
     };
@@ -316,4 +317,67 @@ fn keypair() -> Result<(String, String), Failure> {
     let armored = secret.to_armored_string(ArmorOptions::default())?;
     let public = SignedPublicKey::from(secret).to_armored_string(ArmorOptions::default())?;
     Ok((armored, public))
+}
+
+/// A folder that others share with her. Somebody left it, so it has a second key: the name of the
+/// folder and the older file keep the first one.
+async fn choir(state: &AppState, uid: i64, cert: &n3xu5_pgp::Cert) -> Result<(), Failure> {
+    let db = state.db().await;
+    let seal = |key: u8, text: &str| -> Result<Vec<u8>, Failure> {
+        Ok(n3xu5_client::seal_blob(&[key; 32], text.as_bytes())?)
+    };
+    let name = |key: u8, text: &str| Ok::<_, Failure>(URL_SAFE_NO_PAD.encode(seal(key, text)?));
+    let group = sqlx::query("INSERT INTO groups (kind, owner_id, name_ct, key_version) SELECT 'shared', id, ?, 2 FROM users WHERE id != ? LIMIT 1")
+        .bind(name(1, "The choir")?)
+        .bind(uid)
+        .execute(&db)
+        .await?
+        .last_insert_rowid();
+    sqlx::query("INSERT INTO key_group_members (group_id, user_id, role) VALUES (?, ?, 'member')")
+        .bind(group)
+        .bind(uid)
+        .execute(&db)
+        .await?;
+    for version in [1_u8, 2] {
+        let wrapped = n3xu5_pgp::encrypt(
+            &[cert],
+            n3xu5_pgp::Payload::Binary(&[version; 32]),
+            n3xu5_pgp::Format::Armored,
+            jiff::Timestamp::now().as_second(),
+        )?;
+        sqlx::query(
+            "INSERT INTO group_keys (group_id, version, user_id, wrapped) VALUES (?, ?, ?, ?)",
+        )
+        .bind(group)
+        .bind(version)
+        .bind(uid)
+        .bind(String::from_utf8(wrapped)?)
+        .execute(&db)
+        .await?;
+    }
+    let folder =
+        sqlx::query("INSERT INTO drive_folders (group_id, key_version, name_ct) VALUES (?, 2, ?)")
+            .bind(group)
+            .bind(name(2, "Spring")?)
+            .execute(&db)
+            .await?
+            .last_insert_rowid();
+    for (version, file, inside) in [(1, "Songs.txt", None), (2, "Dates.txt", Some(folder))] {
+        let body = seal(version, &format!("{file} of the choir\n"))?;
+        let key = n3xu5_store::Key::parse(&format!("g{group}/{version}"))?;
+        sqlx::query("INSERT INTO group_files (group_id, key_version, r2_key, name_ct, size, folder_id) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(group)
+            .bind(version)
+            .bind(key.as_str())
+            .bind(name(version, file)?)
+            .bind(body.len() as i64)
+            .bind(inside)
+            .execute(&db)
+            .await?;
+        let store = state.store().await;
+        store
+            .put(n3xu5_store::Namespace::Files, &key, body.into())
+            .await?;
+    }
+    Ok(())
 }

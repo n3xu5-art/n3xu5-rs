@@ -15,7 +15,8 @@ use crate::look;
 use crate::work::Ask;
 
 pub fn new_folder(app: &mut App) {
-    if !app.files.in_trash {
+    // A shared folder changes in the browser.
+    if !app.files.in_trash && app.files.shared.is_none() {
         app.files.naming = Some(Naming {
             item: None,
             name: String::new(),
@@ -34,9 +35,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         .show(ui, |ui| places(app, ui));
     CentralPanel::default().show(ui, |ui| {
         tools(app, ui);
-        list(app, ui);
+        match &app.files.shared {
+            Some(s) if s.open.is_none() => shares(app, ui),
+            _ => list(app, ui),
+        }
     });
-    if !app.files.in_trash {
+    if !app.files.in_trash && app.files.shared.is_none() {
         let paths = dragged_in(ui, "Drop files or folders here to upload them");
         if !paths.is_empty() {
             app.upload(paths, app.files.folder);
@@ -50,9 +54,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 /// The list at the side, as on the website.
 fn places(app: &mut App, ui: &mut Ui) {
     ui.add_space(4.0);
+    let shared = app.files.shared.is_some();
     ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
         let new = Button::new(words::NEW).fill(look::of(ui).accent.gamma_multiply(0.2));
-        egui::containers::menu::MenuButton::from_button(new).ui(ui, |ui| {
+        let menu = |ui: &mut Ui| {
             if ui.button(words::NEW_FOLDER).clicked() {
                 app.files.in_trash = false;
                 new_folder(app);
@@ -74,22 +79,24 @@ fn places(app: &mut App, ui: &mut Ui) {
                 app.files.in_trash = false;
                 app.ask(Ask::ChooseSync(app.files.folder));
             }
+        };
+        ui.add_enabled_ui(!shared, |ui| {
+            egui::containers::menu::MenuButton::from_button(new).ui(ui, menu);
         });
         ui.add_space(8.0);
         let trash = app.files.in_trash;
-        if ui.selectable_label(!trash, words::MY_DRIVE).clicked() {
+        let mine = !trash && !shared;
+        if ui.selectable_label(mine, words::MY_DRIVE).clicked() {
+            app.files.shared = None;
             app.files.in_trash = false;
             app.files.folder = None;
             app.files.find.clear();
         }
-        if ui
-            .selectable_label(false, words::SHARED_FILES)
-            .on_hover_text("Opens your shared files in your browser")
-            .clicked()
-        {
-            app.ask(Ask::Page("/drive#shared"));
+        if ui.selectable_label(shared, words::SHARED_FILES).clicked() {
+            app.open_shared(None);
         }
         if ui.selectable_label(trash, words::TRASH).clicked() {
+            app.files.shared = None;
             app.files.in_trash = true;
             app.files.find.clear();
         }
@@ -215,11 +222,23 @@ fn way(app: &mut App, ui: &mut Ui) {
         return;
     }
     let path = app.path();
+    let open = app.files.shared.as_ref().map(|s| s.open.clone());
     ui.horizontal_wrapped(|ui| {
         let mut go = None;
+        let top = match &open {
+            None => words::MY_DRIVE.to_string(),
+            Some(None) => words::SHARED_FILES.to_string(),
+            Some(Some(share)) => {
+                if ui.link(words::SHARED_FILES).clicked() {
+                    app.open_shared(None);
+                }
+                ui.label("/");
+                shown_name(&share.name)
+            }
+        };
         if path.is_empty() {
-            ui.strong(words::MY_DRIVE);
-        } else if ui.link(words::MY_DRIVE).clicked() {
+            ui.strong(top);
+        } else if ui.link(top).clicked() {
             go = Some(None);
         }
         for (i, (id, name)) in path.iter().enumerate() {
@@ -231,7 +250,7 @@ fn way(app: &mut App, ui: &mut Ui) {
             }
         }
         if let Some(folder) = go {
-            app.files.folder = folder;
+            app.open_folder(folder);
         }
     });
 }
@@ -264,8 +283,55 @@ enum Do {
     Purge(Item, String),
 }
 
+/// The folders that several members share.
+fn shares(app: &mut App, ui: &mut Ui) {
+    let all = app.files.shared.as_ref().and_then(|s| s.list.clone());
+    let Some(mut all) = all else {
+        ui.label(dim(ui, "Your shared files are on their way."));
+        return;
+    };
+    let find = app.files.find.trim().to_lowercase();
+    all.retain(|s| shown_name(&s.name).to_lowercase().contains(&find));
+    let mut open = None;
+    ui.spacing_mut().item_spacing.y = 2.0;
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        for s in &all {
+            let whose = if s.owner { "yours" } else { "shared with you" };
+            let name = shown_name(&s.name);
+            let r = row(ui, HEIGHT, false, &format!("Folder. {name}. {whose}"));
+            let rect = r.rect.shrink2(vec2(8.0, 8.0));
+            icon(ui, rect.left_center() + vec2(9.0, 0.0), true);
+            let at = rect.min + vec2(28.0, 0.0);
+            line(ui, at, rect.width() - 168.0, RichText::new(name));
+            line_to(ui, rect.right_top(), 130.0, dim(ui, whose));
+            if r.on_hover_text("Opens the folder").clicked() {
+                open = Some(s.clone());
+            }
+        }
+        if all.is_empty() {
+            ui.add_space(24.0);
+            ui.label(dim(
+                ui,
+                if find.is_empty() {
+                    "Nothing shared yet."
+                } else {
+                    words::NOTHING_MATCHES
+                },
+            ));
+        }
+        ui.add_space(8.0);
+        // Sharing makes keys for other people: that part is in the browser.
+        if ui.button("share files in the browser").clicked() {
+            app.ask(Ask::Page("/drive#shared"));
+        }
+    });
+    if open.is_some() {
+        app.open_shared(open);
+    }
+}
+
 fn list(app: &mut App, ui: &mut Ui) {
-    if app.files.drive.is_none() {
+    if app.tree().0.is_none() {
         ui.label(dim(ui, "Your files are on their way."));
         return;
     }
@@ -279,6 +345,8 @@ fn list(app: &mut App, ui: &mut Ui) {
                     words::NOTHING_MATCHES
                 } else if app.files.in_trash {
                     words::TRASH_IS_EMPTY
+                } else if app.files.shared.is_some() {
+                    "This folder is empty."
                 } else {
                     words::DROP_HERE
                 },
@@ -307,13 +375,14 @@ fn list(app: &mut App, ui: &mut Ui) {
         }))
         .collect();
     heads(ui, app.files.in_trash);
+    let shared = app.files.shared.is_some();
     let mut what = None;
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical()
         .auto_shrink(false)
         .show_rows(ui, HEIGHT, lines.len(), |ui, range| {
             for l in &lines[range] {
-                what = file_row(ui, l, app.files.in_trash).or(what.take());
+                what = file_row(ui, l, app.files.in_trash, shared).or(what.take());
             }
         });
     match what {
@@ -321,8 +390,7 @@ fn list(app: &mut App, ui: &mut Ui) {
             if let Some(f) = files.iter().find(|f| f.item() == item) {
                 app.download(f);
             } else if let Item::Folder(id) = item {
-                app.files.folder = Some(id);
-                app.files.find.clear();
+                app.open_folder(Some(id));
             }
         }
         Some(Do::Rename(item, name)) => {
@@ -352,7 +420,7 @@ fn heads(ui: &mut Ui, in_trash: bool) {
     line_to(ui, rect.right_top(), SIZES - 8.0, size);
 }
 
-fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
+fn file_row(ui: &mut Ui, l: &Line, in_trash: bool, shared: bool) -> Option<Do> {
     let mut what = None;
     let folder = l.folder;
     let kind = if folder { "Folder" } else { "File" };
@@ -390,9 +458,16 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
             }
             return;
         }
+        // A shared folder has nothing to do but to open it.
+        if shared && folder {
+            return;
+        }
         let more = ui.menu_button("more", |ui| {
             if !folder && ui.button(words::DOWNLOAD).clicked() {
                 what = Some(Do::Download(l.item));
+            }
+            if shared {
+                return;
             }
             if ui.button(words::RENAME).clicked() {
                 what = Some(Do::Rename(l.item, l.name.clone()));

@@ -12,9 +12,9 @@ use crate::sync::{cannot, is_litter};
 use crate::{MemberError, Result, Unlocked, b64_decode, fail, host_of};
 
 /// What sealing adds to a file: the IV before it and the tag after it.
-const SEAL: i64 = 12 + 16;
+pub(crate) const SEAL: i64 = 12 + 16;
 /// More than any server takes in one piece, and still what a computer can hold.
-const MOST: u64 = 1 << 30;
+pub(crate) const MOST: u64 = 1 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Item {
@@ -314,9 +314,20 @@ impl Unlocked {
         progress: &std::sync::Arc<Progress>,
         length: impl FnOnce(u64),
     ) -> Result<Vec<u8>> {
-        let path = format!("/api/files/dl?id={id}");
+        let blob = self.sealed(&format!("/api/files/dl?id={id}"), most, progress, length)?;
+        Ok(n3xu5_client::open_as(&self.udk, what, &blob)?)
+    }
+
+    /// The bytes at `path` as the server has them, at most `most` when they are open.
+    pub(crate) fn sealed(
+        &self,
+        path: &str,
+        most: u64,
+        progress: &std::sync::Arc<Progress>,
+        length: impl FnOnce(u64),
+    ) -> Result<Vec<u8>> {
         let member = &self.member;
-        let response = member.send(&path, member.http.get(member.url(&path)))?;
+        let response = member.send(path, member.http.get(member.url(path)))?;
         length(response.content_length().unwrap_or(0));
         let mut blob = Vec::new();
         let most = most.saturating_add(SEAL.cast_unsigned());
@@ -330,7 +341,7 @@ impl Unlocked {
         if blob.len() as u64 > most {
             return Err(fail("n3xu5 sent more than the file has."));
         }
-        Ok(n3xu5_client::open_as(&self.udk, what, &blob)?)
+        Ok(blob)
     }
 
     /// Seal a file, its name too, and upload it into `folder`. The server only sees sealed bytes.

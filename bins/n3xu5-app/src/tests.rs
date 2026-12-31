@@ -12,7 +12,7 @@ use jiff::civil::{Date, Weekday, date, time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Calendar, Drive, Event, File, Folder, Going, Gone, Happening, Item, Kept, Letter, MailAct,
-    MailFolder, Onto, Opened, Settings, Synced, seconds,
+    MailFolder, Onto, Opened, Settings, Share, Synced, seconds,
 };
 
 use crate::app::{App, Screen, Tab, time_of};
@@ -852,6 +852,67 @@ fn folders_open_and_the_way_back_is_there() {
     w.state_mut().files.find = "CAT".to_string();
     settle(&mut w);
     assert!(says(&w, "cat.jpg"));
+}
+
+#[test]
+fn shared_folders_open_and_their_files_come_down() {
+    let mut w = home();
+    tab(&mut w, Tab::Files);
+    press(&mut w, "shared files");
+    assert_eq!(names(&asked(&mut w)), ["Shares"]);
+    let choir = Share {
+        id: 7,
+        name: Some("The choir".to_string()),
+        owner: false,
+    };
+    answer(&mut w, Ask::Shares, Answer::Shares(vec![choir]));
+    press(&mut w, "Folder. The choir. shared with you");
+    assert_eq!(names(&asked(&mut w)), ["SharedDrive(7)"]);
+    // Her own files have a folder with the same number: they stay as they are.
+    let own = w.state().files.drive.clone();
+    answer(&mut w, Ask::SharedDrive(7), Answer::Drive(drive()));
+    assert_eq!(w.state().files.drive, own);
+    press(&mut w, "Folder. photos");
+    assert_eq!(w.state().files.folder, None);
+    assert!(says(&w, "cat.jpg") && says(&w, "The choir"));
+    // Only what works there: no upload by a drop, no new folder, no rename.
+    drop_in(&mut w, "/x/a.bin");
+    w.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    settle(&mut w);
+    assert!(asked(&mut w).is_empty() && w.state().files.naming.is_none());
+    let cat = w.state().listed().1.remove(0);
+    w.state_mut().download(&cat);
+    let down = asked(&mut w).remove(0);
+    let Ask::SharedDownload(7, file, _) = &down else {
+        panic!("{down:?}");
+    };
+    assert_eq!(file.name.as_deref(), Some("cat.jpg"));
+    answer(&mut w, down, Answer::Saved(PathBuf::from("/d/cat.jpg")));
+    assert!(w.state().files.transfers.is_empty());
+    // An answer for a folder that is not open now changes nothing. The list at the side and the
+    // way back both go to the list.
+    let ways = w.query_all_by_label("shared files").collect::<Vec<_>>();
+    assert_eq!(ways.len(), 2);
+    ways[1].click();
+    drop(ways);
+    settle(&mut w);
+    asked(&mut w);
+    answer(&mut w, Ask::SharedDrive(7), Answer::Drive(drive()));
+    assert!(says(&w, "The choir") && !says(&w, "photos"));
+    press(&mut w, "my drive");
+    assert!(w.state().files.shared.is_none() && says(&w, "photos"));
+
+    // Out of the folder: back to the list, and it says why.
+    w.state_mut().open_shared(Some(Share {
+        id: 7,
+        name: None,
+        owner: true,
+    }));
+    asked(&mut w);
+    let why = Trouble::Said("This folder is not shared with you now.".to_string());
+    refuse(&mut w, Ask::SharedDrive(7), why);
+    assert_eq!(names(&asked(&mut w)), ["Shares"]);
+    assert!(says(&w, "not shared with you now"));
 }
 
 #[test]

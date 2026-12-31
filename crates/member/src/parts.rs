@@ -228,7 +228,7 @@ fn name_of(path: &Path) -> Result<&str> {
     })
 }
 
-fn saved_name(file: &File) -> String {
+pub(crate) fn saved_name(file: &File) -> String {
     safe_file_name(file.name.as_deref().unwrap_or("file"))
 }
 

@@ -236,7 +236,7 @@ impl Unlocked {
             .map_err(|_| fail("This attachment does not open with your key."))
     }
 
-    fn mail_key(&self) -> Result<n3xu5_pgp::SecretCert> {
+    pub(crate) fn mail_key(&self) -> Result<n3xu5_pgp::SecretCert> {
         let armored = n3xu5_client::data_private_key(&self.udk, &self.info)?;
         n3xu5_pgp::SecretCert::from_armored(&armored)
             .map_err(|_| fail("The app cannot read your mail key."))

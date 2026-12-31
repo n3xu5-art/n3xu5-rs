@@ -37,29 +37,29 @@ run the check on the full file. A second reader compares the meaning of old and 
 |---|---|---|---|---|
 | `static/learn/forum-and-lemmy/index.html` | 3,859 | rewrite | a course: about 43,000 words in all seven | |
 | `static/learn/how-n3xu5-works/index.html` | 4,805 | rewrite | a course: about 43,000 words in all seven | |
-| `static/learn/how-work-gets-done/index.html` | 8,080 | rewrite | a course: about 43,000 words in all seven | |
+| `static/learn/how-work-gets-done/index.html` | 8,080 | rewrite | a course: about 43,000 words in all seven. Also correct the quotes from AGENTS.md, HYGIENE.md and CYCLE.md, which have new words since 2026-12-31 | |
 | `static/learn/sign-in-and-sites/index.html` | 5,979 | rewrite | a course: about 43,000 words in all seven | |
 | `static/learn/sneakernet/index.html` | 7,720 | rewrite | a course: about 43,000 words in all seven | |
-| `static/learn/the-standards/index.html` | 8,729 | rewrite | a course: about 43,000 words in all seven | |
+| `static/learn/the-standards/index.html` | 8,729 | rewrite | a course: about 43,000 words in all seven. Also correct the quotes from AGENTS.md, HYGIENE.md and CYCLE.md, which have new words since 2026-12-31 | |
 | `static/learn/your-keys/index.html` | 3,756 | rewrite | a course: about 43,000 words in all seven | |
 
 ## Group 3: rules for the work
 
 | Document | Words | Decision | Note | State |
 |---|---|---|---|---|
-| `.github/pull_request_template.md` | 104 | rewrite |  | |
-| `AGENTS.md` | 997 | rewrite |  | |
+| `.github/pull_request_template.md` | 104 | rewrite |  | 2026-12-31 |
+| `AGENTS.md` | 997 | rewrite |  | 2026-12-31 |
 | `crates/api/tests/fixtures/README.md` | 119 | rewrite |  | |
 | `docs/ARCHIVE-JS.md` | 1,116 | shorten | keep only the open steps | |
-| `docs/CYCLE.md` | 1,250 | rewrite |  | |
-| `docs/HYGIENE.md` | 702 | rewrite |  | |
+| `docs/CYCLE.md` | 1,250 | rewrite |  | 2026-12-31 |
+| `docs/HYGIENE.md` | 702 | rewrite |  | 2026-12-31 |
 | `docs/LOGGING.md` | 319 | rewrite | it says what the logs keep. Check it on the server first | |
 | `docs/REDUNDANCY.md` | 842 | shorten | keep only the open items | |
 | `docs/RUNBOOK-b2-restore.md` | 520 | rewrite |  | 2026-12-31 |
 | `docs/RUNBOOK-human-test.md` | 1,442 | rewrite | after #211, which changes it | |
 | `docs/RUNBOOK-onion.md` | 942 | rewrite | before January 6 | 2026-12-31 |
 | `docs/RUNBOOK-weekly-deploy.md` | 2,502 | shorten | the text about past weeks can go | |
-| `docs/cycle/WEEK-TEMPLATE.md` | 168 | rewrite |  | |
+| `docs/cycle/WEEK-TEMPLATE.md` | 168 | rewrite |  | 2026-12-31 |
 | `scenarios/README.md` | 602 | rewrite |  | |
 | `spec/README.md` | 765 | rewrite |  | |
 | `tasks/QUEUE.md` | 9,465 | shorten | the rows that are done can go to a record | |

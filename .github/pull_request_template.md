@@ -1,14 +1,14 @@
-<!-- Name the task, queue row or issue in the title, e.g. "RS-126: …" or "(row 53)". -->
+<!-- Put the task, the row of the queue or the issue in the title, for example "RS-126: …" or "(row 53)". -->
 
 Before:
 
 After:
 
-How: <!-- a few lines on where the change is -->
+How: <!-- a few lines: where is the change? -->
 
-**Checked** <!-- what ran: `just check`, or which parts, and anything by hand. A check that didn't run is not a pass -->
+**Checked** <!-- what ran: `just check` or parts of it, and what you did by hand. A check that did not run did not pass -->
 
-**Not checked** <!-- e.g. page parity and `just check-full` need `reference/` on the laptop -->
+**Not checked** <!-- for example: page parity and `just check-full` need `reference/` on the laptop -->
 
 Cycle: <!-- nigredo | albedo | rubedo | exit | upkeep (docs/CYCLE.md) -->
-Deploy review: <!-- what deploy day should weigh: sign-in, migrations, crypto, deploy/ or Workers, a new route; or "nothing to weigh" -->
+Deploy review: <!-- what must deploy day think about? sign-in, migrations, cryptography, deploy/ or Workers, a new route. If there is nothing: "nothing to weigh" -->

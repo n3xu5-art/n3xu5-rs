@@ -1,90 +1,71 @@
-# n3xu5-rs — agent instructions
+# n3xu5-rs: instructions for agents
 
-The Rust rebuild of n3xu5: one server (`n3xu5d`), one operator CLI (`n3x`), and the crates they
-share. **Read `tasks/00-RESTACK.md` (why, constraints, design) and `tasks/TASKS.md` (the work)
-before touching anything.** If you were started with a task ID, do that task and nothing else.
+This repository is n3xu5 in Rust: one server (`n3xu5d`), one command for the operator (`n3x`), the apps, and the crates that they share.
 
-## The weekly cycle and the standards (read this second)
+**Before you change anything, read `tasks/00-RESTACK.md` (why, limits, design) and `tasks/TASKS.md` (the work).** If you started with a task ID, do that task and nothing else.
 
-Work follows `docs/CYCLE.md`: the charter's Nigredo, Albedo and Rubedo, one week at a time, closed
-by the Wednesday window. Before choosing work, read it and this week's record,
-`docs/cycle/weeks/<the coming Wednesday>.md`. In short:
+A person can do all of this work without AI. The steps are in `docs/guide/`, and `docs/guide/code.md` describes each part of the code.
 
-- **The day's focus** is the stage you prefer when you pick work (Thursday to Saturday build,
-  Sunday critique and cut duplicates, Monday human tasks and friction, Tuesday deploy day). It
-  never stops you fixing something that's broken.
-- **Every pull request's description** has `Cycle: nigredo | albedo | rubedo | exit | upkeep` and
-  `Deploy review: …` (what deploy day should weigh, or "nothing to weigh"). CI fails without them.
-- **Promotions need evidence**, recorded in `docs/cycle/LEDGER.md` in the same pull request: a
-  dated human witness for Albedo, a written critique for Rubedo, recorded outside friction and
-  8/8 for an exit. `just cycle` checks the ledger and the week records.
-- **The standards are `spec/`** (`spec/README.md`, `just spec`). A rule you add or change goes
-  into `spec/INDEX.json` with the recipe that checks it, or as a convention that says it has none.
-- **What you find goes in the week's record:** friction under `## Rubedo`, critique rulings
-  under `## Albedo`. Deploy day reads it. Agents never deploy; the window is Nova's.
+## The weekly cycle and the standards
 
-## Layout
+Read this second. The work follows `docs/CYCLE.md`: the Nigredo, Albedo and Rubedo of the charter, one week at a time. The Wednesday window closes the week. Before you choose work, read that document and the record of
+this week, `docs/cycle/weeks/<the coming Wednesday>.md`.
 
-| Path | What | Rule |
+- **The focus of the day** is the stage that you prefer when you choose work. Thursday to Saturday: build. Sunday: critique, and remove duplicates. Monday: human tasks and friction. Tuesday: deploy day. You can always repair
+  something that is broken, on each day.
+- **Each pull request's description** has `Cycle: nigredo | albedo | rubedo | exit | upkeep` and `Deploy review: …`. The second line says what deploy day must think about, or "nothing to weigh". CI fails without these lines.
+- **A promotion needs evidence.** Write it in `docs/cycle/LEDGER.md`, in the same pull request. Albedo needs a human witness with a date. Rubedo needs a written critique. An exit needs recorded friction from outside, and 8/8. `just cycle`
+  checks the ledger and the records of the weeks.
+- **The standards are in `spec/`** (`spec/README.md`, `just spec`). If you add or change a rule, put it in `spec/INDEX.json` with the recipe that checks it. If nothing checks it, write it as a convention, and say so.
+- **Write what you find in the record of the week.** Friction goes below `## Rubedo`, and the rulings of a critique go below `## Albedo`. Deploy day reads them. **Agents never deploy. The window is Nova's.**
+
+## The parts
+
+| Path | What it is | Rule |
 |---|---|---|
-| `crates/core`, `crates/api` | domain types, route contract | **No IO, no async, no tokio/sqlx/axum.** Must build for `wasm32-unknown-unknown` (`just wasm`) |
-| `crates/podcast` | podcast feeds, notes, chapters, transcripts | **No IO.** Must build for wasm32. All it reads is hostile: new code gets a test with a bad file |
-| `crates/pgp` | OpenPGP via rPGP | must build for wasm32; crypto changes are re-verified line by line by Claude |
-| `crates/db`, `store`, `auth`, `web` | server-side libraries | IO allowed |
-| `bins/n3xu5d`, `bins/n3x` | the server, the CLI | thin: wiring and config, no business logic |
-| `scenarios/` | HTTP parity scenarios | a port is done when its scenarios pass on **both** servers |
-| `reference/` | pinned read-only export of `WebDev/n3xu5` (`just ref-sync`) | **read it, never edit it.** It's what the port is checked against |
-| `tasks/` | the round spec, `spike-pgp/` | read-only for agents |
-| `human/` | Nova's steps portal: `steps.json` lists what only she can do | add a step when work reaches something only Nova can do; rules in `human/README.md`, checked by `just steps-check` |
+| `crates/core`, `crates/api` | the types and the contract of the routes | **No IO, no async, no tokio, sqlx or axum.** They must build for `wasm32-unknown-unknown` (`just wasm`) |
+| `crates/podcast` | podcast feeds, notes, chapters, transcripts | **No IO.** It must build for wasm32. All that it reads is hostile: new code gets a test with a bad file |
+| `crates/pgp` | OpenPGP through rPGP | It must build for wasm32. Claude checks each change of cryptography again, line by line |
+| `crates/db`, `store`, `auth`, `web` | the libraries of the server | IO is allowed |
+| `bins/n3xu5d`, `bins/n3x` | the server and the command | Keep them thin: only connections and configuration, and no business logic |
+| `scenarios/` | HTTP scenarios | A port is complete when its scenarios pass on **the two** servers |
+| `reference/` | an export of `WebDev/n3xu5` that does not change (`just ref-sync`) | **Read it, and never edit it.** We check the port against it |
+| `tasks/` | the specification of the work, and `spike-pgp/` | Agents only read it |
+| `human/` | the steps for Nova. `steps.json` lists what only Nova can do | If the work needs something that only Nova can do, add a step. The rules are in `human/README.md`, and `just steps-check` checks them |
 
 ## The gate
 
-`just check` = fmt · clippy `-D warnings` · nextest · cargo-deny · typos · wasm build. A task is
-done when `just check` **and** that task's own *Done when* commands pass. Claude re-runs both,
-plus `just guard`, before anything counts as done. A self-report of "done" isn't evidence.
+`just check` runs fmt, clippy with `-D warnings`, nextest, cargo-deny, typos, the wasm build and other checks. It does not run `just spec`, which CI also needs.
 
-CI and merging (`docs/HYGIENE.md`): merge only when every check on the PR's current head commit
-has passed. `scripts/ci-wait.sh <PR>` waits for that and prints the SHA to merge; exit 2 means
-still running, so run it again rather than stopping the task.
+A task is complete when `just check` passes, **and** the commands below *Done when* in that task pass. Claude runs the two again, and also
+`just guard`, before anything counts as complete. The words "it is done" in a report are not evidence.
+
+**CI and merging** (`docs/HYGIENE.md`): merge only when each check on the current head commit of the pull request passed. `scripts/ci-wait.sh <PR>` waits for this, and prints the SHA to merge. Exit 2 means that the checks still run. Then run it again, and do not
+stop the task.
 
 ## Rules
 
-- **Dependencies:** every allowed third-party crate is pinned in the root `Cargo.toml`
-  `[workspace.dependencies]`. A member crate uses one by adding `name = { workspace = true }`
-  (optionally with `features = [...]`) to **its own** `Cargo.toml`. **Never** add a crate that
-  isn't listed there; stop and say which crate you'd need and why. `cargo add` is blocked on
-  purpose.
-- **Guarded files** (root `Cargo.toml`, this file, `opencode.json`, `justfile`, `deny.toml`,
-  `typos.toml`, `rust-toolchain.toml`, `.gitignore`, `tasks/`, `reference/`) aren't edited by
-  OpenCode. The edit tool denies them, and `just guard` catches any other route.
-- **Port behaviour, not structure.** Match status codes, redirects, form fields and visible text
-  from `reference/`; don't transliterate the 5k-line JS file.
-- **No hardcoded tenant.** Never assume `n3xu5.art`; the tenant comes from `Host` plus config.
-- **OpenCode never commits, pushes or deploys.** Claude commits after review and a green gate, and
-  pushes to `origin` = GitHub (`github.com/n3xu5-art/n3xu5-rs`), where pull requests, CI and
-  merging happen (`docs/HYGIENE.md`). Gitea (`git.n3xu5.art/n0v4p4x/n3xu5-rs`) is the mirror the
-  laptop pushes to (Nova, 2026-11-11; the repository moved to public GitHub 2026-12-14).
-  Deploys (`deploy/redeploy.sh`, the `email-gate` Worker) wait for the weekly window, Wednesdays
-  01:00 US Eastern, and for Nova's go each time.
-- **Code skinny, tests fat** (Nova, 2026-12-24). Write the least code that does the job, and test
-  its behaviour thoroughly, including the ways it can fail. Fat means more behaviour covered, not
-  more lines or the same test again.
-- **Write simple English** (Nova, 2026-12-29: ASD-STE100). It applies to all new text: documents, pages, comments on
-  GitHub and pull requests. The rules and our word list are in `docs/ENGLISH.md`. `just english` gives warnings for the
-  text that you changed. `docs/DOCS.md` says which old documents get new text, and when.
-- **Never print or log key material, passwords, session tokens or decrypted user data**, in
-  tests or otherwise. Test keys are generated inside the test.
-- `unsafe` is forbidden workspace-wide.
-- If something in a task contradicts this file or the spec, stop and report it. Don't pick
-  one silently.
+- **Dependencies:** each crate from other people that we allow is in the root `Cargo.toml`, in `[workspace.dependencies]`, with a fixed version. To use one, add `name = { workspace = true }` to the `Cargo.toml` of **your crate**. You can add
+  `features = [...]`. **Never** add a crate that is not in that list. Stop, and say which crate you need and why. `cargo add` is blocked for this reason.
+- **Guarded files:** OpenCode does not edit the root `Cargo.toml`, this file, `opencode.json`, `justfile`, `deny.toml`, `typos.toml`, `rust-toolchain.toml`, `.gitignore`, `tasks/` and `reference/`. The edit tool refuses them, and `just guard` finds all
+  other ways.
+- **Port the behaviour, and not the structure.** The status codes, redirects, form fields and visible text must be the same as in `reference/`. Do not translate the JavaScript file of 5,000 lines word for word.
+- **No fixed tenant.** Never assume `n3xu5.art`. The tenant comes from `Host` and the configuration.
+- **OpenCode never commits, pushes or deploys.** Claude commits after a review and a green gate. Claude pushes to GitHub (`github.com/n3xu5-art/n3xu5-rs`), where the pull requests, CI and merges are (`docs/HYGIENE.md`). In a cloud session, `origin` is
+  GitHub. On the laptop, `origin` is the mirror on Gitea (`git.n3xu5.art/n0v4p4x/n3xu5-rs`), and
+  `github` is GitHub. Look at `git remote -v` before you push.
+- **Deploys wait** for the weekly window, on Wednesdays at 01:00 US Eastern, and for Nova's yes each time. This is for `deploy/redeploy.sh` and for the `email-gate` Worker.
+- **Code skinny, tests fat** (Nova, 2026-12-24). Write the least code that does the job. Test its behaviour fully, also the ways in which it can fail. "Fat" means that the tests cover more behaviour. It does not mean more lines, or the same test again.
+- **Write simple English** (Nova, 2026-12-29: ASD-STE100). It applies to all new text: documents, pages, comments on GitHub and pull requests. The rules and our word list are in `docs/ENGLISH.md`. `just english` gives warnings for the text that you
+  changed. `docs/DOCS.md` says which old documents get new text, and when.
+- **If a change alters how something works, also change the document that describes it,** in the same pull request (`CONTRIBUTING.md`). Nova, 2026-12-30: "Documentation should always be sufficient for developers/operators to iterate without AI".
+- **Never print or log key material, passwords, session tokens or decrypted user data.** This applies in tests too. A test makes its own keys.
+- `unsafe` is forbidden in the whole workspace.
+- If a task contradicts this file or the specification, stop and report it. Do not choose one yourself.
 
-## OpenCode specifics
+## For OpenCode only
 
-- The model and `small_model` are both pinned in `opencode.json` (`deepseek-v4.1-flash-free`);
-  pass `-m` to override the main one.
-- Bash is an allowlist: anything unlisted is **denied**. The call fails with an error naming
-  the rule, and you carry on with an allowed command or the read/edit tools. No `echo`,
-  `printf`, `sed -i`, `cp` or `mv`; use the edit tool. When a task genuinely needs a command
-  that isn't allowed, report it at the end instead of working around it.
-- Outside the repo you may **read** dependency source under `~/.cargo/registry/src/` (no
-  other path), and you can't edit anything outside the repo.
+- The model and `small_model` are fixed in `opencode.json` (`deepseek-v4.1-flash-free`). To use a different main model, give `-m`.
+- Bash has a list of allowed commands, and **refuses** all others. The error names the rule. Then continue with an allowed command, or with the read and edit tools. There is no `echo`, `printf`, `sed -i`, `cp` or `mv`. Use the edit tool. If a task
+  really needs a command that is not allowed, report it at the end. Do not go around the rule.
+- Outside the repository, you can **read** the source of dependencies in `~/.cargo/registry/src/`, and no other path. You cannot edit anything outside the repository.

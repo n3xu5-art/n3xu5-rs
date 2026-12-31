@@ -589,6 +589,20 @@
       ],
       "decisions": [],
       "notes": "Nova, 2026-12-29. scripts/english-check.py gives warnings on pull requests and stops nothing, so this is a convention."
+    },
+    {
+      "id": "change-with-its-document",
+      "title": "A change of how something works also changes its document",
+      "kind": "convention",
+      "status": "active",
+      "stage": "nigredo",
+      "rule": "If a change alters how something works, the same pull request also changes the document that describes it, so that a person can continue the work without AI.",
+      "enforced_by": null,
+      "sources": [
+        "CONTRIBUTING.md",
+        "AGENTS.md"
+      ],
+      "notes": "Nova, 2026-12-30. No check can know which document describes a change, so this is a convention. The person who reviews the pull request looks at it."
     }
   ]
 }

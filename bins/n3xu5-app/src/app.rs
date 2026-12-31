@@ -102,6 +102,10 @@ pub struct Writing {
     pub encrypts: Option<(String, bool)>,
     /// Files that go with it.
     pub files: Vec<PathBuf>,
+    /// It goes as it is, not as Markdown.
+    pub plain: bool,
+    /// It shows as the recipient sees it.
+    pub preview: bool,
 }
 
 impl Writing {
@@ -899,7 +903,7 @@ impl App {
             body: format!("\n\n{} wrote:\n{quoted}", name_of(&letter.from)),
             encrypts: None,
             to: to.clone(),
-            files: Vec::new(),
+            ..Writing::default()
         });
         self.focus = true;
         self.ask(Ask::CanEncrypt(to));
@@ -957,6 +961,11 @@ impl App {
         }
     }
 
+    /// The server makes a styled page of Markdown: one that knows the settings is new enough.
+    pub fn formats(&self) -> bool {
+        self.chosen.is_some()
+    }
+
     pub fn send(&mut self) {
         let Some(w) = self.mail.writing.clone() else {
             return;
@@ -973,6 +982,7 @@ impl App {
                 to,
                 subject: w.subject.trim().to_string(),
                 body: w.body,
+                markdown: self.formats() && !w.plain,
                 files: w.files,
             });
         }

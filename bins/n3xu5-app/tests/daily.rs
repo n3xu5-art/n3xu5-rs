@@ -177,7 +177,7 @@ fn mail(me: &Unlocked) {
     assert!(!me.member().can_encrypt(to).unwrap());
     assert!(
         !me.member()
-            .send_mail(to, "Yes", "At seven.", std::slice::from_ref(&with))
+            .send_mail(to, "Yes", "At seven.", true, std::slice::from_ref(&with))
             .unwrap()
             .encrypted
     );

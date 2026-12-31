@@ -533,6 +533,34 @@ fn a_letter_opens_and_is_read() {
 }
 
 #[test]
+fn a_letter_in_markdown_can_be_seen_before_it_goes() {
+    let mut w = home();
+    press(&mut w, "compose");
+    // A server without the settings does not know Markdown either, so nothing promises it.
+    assert!(w.query_by_label("format with markdown").is_none());
+    answer(&mut w, Ask::Settings, Answer::Settings(settings("dark")));
+    type_in(&mut w, "to", "rosa@example.net");
+    type_in(&mut w, "message", "**Yes**, at seven");
+    press(&mut w, "preview");
+    assert!(says(&w, "Yes, at seven") && !says(&w, "**Yes**"));
+    let goes = |w: &mut Window| {
+        press(w, "send");
+        let sent = asked(w);
+        let said = sent.iter().find_map(|a| match a {
+            Ask::Send { markdown, body, .. } => Some((*markdown, body.clone())),
+            _ => None,
+        });
+        w.state_mut().sending = false;
+        said.expect("a letter")
+    };
+    assert_eq!(goes(&mut w), (true, "**Yes**, at seven".to_string()));
+    // Without Markdown there is nothing to see first.
+    press(&mut w, "format with markdown");
+    assert!(w.query_by_label("preview").is_none());
+    assert_eq!(goes(&mut w), (false, "**Yes**, at seven".to_string()));
+}
+
+#[test]
 fn a_letter_to_nobody_is_not_sent() {
     let mut w = home();
     press(&mut w, "compose");

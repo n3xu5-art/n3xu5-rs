@@ -621,16 +621,20 @@ impl Member {
         json_of(self.send(path, request)?, path)
     }
 
-    /// Send a message. The server encrypts it to the recipient's key when it has one.
-    /// Send a letter, with these files from this computer.
+    /// Send a letter, with these files from this computer. The server encrypts it to the
+    /// recipient's key when it has one; else a letter in Markdown also goes as a styled page.
     pub fn send_mail(
         &self,
         to: &str,
         subject: &str,
         body: &str,
+        markdown: bool,
         files: &[PathBuf],
     ) -> Result<SendReport> {
         let mut letter = serde_json::json!({ "to": to, "subject": subject, "body": body });
+        if markdown {
+            letter["fmt"] = "md".into();
+        }
         if !files.is_empty() {
             let (kind, form) = form_of(files)?;
             let request = self.http.post(self.url("/api/mail/attach"));

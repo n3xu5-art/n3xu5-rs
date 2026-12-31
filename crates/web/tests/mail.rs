@@ -180,6 +180,24 @@ async fn sending_encrypts_to_crew_and_styles_plain_markdown() {
         r.body,
         r#"{"ok":true,"encrypted":true,"to":"bob@n3xu5.art"}"#
     );
+    // Markdown makes a styled page there too, and only for a letter that anybody could read.
+    for (to, fmt, styled) in [
+        ("someone@example.org", "md", true),
+        ("someone@example.org", "txt", false),
+        ("bob@n3xu5.art", "md", false),
+    ] {
+        let letter = serde_json::json!({ "to": to, "body": "**b**", "fmt": fmt });
+        let r = alice
+            .send(
+                Request::post("/api/mail/send").header("content-type", "application/json"),
+                Body::from(letter.to_string()),
+            )
+            .await;
+        assert!(r.body.contains(r#""ok":true"#), "{}", r.body);
+        let m = state.0.mailer.outbox().last().unwrap().clone();
+        let html = m.html.unwrap_or_default();
+        assert_eq!(html.contains("<strong"), styled, "{to} {fmt}: {html}");
+    }
     assert_eq!(
         alice.get("/mail/send").await.location.as_deref(),
         Some("/mail/compose")

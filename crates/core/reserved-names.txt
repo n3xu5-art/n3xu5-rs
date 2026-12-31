@@ -1,0 +1,125 @@
+# Names that a member cannot take
+#
+# Nova, 2026-12-30: reserve "all the essential handles imaginable that could be misleading as admin or systemic if a
+# rogue user had them".
+#
+# A person can edit this list without knowledge of code. Write one name or more on a line, with spaces between them.
+# Use small letters a to z. A line that starts with # is a note. The new list works after the next deploy.
+# A member who has a name already keeps it.
+#
+# The program does this work, so do not write these forms:
+#   - Numbers and letters that look the same: "admin" also stops adm1n, 4dmin and adrnin.
+#   - "-", "_" and small or large letters: "helpdesk" also stops Help-Desk and h_e_l_p_d_e_s_k.
+#   - The plural with s or es, and numbers at the start or the end: admins, admin42.
+#
+# The tests in crates/core/tests/reserved.rs have examples of names that must stay free, such as adminton and rooty.
+
+# ----------------------------------------------------------------------------------------------------------------------
+[anywhere]
+# Refused in each part of a name: "administrator" stops theadministratorx. Only for long words that no usual name contains.
+# n3xu5 and its forms are here with their numbers, so that nexusfan stays free and n3xu5fan does not.
+
+n3xu5 nexu5 n3xus
+administrator moderator webmaster postmaster hostmaster sysadmin mailerdaemon noreply donotreply helpdesk
+customerservice customersupport techsupport trustandsafety
+webcraft sneakernet openai chatgpt
+
+# ----------------------------------------------------------------------------------------------------------------------
+[parts]
+# Refused alone, and as one part of a longer name: "admin" stops admin-bob, AdminBob and my-admin, but not adminton.
+
+nexus anthropic admin admn superadmin superuser sudo moderation moderators sysop
+official verified staff noreply mailer
+administrador administradora moderador moderadora moderacion moderacao
+administrateur administratrice moderateur moderatrice
+amministratore amministratrice moderatore
+administratoren moderatorin beheerder administracja administracion administracao administration
+yonetici guanliyuan kanrinin gwanrija quantrivien
+
+# ----------------------------------------------------------------------------------------------------------------------
+[words]
+# Refused alone, and together with other words of this list: "support" stops support-team, supportteam and
+# billing-support, but not dream-support-act.
+
+# Roles
+mod mods team owner founder cofounder operator manager management director president chairman council committee
+trustee steward crew organizer coordinator supervisor ombudsman arbiter jury janitor maintainer developer
+nova n0v4p4x
+
+# Help and safety
+help support trust safety safe report reports reporting appeal appeals abuse complaint complaints csam ncmec
+takedown removal notice notices notification notifications notify alert alerts warning emergency incident incidents
+feedback contact hello info information inquiries ask faq assistance concierge
+
+# Law and money
+legal law lawyer counsel court police privacy gdpr dpo dmca copyright trademark license licensing compliance policy
+policies terms conduct ethics subpoena warrant canary
+billing payment payments pay payout payouts invoice invoices finance finances financial accounting accounts accountant
+donate donation donations donor fund funding fundraising treasury treasurer tax taxes refund refunds bank wallet escrow
+monero bitcoin crypto swap exchange market shop store sales orders order subscription subscriptions upgrade upgrades
+membership foundation cooperative coop nonprofit charity
+
+# Security
+security secure verify verification password passwords passkey passkeys passwd recovery recover restore reset login logout
+signin signout signup register registration account authentication authorization auth oauth oidc saml sso
+identity invite invites invitation invitations code codes token tokens key keys certificate certificates
+psirt csirt cert vulnerability bounty
+
+# The system
+system sys root su daemon bot robot server service services network admins operations ops devops noc soc netops
+automated automatic autoreply autoresponder bounce bounces mailer mta smtp cron backup backups monitor monitoring
+maintenance update updates upgrade uptime status outage deploy release releases null undefined nobody anonymous
+everyone everybody here channel guest user users member members deleted unknown default example localhost
+
+# The standard names of RFC 2142, and what mail programs and certificates use
+marketing usenet uucp news list lists listserv majordomo mailman subscribe unsubscribe owners request
+hostmasters ssladmin ssladministrator ssl tls pki
+
+# Other names that can mislead: companies, programs, public bodies
+claude gemini copilot github gitlab gitea google apple microsoft proton signal matrix cloudflare backblaze
+government ministry election elections vote votes voting press media journalist
+
+# The same words in other languages, with the letters a to z
+soporte ayuda seguridad privacidad denuncia denuncias facturacion pagos donaciones equipo
+suporte ajuda seguranca privacidade pagamentos doacoes equipe
+assistance aide securite confidentialite paiement paiements signalement
+assistenza aiuto sicurezza pagamenti segnalazioni
+hilfe sicherheit datenschutz impressum zahlung rechnung unterstuetzung kundendienst
+hulp ondersteuning beveiliging betaling
+pomoc bezpieczenstwo wsparcie platnosci
+pomoshch podderzhka bezopasnost administratsiya
+destek guvenlik yardim odeme
+kefu bangzhu anquan zhichi guanfang
+unei anzen shien kanri koushiki
+gogaek unyeongja gongsik
+hotro baomat trogiup chinhthuc
+bantuan dukungan keamanan pengelola resmi
+sahayata prabandhak
+idara musaada
+
+# ----------------------------------------------------------------------------------------------------------------------
+[addresses]
+# Refused alone only. These are the addresses of our services and pages, or names that we plan to use. "office" stops
+# office, 0ffice and offices, but not office-cat.
+
+about api app apps archive assets autoconfig autodiscover beta blog board boards bridge cal calendar calendars card cards caldav carddav
+cdn chat cloud coop craft cname community course courses database demo dev dev1 dns docs documentation donateto download downloads
+drafts drive element email emails events feed feeds file files forge forum forums ftp gallery game games gateway git
+graph groups guide guides headscale home homepage host hosting hs images img imap index internal irc jellyfin jmap
+join keyboard landing learn lemmy library live local mail mailbox main map maps meet meeting messages metrics mirror
+mobile moderate modlog mstdn mtasts murmur music mx mx1 mx2 my native node nodes ns ns1 ns2 ns3 ntfy office old onion
+openpgpkey package packages page pages panel peertube photos place podcast podcasts pop pop3 portal post preview private
+production profile project projects proxy public radio rdp redirect registry relay relays repo repos research
+roadmap rss rsvp sandbox search seed settings sftp share site sites social source spare spec specs ssh staging standard
+standards start static stage statistics stats stream swarm sync tailnet tailscale talk telnet test testing
+tests tor torrent tracker translate translations tunnel turn upload uploads video videos vpn watch wave web webdav
+webhook webhooks webmail wellknown wiki wkd www www1 www2 xmpp
+
+# ----------------------------------------------------------------------------------------------------------------------
+[beside]
+# These words are free alone. Beside a word of the list [words] they change nothing: "support" and "desk" stop support-desk.
+
+the real a your our my this is it for of from by and at to in on
+desk dept department center centre office online line hotline live now today only group global international
+agent assistant person people human ai inc llc ltd org net com co hq main chief lead senior junior general
+us eu uk en es fr de it pt nl urgent important action required needed customer client tech technical

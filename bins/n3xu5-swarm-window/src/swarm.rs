@@ -171,12 +171,7 @@ pub fn show(swarm: &mut Swarm, ui: &mut Ui) {
                 swarm.used as f64 / 1e9,
                 words::size(i64::try_from(swarm.status.kept).unwrap_or(0)),
             ));
-            ui.separator();
-            ui.label(CONTRACT);
-            ui.label(ADDRESSES);
             let busy = swarm.stopping.is_some();
-            ui.add_enabled_ui(!busy, |ui| choices(swarm, ui));
-            ui.separator();
             let stop = Button::new("stop, and remove everything");
             if ui
                 .add_enabled(!busy, stop)
@@ -185,16 +180,24 @@ pub fn show(swarm: &mut Swarm, ui: &mut Ui) {
             {
                 swarm.stop();
             }
-            if let Some((said, bad)) = &swarm.said {
-                let p = look::of(ui);
-                let color = if *bad { p.bad } else { p.ok };
-                let r = ui.label(RichText::new(said).color(color));
-                ui.ctx().accesskit_node_builder(r.id, |node| {
-                    node.set_live(egui::accesskit::Live::Assertive);
-                });
-            }
+            said(swarm, ui);
+            ui.separator();
+            ui.label(CONTRACT);
+            ui.label(ADDRESSES);
+            ui.add_enabled_ui(!busy, |ui| choices(swarm, ui));
         });
     });
+}
+
+fn said(swarm: &Swarm, ui: &mut Ui) {
+    if let Some((said, bad)) = &swarm.said {
+        let p = look::of(ui);
+        let color = if *bad { p.bad } else { p.ok };
+        let r = ui.label(RichText::new(said).color(color));
+        ui.ctx().accesskit_node_builder(r.id, |node| {
+            node.set_live(egui::accesskit::Live::Assertive);
+        });
+    }
 }
 
 fn choices(swarm: &mut Swarm, ui: &mut Ui) {

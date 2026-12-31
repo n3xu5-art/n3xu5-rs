@@ -396,10 +396,9 @@ async fn site_page(
             esc(said)
         ));
     }
-    if held {
-        body.push_str("<p class=\"err\">This site is held while a report about it is dealt with. Nothing on it can be made live or deleted.</p>");
-    } else if super::safety::site_hidden(&db, s.id).await? {
-        body.push_str("<p class=\"err\">This site is hidden after a report. Nobody sees it at its address. You can still change or delete it. If the report is wrong, <a href=\"/support\">write to us</a>.</p>");
+    // The same words for each reason: they must not tell an owner that somebody reported a child in an image.
+    if held || super::safety::site_hidden(&db, s.id).await? {
+        body.push_str("<p class=\"err\">This site is hidden after a report. Nobody sees it at its address. If the report is wrong, <a href=\"/support\">write to us</a>.</p>");
     }
     let blocked = super::intimate::blocked_on(&db, s.id).await?;
     if blocked > 0 {

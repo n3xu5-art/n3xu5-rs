@@ -535,6 +535,12 @@ async fn only_a_holder_reads_and_each_change_is_in_the_log() {
     let letter = root.get("/admin/inbox/1").await.body;
     assert!(letter.contains("hxxps://bad[.]example[.]org"), "{letter}");
     assert!(!letter.contains("https://bad"));
+    // `Client` reads entities, so the page as it goes out, for the subject that is markup.
+    let raw = String::from_utf8(root.get_bytes("/admin/inbox").await.2).unwrap();
+    assert!(
+        raw.contains("&lt;b&gt;to") && !raw.contains("<b>to"),
+        "{raw}"
+    );
     let opened = "SELECT did FROM admin_log WHERE admin = 'root' AND did NOT LIKE '%connector'";
     let opened: Vec<String> = sqlx::query_scalar(opened)
         .fetch_all(&state.db().await)
@@ -566,6 +572,18 @@ async fn only_a_holder_reads_and_each_change_is_in_the_log() {
         root.get("/admin/inbox/1").await.status,
         StatusCode::NOT_FOUND
     );
+
+    // The inbox of a disabled account can be taken, and not given.
+    let db = state.db().await;
+    hold(&state, "dana", "law", Some(true)).await;
+    sqlx::query("UPDATE users SET disabled = 1 WHERE handle = 'dana'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let set = |connector| n3xu5_web::role_mail::set_holder(&db, "dana", "law", connector);
+    assert!(!set(Some(true)).await.unwrap());
+    assert!(set(None).await.unwrap());
+    assert!(n3xu5_web::role_mail::holders(&db).await.unwrap().is_empty());
 
     // An inbox is not a way in for a person who is no admin.
     hold(&state, "bob", "safety", Some(true)).await;
@@ -602,6 +620,8 @@ async fn only_a_holder_reads_and_each_change_is_in_the_log() {
             " now holds the safety inbox",
             " holds the safety inbox, and so does their connector",
             " no longer holds the safety inbox",
+            " now holds the law inbox, and so does their connector",
+            " no longer holds the law inbox",
             " now holds the safety inbox, and so does their connector",
             " no longer holds the safety inbox",
         ]

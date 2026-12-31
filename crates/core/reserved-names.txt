@@ -21,7 +21,7 @@
 
 n3xu5 nexu5 n3xus
 administrator moderator webmaster postmaster hostmaster sysadmin mailerdaemon noreply donotreply helpdesk
-customerservice customersupport techsupport trustandsafety
+customerservice customersupport techsupport trustandsafety customercare administator administater
 webcraft sneakernet openai chatgpt
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -44,7 +44,8 @@ yonetici guanliyuan kanrinin gwanrija quantrivien
 # Roles
 mod mods team owner founder cofounder operator manager management director president chairman council committee
 trustee steward crew organizer coordinator supervisor ombudsman arbiter jury janitor maintainer developer
-nova n0v4p4x
+nova n0v4p4x itsnova realnova
+theadmin theadmins thestaff theteam themod themods helpme contactus contactme supportus
 
 # Help and safety
 help support trust safety safe report reports reporting appeal appeals abuse complaint complaints csam ncmec

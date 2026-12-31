@@ -61,9 +61,11 @@ trap finish EXIT
 # Without this, a second Ctrl+C can end bash before it puts all back.
 trap 'trap "" INT TERM HUP PIPE; exit 1' INT TERM HUP PIPE
 
+missing=""
+for tool in flock curl python3 rsync docker; do command -v "$tool" >/dev/null || missing+=" $tool"; done
+[[ -z "$missing" ]] || fail "the box does not have:$missing. For rsync, run: ssh n3xu5-box 'apt-get update && apt-get install -y rsync'"
 exec 9<"$FILE"
 flock -n 9 || fail "this script runs already, perhaps from a connection that stopped. Wait two minutes"
-command -v rsync >/dev/null || fail "the box has no rsync. Run: ssh n3xu5-box apt-get install -y rsync"
 docker compose version >/dev/null 2>&1 || fail "the box has no docker compose"
 docker exec caddy cat /etc/caddy/Caddyfile | cmp -s - "$FILE" || fail "Caddy does not use the file $FILE as it is now"
 all_answer || fail "that was so before this script"

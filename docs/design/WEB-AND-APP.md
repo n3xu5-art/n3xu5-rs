@@ -49,7 +49,7 @@ request, or a short row of them.
 | **W-4** | Change and delete an event on the website's normal calendar, and repeats. Done. | website |
 | **W-5** | The settings follow the member into the app. Done. | app, one new route |
 | **W-6** | Files with a message from the app. Done. | app |
-| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar, Markdown in a message: done. Oldest first: done. Then Markdown while you write. | app |
+| **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar, Markdown in a message: done. Oldest first, and Markdown while you write: done. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen, and a bar and a stop for uploads. Done. | website |
 | **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). Then the sealed events in the same month. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
@@ -133,7 +133,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Mark read, mark unread, trash, restore | one or many | the same; also "select all", "select none" and "undo" | same | | `Ask::Mark` |
 | Undo after trash | yes | yes | same | | |
 | Reply | yes, with the text of the message | the same | same | | |
-| Write | to, subject, text, Markdown, files up to 20 MB; a page to look at it before it goes | to, subject, text, files up to 20 MB; says if it is encrypted while you write | gap | Markdown and a page to look at it: W-7 | `/api/mail/preview` `/api/mail/attach` `/api/mail/send` `Ask::CanEncrypt` `Ask::ChooseAttachments` `Ask::Send` |
+| Write | to, subject, text, Markdown, files up to 20 MB; a page to look at it before it goes | the same, and "preview" shows it in its place; says if it is encrypted while you write | same | with a server that has no `/api/settings`, the app sends the text as it is and does not offer Markdown | `/api/mail/preview` `/api/mail/attach` `/api/mail/send` `Ask::CanEncrypt` `Ask::ChooseAttachments` `Ask::Send` |
 | A message that is not sent yet | stays only in the page | waits while the member reads others, and the app asks before it closes | gap | D-9, drafts | |
 | Your own keys and `gpg` | `/mail/keys`, and a download of each message as `.gpg` | none | on purpose | for a browser with scripts off. The app opens the message itself | |
 

@@ -7,7 +7,7 @@ It is the only part of the old JavaScript n3xu5 that still runs. A mail server o
 
 - **The code:** `src/index.js`. It came from the old repository on 2026-11-11 ([`docs/ARCHIVE-JS.md`](../../docs/ARCHIVE-JS.md)). Now you change it here.
 - **The tests:** `crates/web/tests/mail_bridge.rs`. They run this file with node against a real `n3xu5d`. They need the packages from `just ref-modules`. These have the same versions as in `package-lock.json` here (openpgp 5.11.3, postal-mime 2.7.5).
-- **The old parts:** the D1 and R2 bindings in `wrangler.toml` belong to the old site. With `N3XU5D_MAIL_URL`, the Worker does not use them. They go when the old data goes (`docs/ARCHIVE-JS.md`, decision 3).
+- **The old parts:** the D1 and R2 bindings in `wrangler.toml` belong to the old site. With `N3XU5D_MAIL_URL`, the Worker does not use them. They go when the old data goes (`docs/ARCHIVE-JS.md`, open step 4).
 - **The start:** `deploy/email-gate-bridge.patch` and `deploy/mail-on.sh` show how the connection to `n3xu5d` was first turned on. They are a record. Do not run `mail-on.sh` again.
 
 ## Deploy it

@@ -204,12 +204,11 @@
       "project": "n3xu5",
       "kind": "do",
       "where": "browser",
-      "title": "Delete the dormant Cloudflare Workers of the old JS site and archive its repo",
-      "why": "The data is already exported to encrypted B2 (12-02). Deleting the Workers and archiving the repo are account changes only you make (D-37).",
+      "title": "Delete the old Cloudflare Workers of the JavaScript site",
+      "why": "The data is already exported to encrypted B2 (12-02). Its repository is archived (12-02). Only you can delete the Workers (D-37).",
       "how": [
-        { "text": "Open the retirement plan and go to step 5, the Cloudflare leftovers.", "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/ARCHIVE-JS.md" },
-        { "text": "In the Cloudflare dashboard, delete the Workers it names (auth, n3xu5-home, n3xu5-pages, management-portal). Keep the data." },
-        { "text": "On GitHub, open the old homepage repo's Settings and choose Archive this repository. Keep it private: it names a real member." }
+        { "text": "Open the plan for the old site and go to step 4, the Cloudflare leftovers.", "link": "https://github.com/n3xu5-art/n3xu5-rs/blob/main/docs/ARCHIVE-JS.md" },
+        { "text": "In the Cloudflare dashboard, delete the Workers it names (n3xu5-auth, n3xu5-auth-staging, p0rkch0p-intake). Delete management-portal only if nobody uses management.n0v4-n3xu5.art. Never delete n3xu5-email-gate, and keep the databases." }
       ],
       "source": { "repo": "n3xu5-rs", "path": "docs/ARCHIVE-JS.md" },
       "status": "open",

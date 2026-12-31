@@ -50,11 +50,11 @@ run the check on the full file. A second reader compares the meaning of old and 
 | `.github/pull_request_template.md` | 104 | rewrite |  | 2026-12-31 |
 | `AGENTS.md` | 997 | rewrite |  | 2026-12-31 |
 | `crates/api/tests/fixtures/README.md` | 119 | rewrite |  | 2026-12-31 |
-| `docs/ARCHIVE-JS.md` | 1,116 | shorten | keep only the open steps | |
+| `docs/ARCHIVE-JS.md` | 1,116 | shorten | keep only the open steps | 2026-12-31 |
 | `docs/CYCLE.md` | 1,250 | rewrite |  | 2026-12-31 |
 | `docs/HYGIENE.md` | 702 | rewrite |  | 2026-12-31 |
 | `docs/LOGGING.md` | 319 | rewrite | it says what the logs keep. Check it on the server first | |
-| `docs/REDUNDANCY.md` | 842 | shorten | keep only the open items | |
+| `docs/REDUNDANCY.md` | 842 | shorten | keep only the open items | 2026-12-31 |
 | `docs/RUNBOOK-b2-restore.md` | 520 | rewrite |  | 2026-12-31 |
 | `docs/RUNBOOK-human-test.md` | 1,442 | rewrite | after #211, which changes it | |
 | `docs/RUNBOOK-onion.md` | 942 | rewrite | before January 6 | 2026-12-31 |

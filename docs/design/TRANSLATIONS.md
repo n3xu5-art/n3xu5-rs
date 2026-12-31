@@ -262,7 +262,7 @@ If a permission and a prohibition fit the same act, the prohibition wins.
 
 ```json
 {
-  "quote": "If you lose them and haven't saved a recovery phrase, nobody can get your data back, including us.",
+  "quote": "If you lose them, and you did not save a recovery phrase, nobody can get your data back. We cannot do it either.",
   "says": [
     {"kind": "fact", "not": true, "who": "anyone-and-n3xu5", "does": "can-get-back", "what": ["mail-and-files"],
      "if": ["keys-lost"], "unless": ["phrase-saved"]}
@@ -277,7 +277,7 @@ If a permission and a prohibition fit the same act, the prohibition wins.
 2. **The copy quotes each word of the page, in sequence.** If one word of the page changes and the copy does not, `just
    spec` fails in CI. This also occurs for a heading, for the place that a link goes to, and for a tag that can hide
    words.
-3. **The copy says what it loses.** "At once" has no number, and only a court knows "as far as the law allows". Such a
+3. **The copy says what it loses.** "Immediately" has no number, and only a court knows "as far as the law permits". Such a
    statement has a line `lost`.
 4. **A second reader compares each statement with its quote.** The check cannot do this.
 5. **The reader sees a table, not JSON.** Each important page gets a link to it. The words of the table follow §8, with
@@ -299,12 +299,12 @@ The canary is the last page to get a copy, and we ask the lawyer first.
 `spec/pages/terms.json` has 75 statements and 137 words for a page of about 550 words. The check has 17 samples of its own
 (`scripts/spec-check.py`). What we learned:
 
-- Each sentence of the page fits. Seven statements have a line `lost`.
+- Each sentence of the page fits. Eight statements have a line `lost`.
 - **The second reader is necessary.** The first version passed the check, and a separate reader found 14 faults in its
   meaning. For example, "nobody can get your data back" was "nobody gets your data back".
 - **The page had an old fact.** It said that the software has the license GPLv3. Since 2026-12-14, it is MIT or
   Apache-2.0 (`README.md`). Nova said yes to the correction on 2026-12-31. The page and its copy changed together.
-- One list depends on its heading: "what's not allowed, anywhere here". Without the heading, each line would say the
+- One list depends on its heading: "what you must not do, anywhere here". Without the heading, each line would say the
   opposite. So the copy quotes headings too.
 
 The next page is the privacy page. "Who can read my mail?" is the first question that it must answer. The server puts a

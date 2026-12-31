@@ -110,6 +110,7 @@ pub async fn keep_less(
         // What a report named that led to nothing, if its owner may hear of it. The report's own row, only times, stays for the count.
         "DELETE FROM intimate_items WHERE ticket_id IN (SELECT ticket_id FROM intimate_reports r
           WHERE r.decision = 'kept' AND NOT r.quiet AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = r.ticket_id))",
+        "DELETE FROM quiet_names WHERE ticket_id IN (SELECT ticket_id FROM intimate_reports WHERE NOT quiet)",
         "DELETE FROM media_usage WHERE month < strftime('%Y-%m', 'now', 'start of month', '-1 month')",
         "DELETE FROM storage_usage WHERE month < strftime('%Y-%m', 'now', 'start of month', '-1 month')",
     ] {

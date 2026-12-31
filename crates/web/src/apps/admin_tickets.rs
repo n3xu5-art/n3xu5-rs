@@ -322,7 +322,15 @@ async fn hide(
     )
     .await?;
     let sent_rule = sent(&body, "rule");
-    let rule = if is_child_report(&db, &t).await? || sent_rule == NONE {
+    // What a quiet report names is quiet while the report is (`kept_quiet`). Here `none` would stay after it.
+    let covered: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM child_reports WHERE ticket_id = ?1)
+             OR EXISTS (SELECT 1 FROM intimate_reports WHERE ticket_id = ?1 AND quiet)",
+    )
+    .bind(id)
+    .fetch_one(&db)
+    .await?;
+    let rule = if sent_rule == NONE || (!covered && is_child_report(&db, &t).await?) {
         NONE
     } else {
         RULES

@@ -30,7 +30,7 @@ const PATH: &str = "/games/collection";
 pub const CREDIT_FIRST: &str = "Based on <em>Collection Deck</em>, designed by David Clopper for the CIA and released through FOIA requests by Mitchell Kolter and Douglas Palmer (public domain, 17 U.S.C. § 105).";
 
 /// The rest of the credit line, exactly as §6 of the design has it.
-const CREDIT_REST: &str = "With thanks to the 2018 editions by Aretskin-Hariton Games (CC BY) and by Techdirt, Diegetic Games and Randy Lubin (<em>CIA: Collect It All</em>, CC0). n3xu5 edition rules and cards: GPL-3.0-or-later.";
+const CREDIT_REST: &str = "With thanks to the 2018 editions by Aretskin-Hariton Games (CC BY) and by Techdirt, Diegetic Games and Randy Lubin (<em>CIA: Collect It All</em>, CC0). n3xu5 edition: the rules are CC0, the cards and the code are MIT OR Apache-2.0.";
 
 fn footer() -> String {
     format!("<footer><p class=\"hint\">{CREDIT_FIRST} {CREDIT_REST}</p></footer>")

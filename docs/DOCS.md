@@ -53,7 +53,7 @@ run the check on the full file. A second reader compares the meaning of old and 
 | `docs/ARCHIVE-JS.md` | 1,116 | shorten | keep only the open steps | 2026-12-31 |
 | `docs/CYCLE.md` | 1,250 | rewrite |  | 2026-12-31 |
 | `docs/HYGIENE.md` | 702 | rewrite |  | 2026-12-31 |
-| `docs/LOGGING.md` | 319 | rewrite | it says what the logs keep. Check it on the server first | |
+| `docs/LOGGING.md` | 319 | rewrite | it says what the logs keep. The next person on the server does "How to look" | 2026-12-31 |
 | `docs/REDUNDANCY.md` | 842 | shorten | keep only the open items | 2026-12-31 |
 | `docs/RUNBOOK-b2-restore.md` | 520 | rewrite |  | 2026-12-31 |
 | `docs/RUNBOOK-human-test.md` | 1,442 | rewrite |  | 2026-12-31 |

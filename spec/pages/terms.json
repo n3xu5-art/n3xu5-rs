@@ -94,7 +94,7 @@
     "runs-instance": {"en": "runs a copy of n3xu5 on their own server", "same_as": "odrl:use"},
     "has-licence": {"en": "has the license"},
     "software": {"en": "the software"},
-    "gpl3": {"en": "GPL, version 3"},
+    "mit-or-apache2": {"en": "MIT or Apache-2.0, as you choose"},
     "encrypts": {"en": "encrypts, with the key of the member,"},
     "browser": {"en": "the browser of the member"},
     "mail-and-files": {"en": "the mail and files of the member"},
@@ -328,10 +328,10 @@
       ]
     },
     {
-      "quote": "You can also run your own instance: the software is free (GPLv3).",
+      "quote": "You can also run your own instance: the software is free (MIT or Apache-2.0).",
       "says": [
         {"kind": "permission", "who": "anyone", "does": "runs-instance"},
-        {"kind": "fact", "who": "software", "does": "has-licence", "what": ["gpl3"]}
+        {"kind": "fact", "who": "software", "does": "has-licence", "what": ["mit-or-apache2"]}
       ]
     },
     {"quote": "encryption, and what it means for you", "no_logic": "It is a heading."},

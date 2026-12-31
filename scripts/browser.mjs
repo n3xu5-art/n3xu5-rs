@@ -249,6 +249,19 @@ async function withScripts() {
     await press(w.MY_DRIVE, '#go-root');
     await sees('Shopping.txt', '#drive-list');
   });
+  // The last one, because the calendar stays sealed.
+  await step('seal the calendar, and see its events in the month', async () => {
+    await go(SITE + '/cal/sealed');
+    await press('seal my calendar →');
+    await sees('Your calendar is sealed.', '#sc-state');
+    await go(SITE + '/cal');
+    await zoned();
+    await sees('Your sealed events are in this month too.', '#cal-sealed');
+    await sees('Band practice', '.cal-grid');
+    await picture('calendar-sealed');
+    await press('open your sealed calendar →', '#cal-sealed a');
+    await sees('Band practice', '#sc-list');
+  });
 }
 
 async function withoutScripts() {

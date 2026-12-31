@@ -51,7 +51,7 @@ request, or a short row of them.
 | **W-6** | Files with a message from the app. Done. | app |
 | **W-7** | "delete forever", "empty trash", and more than one message at a time, folders to upload, an event on a shared calendar, Markdown in a message: done. Oldest first, and Markdown while you write: done. | app |
 | **W-8** | Undo on the website, and a chosen message beside the list on a wide screen, and a bar and a stop for uploads. Done. | website |
-| **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). Then the sealed events in the same month. | website |
+| **W-9** | The website's month in the member's own time zone, and repeats that keep their clock time: done (`crates/core/src/when.rs`, for both sides). The sealed events in the same month: done. | website |
 | **W-10** | Shared files in the app. Uses group keys: separate review. | app |
 | **W-11** | Files in parts on the website (`DESKTOP.md` §4). Uses the data key: separate review. | website |
 | **W-12** | Text that reads from right to left in the app: first the messages and names that the app shows, then the fields, then rows that turn around. The best place for the repair is egui itself, for all apps that use it. | app, and egui |
@@ -148,7 +148,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Change, delete | each event on a calendar that the member may write to; works with scripts off | each event of the member's own | same | | `Ask::DeleteEvent` |
 | Answer an event | going, maybe, no; approve, disapprove | going, maybe, not going | same | the votes stay on the website: they are for projects | `/api/cal/action` `Ask::AnswerEvent` |
 | Share an event, private links, feeds for a phone | yes | opens the browser | on purpose | who can see what stays in one place (`/share`) | `/api/cal/share` `/api/cal/unshare` `/share` `/share/leave` `/share/read/{handle}/{slug}` `/share/{kind}/{id}` |
-| A sealed calendar | its own page, as a list; turn it on and off there | in the same month as the other events; the browser turns it on | gap | W-9 | `/cal/sealed` `/api/cal/sealed` `/api/cal/sealed/out` `/api/cal/sealed/put` `/api/cal/sealed/turn` |
+| A sealed calendar | in the same month as the other events, put there by the browser; its own page has a list, and turns it on and off | in the same month as the other events; the browser turns it on | same | on the website they are not in the list and the round view: only the browser can write them, and the page of the sealed calendar is that list | `/cal/sealed` `/api/cal/sealed` `/api/cal/sealed/out` `/api/cal/sealed/put` `/api/cal/sealed/turn` |
 
 ### 3.5 Files
 

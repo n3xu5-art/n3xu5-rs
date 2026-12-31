@@ -482,12 +482,13 @@ async fn month(
                     .map(|ev| {
                         let recurring = ev.recurrence.as_deref().is_some_and(|r| !r.is_empty());
                         format!(
-                            "<a class=\"de{}\" href=\"/cal/?view=list&y={}&m={}{}\" title=\"{t}\" dir=\"auto\">{t}</a>",
+                            "<a class=\"de{}\" href=\"/cal/?view=list&y={}&m={}{}\" title=\"{t}\" data-at=\"{}\" dir=\"auto\">{t}</a>",
                             if ev.visibility == "public" { " pub" } else { "" },
                             // The day's own month: the grid also shows days of the months beside it.
                             d.year(),
                             d.month(),
                             if recurring { String::new() } else { format!("#e{}", ev.id) },
+                            ev.starts_at,
                             t = esc(&ev.title),
                         )
                     })
@@ -542,7 +543,7 @@ async fn month(
 {display}",
         ask = if ask { ASK_ZONE } else { "" },
         new = words::NEW_EVENT,
-        sealed = sealed_cal::banner(db, sess).await?,
+        sealed = sealed_cal::in_month(db, sess, (day_starts(first, &zone), grid_end), &zone).await?,
         handle = esc(&sess.handle),
         prev_name = name(prev_m),
         month_name = radial::MONTH_NAMES_LONG[(m - 1) as usize],

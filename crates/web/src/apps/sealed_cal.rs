@@ -61,6 +61,8 @@ pub(crate) async fn refused(
     )
 }
 
+const SEALED: &str = "<p class=\"note\"><strong>Your private events are sealed, so they aren't on this page.</strong> <a href=\"/cal/sealed\">See everything together →</a></p>\n";
+
 /// The line `/cal` shows while it's on, since what's sealed isn't on that page. An event that has
 /// just stopped being shared is private and still in the open, until their browser seals it.
 pub(super) async fn banner(db: &SqlitePool, sess: &Session) -> sqlx::Result<&'static str> {
@@ -76,8 +78,34 @@ pub(super) async fn banner(db: &SqlitePool, sess: &Session) -> sqlx::Result<&'st
     Ok(if left {
         "<p class=\"err\"><strong>Not every private event of yours is sealed yet.</strong> <a href=\"/cal/sealed\">Open your sealed calendar to finish →</a></p>\n"
     } else {
-        "<p class=\"note\"><strong>Your private events are sealed, so they aren't on this page.</strong> <a href=\"/cal/sealed\">See everything together →</a></p>\n"
+        SEALED
     })
+}
+
+/// The same for the month, where the browser puts the sealed events in their days
+/// (`/sealed-cal.mjs`): the first moment of the month, the last one that the page shows, the zone.
+pub(super) async fn in_month(
+    db: &SqlitePool,
+    sess: &Session,
+    (month, to): (i64, i64),
+    zone: &jiff::tz::TimeZone,
+) -> sqlx::Result<String> {
+    let line = banner(db, sess).await?;
+    if line.is_empty() || !sess.js_enabled {
+        return Ok(line.to_string());
+    }
+    let line = if line == SEALED {
+        format!("<noscript>{SEALED}</noscript>")
+    } else {
+        line.to_string()
+    };
+    Ok(format!(
+        "{line}{}
+<p id=\"cal-sealed\" role=\"status\" data-month=\"{month}\" data-to=\"{to}\" data-zone=\"{}\" hidden></p>
+<script src=\"/sealed-cal.mjs\" type=\"module\"></script>\n",
+        super::unlock_panel(sess),
+        zone.iana_name().unwrap_or("UTC"),
+    ))
 }
 
 async fn module() -> Response {
@@ -132,7 +160,7 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
 <p>Your own calendar is stored as you type it: whoever runs this server, or reads a backup of it, could read it. Sealed, each private event is encrypted in your browser, times and repeats included, and nobody else can open it.</p>
 <p><strong>What you'd lose, for your private events:</strong></p>
 <ul>
-<li>they show only on this page, with JavaScript on, in your browser's time zone (the ordinary calendar writes times in UTC);</li>
+<li>they show only on this page and in the month of your calendar, with JavaScript on;</li>
 <li>your phone's calendar app stops getting them through your feed link;</li>
 <li>Claude can't see or add them, and may take you to be free when you aren't;</li>
 <li>your own RSVP to them, and which quest or event a task belongs to, aren't kept;</li>

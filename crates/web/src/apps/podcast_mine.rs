@@ -15,7 +15,7 @@ use n3xu5_podcast::{episode_id, show_id, web_address};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::podcasts::{bare, blocks, html, over_https};
+use super::podcasts::{bare, blocks, html, over_https, with_sound};
 use super::{App, unlock_panel};
 use crate::ClientIp;
 use crate::access::now;
@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/podcasts/my", get(page))
         .route("/podcasts.mjs", get(module))
+        .route("/podcast-player.mjs", get(player))
         .route(
             "/api/podcasts/pass",
             post(pass).layer(DefaultBodyLimit::max(BODY)),
@@ -49,14 +50,22 @@ const NAME: usize = 64;
 const NEWEST: usize = 100;
 
 async fn module(State(state): State<AppState>) -> Result<Response, AppError> {
+    script(&state, include_str!("../../static-pages/podcasts.mjs"))
+}
+
+async fn player(State(state): State<AppState>) -> Result<Response, AppError> {
+    script(
+        &state,
+        include_str!("../../static-pages/podcast-player.mjs"),
+    )
+}
+
+fn script(state: &AppState, text: &'static str) -> Result<Response, AppError> {
     if state.0.podcasts.is_none() {
         return Err(AppError::not_found());
     }
-    Ok((
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../../static-pages/podcasts.mjs"),
-    )
-        .into_response())
+    let kind = [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")];
+    Ok((kind, text).into_response())
 }
 
 /// The place for "Follow" and the like on the page of a show or an episode. `data` is what the button
@@ -94,16 +103,19 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
         "{head}{unlock}<noscript>{why}</noscript>\
          <p id=\"pod-state\" role=\"status\"></p>\
          <div id=\"pod-my\" hidden>\
+         <section id=\"pod-now\" aria-labelledby=\"pod-title\" hidden><h2 id=\"pod-title\" tabindex=\"-1\"></h2><p class=\"hint\" id=\"pod-show\"></p>\
+         <audio id=\"pod-media\" controls preload=\"none\" aria-labelledby=\"pod-title\"></audio><div id=\"pod-player\"></div></section>\
          <div class=\"view-toggle\" id=\"pod-tabs\" role=\"group\" aria-label=\"Lists\">\
          <button type=\"button\" data-list=\"new\">new</button> <button type=\"button\" data-list=\"queue\">queue</button> \
          <button type=\"button\" data-list=\"favorites\">favorites</button> <button type=\"button\" data-list=\"shows\">shows</button></div>\
          <section aria-labelledby=\"pod-head\"><h2 id=\"pod-head\" tabindex=\"-1\"></h2><div id=\"pod-more\" class=\"hint\"></div>\
          <ul class=\"eps\" id=\"pod-list\"></ul></section>\
+         <p class=\"hint\">When you press \"play\", the show's server sees your internet address (IP address), as with each podcast app.</p>\
          <p class=\"hint\">Your lists are encrypted in your browser. The server sees their size, and not what is in them.</p></div>\
          <script src=\"/podcasts.mjs\" type=\"module\"></script>",
         unlock = unlock_panel(sess),
     );
-    Ok(html(sess, "My podcasts", &b, StatusCode::OK))
+    Ok(with_sound(html(sess, "My podcasts", &b, StatusCode::OK)))
 }
 
 fn said(status: StatusCode, v: serde_json::Value) -> Response {

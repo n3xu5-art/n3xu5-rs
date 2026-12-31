@@ -7,7 +7,7 @@ down the road a bit"*, *"And support podcast publishing thru n3xu5 and in webcra
 prompting them gently for donos"*.
 
 **Status:** the build started on 2026-12-30, after Nova chose "Direct, with a switch" for the sound (§16, choice 1). All parts are off until P-9.
-Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`), P-3 (`crates/web/src/podcasts/index.rs`, `deploy/podcasts-index.sh`), P-4 (`crates/web/src/podcasts/feeds.rs`, `crates/web/src/apps/podcasts.rs`), P-5a (`crates/web/src/apps/podcast_lists.rs`, `crates/web/static-pages/podcast-lists.mjs`) and P-5b (`crates/web/src/apps/podcast_mine.rs`, `crates/web/static-pages/podcasts.mjs`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
+Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`), P-3 (`crates/web/src/podcasts/index.rs`, `deploy/podcasts-index.sh`), P-4 (`crates/web/src/podcasts/feeds.rs`, `crates/web/src/apps/podcasts.rs`), P-5a (`crates/web/src/apps/podcast_lists.rs`, `crates/web/static-pages/podcast-lists.mjs`), P-5b (`crates/web/src/apps/podcast_mine.rs`, `crates/web/static-pages/podcasts.mjs`) and P-6a (`crates/web/static-pages/podcast-player.mjs`). Two separate reviews of this design on 2026-12-30 found faults, and they are corrected here.
 
 | File | What it is about |
 |---|---|
@@ -40,7 +40,7 @@ Built: P-1 (`crates/web/src/net.rs`), P-2 (`crates/podcast`), P-3 (`crates/web/s
 | **A show** | Picture, description, episodes, a link to give money to the show, "Follow" | works, but "Follow" does not |
 | **An episode** | Notes, player, "Play through n3xu5", chapters, transcript, "Favorite", "Add to queue", "Download" | works, with the player of the browser. "Favorite" and "Add to queue" do not |
 | **New** | The new episodes of all shows that the member follows. An episode with no date in the feed never shows here | no |
-| **My lists** | Shows, favorites, queue, episodes that are not finished | no |
+| **My lists** | Shows, favorites, queue. An episode that the member starts goes to the top of the queue, so that they find it again. Each row says the place, for example "at 12:34 of 1:02:03" | no |
 | **Settings** | Speed, skip times, "Hide my address", "Hide explicit shows", import and export, connected Jellyfins | no |
 
 Lists need JavaScript because only the browser has the key. The page says so in one sentence, as `/drive` does.
@@ -169,8 +169,8 @@ does not open. Search cannot know this before the feed is read. P-3 examines if 
 
 - **An ordinary `<audio>` element,** with buttons that have words. A video episode uses `<video>`. The Tab key reaches each control, and a
   screen reader hears the name, the state and the time.
-- **Nothing goes to the publisher before the member presses play** (`preload="none"`). No sound starts when a page opens. After an episode ends, the queue continues. A
-  member can turn this off.
+- **Nothing goes to the publisher before the member presses play** (`preload="none"`). No sound starts when a page opens. On "My podcasts", the queue continues after an episode ends. A
+  member can turn this off. On the page of an episode, a link goes to the queue. A video opens its own page.
 - **Speed** from 0.5 to 3, with the pitch unchanged (`preservesPitch`).
 - **Skip** 15 seconds back and 30 seconds on. The member can change the numbers.
 - **Sleep timer:** 5 to 90 minutes, or the end of the episode.
@@ -460,7 +460,8 @@ Each part is one pull request, with its tests. The page is off until P-9.
 | **P-5a** | Sealed records, the podcast key, the public format | Two devices that save at the same time lose nothing. A record does not open under a different name. The browser and `crates/client` open the same test data. A key change that stops at each step loses nothing. **Separate review of the seal and the key change** |
 | **P-5b** | Follow, new, favorites, queue. The pass (§8) and the limits for one host and one IP address, which this page is the first to need | All by keyboard and screen reader. `tests/operator_blind.rs` finds no mark of the test |
 | **P-5c** | Private feeds, OPML, the new address of a feed that moved | The log has no secret address after a fault. The import of an export gives the same list |
-| **P-6** | The full player: places, speed, timer, chapters, transcripts, phone buttons | A screen reader reads each control. The place moves from one device to a second one |
+| **P-6a** | The player: places, speed, skips, timer, phone buttons, the queue continues | The place moves from one device to a second one. Chrome and Firefox play a real sound in the checks |
+| **P-6b** | Chapters and transcripts | A screen reader reads each control. A deaf person can read an episode |
 | **P-7** | "Hide my address" and saving through n3xu5. Then, in a pull request of its own, save to Drive | A ticket of a different member and an old ticket are refused. A web page as an answer is refused. Nothing is on the disk or in Caddy's log after a stream |
 | **P-8** | Pictures | Very large, broken and false pictures are refused in a short time |
 | **P-9** | Turn it on: words for the privacy page, links from the home page and `/watch`, the line on the deploy list | Nova approves the words and gives a yes on a deploy day |

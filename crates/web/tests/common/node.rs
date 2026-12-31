@@ -18,6 +18,7 @@ pub fn browser(module: &str, script: &str, args: &Value, tz: &str) -> Value {
     for from in [
         &format!("crates/web/static-pages/{module}"),
         "crates/web/static-pages/podcast-lists.mjs",
+        "crates/web/static-pages/podcast-player.mjs",
         "static/js/udk.mjs",
         "static/vendor/openpgp.min.mjs",
         "static/vendor/argon2id.min.mjs",

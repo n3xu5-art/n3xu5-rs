@@ -854,8 +854,14 @@ fn folders_open_and_the_way_back_is_there() {
     assert!(says(&w, "cat.jpg"));
 }
 
-#[test]
-fn shared_folders_open_and_their_files_come_down() {
+fn folder_named(name: &str) -> i64 {
+    let all = drive().folders;
+    let this = all.iter().find(|f| f.name.as_deref() == Some(name));
+    this.unwrap().id
+}
+
+/// Drive with the shared folder "The choir", number 7, open.
+fn choir() -> Window {
     let mut w = home();
     tab(&mut w, Tab::Files);
     press(&mut w, "shared files");
@@ -867,52 +873,137 @@ fn shared_folders_open_and_their_files_come_down() {
     };
     answer(&mut w, Ask::Shares, Answer::Shares(vec![choir]));
     press(&mut w, "Folder. The choir. shared with you");
-    assert_eq!(names(&asked(&mut w)), ["SharedDrive(7)"]);
+    assert_eq!(names(&asked(&mut w)), names(&[Ask::Drive.within(Some(7))]));
+    answer(&mut w, Ask::Drive.within(Some(7)), Answer::Drive(drive()));
+    w
+}
+
+#[test]
+fn shared_folders_open_and_their_files_come_down() {
+    let mut w = choir();
     // Her own files have a folder with the same number: they stay as they are.
-    let own = w.state().files.drive.clone();
-    answer(&mut w, Ask::SharedDrive(7), Answer::Drive(drive()));
-    assert_eq!(w.state().files.drive, own);
     press(&mut w, "Folder. photos");
     assert_eq!(w.state().files.folder, None);
     assert!(says(&w, "cat.jpg") && says(&w, "The choir"));
-    // Only what works there: no upload by a drop, no new folder, no rename.
-    drop_in(&mut w, "/x/a.bin");
-    w.key_press_modifiers(Modifiers::COMMAND, Key::N);
-    settle(&mut w);
-    assert!(asked(&mut w).is_empty() && w.state().files.naming.is_none());
     let cat = w.state().listed().1.remove(0);
     w.state_mut().download(&cat);
     let down = asked(&mut w).remove(0);
-    let Ask::SharedDownload(7, file, _) = &down else {
+    let (Some(7), Ask::Download(file, _)) = down.place() else {
         panic!("{down:?}");
     };
     assert_eq!(file.name.as_deref(), Some("cat.jpg"));
     answer(&mut w, down, Answer::Saved(PathBuf::from("/d/cat.jpg")));
     assert!(w.state().files.transfers.is_empty());
-    // An answer for a folder that is not open now changes nothing. The list at the side and the
-    // way back both go to the list.
+
+    // The list at the side and the way back both go to the list.
     let ways = w.query_all_by_label("shared files").collect::<Vec<_>>();
     assert_eq!(ways.len(), 2);
     ways[1].click();
     drop(ways);
     settle(&mut w);
     asked(&mut w);
-    answer(&mut w, Ask::SharedDrive(7), Answer::Drive(drive()));
+    // No folder is open, so nothing can go up or be made.
+    drop_in(&mut w, "/x/a.bin");
+    w.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    settle(&mut w);
+    assert!(asked(&mut w).is_empty() && w.state().files.naming.is_none());
+    // An answer for a folder that is not open now changes nothing.
+    let own = w.state().files.drive.clone();
+    answer(
+        &mut w,
+        Ask::Drive.within(Some(7)),
+        Answer::Drive(Drive::default()),
+    );
+    assert_eq!(w.state().files.drive, own);
     assert!(says(&w, "The choir") && !says(&w, "photos"));
     press(&mut w, "my drive");
     assert!(w.state().files.shared.is_none() && says(&w, "photos"));
 
     // Out of the folder: back to the list, and it says why.
-    w.state_mut().open_shared(Some(Share {
-        id: 7,
-        name: None,
-        owner: true,
-    }));
-    asked(&mut w);
+    let mut w = choir();
     let why = Trouble::Said("This folder is not shared with you now.".to_string());
-    refuse(&mut w, Ask::SharedDrive(7), why);
+    refuse(&mut w, Ask::Drive.within(Some(7)), why);
     assert_eq!(names(&asked(&mut w)), ["Shares"]);
     assert!(says(&w, "not shared with you now"));
+}
+
+#[test]
+fn what_changes_in_a_shared_folder_changes_there_and_nowhere_else() {
+    let here = |ask: Ask| ask.within(Some(7));
+    let mut w = choir();
+    let photos = folder_named("photos");
+    press(&mut w, "Folder. photos");
+
+    // A file goes up into the folder on screen, and the list comes again for that folder only.
+    drop_in(&mut w, "/x/a.bin");
+    let up = asked(&mut w).remove(0);
+    assert!(matches!(up.place(), (Some(7), Ask::Upload(_, Some(f), _)) if *f == photos));
+    answer(&mut w, up, Answer::Uploaded);
+    assert_eq!(names(&asked(&mut w)), names(&[here(Ask::Drive)]));
+    assert!(says(&w, "a.bin is in the shared folder."));
+    // The files of the system's window go where it was opened, whatever is on screen when it closes.
+    press(&mut w, "my drive");
+    let chosen = Answer::Chosen(vec![PathBuf::from("/x/b.bin")]);
+    answer(&mut w, here(Ask::ChooseFiles(Some(photos))), chosen);
+    let up = asked(&mut w).remove(0);
+    assert!(matches!(up.place(), (Some(7), Ask::Upload(..))));
+    answer(&mut w, up, Answer::Uploaded);
+    assert!(asked(&mut w).is_empty());
+
+    let mut w = choir();
+    w.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    settle(&mut w);
+    w.state_mut().files.naming.as_mut().unwrap().name = "Autumn".to_string();
+    press(&mut w, "make it");
+    let make = here(Ask::NewFolder("Autumn".to_string(), None));
+    assert_eq!(names(&asked(&mut w)), names(std::slice::from_ref(&make)));
+    answer(&mut w, make, Answer::DriveChanged);
+    assert_eq!(names(&asked(&mut w)), names(&[here(Ask::Drive)]));
+
+    // Its own folders are the places to move to, and the top has its name.
+    let item = Item::Folder(photos);
+    let places = w.state().places(Item::File(-1));
+    assert_eq!(places[0], (None, "The choir".to_string()));
+    press(&mut w, "actions for photos");
+    press(&mut w, "move to trash");
+    assert_eq!(names(&asked(&mut w)), names(&[here(Ask::Trash(item))]));
+    answer(&mut w, here(Ask::Trash(item)), Answer::DriveChanged);
+    asked(&mut w);
+    // Undo works there too, also after a look at something else.
+    press(&mut w, "my drive");
+    press(&mut w, "undo");
+    assert_eq!(names(&asked(&mut w)), names(&[here(Ask::Restore(item))]));
+}
+
+#[test]
+fn a_shared_folder_has_a_trash_of_its_own() {
+    let mut w = choir();
+    let photos = Item::Folder(folder_named("photos"));
+    let mut gone = drive();
+    gone.files.retain(|f| !f.trashed);
+    for f in &mut gone.folders {
+        f.trashed = Item::Folder(f.id) == photos;
+    }
+    answer(&mut w, Ask::Drive.within(Some(7)), Answer::Drive(gone));
+    press(&mut w, "trash of this shared folder");
+    assert!(says(&w, "photos") && says(&w, "30 days"));
+    // As on the website, it goes one by one: some of it may be of somebody else.
+    assert!(w.query_by_label("empty the trash").is_none());
+    press(&mut w, "restore");
+    assert_eq!(
+        names(&asked(&mut w)),
+        names(&[Ask::Restore(photos).within(Some(7))])
+    );
+    press(&mut w, "delete forever");
+    let sure = w.query_all_by_label("delete forever").last().unwrap();
+    sure.click();
+    settle(&mut w);
+    assert_eq!(
+        names(&asked(&mut w)),
+        names(&[Ask::Purge(Some(photos)).within(Some(7))])
+    );
+    press(&mut w, "The choir");
+    assert!(!w.state().files.in_trash && w.state().files.shared.is_some());
 }
 
 #[test]

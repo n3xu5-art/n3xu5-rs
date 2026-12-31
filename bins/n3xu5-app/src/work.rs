@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Going, Gone, Item, Keep, Kept,
-    Letter, MailAct, MailFolder, Member, MemberError, Onto, Opened, Progress, Settings, SignIn,
-    Synced, Unlocked, WHOLE, open_in_browser, safe_file_name, write_new_file,
+    Letter, MailAct, MailFolder, Member, MemberError, Onto, Opened, Progress, Settings, Share,
+    SignIn, Synced, Unlocked, WHOLE, open_in_browser, safe_file_name, write_new_file,
 };
 use n3xu5_release::{Site, Trust};
 
@@ -63,6 +63,10 @@ pub enum Ask {
     UploadFolder(PathBuf, Option<i64>),
     Upload(PathBuf, Option<i64>, Arc<Progress>),
     Download(File, Arc<Progress>),
+    /// The folders that several members share, what is in one, and a file of one.
+    Shares,
+    SharedDrive(i64),
+    SharedDownload(i64, File, Arc<Progress>),
     /// A folder on this computer to hold what this one in Drive holds.
     ChooseSync(Option<i64>),
     StartSync(PathBuf, Option<i64>),
@@ -114,6 +118,7 @@ pub enum Answer {
     Sent {
         encrypted: bool,
     },
+    Shares(Vec<Share>),
     Drive(Drive),
     /// Something in the Drive changed: look again.
     DriveChanged,
@@ -476,6 +481,12 @@ impl Shared {
             Ask::Download(file, progress) => {
                 let _turn = file.parts.as_ref().map(|_| held(&self.downloads));
                 Answer::Saved(self.open()?.save_into(file, &downloads()?, progress)?)
+            }
+            Ask::Shares => Answer::Shares(self.open()?.shares()?),
+            Ask::SharedDrive(id) => Answer::Drive(self.open()?.shared_drive(*id)?),
+            Ask::SharedDownload(id, file, progress) => {
+                let dir = downloads()?;
+                Answer::Saved(self.open()?.save_shared(*id, file, &dir, progress)?)
             }
             Ask::StartSync(root, folder) => {
                 if home().is_some_and(|h| h == *root) {

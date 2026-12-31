@@ -81,6 +81,15 @@ fn a_day_of_mail_files_and_calendar() {
     assert_eq!(with[0].filename, "two words.txt");
     assert_eq!(with[0].bytes, b"plain\r\n--words");
     files(&me);
+    shared_files(&me, &home);
+    // Out of the folder: nothing of it shows, whatever the window still has.
+    let choir = me.shares().unwrap().remove(0).id;
+    runtime.block_on(async {
+        let out = sqlx::query("DELETE FROM key_group_members WHERE user_id = ?");
+        let out = out.bind(me.member().id());
+        out.execute(&state.db().await).await.unwrap();
+    });
+    assert!(me.shares().unwrap().is_empty() && me.shared_drive(choir).is_err());
     calendar(&me);
     // A calendar of others: one that she may add to, and one that she may only read.
     assert!(me.calendars().unwrap().is_empty());
@@ -184,6 +193,44 @@ fn mail(me: &Unlocked) {
     let own = format!("{}@example.test", server::HANDLE);
     assert!(me.member().can_encrypt(&own).unwrap());
     assert!(me.member().can_encrypt("not an address").is_err());
+}
+
+fn shared_files(me: &Unlocked, dir: &std::path::Path) {
+    let shares = me.shares().unwrap();
+    assert_eq!(shares.len(), 1);
+    assert_eq!(
+        (shares[0].name.as_deref(), shares[0].owner),
+        (Some("The choir"), false)
+    );
+    // The names and the files open with the key of their own time.
+    let drive = me.shared_drive(shares[0].id).unwrap();
+    assert_eq!(drive.folders[0].name.as_deref(), Some("Spring"));
+    let names: Vec<_> = drive
+        .files
+        .iter()
+        .map(|f| f.name.as_deref().unwrap())
+        .collect();
+    assert_eq!(names, ["Songs.txt", "Dates.txt"]);
+    assert_eq!(drive.files[1].folder, Some(drive.folders[0].id));
+    let progress = Arc::new(Progress::default());
+    for f in &drive.files {
+        let at = me.save_shared(shares[0].id, f, dir, &progress).unwrap();
+        let text = std::fs::read_to_string(&at).unwrap();
+        assert_eq!(
+            text,
+            format!("{} of the choir\n", f.name.as_deref().unwrap())
+        );
+        assert_eq!(f.size, text.len() as i64);
+    }
+    assert!(me.shared_drive(shares[0].id + 1).is_err());
+    // Her own files do not have them.
+    assert!(
+        me.drive()
+            .unwrap()
+            .files
+            .iter()
+            .all(|f| f.name.as_deref() != Some("Songs.txt"))
+    );
 }
 
 fn files(me: &Unlocked) {

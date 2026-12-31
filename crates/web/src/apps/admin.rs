@@ -856,7 +856,7 @@ async fn page(
         "<h1>admin — {handle}</h1>
 {note}
 <p class=\"hint\">the C2-Panel desktop app is the full operator suite.</p>
-<p class=\"hint\"><a href=\"/admin/members\">members</a> · <a href=\"/admin/invites\">invites</a> · <a href=\"/admin/log\">what admins did</a></p>
+<p class=\"hint\"><a href=\"/admin/members\">members</a> · <a href=\"/admin/invites\">invites</a> · <a href=\"/admin/inbox\">inbox</a> · <a href=\"/admin/log\">what admins did</a></p>
 <h2>support tickets</h2>
 {tickets}
 <h2>onboard crew</h2>

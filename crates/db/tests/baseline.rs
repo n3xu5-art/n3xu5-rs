@@ -285,6 +285,7 @@ const POST_BASELINE_TABLES: &[&str] = &[
     "report_results",    // 0055
     "report_counts",     // 0055
     "notices",           // 0056
+    "role_holders",      // 0057
     // 0020: Drive.
     "drive_folders",
     // 0019: group keys.

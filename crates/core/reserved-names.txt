@@ -123,3 +123,25 @@ the real a your our my this is it for of from by and at to in on
 desk dept department center centre office online line hotline live now today only group global international
 agent assistant person people human ai inc llc ltd org net com co hq main chief lead senior junior general
 us eu uk en es fr de it pt nl urgent important action required needed customer client tech technical
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Mail to these names goes into the inbox of a group (docs/design/ROLE-MAILBOXES.md), when that is on. Mail to all other
+# reserved names comes back to its sender. Each name here must be in one of the lists above too.
+
+[inbox general]
+admin administrator sysadmin root postmaster hostmaster webmaster staff team founder owner management
+info information contact hello feedback news press media marketing sales usenet uucp www ftp
+
+[inbox safety]
+abuse report reports safety trust moderation moderator mods appeal appeals complaint complaints takedown removal csam
+help support helpdesk soporte ayuda suporte ajuda assistance hilfe hulp pomoc
+
+[inbox security]
+security psirt csirt cert vulnerability noc soc incident
+
+[inbox law]
+legal law lawyer counsel privacy gdpr dpo dmca copyright trademark compliance license licensing datenschutz
+
+[inbox money]
+billing payment payments donate donation donations invoice invoices refund refunds finance finances accounting
+treasury treasurer tax taxes orders fundraising

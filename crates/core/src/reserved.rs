@@ -13,12 +13,15 @@ struct List {
     words: Vec<&'static [u8]>,
     addresses: Vec<&'static [u8]>,
     beside: Vec<&'static [u8]>,
+    /// (group, name)
+    inbox: Vec<(&'static str, &'static str)>,
 }
 
 static LIST: LazyLock<List> = LazyLock::new(|| {
     let mut list = List::default();
     // Before the first heading, and under one that we do not know, a word is refused with the most care.
     let mut section = &mut list.anywhere;
+    let (mut group, mut inbox) = ("", Vec::new());
     for line in include_str!("../reserved-names.txt").lines() {
         match line.trim() {
             "[anywhere]" => section = &mut list.anywhere,
@@ -26,12 +29,31 @@ static LIST: LazyLock<List> = LazyLock::new(|| {
             "[words]" => section = &mut list.words,
             "[addresses]" => section = &mut list.addresses,
             "[beside]" => section = &mut list.beside,
+            l if l.starts_with("[inbox ") => {
+                group = l.trim_start_matches("[inbox ").trim_end_matches(']');
+            }
             l if l.starts_with('#') => {}
+            l if !group.is_empty() => {
+                inbox.extend(l.split_whitespace().map(|name| (group, name)));
+            }
             l => section.extend(l.split_whitespace().map(str::as_bytes)),
         }
     }
+    list.inbox = inbox;
     list
 });
+
+/// The group whose inbox gets the mail to this name, if one does. Only the name itself, with or without `-`, `_` and
+/// `.`: mail to a look-alike is mostly spam.
+pub fn inbox(name: &str) -> Option<&'static str> {
+    let plain: String = name
+        .chars()
+        .filter(|c| !matches!(c, '-' | '_' | '.'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let found = LIST.inbox.iter().find(|(_, n)| *n == plain);
+    found.map(|(group, _)| *group)
+}
 
 /// Does the typed letter look like this letter of the list? A number in the list is only itself.
 fn alike(typed: u8, letter: u8, long: bool) -> bool {

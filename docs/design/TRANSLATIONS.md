@@ -302,8 +302,8 @@ The canary is the last page to get a copy, and we ask the lawyer first.
 - Each sentence of the page fits. Seven statements have a line `lost`.
 - **The second reader is necessary.** The first version passed the check, and a separate reader found 14 faults in its
   meaning. For example, "nobody can get your data back" was "nobody gets your data back".
-- **The page has an old fact.** It says that the software has the license GPLv3. Since 2026-12-14, it is MIT or
-  Apache-2.0 (`README.md`). Nova decides about the new words. The copy says what the page says.
+- **The page had an old fact.** It said that the software has the license GPLv3. Since 2026-12-14, it is MIT or
+  Apache-2.0 (`README.md`). Nova said yes to the correction on 2026-12-31. The page and its copy changed together.
 - One list depends on its heading: "what's not allowed, anywhere here". Without the heading, each line would say the
   opposite. So the copy quotes headings too.
 

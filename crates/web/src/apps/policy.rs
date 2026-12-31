@@ -62,7 +62,7 @@ struct IdpPolicy<'a> {
 }
 
 /// The terms and the privacy page are long text, so their paragraphs and lists get space. The look has none.
-const SPACE: &str = "<style>.wrap p,.wrap li{margin:0 0 .6rem}.wrap ul{margin:.4rem 0;margin-inline-start:1.2rem}</style>";
+const SPACE: &str = "<style>.wrap p:not(.brand,.fine),.wrap li{margin:0 0 .6rem}.wrap ul{margin:.4rem 0;margin-inline-start:1.2rem}</style>";
 
 pub(super) fn policy(
     state: &AppState,

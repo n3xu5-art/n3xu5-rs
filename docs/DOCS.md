@@ -236,6 +236,6 @@ run the check on the full file. A second reader compares the meaning of old and 
 | The forms for reports, and the safety pages | `crates/web/src/apps/safety.rs` | Nova says yes first |
 | The words of all other pages, forms and errors (about 15,000 words in the code) | `crates/web/src/apps/`, `crates/web/templates/` | rewrite, area by area, after the work of `design/WEB-AND-APP.md` on the same pages |
 | The words of the desktop app | `bins/n3xu5-app/`, `crates/member/` | the same: one word for the website and the app |
-| The help of the command `n3x` | `bins/n3x/` | rewrite, group 3 |
+| The help of the command `n3x` | `bins/n3x/` | rewritten, 2026-12-31 |
 | Nova's steps | `human/steps.json` | new steps in simple English. Old steps are a record |
 | The credits | `crates/web/static-pages/credits*.html` | keep: names and licenses |

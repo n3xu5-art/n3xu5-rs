@@ -17,18 +17,18 @@ const MAX_UPLOAD: u64 = 100 * 1024 * 1024;
 
 #[derive(Subcommand, Debug)]
 pub enum MeCmd {
-    /// Sign in at the IdP through the system browser and store the API session.
+    /// Sign in with your browser, and keep the session on this computer.
     Login,
-    /// Open the user data key with the password (or a recovery phrase).
+    /// Open your data key with your password, or with a recovery phrase.
     Unlock,
-    /// Forget the unlock here and on the server, so the next command asks again.
+    /// Lock your data here and on the server. The next command asks for your password again.
     Lock,
-    /// List the member's encrypted files, decrypting their names.
+    /// List your encrypted files. This computer decrypts their names.
     Files {
         #[command(subcommand)]
         cmd: Option<FilesCmd>,
     },
-    /// List mail (ids and ciphertext sizes).
+    /// List the newest messages in your inbox, 200 at most: the id, the sender and the subject. A `*` shows a new message.
     Mail {
         #[command(subcommand)]
         cmd: Option<MailCmd>,
@@ -37,44 +37,44 @@ pub enum MeCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum FilesCmd {
-    /// Download and decrypt one file.
+    /// Get one file and decrypt it.
     Get {
-        /// The file id (`n3x me files`).
+        /// The id of the file. `n3x me files` shows it.
         id: i64,
-        /// Where to write the decrypted bytes. It never overwrites.
+        /// The new file for the decrypted data. The command stops if the file is there already.
         path: PathBuf,
     },
-    /// Encrypt and upload a local file.
+    /// Encrypt a file and send it to n3xu5.
     Put {
-        /// The file to upload.
+        /// The file to send.
         path: PathBuf,
     },
 }
 
 #[derive(Subcommand, Debug)]
 pub enum MailCmd {
-    /// Download and decrypt one message.
+    /// Get one message and decrypt it.
     Read {
-        /// The message id (`n3x me mail`).
+        /// The id of the message. `n3x me mail` shows it.
         id: i64,
     },
-    /// Send a message. The body is read from standard input.
+    /// Send a message. The command reads the text of the message from standard input.
     Send {
-        /// The recipient's address.
+        /// The address that gets the message.
         #[arg(long)]
         to: String,
-        /// The subject line.
+        /// The subject of the message.
         #[arg(long)]
         subject: String,
     },
-    /// Save one attachment to a directory. Never overwrites a file.
+    /// Save one attachment in a folder. If a file with that name is there, the new name gets a number.
     Save {
-        /// The attachment id (`n3x me mail read <message id>`).
+        /// The id of the attachment. `n3x me mail read <message id>` shows it.
         id: i64,
-        /// The message it came from, so its file name is known (`n3x me mail read`).
+        /// The id of the message with the attachment. The command gets the file name from it.
         #[arg(long)]
         from: i64,
-        /// The directory to write into. Defaults to the current directory.
+        /// The folder for the file. Without this, the command uses the current folder.
         #[arg(long)]
         to: Option<PathBuf>,
     },

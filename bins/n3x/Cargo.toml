@@ -1,6 +1,6 @@
 [package]
 name = "n3x"
-description = "Operator CLI: migrate, import/export, smoke, stalwart sync, oidc client register, deploy."
+description = "The command-line program of n3xu5 for operators and members."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

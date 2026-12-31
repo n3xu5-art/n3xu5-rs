@@ -120,9 +120,13 @@ Your effort {}, {} {}. You have committed {}; {} has committed {}. Favoured disc
     out
 }
 
-/// The control that takes `a`. In a link the action joins the moves already there.
+/// The control that takes `a`, with the `card` it starts from (none for a pass). In a link the action
+/// joins the moves already there: this page reads no `p`, as [`Eyes::act`]'s links have it.
 fn act(eyes: &Eyes, a: &Action, text: &str, card: &str) -> String {
-    if eyes.form && !card.is_empty() {
+    if eyes.form && card.is_empty() {
+        return eyes.act(&encode_action(a), text);
+    }
+    if eyes.form {
         // Five buttons that all say "swap this card" are told apart by the card's name.
         let p = encode_action(a);
         let (text, card) = (esc(text), esc(card));
@@ -202,7 +206,7 @@ fn hand(view: &View, eyes: &Eyes, legal: &[Action]) -> String {
     if legal.contains(&Action::Pass) {
         out.push_str(&format!(
             "<li><strong>Nothing to commit or swap</strong>: {}</li>\n",
-            eyes.act(&encode_action(&Action::Pass), "pass")
+            act(eyes, &Action::Pass, "pass", "")
         ));
     }
     out.push_str("</ul>\n");

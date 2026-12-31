@@ -3,6 +3,8 @@
 `docs/design/STORAGE.md` is the design. Nova gives a yes for each step that is marked **(yes)**. An agent does not
 do these steps alone.
 
+**STOP: do not turn B2 on.** The cause of one failed test is not known. `docs/deploys/2027-01-06.md` tells you more.
+
 ## Before you start
 
 - The live build must have this code for one full update. An older build does not start with `[files.remote]`, and

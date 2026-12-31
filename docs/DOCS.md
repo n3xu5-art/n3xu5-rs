@@ -56,7 +56,7 @@ run the check on the full file. A second reader compares the meaning of old and 
 | `docs/LOGGING.md` | 319 | rewrite | it says what the logs keep. Check it on the server first | |
 | `docs/REDUNDANCY.md` | 842 | shorten | keep only the open items | 2026-12-31 |
 | `docs/RUNBOOK-b2-restore.md` | 520 | rewrite |  | 2026-12-31 |
-| `docs/RUNBOOK-human-test.md` | 1,442 | rewrite | after #211, which changes it | |
+| `docs/RUNBOOK-human-test.md` | 1,442 | rewrite |  | 2026-12-31 |
 | `docs/RUNBOOK-onion.md` | 942 | rewrite | before January 6 | 2026-12-31 |
 | `docs/RUNBOOK-weekly-deploy.md` | 2,502 | shorten | the text about past weeks can go | 2026-12-31 |
 | `docs/cycle/WEEK-TEMPLATE.md` | 168 | rewrite |  | 2026-12-31 |

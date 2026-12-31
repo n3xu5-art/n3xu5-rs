@@ -80,6 +80,10 @@ const control = (label, css = CONTROLS) => until(`"${label}"`, async () => {
 const press = async (label, css) => click(await control(label, css));
 const sees = (words, css = 'body') => until(`the words "${words}"`, async () => {
   for (const e of await all(css)) if ((await text(e)).includes(words)) return true;
+}).catch(async (e) => {
+  // What was there in place of them says why, more often than not.
+  const there = await Promise.all((await all('body')).map(text));
+  throw new Error(`${e.message}. The page says: ${there.join(' ').replace(/\s+/g, ' ').slice(0, 600)}`);
 });
 /** With scripts, a page of the calendar opens again in the browser's own time zone. */
 const zoned = async () => js && until('the time zone in the address', async () => (await wd('GET', '/url')).includes('tz=America%2FNew_York'));

@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        at_once: [1, 2, 3, 4, 6, 8]
+        at_once: [1, 2, 3, 4]
+        copy: [a, b]
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libwayland-dev libxkbcommon-dev
@@ -32,25 +33,35 @@ jobs:
         with:
           key: opt-deps-v1
           save-if: false
-      - run: cargo test -p n3xu5-web --test remote_files --test uploads --no-run
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo nextest run --workspace --features n3xu5-oidc-rp/http --no-run
       - name: repeat
         shell: bash
         env:
           AT_ONCE: ${{ matrix.at_once }}
         run: |
           set +e
-          rf=$(ls -t target/debug/deps/remote_files-* | grep -v '\.d$' | head -1)
-          up=$(ls -t target/debug/deps/uploads-* | grep -v '\.d$' | head -1)
-          rf=$PWD/$rf; up=$PWD/$up; out=$RUNNER_TEMP/out; mkdir -p "$out"; cd crates/web
-          end=$((SECONDS + 1800))
+          rf=$PWD/$(ls -t target/debug/deps/remote_files-* | grep -v '\.d$' | head -1)
+          gc=$PWD/$(ls -t target/debug/deps/games_collection-* | grep -v '\.d$' | head -1)
+          root=$PWD; out=$RUNNER_TEMP/out; mkdir -p "$out"; cd crates/web
+          end=$((SECONDS + 2100))
           one() { n=0; while [ $SECONDS -lt $end ]; do n=$((n+1))
             timeout 120 "$rf" --exact a_stop_at_any_moment_loses_nothing_and_leaves_nothing --nocapture > "$out/t$1.$n" 2>&1 || cp "$out/t$1.$n" "$out/bad.$1.$n"
             grep -h HUNT "$out/t$1.$n" >> "$out/said"; rm "$out/t$1.$n"; echo >> "$out/count"; done; }
           for i in $(seq "$AT_ONCE"); do one "$i" & done
-          if [ "$AT_ONCE" -lt 6 ]; then while [ $SECONDS -lt $end ]; do "$up" > "$out/u" 2>&1 || { grep -A3 panicked "$out/u" >> "$out/uploads"; }; done & fi
+          while [ $SECONDS -lt $end ]; do
+            "$gc" --exact following_the_first_legal_link_twenty_times_keeps_returning_200 > "$out/g" 2>&1 || cut -c1-3000 "$out/g" >> "$out/games"; echo >> "$out/gcount"; done &
+          # The whole suite beside it, as when it failed.
+          (cd "$root"; while [ $SECONDS -lt $end ]; do
+            timeout $((end - SECONDS + 5)) cargo nextest run --workspace --features n3xu5-oidc-rp/http --no-fail-fast --status-level fail --final-status-level none \
+              -E 'not (package(n3xu5-web) & binary(parity)) and not test(the_patched_reference_email_gate_delivers_end_to_end)' > "$out/s" 2>&1
+            sed 's/\x1b\[[0-9;]*m//g' "$out/s" | grep -A4 "panicked at" | cut -c1-600 >> "$out/suite"; echo >> "$out/scount"; done) &
           wait
-          echo "RESULT runs $(wc -l < "$out/count"), failed $(ls "$out" | grep -c '^bad' || true)"
+          echo "RESULT runs $(wc -l < "$out/count"), failed $(ls "$out" | grep -c '^bad'); games $(wc -l < "$out/gcount"); suites $(wc -l < "$out/scount")"
           sort "$out/said" 2>/dev/null | cut -c1-400 | uniq -c | sort -rn | head -20
           cat "$out"/bad.* 2>/dev/null | cut -c1-3000 | head -100
-          sort "$out/uploads" 2>/dev/null | uniq -c | head -20
-          echo END; ! ls "$out"/bad.* 2>/dev/null
+          echo GAMES; head -c 20000 "$out/games" 2>/dev/null
+          echo SUITE; head -c 20000 "$out/suite" 2>/dev/null
+          echo; echo END; ! ls "$out"/bad.* 2>/dev/null

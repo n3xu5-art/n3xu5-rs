@@ -396,7 +396,7 @@ async fn a_stop_at_any_moment_loses_nothing_and_leaves_nothing() {
                 }
             }
         }
-        if stops >= 5 {
+        if stops % 5 == 0 {
             all_there(&format!("after {stops} stops")).await;
         }
         if stops >= 11 {

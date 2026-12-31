@@ -43,7 +43,8 @@ async fn following_the_first_legal_link_twenty_times_keeps_returning_200() {
         };
         at = next;
     }
-    assert_eq!(c.get(&at).await.status, StatusCode::OK);
+    let page = c.get(&at).await;
+    assert_eq!(page.status, StatusCode::OK, "HUNT {at}: {}", page.body);
 }
 
 #[tokio::test]

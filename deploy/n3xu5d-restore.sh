@@ -32,8 +32,8 @@ fi
 
 SCRATCH=$(mktemp -d /var/tmp/n3xu5d-restore.XXXXXX)
 TEST=n3xu5d-restoretest
-COOP=$(grep -B1 'kind = "coop"' "$ROOT/config.toml" | sed -n 's/^domain = "\(.*\)"/\1/p')
-IDP=$(grep -B1 'kind = "idp"' "$ROOT/config.toml" | sed -n 's/^domain = "\(.*\)"/\1/p' || true)
+COOP=$(grep -B1 'kind = "coop"' "$ROOT/config.toml" | sed -n 's/^domain = "\([^"]*\)".*/\1/p')
+IDP=$(grep -B1 'kind = "idp"' "$ROOT/config.toml" | sed -n 's/^domain = "\([^"]*\)".*/\1/p' || true)
 IDP=${IDP:-sso.n3xu5.art}
 cleanup() {
   docker rm -f "$TEST" >/dev/null 2>&1 || true

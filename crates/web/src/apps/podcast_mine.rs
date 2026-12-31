@@ -95,8 +95,8 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
          <p id=\"pod-state\" role=\"status\"></p>\
          <div id=\"pod-my\" hidden>\
          <div class=\"view-toggle\" id=\"pod-tabs\" role=\"group\" aria-label=\"Lists\">\
-         <button type=\"button\" data-list=\"new\">New</button> <button type=\"button\" data-list=\"queue\">Queue</button> \
-         <button type=\"button\" data-list=\"favorites\">Favorites</button> <button type=\"button\" data-list=\"shows\">Shows</button></div>\
+         <button type=\"button\" data-list=\"new\">new</button> <button type=\"button\" data-list=\"queue\">queue</button> \
+         <button type=\"button\" data-list=\"favorites\">favorites</button> <button type=\"button\" data-list=\"shows\">shows</button></div>\
          <section aria-labelledby=\"pod-head\"><h2 id=\"pod-head\" tabindex=\"-1\"></h2><div id=\"pod-more\" class=\"hint\"></div>\
          <ul class=\"eps\" id=\"pod-list\"></ul></section>\
          <p class=\"hint\">Your lists are encrypted in your browser. The server sees their size, and not what is in them.</p></div>\

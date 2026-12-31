@@ -105,7 +105,8 @@ pub(super) fn form(
   <p class=\"hint\" id=\"where-hint\">Write the address of the image. If you do not have it, the address of the page is also OK. Give {most} addresses at most. <strong>Do not send us the image.</strong></p>
   <label for=\"who\">who is in the image?</label><select id=\"who\" name=\"who\" required><option value=\"\"{none}>choose one</option><option value=\"me\"{me}>I am</option><option value=\"other\"{other}>another person, who asked me to report it</option></select>
   <label class=\"chk\"><input type=\"checkbox\" name=\"child\" value=\"yes\"{child}> The person was less than 18 years old in the image.</label>
-  <label class=\"chk\"><input type=\"checkbox\" name=\"danger\" value=\"yes\"{danger}> A notice can put the person in the image in danger. Do not send one.</label>
+  <label class=\"chk\"><input type=\"checkbox\" name=\"danger\" value=\"yes\" aria-describedby=\"danger-hint\"{danger}> A notice can put the person in the image in danger. Do not send one.</label>
+  <p class=\"hint\" id=\"danger-hint\">The person who posted the image can still see that it is hidden.</p>
   <label for=\"about\">can you tell us more? (optional)</label><textarea id=\"about\" name=\"about\" aria-describedby=\"about-hint\">{about}</textarea>
   <p class=\"hint\" id=\"about-hint\">For example: how do you know that the person did not permit it? One sentence is sufficient.</p>
   <label for=\"contact\">how can we contact you?</label><input id=\"contact\" name=\"contact\" aria-describedby=\"contact-hint\" required value=\"{contact}\">

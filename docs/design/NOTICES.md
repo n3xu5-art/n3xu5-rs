@@ -55,8 +55,11 @@ no notice, an admin says only this: "We hid it after a report. We do not send a 
 An admin never says that a person asked for this.
 
 **The limit.** The owner can still see that the thing is hidden, and can think of the person in the image. The box stops the
-notice and the letter, and nothing more. The page of a site says the same for each reason. But after a report of child abuse we
-must keep the evidence. That site cannot change or be deleted, so its page has no buttons for this, and its owner can see that.
+notice and the letter, and nothing more. So the report page says below the box: "The person who posted the image can still see
+that it is hidden." Nova approved this on 2026-12-31.
+
+The page of a site says the same for each reason. But after a report of child abuse we must keep the evidence. That site cannot
+change or be deleted, so its page has no buttons for this, and its owner can see that.
 
 ## 4. How it works
 

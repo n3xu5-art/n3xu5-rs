@@ -64,7 +64,8 @@ Non-members get a **404** on everything, never a 403: a group's existence isn't 
 - **Checked live by Nova, 2026-11-05:** the flow on `beta.n3xu5.art`, with a document opened,
   edited and saved in an ArtCraft app from a shared space.
 - **The app** (2026-12-31): `crates/member/src/shared.rs` opens the group keys with the member's data key, lists the
-  shared folders, and downloads files. It makes no key and writes nothing. It tries the keys from the newest to the
+  shared folders, and reads and changes what is in them. What it adds has the newest key. If the key changed in
+  between, it gets the new one and tries one more time. It makes no key, so it cannot share or take people out. It tries the keys from the newest to the
   oldest, because AES-GCM opens with the right key only.
 - **Not yet checked:** two people on two real devices.
 

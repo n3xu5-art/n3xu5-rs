@@ -20,19 +20,19 @@ pub(super) const RULES: [(&str, &str); 6] = [
         "intimate",
         "Nude or sexual images of a person who did not permit them, real or made by a computer.",
     ),
-    ("trafficking", "Anything that helps traffic people."),
+    ("trafficking", "Everything that helps human trafficking."),
     (
         "violence",
-        "Calls to violence, and publishing violent-extremist material.",
+        "Calls to violence. Publishing violent-extremist material.",
     ),
     (
         "attack",
-        "Attacking other people's systems or accounts from here, or hosting malware or phishing.",
+        "Attacks from here on the systems or accounts of other people. Hosting malware or phishing.",
     ),
-    ("spam", "Spam, and harassing or threatening people."),
+    ("spam", "Spam. Harassing or threatening people."),
     (
         "private",
-        "Publishing other people's private information, or impersonating them.",
+        "Publishing the private information of other people. Impersonating other people.",
     ),
 ];
 /// No rule yet: an admin looks at the report.

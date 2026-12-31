@@ -91,7 +91,7 @@
     "own-account": {"en": "their own account"},
     "downloads": {"en": "downloads", "same_as": "odrl:reproduce"},
     "own-data": {"en": "all that n3xu5 has about them, in one archive"},
-    "runs-instance": {"en": "runs a copy of n3xu5 on their own server", "same_as": "odrl:use"},
+    "runs-instance": {"en": "runs the software of n3xu5 on their own server", "same_as": "odrl:use"},
     "has-licence": {"en": "has the license"},
     "software": {"en": "the software"},
     "mit-or-apache2": {"en": "MIT or Apache-2.0, as you choose"},
@@ -108,7 +108,7 @@
     "anyone-and-n3xu5": {"en": "any person, n3xu5 included"},
     "keys-lost": {"en": "the member lost the keys"},
     "phrase-saved": {"en": "the member saved a recovery phrase"},
-    "can-help-into": {"en": "can help the member to open again"},
+    "set-up-way-back": {"en": "the member set up a way back before"},
     "the-thing": {"en": "the thing that is against the rules"},
     "against-rules": {"en": "something is against the prohibitions of this page"},
     "suspends": {"en": "suspends"},
@@ -122,7 +122,7 @@
     "asks-again": {"en": "asks for a second decision, on the support page"},
     "problems": {"en": "problems"},
     "report-page": {"en": "the report page"},
-    "young": {"en": "young"},
+    "new-software": {"en": "new"},
     "volunteers": {"en": "volunteers"},
     "copies-nightly": {"en": "makes a backup each night of"},
     "server-data": {"en": "the data on the server"},
@@ -144,11 +144,11 @@
   },
   "parts": [
     {"quote": "terms", "no_logic": "It is a heading."},
-    {"quote": "Plain words, short on purpose.", "no_logic": "It is about the text and not about n3xu5."},
+    {"quote": "Usual words, and short on purpose.", "no_logic": "It is about the text and not about n3xu5."},
     {"quote": "Last changed 2027-01-06.", "no_logic": "It is the date of the text."},
     {"quote": "who we are", "no_logic": "It is a heading."},
     {
-      "quote": "n3xu5 is a co-op in the making: people pooling a server to host mail, files, calendars, a forum and personal pages, without ads or tracking.",
+      "quote": "n3xu5 is not a co-op yet, but we plan to make it one. People share a server for mail, files, calendars, a forum and personal pages, with no ads and no tracking.",
       "says": [
         {"kind": "fact", "who": "n3xu5", "does": "is", "what": ["co-op-in-the-making"]},
         {"kind": "fact", "who": "people", "does": "pools-server"},
@@ -157,33 +157,33 @@
       ]
     },
     {
-      "quote": "Until the co-op is formed it's run by its founder, Nova, and every decision is written down in public.",
+      "quote": "Until the co-op exists, its founder, Nova, runs it, and we write down each decision in public.",
       "says": [
         {"kind": "fact", "who": "founder", "does": "runs", "what": ["n3xu5"], "unless": ["co-op-formed"]},
-        {"kind": "fact", "who": "n3xu5", "does": "publishes", "what": ["every-decision"], "lost": "The page can also mean: only until the co-op is formed."}
+        {"kind": "fact", "who": "n3xu5", "does": "publishes", "what": ["every-decision"], "lost": "The page can also mean: only until the co-op exists."}
       ]
     },
     {"quote": "joining", "no_logic": "It is a heading."},
     {
-      "quote": "Anyone can make a member account.",
+      "quote": "All people can make a member account.",
       "says": [
         {"kind": "permission", "who": "anyone", "does": "makes-account", "what": ["member-account"], "unless": [{"left": "age", "is": "lt", "right": "P16Y"}]}
       ]
     },
     {
-      "quote": "Crew and admin accounts are by invite.",
+      "quote": "For a crew account or an admin account, you need an invitation.",
       "says": [
         {"kind": "prohibition", "who": "anyone", "does": "makes-account", "what": ["staff-account"], "unless": ["has-invite"]}
       ]
     },
     {
-      "quote": "You need to be at least 16.",
+      "quote": "You must be 16 or older.",
       "says": [
         {"kind": "prohibition", "who": "anyone", "does": "makes-account", "what": ["member-account", "staff-account"], "if": [{"left": "age", "is": "lt", "right": "P16Y"}]}
       ]
     },
     {
-      "quote": "We don't check ages and won't collect birthdates to do so: by joining you're telling us you are.",
+      "quote": "We do not check your age, and we will not collect dates of birth for that. When you join, you tell us that you are 16 or older.",
       "says": [
         {"kind": "fact", "not": true, "who": "n3xu5", "does": "checks", "what": ["ages"]},
         {"kind": "fact", "not": true, "who": "n3xu5", "does": "collects", "what": ["birthdates"], "if": ["to-check-age"]},
@@ -191,55 +191,56 @@
       ]
     },
     {
-      "quote": "One person can hold several accounts; using them to dodge a ban isn't allowed.",
+      "quote": "One person can have more than one account, but you must not use them to avoid a ban.",
       "says": [
         {"kind": "permission", "who": "anyone", "does": "has-accounts"},
         {"kind": "prohibition", "who": "anyone", "does": "uses-accounts", "if": ["to-avoid-ban"]}
       ]
     },
     {
-      "quote": "An adult member can make a Watch profile for a younger child if they're the child's parent or guardian, or have that person's OK.",
+      "quote": "An adult member can make a Watch profile for a younger child. The adult must be the parent or the guardian of the child, or have the permission of that person.",
       "says": [
         {"kind": "permission", "who": "adult-member", "does": "makes-profile", "what": ["child-under-16"], "if": ["parent-or-ok"]}
       ]
     },
     {
-      "quote": "The adult is responsible for it.",
+      "quote": "The adult is responsible for the profile.",
       "says": [
         {"kind": "obligation", "who": "adult-member", "does": "is-responsible", "what": ["that-profile"]}
       ]
     },
     {"quote": "where we are", "no_logic": "It is a heading."},
     {
-      "quote": "The server runs in the Netherlands, and n3xu5's core will always run in a country with strong privacy law, with a host that respects it.",
+      "quote": "The server is in the Netherlands. The core of n3xu5 will always be in a country with strong privacy law, at a host that respects it.",
       "says": [
         {"kind": "fact", "who": "server", "does": "runs-in", "what": ["netherlands"]},
         {"kind": "obligation", "who": "n3xu5", "does": "keeps-core-in", "what": ["country-strong-privacy"], "lost": "The page says \"always\". \"Strong\" has no limit that software can check."}
       ]
     },
     {
-      "quote": "The co-op and the standards authority behind n3xu5 aren't formally registered anywhere yet.",
+      "quote": "The co-op, and the standards authority behind n3xu5, are not registered in a country yet.",
       "says": [
         {"kind": "fact", "not": true, "who": "co-op", "does": "is-registered"},
         {"kind": "fact", "not": true, "who": "authority", "does": "is-registered"}
       ]
     },
     {
-      "quote": "Until they are, these terms are an agreement with n3xu5's operator; when there's a legal home, we'll name it here and say which country's law applies.",
+      "quote": "Until they are, these terms are an agreement between you and the operator of n3xu5. When there is a legal home, we will name it here, and say which country's law applies.",
       "says": [
         {"kind": "fact", "who": "member", "does": "agrees-with", "what": ["operator"], "unless": ["both-registered"]},
         {"kind": "obligation", "who": "n3xu5", "does": "publishes", "what": ["legal-home-law"], "if": ["legal-home-exists"]}
       ]
     },
-    {"quote": "what's not allowed, anywhere here", "no_logic": "Because of this heading, each part from here to \"Everything else is allowed\" is a prohibition."},
+    {"quote": "what you must not do, anywhere here", "no_logic": "Because of this heading, each part from here to \"All other things are permitted\" is a prohibition."},
+    {"quote": "These things are not permitted:", "no_logic": "It starts the list."},
     {
-      "quote": "Sexual material involving children. We report it as the law requires and remove it at once.",
+      "quote": "Sexual material that involves children. We report it in the way that the law requires, and we remove it immediately.",
       "says": [
         {"kind": "prohibition", "who": "anyone", "does": "publishes", "what": ["csam"], "if": ["here"]},
         {"kind": "prohibition", "who": "anyone", "does": "stores", "what": ["csam"], "if": ["here"]},
         {"kind": "prohibition", "who": "anyone", "does": "sends", "what": ["csam"], "if": ["here"]},
         {"kind": "obligation", "who": "n3xu5", "does": "reports", "what": ["csam"], "to": "the-law-says"},
-        {"kind": "obligation", "who": "n3xu5", "does": "removes", "what": ["csam"], "lost": "\"At once\" has no number."}
+        {"kind": "obligation", "who": "n3xu5", "does": "removes", "what": ["csam"], "lost": "\"Immediately\" has no number."}
       ]
     },
     {
@@ -264,27 +265,27 @@
       ]
     },
     {
-      "quote": "Anything that helps traffic people.",
+      "quote": "Everything that helps human trafficking.",
       "says": [
         {"kind": "prohibition", "who": "anyone", "does": "helps", "what": ["trafficking"], "if": ["here"]}
       ]
     },
     {
-      "quote": "Calls to violence, and publishing violent-extremist material.",
+      "quote": "Calls to violence. Publishing violent-extremist material.",
       "says": [
         {"kind": "prohibition", "who": "anyone", "does": "calls-for", "what": ["violence"], "if": ["here"]},
         {"kind": "prohibition", "who": "anyone", "does": "publishes", "what": ["extremist-material"], "if": ["here"]}
       ]
     },
     {
-      "quote": "Attacking other people's systems or accounts from here, or hosting malware or phishing.",
+      "quote": "Attacks from here on the systems or accounts of other people. Hosting malware or phishing.",
       "says": [
         {"kind": "prohibition", "who": "anyone", "does": "attacks", "what": ["others-systems"], "if": ["from-here"]},
         {"kind": "prohibition", "who": "anyone", "does": "hosts", "what": ["malware", "phishing"], "if": ["here"]}
       ]
     },
     {
-      "quote": "Spam, and harassing or threatening people.",
+      "quote": "Spam. Harassing or threatening people.",
       "says": [
         {"kind": "prohibition", "who": "anyone", "does": "sends", "what": ["spam"], "if": ["here"]},
         {"kind": "prohibition", "who": "anyone", "does": "harasses", "what": ["people"], "if": ["here"]},
@@ -292,28 +293,28 @@
       ]
     },
     {
-      "quote": "Publishing other people's private information, or impersonating them.",
+      "quote": "Publishing the private information of other people. Impersonating other people.",
       "says": [
         {"kind": "prohibition", "who": "anyone", "does": "publishes", "what": ["others-private"], "if": ["here"]},
         {"kind": "prohibition", "who": "anyone", "does": "impersonates", "what": ["other-person"], "if": ["here"]}
       ]
     },
     {
-      "quote": "Everything else is allowed.",
+      "quote": "All other things are permitted.",
       "says": [
-        {"kind": "permission", "who": "anyone", "does": "does-all-else", "if": ["here"], "lost": "\"Else\" means: other than the prohibitions of this page."}
+        {"kind": "permission", "who": "anyone", "does": "does-all-else", "if": ["here"], "lost": "\"Other\" means: other than the prohibitions of this page."}
       ]
     },
-    {"quote": "We keep this list short on purpose: freedom is the point.", "no_logic": "It gives a reason, not a rule."},
+    {"quote": "This list is short on purpose, because freedom is why n3xu5 exists.", "no_logic": "It gives a reason, not a rule."},
     {"quote": "your things stay yours", "no_logic": "It is a heading."},
     {
-      "quote": "What you write and upload is yours.",
+      "quote": "What you write and upload belongs to you.",
       "says": [
         {"kind": "fact", "who": "member", "does": "owns", "what": ["own-work"]}
       ]
     },
     {
-      "quote": "You give us only the permission needed to store it and show it where you choose to (your public page, a post on the forum).",
+      "quote": "You give us only the permission that we need to store it, and to show it where you choose (your public page, a post in the forum).",
       "says": [
         {"kind": "permission", "who": "n3xu5", "does": "stores", "what": ["own-work"]},
         {"kind": "permission", "who": "n3xu5", "does": "shows", "what": ["own-work"], "if": ["where-member-chose"]},
@@ -321,14 +322,14 @@
       ]
     },
     {
-      "quote": "You can leave whenever you like: delete your account yourself on your account page, after downloading everything we hold about you in one archive from the same page.",
+      "quote": "You can leave at any time. You delete your account yourself, on your account page. Before that, you can download all that we have about you, in one file, from the same page.",
       "says": [
         {"kind": "permission", "who": "member", "does": "deletes", "what": ["own-account"]},
         {"kind": "permission", "who": "member", "does": "downloads", "what": ["own-data"], "lost": "The sequence: download first, then delete."}
       ]
     },
     {
-      "quote": "You can also run your own instance: the software is free (MIT or Apache-2.0).",
+      "quote": "You can also operate your own server with this software. The software is free (MIT or Apache-2.0).",
       "says": [
         {"kind": "permission", "who": "anyone", "does": "runs-instance"},
         {"kind": "fact", "who": "software", "does": "has-licence", "what": ["mit-or-apache2"]}
@@ -336,7 +337,7 @@
     },
     {"quote": "encryption, and what it means for you", "no_logic": "It is a heading."},
     {
-      "quote": "Your mail and files are encrypted in your browser with a key only you can open.",
+      "quote": "Your browser encrypts your mail and files with a key that only you can open.",
       "says": [
         {"kind": "fact", "who": "browser", "does": "encrypts", "what": ["mail-and-files"]},
         {"kind": "fact", "who": "member", "does": "can-open", "what": ["own-key"]},
@@ -350,21 +351,21 @@
       ]
     },
     {
-      "quote": "If you lose them and haven't saved a recovery phrase, nobody can get your data back, including us.",
+      "quote": "If you lose them, and you did not save a recovery phrase, nobody can get your data back. We cannot do it either.",
       "says": [
         {"kind": "fact", "not": true, "who": "anyone-and-n3xu5", "does": "can-get-back", "what": ["mail-and-files"], "if": ["keys-lost"], "unless": ["phrase-saved"]}
       ]
     },
     {
-      "quote": "We can help you back into your account, not into your data.",
+      "quote": "You can get your account back only in a way that you set up before, for example with recovery codes.",
       "says": [
-        {"kind": "fact", "who": "n3xu5", "does": "can-help-into", "what": ["own-account"]},
-        {"kind": "fact", "not": true, "who": "n3xu5", "does": "can-help-into", "what": ["mail-and-files"]}
+        {"kind": "permission", "who": "member", "does": "can-get-back", "what": ["own-account"], "if": ["set-up-way-back"], "lost": "The recovery codes are one example of a way."},
+        {"kind": "fact", "not": true, "who": "anyone-and-n3xu5", "does": "can-get-back", "what": ["own-account"], "unless": ["set-up-way-back"]}
       ]
     },
     {"quote": "when we act", "no_logic": "It is a heading."},
     {
-      "quote": "If something breaks the rules above, we may remove it and suspend or close the account behind it.",
+      "quote": "If something breaks the rules above, we can remove it. We can also suspend or close the account behind it.",
       "says": [
         {"kind": "permission", "who": "n3xu5", "does": "removes", "what": ["the-thing"], "if": ["against-rules"]},
         {"kind": "permission", "who": "n3xu5", "does": "suspends", "what": ["that-account"], "if": ["against-rules"]},
@@ -372,28 +373,28 @@
       ]
     },
     {
-      "quote": "We'll tell you why unless the law or someone's safety says otherwise, and you can ask us to look again through support.",
+      "quote": "We will tell you why, unless the law or the safety of a person is against it. You can ask us to look again, through support.",
       "says": [
         {"kind": "obligation", "who": "n3xu5", "does": "tells", "what": ["the-reason"], "to": "account-holder", "if": ["n3xu5-acted"], "unless": ["law-forbids", "safety-forbids"]},
         {"kind": "permission", "who": "account-holder", "does": "asks-again", "to": "n3xu5", "if": ["n3xu5-acted"]}
       ]
     },
     {
-      "quote": "Report problems at report.",
+      "quote": "To tell us about a problem, use report.",
       "says": [
         {"kind": "permission", "who": "anyone", "does": "reports", "what": ["problems"], "to": "report-page"}
       ]
     },
     {"quote": "no guarantees", "no_logic": "It is a heading."},
     {
-      "quote": "This is young software run by volunteers.",
+      "quote": "This is new software, and volunteers operate it.",
       "says": [
-        {"kind": "fact", "who": "software", "does": "is", "what": ["young"], "lost": "\"Young\" has no number."},
+        {"kind": "fact", "who": "software", "does": "is", "what": ["new-software"], "lost": "\"New\" has no number."},
         {"kind": "fact", "who": "volunteers", "does": "runs", "what": ["n3xu5"]}
       ]
     },
     {
-      "quote": "We back up nightly and have tested restoring from those backups, but keep your own copies of anything you can't lose.",
+      "quote": "We make a backup each night, and we tested how to restore data from these backups. But keep your own copy of all that you must not lose.",
       "says": [
         {"kind": "fact", "who": "n3xu5", "does": "copies-nightly", "what": ["server-data"]},
         {"kind": "fact", "who": "n3xu5", "does": "tested-restore"},
@@ -401,7 +402,7 @@
       ]
     },
     {
-      "quote": "The service is provided as is, without warranties, and we can't be liable for losses from using it, as far as the law allows.",
+      "quote": "We give the service \"as is\". As far as the law permits, we give no warranties. As far as the law permits, we are not liable for losses that come from the use of the service.",
       "says": [
         {"kind": "fact", "not": true, "who": "n3xu5", "does": "gives", "what": ["warranty"], "unless": ["law-gives-more"]},
         {"kind": "fact", "not": true, "who": "n3xu5", "does": "is-liable", "what": ["losses"], "unless": ["law-gives-more"], "lost": "Only a court can say what \"as far as the law allows\" means."}
@@ -409,13 +410,13 @@
     },
     {"quote": "changes", "no_logic": "It is a heading."},
     {
-      "quote": "When these terms change, we'll say so on the front page with the date.",
+      "quote": "When these terms change, we will say so on the front page, with the date.",
       "says": [
         {"kind": "obligation", "who": "n3xu5", "does": "publishes", "what": ["the-change"], "if": ["terms-change"]}
       ]
     },
     {
-      "quote": "Staying after that means you accept the new version; you can always leave instead.",
+      "quote": "If you stay after that, you accept the new version. You can always leave instead.",
       "says": [
         {"kind": "fact", "who": "member", "does": "accepts", "what": ["new-terms"], "if": ["notice-shown", "stays"]},
         {"kind": "permission", "who": "member", "does": "leaves"}

@@ -260,7 +260,7 @@ As long as there are fewer than 50 community voters, a community vote is only **
 
 ## 8. The co-op
 
-n3xu5 is ["a co-op in the making"](https://n3xu5.art/terms). In a co-op, [each member has one vote](https://ica.coop/en/co-operatives-give-people-voice), and the law of its country says which decisions belong to the members. So when the co-op starts:
+n3xu5 [plans to become a co-op](https://n3xu5.art/terms). In a co-op, [each member has one vote](https://ica.coop/en/co-operatives-give-people-voice), and the law of its country says which decisions belong to the members. So when the co-op starts:
 
 - The list of voters is the list of the co-op. It replaces §4, and it is the best answer to "one person, one vote".
 - The co-op must probably know who its members are. That list stays apart from n3xu5: the co-op gives each member one code, and n3xu5 learns no legal name. **A lawyer must say if this is possible.**

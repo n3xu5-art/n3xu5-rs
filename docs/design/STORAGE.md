@@ -105,6 +105,10 @@ examines each file that was on its way. If the file is on the box, the server re
 starts again from the first byte. If the file is not on the box, the server opens the copy in B2 and keeps it. The parts of a file do not continue after a restart, because a second path costs more than the
 data that it saves.
 
+**A change to a row is made only from the state that the mover saw.** A write of a stopped mover can arrive late, and two
+servers can run together for a moment at a restart. Without this rule, a late "remove the copy" can destroy the key after
+the file on the box is gone. A test on GitHub found this on 2026-12-31. B2 was not in use then.
+
 **The way back.** `home = "server"` makes the mover go in the opposite direction, with the same checks. It stops
 before the disk is full. An operator uses this to leave B2.
 

@@ -432,6 +432,50 @@ async fn a_stop_between_the_check_and_the_delete_here_is_finished_later() {
     assert!(download(&b, "bob", id).await.2 == file(1, 1000));
 }
 
+/// What `a_stop_at_any_moment…` met once in many thousand runs, one step after the other: a turn that
+/// saw a file as `copying` is stopped, and its write lands after the file here has gone.
+#[tokio::test]
+async fn a_late_write_of_a_stopped_turn_does_not_lose_the_file() {
+    let b2 = FakeB2::start().await;
+    let b = with_bucket(&b2, "", false).await;
+    let id = upload(&b, "bob", "", &file(1, 1000)).await;
+    turn(&b.state).await.unwrap();
+    // As a stop during the copy left it: in the bucket and here, and not checked yet.
+    let db = b.state.db().await;
+    let key = Key::parse(&key_of(&b, id).await).unwrap();
+    let store = b.state.store().await;
+    let bytes = file(1, 1000);
+    store
+        .put(Namespace::Files, &key, bytes.clone().into())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE remote_objects SET state = 'copying'")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    // Another write holds the database, so this turn's decision to forget the copy has to wait …
+    let mut first = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let stopped = tokio::time::timeout(Duration::from_millis(500), turn(&b.state)).await;
+    assert!(stopped.is_err(), "it waits for the database");
+    // … while the check of the copy is written down, and the file here goes.
+    sqlx::query("UPDATE remote_objects SET state = 'both'")
+        .execute(&mut *first)
+        .await
+        .unwrap();
+    store.delete(Namespace::Files, &key).await.unwrap();
+    first.commit().await.unwrap();
+    // Time for the late write to land.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let (status, _, got) = download(&b, "bob", id).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(got == bytes);
+    turn(&b.state).await.unwrap();
+    assert_eq!(states(&b).await, ["there"]);
+    assert!(download(&b, "bob", id).await.2 == bytes);
+}
+
 #[tokio::test]
 async fn a_damaged_copy_is_found_before_the_file_goes() {
     let b2 = FakeB2::start().await;

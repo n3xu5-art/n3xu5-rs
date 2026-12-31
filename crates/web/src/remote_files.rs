@@ -313,8 +313,9 @@ impl Mover<'_> {
         let here = store
             .head(Namespace::Files, &Key::parse(store_key)?)
             .await?;
+        let was = if checked { "both" } else { "copying" };
         if here.is_some() && (!checked || self.config.home == Home::Server) {
-            self.forget(name).await?;
+            self.forget(name, was).await?;
             return Ok(());
         }
         if here.is_none() && checked {
@@ -329,7 +330,7 @@ impl Mover<'_> {
                 self.leave(name, store_key).await
             }
             Err(e) if here.is_some() && !e.is_the_store() => {
-                self.forget(name).await?;
+                self.forget(name, was).await?;
                 Ok(())
             }
             Err(e) => Err(e.into()),
@@ -476,7 +477,7 @@ impl Mover<'_> {
             Err(e) => Err(e),
         };
         if let Err(e) = copied {
-            self.forget(name.as_str()).await?;
+            self.forget(name.as_str(), "copying").await?;
             return Err(e.into());
         }
         if !self.set(name.as_str(), "copying", "both").await? {
@@ -496,13 +497,16 @@ impl Mover<'_> {
         Ok(())
     }
 
-    /// The bucket's copy isn't wanted, or isn't good. `true` if it was still a file's.
-    async fn forget(&self, name: &str) -> Result<bool, sqlx::Error> {
+    /// The bucket's copy isn't wanted, or isn't good. `true` if the row was still in the state
+    /// `from`, the one this was decided on: once it is `both`, the file here may be gone already, and
+    /// this row holds the only key to it. A late write of a stopped turn lost files that way.
+    async fn forget(&self, name: &str, from: &str) -> Result<bool, sqlx::Error> {
         let r = sqlx::query(
             "UPDATE remote_objects SET state = 'gone', store_key = NULL, sealed_key = NULL
-              WHERE name = ? AND state != 'gone'",
+              WHERE name = ? AND state = ?",
         )
         .bind(name)
+        .bind(from)
         .execute(self.db)
         .await?;
         Ok(r.rows_affected() > 0)
@@ -550,7 +554,7 @@ impl Mover<'_> {
         let at = Key::parse(store_key)?;
         // A restored backup can have it here already, and the bucket no longer.
         if store.head(Namespace::Files, &at).await? == Some(size as u64) {
-            self.forget(name).await?;
+            self.forget(name, "there").await?;
             return Ok(());
         }
         let mut there = self.fetch(name, sealed, size).await?;
@@ -559,7 +563,7 @@ impl Mover<'_> {
             up.write(piece).await?;
         }
         up.finish().await?;
-        if !self.forget(name).await? {
+        if !self.forget(name, "there").await? {
             // The member deleted it while it came back.
             store.delete(Namespace::Files, &at).await?;
         }

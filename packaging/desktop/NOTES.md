@@ -24,7 +24,7 @@ You need a n3xu5 account. Open your mail in a browser one time before you use th
 - Copy and paste with other programs, in each field.
 - See the calendar, and add, change and delete events.
 - Upload files and full folders, download files, and move, rename and delete them. The app can also empty the trash of Drive.
-- Open the folders that others share with you, or that you share, and add, download and change the files in them. To share a folder, use the browser.
+- Open the folders that others share with you, or that you share, and add, download and change the files in them. Share a folder of your own, and choose the people.
 - Large files go in parts. If the connection stops, the app continues where it was. A browser shows a file larger than 96 MB as a folder of parts, so open it with the app.
 - Keep one folder on your computer the same as one folder in Drive, while the app is open. Start with a new, empty folder.
 - The app looks like the website, and it uses the same words.
@@ -40,7 +40,6 @@ The app has these, but the server at n3xu5.art does not have its part yet. Until
 ## What is not there yet
 
 - Sent mail, and drafts.
-- To share a folder, and to choose the people in it.
 - Import of mail from a different service.
 - Emoji, and letters of Chinese, Japanese, Korean, Arabic, Hebrew and Indic languages. They show as empty boxes, but the app keeps them.
 

@@ -7,16 +7,17 @@ use egui::{
     vec2,
 };
 use n3xu5_core::words::{self, size};
-use n3xu5_member::{Gone, Item};
+use n3xu5_member::{Gone, Item, Person};
 
 use super::{dim, entered, field, focus_first, line, line_to, main_button, row, search};
-use crate::app::{App, Naming, shown_name};
+use crate::app::{App, Naming, Of, shown_name};
 use crate::look;
 use crate::work::Ask;
 
 pub fn new_folder(app: &mut App) {
     if !app.files.in_trash && !lists_shares(app) {
         app.files.naming = Some(Naming {
+            share: None,
             item: None,
             name: String::new(),
         });
@@ -51,6 +52,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             app.upload(app.share(), paths, app.tree().1);
         }
     }
+    people(app, ui);
+    parting(app, ui);
     naming(app, ui);
     moving(app, ui);
     purging(app, ui);
@@ -259,6 +262,12 @@ fn way(app: &mut App, ui: &mut Ui) {
             ui.strong(words::TRASH);
         } else if shared {
             ui.add_space(12.0);
+            let open = app.files.shared.as_ref().and_then(|s| s.open.clone());
+            if ui.link(words::PEOPLE).clicked()
+                && let Some(share) = open
+            {
+                app.open_people(Of::Share(share));
+            }
             let link = ui.link(words::TRASH);
             ui.ctx().accesskit_node_builder(link.id, |node| {
                 node.set_label("trash of this shared folder");
@@ -289,7 +298,15 @@ struct Line {
     day: String,
 }
 
+/// What to do with a shared folder.
+enum To {
+    People,
+    Rename,
+    Part,
+}
+
 enum Do {
+    Share(Item, String),
     Open(Item),
     Download(Item),
     Rename(Item, String),
@@ -308,21 +325,44 @@ fn shares(app: &mut App, ui: &mut Ui) {
     };
     let find = app.files.find.trim().to_lowercase();
     all.retain(|s| shown_name(&s.name).to_lowercase().contains(&find));
-    let mut open = None;
+    let (mut open, mut what) = (None, None);
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         for s in &all {
             let whose = if s.owner { "yours" } else { "shared with you" };
             let name = shown_name(&s.name);
-            let r = row(ui, HEIGHT, false, &format!("Folder. {name}. {whose}"));
-            let rect = r.rect.shrink2(vec2(8.0, 8.0));
-            icon(ui, rect.left_center() + vec2(9.0, 0.0), true);
-            let at = rect.min + vec2(28.0, 0.0);
-            line(ui, at, rect.width() - 168.0, RichText::new(name));
-            line_to(ui, rect.right_top(), 130.0, dim(ui, whose));
-            if r.on_hover_text("Opens the folder").clicked() {
-                open = Some(s.clone());
-            }
+            ui.horizontal(|ui| {
+                ui.allocate_ui(vec2(ui.available_width() - menu(false), HEIGHT), |ui| {
+                    let r = row(ui, HEIGHT, false, &format!("Folder. {name}. {whose}"));
+                    let rect = r.rect.shrink2(vec2(8.0, 8.0));
+                    icon(ui, rect.left_center() + vec2(9.0, 0.0), true);
+                    let at = rect.min + vec2(28.0, 0.0);
+                    line(ui, at, rect.width() - 168.0, RichText::new(&name));
+                    line_to(ui, rect.right_top(), 130.0, dim(ui, whose));
+                    if r.on_hover_text("Opens the folder").clicked() {
+                        open = Some(s.clone());
+                    }
+                });
+                let more = ui.menu_button("more", |ui| {
+                    if ui.button(words::PEOPLE).clicked() {
+                        what = Some((s.clone(), To::People));
+                    }
+                    if s.owner && ui.button(words::RENAME).clicked() {
+                        what = Some((s.clone(), To::Rename));
+                    }
+                    let part = if s.owner {
+                        words::DELETE_FOR_EVERYONE
+                    } else {
+                        words::LEAVE
+                    };
+                    if ui.button(part).clicked() {
+                        what = Some((s.clone(), To::Part));
+                    }
+                });
+                ui.ctx().accesskit_node_builder(more.response.id, |node| {
+                    node.set_label(format!("actions for {name}"));
+                });
+            });
         }
         if all.is_empty() {
             ui.add_space(24.0);
@@ -335,12 +375,20 @@ fn shares(app: &mut App, ui: &mut Ui) {
                 },
             ));
         }
-        ui.add_space(8.0);
-        // Sharing makes keys for other people: that part is in the browser.
-        if ui.button("share files in the browser").clicked() {
-            app.ask(Ask::Page("/drive#shared"));
-        }
     });
+    match what {
+        Some((share, To::People)) => app.open_people(Of::Share(share)),
+        Some((share, To::Rename)) => {
+            app.files.naming = Some(Naming {
+                share: Some(share.id),
+                item: None,
+                name: share.name.unwrap_or_default(),
+            });
+            app.focus = true;
+        }
+        Some((share, To::Part)) => app.files.parting = Some(share),
+        None => {}
+    }
     if open.is_some() {
         app.open_shared(open);
     }
@@ -390,12 +438,13 @@ fn list(app: &mut App, ui: &mut Ui) {
         .collect();
     heads(ui, app.files.in_trash);
     let mut what = None;
+    let mine = app.share().is_none();
     ui.spacing_mut().item_spacing.y = 2.0;
     ScrollArea::vertical()
         .auto_shrink(false)
         .show_rows(ui, HEIGHT, lines.len(), |ui, range| {
             for l in &lines[range] {
-                what = file_row(ui, l, app.files.in_trash).or(what.take());
+                what = file_row(ui, l, app.files.in_trash, mine).or(what.take());
             }
         });
     match what {
@@ -408,11 +457,13 @@ fn list(app: &mut App, ui: &mut Ui) {
         }
         Some(Do::Rename(item, name)) => {
             app.files.naming = Some(Naming {
+                share: None,
                 item: Some(item),
                 name,
             });
             app.focus = true;
         }
+        Some(Do::Share(item, name)) => app.open_people(Of::Item(item, name)),
         Some(Do::Move(item)) => app.files.moving = Some(item),
         Some(Do::Trash(item)) => app.ask_here(Ask::Trash(item)),
         Some(Do::Restore(item)) => app.ask_here(Ask::Restore(item)),
@@ -433,7 +484,7 @@ fn heads(ui: &mut Ui, in_trash: bool) {
     line_to(ui, rect.right_top(), SIZES - 8.0, size);
 }
 
-fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
+fn file_row(ui: &mut Ui, l: &Line, in_trash: bool, mine: bool) -> Option<Do> {
     let mut what = None;
     let folder = l.folder;
     let kind = if folder { "Folder" } else { "File" };
@@ -474,6 +525,9 @@ fn file_row(ui: &mut Ui, l: &Line, in_trash: bool) -> Option<Do> {
         let more = ui.menu_button("more", |ui| {
             if !folder && ui.button(words::DOWNLOAD).clicked() {
                 what = Some(Do::Download(l.item));
+            }
+            if mine && ui.button(words::SHARE).clicked() {
+                what = Some(Do::Share(l.item, l.name.clone()));
             }
             if ui.button(words::RENAME).clicked() {
                 what = Some(Do::Rename(l.item, l.name.clone()));
@@ -532,6 +586,174 @@ pub fn dragged_in(ui: &mut Ui, says: &str) -> Vec<PathBuf> {
     paths
 }
 
+/// Who can open a shared folder, or who shall open what the member shares now.
+fn people(app: &mut App, ui: &mut Ui) {
+    let Some(mut p) = app.files.people.take() else {
+        return;
+    };
+    enum Next {
+        Find,
+        LetIn,
+        Out(Person),
+    }
+    let (title, owner) = match &p.of {
+        Of::Item(_, name) => (format!("Share {name}"), true),
+        Of::Share(s) => ("People with access".to_string(), s.owner),
+    };
+    let busy = app.busy();
+    let (mut next, mut close) = (None, false);
+    let modal = Modal::new(Id::unique("people")).show(ui.ctx(), |ui| {
+        ui.set_width(400.0);
+        ui.heading(title);
+        if let Some(who) = &p.out {
+            ui.label(format!(
+                "Take {} out? They keep what they saved, but they cannot read what comes next.",
+                who.handle
+            ));
+            ui.horizontal(|ui| {
+                if main_button(ui, "keep them").clicked() {
+                    close = true;
+                }
+                let out = ui.add_enabled(!busy, Button::new("take them out"));
+                if out.clicked() {
+                    next = Some(Next::Out(who.clone()));
+                }
+            });
+            return;
+        }
+        match (&p.of, &p.now) {
+            (Of::Item(..), _) => {
+                ui.label(dim(
+                    ui,
+                    "It moves to your shared files. Only you and these people can read it.",
+                ));
+            }
+            (Of::Share(_), None) => {
+                ui.label(dim(ui, "The list is on its way."));
+            }
+            (Of::Share(_), Some(now)) => {
+                let mut out = None;
+                ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                    for who in now {
+                        ui.horizontal(|ui| {
+                            let role = if who.owner { " (owner)" } else { "" };
+                            ui.strong(format!("{}{role}", who.handle));
+                            if owner && !who.owner {
+                                let r = ui.button(words::REMOVE);
+                                ui.ctx().accesskit_node_builder(r.id, |node| {
+                                    node.set_label(format!("remove {}", who.handle));
+                                });
+                                if r.clicked() {
+                                    out = Some(who.clone());
+                                }
+                            }
+                        });
+                        ui.label(dim(ui, key_of(who)));
+                    }
+                });
+                p.out = out;
+            }
+        }
+        if let Some(found) = &p.found {
+            for who in found {
+                ui.strong(&who.handle);
+                ui.label(dim(ui, key_of(who)));
+            }
+            ui.label(
+                "To be sure that nobody else reads it, compare the key with this person in a call.",
+            );
+        } else if owner {
+            let r = field(
+                ui,
+                "names of members, with commas between them",
+                &mut p.typed,
+            );
+            focus_first(&mut app.focus, &r);
+            if entered(ui, &r) {
+                next = Some(Next::Find);
+            }
+        }
+        ui.horizontal(|ui| {
+            if owner {
+                let (says, then) = match (&p.found, &p.of) {
+                    (None, _) => ("find them", Next::Find),
+                    (Some(_), Of::Item(..)) => (words::SHARE, Next::LetIn),
+                    (Some(_), Of::Share(_)) => ("let them in", Next::LetIn),
+                };
+                if ui
+                    .add_enabled_ui(!busy, |ui| main_button(ui, says))
+                    .inner
+                    .clicked()
+                {
+                    next = Some(then);
+                }
+            }
+            let done = matches!(p.of, Of::Share(_)) && p.found.is_none();
+            let back = if done { "close" } else { words::CANCEL };
+            close |= ui.button(back).clicked();
+        });
+    });
+    // Back from the question to the list, and from the list to the files.
+    close |= modal.should_close();
+    if !close || p.out.take().is_some() || p.found.take().is_some() {
+        app.files.people = Some(p);
+    }
+    match next {
+        Some(Next::Find) => app.find_people(),
+        Some(Next::LetIn) => app.let_in(),
+        Some(Next::Out(who)) => app.take_out(who),
+        None => {}
+    }
+}
+
+/// The fingerprint of somebody's key, in groups that a person can read aloud.
+fn key_of(who: &Person) -> String {
+    let Some(all) = &who.fingerprint else {
+        return "The app cannot read their key.".to_string();
+    };
+    let digits: Vec<char> = all.chars().collect();
+    let groups: Vec<String> = digits.chunks(4).map(|c| c.iter().collect()).collect();
+    format!("key {}", groups.join(" "))
+}
+
+fn parting(app: &mut App, ui: &mut Ui) {
+    let Some(share) = app.files.parting.clone() else {
+        return;
+    };
+    let name = shown_name(&share.name);
+    let (title, says, button, ask) = if share.owner {
+        (
+            format!("Delete {name} for everyone?"),
+            "Everything in it goes, for everyone. You cannot undo it.",
+            words::DELETE_FOR_EVERYONE,
+            Ask::DeleteShare,
+        )
+    } else {
+        (
+            format!("Leave {name}?"),
+            "You cannot open it after that.",
+            words::LEAVE,
+            Ask::LeaveShare,
+        )
+    };
+    let mut close = false;
+    let modal = Modal::new(Id::unique("parting")).show(ui.ctx(), |ui| {
+        ui.set_width(380.0);
+        ui.heading(title);
+        ui.label(says);
+        ui.horizontal(|ui| {
+            close = main_button(ui, "keep it").clicked();
+            if ui.button(button).clicked() {
+                app.ask(ask.within(Some(share.id)));
+                close = true;
+            }
+        });
+    });
+    if close || modal.should_close() {
+        app.files.parting = None;
+    }
+}
+
 fn purging(app: &mut App, ui: &mut Ui) {
     let Some(what) = app.files.purging.clone() else {
         return;
@@ -572,9 +794,9 @@ fn naming(app: &mut App, ui: &mut Ui) {
     let Some(mut n) = app.files.naming.take() else {
         return;
     };
-    let (title, button) = match n.item {
-        None => (words::NEW_FOLDER, "make it"),
-        Some(_) => (words::RENAME, words::RENAME),
+    let (title, button) = match (n.item, n.share) {
+        (None, None) => (words::NEW_FOLDER, "make it"),
+        _ => (words::RENAME, words::RENAME),
     };
     let (mut done, mut keep) = (false, true);
     let modal = Modal::new(Id::unique("naming")).show(ui.ctx(), |ui| {

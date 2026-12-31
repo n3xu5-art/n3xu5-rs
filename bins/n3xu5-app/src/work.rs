@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Going, Gone, Item, Keep, Kept,
-    Letter, MailAct, MailFolder, Member, MemberError, Onto, Opened, Progress, Settings, Share,
-    SignIn, Synced, Unlocked, WHOLE, open_in_browser, safe_file_name, write_new_file,
+    Letter, MailAct, MailFolder, Member, MemberError, Onto, Opened, Person, Progress, Settings,
+    Share, SharedNow, SignIn, Synced, Unlocked, WHOLE, open_in_browser, safe_file_name,
+    write_new_file,
 };
 use n3xu5_release::{Site, Trust};
 
@@ -65,7 +66,19 @@ pub enum Ask {
     Download(File, Arc<Progress>),
     /// The folders that several members share.
     Shares,
-    /// One of the asks about files, for the shared folder with this number.
+    /// Members by their names, to give them a key.
+    FindPeople(Vec<String>),
+    /// Move something of the member's own into a new shared folder for these people.
+    ShareItem(Item, Vec<Person>, Arc<Progress>),
+    /// In a shared folder: who can open it, let these in, take this one out and nobody but these stay.
+    People,
+    AddPeople(Vec<Person>),
+    RemovePerson(Person, Vec<Person>),
+    /// The shared folder itself: a new name, leave it, or delete it for everybody.
+    NameShare(String),
+    LeaveShare,
+    DeleteShare,
+    /// One of the asks about files or people, for the shared folder with this number.
     InShare(i64, Box<Ask>),
     /// A folder on this computer to hold what this one in Drive holds.
     ChooseSync(Option<i64>),
@@ -135,6 +148,11 @@ pub enum Answer {
         encrypted: bool,
     },
     Shares(Vec<Share>),
+    People(Vec<Person>),
+    PeopleChanged,
+    Shared(SharedNow),
+    /// The list of the shared folders is different now.
+    SharesChanged,
     Drive(Drive),
     /// Something in the Drive changed: look again.
     DriveChanged,
@@ -348,6 +366,28 @@ impl Shared {
         let share = || open.share(id);
         match ask {
             Ask::Drive => return Ok(Answer::Drive(share()?.drive()?)),
+            Ask::People => return Ok(Answer::People(share()?.people()?)),
+            Ask::AddPeople(people) => {
+                let share = share()?;
+                people.iter().try_for_each(|p| share.add(p))?;
+                return Ok(Answer::PeopleChanged);
+            }
+            Ask::RemovePerson(who, seen) => {
+                share()?.remove(who.id, seen)?;
+                return Ok(Answer::PeopleChanged);
+            }
+            Ask::NameShare(name) => {
+                share()?.call_it(name)?;
+                return Ok(Answer::SharesChanged);
+            }
+            Ask::LeaveShare => {
+                share()?.leave()?;
+                return Ok(Answer::SharesChanged);
+            }
+            Ask::DeleteShare => {
+                share()?.delete()?;
+                return Ok(Answer::SharesChanged);
+            }
             Ask::Download(file, progress) => {
                 let saved = share()?.save_into(file, &downloads()?, progress)?;
                 return Ok(Answer::Saved(saved));
@@ -538,6 +578,16 @@ impl Shared {
             }
             Ask::Shares => Answer::Shares(self.open()?.shares()?),
             Ask::InShare(id, ask) => self.in_share(*id, ask)?,
+            Ask::FindPeople(names) => Answer::People(self.open()?.find_people(names)?),
+            Ask::ShareItem(item, people, progress) => {
+                Answer::Shared(self.open()?.share_item(*item, people, progress)?)
+            }
+            Ask::People
+            | Ask::AddPeople(_)
+            | Ask::RemovePerson(..)
+            | Ask::NameShare(_)
+            | Ask::LeaveShare
+            | Ask::DeleteShare => Answer::Nothing,
             Ask::StartSync(root, folder) => {
                 if home().is_some_and(|h| h == *root) {
                     return Err(Trouble::Said(

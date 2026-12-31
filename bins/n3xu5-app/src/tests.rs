@@ -12,10 +12,10 @@ use jiff::civil::{Date, Weekday, date, time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Calendar, Drive, Event, File, Folder, Going, Gone, Happening, Item, Kept, Letter, MailAct,
-    MailFolder, Onto, Opened, Settings, Share, Synced, seconds,
+    MailFolder, Onto, Opened, Person, Settings, Share, SharedNow, Synced, seconds,
 };
 
-use crate::app::{App, Screen, Tab, time_of};
+use crate::app::{App, Of, Screen, Tab, time_of};
 use crate::look;
 use crate::view;
 use crate::work::{Answer, Ask, Reply, Trouble, Work};
@@ -973,6 +973,160 @@ fn what_changes_in_a_shared_folder_changes_there_and_nowhere_else() {
     press(&mut w, "my drive");
     press(&mut w, "undo");
     assert_eq!(names(&asked(&mut w)), names(&[here(Ask::Restore(item))]));
+}
+
+fn person(id: i64, handle: &str, owner: bool) -> Person {
+    Person {
+        id,
+        handle: handle.to_string(),
+        owner,
+        fingerprint: Some("0123456789ABCDEF".to_string()),
+        key: String::new(),
+    }
+}
+
+#[test]
+fn something_is_shared_only_after_a_look_at_the_keys() {
+    let mut w = home();
+    tab(&mut w, Tab::Files);
+    press(&mut w, "actions for photos");
+    press(&mut w, "share");
+    assert!(says(&w, "Share photos") && says(&w, "Only you and these people"));
+    press(&mut w, "find them");
+    assert!(asked(&mut w).is_empty() && says(&w, "Enter the name of a member"));
+    type_in(
+        &mut w,
+        "names of members, with commas between them",
+        "@rosa, tom,rosa ",
+    );
+    press(&mut w, "find them");
+    let names_asked = ["rosa".to_string(), "tom".to_string()].to_vec();
+    let find = Ask::FindPeople(names_asked);
+    assert_eq!(names(&asked(&mut w)), names(std::slice::from_ref(&find)));
+    // A name that is not there: the window stays, with what was typed.
+    refuse(
+        &mut w,
+        find.clone(),
+        Trouble::Said("cannot find tom".to_string()),
+    );
+    assert!(says(&w, "cannot find tom"));
+    assert_eq!(
+        w.state().files.people.as_ref().unwrap().typed,
+        "@rosa, tom,rosa "
+    );
+
+    let found = vec![person(3, "rosa", false), person(4, "tom", false)];
+    answer(&mut w, find, Answer::People(found.clone()));
+    assert!(asked(&mut w).is_empty(), "nobody has a key yet");
+    assert!(says(&w, "rosa") && says(&w, "key ") && says(&w, "in a call"));
+    press(&mut w, "share");
+    let go = asked(&mut w).remove(0);
+    let Ask::ShareItem(Item::Folder(1), people, _) = &go else {
+        panic!("{go:?}");
+    };
+    assert_eq!(*people, found);
+    assert!(w.state().files.people.is_none());
+    assert_eq!(w.state().files.transfers.len(), 1);
+    let done = SharedNow {
+        id: 9,
+        trashed: true,
+    };
+    answer(&mut w, go, Answer::Shared(done));
+    assert!(w.state().files.transfers.is_empty());
+    assert!(says(&w, "photos is in your shared files"));
+    assert_eq!(names(&asked(&mut w)), ["Drive"]);
+}
+
+#[test]
+fn people_come_in_and_go_out() {
+    let here = |ask: Ask| ask.within(Some(7));
+    let mut w = choir();
+    // She is not the owner: she can look, and no more.
+    press(&mut w, "people");
+    assert_eq!(names(&asked(&mut w)), names(&[here(Ask::People)]));
+    let now = vec![person(1, "nova", true), person(3, "rosa", false)];
+    answer(&mut w, here(Ask::People), Answer::People(now.clone()));
+    assert!(says(&w, "nova (owner)") && says(&w, "rosa"));
+    assert!(w.query_by_label("remove rosa").is_none() && w.query_by_label("find them").is_none());
+    press(&mut w, "close");
+    assert!(w.state().files.people.is_none());
+
+    let mine = Share {
+        id: 7,
+        name: Some("The choir".to_string()),
+        owner: true,
+    };
+    w.state_mut().open_people(Of::Share(mine));
+    settle(&mut w);
+    asked(&mut w);
+    // A list for a different folder is not for this window.
+    answer(&mut w, Ask::People.within(Some(8)), Answer::People(vec![]));
+    assert!(says(&w, "on its way"));
+    answer(&mut w, here(Ask::People), Answer::People(now.clone()));
+    assert!(w.query_by_label("remove nova").is_none(), "the owner stays");
+    press(&mut w, "remove rosa");
+    assert!(asked(&mut w).is_empty() && says(&w, "cannot read what comes next"));
+    press(&mut w, "keep them");
+    assert!(says(&w, "nova (owner)"), "back to the list");
+    press(&mut w, "remove rosa");
+    press(&mut w, "take them out");
+    // The new key goes only to those who were on screen.
+    let out = here(Ask::RemovePerson(now[1].clone(), now.clone()));
+    assert_eq!(names(&asked(&mut w)), names(std::slice::from_ref(&out)));
+    answer(&mut w, out, Answer::PeopleChanged);
+    assert!(says(&w, "rosa is out"));
+    assert_eq!(names(&asked(&mut w)), names(&[here(Ask::People)]));
+    answer(&mut w, here(Ask::People), Answer::People(now[..1].to_vec()));
+
+    type_in(&mut w, "names of members, with commas between them", "tom");
+    press(&mut w, "find them");
+    let find = asked(&mut w).remove(0);
+    let tom = vec![person(4, "tom", false)];
+    answer(&mut w, find, Answer::People(tom.clone()));
+    press(&mut w, "let them in");
+    let into = here(Ask::AddPeople(tom));
+    assert_eq!(names(&asked(&mut w)), names(std::slice::from_ref(&into)));
+    answer(&mut w, into, Answer::PeopleChanged);
+    assert!(says(&w, "tom can open this folder now."));
+}
+
+#[test]
+fn a_shared_folder_gets_a_name_or_an_end() {
+    let mut w = choir();
+    let both = |owner| Share {
+        id: 7,
+        name: Some("The choir".to_string()),
+        owner,
+    };
+    for (owner, part, ask) in [
+        (true, "delete for everyone", Ask::DeleteShare),
+        (false, "leave", Ask::LeaveShare),
+    ] {
+        w.state_mut().open_shared(None);
+        settle(&mut w);
+        asked(&mut w);
+        answer(&mut w, Ask::Shares, Answer::Shares(vec![both(owner)]));
+        press(&mut w, "actions for The choir");
+        assert_eq!(w.query_by_label("rename").is_some(), owner);
+        press(&mut w, part);
+        assert!(asked(&mut w).is_empty(), "it asks first");
+        press(&mut w, "keep it");
+        assert!(asked(&mut w).is_empty());
+        press(&mut w, "actions for The choir");
+        press(&mut w, part);
+        press(&mut w, part);
+        let ask = ask.within(Some(7));
+        assert_eq!(names(&asked(&mut w)), names(std::slice::from_ref(&ask)));
+        answer(&mut w, ask, Answer::SharesChanged);
+        assert_eq!(names(&asked(&mut w)), ["Shares"]);
+    }
+    answer(&mut w, Ask::Shares, Answer::Shares(vec![both(true)]));
+    press(&mut w, "actions for The choir");
+    press(&mut w, "rename");
+    w.state_mut().files.naming.as_mut().unwrap().name = "Choir 2027".to_string();
+    press(&mut w, "rename");
+    let call = Ask::NameShare("Choir 2027".to_string()).within(Some(7));
+    assert_eq!(names(&asked(&mut w)), names(&[call]));
 }
 
 #[test]

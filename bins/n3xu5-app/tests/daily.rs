@@ -8,6 +8,8 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Calendar, Endpoints, Event, Gone, Item, Keep, Kept, MailAct, MailFolder, Member, MemberError,
@@ -108,12 +110,15 @@ fn a_day_of_mail_files_and_calendar() {
     assert!(no.to_string().contains("96 MB"), "{no}");
     // Out of the folder: nothing of it shows, whatever the window still has.
     let choir = me.shares().unwrap().remove(0).id;
-    runtime.block_on(async {
-        let out = sqlx::query("DELETE FROM key_group_members WHERE user_id = ?");
-        let out = out.bind(me.member().id());
-        out.execute(&state.db().await).await.unwrap();
-    });
+    let old = me.share(choir).unwrap();
+    assert!(old.delete().is_err(), "only its owner can delete it");
+    old.leave().unwrap();
+    assert!(old.drive().is_err());
     assert!(me.shares().unwrap().is_empty() && me.share(choir).is_err());
+    runtime.block_on(async {
+        let db = state.db().await;
+        people(&me, &db).await;
+    });
     calendar(&me);
     // A calendar of others: one that she may add to, and one that she may only read.
     assert!(me.calendars().unwrap().is_empty());
@@ -217,6 +222,147 @@ fn mail(me: &Unlocked) {
     let own = format!("{}@example.test", server::HANDLE);
     assert!(me.member().can_encrypt(&own).unwrap());
     assert!(me.member().can_encrypt("not an address").is_err());
+}
+
+/// To share makes keys for others: they open what they should, and nothing after they are out.
+async fn people(me: &Unlocked, db: &sqlx::SqlitePool) {
+    let mut others = Vec::new();
+    let handles: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, handle FROM users WHERE id != ? ORDER BY id LIMIT 2")
+            .bind(me.member().id())
+            .fetch_all(db)
+            .await
+            .unwrap();
+    for (id, handle) in handles {
+        let (secret, public) = server::keypair().unwrap();
+        let set = sqlx::query("UPDATE users SET data_pubkey = ? WHERE id = ?");
+        set.bind(&public).bind(id).execute(db).await.unwrap();
+        let secret = n3xu5_pgp::SecretCert::from_armored(&secret).unwrap();
+        others.push((id, handle, secret));
+    }
+    // The key of a folder with this version, as one of them opens it.
+    let key = async |who: usize, group: i64, version: i64| -> Option<[u8; 32]> {
+        let sql =
+            "SELECT wrapped FROM group_keys WHERE group_id = ? AND version = ? AND user_id = ?";
+        let locked: Option<String> = sqlx::query_scalar(sql)
+            .bind(group)
+            .bind(version)
+            .bind(others[who].0)
+            .fetch_optional(db)
+            .await
+            .unwrap();
+        let raw = n3xu5_pgp::decrypt_binary(locked?.as_bytes(), &others[who].2, "").unwrap();
+        Some(raw.try_into().unwrap())
+    };
+    let name_of = async |group: i64| -> Vec<u8> {
+        let sql = "SELECT name_ct FROM groups WHERE id = ?";
+        let sealed: String = sqlx::query_scalar(sql)
+            .bind(group)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        URL_SAFE_NO_PAD.decode(sealed).unwrap()
+    };
+    let opens =
+        |k: &[u8; 32], sealed: &[u8]| n3xu5_client::open_blob(k, sealed).ok().map(|b| b.to_vec());
+    let handles = |all: &[usize]| all.iter().map(|i| others[*i].1.clone()).collect::<Vec<_>>();
+
+    let (first, second) = tokio::task::block_in_place(|| {
+        let both = me.find_people(&handles(&[0, 1])).unwrap();
+        for (found, (id, handle, secret)) in both.iter().zip(&others) {
+            assert_eq!((found.id, &found.handle), (*id, handle));
+            assert_eq!(found.fingerprint, Some(secret.public().fingerprint()));
+        }
+        for wrong in ["nobody-has-this", "a&handle=b", "../me", "é"] {
+            let no = me.find_people(&[wrong.to_string()]).unwrap_err();
+            assert!(no.to_string().contains(wrong), "{no}");
+        }
+        (both[0].clone(), both[1].clone())
+    });
+
+    let progress = Arc::new(Progress::default());
+    let (tour, group) = tokio::task::block_in_place(|| {
+        let tour = me.new_folder("Tour", None).unwrap();
+        let inside = me.new_folder("Papers", Some(tour)).unwrap();
+        me.upload("van.txt", b"blue", Some(inside), &progress)
+            .unwrap();
+        let gone = me.upload("old.txt", b"x", Some(tour), &progress).unwrap();
+        me.trash(Item::File(gone)).unwrap();
+        let item = Item::Folder(tour);
+        let before = me.drive().unwrap();
+
+        // It stops, and nothing changed: alone, two times the same person, or on her word.
+        let stopped = Arc::new(Progress::default());
+        stopped.stop();
+        let twice = [first.clone(), first.clone()];
+        let one = std::slice::from_ref(&first);
+        for (people, progress) in [(&[][..], &progress), (&twice, &progress), (one, &stopped)] {
+            assert!(me.share_item(item, people, progress).is_err());
+            assert!(me.shares().unwrap().is_empty());
+            assert_eq!(me.drive().unwrap(), before);
+        }
+
+        let done = me.share_item(item, one, &progress).unwrap();
+        assert!(done.trashed);
+        let mine = me.drive().unwrap();
+        assert!(mine.folders.iter().any(|f| f.id == tour && f.trashed));
+        (item, done.id)
+    });
+    let shares = tokio::task::block_in_place(|| {
+        let shares = me.shares().unwrap();
+        let shared = me.share(group).unwrap();
+        let there = shared.drive().unwrap();
+        assert_eq!(there.folders.len(), 1);
+        let file = &there.files[0];
+        assert_eq!(
+            (there.files.len(), file.name.as_deref()),
+            (1, Some("van.txt"))
+        );
+        assert_eq!(file.folder, Some(there.folders[0].id));
+        let dir = std::env::temp_dir().join(format!("n3xu5-tour-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = shared.save_into(file, &dir, &progress).unwrap();
+        assert_eq!(std::fs::read(at).unwrap(), b"blue");
+        std::fs::remove_dir_all(dir).unwrap();
+        me.restore(tour).unwrap();
+        shares
+    });
+    assert_eq!((shares.len(), shares[0].name.as_deref()), (1, Some("Tour")));
+    assert!(shares[0].owner);
+    let old = key(0, group, 1).await.unwrap();
+    assert_eq!(opens(&old, &name_of(group).await).unwrap(), b"Tour");
+    assert!(key(1, group, 1).await.is_none());
+
+    // Somebody comes in, and somebody goes out.
+    tokio::task::block_in_place(|| {
+        let shared = me.share(group).unwrap();
+        let before = shared.people().unwrap();
+        assert_eq!(before.len(), 2);
+        assert!(before.iter().all(|p| p.fingerprint.is_some()));
+        shared.add(&second).unwrap();
+        assert!(shared.add(&second).is_err());
+        // The list that she saw does not have the second one: no new key for people not seen.
+        let no = shared.remove(first.id, &before).unwrap_err().to_string();
+        assert!(no.contains("different now"), "{no}");
+        assert_eq!(shared.people().unwrap().len(), 3);
+        shared.remove(first.id, &shared.people().unwrap()).unwrap();
+        me.share(group).unwrap().call_it("Tour 2").unwrap();
+    });
+    assert!(key(0, group, 1).await.is_none() && key(0, group, 2).await.is_none());
+    let new = key(1, group, 2).await.unwrap();
+    assert_eq!(opens(&new, &name_of(group).await).unwrap(), b"Tour 2");
+    assert_eq!(opens(&old, &name_of(group).await), None);
+    assert_eq!(
+        key(1, group, 1).await,
+        Some(old),
+        "what was there stays readable"
+    );
+    tokio::task::block_in_place(|| {
+        let shared = me.share(group).unwrap();
+        assert!(shared.leave().is_err(), "its owner deletes it");
+        shared.delete().unwrap();
+        assert!(me.shares().unwrap().is_empty());
+    });
 }
 
 fn shared_files(me: &Unlocked, dir: &std::path::Path) {

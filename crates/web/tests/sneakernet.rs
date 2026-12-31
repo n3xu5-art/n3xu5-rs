@@ -61,7 +61,7 @@ async fn the_guide_is_open_to_anyone_and_the_drop_is_for_members() {
         assert!(guide.body.contains(words), "{words}");
     }
     let drop = guest.get("/sneakernet/drop").await;
-    assert!(!drop.body.contains("Leave them here"), "{}", drop.body);
+    assert!(!drop.body.contains("leave them here"), "{}", drop.body);
     let (_, headers, _) = guest.get_bytes("/sneakernet/drop.tar").await;
     assert_ne!(
         headers

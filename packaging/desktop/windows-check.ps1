@@ -28,13 +28,13 @@ foreach ($i in 1..30) {
   $Window = [System.Windows.Automation.AutomationElement]::FromHandle($App.MainWindowHandle)
   $All = $Window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)
   $Said = @($All | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
-  if ($Said -contains 'Sign in') { break }
+  if ($Said -contains 'sign in') { break }
 }
 $Screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $Picture = [System.Drawing.Bitmap]::new($Screen.Width, $Screen.Height)
 [System.Drawing.Graphics]::FromImage($Picture).CopyFromScreen(0, 0, 0, 0, $Picture.Size)
 $Picture.Save((Join-Path $Pictures 'windows.png'))
 Write-Output "The window says: $($Said -join ' | ')"
-if ($Said -notcontains 'Sign in') { throw 'the window does not say Sign in' }
+if ($Said -notcontains 'sign in') { throw 'the window does not say sign in' }
 Stop-Process $App
 Write-Output 'ok: n3xu5 installed and opened'

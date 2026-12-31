@@ -10,7 +10,7 @@
   {% for (name, label, checked) in methods %}<label><input type="checkbox" name="{{ name }}"{% if *checked %} checked{% endif %}> {{ label }}</label>{% endfor %}
   </fieldset>
   <p class="fine">Allowing none means a member who forgets their password can't get back in at all. That can be right for a project holding something valuable; say so to its members.</p>
-  <button type="submit">Save</button>
+  <button type="submit">save</button>
 </form>
 <p><a href="/security">Back</a></p>
 {% endblock %}

@@ -24,10 +24,10 @@
 <h2>New site</h2>
 <form method="post" action="/oidc/authorize">
   {% include "idp/site_pick_fields.html" %}
-  <label for="new_site">Name</label>
+  <label for="new_site">name</label>
   <input id="new_site" name="new_site" required maxlength="32" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" autocapitalize="none" spellcheck="false" aria-describedby="new_site_hint">
   <p class="fine" id="new_site_hint">Lowercase letters, digits and hyphens. It becomes part of the site's address.</p>
-  <button type="submit">Make it and continue</button>
+  <button type="submit">make it and continue</button>
 </form>
 {% endif %}
 <p class="fine">It will send you back to <code>{{ p.redirect_uri }}</code>. If that isn't the app you came from, don't continue.</p>

@@ -315,3 +315,25 @@ async fn the_page_needs_a_session() {
         "{page}"
     );
 }
+
+/// A size reads the same in the browser as in the app, which uses the Rust one.
+#[test]
+fn a_size_reads_the_same_in_the_scripts() {
+    let sizes: Vec<i64> = (0..46)
+        .flat_map(|n| [-1, 0, 1].map(|by| (1_i64 << n) + by))
+        .chain([
+            999,
+            248_000,
+            1_048_063,
+            1_048_064,
+            12_300_000,
+            1_073_689_395,
+            2_000_000_000_000,
+        ])
+        .collect();
+    let script = "return a.sizes.map(t.size)";
+    let args = serde_json::json!({ "sizes": sizes });
+    let theirs = common::node::browser("shared.mjs", script, &args, "UTC");
+    let ours: Vec<String> = sizes.iter().map(|&b| n3xu5_core::words::size(b)).collect();
+    assert_eq!(theirs, serde_json::json!(ours));
+}

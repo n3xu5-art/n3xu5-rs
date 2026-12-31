@@ -128,7 +128,8 @@ The gate has some smaller checks too. `just` shows all commands, and the line `c
    - `Cycle:` with `nigredo` (new work), `albedo` (criticism and corrections), `rubedo` (other people use it), `exit` or `upkeep`
      (maintenance). If you do not know, write `upkeep`.
    - `Deploy review:` with the risk for the live server, or `nothing to weigh`.
-8. GitHub runs the same checks, but not `just scenarios`. Merge only when all checks of the last commit are green. A maintainer merges.
+8. GitHub runs the same checks, but not `just scenarios`. It also uses the website in Firefox and Chrome. The first lines of
+   `scripts/browser.mjs` tell how to do that on your computer. Merge only when all checks of the last commit are green. A maintainer merges.
 
 A merge does not change the live server. [`operate.md`](operate.md) tells how a new version gets there.
 

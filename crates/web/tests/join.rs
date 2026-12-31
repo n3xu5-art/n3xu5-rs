@@ -312,7 +312,7 @@ async fn open_sign_up_makes_plain_members_and_invites_still_make_crew() {
     let mut idp = Client::on(&state);
     let page = idp.get("/join").await;
     assert!(
-        page.body.contains("Invite code (if you have one)")
+        page.body.contains("invite code (if you have one)")
             && !page.body.contains("required autocomplete=\"off\""),
         "the invite is optional: {}",
         page.body

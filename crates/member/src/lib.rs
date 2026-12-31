@@ -28,10 +28,11 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use n3xu5_client::KeyInfo;
 use sha2::{Digest as _, Sha256};
 
-pub use calendar::{Calendar, Event, Happening, Kept, REPEATS, civil, seconds};
-pub use drive::{Drive, File, Folder, Item, Progress};
+pub use calendar::{Calendar, Event, Happening, Kept, Onto, REPEATS};
+pub use drive::{Drive, File, Folder, Going, Item, Progress};
 pub use keep::Keep;
 pub use mail::{Letter, MailAct, MailFolder, Opened, PAGE as MAIL_PAGE, address_of, name_of};
+pub use n3xu5_core::when::{civil, seconds};
 pub use parts::{PART, Parts, WHOLE};
 pub use sync::{Gone, Synced};
 
@@ -453,6 +454,61 @@ pub struct Member {
     id: i64,
 }
 
+/// What the files of one letter may weigh, as the website says beside its field.
+const ATTACHED_MOST: u64 = 20 * 1024 * 1024;
+
+/// Files as a browser's form sends them (`multipart/form-data`), and its content type.
+fn form_of(files: &[PathBuf]) -> Result<(String, Vec<u8>)> {
+    let size = |p: &PathBuf| std::fs::metadata(p).map_or(0, |m| m.len());
+    if files.iter().map(size).sum::<u64>() > ATTACHED_MOST {
+        return Err(fail(
+            "The files are too large for a message: 20 MB in all is the most. Put them in your drive and share them.",
+        ));
+    }
+    // Long and random, so no file has it inside.
+    let edge = random_token(24);
+    let mut form = Vec::new();
+    for path in files {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let bytes = std::fs::read(path).map_err(|e| fail(format!("{name} does not open: {e}")))?;
+        let name = name.replace('"', "%22").replace(['\r', '\n'], " ");
+        form.extend(format!("--{edge}\r\nContent-Disposition: form-data; name=\"attach\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").bytes());
+        form.extend(bytes);
+        form.extend(b"\r\n");
+    }
+    form.extend(format!("--{edge}--\r\n").bytes());
+    Ok((format!("multipart/form-data; boundary={edge}"), form))
+}
+
+/// The display settings from the website's `/settings`. A name that is new here falls back when it
+/// is used, as on the website.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// 0 is Sunday.
+    pub week_start: i8,
+    pub clock_24h: bool,
+    pub date_format: String,
+    /// Empty: the computer's own.
+    pub time_zone: String,
+    pub theme: String,
+    pub text_size: String,
+}
+
+impl Settings {
+    fn read(v: &serde_json::Value) -> Settings {
+        let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+        let day = v["week_start"].as_i64().unwrap_or(0).rem_euclid(7);
+        Settings {
+            week_start: i8::try_from(day).unwrap_or(0),
+            clock_24h: v["clock_24h"].as_bool().unwrap_or(true),
+            date_format: text("date_format"),
+            time_zone: text("time_zone"),
+            theme: text("theme"),
+            text_size: text("text_size"),
+        }
+    }
+}
+
 impl Member {
     /// The member's number at the site, to tell one account from another.
     pub fn id(&self) -> i64 {
@@ -566,11 +622,25 @@ impl Member {
     }
 
     /// Send a message. The server encrypts it to the recipient's key when it has one.
-    pub fn send_mail(&self, to: &str, subject: &str, body: &str) -> Result<SendReport> {
-        let reply = self.post_json(
-            "/api/mail/send",
-            serde_json::json!({ "to": to, "subject": subject, "body": body }),
-        )?;
+    /// Send a letter, with these files from this computer.
+    pub fn send_mail(
+        &self,
+        to: &str,
+        subject: &str,
+        body: &str,
+        files: &[PathBuf],
+    ) -> Result<SendReport> {
+        let mut letter = serde_json::json!({ "to": to, "subject": subject, "body": body });
+        if !files.is_empty() {
+            let (kind, form) = form_of(files)?;
+            let request = self.http.post(self.url("/api/mail/attach"));
+            let request = request
+                .header(reqwest::header::CONTENT_TYPE, kind)
+                .body(form);
+            let reply = json_of(self.send("/api/mail/attach", request)?, "/api/mail/attach")?;
+            letter["att"] = reply["att"].clone();
+        }
+        let reply = self.post_json("/api/mail/send", letter)?;
         Ok(SendReport {
             encrypted: reply["encrypted"].as_bool().unwrap_or(false),
         })
@@ -580,6 +650,15 @@ impl Member {
     pub fn can_encrypt(&self, to: &str) -> Result<bool> {
         let reply = self.post_json("/api/mail/preview", serde_json::json!({ "to": to }))?;
         Ok(reply["hasKey"].as_bool().unwrap_or(false))
+    }
+
+    /// How the member wants dates, times and colors. `None` from a server that can't say.
+    pub fn settings(&self) -> Result<Option<Settings>> {
+        match self.get_json("/api/settings") {
+            Ok(v) => Ok(Some(Settings::read(&v))),
+            Err(MemberError::SignedOut) => Err(MemberError::SignedOut),
+            Err(_) => Ok(None),
+        }
     }
 
     pub fn key_info(&self) -> Result<KeyInfo> {

@@ -6,7 +6,8 @@
 #   packaging/repo/test.sh debian:13-slim      only this one
 #   REAL_DEPS=1 packaging/repo/test.sh …       also get the libraries that the app needs from the system itself
 #
-# Needs Docker, nfpm, and what publish.sh needs. APP=<a real .deb of the app> uses that and not a small stand-in.
+# Needs Docker, nfpm, and what publish.sh needs. APP=<a real .deb of the app> uses that and not a small stand-in, and
+# SWARM=<a real .deb of the add-on> does the same for the add-on.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SYSTEMS=("$@")
@@ -59,7 +60,18 @@ release() { # <tag> <version of the app>
     chmod 755 "$tree/usr/bin/n3xu5"
     printf 'Package: n3xu5\nVersion: %s\nArchitecture: %s\nMaintainer: n3xu5\nDepends: libc6\nDescription: test\n' "$2" "${arch%:*}" >"$tree/DEBIAN/control"
     dpkg-deb -Zgzip --root-owner-group --build "$tree" "$T/releases/$1/n3xu5-linux-${arch#*:}.deb" >/dev/null
+    tree="$T/addon"; rm -rf "$tree"; mkdir -p "$tree/DEBIAN" "$tree/usr/lib/n3xu5/addons/swarm"
+    [[ -z "${SWARM:-}" || "$arch" != amd64* ]] || dpkg-deb -x "$SWARM" "$tree"
+    [[ -e "$tree/usr/lib/n3xu5/addons/swarm/n3xu5-swarm" ]] || printf '#!/bin/sh\necho "n3xu5-swarm %s"\n' "$2" >"$tree/usr/lib/n3xu5/addons/swarm/n3xu5-swarm"
+    chmod 755 "$tree/usr/lib/n3xu5/addons/swarm/n3xu5-swarm"
+    install -m755 "$HERE/../swarm/after-install.sh" "$tree/DEBIAN/postinst"
+    install -m755 "$HERE/../swarm/after-remove.sh" "$tree/DEBIAN/postrm"
+    printf 'Package: n3xu5-swarm\nVersion: %s\nArchitecture: %s\nMaintainer: n3xu5\nDepends: n3xu5\nDescription: test\n' "$2" "${arch%:*}" >"$tree/DEBIAN/control"
+    dpkg-deb -Zgzip --root-owner-group --build "$tree" "$T/releases/$1/n3xu5-swarm-linux-${arch#*:}.deb" >/dev/null
+    printf 'the image of %s' "$2" >"$T/releases/$1/n3xu5-linux-${arch#*:}.AppImage"
   done
+  printf 'the installer of %s' "$2" >"$T/releases/$1/n3xu5-windows-setup.exe"
+  head -c 1500000 /dev/zero >"$T/releases/$1/n3xu5-macos.dmg"
   "$HERE/build.sh" "$T/releases/$1" >/dev/null
 }
 state() { rm -rf "${T:?}/states/$1"; cp -a "$T/site" "$T/states/$1"; } # keep what the server has now
@@ -147,6 +159,7 @@ printf 'noproxy = "*.test"\nresolve = "packages.test:8080:%s"\n' "$number" >"$T/
 publish first >"$T/out" || die "publish: $(cat "$T/out")"
 grep -q "^ok: " "$T/out" || die "no check after it sent"
 state first
+[[ "$(sed -n 's/^{"name":"\([^"]*\)".*/\1/p' "$T/site/app/list.asc" | xargs)" = "n3xu5-linux-aarch64.AppImage n3xu5-linux-x86_64.AppImage n3xu5-macos.dmg n3xu5-windows-setup.exe" ]] || die "the list of the apps"
 [[ "$(rpm -qp --qf '%{BUILDHOST}' "$T/releases/first/n3xu5-repo.rpm" 2>/dev/null)" = n3xu5 ]] || die "the name of this computer is in a package"
 
 # Somebody has a copy of key 1 from now on. While it is good, all systems believe it: that is why it can go.
@@ -219,17 +232,23 @@ mv "$T/InRelease" "$T/states/old-signature/apt/dists/stable/InRelease"
 cp -a "$T/states/second" "$T/states/changed-package"
 tree "$T/states/changed-package" -name '*2027.1.13*' ! -name '*.sig' -exec sh -c 'printf x | dd of="$1" bs=1 seek=300 conv=notrunc status=none' _ {} \;
 cp -a "$T/states/second" "$T/states/changed-setup"
+cp -a "$T/states/second" "$T/states/changed-app"
+echo x >>"$T/states/changed-app/app/second/n3xu5-windows-setup.exe"
+cp -a "$T/states/second" "$T/states/changed-app-list"
+sed -i 's/"sha256":"./"sha256":"_/' "$T/states/changed-app-list/app/list.asc"
 for file in "$T"/states/changed-setup/n3xu5-repo.*; do echo x >>"$file"; done
 cp -a "$T/states/second" "$T/states/other-setup"
 cp "$T/site/apt/pool/stable/n3xu5_2027.1.13_amd64.deb" "$T/states/other-setup/n3xu5-repo.deb" # signed, but not this one
 cp -a "$T/states/second" "$T/states/changed-list"
 tree "$T/states/changed-list" -path '*by-hash*' -type f -exec sh -c 'echo x >>"$1"' _ {} \;
-for bad in intruder unsigned old-signature changed-setup other-setup changed-list; do
+for bad in intruder unsigned old-signature changed-setup other-setup changed-list changed-app-list; do
   show "$bad" "$T/site"
   refuses "^BAD: " "$HERE/check.sh"
 done
 show changed-package "$T/site"
 ALL=1 refuses "^BAD: .*2027.1.13" "$HERE/check.sh"
+show changed-app "$T/site"
+ALL=1 refuses "^BAD: app/second/n3xu5-windows-setup.exe" "$HERE/check.sh"
 
 # One empty package that has the names of all the libraries.
 { printf 'name: test-system\nversion: "1"\nvendor: the system\narch: all\ndescription: x\nprovides:\n'
@@ -253,7 +272,7 @@ nfpm package -f "$T/system.yaml" -p archlinux -t "$T/system.pkg.tar.zst" >/dev/n
     nfpm package -f "$T/3d.yaml" -p rpm -t "$T/releases/3d-$v/n3xu5-3d.rpm" >/dev/null
     publish "3d-$v" n >/dev/null 2>&1
   done
-  [[ "$(find "$T/careless" -name 'n3xu5-*2027*.x86_64.rpm' | wc -l)" = 5 ]] || die "one app removes the versions of the other"
+  [[ "$(find "$T/careless" -name 'n3xu5-*2027*.x86_64.rpm' | wc -l)" = 7 ]] || die "one app removes the versions of the other"
   publish foreign >/dev/null 2>&1 || true
   [[ "$(find "$T/states/foreign" -name 'base-files_9999_all.deb' -o -name 'test-system-9999*' | wc -l)" = 3 ]] || die "no foreign package to try" )
 
@@ -284,7 +303,7 @@ refuses "n3xu5-repo.*Give it a new version" "$HERE/publish.sh" forgot
 
 # The new pair comes with a new version of the package n3xu5-repo. Later, a new address does the same.
 bump() { sed -i "s/^version: .*/version: $1/" "$NEW/n3xu5-repo.yaml"; }
-NEW="$T/new/packaging/repo"; mkdir -p "$T/new/packaging"; cp -R "$HERE" "$NEW"
+NEW="$T/new/packaging/repo"; mkdir -p "$T/new/packaging"; cp -R "$HERE" "$NEW"; cp -R "$HERE/../swarm" "$T/new/packaging/"
 bump 1000
 ( HERE="$NEW"; release fourth 2027.1.27; publish fourth >/dev/null; state new-keys )
 [[ "$(find "$T/site" -name 'n3xu5-repo?*_all.deb' | wc -l)" = 1 ]] || die "an old n3xu5-repo stays, with the old key"
@@ -319,7 +338,21 @@ try() { # <system>
   has 2027.1.6 n3xu5 "the installation"
   [[ -z "$by_hand" || "$(docker exec "$box" cat /root/.config/n3xu5/test)" = mine ]] || die "$system: the update changed a person's settings"
   docker exec "$box" n3xu5 --version >/dev/null || die "$system: the app does not run"
-  show stolen-key-good "$site"; must upgrade; has 2027.1.7 n3xu5 "a key that is still good"
+  # The swarm add-on. The app does not bring it. An update keeps what the node of a user has, and a removal takes all of it.
+  data() { docker exec "$box" sh -c 'ls -d /var/lib/n3xu5-swarm* /usr/lib/n3xu5 2>/dev/null; cat /var/lib/n3xu5-swarm/1234/settings.json 2>/dev/null' | xargs; }
+  local all="/usr/lib/n3xu5 /var/lib/n3xu5-swarm mine"
+  [[ -z "$(data)$(version n3xu5-swarm)" ]] || die "$system: the app has something of swarm: $(data)"
+  must swarm; has 2027.1.6 n3xu5-swarm "the add-on"
+  [[ "$(docker exec "$box" /usr/lib/n3xu5/addons/swarm/n3xu5-swarm --version)" = n3xu5-swarm* ]] || die "$system: the node does not run"
+  docker exec -u 1234 "$box" sh -c 'umask 077; mkdir /var/lib/n3xu5-swarm/1234; echo mine >/var/lib/n3xu5-swarm/1234/settings.json' || die "$system: a user has no place"
+  ! docker exec -u 1235 "$box" sh -c 'cat /var/lib/n3xu5-swarm/1234/settings.json || mv /var/lib/n3xu5-swarm/1234 /var/lib/n3xu5-swarm/x' 2>/dev/null || die "$system: another user has it"
+  show stolen-key-good "$site"; must upgrade; has 2027.1.7 n3xu5-swarm "an update"
+  [[ "$(data)" = "$all" ]] || die "$system: the update did not keep the data: $(data)"
+  must no-swarm; has "" n3xu5-swarm "it is removed"; has 2027.1.7 n3xu5 "swarm is removed"
+  [[ -z "$(data)" ]] || die "$system: swarm is removed, and there is still $(data)"
+  must nothing; must with-swarm; has 2027.1.7 n3xu5 "n3xu5-with-swarm"; has 2027.1.7 n3xu5-swarm "n3xu5-with-swarm"
+  must no-swarm; has "" n3xu5-swarm "it is removed again"; has "" n3xu5-with-swarm "it is removed again"
+  must upgrade; has 2027.1.7 n3xu5 "a key that is still good"
   for bad in intruder unsigned old-signature expired changed-package; do
     [[ "$bad" != expired || "$system" =~ debian|ubuntu|kali ]] || continue # only apt has an end date
     show "$bad" "$site"; out="$(person upgrade)" && [[ "$bad" = changed-package ]] && die "$system takes a changed package with no word: $out"

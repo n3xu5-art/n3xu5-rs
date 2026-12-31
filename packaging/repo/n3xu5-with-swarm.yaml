@@ -1,0 +1,20 @@
+# One name that brings the app and the swarm add-on. It has no files.
+name: n3xu5-with-swarm
+version: ${VERSION}
+version_schema: none
+arch: all
+maintainer: n3xu5
+vendor: n3xu5
+homepage: https://n3xu5.art
+license: MIT OR Apache-2.0
+section: net
+priority: optional
+description: |-
+  n3xu5 with its swarm add-on
+  This has no files. It brings n3xu5 and n3xu5-swarm. swarm is off until you
+  turn it on in its window.
+depends: [n3xu5, n3xu5-swarm]
+archlinux:
+  packager: n3xu5
+rpm:
+  buildhost: n3xu5

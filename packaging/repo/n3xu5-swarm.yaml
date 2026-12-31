@@ -1,0 +1,21 @@
+# The swarm add-on for systems with .rpm files and for Arch, from the same files that are in the .deb.
+name: n3xu5-swarm
+version: ${VERSION}
+version_schema: none
+arch: ${ARCH}
+maintainer: n3xu5
+vendor: n3xu5
+homepage: https://n3xu5.art
+license: MIT OR Apache-2.0
+description: |-
+  Help n3xu5 with this computer, if you want to
+  An add-on for n3xu5. It sends n3xu5's own signed files to other members, and
+  nothing of yours. It is off until you turn it on in its window.
+depends: [n3xu5] # it brings the libraries too
+contents:
+  - { src: tree, dst: /, type: tree }
+scripts: { postinstall: after-install.sh, postremove: after-remove.sh }
+archlinux:
+  packager: n3xu5
+rpm:
+  buildhost: n3xu5

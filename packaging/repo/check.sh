@@ -69,4 +69,15 @@ for arch in aarch64 x86_64; do # the last one is also used below
 done
 is n3xu5-repo.rpm "$(sed -n 's/ .* n3xu5-repo$//p' rpms)"
 is n3xu5-repo.pkg.tar.zst "$(sed -n 's/ .* n3xu5-repo$//p' pkgs)"
+
+# What the apps on Windows, Mac and AppImage get by themselves.
+if curl -fsSL -m 600 -o list.asc "$ADDRESS/app/list.asc" 2>/dev/null; then
+  signed --output list list.asc
+  until="$(sed -n '1s/.*"until":\([0-9]*\).*/\1/p' list)"
+  (( until > $(date -d "+14 days" +%s) )) || fail "the list of the apps is too old. Run: packaging/repo/publish.sh --again"
+  from="app/$(sed -n '1s/.*"version":"\([^"]*\)".*/\1/p' list)"
+  sed -nE 's/^\{"name":"([^"]*)","size":[0-9]+,"sha256":"([0-9a-f]*)".*/\2 \1/p' list | each "$from"
+else
+  echo "There is no list for the apps on Windows and Mac."
+fi
 echo "ok: $ADDRESS gives what we signed, until $end"

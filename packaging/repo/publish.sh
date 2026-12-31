@@ -18,6 +18,7 @@ TREE="${N3XU5_PACKAGES:-$HOME/.n3xu5-packages}/$CHANNEL"
 SEND_TO="${SEND_TO:-${VPS:-n3xu5-box}:/opt/packages/site/}"
 SITE="$TREE/site"
 APT="$SITE/apt/pool/$CHANNEL" RPM="$SITE/rpm/$CHANNEL" ARCH="$SITE/arch/$CHANNEL"
+FILES="$SITE/app" # what the apps on Windows, Mac and AppImage get by themselves
 KEEP=3        # versions of each app
 VALID="${VALID:-$((180 * 24 * 3600))}" # seconds: apt refuses the lists after this
 fail() { echo "NOT SENT: $*" >&2; exit 1; }
@@ -65,12 +66,16 @@ add() { # <file> <folder> <name>
 }
 if [[ "$WHAT" != --again ]]; then
   [[ "$(gh api "repos/$REPO/releases/tags/$WHAT" --jq .draft)" = false ]] || fail "$WHAT is not a public release"
-  gh release download "$WHAT" -R "$REPO" -D "$WORK/in" -p '*.deb' -p '*.rpm' -p '*.pkg.tar.zst'
+  gh release download "$WHAT" -R "$REPO" -D "$WORK/in" -p '*.deb' -p '*.rpm' -p '*.pkg.tar.zst' -p '*.exe' -p '*.dmg' -p '*.AppImage'
   for file in "$WORK"/in/*; do
     gh attestation verify "$file" -R "$REPO" --source-ref refs/heads/main \
       --signer-workflow "$REPO/.github/workflows/desktop.yml" >/dev/null || fail "GitHub did not build $(basename "$file") from main"
   done
-  for file in "$WORK"/in/*; do
+  for file in "$WORK"/in/*.{exe,dmg,AppImage}; do
+    [[ ! -e "$file" ]] || add "$file" "$FILES/${WHAT#desktop-}" "$(basename "$file")"
+  done
+  for file in "$WORK"/in/*.{deb,rpm,zst}; do
+    [[ -e "$file" ]] || continue
     IFS=' ' read -r name arch version < <(info "$file") || true
     for word in "$name" "$arch" "$version"; do # they become a path
       [[ "$word" =~ ^[A-Za-z0-9][A-Za-z0-9._+~-]*$ ]] || fail "$(basename "$file") has a name that is not a name of a package"
@@ -85,7 +90,7 @@ if [[ "$WHAT" != --again ]]; then
     done
   done
   # Nothing is copied until each file is good.
-  for ((i = 0; i < ${#new[@]}; i += 2)); do cp "${new[i]}" "${new[i + 1]}"; done
+  for ((i = 0; i < ${#new[@]}; i += 2)); do mkdir -p "$(dirname "${new[i + 1]}")"; cp "${new[i]}" "${new[i + 1]}"; done
 fi
 
 versions() { # <folder> → name, processor, version and file, the newest version first
@@ -97,6 +102,11 @@ for folder in "$APT" "$RPM"/* "$ARCH"/*; do
   versions "$folder" | awk -v keep="$KEEP" '++seen[$1, $2] > ($1 == "n3xu5-repo" ? 1 : keep) { print $4 }' |
     while read -r file; do rm -f -- "$file" "$file.sig"; echo "gone: $(basename "$file")"; done
 done
+
+# One older version stays for an app that gets it at this moment.
+kept="$(ls "$FILES" 2>/dev/null | grep -v '^list' | sort -Vr || true)"
+while read -r old; do [[ -z "$old" ]] || rm -r -- "${FILES:?}/$old"; done < <(sed 1,2d <<<"$kept")
+fresh="$(head -1 <<<"$kept")"
 
 # ── What a person gets first ── One name for each kind of system.
 setup() { # <folder> <ending>
@@ -157,6 +167,11 @@ for a in x86_64 aarch64; do
   sign n3xu5.db.tar.gz
   ln -s n3xu5.db.tar.gz.sig n3xu5.db.sig
 done
+
+if [[ -n "$fresh" ]]; then
+  "$HERE/list.sh" "$FILES/$fresh" "$KEYS" "$VALID" >"$WORK/list"
+  gpg --quiet --yes --pinentry-mode error --local-user "$KEY" --clearsign -o "$FILES/list.asc" "$WORK/list"
+fi
 
 # ── Look at all of it, ask, and send ──
 [[ "$VALID" -lt 1209600 ]] || ALL=1 ADDRESS="file://$SITE" "$HERE/check.sh" || fail "the check on this computer failed"

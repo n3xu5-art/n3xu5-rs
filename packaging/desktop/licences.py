@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the licence texts of every library and font inside the desktop app: licences.py <file>
+"""Write the licence texts of every library and font inside the desktop app: licences.py <file> [other programs]
 
 The texts come from the packages that Cargo.lock names. The licences ask that their texts go with each copy."""
 import collections
@@ -11,9 +11,10 @@ import sys
 
 TARGETS = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc",
            "x86_64-apple-darwin", "aarch64-apple-darwin"]
+programs = [word for name in sys.argv[2:] or ["n3xu5-app"] for word in ("-p", name)]
 used = set()
 for target in TARGETS:
-    tree = subprocess.run(["cargo", "tree", "--locked", "-p", "n3xu5-app", "-e", "normal", "--target", target,
+    tree = subprocess.run(["cargo", "tree", "--locked", *programs, "-e", "normal", "--target", target,
                            "--prefix", "none", "--no-dedupe", "-f", "{p}"],
                           check=True, capture_output=True, encoding="utf-8").stdout
     used |= {tuple(re.match(r"(\S+) v(\S+)", l).groups()) for l in tree.splitlines() if l}
@@ -33,7 +34,7 @@ for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
         bare.append(name)
     for f in found:
         texts["\n".join(l.rstrip() for l in f.read_text("utf-8", "replace").strip().splitlines())].append(name)
-out = ["The n3xu5 desktop app is under MIT OR Apache-2.0. It has these libraries and fonts of other people in it.", ""]
+out = ["This program of n3xu5 is under MIT OR Apache-2.0. It has these libraries and fonts of other people in it.", ""]
 for text, names in sorted(texts.items(), key=lambda t: (-len(t[1]), t[1])):
     out += ["=" * 100, *dict.fromkeys(names), "-" * 100, text, ""]
 if bare:

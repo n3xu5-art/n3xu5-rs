@@ -1,5 +1,6 @@
 /target/
 /dist/
+/dist-swarm/
 # Pinned read-only export of WebDev/n3xu5 (just ref-sync). Never committed, never edited.
 /reference
 /.reference/

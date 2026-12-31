@@ -30,14 +30,28 @@ case "$kind-$2" in
   zypper-install) "${zypper[@]}" install n3xu5 ;;
   pacman-install) pacman -Syu --noconfirm n3xu5 ;;
 
+  # The add-on, the one name for the two, and only the app again. RUNBOOK-packages.md §6 has these commands.
+  apt-swarm | apt-with-swarm) apt-get install -y "n3xu5-$2" ;;
+  dnf-swarm | dnf-with-swarm) dnf install -y "n3xu5-$2" ;;
+  zypper-swarm | zypper-with-swarm) "${zypper[@]}" install "n3xu5-$2" ;;
+  pacman-swarm | pacman-with-swarm) pacman -S --noconfirm "n3xu5-$2" ;;
+  apt-no-swarm) apt-get install -y n3xu5 n3xu5-swarm- && apt-get autoremove -y ;;
+  dnf-no-swarm) dnf remove -y --setopt=clean_requirements_on_remove=False n3xu5-swarm ;; # or dnf removes the app too, if n3xu5-with-swarm brought it
+  zypper-no-swarm) "${zypper[@]}" remove n3xu5-swarm ;;
+  pacman-no-swarm) pacman -Rc --noconfirm n3xu5-swarm ;;
+  apt-nothing) apt-get purge -y n3xu5 ;;
+  dnf-nothing) dnf remove -y n3xu5 ;;
+  zypper-nothing) "${zypper[@]}" remove n3xu5 ;;
+  pacman-nothing) pacman -R --noconfirm n3xu5 ;;
+
   # A normal update of the full system. The lists come again each time.
   apt-upgrade) apt-get update && apt-get dist-upgrade -y ;;
   dnf-upgrade) dnf upgrade -y --refresh ;;
   zypper-upgrade) "${zypper[@]}" refresh --force && "${zypper[@]}" update ;;
   pacman-upgrade) pacman -Syu --noconfirm ;;
 
-  apt-version) dpkg-query -W -f '${Version}' "$3" ;;
-  dnf-version | zypper-version) rpm -q --qf '%{VERSION}' "$3" ;;
+  apt-version) dpkg-query -W -f '${db:Status-Status} ${Version}' "$3" | sed -n 's/^installed //p' ;;
+  dnf-version | zypper-version) rpm -q "$3" >/dev/null && rpm -q --qf '%{VERSION}' "$3" ;;
   pacman-version) pacman -Q "$3" | sed 's/.* //; s/-1$//' ;;
 
   # rpm keeps each key for always, and dnf and zypper believe all of them. docs/RUNBOOK-packages.md, "Key 1 is stolen".

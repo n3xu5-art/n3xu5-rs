@@ -1,0 +1,7 @@
+swarm is an add-on for n3xu5.
+
+With swarm, this computer can help n3xu5. It sends n3xu5's own signed files, for example a new version of the app, to other members. It sends nothing of yours.
+
+It is off. You see the text and the limits first, and then you turn it on or you do not: open n3xu5, then the account menu, then "swarm".
+
+To remove it, open Settings, Apps, "n3xu5 swarm". All that it kept goes with it. n3xu5 stays.

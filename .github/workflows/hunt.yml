@@ -15,8 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        at_once: [1, 2, 3, 4]
-        copy: [a, b]
+        at_once: [1, 2, 4]
+        copy: [a, b, c]
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libwayland-dev libxkbcommon-dev

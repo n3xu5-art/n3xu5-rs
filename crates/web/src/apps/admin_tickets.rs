@@ -23,6 +23,7 @@ use n3xu5_core::policy::js_len;
 use sqlx::SqlitePool;
 
 use super::admin_members::{admin, date, nav};
+use super::notices::{CHECK, NONE, RULES};
 use super::support::{messages, minute};
 use super::{App, esc};
 use crate::access::{self, Caller, ObjectRef, Role};
@@ -178,6 +179,19 @@ pub(super) fn place(slug: &str) -> String {
     )
 }
 
+/// A report about a child. The owner of what it names hears nothing: a notice could warn a person whom the police
+/// must find first.
+async fn is_child_report(db: &SqlitePool, t: &Ticket) -> Result<bool, AppError> {
+    Ok(super::policy::kind_of(&t.subject) == Some("child-abuse")
+        || sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM safety_events WHERE ticket_id = ?1)
+                 OR EXISTS (SELECT 1 FROM intimate_reports WHERE ticket_id = ?1 AND quiet)",
+        )
+        .bind(t.id)
+        .fetch_one(db)
+        .await?)
+}
+
 /// What a report points at, and a way to hide it without looking.
 async fn points_at(db: &SqlitePool, t: &Ticket) -> Result<String, AppError> {
     if !super::policy::is_report(&t.subject) {
@@ -190,21 +204,50 @@ async fn points_at(db: &SqlitePool, t: &Ticket) -> Result<String, AppError> {
     .bind(t.id)
     .fetch_all(db)
     .await?;
+    let child = is_child_report(db, t).await?;
+    let rules = if child {
+        "<span class=\"hint\">The owner gets no notice.</span>".to_string()
+    } else {
+        let rules: String = RULES
+            .iter()
+            .map(|(k, words)| format!("<option value=\"{k}\">{}</option>", esc(words)))
+            .collect();
+        format!(
+            "<select name=\"rule\" aria-label=\"which rule: the owner reads this\"><option value=\"{CHECK}\">no rule yet: we look at the report</option>{rules}<option value=\"{NONE}\">send no notice: a child is possibly in it, or the police asked for this</option></select>"
+        )
+    };
     let mut list = String::new();
     for (user, slug, handle) in named {
         let what = if slug == "*" {
             "the member, not one page".to_string()
         } else if super::safety::held(db, user, &slug).await? {
             format!("{}. Held: nobody sees it", place(&slug))
-        } else if super::safety::hidden(db, user, &slug).await? {
-            format!("{}. Hidden: nobody sees it", place(&slug))
         } else {
-            format!(
-                "{} <form method=\"post\" action=\"/admin/ticket/{}/hide\" style=\"display:inline\"><button name=\"what\" value=\"{user}:{}\">hide it, without looking</button></form>",
-                place(&slug),
-                t.id,
-                esc(&slug)
-            )
+            let by_hand: Option<String> =
+                sqlx::query_scalar("SELECT rule FROM hidden_pages WHERE user_id = ? AND slug = ?")
+                    .bind(user)
+                    .bind(&slug)
+                    .fetch_optional(db)
+                    .await?;
+            let form = |button: &str| {
+                format!(
+                    "<form method=\"post\" action=\"/admin/ticket/{}/hide\" style=\"display:inline\">{rules} <button name=\"what\" value=\"{user}:{}\">{button}</button></form>",
+                    t.id,
+                    esc(&slug)
+                )
+            };
+            match by_hand {
+                None if super::safety::hidden(db, user, &slug).await? => {
+                    format!("{}. Hidden: nobody sees it", place(&slug))
+                }
+                None => format!("{} {}", place(&slug), form("hide it, without looking")),
+                Some(rule) if rule == CHECK && !child => format!(
+                    "{}. Hidden: nobody sees it. When you know the rule, tell the owner: {}",
+                    place(&slug),
+                    form("send the rule")
+                ),
+                Some(_) => format!("{}. Hidden: nobody sees it", place(&slug)),
+            }
         };
         list.push_str(&format!(
             "<li><strong>{}</strong>: {what}</li>",
@@ -246,18 +289,43 @@ async fn hide(
     let (Some(user), Some((_, slug))) = (user, what.split_once(':')) else {
         return page(&db, me, &t, &bad("this report doesn't name that"), None).await;
     };
+    let again: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM hidden_pages WHERE user_id = ? AND slug = ?)",
+    )
+    .bind(user)
+    .bind(slug)
+    .fetch_one(&db)
+    .await?;
     // Its number, not its name: a page's name is its owner's words.
     record(
         &db,
         me,
-        &format!("hide a page of member {user}, ticket {id}"),
+        &if again {
+            format!("name the rule for a page of member {user}, ticket {id}")
+        } else {
+            format!("hide a page of member {user}, ticket {id}")
+        },
     )
     .await?;
-    sqlx::query("INSERT OR IGNORE INTO hidden_pages (user_id, slug) VALUES (?, ?)")
-        .bind(user)
-        .bind(slug)
-        .execute(&db)
-        .await?;
+    let sent_rule = sent(&body, "rule");
+    let rule = if is_child_report(&db, &t).await? || sent_rule == NONE {
+        NONE
+    } else {
+        RULES
+            .iter()
+            .find(|(k, _)| *k == sent_rule)
+            .map_or(CHECK, |(k, _)| k)
+    };
+    sqlx::query(
+        "INSERT INTO hidden_pages (user_id, slug, rule) VALUES (?, ?, ?)
+         ON CONFLICT (user_id, slug) DO UPDATE SET rule = excluded.rule",
+    )
+    .bind(user)
+    .bind(slug)
+    .bind(rule)
+    .execute(&db)
+    .await?;
+    super::notices::tell_now(&state).await;
     page(&db, me, &t, &good("hidden"), None).await
 }
 

@@ -100,6 +100,13 @@ pub async fn keep_less(
         "UPDATE users SET last_sign_in = last_sign_in - (last_sign_in - 345600) % 604800
           WHERE (last_sign_in - 345600) % 604800 != 0",
         "DELETE FROM admin_log WHERE at <= unixepoch() - 31536000",
+        // Notices of half a year ago. The last one about a thing that is still hidden stays: without it, its
+        // owner would get the same notice again.
+        "DELETE FROM notices WHERE at <= unixepoch() - 180 * 86400
+            AND NOT (id = (SELECT MAX(id) FROM notices n WHERE n.user_id = notices.user_id
+                              AND n.slug = notices.slug AND n.path = notices.path)
+                     AND EXISTS (SELECT 1 FROM to_tell t WHERE t.user_id = notices.user_id
+                              AND t.slug = notices.slug AND t.path = notices.path))",
         // What a report named that led to nothing. The report's own row, only times, stays for the count.
         "DELETE FROM intimate_items WHERE ticket_id IN (SELECT ticket_id FROM intimate_reports r
           WHERE r.decision = 'kept' AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = r.ticket_id))",

@@ -30,6 +30,8 @@ struct HubPage {
     who: Option<(String, &'static str)>,
     sections: Vec<Section>,
     more: Vec<(&'static str, &'static str)>,
+    /// A notice that they did not see (`super::notices`).
+    notice: bool,
 }
 
 /// (href, name, blurb, crew only). Grouped by what people came to do, with the everyday apps
@@ -148,6 +150,12 @@ async fn hub(
         .filter(|m| (!m.2 || crew) && (!m.3 || admin))
         .map(|m| (m.0, m.1))
         .collect();
+    let notice = super::notices::unseen(&state.db().await, s.user_id.0)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!(error = %e, "looking for notices failed");
+            false
+        });
     page(
         StatusCode::OK,
         HubPage {
@@ -155,6 +163,7 @@ async fn hub(
             nav: Some(Nav::new(&s, "home")),
             sections,
             more,
+            notice,
         }
         .render(),
     )

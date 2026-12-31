@@ -593,6 +593,7 @@ async fn page(
                 .bind(slug)
                 .execute(&db)
                 .await?;
+            super::notices::tell_now(&state).await;
             note = "<p class=\"ok\">shown again.</p>".into();
         }
         if let Some(hold) = hold {
@@ -619,6 +620,7 @@ async fn page(
                 note = "<p class=\"ok\">hold lifted and logged.</p>".into();
             }
             tx.commit().await?;
+            super::notices::tell_now(&state).await;
         }
     }
     let events: Vec<(i64, String, Option<i64>, String, i64)> = sqlx::query_as(

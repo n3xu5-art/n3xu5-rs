@@ -65,6 +65,7 @@ pub mod learn;
 pub mod mail;
 pub mod mail_send;
 pub mod news;
+pub mod notices;
 pub mod place;
 pub mod podcast_lists;
 pub mod podcast_mine;

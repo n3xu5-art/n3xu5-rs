@@ -135,3 +135,6 @@ report the copy. Then the original is hidden too. Three rules make this harder:
 5. May we keep the fingerprints with no end date?
 6. If the person in the image is a child: the image must be kept for the authorities and it must be removed. Is "nobody can
    open it, and it is kept unchanged" correct for both?
+7. If a child is possibly in the image, may we ever tell the member that we removed something of theirs, and when? Until we
+   know, we send no notice (`NOTICES.md` §3).
+8. For an adult, may we tell the member at once that we hid the image, or can this put the person in it in danger?

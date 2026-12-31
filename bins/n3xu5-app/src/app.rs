@@ -1,7 +1,7 @@
 //! What the window knows, and what changes it: the member's clicks and the answers that come in.
 //! Nothing here draws, waits or opens a key, so all of it is tested without a window or a server.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,12 +10,17 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Attachment, Calendar, Drive, Event, File, Folder, Gone, Item, Kept, Letter, MAIL_PAGE, MailAct,
-    MailFolder, Opened, Progress, Synced, address_of, civil, name_of, seconds,
+    MailFolder, Onto, Opened, Progress, Settings, Synced, address_of, civil, name_of, seconds,
 };
 
-use crate::fresh::{Fresh, State};
-use crate::work::{Answer, Ask, Reply, Trouble, Work};
+use n3xu5_core::look::{TextSize, Theme};
+use n3xu5_core::words;
 
+use crate::fresh::{Fresh, State};
+use crate::work::{Answer, Ask, Reply, Trouble, Work, zone_of};
+
+/// Uploads that go at one time.
+const AT_ONCE: usize = 8;
 /// How often the inbox is looked at while the window is open.
 const LOOK_AGAIN: Duration = Duration::from_secs(120);
 /// How often it looks for a new version of itself.
@@ -66,12 +71,20 @@ pub struct Mail {
     pub folder: MailFolder,
     /// Older letters are at the server, not here yet.
     pub more: bool,
+    /// A page of older ones is on its way.
+    pub coming: bool,
     pub letters: Option<Vec<Letter>>,
     pub find: String,
     pub only_unread: bool,
+    /// The oldest is at the top. The list needs all letters for that.
+    pub oldest: bool,
+    /// The letters with a mark in their box. Only those that the list shows count.
+    pub picked: BTreeSet<i64>,
     pub chosen: Option<i64>,
     /// `None` while the chosen letter is on its way.
     pub opened: Option<(Opened, Vec<Attachment>)>,
+    /// The open letter shows as Markdown.
+    pub markdown: bool,
     pub writing: Option<Writing>,
     /// The letter being written waits while another is read.
     pub aside: bool,
@@ -84,12 +97,18 @@ pub struct Writing {
     pub body: String,
     /// The address last asked about, and whether a letter to it is encrypted.
     pub encrypts: Option<(String, bool)>,
+    /// Files that go with it.
+    pub files: Vec<PathBuf>,
+    /// It goes as it is, not as Markdown.
+    pub plain: bool,
+    /// It shows as the recipient sees it.
+    pub preview: bool,
 }
 
 impl Writing {
     /// Whether it holds something that somebody would miss.
     pub fn has_words(&self) -> bool {
-        !self.body.trim().is_empty() || !self.subject.trim().is_empty()
+        !self.body.trim().is_empty() || !self.subject.trim().is_empty() || !self.files.is_empty()
     }
 }
 
@@ -111,7 +130,11 @@ pub struct Files {
     pub find: String,
     pub naming: Option<Naming>,
     pub moving: Option<Item>,
+    /// The question before something goes forever: one thing and its name, or all.
+    pub purging: Option<Option<(Item, String)>>,
     pub transfers: Vec<Transfer>,
+    /// Uploads that start when others end.
+    pub waits: VecDeque<Ask>,
     next: u64,
 }
 
@@ -136,6 +159,8 @@ pub struct Days {
     pub day: Date,
     pub seen: Option<Calendar>,
     pub editing: Option<Editing>,
+    /// Calendars of others that the member can add to: id and name.
+    pub others: Vec<(String, String)>,
     /// The event to delete, its title, and whether it repeats, while the member is asked.
     pub deleting: Option<(Kept, String, bool)>,
 }
@@ -144,6 +169,8 @@ pub struct Days {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Editing {
     pub was: Option<Kept>,
+    /// The shared calendar a new one goes on, else the member's own.
+    pub onto: Option<String>,
     /// The event as it was, for what the form doesn't show.
     pub event: Event,
     pub date: String,
@@ -159,6 +186,14 @@ pub struct App {
     pub zone: TimeZone,
     /// Whether the member's clock has 12 hours.
     pub twelve: bool,
+    /// The day that a week begins on; 0 is Sunday.
+    week_start: i8,
+    /// How the member writes a day, as `/settings` names it.
+    dates: String,
+    /// The look they chose, until the window takes it.
+    pub look: Option<(Theme, TextSize)>,
+    /// What came last, so that a zoom by hand stays until they choose another size.
+    chosen: Option<Settings>,
     pub screen: Screen,
     /// Whose things these are, or were before the window was locked.
     who: Option<i64>,
@@ -187,6 +222,10 @@ impl App {
             work,
             zone,
             twelve,
+            week_start: 0,
+            dates: String::new(),
+            look: None,
+            chosen: None,
             screen: Screen::Starting,
             who: None,
             tab: Tab::Mail,
@@ -202,6 +241,7 @@ impl App {
                 day: today,
                 seen: None,
                 editing: None,
+                others: Vec::new(),
                 deleting: None,
             },
             fresh: None,
@@ -365,6 +405,7 @@ impl App {
                 self.refresh_all();
                 self.ask(Ask::FindSync);
             }
+            Answer::Settings(settings) => self.settle(settings),
             Answer::SignInPage(_) | Answer::Nothing => {}
             Answer::Letters(letters) => {
                 if let Ask::Letters(folder, before) = ask
@@ -386,13 +427,16 @@ impl App {
             }
             Answer::Marked(ids, act) => match act {
                 MailAct::Restore => {
-                    self.say("The letter is back in your inbox.");
+                    self.say(match ids.len() {
+                        1 => "The message is back in your inbox.".to_string(),
+                        n => format!("{n} messages are back in your inbox."),
+                    });
                     self.look_at_mail();
                 }
                 MailAct::Trash => {
                     let text = match ids.len() {
-                        1 => "The letter is in the trash.".to_string(),
-                        n => format!("{n} letters are in the trash."),
+                        1 => "The message is in the trash.".to_string(),
+                        n => format!("{n} messages are in the trash."),
                     };
                     self.offer(text, Then::Undo(Undo::Letters(ids)));
                 }
@@ -406,9 +450,9 @@ impl App {
             Answer::Sent { encrypted } => {
                 self.mail.writing = None;
                 self.say(if encrypted {
-                    "The letter is on its way. It is encrypted."
+                    "The message is on its way. It is encrypted."
                 } else {
-                    "The letter is on its way. It is not encrypted, because that address has no key."
+                    "The message is on its way. It is not encrypted, because that address has no key."
                 });
             }
             Answer::Drive(drive) => {
@@ -435,8 +479,10 @@ impl App {
                 if let (Ask::ChooseSync(folder), Some(root)) = (ask, paths.first()) {
                     self.ask(Ask::StartSync(root.clone(), *folder));
                 }
-                if let Ask::ChooseFiles(folder) = ask {
+                if let Ask::ChooseFiles(folder) | Ask::ChooseFolder(folder) = ask {
                     self.upload(paths, *folder);
+                } else if matches!(ask, Ask::ChooseAttachments) {
+                    self.attach(paths);
                 }
             }
             Answer::DriveChanged => {
@@ -448,6 +494,8 @@ impl App {
                         );
                     }
                     Ask::Restore(_) => self.say("It is back in your files."),
+                    Ask::Purge(Some(_)) => self.say("It is gone forever."),
+                    Ask::Purge(None) => self.say("The trash is empty."),
                     _ => {}
                 }
                 self.ask(Ask::Drive);
@@ -455,6 +503,22 @@ impl App {
             Answer::Uploaded => {
                 let name = self.end_transfer(ask);
                 self.say(format!("{name} is in your files."));
+                self.start_waiting();
+                // Many files: the list comes again when the last of them go up.
+                if self.files.waits.is_empty() {
+                    self.ask(Ask::Drive);
+                }
+            }
+            Answer::FolderMade(going) => {
+                if going.left > 0 {
+                    self.say(format!(
+                        "{} things in the folder cannot go up: links, or names that are no text.",
+                        going.left
+                    ));
+                }
+                for (path, folder) in going.files {
+                    self.send_up(path, folder);
+                }
                 self.ask(Ask::Drive);
             }
             Answer::Saved(path) => {
@@ -465,6 +529,7 @@ impl App {
                     Then::ShowFolder(path.parent().unwrap_or(&path).to_path_buf()),
                 );
             }
+            Answer::Calendars(others) => self.days.others = others,
             Answer::Calendar(from, calendar) => {
                 // Only the month still on screen: a quick click past it asked for another.
                 if from == self.shown().0 {
@@ -513,21 +578,22 @@ impl App {
             Ask::Lock => self.leave(Screen::Locked),
             Ask::SignOut => self.leave(Screen::SignedOut),
             Ask::Letter(id) if self.mail.chosen == Some(*id) => self.close_letter(),
+            Ask::Letters(_, Some(_)) => self.mail.coming = false,
             // A letter hidden or marked before the server agreed is put back as it is there.
             Ask::Mark(..) => self.look_at_mail(),
             Ask::Upload(_, _, progress) | Ask::Download(_, progress) => {
+                let progress = progress.clone();
                 // The parts that went up show as a file that isn't finished.
                 if matches!(ask, Ask::Upload(..)) && self.files.drive.is_some() {
                     self.ask(Ask::Drive);
                 }
+                let at = |t: &&mut Transfer| Arc::ptr_eq(&t.progress, &progress);
                 if progress.stopped() {
                     self.end_transfer(ask);
-                    return;
-                }
-                let at = |t: &&mut Transfer| Arc::ptr_eq(&t.progress, progress);
-                if let Some(t) = self.files.transfers.iter_mut().find(at) {
+                } else if let Some(t) = self.files.transfers.iter_mut().find(at) {
                     t.failed = Some(why);
                 }
+                self.start_waiting();
                 return;
             }
             Ask::Sync(..) => {
@@ -546,8 +612,8 @@ impl App {
                     return;
                 }
             }
-            // Asked while typing an address, which may not be one yet.
-            Ask::CanEncrypt(_) => return,
+            // Asked while typing an address, which may not be one yet. The form works without the others.
+            Ask::CanEncrypt(_) | Ask::Calendars => return,
             Ask::SaveEvent(..) => {
                 if let Some(e) = &mut self.days.editing {
                     e.wrong = Some(why);
@@ -609,9 +675,43 @@ impl App {
 
     pub fn refresh_all(&mut self) {
         self.looked = Instant::now();
+        self.ask(Ask::Settings);
         self.look_at_mail();
         self.ask(Ask::Drive);
         self.look_at_days();
+    }
+
+    /// Show dates, times and colors as the member chose them on the website.
+    fn settle(&mut self, s: Settings) {
+        if self.chosen.as_ref() == Some(&s) {
+            return;
+        }
+        self.zone = zone_of(&s.time_zone);
+        self.twelve = !s.clock_24h;
+        self.week_start = s.week_start;
+        self.dates.clone_from(&s.date_format);
+        self.look = Some((Theme::parse(&s.theme), TextSize::parse(&s.text_size)));
+        self.chosen = Some(s);
+        // The month begins and ends at other moments now.
+        self.look_at_days();
+    }
+
+    /// A day as the member writes it, or `None` when they left it to us.
+    pub fn day_as_chosen(&self, secs: i64) -> Option<String> {
+        let form = match self.dates.as_str() {
+            "iso" => "%Y-%m-%d",
+            "dmy" => "%-d/%-m/%Y",
+            "mdy" => "%-m/%-d/%Y",
+            "long" => "%-d %B %Y",
+            "unix" => return Some(secs.to_string()),
+            _ => return None,
+        };
+        civil(secs, &self.zone).map(|t| t.strftime(form).to_string())
+    }
+
+    pub fn day_text(&self, secs: i64) -> String {
+        let ours = || civil(secs, &self.zone).map(|t| t.strftime("%b %-d, %Y").to_string());
+        self.day_as_chosen(secs).or_else(ours).unwrap_or_default()
     }
 
     // ── a new version of this app ───────────────────────────
@@ -635,7 +735,8 @@ impl App {
         if folder != self.mail.folder {
             self.mail.folder = folder;
             self.mail.letters = None;
-            self.mail.more = false;
+            (self.mail.more, self.mail.coming) = (false, false);
+            self.mail.picked.clear();
             self.close_letter();
             self.look_at_mail();
         }
@@ -643,13 +744,14 @@ impl App {
 
     pub fn older_letters(&mut self) {
         let last = self.mail.letters.iter().flatten().last().map(|l| l.id);
-        if last.is_some() && !self.busy() {
+        if last.is_some() && !std::mem::replace(&mut self.mail.coming, true) {
             self.ask(Ask::Letters(self.mail.folder, last));
         }
     }
 
     /// Put a page of letters in its place: at the end, or at the top with what was below it kept.
     fn letters_came(&mut self, page: Vec<Letter>, older: bool) {
+        self.mail.coming &= !older;
         let whole = page.len() == MAIL_PAGE;
         let have = self.mail.letters.take().unwrap_or_default();
         let (mut all, rest) = if older { (have, page) } else { (page, have) };
@@ -672,6 +774,19 @@ impl App {
             self.close_letter();
         }
         self.mail.letters = Some(all);
+        self.rest_of_letters();
+    }
+
+    /// Oldest first begins at the end of the list, so the app gets the list to its end.
+    fn rest_of_letters(&mut self) {
+        if self.mail.oldest && self.mail.more {
+            self.older_letters();
+        }
+    }
+
+    pub fn turn_letters(&mut self) {
+        self.mail.oldest = !self.mail.oldest;
+        self.rest_of_letters();
     }
 
     fn letter(&self, id: i64) -> Option<&Letter> {
@@ -688,7 +803,11 @@ impl App {
                     || l.subject.to_lowercase().contains(&find))
         };
         let all = self.mail.letters.iter().flatten();
-        all.filter(hit).cloned().collect()
+        let mut found: Vec<_> = all.filter(hit).cloned().collect();
+        if self.mail.oldest {
+            found.reverse();
+        }
+        found
     }
 
     pub fn unread(&self) -> usize {
@@ -704,12 +823,14 @@ impl App {
         self.mail.aside = true;
         self.mail.chosen = Some(id);
         self.mail.opened = None;
+        self.mail.markdown = false;
         self.ask(Ask::Letter(id));
     }
 
     pub fn close_letter(&mut self) {
         self.mail.chosen = None;
         self.mail.opened = None;
+        self.mail.markdown = false;
     }
 
     fn mark_here(&mut self, ids: &[i64], act: MailAct) {
@@ -726,13 +847,15 @@ impl App {
         }
     }
 
-    /// Do something to a letter: at once here, and on the server as soon as it answers.
-    pub fn mark(&mut self, id: i64, act: MailAct) {
-        self.mark_here(&[id], act);
-        if act != MailAct::Read {
+    /// Do something to letters: at once here, and on the server as soon as it answers.
+    pub fn mark(&mut self, ids: Vec<i64>, act: MailAct) {
+        self.mark_here(&ids, act);
+        let open = self.mail.chosen.is_some_and(|id| ids.contains(&id));
+        if open && act != MailAct::Read {
             self.close_letter();
         }
-        self.ask(Ask::Mark(vec![id], act));
+        self.mail.picked.retain(|id| !ids.contains(id));
+        self.ask(Ask::Mark(ids, act));
     }
 
     pub fn write(&mut self) {
@@ -766,12 +889,13 @@ impl App {
             body: format!("\n\n{} wrote:\n{quoted}", name_of(&letter.from)),
             encrypts: None,
             to: to.clone(),
+            ..Writing::default()
         });
         self.focus = true;
         self.ask(Ask::CanEncrypt(to));
         if let Some(before) = before.filter(Writing::has_words) {
             self.offer(
-                "This reply took the place of the letter that you wrote.",
+                "This reply took the place of the message that you wrote.",
                 Then::Undo(Undo::Writing(before)),
             );
         }
@@ -779,7 +903,7 @@ impl App {
 
     pub fn discard(&mut self) {
         if let Some(w) = self.mail.writing.take().filter(Writing::has_words) {
-            self.offer("The letter is gone.", Then::Undo(Undo::Writing(w)));
+            self.offer("The message is gone.", Then::Undo(Undo::Writing(w)));
         }
     }
 
@@ -807,6 +931,27 @@ impl App {
         }
     }
 
+    /// Files that go with the letter being written, each one time.
+    pub fn attach(&mut self, paths: Vec<PathBuf>) {
+        let Some(w) = &mut self.mail.writing else {
+            return;
+        };
+        let folder = paths.iter().any(|p| p.is_dir());
+        for path in paths {
+            if !path.is_dir() && !w.files.contains(&path) {
+                w.files.push(path);
+            }
+        }
+        if folder {
+            self.complain("A folder cannot go with a message. Choose the files in it.");
+        }
+    }
+
+    /// The server makes a styled page of Markdown: one that knows the settings is new enough.
+    pub fn formats(&self) -> bool {
+        self.chosen.is_some()
+    }
+
     pub fn send(&mut self) {
         let Some(w) = self.mail.writing.clone() else {
             return;
@@ -815,7 +960,7 @@ impl App {
         if !to.contains('@') || to.contains(char::is_whitespace) || to.contains(',') {
             self.complain("Enter one address, such as rosa@example.net.");
         } else if w.body.trim().is_empty() {
-            self.complain("The letter is empty.");
+            self.complain("The message is empty.");
         } else if !self.sending {
             self.note = None;
             self.sending = true;
@@ -823,6 +968,8 @@ impl App {
                 to,
                 subject: w.subject.trim().to_string(),
                 body: w.body,
+                markdown: self.formats() && !w.plain,
+                files: w.files,
             });
         }
     }
@@ -901,16 +1048,62 @@ impl App {
             }
         }
         out.sort_by_cached_key(|(_, n): &(_, String)| n.to_lowercase());
-        out.insert(0, (None, "My files".to_string()));
+        out.insert(0, (None, words::MY_DRIVE.to_string()));
         out.retain(|(id, _)| Some(*id) != now);
         out
     }
 
     pub fn upload(&mut self, paths: Vec<PathBuf>, folder: Option<i64>) {
         for path in paths {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let progress = self.transfer(name.into_owned(), true);
-            self.ask(Ask::Upload(path, folder, progress));
+            if path.is_dir() {
+                self.ask(Ask::UploadFolder(path, folder));
+            } else {
+                self.send_up(path, folder);
+            }
+        }
+    }
+
+    fn send_up(&mut self, path: PathBuf, folder: Option<i64>) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let progress = self.transfer(name.into_owned(), true);
+        self.files
+            .waits
+            .push_back(Ask::Upload(path, folder, progress));
+        self.start_waiting();
+    }
+
+    /// Start uploads, but not more than a few at a time: a folder can hold thousands of files.
+    fn start_waiting(&mut self) {
+        let going = |t: &&Transfer| t.up && t.failed.is_none();
+        let all = self.files.transfers.iter().filter(going).count();
+        while all < AT_ONCE + self.files.waits.len()
+            && let Some(next) = self.files.waits.pop_front()
+        {
+            self.ask(next);
+        }
+    }
+
+    /// Stop one, or put a failed one away.
+    pub fn stop_transfer(&mut self, id: u64) {
+        let Some(i) = self.files.transfers.iter().position(|t| t.id == id) else {
+            return;
+        };
+        let t = &self.files.transfers[i];
+        let this = |a: &Ask| matches!(a, Ask::Upload(_, _, p) if Arc::ptr_eq(p, &t.progress));
+        let waits = self.files.waits.iter().position(this);
+        if let Some(w) = waits {
+            self.files.waits.remove(w);
+        }
+        t.progress.stop();
+        if waits.is_some() || t.failed.is_some() {
+            self.files.transfers.remove(i);
+        }
+    }
+
+    pub fn stop_uploads(&mut self) {
+        let up = self.files.transfers.iter().filter(|t| t.up).map(|t| t.id);
+        for id in up.collect::<Vec<_>>() {
+            self.stop_transfer(id);
         }
     }
 
@@ -965,7 +1158,8 @@ impl App {
     /// The days of the month on screen, from the week it begins in to the one it ends in.
     pub fn grid(&self) -> Vec<Date> {
         let first = self.days.month.first_of_month();
-        let back = i64::from(first.weekday().to_sunday_zero_offset());
+        let back = first.weekday().to_sunday_zero_offset() - self.week_start;
+        let back = i64::from(back.rem_euclid(7));
         let start = first.checked_sub(jiff::Span::new().days(back));
         let start = start.unwrap_or(first);
         let shown = back + i64::from(first.days_in_month());
@@ -1040,6 +1234,7 @@ impl App {
             to: hour(13),
             ..Editing::default()
         });
+        self.ask(Ask::Calendars);
         self.focus = true;
     }
 
@@ -1051,6 +1246,7 @@ impl App {
         let to = event.ends_at.and_then(|e| civil(e, &self.zone));
         self.days.editing = Some(Editing {
             was: Some(kept),
+            onto: None,
             date: from.date().to_string(),
             from: self.clock_of(from.time()),
             to: to.map_or_else(String::new, |t| self.clock_of(t.time())),
@@ -1070,7 +1266,12 @@ impl App {
             Ok(event) => {
                 let was = e.was;
                 let sealed = self.days.seen.as_ref().is_some_and(|c| c.sealed);
-                self.ask(Ask::SaveEvent(was, event, sealed));
+                let onto = match &e.onto {
+                    Some(id) => Onto::Shared(id.clone()),
+                    None if sealed => Onto::Sealed,
+                    None => Onto::Own,
+                };
+                self.ask(Ask::SaveEvent(was, event, onto));
             }
             Err(why) => {
                 if let Some(e) = &mut self.days.editing {

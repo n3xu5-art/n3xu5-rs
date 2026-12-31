@@ -204,7 +204,7 @@ pub fn run(cmd: &MeCmd, site: &str, idp: &str) -> Result<()> {
             std::io::stdin()
                 .read_to_string(&mut body)
                 .context("reading the message body from standard input")?;
-            let report = signed_in(&eps, keep)?.send_mail(to, subject, &body)?;
+            let report = signed_in(&eps, keep)?.send_mail(to, subject, &body, false, &[])?;
             println!(
                 "sent, {}",
                 if report.encrypted {

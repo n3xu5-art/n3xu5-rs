@@ -232,9 +232,9 @@ async fn drop_body(
 {take}
 <h2>Leave</h2>
 <form method=\"post\" action=\"/sneakernet/drop\" enctype=\"multipart/form-data\">
-<p><label for=\"bundles\">Bundle files from a stick's <code>bundles</code> folder</label><br>
+<p><label for=\"bundles\">bundle files from a stick's <code>bundles</code> folder</label><br>
 <input id=\"bundles\" type=\"file\" name=\"bundle\" multiple accept=\".bundle\"></p>
-<p><button>Leave them here</button></p>
+<p><button>leave them here</button></p>
 </form>
 <p class=\"hint\">Up to {max} files of up to 16 MB each at a time. Only well-formed bundles are kept. The drop holds {cap} in all; {used}.</p>
 <h2>Your own</h2>
@@ -658,7 +658,7 @@ async fn mailboxes_body(state: &AppState, member: i64, note: &str) -> Result<Str
         for m in &mine {
             let _ = write!(
                 l,
-                "<li><code>dtn://sn/{m}</code> <form method=\"post\" action=\"/sneakernet/mailboxes\" class=\"inline\"><input type=\"hidden\" name=\"remove\" value=\"{m}\"><button aria-label=\"Stop holding bundles for dtn://sn/{m}\">Remove</button></form></li>"
+                "<li><code>dtn://sn/{m}</code> <form method=\"post\" action=\"/sneakernet/mailboxes\" class=\"inline\"><input type=\"hidden\" name=\"remove\" value=\"{m}\"><button aria-label=\"stop holding bundles for dtn://sn/{m}\">remove</button></form></li>"
             );
         }
         l.push_str("</ul>");
@@ -672,9 +672,9 @@ async fn mailboxes_body(state: &AppState, member: i64, note: &str) -> Result<Str
 {list}
 <h2>Add</h2>
 <form method=\"post\" action=\"/sneakernet/mailboxes\">
-<p><label for=\"add\">Mailbox keys, one a line</label><br>
+<p><label for=\"add\">mailbox keys, one a line</label><br>
 <textarea id=\"add\" name=\"add\" rows=\"6\" cols=\"60\" spellcheck=\"false\"></textarea></p>
-<p><button>Register them</button></p>
+<p><button>register them</button></p>
 </form>
 <p class=\"hint\">They are in the file <code>mailbox-keys</code> in <code>sn</code>'s folder, one for each card you made, beginning <code>snkey:</code>. Paste the file, or the lines for the mailboxes you want here. A mailbox alone (<code>dtn://sn/…</code>) isn't enough: anyone who has seen a bundle to it knows it.</p>",
         n = mine.len(),
@@ -877,7 +877,7 @@ async fn inbox_body(
         format!(
             "<p><a class=\"btn\" href=\"/sneakernet/inbox.tar\" download>Take them</a> ({}, {})</p>
 <p class=\"hint\">Then: <code>mkdir inbox &amp;&amp; tar -xf n3xu5-inbox.tar -C inbox &amp;&amp; sn take inbox</code>.</p>
-<form method=\"post\" action=\"/sneakernet/inbox\">{taken}<p><button>Empty these from n3xu5</button></p></form>
+<form method=\"post\" action=\"/sneakernet/inbox\">{taken}<p><button>empty these from n3xu5</button></p></form>
 <p class=\"hint\">Empties only the bundles counted above, once you've taken them; anything that arrives later stays.</p>",
             plural(here.len(), "bundle", "bundles"),
             size_words(total)

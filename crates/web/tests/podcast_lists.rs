@@ -291,9 +291,9 @@ async fn the_lists_have_a_limit_and_so_do_the_saves() {
         .unwrap();
     let podcasts = state.0.podcasts.as_ref().unwrap();
     let four: Vec<_> = (0..4)
-        .map(|_| podcasts.wait(bob_id, "saves").unwrap())
+        .map(|_| podcasts.wait(&bob_id.to_string(), "saves").unwrap())
         .collect();
-    assert!(podcasts.wait(bob_id, "saves").is_none());
+    assert!(podcasts.wait(&bob_id.to_string(), "saves").is_none());
     drop(four);
     // Reading, and the pages, go on.
     get(&mut bob, "key").await;

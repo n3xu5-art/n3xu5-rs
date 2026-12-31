@@ -48,7 +48,7 @@ pub mod session;
 pub mod site_token;
 pub mod split;
 pub mod state;
-pub mod theme;
+pub use n3xu5_core::look as theme;
 pub mod ticket_seal;
 pub mod upstream;
 pub mod user_pages;
@@ -295,11 +295,13 @@ const AUTH_ROUTES: &[&str] = &[
     "/drive",
     "/drive/*",
     "/drive.mjs",
+    "/words.mjs",
     "/files",
     "/files/*",
     "/watch",
     "/watch/*",
     "/podcast-lists.mjs",
+    "/podcasts.mjs",
     "/podcasts",
     "/podcasts/*",
     "/share",

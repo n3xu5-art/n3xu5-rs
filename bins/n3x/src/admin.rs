@@ -60,6 +60,48 @@ pub fn user_add(db: &Path, handle: &str, role: &str) -> Result<()> {
     })
 }
 
+/// `n3x user reserved`: opens the database read-only.
+pub fn user_reserved(db: &Path) -> Result<()> {
+    runtime()?.block_on(async {
+        let pool = n3xu5_db::open_read_only(db)
+            .await
+            .context("opening the database")?;
+        let all = n3xu5_web::admin::handles(&pool)
+            .await
+            .context("reading members")?;
+        let hits = all.iter().filter(|h| n3xu5_core::reserved::reserved(h));
+        let n = hits.inspect(|h| println!("{h}")).count();
+        eprintln!("{n} of {} member(s) have a reserved name", all.len());
+        Ok(())
+    })
+}
+
+/// `n3x inbox hold` and `n3x inbox drop` (`connector`: `None`).
+pub fn inbox(db: &Path, handle: &str, group: &str, connector: Option<bool>) -> Result<()> {
+    use n3xu5_web::role_mail::{GROUPS, holders, set_holder};
+    let groups: Vec<&str> = GROUPS
+        .into_iter()
+        .filter(|g| group == "all" || *g == group)
+        .collect();
+    if groups.is_empty() {
+        bail!("group: {}, or all", GROUPS.join(", "));
+    }
+    runtime()?.block_on(async {
+        let pool = n3xu5_db::open_existing(db)
+            .await
+            .context("opening the database")?;
+        for g in groups {
+            if !set_holder(&pool, handle, g, connector).await? {
+                bail!("there is no member {handle}, or the account is disabled");
+            }
+        }
+        for (g, h, c) in holders(&pool).await? {
+            println!("{g}: {h}{}", if c { " and their connector" } else { "" });
+        }
+        Ok(())
+    })
+}
+
 /// `n3x upstream orphans`: see `n3xu5_web::upstream::orphans`. Nothing changes: the database
 /// is opened read-only, and a path with no database is an error, not "0 account(s)".
 pub fn upstream_orphans(db: &Path, provider: &str) -> Result<()> {

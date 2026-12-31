@@ -281,7 +281,7 @@ fn yes_or_no(sess: &Session, link: &Link) -> Response {
         &format!(
             "<h1>{0} is sharing their Jellyfin with you</h1><form method=\"post\">\
              <p>You'd sign in to it as {1}. It runs on {0}'s own computer, so {0} can see what's played on it.</p>\
-             <input type=\"submit\" value=\"Join\"></form><p><a href=\"/watch\">Not now</a></p>",
+             <input type=\"submit\" value=\"join\"></form><p><a href=\"/watch\">not now</a></p>",
             esc(&link.handle),
             esc(&sess.handle)
         ),
@@ -355,13 +355,13 @@ impl Ask<'_> {
         }
         b.push_str(&format!(
             "<form method=\"post\"><input type=\"hidden\" name=\"once\" value=\"{}\">\
-             <p><button name=\"do\" value=\"here\">Start watching</button></p>",
+             <p><button name=\"do\" value=\"here\">start watching</button></p>",
             esc(self.once)
         ));
         if !back {
             b.push_str(&format!(
                 "<input type=\"hidden\" name=\"offered\" value=\"{}\">\
-                 <details{}><summary>Use another name</summary><label for=\"handle\">Your name on n3xu5</label>\
+                 <details{}><summary>use another name</summary><label for=\"handle\">your name on n3xu5</label>\
                  <input id=\"handle\" name=\"handle\" value=\"{}\" maxlength=\"32\" autocapitalize=\"none\" spellcheck=\"false\" autocomplete=\"username\">\
                  <p class=\"hint\">2 to 32 letters, digits, _ or -. Other members can see it.</p></details>",
                 esc(self.offered),
@@ -370,12 +370,12 @@ impl Ask<'_> {
             ));
         }
         b.push_str(&format!(
-            "<details{}><summary>On a TV, or in the Jellyfin app</summary><ol style=\"margin-left:1.4rem\">\
+            "<details{}><summary>on a TV, or in the Jellyfin app</summary><ol style=\"margin-inline-start:1.4rem\">\
              <li>Open Jellyfin there and give it this server address: <code>{}</code></li>\
              <li>Choose <b>Quick Connect</b>. It shows six digits.</li></ol>\
-             <label for=\"code\">The six digits</label>\
+             <label for=\"code\">the six digits</label>\
              <input id=\"code\" name=\"code\" value=\"{}\" inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"9\">\
-             <p><button name=\"do\" value=\"tv\">Start watching there</button></p></details></form>",
+             <p><button name=\"do\" value=\"tv\">start watching there</button></p></details></form>",
             if self.code.is_empty() { "" } else { " open" },
             esc(&host_of(&self.inv.link.handle, self.coop)),
             esc(self.code),
@@ -742,8 +742,8 @@ pub(super) fn unfinished(sess: &Session, b: &mut String) {
     b.push_str(&format!(
         "<h2>Your n3xu5 account</h2><form method=\"post\" action=\"/watch/finish\">\
          <p>You have one, called <strong>{}</strong>, and it only opens this page. Choose a password and the rest of n3xu5 opens too: mail, files, a calendar, a forum. You can sign in anywhere then, and nobody can let themselves in with a new link.</p>\
-         <button name=\"do\" value=\"finish\">Choose a password</button> \
-         <button name=\"do\" value=\"delete\">Delete the account</button></form>",
+         <button name=\"do\" value=\"finish\">choose a password</button> \
+         <button name=\"do\" value=\"delete\">delete the account</button></form>",
         esc(&sess.handle)
     ));
 }
@@ -789,7 +789,7 @@ async fn finish(
             &format!(
                 "<h1>Delete {0}?</h1><form method=\"post\" action=\"/watch/finish\">\
                  <p>Your n3xu5 account goes, and so does your place in the Jellyfin you were invited to, with what you've watched. This can't be undone.</p>\
-                 <button name=\"do\" value=\"delete-it\">Yes, delete it</button></form><p><a href=\"/watch\">No, keep it</a></p>",
+                 <button name=\"do\" value=\"delete-it\">yes, delete it</button></form><p><a href=\"/watch\">No, keep it</a></p>",
                 esc(&sess.handle)
             ),
             StatusCode::OK,

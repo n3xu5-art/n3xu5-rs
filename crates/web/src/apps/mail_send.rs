@@ -31,6 +31,7 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use n3xu5_auth::sealed::SealKey;
+use n3xu5_core::words;
 use n3xu5_pgp::{Cert, Format, Payload};
 use n3xu5_store::{Key, Namespace, Store, Upload};
 use regex::{Captures, Regex};
@@ -56,6 +57,7 @@ use crate::util::json;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/mail/preview", post(api_preview))
+        .route("/api/mail/attach", post(api_attach))
         .route("/api/mail/send", post(api_send))
 }
 
@@ -606,17 +608,24 @@ fn s(v: &Option<String>) -> &str {
 fn compose_form(f: &Fields, note: &str, sess: &Session) -> Response {
     let checked = matches!(f.fmt.as_deref(), None | Some("md"));
     let body = format!(
-        "<h1>compose</h1>
+        "<h1>{compose}</h1>
 {note}
 <form method=\"post\" action=\"/mail/compose\" enctype=\"multipart/form-data\">
-  <label for=\"c-to\">to</label><input id=\"c-to\" name=\"to\" type=\"email\" value=\"{to}\" required autocomplete=\"off\">
-  <label for=\"c-subject\">subject</label><input id=\"c-subject\" name=\"subject\" value=\"{subject}\">
-  <label for=\"c-body\">message</label><textarea id=\"c-body\" class=\"compose\" name=\"body\" required>{text}</textarea>
-  <label class=\"chk\"><input type=\"checkbox\" name=\"fmt\" value=\"md\"{chk}> format with Markdown</label>
-  <label for=\"c-files\">attach files (up to 20 MB in all, encrypted too when the message is)</label><input id=\"c-files\" name=\"attach\" type=\"file\" multiple>
+  <label for=\"c-to\">{l_to}</label><input id=\"c-to\" name=\"to\" type=\"email\" value=\"{to}\" required autocomplete=\"off\">
+  <label for=\"c-subject\">{l_subject}</label><input id=\"c-subject\" dir=\"auto\" name=\"subject\" value=\"{subject}\">
+  <label for=\"c-body\">{l_message}</label><textarea id=\"c-body\" dir=\"auto\" class=\"compose\" name=\"body\" required>{text}</textarea>
+  <label class=\"chk\"><input type=\"checkbox\" name=\"fmt\" value=\"md\"{chk}> {fmt}</label>
+  <label for=\"c-files\">{attach} (up to 20 MB in all, encrypted too when the message is)</label><input id=\"c-files\" name=\"attach\" type=\"file\" multiple>
   <p class=\"hint\">**bold** *italic* `code` [link](https://…) · # headings · - lists · &gt; quotes. Unencrypted mail goes out as styled HTML plus the plain text; encrypted mail carries your Markdown inside the PGP message (plain text in gpg; rendered in n3xu5 webmail).</p>
-  <input type=\"submit\" value=\"preview →\"></form>
+  <input type=\"submit\" value=\"{preview} →\"></form>
 <p class=\"hint\"><a href=\"/mail\">← inbox</a> · encrypted to the recipient if they have a PGP key.</p>",
+        compose = words::COMPOSE,
+        fmt = words::FORMAT_MARKDOWN,
+        preview = words::PREVIEW,
+        l_to = words::TO,
+        l_subject = words::SUBJECT,
+        l_message = words::MESSAGE,
+        attach = words::ATTACH_FILES,
         to = esc(s(&f.to)),
         subject = esc(s(&f.subject)),
         text = esc(s(&f.body)),
@@ -801,7 +810,11 @@ pub async fn compose(
   <p class=\"hint\">changed your mind? <a href=\"/mail/compose?to={to_q}&amp;subject={subj_q}\">start the message over</a> or <a href=\"/mail\">go back to the inbox</a> (this draft is not saved).</p></form>",
         to = esc(s(&f.to)),
         subj = esc(if subject.is_empty() { "(none)" } else { subject }),
-        submit = if has_key { "encrypt &amp; send →" } else { "send unencrypted →" },
+        submit = if has_key {
+            format!("encrypt &amp; {} →", words::SEND)
+        } else {
+            format!("{} unencrypted →", words::SEND)
+        },
         to_q = super::encode_uri_component(s(&f.to)),
         subj_q = super::encode_uri_component(subject),
     );
@@ -881,33 +894,10 @@ pub async fn send(
             }
         }
     };
-    // The relay takes a letter in one piece, so sending one holds its attachments in memory.
-    let (_turn, attachments) = match attachments {
-        Some(a) => (Some(turn(state, SEND_TURNS).await?), a.read().await?),
-        None => (None, Vec::new()),
+    let (_turn, ready) = match ready_to_go(state, &keys, attachments).await? {
+        Ok(ready) => ready,
+        Err(why) => return Ok(compose_form(&f, &err_note(&esc(&why)), sess)),
     };
-    let refs: Vec<&Cert> = keys.iter().collect();
-    let now = crate::idp::now_secs() as i64;
-    let mut ready = Vec::new();
-    for a in attachments {
-        if keys.is_empty() {
-            ready.push(a);
-            continue;
-        }
-        match n3xu5_pgp::encrypt(&refs, Payload::Binary(&a.bytes), Format::Binary, now) {
-            Ok(bytes) => ready.push(Attachment {
-                filename: format!("{}.pgp", a.filename),
-                bytes,
-            }),
-            Err(e) => {
-                return Ok(compose_form(
-                    &f,
-                    &err_note(&format!("encryption failed: {}", esc(&e.to_string()))),
-                    sess,
-                ));
-            }
-        }
-    }
     let html = (keys.is_empty() && f.fmt.as_deref() == Some("md"))
         .then(|| email_html(&render_markdown(s(&f.body))));
     let subject = if s(&f.subject).is_empty() {
@@ -941,6 +931,34 @@ pub async fn send(
         Some(sess),
         "",
     ))
+}
+
+type Ready<'a> = (Option<tokio::sync::SemaphorePermit<'a>>, Vec<Attachment>);
+
+/// A letter's attachments as they go out: encrypted to `keys`, when there are some. The relay takes
+/// a letter in one piece, so this holds them in memory, and the turn lasts until it is sent.
+async fn ready_to_go<'a>(
+    state: &'a AppState,
+    keys: &[Cert],
+    waiting: Option<Arc<Stashed>>,
+) -> Result<Result<Ready<'a>, String>, AppError> {
+    let Some(waiting) = waiting else {
+        return Ok(Ok((None, Vec::new())));
+    };
+    let turn = turn(state, SEND_TURNS).await?;
+    let mut ready = waiting.read().await?;
+    if !keys.is_empty() {
+        let refs: Vec<&Cert> = keys.iter().collect();
+        let now = crate::idp::now_secs() as i64;
+        for a in &mut ready {
+            match n3xu5_pgp::encrypt(&refs, Payload::Binary(&a.bytes), Format::Binary, now) {
+                Ok(bytes) => a.bytes = bytes,
+                Err(e) => return Ok(Err(format!("encryption failed: {e}"))),
+            }
+            a.filename.push_str(".pgp");
+        }
+    }
+    Ok(Ok((Some(turn), ready)))
 }
 
 /// `sendMail` through the configured relay.
@@ -1070,6 +1088,35 @@ async fn api_preview(
     ))
 }
 
+/// Files for a letter, as the compose form sends them. The answer's `att` goes with
+/// `/api/mail/send`, once, within the hour.
+async fn api_attach(
+    app: App,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, AppError> {
+    let Some(sess) = app.session.as_ref() else {
+        return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
+    };
+    // A form of another site can send this kind of body with the member's cookie.
+    if !origin_ok(&headers) {
+        return Ok(AppError::new(StatusCode::FORBIDDEN, "bad origin").into_response());
+    }
+    let (_, files) = read_form(&state, sess, &headers, body).await?;
+    Ok(match files {
+        Ok(Some(files)) => {
+            let att = stash_put(sess.user_id.0, &state.0.config.limits.mail, files);
+            json(
+                StatusCode::OK,
+                serde_json::json!({ "att": att }).to_string(),
+            )
+        }
+        Ok(None) => AppError::new(StatusCode::BAD_REQUEST, "no files").into_response(),
+        Err(why) => AppError::new(StatusCode::PAYLOAD_TOO_LARGE, why).into_response(),
+    })
+}
+
 async fn api_send(
     app: App,
     State(state): State<AppState>,
@@ -1084,6 +1131,17 @@ async fn api_send(
     if !one_address(text(b.get("to")).trim()) {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "one address, please").into_response());
     }
+    let att = b.get("att").and_then(Value::as_str);
+    let waiting = match att {
+        Some(t) => match stash_get(sess.user_id.0, t) {
+            Some(files) => Some(files),
+            None => {
+                let old = "the attachments were too old to send: add them again";
+                return Ok(AppError::new(StatusCode::GONE, old).into_response());
+            }
+        },
+        None => None,
+    };
     let db = state.db().await;
     let Some(id) = sender_identity(&state, &db, sess, app.site.domain()).await? else {
         return Ok(AppError::new(
@@ -1102,6 +1160,8 @@ async fn api_send(
         .into_response());
     }
     let plain = text(b.get("body"));
+    let html = (keys.is_empty() && b.get("fmt").and_then(Value::as_str) == Some("md"))
+        .then(|| email_html(&render_markdown(&plain)));
     let body_text = if keys.is_empty() {
         plain
     } else {
@@ -1141,19 +1201,17 @@ async fn api_send(
         );
         return Ok(r);
     }
-    if let Err(e) = relay(
-        &state,
-        sess,
-        &id,
-        &to,
-        &subject,
-        body_text,
-        None,
-        Vec::new(),
-    )
-    .await
-    {
+    let (_turn, ready) = match ready_to_go(&state, &keys, waiting).await? {
+        Ok(ready) => ready,
+        Err(why) => {
+            return Ok(AppError::new(StatusCode::INTERNAL_SERVER_ERROR, why).into_response());
+        }
+    };
+    if let Err(e) = relay(&state, sess, &id, &to, &subject, body_text, html, ready).await {
         return Ok(AppError::new(StatusCode::BAD_GATEWAY, e).into_response());
+    }
+    if let Some(t) = att {
+        stash_drop(t);
     }
     Ok(json(
         StatusCode::OK,

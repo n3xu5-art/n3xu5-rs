@@ -1,151 +1,113 @@
 # n3xu5-rs
 
-**Vibeware infra for the punk/DIY internet.** One self-hosted Rust server, the crates behind it,
-and the standards that keep a fast-moving stack honest. Free forever.
+**Vibeware infra for the punk/DIY internet.** One server in Rust that you can run yourself, the parts that it is made of, and the
+rules that keep it honest. Free forever.
 
 > *"For now this is hobby vibeware made with drunken love."* (Nova)
->
-> Vibeware means AI agents write most of the code, and a human holds the keys, the reviews and
-> the deploy button. It moves fast and it's checked hard (the gate, the cycle and `spec/`, below),
-> but read the code before you trust it with anything that matters.
+
+"Vibeware" means that AI agents write most of the code, and that a person decides, reviews, and starts each deploy. The work is fast, and
+many checks run on it. But read the code before you use it for something important.
 
 ## What n3xu5 is
 
-n3xu5 is a home base for hacker, punk and art people: an account with real keys, encrypted mail,
-files, a calendar, groups and projects, games, your own site, and "Sign in with n3xu5" for other
-people's sites. It aims to be a **standards authority and staples provider**: the boring, solid
-pieces everyone needs, done in the open, under rules a machine can check.
+n3xu5 is a home for hacker, punk and art people. An account has its own encryption keys. With it, you get encrypted mail, files, a
+calendar, groups, projects, games and a site of your own. You can also sign in to other sites with it.
 
-When we notice a gap, we make the thing and give it away. We never own it and hide it. Projects
-grow here and then leave home, still related: **WebCraft** (a site builder in the ArtCraft
-ecosystem) and **Sneakernet** (sealed messages by stick, paper, QR code and radio) both started
-as n3xu5 work and have their own repositories now. When a free project already does the job
-(Matrix, Lemmy, ArtCraft's apps, Caddy), we bridge to it and send our fixes upstream instead of
-rebuilding it.
+n3xu5 wants to be a **standards authority and staples provider**. It makes the plain, solid parts that all people need. It makes them in
+public, with rules that a program can check.
 
-The long game: get as close as the stack can to **operator-blind, zero-trust, unkillable,
-federated, peer-to-peer where possible**, and run on everything from sneakernet to LoRa to the
-ordinary internet. Why and how: [`tasks/00-RESTACK.md`](tasks/00-RESTACK.md).
+- **If something does not exist, we make it and give it away.** We never own it and hide it.
+- **Projects start here and then leave.** WebCraft makes web sites. Sneakernet sends sealed messages on sticks, paper, QR codes and radio. Both
+  have their own repositories now.
+- **If a free project does the job already, we connect to it.** Examples are Matrix, Lemmy, the ArtCraft apps and Caddy. We send our repairs
+  to them.
 
-## What's live
+We have three aims for later. The operator cannot read the data of members. No single computer or person can stop n3xu5. It works on each network,
+from a USB stick to the internet. [`tasks/00-RESTACK.md`](tasks/00-RESTACK.md) tells why and how.
 
-`n3xu5.art` runs `n3xu5d` from this repo, since the cutover on 2026-11-06. It's one server on one
-box, deployed once a week. Live as of 2026-12-23: `887fe0c`.
+## Work on it
 
-- **Identity** at `sso.n3xu5.art`: passwords, authenticator and recovery codes, a PGP challenge,
-  passkeys, email codes, per-project security policies, and OIDC for other sites. Members sign up
-  openly; crew join by invite.
-- **Your keys stay yours:** no pasted private keys. You unlock with a passphrase or recovery
-  phrase, once per session. Server secrets are sealed at rest (AES-256-GCM).
-- **Mail:** inbound mail comes through Cloudflare Email Routing and the `email-gate` worker, which
-  hands it to `n3xu5d` over a signed bridge to be stored encrypted. Stalwart replaces that later.
-- **The rest of the house:** hub, board, support, finances, account, admin, projects and groups,
-  a calendar with private feeds, files and Drive, members' pages and sites, ArtCraft's office
-  apps, and a calendar connector for Claude.
-- **Games:** one board engine with the rules as data, Conquest with a map (against friends too), and more. No account
-  and no JavaScript needed.
-- **Sneakernet:** a guide at `/sneakernet`, and n3xu5 as an online drop for sealed bundles it
-  can't open.
-- **Learn:** short courses at `/learn` (how n3xu5 works, your keys, building a site on it, the
-  standards, how the work gets done, the forum).
-- **Not in the site:** chat lives on Matrix and IRC.
-- **Ops:** nightly encrypted backups to B2, a tested restore, every build run as a canary on a
-  copy of live data first, and a warrant canary.
+You do not need an AI and you do not need permission. [`docs/guide/`](docs/guide/README.md) has all that a person needs:
 
-What's next is in [`tasks/QUEUE.md`](tasks/QUEUE.md). The next window's list is in
-[`docs/deploys/`](docs/deploys/).
+| You want to | Read |
+|---|---|
+| Build it, run it on your computer, test it, send a change | [`develop.md`](docs/guide/develop.md) |
+| Know how the code is divided and why, and add a function | [`code.md`](docs/guide/code.md) |
+| Set up a server, deploy, back up, restore, repair | [`operate.md`](docs/guide/operate.md) |
+| Release the desktop app and the packages | [`release.md`](docs/guide/release.md) |
 
-## How it gets made
-
-- **Agents type, humans decide.** OpenCode and Claude models do most of the work from the queue,
-  each task reviewed one step up. Crypto and sign-in code always get the strongest model, line by
-  line. Rules for agents: [`AGENTS.md`](AGENTS.md).
-- **The gate:** `just check` (fmt, clippy `-D warnings`, nextest, cargo-deny, typos, the wasm
-  build). Nothing merges until every check on the pull request's head commit is green.
-- **Rolling release, one window.** Work merges to `main` all week. Production changes go out
-  once a week, Wednesdays about 01:00 US Eastern, and only with Nova's go. Merged isn't shipped:
-  deploy day picks what's worthy ([`docs/RUNBOOK-weekly-deploy.md`](docs/RUNBOOK-weekly-deploy.md)).
-- **The weekly cycle:** Nigredo (make it exist), Albedo (critique it in writing), Rubedo (hand it
-  to someone else and record their friction), then exit once it's boring. Each stage ends with
-  evidence, never a feeling ([`docs/CYCLE.md`](docs/CYCLE.md), checked by `just cycle`).
-- **Standards you can check:** `spec/` writes n3xu5's rules as JSON Schemas and state machines,
-  and `just spec` fails when one breaks. A rule with no check is a convention, and says so.
-- **Upstream first:** when a partner project is missing something, we fix it there, by their
-  rules ([`upstream/README.md`](upstream/README.md)).
-- **Nova's steps:** [`human/`](human/README.md) lists the work only a human can do (decisions,
-  reviews, deploys, posts in Nova's name).
-
-## Quick start
+The short version, on Ubuntu 24.04 or Debian 13:
 
 ```bash
-just            # list recipes
-just check      # the gate: fmt, clippy -D warnings, nextest, cargo-deny, typos, wasm build
-just spec       # the standards in spec/
-just cycle      # the weekly cycle's ledger and week records
+git clone https://github.com/n3xu5-art/n3xu5-rs && cd n3xu5-rs
+sudo apt install -y build-essential pkg-config libssl-dev libwayland-dev libxkbcommon-dev git curl python3 nodejs rustup
+cargo install --locked just cargo-nextest cargo-deny typos-cli
+export PATH="$HOME/.cargo/bin:$PATH"
+just check                                          # all checks
+cargo run -p n3xu5-app --example playground         # a full n3xu5 on your computer, with test data
 ```
 
-Needs the toolchain from `rust-toolchain.toml`, plus `just`, `cargo-nextest`, `cargo-deny` and
-`typos` (`cargo install --locked just cargo-nextest cargo-deny typos-cli`). `just spec` also needs
-Python 3.11+ and `jsonschema` (see [`spec/README.md`](spec/README.md)).
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the rules for people, and [`AGENTS.md`](AGENTS.md) the rules for AI agents.
 
-## Layout
+## What is live
 
-```
-crates/core      domain types: no IO, builds for wasm and uniffi
-crates/api       the route contract (request and response types): no IO, shared with native clients
-crates/pgp       OpenPGP via rPGP: builds for wasm
-crates/client    what a member's own device does: unlock keys, open data. No IO, builds for wasm
-crates/member    a member's session on native clients, shared by n3x and the desktop app
-crates/auth      password hashing, authenticator and recovery codes, signed internal requests
-crates/db        SQLite via sqlx: pool and migrations
-crates/store     object storage (mail, pages, files, media)
-crates/web       axum routers and askama templates, one module per area; the IdP, OIDC, JMAP
-crates/board     one board engine: dimensions, pieces and rules as data
-crates/site      one way to run a site beside n3xu5, with "Sign in with n3xu5"
-crates/oidc-rp   "Sign in with n3xu5" for Rust sites
-bins/n3xu5d      the server: every tenant, every route, one binary
-bins/n3x         operator CLI: migrate, import and export, smoke, deploy
-bins/n3xu5-app   the desktop app: files, mail, calendar and the forum, decrypted on your machine
-bins/cycle       the weekly cycle's checks
-clients/web      "Sign in with n3xu5" for JavaScript sites
-workers/         email-gate, the inbound mail worker on the bridge
-deploy/          backups, restore, the watch timers, redeploy and cutover scripts
-scenarios/       HTTP parity scenarios
-spec/            the standards in logical notation
-human/           Nova's steps portal
-static/          fonts, the browser JS, vendored libraries, the Learn courses, the office apps
-docs/            runbooks, design notes, audits, deploy lists, the cycle's records
-tasks/           the round spec, the task list and the queue
-upstream/        what we've sent to other projects, and how
-```
+`n3xu5.art` runs this code since 2026-11-06. It is one server on one computer. The newest list in [`docs/deploys/`](docs/deploys/) says
+which version is live now.
 
-## Docs
+- **Accounts** at `sso.n3xu5.art`: passwords, passkeys, codes from an app or by mail, recovery codes, and a test with a PGP key. All people can
+  make an account. Other sites can use "Sign in with n3xu5" ([`docs/SSO.md`](docs/SSO.md)).
+- **Keys:** your browser makes them, and nobody asks you to paste a private key. Your password or your recovery phrase opens them.
+- **Mail:** it comes in through Cloudflare, where a small program of ours encrypts it. The server keeps it encrypted.
+- **Other areas:** files, a calendar, groups, projects, pages and sites of members, ArtCraft's office apps, a forum, support, and the public
+  finances. Claude can use the calendar if a member wants that.
+- **Games:** board and card games, alone or with friends. You need no account and no JavaScript for them.
+- **Sneakernet:** a guide at `/sneakernet`, and a place to leave sealed messages that n3xu5 cannot open.
+- **Courses** at `/learn`: how n3xu5 works, your keys, how to build a site on it, and more.
+- **Chat** is not in the site. It is on Matrix and IRC.
+- **Safety of the data:** an encrypted backup each night, a restore that we tested, and a signed warrant canary.
 
-- [`tasks/00-RESTACK.md`](tasks/00-RESTACK.md): why, constraints, design and every decision (D-n)
-- [`tasks/QUEUE.md`](tasks/QUEUE.md): what's ready to run, cheapest hands first
-- [`docs/design/`](docs/design/): design notes, one per area (Sneakernet, sharing, keys, games…)
-- [`docs/CYCLE.md`](docs/CYCLE.md) and [`docs/RUNBOOK-weekly-deploy.md`](docs/RUNBOOK-weekly-deploy.md):
-  how work moves from a branch to the live site
-- [`docs/TEST-DEPLOY.md`](docs/TEST-DEPLOY.md): the deployment's history, from the first test to now
-- [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md): for agents and for people
+The next changes are in [`docs/deploys/`](docs/deploys/), and the work after that is in [`tasks/QUEUE.md`](tasks/QUEUE.md).
 
-## Contributing
+## How the work goes
 
-People and AI agents are both welcome, under the same rules. Small fixes as pull requests, bigger
-changes as a short proposal first. Say if an AI helped. Details: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Agents write, people decide.** The strongest AI model reads each line of the code for encryption and sign-in.
+- **The gate:** `just check`. We merge a pull request only when all checks of its last commit are green.
+- **One deploy each week.** We merge on all days. A new version goes to the live server on Wednesday at about 01:00 US Eastern, and only when Nova says
+  yes ([`docs/RUNBOOK-weekly-deploy.md`](docs/RUNBOOK-weekly-deploy.md)).
+- **The weekly cycle** has three steps: make it, criticize it in writing, and let other people use it. Each step ends with evidence
+  ([`docs/CYCLE.md`](docs/CYCLE.md)).
+- **Rules that a program can check** are in `spec/`. A rule without a check has the name "convention" ([`spec/README.md`](spec/README.md)).
+- **Work that only Nova can do** is in [`human/`](human/README.md).
+- **All text is simple English** ([`docs/ENGLISH.md`](docs/ENGLISH.md)).
+
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `bins/` | The programs: the server `n3xu5d`, the operator's command `n3x`, the desktop app, `n3xu5-link` for Jellyfin, and `cycle` |
+| `crates/` | The parts that they are made of. [`docs/guide/code.md`](docs/guide/code.md) has the list |
+| `clients/web/` | "Sign in with n3xu5" for sites in JavaScript |
+| `workers/` | `email-gate`, which receives mail at Cloudflare |
+| `deploy/` | Backup, restore, deploy, and the alarms |
+| `packaging/` | The downloads of the desktop app, and the package repository |
+| `static/` | Fonts, scripts for the browser, courses, news, the office apps |
+| `scenarios/` | Tests that send full requests to a server |
+| `spec/` | Our rules in a form that a program can check |
+| `docs/` | Guides, designs, deploy lists, records. [`docs/DOCS.md`](docs/DOCS.md) says which old documents are not in simple English yet |
+| `tasks/` | Decisions, tasks and the queue |
+| `human/` | The page with Nova's tasks |
+| `upstream/` | What we sent to other projects |
 
 ## License
 
-Free to copy, for any use, forever; nobody can copy it and then own n3xu5 (Nova, 2026-12-14).
+Free to copy, for each use, forever. Nobody can copy it and then own n3xu5 (Nova, 2026-12-14).
 
-- **Code** (crates, bins, clients, workers, scripts, deploy, static/js): MIT OR Apache-2.0, at
-  your option. See [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).
-  Apache-2.0's patent grant ends for anyone who sues over the code.
-- **Specifications and documentation** (docs, upstream, tasks, static/learn): CC0 1.0, public
-  domain. See [`LICENSE-CC0`](LICENSE-CC0). Published openly as prior art.
-- **Third-party files keep their own licences:** `static/vendor/openpgp.min.mjs` (OpenPGP.js,
-  LGPL-3.0), the other files in `static/vendor/`, and the Obel Mono fonts in `static/fonts/`
-  (SIL OFL 1.1, see `static/fonts/OFL.txt`).
-- The n3xu5 name and any "n3xu5 validated" mark are not licensed by any of the above.
+- **Code** (crates, bins, clients, workers, scripts, deploy, static/js): MIT OR Apache-2.0, as you choose. See
+  [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE). The patent license of Apache-2.0 ends for a person who goes to court over the code.
+- **Specifications and documents** (docs, upstream, tasks, static/learn): CC0 1.0, public domain. See [`LICENSE-CC0`](LICENSE-CC0). We publish them
+  as prior art.
+- **Files of other people keep their own licenses:** `static/vendor/openpgp.min.mjs` (OpenPGP.js, LGPL-3.0), the other files in
+  `static/vendor/`, and the Obel Mono fonts in `static/fonts/` (SIL OFL 1.1, see `static/fonts/OFL.txt`).
+- None of these licenses covers the name n3xu5 or a "n3xu5 validated" mark.
 
-Until 2026-12-14 the workspace was GPL-3.0-or-later; copies taken before then keep that licence.
+Until 2026-12-14, the license was GPL-3.0-or-later. Copies from before that day keep it.

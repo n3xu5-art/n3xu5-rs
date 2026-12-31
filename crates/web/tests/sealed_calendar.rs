@@ -412,6 +412,94 @@ async fn repeats_fall_where_the_ordinary_calendar_puts_them() {
     assert_eq!(hours, json!([18, 18, 18]));
 }
 
+/// The month of `/cal` has them too, put there by the browser, in the zone that the page uses and
+/// not the browser's own, and as `n3xu5_core::when` counts them.
+#[tokio::test]
+async fn the_month_shows_sealed_events_in_the_zone_of_the_page() {
+    let (state, mut bob) = bob().await;
+    let scripts = async |on: bool| {
+        sqlx::query("UPDATE users SET js_enabled = ? WHERE handle = 'bob'")
+            .bind(on)
+            .execute(&state.db().await)
+            .await
+            .unwrap();
+    };
+    scripts(true).await;
+    let month = "/cal/?view=month&y=2030&m=6&tz=America/New_York";
+    let before = bob.get(month).await.body;
+    assert!(!before.contains("cal-sealed"));
+    api(&mut bob, "/api/cal/sealed/turn", &json!({ "on": true })).await;
+    let half = bob.get(month).await.body;
+    assert!(half.contains("Not every private event of yours is sealed yet."));
+    seal_all(&mut bob).await;
+    let page = bob.get(month).await.body;
+    for w in WORDS {
+        assert!(!page.contains(w), "the server cannot write it");
+    }
+    assert!(page.contains("id=\"cal-sealed\"") && page.contains("data-zone=\"America/New_York\""));
+    assert!(page.contains("<noscript><p class=\"note\"><strong>Your private events are sealed"));
+    // A member who turned scripts off gets the line, and no script.
+    scripts(false).await;
+    let plain = bob.get(month).await.body;
+    assert!(plain.contains("aren't on this page") && !plain.contains("/sealed-cal.mjs"));
+
+    let s = |t: &str| t.parse::<jiff::Timestamp>().unwrap().as_second();
+    let (mut asked, mut ours) = (Vec::new(), Vec::new());
+    for name in [
+        "America/New_York",
+        "Asia/Kolkata",
+        "Australia/Lord_Howe",
+        "Pacific/Apia",
+    ] {
+        let zone = jiff::tz::TimeZone::get(name).unwrap();
+        for (from, to) in [
+            ("2030-03-01T00:00:00Z", "2030-04-12T00:00:00Z"),
+            ("2030-10-01T00:00:00Z", "2030-11-12T00:00:00Z"),
+        ] {
+            let (from, to) = (s(from), s(to));
+            for starts in [
+                "2029-11-30T07:30:00Z",
+                "2030-01-06T06:45:00Z",
+                "2029-12-31T15:10:00Z",
+            ] {
+                for rule in ["daily", "weekly", "monthly", "yearly", ""] {
+                    let ev = json!({ "starts_at": s(starts), "ends_at": s(starts) + 3600, "recurrence": rule });
+                    asked.push(json!({ "ev": ev, "from": from, "to": to, "zone": name }));
+                    ours.push(n3xu5_core::when::starts(
+                        (s(starts), 3600),
+                        rule,
+                        (from, to),
+                        &zone,
+                    ));
+                }
+            }
+        }
+    }
+    let theirs = browser(
+        "return a.map(q => t.occurrences(q.ev, q.from, q.to, q.zone).map(o => o.starts_at))",
+        &json!(asked),
+    );
+    for ((q, ours), theirs) in asked.iter().zip(&ours).zip(theirs.as_array().unwrap()) {
+        assert_eq!(theirs, &json!(ours), "{q}");
+    }
+    assert!(ours.iter().map(Vec::len).sum::<usize>() > 1000);
+    // Each in its day: ten in the evening in New York is the next day in UTC.
+    let days = [
+        "2030-06-03T04:00:00Z",
+        "2030-06-04T04:00:00Z",
+        "2030-06-05T04:00:00Z",
+    ]
+    .map(s);
+    let placed = browser(
+        "return t.place([{ title: 'late', starts_at: a.at }, { title: 'before', starts_at: a.days[0] - 60 }], a.days, a.days[2] + 86399, 'America/New_York')",
+        &json!({ "at": s("2030-06-05T02:00:00Z"), "days": days }),
+    );
+    assert_eq!(
+        placed,
+        json!([{ "title": "late", "at": s("2030-06-05T02:00:00Z"), "day": 1 }])
+    );
+}
+
 /// What a second review found (12-26).
 #[tokio::test]
 async fn pressed_twice_unshared_or_with_no_key_left() {

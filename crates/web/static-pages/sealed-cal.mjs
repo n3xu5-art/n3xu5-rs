@@ -1,3 +1,4 @@
+import * as w from '/words.mjs';
 import { b64urlEncode, decryptBlob, encryptBlob, udkAesGcm } from '/udk.mjs';
 // A member's own calendar, sealed in this browser (`apps/sealed_cal.rs`, OPERATOR-BLIND.md §3).
 // An event is JSON with its times and repeats inside, padded, and encrypted under the member's
@@ -18,19 +19,38 @@ export async function openEvent(key, body) {
 }
 export const kept = ev => Object.fromEntries(FIELDS.filter(f => ev[f] != null && ev[f] !== '').map(f => [f, ev[f]]));
 
+// What a clock in `zone` shows at a moment, both in seconds, as if that clock were UTC.
+function clock(zone) {
+  const f = new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn', {
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+  });
+  return at => {
+    const p = Object.fromEntries(f.formatToParts(at * 1000).map(x => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) / 1000;
+  };
+}
+// The moment when it shows that. A time that the clocks jump over is an hour later, and of two the
+// first counts (`crates/core/src/when.rs`).
+function moment(shows, u) {
+  const off = at => shows(at) - at;
+  const before = off(u - 86400), after = off(u + 86400);
+  return off(u - before) !== before && off(u - after) === after ? u - after : u - before;
+}
+const HERE = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 // Every time `ev` happens that overlaps [from, to], in seconds. Each repeat follows from the one
-// before, as on /cal, and keeps its clock time here, summer and winter.
-export function occurrences(ev, from, to) {
+// before, as on /cal, and keeps its clock time in `zone`, summer and winter.
+export function occurrences(ev, from, to, zone = HERE()) {
   const lasts = Math.max(0, (ev.ends_at || ev.starts_at) - ev.starts_at);
   const step = { daily: [0, 0, 1], weekly: [0, 0, 7], monthly: [0, 1, 0], 'full-moon': [0, 1, 0], 'new-moon': [0, 1, 0], yearly: [1, 0, 0] }[ev.recurrence];
-  const first = new Date(ev.starts_at * 1000);
+  const shows = clock(zone);
+  const day = new Date(shows(ev.starts_at) * 1000);
   const out = [];
-  let day = new Date(Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()));
   for (let at = ev.starts_at; at <= to;) {
     if (at + lasts >= from) out.push({ ...ev, starts_at: at, ends_at: ev.ends_at ? at + lasts : null });
     if (!step) break;
-    day = new Date(Date.UTC(day.getUTCFullYear() + step[0], day.getUTCMonth() + step[1], day.getUTCDate() + step[2]));
-    at = Math.floor(new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), first.getHours(), first.getMinutes(), first.getSeconds()) / 1000);
+    day.setUTCFullYear(day.getUTCFullYear() + step[0], day.getUTCMonth() + step[1], day.getUTCDate() + step[2]);
+    at = moment(shows, day / 1000);
   }
   return out;
 }
@@ -55,7 +75,9 @@ async function start() {
   await whenUnlocked();
   const key = await udkAesGcm();
   const now = new Date();
-  let y = now.getFullYear(), m = now.getMonth();
+  // The month of /cal gives the month that it showed.
+  const asked = /^#(\d{4})-(\d\d?)$/.exec(location.hash);
+  let y = asked ? Number(asked[1]) : now.getFullYear(), m = asked ? asked[2] - 1 : now.getMonth();
   let mine = new Map();
   let editing = null;
   let warn = '';
@@ -124,7 +146,7 @@ async function start() {
       if (/^https?:\/\//i.test(o.chat_url)) { const a = el('a', 'join chat →'); a.href = o.chat_url; a.rel = 'noreferrer'; const p = el('p'); p.append(a); card.append(p); }
       if (o.badge === 'sealed') {
         const p = el('p');
-        p.append(button('change', () => edit(o.id)), ' ', button('delete', () => remove(o.id, `"${o.title}"${o.recurrence ? ' and all its repeats' : ''}`)));
+        p.append(button(w.CHANGE, () => edit(o.id)), ' ', button(w.DELETE, () => remove(o.id, `"${o.title}"${o.recurrence ? ' and all its repeats' : ''}`)));
         card.append(p);
       }
       list.append(card);
@@ -134,7 +156,7 @@ async function start() {
   function edit(id) {
     editing = id;
     const ev = mine.get(id) || {};
-    byId('form-head').textContent = id ? 'change it' : 'new event';
+    byId('form-head').textContent = id ? w.CHANGE : w.NEW_EVENT;
     for (const f of ['title', 'location', 'descr']) byId(f).value = ev[f] || '';
     byId('chat').value = ev.chat_url || '';
     byId('starts').value = ev.starts_at ? local(ev.starts_at) : '';
@@ -169,4 +191,46 @@ async function start() {
   byId('off-go').addEventListener('click', () => run(async () => { await call('/api/cal/sealed/turn', { on: false }); await show(); return 'Your calendar is the ordinary one again.'; }));
   await run(show);
 }
-if (typeof document !== 'undefined' && byId('state')) start();
+
+// The member's sealed events in the month of /cal, each in its day, in that page's time zone.
+export function place(events, days, to, zone) {
+  return events.flatMap(ev => occurrences(ev, days[0], to, zone))
+    .filter(o => o.starts_at >= days[0])
+    .map(o => ({ title: o.title, at: o.starts_at, day: days.findLastIndex(d => d <= o.starts_at) }));
+}
+async function inMonth(box) {
+  const { zone, month, to } = box.dataset;
+  const its = (a, at) => {
+    const d = new Date(clock(zone)(at) * 1000);
+    a.href = `/cal/sealed#${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`;
+    return a;
+  };
+  const say = (text, cls) => {
+    const a = its(el('a', 'open your sealed calendar →'), Number(month));
+    box.replaceChildren(text + ' ', a);
+    box.className = cls; box.hidden = false;
+  };
+  try {
+    const { whenUnlocked } = await import('/unlock.mjs');
+    await whenUnlocked();
+    const key = await udkAesGcm();
+    const heads = [...document.querySelectorAll('.cal-grid .dn')];
+    const days = heads.map(h => Number(h.dataset.unix));
+    const { sealed } = await call(`/api/cal/sealed?from=${days[0]}&to=${days[0]}`);
+    const open = await Promise.all(sealed.map(x => openEvent(key, x.body).catch(() => null)));
+    const lost = open.filter(ev => !ev).length;
+    for (const { title, at, day } of place(open.filter(Boolean), days, Number(to), zone)) {
+      const cell = heads[day].parentElement;
+      const a = its(el('a', title, 'de'), at);
+      a.dir = 'auto'; a.title = title; a.dataset.at = at;
+      cell.insertBefore(a, [...cell.querySelectorAll('.de')].find(e => e.dataset.at > at) || null);
+    }
+    if (lost) say(lost + (lost === 1 ? ' sealed event does' : ' sealed events do') + ' not open with your key.', 'err');
+    else say('Your sealed events are in this month too. This server cannot read them.', 'note');
+  } catch (e) { say('Your sealed events are not on this page: ' + e.message + '.', 'err'); }
+}
+if (typeof document !== 'undefined') {
+  if (byId('state')) start();
+  const box = document.getElementById('cal-sealed');
+  if (box) inMonth(box);
+}

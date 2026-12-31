@@ -417,6 +417,7 @@ on 12-23:
 | `RL_DROP_TAKE` | 6 per 3600 s | Bundles one client may take. |
 | `RL_MEDIA_SIGN_IN` | 20 per 60 s | Sign-ins one address may start at members' Jellyfin links (MEDIA-LINKS.md). |
 | `RL_PODCASTS` | 60 per 60 s | Podcast pages one member may open, searches too, and apart from that saves of their lists (PODCASTS.md). |
+| `RL_PODCAST_FEEDS` | 600 per 60 s | Shows that the page "My podcasts" can ask for, for each IP address. It asks for each followed show at each visit (PODCASTS.md §8). |
 | `RL_SLOWED` | 1 per 60 s | Sends for a member slowed by abuse reports; the note they see quotes this. |
 
 The podcast page is off until this table is there (PODCASTS.md; not before its deploy day, P-9):

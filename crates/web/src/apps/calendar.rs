@@ -26,13 +26,16 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
-use n3xu5_core::policy::js_len;
+use jiff::civil::{Date, Time};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan};
+use n3xu5_core::{policy::js_len, when, words};
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, Sqlite};
 
-use super::jsdate::{self, Parts};
+use super::jsdate;
 use super::rows::{self, row_json, row_json_with, rows_json};
 use super::{App, esc, sealed_cal};
 use crate::access::{self, Binds, Caller, Kind, ObjectRef, Role as AccessRole};
@@ -42,6 +45,7 @@ use crate::session::{Session, sha256_hex};
 use crate::state::AppState;
 use crate::util::json;
 
+mod change;
 mod radial;
 
 pub fn routes() -> Router<AppState> {
@@ -182,26 +186,17 @@ fn pad(n: i64) -> String {
     format!("{n:02}")
 }
 
-fn day_key(p: &Parts) -> String {
-    format!("{}-{}-{}", p.year, pad(p.month0 + 1), pad(p.day))
-}
-
 /// `fmtWhen`, honouring the member's clock preference (RS-83): `HH:MM` with `clock_24h`, else
 /// `h:MM am`/`h:MM pm` (12 am for midnight, 12 pm for noon, no leading zero on the hour).
 /// RS-91 wraps it in a `<time data-unix>` so `static/js/datefmt.mjs` can restyle it.
-fn fmt_when(secs: i64, clock_24h: bool) -> String {
-    let p = jsdate::parts(secs);
-    let time = if clock_24h {
-        format!("{}:{}", pad(p.hour), pad(p.minute))
+fn fmt_when(secs: i64, clock_24h: bool, zone: &TimeZone) -> String {
+    let at = Timestamp::from_second(secs).unwrap_or_default();
+    let how = if clock_24h {
+        "%Y-%m-%d %H:%M %Z"
     } else {
-        let suffix = if p.hour < 12 { "am" } else { "pm" };
-        let hour = match p.hour % 12 {
-            0 => 12,
-            h => h,
-        };
-        format!("{hour}:{} {suffix}", pad(p.minute))
+        "%Y-%m-%d %-I:%M %P %Z"
     };
-    let text = format!("{}-{}-{} {time} UTC", p.year, pad(p.month0 + 1), pad(p.day),);
+    let text = at.to_zoned_datetime(zone.clone()).strftime(how).to_string();
     format!("<time data-unix=\"{secs}\">{text}</time>")
 }
 
@@ -266,42 +261,42 @@ struct Ev {
 
 const EV_COLS: &str = "id, project, title, descr, location, starts_at, ends_at, visibility, chat_url, uid, type, recurrence";
 
-/// `expandRecurrence`: instances from `ev`'s start, stepping by its rule, that start inside
-/// `[from, ..]` while the cursor is at most `to` (400 steps at most, as the reference, but counted
-/// from `from` where a step is always as long: a daily event used to vanish after 400 days).
-fn expand(ev: &Ev, from: i64, to: i64) -> Vec<Ev> {
-    let Some(rule) = ev.recurrence.as_deref().filter(|r| !r.is_empty()) else {
-        return vec![ev.clone()];
-    };
-    let start = ev.starts_at;
-    let duration = ev.ends_at.filter(|&e| e != 0).unwrap_or(start) - start;
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut cursor = match rule {
-        "daily" => start + (from - start).max(0) / 86_400 * 86_400,
-        "weekly" => start + (from - start).max(0) / (7 * 86_400) * (7 * 86_400),
-        _ => start,
-    };
-    for _ in 0..400 {
-        if cursor > to {
-            break;
-        }
-        if cursor >= from && seen.insert(cursor) {
-            out.push(Ev {
-                starts_at: cursor,
-                ends_at: Some(cursor + duration),
-                ..ev.clone()
-            });
-        }
-        cursor = match rule {
-            "daily" => cursor + 86_400,
-            "weekly" => cursor + 7 * 86_400,
-            "monthly" | "full-moon" | "new-moon" => jsdate::add_months(cursor, 1),
-            "yearly" => jsdate::add_years(cursor, 1),
-            _ => return out,
-        };
+/// The times that `ev` is on in `[from, to]`, for somebody in `zone`: itself, or its repeats.
+fn expand(ev: &Ev, from: i64, to: i64, zone: &TimeZone) -> Vec<Ev> {
+    let ends = ev.ends_at.filter(|&e| e != 0);
+    let lasts = ends.map_or(0, |e| e.saturating_sub(ev.starts_at).max(0));
+    let rule = ev.recurrence.as_deref().unwrap_or("");
+    when::starts((ev.starts_at, lasts), rule, (from, to), zone)
+        .into_iter()
+        .map(|at| Ev {
+            starts_at: at,
+            ends_at: ends.map(|_| at + lasts),
+            ..ev.clone()
+        })
+        .collect()
+}
+
+/// The member's time zone: their setting, or what `datefmt.mjs` says of their browser (`tz`). UTC
+/// without both. `true` if the page still asks the browser.
+fn zone_of(uri: &axum::http::Uri, sess: &Session) -> (TimeZone, bool) {
+    if let Ok(zone) = TimeZone::get(&sess.time_zone) {
+        return (zone, false);
     }
-    out
+    let said = query_param(uri, "tz").and_then(|z| TimeZone::get(&z).ok());
+    (said.unwrap_or(TimeZone::UTC), true)
+}
+
+/// The same where no page asks: the member's setting, else UTC.
+pub(crate) fn zone_set(sess: &Session) -> TimeZone {
+    TimeZone::get(&sess.time_zone).unwrap_or(TimeZone::UTC)
+}
+
+/// Where the script looks if the page asks the browser for its time zone.
+const ASK_ZONE: &str = "<span hidden data-ask-zone></span>";
+
+/// The first moment of a day there.
+fn day_starts(day: Date, zone: &TimeZone) -> i64 {
+    when::seconds(day.to_datetime(Time::midnight()), zone).unwrap_or_default()
 }
 
 /// Who sees which events is `access` (RS-145): the owner, the calendar's people, shares on the
@@ -410,8 +405,15 @@ async fn web(
                 return create(&db, &state.0.config.limits, sess, &headers, form()).await;
             }
             "/cal/action" => return action(&db, sess, &headers, form()).await,
+            "/cal/change" => {
+                return change::save(&db, &state.0.config.limits, sess, &headers, form()).await;
+            }
+            "/cal/delete" => return change::delete(&db, sess, &headers, form()).await,
             _ => {}
         }
+    }
+    if path == "/cal/change" {
+        return change::page(&db, &uri, sess).await;
     }
     if query_param(&uri, "view").as_deref() == Some("list") {
         return list(&db, &uri, sess).await;
@@ -427,62 +429,66 @@ async fn month(
     uri: &axum::http::Uri,
     sess: &Session,
 ) -> Result<Response, AppError> {
-    let today_p = jsdate::parts(now());
-    let int = |k: &str| {
-        query_param(uri, k)
-            .and_then(|v| jsdate::parse_int(&v))
-            .filter(|&n| n != 0)
-    };
-    let y = int("y").unwrap_or(today_p.year);
-    let m = int("m").unwrap_or(today_p.month0 + 1);
-    let first = jsdate::utc(y, m - 1, 1, 0, 0, 0);
+    let (zone, ask) = zone_of(uri, sess);
+    let today = when::civil(now(), &zone).unwrap_or_default().date();
+    let int = |k: &str| query_param(uri, k).and_then(|v| v.trim().parse::<i16>().ok());
+    // What is no month shows this one.
+    let first = Date::new(
+        int("y").unwrap_or(today.year()),
+        int("m").map_or(today.month(), |m| i8::try_from(m).unwrap_or_default()),
+        1,
+    )
+    .ok()
+    .filter(|d| (1..=9998).contains(&d.year()))
+    .unwrap_or(today.first_of_month());
+    let (y, m) = (first.year(), i64::from(first.month()));
     // RS-83/RS-91: a week starts on any day (0 = Sunday); the grid always starts on the first
     // day of the week on or before the 1st.
-    let weekday = jsdate::parts(first).weekday;
+    let weekday = i64::from(first.weekday().to_sunday_zero_offset());
     let offset = (weekday - sess.week_start).rem_euclid(7);
-    let grid_start = first - offset * 86_400;
-    let grid_end = grid_start + 41 * 86_400;
-    let rows = visible(db, Caller::of(Some(sess)), "AND starts_at < ?", &[grid_end]).await?;
-    let mut expanded = Vec::new();
-    for ev in &rows {
-        if ev.recurrence.as_deref().is_some_and(|r| !r.is_empty()) {
-            expanded.extend(expand(ev, grid_start, grid_end));
-        } else {
-            let end = ev.ends_at.filter(|&e| e != 0).unwrap_or(ev.starts_at);
-            if end >= grid_start && ev.starts_at <= grid_end {
-                expanded.push(ev.clone());
-            }
+    let day = |n: i64| first.saturating_add((n - offset).days());
+    let (grid_start, grid_end) = (day_starts(day(0), &zone), day_starts(day(42), &zone) - 1);
+    let rows = visible(
+        db,
+        Caller::of(Some(sess)),
+        "AND starts_at <= ?",
+        &[grid_end],
+    )
+    .await?;
+    let expanded: Vec<Ev> = rows
+        .iter()
+        .flat_map(|ev| expand(ev, grid_start, grid_end, &zone))
+        .collect();
+    let mut by_day: std::collections::HashMap<Date, Vec<&Ev>> = std::collections::HashMap::new();
+    for ev in &expanded {
+        if let Some(at) = when::civil(ev.starts_at, &zone) {
+            by_day.entry(at.date()).or_default().push(ev);
         }
     }
-    let mut by_day: std::collections::HashMap<String, Vec<&Ev>> = std::collections::HashMap::new();
-    for ev in &expanded {
-        by_day
-            .entry(day_key(&jsdate::parts(ev.starts_at)))
-            .or_default()
-            .push(ev);
-    }
-    let today = day_key(&today_p);
     let mut grid = String::new();
     for i in 0..42 {
-        let d = jsdate::parts(grid_start + i * 86_400);
-        let key = day_key(&d);
+        let d = day(i);
         let mut cls = vec!["cd"];
-        if d.month0 != m - 1 {
+        if d.month() != first.month() {
             cls.push("empty");
         }
-        if key == today {
+        if d == today {
             cls.push("today");
         }
         let evts: String = by_day
-            .get(&key)
+            .get(&d)
             .map(|evs| {
                 evs.iter()
                     .map(|ev| {
                         let recurring = ev.recurrence.as_deref().is_some_and(|r| !r.is_empty());
                         format!(
-                            "<a class=\"de{}\" href=\"/cal/?view=list&y={y}&m={m}{}\" title=\"{t}\">{t}</a>",
+                            "<a class=\"de{}\" href=\"/cal/?view=list&y={}&m={}{}\" title=\"{t}\" data-at=\"{}\" dir=\"auto\">{t}</a>",
                             if ev.visibility == "public" { " pub" } else { "" },
+                            // The day's own month: the grid also shows days of the months beside it.
+                            d.year(),
+                            d.month(),
                             if recurring { String::new() } else { format!("#e{}", ev.id) },
+                            ev.starts_at,
                             t = esc(&ev.title),
                         )
                     })
@@ -492,8 +498,8 @@ async fn month(
         grid.push_str(&format!(
             "<div class=\"{}\"><div class=\"dn\" data-unix=\"{}\">{}</div>{evts}</div>",
             cls.join(" "),
-            grid_start + i * 86_400,
-            d.day
+            day_starts(d, &zone),
+            d.day()
         ));
     }
     let (prev_m, prev_y) = if m == 1 { (12, y - 1) } else { (m - 1, y) };
@@ -520,24 +526,28 @@ async fn month(
     let body = format!(
         "<style>.wrap{{max-width:980px}}</style><h1>calendar — {handle}</h1>
 {note}
-{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
+{sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ {new}</a>
 <div class=\"view-toggle\"><a class=\"active\" href=\"/cal/?view=month&y={y}&m={m}\">month</a> <a href=\"/cal/?view=list\">list</a> <a href=\"/cal/?view=radial&z=month&y={y}&m={m}\">radial</a></div>
 {FEED_HINT}
 <div class=\"cal-nav\">
   <a href=\"/cal/?view=month&y={prev_y}&m={prev_m}\">← {prev_name} {prev_y}</a>
-  <span class=\"month-label\">{month_name} {y}</span>
+  <span class=\"cal-now\"><span class=\"month-label\">{month_name} {y}</span> <a href=\"/cal/?view=month\">{today}</a></span>
   <a href=\"/cal/?view=month&y={next_y}&m={next_m}\">{next_name} {next_y} →</a>
 </div>
 <div class=\"cal-grid\">
   {header}
   {grid}
 </div>
+{ask}
 <p class=\"hint\">click an event to see details and RSVP · <a href=\"/cal/?view=list\">list view with full details →</a></p>
 {display}",
-        sealed = sealed_cal::banner(db, sess).await?,
+        ask = if ask { ASK_ZONE } else { "" },
+        new = words::NEW_EVENT,
+        sealed = sealed_cal::in_month(db, sess, (day_starts(first, &zone), grid_end), &zone).await?,
         handle = esc(&sess.handle),
         prev_name = name(prev_m),
-        month_name = name(m),
+        month_name = radial::MONTH_NAMES_LONG[(m - 1) as usize],
+        today = words::TODAY,
         next_name = name(next_m),
         display = display_form(sess),
     );
@@ -554,33 +564,42 @@ async fn list(
     sess: &Session,
 ) -> Result<Response, AppError> {
     let mine = project_ids(db, sess.user_id.0).await?;
+    let (zone, ask) = zone_of(uri, sess);
     let grid_y = query_param(uri, "y").and_then(|v| jsdate::parse_int(&v));
     let grid_m = query_param(uri, "m").and_then(|v| jsdate::parse_int(&v));
-    let events = match (grid_y.filter(|&y| y != 0), grid_m.filter(|&m| m != 0)) {
-        (Some(y), Some(m)) => {
-            let m_start = jsdate::utc(y, m - 1, 1, 0, 0, 0);
-            let m_end = jsdate::utc(y, m, 0, 23, 59, 59);
-            let rows = visible(
-                db,
-                Caller::of(Some(sess)),
-                "AND starts_at <= ? AND (ends_at >= ? OR (ends_at IS NULL AND starts_at >= ?))",
-                &[m_end, m_start, m_start],
-            )
-            .await?;
-            rows.iter()
-                .flat_map(|ev| expand(ev, m_start, m_end))
-                .collect::<Vec<_>>()
-        }
-        _ => {
-            visible(
-                db,
-                Caller::of(Some(sess)),
-                "AND starts_at >= ?",
-                &[now() - 86_400],
-            )
-            .await?
-        }
+    let month = match (grid_y, grid_m) {
+        (Some(y), Some(m)) => i16::try_from(y)
+            .ok()
+            .zip(i8::try_from(m).ok())
+            .and_then(|(y, m)| Date::new(y, m, 1).ok()),
+        _ => None,
     };
+    let (from, to) = match month {
+        Some(first) => {
+            let next = first.saturating_add(1.month());
+            (day_starts(first, &zone), day_starts(next, &zone) - 1)
+        }
+        None => (now() - 86_400, i64::MAX),
+    };
+    // One that repeats is as old as its first day, so the days alone don't say if it's on.
+    let mut events = visible(
+        db,
+        Caller::of(Some(sess)),
+        "AND starts_at <= ? AND (COALESCE(recurrence, '') != '' OR COALESCE(NULLIF(ends_at, 0), starts_at) >= ?)",
+        &[to, from],
+    )
+    .await?
+    .iter()
+    .flat_map(|ev| {
+        let mut on = expand(ev, from, to, &zone);
+        // Without a month, the next time is enough.
+        if month.is_none() {
+            on.truncate(1);
+        }
+        on
+    })
+    .collect::<Vec<_>>();
+    events.sort_by_key(|ev| ev.starts_at);
     let mut list = String::new();
     for ev in &events {
         let (a, d, g): (Option<i64>, Option<i64>, Option<i64>) = sqlx::query_as(
@@ -600,8 +619,14 @@ async fn list(
         let (stance, rsvp) = me.unwrap_or_default();
         let act = |name: &str, val: &str, cur: Option<&str>| {
             format!(
-                "<form method=\"post\" action=\"/cal/action\" style=\"display:inline\"><input type=\"hidden\" name=\"event_id\" value=\"{}\"><input type=\"hidden\" name=\"{name}\" value=\"{val}\"><input type=\"submit\" value=\"{val}{}\"></form>",
+                "<form method=\"post\" action=\"/cal/action\" style=\"display:inline\"><input type=\"hidden\" name=\"event_id\" value=\"{}\"><input type=\"hidden\" name=\"{name}\" value=\"{val}\"><input type=\"submit\" value=\"{}{}\"></form>",
                 ev.id,
+                match val {
+                    "going" => words::GOING,
+                    "maybe" => words::MAYBE,
+                    "no" => words::NOT_GOING,
+                    vote => vote,
+                },
                 if cur == Some(val) { " ✓" } else { "" }
             )
         };
@@ -609,7 +634,7 @@ async fn list(
         let ends = ev
             .ends_at
             .filter(|&e| e != 0)
-            .map(|e| format!(" – {}", fmt_when(e, sess.clock_24h)))
+            .map(|e| format!(" – {}", fmt_when(e, sess.clock_24h, &zone)))
             .unwrap_or_default();
         let location = if ev.location.is_empty() {
             String::new()
@@ -628,7 +653,7 @@ async fn list(
         };
         list.push_str(&format!(
             "<div class=\"panel event-card\" id=\"e{id}\">
-<div class=\"event-head\"><strong>{title}</strong> {seen_by} <span class=\"hint\">{project}</span></div>
+<div class=\"event-head\"><strong dir=\"auto\">{title}</strong> {seen_by}{change} <span class=\"hint\">{project}</span></div>
 <span class=\"hint\">{when}{ends}{location}</span>
 {descr}
 <p class=\"tally\">👍 {a} · 👎 {d} · going {g}</p>
@@ -639,12 +664,22 @@ async fn list(
             id = ev.id,
             title = esc(&ev.title),
             seen_by = seen_by(db, sess, ev).await?,
+            change = if mine.contains(&ev.project) {
+                format!(
+                    " <a href=\"/cal/change?id={}\" aria-label=\"{1} {2}\">{1}</a>",
+                    ev.id,
+                    words::CHANGE,
+                    esc(&ev.title)
+                )
+            } else {
+                String::new()
+            },
             project = if ev.project.starts_with("me:") {
                 "personal".to_string()
             } else {
                 esc(&ev.project)
             },
-            when = fmt_when(ev.starts_at, sess.clock_24h),
+            when = fmt_when(ev.starts_at, sess.clock_24h, &zone),
             a = a.unwrap_or(0),
             d = d.unwrap_or(0),
             g = g.unwrap_or(0),
@@ -660,26 +695,27 @@ async fn list(
         .iter()
         .map(|p| {
             if *p == own {
-                format!("<option value=\"{}\" selected>just me</option>", esc(p))
+                format!(
+                    "<option value=\"{}\" selected>{}</option>",
+                    esc(p),
+                    words::JUST_ME
+                )
             } else {
                 format!("<option>{}</option>", esc(p))
             }
         })
         .collect();
     let create = format!(
-        "<h2 id=\"new-event\">new event</h2>
+        "<h2 id=\"new-event\">{new}</h2>
 <form method=\"post\" action=\"/cal/event\">
   <label>calendar</label><select aria-label=\"calendar\" name=\"project\">{opts}</select>
-  <label>title</label><input aria-label=\"title\" name=\"title\" required>
-  <label>starts</label><input aria-label=\"starts\" name=\"starts_at\" type=\"datetime-local\" required>
-  <label>ends (optional)</label><input aria-label=\"ends (optional)\" name=\"ends_at\" type=\"datetime-local\">
-  <label>location</label><input aria-label=\"location\" name=\"location\">
-  <label>description</label><textarea aria-label=\"description\" name=\"descr\"></textarea>
-  <label>chat link (optional)</label><input aria-label=\"chat link (optional)\" name=\"chat_url\" placeholder=\"matrix/board URL\">
+{fields}
   <input type=\"submit\" value=\"create →\"></form>
 <p class=\"hint\">Only you see it, or only the people on the calendar you choose. To share it, use <em>share</em> beside the event.</p>
 <p class=\"hint\">Calendar events aren't end-to-end encrypted: they're stored as you type them.</p>
-<p class=\"hint seal-hint\">Your own can be: <a href=\"/cal/sealed\">seal your calendar →</a></p>"
+<p class=\"hint seal-hint\">Your own can be: <a href=\"/cal/sealed\">seal your calendar →</a></p>",
+        new = words::NEW_EVENT,
+        fields = change::fields(None),
     );
     let feeds: Vec<String> = mine
         .iter()
@@ -736,13 +772,15 @@ schedule, often every few hours.<br>";
 {note}
 {sealed}<a class=\"cta add-event\" href=\"/cal/?view=list#new-event\">+ new event</a>
 <div class=\"view-toggle\"><a href=\"/cal/?view=month{ym}\">month</a> <a class=\"active\" href=\"/cal/?view=list{ym}\">list</a> <a href=\"/cal/?view=radial\">radial</a></div>
-<div class=\"note\">{feed_note}</div>
-{feeds}
 {list}
 {create}
+{ask}
+<div class=\"note\">{feed_note}</div>
+{feeds}
 {display}",
         handle = esc(&sess.handle),
         sealed = sealed_cal::banner(db, sess).await?,
+        ask = if ask { ASK_ZONE } else { "" },
         display = display_form(sess),
     );
     Ok(cal_page(&body, StatusCode::OK, Some(sess)))
@@ -832,8 +870,8 @@ async fn create(
     ensure_personal(db, get("project"), sess).await?;
     let mut tx = db.begin().await?;
     let id = sqlx::query(
-        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,chat_url,uid,created_by)
-         VALUES (?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO events (project,title,descr,location,starts_at,ends_at,chat_url,uid,created_by,recurrence)
+         VALUES (?,?,?,?,?,?,?,?,?,?)",
     )
     .bind(get("project"))
     .bind(get("title"))
@@ -844,6 +882,7 @@ async fn create(
     .bind(get("chat_url"))
     .bind(new_uid())
     .bind(sess.user_id.0)
+    .bind(RECURRENCES.iter().find(|r| **r == get("recurrence")))
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
@@ -1049,10 +1088,9 @@ pub(super) async fn by_link(
         "" => String::new(),
         v => format!("<p>{}</p>", esc(v)),
     };
-    let ends = ev
-        .ends_at
-        .filter(|&e| e != 0)
-        .map_or(String::new(), |e| format!(" – {}", fmt_when(e, true)));
+    let ends = ev.ends_at.filter(|&e| e != 0).map_or(String::new(), |e| {
+        format!(" – {}", fmt_when(e, true, &TimeZone::UTC))
+    });
     let repeats = ev
         .recurrence
         .as_deref()
@@ -1065,7 +1103,7 @@ pub(super) async fn by_link(
 <p><a class=\"cta\" href=\"/s/{secret}/event.ics\">add it to your calendar (.ics) →</a></p>
 <p class=\"hint\">Someone sent you this with a private link. Anyone who has the link can see this page until it ends or they stop it.</p>",
         esc(&ev.title),
-        fmt_when(ev.starts_at, true),
+        fmt_when(ev.starts_at, true, &TimeZone::UTC),
         line(&ev.location),
         line(&ev.descr),
     );
@@ -1795,6 +1833,7 @@ mod tests {
             &ev(jan31, "monthly"),
             jan31,
             jsdate::utc(2026, 4, 1, 0, 0, 0),
+            &TimeZone::UTC,
         )
         .iter()
         .map(|e| e.starts_at)
@@ -1821,28 +1860,28 @@ mod tests {
         let at = |h, mi| jsdate::utc(2026, 0, 1, h, mi, 0);
         let expect = |secs: i64, text: &str| format!("<time data-unix=\"{secs}\">{text}</time>");
         assert_eq!(
-            fmt_when(at(0, 5), false),
+            fmt_when(at(0, 5), false, &TimeZone::UTC),
             expect(at(0, 5), "2026-01-01 12:05 am UTC")
         );
         assert_eq!(
-            fmt_when(at(9, 30), false),
+            fmt_when(at(9, 30), false, &TimeZone::UTC),
             expect(at(9, 30), "2026-01-01 9:30 am UTC")
         );
         assert_eq!(
-            fmt_when(at(12, 0), false),
+            fmt_when(at(12, 0), false, &TimeZone::UTC),
             expect(at(12, 0), "2026-01-01 12:00 pm UTC")
         );
         assert_eq!(
-            fmt_when(at(23, 59), false),
+            fmt_when(at(23, 59), false, &TimeZone::UTC),
             expect(at(23, 59), "2026-01-01 11:59 pm UTC")
         );
         // The default 24-hour clock is unchanged.
         assert_eq!(
-            fmt_when(at(9, 30), true),
+            fmt_when(at(9, 30), true, &TimeZone::UTC),
             expect(at(9, 30), "2026-01-01 09:30 UTC")
         );
         assert_eq!(
-            fmt_when(at(0, 5), true),
+            fmt_when(at(0, 5), true, &TimeZone::UTC),
             expect(at(0, 5), "2026-01-01 00:05 UTC")
         );
     }
@@ -1891,6 +1930,7 @@ pub(crate) async fn occurrences(
     sess: &Session,
     from: i64,
     to: i64,
+    zone: &TimeZone,
 ) -> Result<Vec<Occurrence>, AppError> {
     let uid = sess.user_id.0;
     let sql = format!(
@@ -1915,19 +1955,7 @@ pub(crate) async fn occurrences(
     let mut out = Vec::new();
     for r in rows {
         let is_mine = r.created_by == uid || r.ev.project == me;
-        let instances = if r.ev.recurrence.as_deref().is_some_and(|x| !x.is_empty()) {
-            // An instance that began before `from` but runs into it still overlaps: start the
-            // expansion a little early and filter on the end.
-            let span = r.ev.ends_at.filter(|&e| e != 0).unwrap_or(r.ev.starts_at) - r.ev.starts_at;
-            expand(&r.ev, from - span.max(0), to)
-        } else {
-            vec![r.ev.clone()]
-        };
-        for ev in instances {
-            let end = ev.ends_at.filter(|&e| e != 0).unwrap_or(ev.starts_at);
-            if end < from || ev.starts_at > to {
-                continue;
-            }
+        for ev in expand(&r.ev, from, to, zone) {
             out.push(Occurrence {
                 id: ev.id,
                 project: ev.project,

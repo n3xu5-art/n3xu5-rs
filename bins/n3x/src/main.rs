@@ -65,6 +65,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: MailBridgeCmd,
     },
+    /// Who may read the mail to the reserved names (`docs/design/ROLE-MAILBOXES.md`).
+    Inbox {
+        #[command(subcommand)]
+        cmd: InboxCmd,
+    },
     /// Signing in through upstream providers (`docs/design/UPSTREAM-SIGNIN.md`).
     Upstream {
         #[command(subcommand)]
@@ -98,6 +103,33 @@ enum Cmd {
         /// The IdP (a domain, or a base URL for tests).
         #[arg(long, global = true, default_value = "sso.n3xu5.art")]
         idp: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum InboxCmd {
+    /// Give a member the inbox of one group, or of all. The admins' log has each change.
+    Hold {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        handle: String,
+        /// general, safety, security, law, money, or all.
+        #[arg(long)]
+        group: String,
+        /// Their connector (Claude) may read it for them too. Without this, a connector that could read it no longer can.
+        #[arg(long)]
+        connector: bool,
+    },
+    /// Take the inbox of one group, or of all, from a member.
+    Drop {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        handle: String,
+        /// general, safety, security, law, money, or all.
+        #[arg(long)]
+        group: String,
     },
 }
 
@@ -238,6 +270,12 @@ enum MailBridgeCmd {
 
 #[derive(Subcommand)]
 enum UserCmd {
+    /// List the members whose handle is on the list of reserved names (`crates/core/reserved-names.txt`), or looks
+    /// like one. It changes nothing: they keep their handle.
+    Reserved {
+        #[arg(long)]
+        db: PathBuf,
+    },
     /// Add a member. The password is read from the terminal (not echoed), twice.
     Add {
         /// The n3xu5d database (`<data_dir>/n3xu5.db`).
@@ -327,6 +365,9 @@ fn main() -> ExitCode {
         Cmd::User {
             cmd: UserCmd::Add { db, handle, role },
         } => admin::user_add(&db, &handle, &role).map(|()| true),
+        Cmd::User {
+            cmd: UserCmd::Reserved { db },
+        } => admin::user_reserved(&db).map(|()| true),
         Cmd::Oidc {
             cmd: OidcCmd::Keygen { out },
         } => admin::keygen(&out).map(|()| true),
@@ -334,6 +375,16 @@ fn main() -> ExitCode {
             cmd: MailBridgeCmd::Keygen { out },
         } => admin::mail_bridge_keygen(&out).map(|()| true),
         Cmd::Me { cmd, site, idp } => me::run(&cmd, &site, &idp).map(|()| true),
+        Cmd::Inbox { cmd } => match cmd {
+            InboxCmd::Hold {
+                db,
+                handle,
+                group,
+                connector,
+            } => admin::inbox(&db, &handle, &group, Some(connector)),
+            InboxCmd::Drop { db, handle, group } => admin::inbox(&db, &handle, &group, None),
+        }
+        .map(|()| true),
         Cmd::Upstream {
             cmd: UpstreamCmd::Orphans { db, provider },
         } => admin::upstream_orphans(&db, &provider).map(|()| true),

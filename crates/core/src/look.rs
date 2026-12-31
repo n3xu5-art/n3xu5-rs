@@ -1,15 +1,20 @@
+//! The colors and text sizes of the website and the desktop app, once for both
+//! (`docs/design/WEB-AND-APP.md`).
+//!
 //! Themes as token sets (`docs/design/THEMES.md` §2, `UX-OPTIONS.md` slice 1). A theme is only
-//! the ten colour tokens every page already colours itself with, so it can't break a page or
+//! the colour tokens every page already colours itself with, so it can't break a page or
 //! hide a prompt. The presets are checked for contrast in this file's tests: change a colour and
 //! a failing test says which pair fell below the line.
 
-/// The tokens, in the order `templates/app/style.css` declares them: ten for text and surfaces,
+/// The tokens, in the order `templates/app/style.css` declares them: eleven for text and surfaces,
 /// four for game pieces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
     pub bg: &'static str,
     pub bg2: &'static str,
     pub border: &'static str,
+    /// The edge of a field to type in or a control, which people must be able to see (3:1).
+    pub edge: &'static str,
     pub fg: &'static str,
     pub dim: &'static str,
     pub accent: &'static str,
@@ -34,6 +39,7 @@ pub const DARK: Palette = Palette {
     bg: "#100d18",
     bg2: "#0a0812",
     border: "#2e1f4a",
+    edge: "#6b5a8e",
     fg: "#e2d9f3",
     dim: "#9a8bb8",
     accent: "#c084fc",
@@ -53,6 +59,7 @@ pub const LIGHT: Palette = Palette {
     bg: "#faf8ff",
     bg2: "#f0ecfa",
     border: "#8f7fb5",
+    edge: "#8f7fb5",
     fg: "#1d1530",
     dim: "#55476f",
     accent: "#6d28d9",
@@ -72,6 +79,7 @@ pub const CONTRAST: Palette = Palette {
     bg: "#000000",
     bg2: "#0d0d0d",
     border: "#9a9a9a",
+    edge: "#9a9a9a",
     fg: "#ffffff",
     dim: "#d6d6d6",
     accent: "#e9d5ff",
@@ -95,6 +103,7 @@ pub const WINTERFEST: Palette = Palette {
     bg: "#0b1220",
     bg2: "#060a14",
     border: "#22405e",
+    edge: "#4f7396",
     fg: "#e8f4ff",
     dim: "#93adc9",
     accent: "#7dd3fc",
@@ -213,6 +222,16 @@ impl TextSize {
             .unwrap_or(TextSize::Normal)
     }
 
+    /// How much larger than normal, for a window that has no stylesheet.
+    pub fn scale(self) -> f32 {
+        match self {
+            TextSize::Normal => 1.0,
+            TextSize::Small => 0.9,
+            TextSize::Large => 1.15,
+            TextSize::Larger => 1.3,
+        }
+    }
+
     /// The one rule that scales everything: the stylesheet sizes in `rem`.
     pub fn css(self) -> &'static str {
         match self {
@@ -226,10 +245,11 @@ impl TextSize {
 
 fn root(p: &Palette) -> String {
     format!(
-        ":root{{--bg:{};--bg2:{};--border:{};--fg:{};--dim:{};--accent:{};--accent2:{};--glow:{};--ok:{};--bad:{};--piece-a:{};--piece-a-edge:{};--piece-b:{};--piece-b-edge:{};color-scheme:{}}}",
+        ":root{{--bg:{};--bg2:{};--border:{};--edge:{};--fg:{};--dim:{};--accent:{};--accent2:{};--glow:{};--ok:{};--bad:{};--piece-a:{};--piece-a-edge:{};--piece-b:{};--piece-b-edge:{};color-scheme:{}}}",
         p.bg,
         p.bg2,
         p.border,
+        p.edge,
         p.fg,
         p.dim,
         p.accent,
@@ -362,6 +382,12 @@ mod tests {
                 assert!(ratio >= 3.0, "{name}: border is {ratio:.2}:1, under 3:1");
             }
         }
+        for (name, p) in [("dark", DARK), ("winterfest", WINTERFEST)] {
+            for bg in [p.bg, p.bg2] {
+                let ratio = contrast(p.edge, bg).unwrap();
+                assert!(ratio >= 3.0, "{name}: an edge is {ratio:.2}:1, under 3:1");
+            }
+        }
     }
 
     /// The homepage and members' pages have their own palette, outside the presets: every token
@@ -369,8 +395,11 @@ mod tests {
     #[test]
     fn the_homepage_palette_text_meets_wcag_aa() {
         for (page, src) in [
-            ("home.html", include_str!("../static-pages/home.html")),
-            ("user_pages.rs", include_str!("user_pages.rs")),
+            (
+                "home.html",
+                include_str!("../../web/static-pages/home.html"),
+            ),
+            ("user_pages.rs", include_str!("../../web/src/user_pages.rs")),
         ] {
             let token = |name: &str| -> Option<String> {
                 let at = src.find(&format!("--{name}:"))? + name.len() + 3;
@@ -439,6 +468,10 @@ mod tests {
         assert_eq!(TextSize::parse("huge"), TextSize::Normal);
         assert_eq!(TextSize::Normal.css(), "");
         assert_eq!(TextSize::Larger.css(), "html{font-size:130%}");
+        for (size, _) in TextSize::ALL.iter().skip(1) {
+            let rule = format!("html{{font-size:{:.0}%}}", size.scale() * 100.0);
+            assert_eq!(size.css(), rule);
+        }
     }
 
     #[test]
@@ -452,7 +485,7 @@ mod tests {
 
     #[test]
     fn the_default_is_the_stylesheets_own_palette() {
-        let css = include_str!("../templates/app/style.css");
+        let css = include_str!("../../web/templates/app/style.css");
         let first = css.lines().find(|l| !l.is_empty()).unwrap();
         // The stylesheet's first line is the fallback when /theme.css can't load: keep them equal.
         let ours = Theme::Dark.css().replace(";color-scheme:dark}", "}");

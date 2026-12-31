@@ -894,10 +894,11 @@ async fn account_page(ctx: &Ctx<'_>, sess: &Session, msg: &str) -> Result<Respon
             super::files::months(&stored)
         )
     };
+    let notices = super::notices::panel(ctx.db, sess.user_id.0).await?;
     let body = format!(
         "<h1>account — {handle}</h1>
 {note}
-<p class=\"hint\">role: {role}{key}</p>
+{notices}<p class=\"hint\">role: {role}{key}</p>
 <p class=\"hint\">Every setting in one place, including display and sign-in: <a href=\"/settings\">settings →</a></p>
 {udk}
 {stored}<h2>my pages</h2>

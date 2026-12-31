@@ -48,6 +48,13 @@ fn valid_handle(h: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// All members' handles, in sequence.
+pub async fn handles(db: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT handle FROM users ORDER BY handle")
+        .fetch_all(db)
+        .await
+}
+
 /// Add a member with a password (Argon2id). Returns their id.
 pub async fn add_user(
     db: &SqlitePool,

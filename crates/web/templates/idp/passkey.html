@@ -21,11 +21,11 @@
   <input type="hidden" id="passkey-options" value="{{ options }}">
   <input type="hidden" name="credential" value="">
   {% if register %}
-  <label for="label">Name this passkey (optional)</label>
+  <label for="label">name this passkey (optional)</label>
   <input id="label" name="label" maxlength="40" placeholder="e.g. my phone">
-  <button type="submit">Create passkey</button>
+  <button type="submit">create passkey</button>
   {% else %}
-  <button type="submit">Use passkey</button>
+  <button type="submit">use passkey</button>
   {% endif %}
 </form>
 <p><a href="{% if register %}/{% else %}/verify{% endif %}">Use another way</a></p>

@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use jiff::tz::TimeZone;
 use n3xu5_member::{
-    Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Gone, Item, Keep, Kept, Letter,
-    MailAct, MailFolder, Member, MemberError, Opened, Progress, SignIn, Synced, Unlocked, WHOLE,
-    open_in_browser, safe_file_name, write_new_file,
+    Attachment, Calendar, Canceller, Drive, Endpoints, Event, File, Going, Gone, Item, Keep, Kept,
+    Letter, MailAct, MailFolder, Member, MemberError, Onto, Opened, Progress, Settings, SignIn,
+    Synced, Unlocked, WHOLE, open_in_browser, safe_file_name, write_new_file,
 };
 use n3xu5_release::{Site, Trust};
 
@@ -27,6 +27,8 @@ pub enum Ask {
     /// A page of the site, by its path.
     Page(&'static str),
     Forum,
+    /// How the member wants dates, times and colors.
+    Settings,
     /// A web address from a letter.
     Link(String),
     ShowFolder(PathBuf),
@@ -41,15 +43,24 @@ pub enum Ask {
         to: String,
         subject: String,
         body: String,
+        markdown: bool,
+        files: Vec<PathBuf>,
     },
+    /// The system's window to choose files for a letter.
+    ChooseAttachments,
     Drive,
     NewFolder(String, Option<i64>),
     Rename(Item, String),
     Move(Item, Option<i64>),
     Trash(Item),
     Restore(Item),
+    /// Delete one thing in the trash forever, or all of them.
+    Purge(Option<Item>),
     /// The system's window to choose files in, for a folder.
     ChooseFiles(Option<i64>),
+    ChooseFolder(Option<i64>),
+    /// Make a folder of this computer in Drive. Its files come back, to go up one by one.
+    UploadFolder(PathBuf, Option<i64>),
     Upload(PathBuf, Option<i64>, Arc<Progress>),
     Download(File, Arc<Progress>),
     /// A folder on this computer to hold what this one in Drive holds.
@@ -60,7 +71,9 @@ pub enum Ask {
     StopSync,
     Sync(PathBuf, Gone, Arc<Progress>),
     Calendar(i64, i64),
-    SaveEvent(Option<Kept>, Event, bool),
+    SaveEvent(Option<Kept>, Event, Onto),
+    /// The calendars of others that the member can add to.
+    Calendars,
     DeleteEvent(Kept),
     AnswerEvent(i64, &'static str),
     /// Is there a new version of this app?
@@ -72,7 +85,8 @@ pub enum Ask {
 impl Ask {
     /// Nobody waits for the answer, so the window does not show that it is busy.
     pub fn quiet(&self) -> bool {
-        matches!(self, Ask::Sync(..) | Ask::LookForNew | Ask::GetNew(..))
+        use Ask::*;
+        matches!(self, Sync(..) | LookForNew | GetNew(..) | Calendars)
     }
 
     /// About the app itself, so its answer is for each screen.
@@ -92,6 +106,7 @@ pub enum Answer {
     Unlocked(i64),
     /// The address the browser was sent to, to show in case none opened.
     SignInPage(String),
+    Settings(Settings),
     Letters(Vec<Letter>),
     Letter(i64, Opened, Vec<Attachment>),
     Marked(Vec<i64>, MailAct),
@@ -104,11 +119,13 @@ pub enum Answer {
     DriveChanged,
     Chosen(Vec<PathBuf>),
     Uploaded,
+    FolderMade(Going),
     Saved(PathBuf),
     SyncFolder(Option<PathBuf>),
     Synced(Synced),
     Calendar(i64, Calendar),
     CalendarChanged,
+    Calendars(Vec<(String, String)>),
     New(Box<Fresh>),
     /// The new version is here, examined.
     NewIsHere(PathBuf),
@@ -161,7 +178,7 @@ struct Shared {
     eps: Endpoints,
     keep: Keep,
     source: Source,
-    zone: TimeZone,
+    zone: Mutex<TimeZone>,
     session: Mutex<Option<Session>>,
     signing_in: Mutex<Option<Canceller>>,
     /// One small and one large file at a time are read into memory, so a large one that takes a
@@ -204,7 +221,7 @@ impl Work {
                 eps,
                 keep,
                 source,
-                zone,
+                zone: Mutex::new(zone),
                 session: Mutex::new(None),
                 signing_in: Mutex::new(None),
                 uploads: Default::default(),
@@ -224,16 +241,20 @@ impl Work {
             } => {
                 let (shared, send, wake) = (shared.clone(), send.clone(), wake.clone());
                 // macOS makes this window only on the main thread, and it may be waited for on any.
-                let files = matches!(ask, Ask::ChooseFiles(_)).then(|| {
-                    rfd::AsyncFileDialog::new()
-                        .set_title("Upload files")
-                        .pick_files()
-                });
-                let folder = matches!(ask, Ask::ChooseSync(_)).then(|| {
-                    rfd::AsyncFileDialog::new()
-                        .set_title("Choose the folder on this computer that holds the same files")
-                        .pick_folder()
-                });
+                let files =
+                    matches!(ask, Ask::ChooseFiles(_) | Ask::ChooseAttachments).then(|| {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Choose files")
+                            .pick_files()
+                    });
+                let title = match &ask {
+                    Ask::ChooseSync(_) => {
+                        Some("Choose the folder on this computer that holds the same files")
+                    }
+                    Ask::ChooseFolder(_) => Some("Choose a folder to upload"),
+                    _ => None,
+                };
+                let folder = title.map(|t| rfd::AsyncFileDialog::new().set_title(t).pick_folder());
                 std::thread::spawn(move || {
                     let tell = |answer| {
                         let _ = send.send(Reply {
@@ -358,6 +379,13 @@ impl Shared {
                 open_in_browser(&forum(&self.eps.site))?;
                 Answer::Nothing
             }
+            Ask::Settings => match self.member().ok_or(Trouble::SignedOut)?.settings()? {
+                Some(s) => {
+                    *held(&self.zone) = zone_of(&s.time_zone);
+                    Answer::Settings(s)
+                }
+                None => Answer::Nothing,
+            },
             Ask::Link(url) => {
                 open_in_browser(url)?;
                 Answer::Nothing
@@ -387,8 +415,16 @@ impl Shared {
             Ask::CanEncrypt(to) => {
                 Answer::CanEncrypt(to.clone(), self.open()?.member().can_encrypt(to)?)
             }
-            Ask::Send { to, subject, body } => {
-                let sent = self.open()?.member().send_mail(to, subject, body)?;
+            Ask::Send {
+                to,
+                subject,
+                body,
+                markdown,
+                files,
+            } => {
+                let open = self.open()?;
+                let member = open.member();
+                let sent = member.send_mail(to, subject, body, *markdown, files)?;
                 Answer::Sent {
                     encrypted: sent.encrypted,
                 }
@@ -414,7 +450,21 @@ impl Shared {
                 self.open()?.restore(*item)?;
                 Answer::DriveChanged
             }
-            Ask::ChooseFiles(_) | Ask::ChooseSync(_) => Answer::Nothing,
+            Ask::Purge(item) => {
+                let open = self.open()?;
+                match item {
+                    Some(item) => open.purge(*item)?,
+                    None => open.empty_trash()?,
+                }
+                Answer::DriveChanged
+            }
+            Ask::ChooseFiles(_)
+            | Ask::ChooseFolder(_)
+            | Ask::ChooseAttachments
+            | Ask::ChooseSync(_) => Answer::Nothing,
+            Ask::UploadFolder(path, folder) => {
+                Answer::FolderMade(self.open()?.make_folders(path, *folder)?)
+            }
             Ask::Upload(path, folder, progress) => {
                 let _turn = held(&self.uploads[usize::from(size_of(path)? > WHOLE)]);
                 if progress.stopped() {
@@ -456,15 +506,17 @@ impl Shared {
             Ask::Sync(root, gone, progress) => {
                 let _turn = held(&self.syncs);
                 let today = jiff::Timestamp::now()
-                    .to_zoned_datetime(self.zone.clone())
+                    .to_zoned_datetime(held(&self.zone).clone())
                     .date();
                 Answer::Synced(self.open()?.sync(root, today, *gone, progress)?)
             }
             Ask::Calendar(from, to) => {
-                Answer::Calendar(*from, self.open()?.calendar(*from, *to, &self.zone)?)
+                let zone = held(&self.zone).clone();
+                Answer::Calendar(*from, self.open()?.calendar(*from, *to, &zone)?)
             }
-            Ask::SaveEvent(was, event, sealed) => {
-                self.open()?.save_event(*was, event, *sealed)?;
+            Ask::Calendars => Answer::Calendars(self.open()?.calendars()?),
+            Ask::SaveEvent(was, event, onto) => {
+                self.open()?.save_event(*was, event, onto)?;
                 Answer::CalendarChanged
             }
             Ask::DeleteEvent(kept) => {
@@ -551,6 +603,14 @@ impl Shared {
 }
 
 /// The forum is one label under the site (`docs/design/CLIENT-AND-TOOLS.md` §4).
+/// The member's zone by its name; the computer's own when they chose none, or one that is not known here.
+pub fn zone_of(name: &str) -> TimeZone {
+    if name.is_empty() {
+        return TimeZone::system();
+    }
+    TimeZone::get(name).unwrap_or_else(|_| TimeZone::system())
+}
+
 fn forum(site: &str) -> String {
     match site.split_once("://") {
         Some((scheme, host)) => format!("{scheme}://forum.{host}"),
@@ -690,7 +750,7 @@ mod tests {
                     kind,
                     version: version.to_string(),
                 },
-                zone: TimeZone::UTC,
+                zone: Mutex::new(TimeZone::UTC),
                 session: Mutex::default(),
                 signing_in: Mutex::default(),
                 uploads: Default::default(),

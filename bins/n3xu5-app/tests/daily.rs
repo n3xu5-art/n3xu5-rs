@@ -11,7 +11,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use n3xu5_member::{
     Calendar, Endpoints, Event, Gone, Item, Keep, Kept, MailAct, MailFolder, Member, MemberError,
-    Progress, SignIn, Synced, Unlocked, address_of, name_of,
+    Onto, Progress, SignIn, Synced, Unlocked, address_of, name_of,
 };
 
 /// Do in the "browser" what a member does there, up to the page that sends them back.
@@ -64,9 +64,47 @@ fn a_day_of_mail_files_and_calendar() {
     assert!(matches!(shut, Err(MemberError::WrongPassword)), "{shut:?}");
     let me = member.unlock(server::PASSWORD).unwrap();
 
+    let chosen = || me.member().settings().unwrap().unwrap();
+    assert!(chosen().clock_24h && chosen().theme.is_empty());
+    runtime.block_on(async {
+        let sql = "UPDATE users SET clock_24h = 0, week_start = 6, theme = 'light', time_zone = 'Asia/Tokyo' WHERE id = ?";
+        let set = sqlx::query(sql).bind(me.member().id());
+        set.execute(&state.db().await).await.unwrap();
+    });
+    let now = chosen();
+    assert!(!now.clock_24h && now.week_start == 6 && now.theme == "light");
+    assert_eq!(now.time_zone, "Asia/Tokyo");
+
     mail(&me);
+    let sent = state.0.mailer.outbox();
+    let with = &sent.last().unwrap().attachments;
+    assert_eq!(with[0].filename, "two words.txt");
+    assert_eq!(with[0].bytes, b"plain\r\n--words");
     files(&me);
     calendar(&me);
+    // A calendar of others: one that she may add to, and one that she may only read.
+    assert!(me.calendars().unwrap().is_empty());
+    runtime.block_on(async {
+        let db = state.db().await;
+        for (id, role) in [("band", "write"), ("town", "read")] {
+            let make = "INSERT INTO projects (id, name) VALUES (?1, 'The ' || ?1)";
+            sqlx::query(make).bind(id).execute(&db).await.unwrap();
+            let share = "INSERT INTO shares (object_kind, object_id, grantee, grantee_id, role) VALUES ('calendar', ?, 'person', ?, ?)";
+            let share = sqlx::query(share).bind(id).bind(me.member().id()).bind(role);
+            share.execute(&db).await.unwrap();
+        }
+    });
+    let band = ("band".to_string(), "The band".to_string());
+    assert_eq!(me.calendars().unwrap(), [band]);
+    let mut gig = Event::default();
+    gig.title = "Gig".to_string();
+    gig.starts_at = jiff::Timestamp::now().as_second() + 60;
+    let on = |id: &str| me.save_event(None, &gig, &Onto::Shared(id.to_string()));
+    on("band").unwrap();
+    assert!(on("town").is_err());
+    let all = today(&me).happenings;
+    let gigs: Vec<_> = all.iter().filter(|h| h.event.title == "Gig").collect();
+    assert_eq!((gigs.len(), gigs[0].calendar.as_str()), (1, "band"));
     assert!(!today(&me).sealed);
     runtime.block_on(async {
         let sql = "INSERT INTO sealed_calendars (user_id) VALUES (?)";
@@ -132,10 +170,14 @@ fn mail(me: &Unlocked) {
     me.mark(&ids, MailAct::Restore).unwrap();
 
     let to = "rosa@example.net";
+    let with = std::env::temp_dir().join(format!("n3xu5-with-{}", std::process::id()));
+    std::fs::create_dir_all(&with).unwrap();
+    let with = with.join("two words.txt");
+    std::fs::write(&with, "plain\r\n--words").unwrap();
     assert!(!me.member().can_encrypt(to).unwrap());
     assert!(
         !me.member()
-            .send_mail(to, "Yes", "At seven.")
+            .send_mail(to, "Yes", "At seven.", true, std::slice::from_ref(&with))
             .unwrap()
             .encrypted
     );
@@ -194,6 +236,51 @@ fn files(me: &Unlocked) {
     me.trash(item).unwrap();
     me.restore(item).unwrap();
     assert_eq!(find("2027"), Some((Item::Folder(year), None, false)));
+
+    // A folder of this computer: what is there already is used again.
+    let here = std::env::temp_dir().join(format!("n3xu5-folder-{}", std::process::id()));
+    let photos = here.join("photos");
+    std::fs::create_dir_all(photos.join("june").join("empty")).unwrap();
+    std::fs::write(photos.join("a.txt"), "a").unwrap();
+    std::fs::write(photos.join("june").join("b.txt"), "b").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/etc/passwd", photos.join("a link")).unwrap();
+    let going = me.make_folders(&photos, None).unwrap();
+    assert_eq!(going.left, usize::from(cfg!(unix)));
+    let (Item::Folder(top), None, false) = find("photos").unwrap() else {
+        panic!()
+    };
+    let (Item::Folder(june), Some(in_top), false) = find("june").unwrap() else {
+        panic!()
+    };
+    assert_eq!(in_top, top);
+    assert_eq!(find("empty").unwrap().1, Some(june));
+    let mut files = going.files.clone();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            (photos.join("a.txt"), Some(top)),
+            (photos.join("june").join("b.txt"), Some(june)),
+        ]
+    );
+    let folders = me.drive().unwrap().folders.len();
+    assert_eq!(me.make_folders(&photos, None).unwrap(), going);
+    assert_eq!(me.drive().unwrap().folders.len(), folders);
+    assert!(me.make_folders(&here.join("not there"), None).is_err());
+    std::fs::remove_dir_all(&here).unwrap();
+
+    // What is not in the trash can't go forever; what is goes with everything in it.
+    let _ = me.purge(item);
+    assert!(me.purge(Item::Folder(year)).is_err());
+    assert_eq!(find("the plan.bin"), Some((item, Some(year), false)));
+    me.trash(item).unwrap();
+    me.purge(item).unwrap();
+    assert_eq!(find("the plan.bin"), None);
+    me.trash(Item::Folder(year)).unwrap();
+    me.empty_trash().unwrap();
+    assert_eq!(find("2027"), None);
+    assert!(!me.drive().unwrap().files.iter().any(|f| f.trashed));
 }
 
 /// A connection to `port` that breaks after each of `breaks` more bytes went up. It's slow enough
@@ -434,7 +521,8 @@ fn calendar(me: &Unlocked) {
     event.place = "The hall".to_string();
     (event.starts_at, event.ends_at) = (now + 3600, Some(now + 7200));
     event.repeats = "weekly".to_string();
-    me.save_event(None, &event, sealed).unwrap();
+    let onto = if sealed { Onto::Sealed } else { Onto::Own };
+    me.save_event(None, &event, &onto).unwrap();
     let on = of("Choir");
     assert_eq!(on.len(), 6, "every week of the forty days");
     let e = &on[0].event;
@@ -445,7 +533,7 @@ fn calendar(me: &Unlocked) {
 
     event.title = "Band".to_string();
     event.repeats = String::new();
-    me.save_event(Some(kept), &event, sealed).unwrap();
+    me.save_event(Some(kept), &event, &onto).unwrap();
     assert!(of("Choir").is_empty());
     let on = of("Band");
     assert_eq!((on.len(), on[0].kept), (1, kept));

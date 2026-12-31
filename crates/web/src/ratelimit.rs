@@ -31,6 +31,7 @@ pub struct Limiters {
     take: DefaultKeyedRateLimiter<String>,
     media_sign_in: DefaultKeyedRateLimiter<String>,
     podcasts: DefaultKeyedRateLimiter<String>,
+    podcast_feeds: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -146,6 +147,9 @@ pub enum Bucket {
     /// Keyed by member id: searches and shows opened on the podcast page (`RL_PODCASTS`). In memory
     /// only.
     Podcasts,
+    /// Keyed by IP address: shows that a page asks for without the sign-in (`RL_PODCAST_FEEDS`). In
+    /// memory only.
+    PodcastFeeds,
 }
 
 fn limiter(l: Limit) -> DefaultKeyedRateLimiter<String> {
@@ -173,6 +177,7 @@ impl Limiters {
             take: limiter(limits.drop_take),
             media_sign_in: limiter(limits.media_sign_in),
             podcasts: limiter(limits.podcasts),
+            podcast_feeds: limiter(limits.podcast_feeds),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
             share_per_member: crate::limits::MailLimits::default().share_per_member,
@@ -261,6 +266,7 @@ impl Limiters {
             Bucket::Take => &self.take,
             Bucket::MediaSignIn => &self.media_sign_in,
             Bucket::Podcasts => &self.podcasts,
+            Bucket::PodcastFeeds => &self.podcast_feeds,
         };
         l.check_key(&bucket_key(client)).is_ok()
     }
@@ -298,6 +304,7 @@ impl Limiters {
             &self.take,
             &self.media_sign_in,
             &self.podcasts,
+            &self.podcast_feeds,
         ] {
             l.retain_recent();
             l.shrink_to_fit();

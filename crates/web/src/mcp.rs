@@ -318,7 +318,7 @@ fn inbox_tools() -> Value {
         {
             "name": "list_role_mail",
             "title": "List the co-op's role mail",
-            "description": "Mail to the co-op's role addresses (abuse@, security@, webmaster@, postmaster@), newest first: id, address, sender, subject, when it arrived, what sender checks said, and the first 300 characters, links defanged. Page with before. Kept 30 days, unless the operator set otherwise.",
+            "description": "Mail to the co-op's role addresses (abuse@, security@, support@ and more) in the inboxes that this admin holds and lets a connector read, newest first: id, address, group, sender, subject, when it arrived, what sender checks said, and the first 300 characters, links defanged. Page with before. Kept 30 days, unless the operator set otherwise.",
             "inputSchema": {"type": "object", "properties": {
                 "address": {"type": "string", "description": "Only this role address, as listed in the messages (abuse@ and the co-op's mail domain)"},
                 "before": {"type": "integer", "description": "Only messages older than this id, for the next page"},
@@ -359,6 +359,7 @@ fn role_mail_json(m: &crate::role_mail::RoleMail, whole: bool) -> Value {
     json!({
         "id": m.id,
         "address": m.address,
+        "group": m.grp,
         "from": crate::role_mail::defang(&m.sender),
         "subject": crate::role_mail::defang(&m.subject),
         "received": utc_iso(m.received_at),
@@ -706,6 +707,10 @@ async fn call(
     if (inbox_tool && !grants.inbox) || (!inbox_tool && !grants.calendar) {
         return Ok(tool_err(&format!("unknown tool: {name}")));
     }
+    let reader = crate::role_mail::Reader {
+        user: sess.user_id.0,
+        connector: true,
+    };
     match name {
         "list_role_mail" => {
             let limit = match args.get("limit") {
@@ -717,7 +722,8 @@ async fn call(
                 _ => None,
             };
             read_through_here(db, sess, "listed role mail").await?;
-            let rows = crate::role_mail::list(db, arg_str(args, "address"), before, limit).await?;
+            let rows =
+                crate::role_mail::list(db, reader, arg_str(args, "address"), before, limit).await?;
             let messages: Vec<Value> = rows.iter().map(|m| role_mail_json(m, false)).collect();
             Ok(ok(json!({ "messages": messages })))
         }
@@ -726,7 +732,7 @@ async fn call(
                 return Ok(tool_err("give the message's id"));
             };
             read_through_here(db, sess, &format!("opened role mail {id}")).await?;
-            match crate::role_mail::open(db, id).await? {
+            match crate::role_mail::open(db, reader, id).await? {
                 Some(m) => Ok(ok(role_mail_json(&m, true))),
                 None => Ok(tool_err("no message with that id")),
             }
@@ -736,7 +742,7 @@ async fn call(
                 Ok(r) => r,
                 Err(e) => return Ok(tool_err(&e)),
             };
-            let all = calendar::occurrences(db, sess, from, to).await?;
+            let all = calendar::occurrences(db, sess, from, to, &calendar::zone_set(sess)).await?;
             let truncated = all.len() > limits.calendar.max_occurrences;
             let events: Vec<Value> = all
                 .iter()
@@ -757,7 +763,7 @@ async fn call(
                 Ok(r) => r,
                 Err(e) => return Ok(tool_err(&e)),
             };
-            let all = calendar::occurrences(db, sess, from, to).await?;
+            let all = calendar::occurrences(db, sess, from, to, &calendar::zone_set(sess)).await?;
             let (busy, free) = free_busy(&all, from, to);
             let iv = |v: &[(i64, i64)]| -> Vec<Value> {
                 v.iter()

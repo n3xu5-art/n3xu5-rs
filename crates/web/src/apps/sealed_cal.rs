@@ -14,6 +14,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use n3xu5_core::words;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
@@ -60,6 +61,8 @@ pub(crate) async fn refused(
     )
 }
 
+const SEALED: &str = "<p class=\"note\"><strong>Your private events are sealed, so they aren't on this page.</strong> <a href=\"/cal/sealed\">See everything together →</a></p>\n";
+
 /// The line `/cal` shows while it's on, since what's sealed isn't on that page. An event that has
 /// just stopped being shared is private and still in the open, until their browser seals it.
 pub(super) async fn banner(db: &SqlitePool, sess: &Session) -> sqlx::Result<&'static str> {
@@ -75,8 +78,34 @@ pub(super) async fn banner(db: &SqlitePool, sess: &Session) -> sqlx::Result<&'st
     Ok(if left {
         "<p class=\"err\"><strong>Not every private event of yours is sealed yet.</strong> <a href=\"/cal/sealed\">Open your sealed calendar to finish →</a></p>\n"
     } else {
-        "<p class=\"note\"><strong>Your private events are sealed, so they aren't on this page.</strong> <a href=\"/cal/sealed\">See everything together →</a></p>\n"
+        SEALED
     })
+}
+
+/// The same for the month, where the browser puts the sealed events in their days
+/// (`/sealed-cal.mjs`): the first moment of the month, the last one that the page shows, the zone.
+pub(super) async fn in_month(
+    db: &SqlitePool,
+    sess: &Session,
+    (month, to): (i64, i64),
+    zone: &jiff::tz::TimeZone,
+) -> sqlx::Result<String> {
+    let line = banner(db, sess).await?;
+    if line.is_empty() || !sess.js_enabled {
+        return Ok(line.to_string());
+    }
+    let line = if line == SEALED {
+        format!("<noscript>{SEALED}</noscript>")
+    } else {
+        line.to_string()
+    };
+    Ok(format!(
+        "{line}{}
+<p id=\"cal-sealed\" role=\"status\" data-month=\"{month}\" data-to=\"{to}\" data-zone=\"{}\" hidden></p>
+<script src=\"/sealed-cal.mjs\" type=\"module\"></script>\n",
+        super::unlock_panel(sess),
+        zone.iana_name().unwrap_or("UTC"),
+    ))
 }
 
 async fn module() -> Response {
@@ -101,17 +130,25 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
     let l = &state.0.config.limits;
     let form = format!(
         "<form id=\"sc-form\" hidden>
-<h2 id=\"sc-form-head\">new event</h2>
-<label for=\"sc-title\">title</label><input id=\"sc-title\" required maxlength=\"{short}\">
-<label for=\"sc-starts\">starts</label><input id=\"sc-starts\" type=\"datetime-local\" required>
-<label for=\"sc-ends\">ends (optional)</label><input id=\"sc-ends\" type=\"datetime-local\">
-<label for=\"sc-location\">location</label><input id=\"sc-location\" maxlength=\"{short}\">
-<label for=\"sc-descr\">description</label><textarea id=\"sc-descr\" maxlength=\"{long}\"></textarea>
+<h2 id=\"sc-form-head\">{new}</h2>
+<label for=\"sc-title\">{title}</label><input id=\"sc-title\" required maxlength=\"{short}\">
+<label for=\"sc-starts\">{starts}</label><input id=\"sc-starts\" type=\"datetime-local\" required>
+<label for=\"sc-ends\">{ends}</label><input id=\"sc-ends\" type=\"datetime-local\">
+<label for=\"sc-location\">{location}</label><input id=\"sc-location\" maxlength=\"{short}\">
+<label for=\"sc-descr\">{descr}</label><textarea id=\"sc-descr\" maxlength=\"{long}\"></textarea>
 <label for=\"sc-chat\">chat link (optional)</label><input id=\"sc-chat\" type=\"url\" maxlength=\"2000\">
-<label for=\"sc-repeats\">repeats</label><select id=\"sc-repeats\"><option value=\"\">no</option><option>daily</option><option>weekly</option><option>monthly</option><option>yearly</option></select>
-<input type=\"submit\" value=\"save it, sealed →\"> <button type=\"button\" id=\"sc-cancel\">cancel</button></form>",
+<label for=\"sc-repeats\">{repeats}</label><select id=\"sc-repeats\"><option value=\"\">no</option><option>daily</option><option>weekly</option><option>monthly</option><option>yearly</option></select>
+<input type=\"submit\" value=\"save it, sealed →\"> <button type=\"button\" id=\"sc-cancel\">{cancel}</button></form>",
         short = l.calendar.max_event_text_chars,
         long = l.mail.guest_message_max_chars,
+        new = words::NEW_EVENT,
+        title = words::TITLE,
+        starts = words::STARTS,
+        ends = words::ENDS,
+        location = words::LOCATION,
+        descr = words::DESCRIPTION,
+        repeats = words::REPEATS,
+        cancel = words::CANCEL,
     );
     let body = format!(
         "<h1>your sealed calendar</h1>
@@ -123,7 +160,7 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
 <p>Your own calendar is stored as you type it: whoever runs this server, or reads a backup of it, could read it. Sealed, each private event is encrypted in your browser, times and repeats included, and nobody else can open it.</p>
 <p><strong>What you'd lose, for your private events:</strong></p>
 <ul>
-<li>they show only on this page, with JavaScript on, in your browser's time zone (the ordinary calendar writes times in UTC);</li>
+<li>they show only on this page and in the month of your calendar, with JavaScript on;</li>
 <li>your phone's calendar app stops getting them through your feed link;</li>
 <li>Claude can't see or add them, and may take you to be free when you aren't;</li>
 <li>your own RSVP to them, and which quest or event a task belongs to, aren't kept;</li>
@@ -133,7 +170,7 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
 <button type=\"button\" id=\"sc-on-go\">seal my calendar →</button>
 </section>
 <section id=\"sc-on\" hidden>
-<div class=\"view-toggle\"><button type=\"button\" id=\"sc-back\">←</button> <strong id=\"sc-month\"></strong> <button type=\"button\" id=\"sc-next\">→</button> <button type=\"button\" id=\"sc-new\">+ new event</button></div>
+<div class=\"view-toggle\"><button type=\"button\" id=\"sc-back\">←</button> <strong id=\"sc-month\"></strong> <button type=\"button\" id=\"sc-next\">→</button> <button type=\"button\" id=\"sc-new\">+ {new}</button></div>
 <p class=\"hint\" id=\"sc-zone\"></p>
 {form}
 <div id=\"sc-list\"></div>
@@ -141,6 +178,7 @@ async fn page(app: App, State(state): State<AppState>) -> Result<Response, AppEr
 </section>
 {lost}
 <script src=\"/sealed-cal.mjs\" type=\"module\"></script>",
+        new = words::NEW_EVENT,
         unlock = super::unlock_panel(sess),
         lost = if any {
             "<details><summary>lost your keys?</summary><p>If neither your password nor your recovery phrase opens them, nobody can read your sealed events, us included. You can delete them all and go back to the ordinary calendar.</p><button type=\"button\" id=\"sc-drop\">delete my sealed events and stop sealing →</button></details>"
@@ -174,12 +212,20 @@ fn said(body: impl Into<String>) -> Response {
     r
 }
 
-/// `GET /api/cal/sealed?from=&to=`: whether it's on, everything sealed, what's still in the open to
+/// What the desktop app asks for: the time between, and the zone where its repeats keep their clock time.
+#[derive(serde::Deserialize)]
+struct Between {
+    from: Option<i64>,
+    to: Option<i64>,
+    tz: Option<String>,
+}
+
+/// `GET /api/cal/sealed?from=&to=&tz=`: whether it's on, everything sealed, what's still in the open to
 /// seal, and what else the member sees between the two times.
 async fn all(
     app: App,
     State(state): State<AppState>,
-    Query(q): Query<std::collections::HashMap<String, i64>>,
+    Query(q): Query<Between>,
 ) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
         return Err(AppError::new(StatusCode::UNAUTHORIZED, "no session"));
@@ -202,14 +248,17 @@ async fn all(
             json!({ "seen": sha256_hex(&row), "event": serde_json::from_str::<Value>(&row).unwrap_or_default() })
         })
         .collect();
-    let from = q.get("from").copied().unwrap_or(0);
-    let to = q.get("to").copied().unwrap_or(0).clamp(from, from + RANGE);
+    let from = q.from.unwrap_or(0);
+    let to = q.to.unwrap_or(0).clamp(from, from.saturating_add(RANGE));
+    let zone = (q.tz.as_deref())
+        .and_then(|z| jiff::tz::TimeZone::get(z).ok())
+        .unwrap_or_else(|| calendar::zone_set(sess));
     // Sealed or not: the desktop app shows a whole month from this one answer.
     let still: std::collections::HashSet<i64> = open
         .iter()
         .filter_map(|o| o["event"]["id"].as_i64())
         .collect();
-    let others: Vec<Value> = calendar::occurrences(&db, sess, from, to)
+    let others: Vec<Value> = calendar::occurrences(&db, sess, from, to, &zone)
         .await?
         .into_iter()
         .filter(|o| !still.contains(&o.id))

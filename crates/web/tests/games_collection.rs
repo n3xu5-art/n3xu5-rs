@@ -97,7 +97,7 @@ async fn the_credit_line_is_on_the_page() {
         "Mitchell Kolter and Douglas Palmer (public domain, 17 U.S.C. § 105)",
         "Aretskin-Hariton Games (CC BY)",
         "Techdirt, Diegetic Games and Randy Lubin",
-        "n3xu5 edition rules and cards: GPL-3.0-or-later.",
+        "n3xu5 edition: the rules are CC0, the cards and the code are MIT OR Apache-2.0.",
     ] {
         assert!(page.contains(part), "{part}: {page}");
     }

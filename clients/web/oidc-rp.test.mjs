@@ -1,5 +1,8 @@
 // node clients/web/oidc-rp.test.mjs — a stand-in provider with a real ES256 key, no network.
+import { webcrypto } from 'node:crypto';
 import { begin, finish, OidcError, same, _forget } from './oidc-rp.mjs';
+
+globalThis.crypto ??= webcrypto; // Node 18, which Ubuntu 24.04 has, does not make it global
 
 const ISS = 'https://sso.example.test';
 const CLIENT = 'site';

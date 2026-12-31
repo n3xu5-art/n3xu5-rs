@@ -58,7 +58,7 @@ run the check on the full file. A second reader compares the meaning of old and 
 | `docs/RUNBOOK-b2-restore.md` | 520 | rewrite |  | 2026-12-31 |
 | `docs/RUNBOOK-human-test.md` | 1,442 | rewrite | after #211, which changes it | |
 | `docs/RUNBOOK-onion.md` | 942 | rewrite | before January 6 | 2026-12-31 |
-| `docs/RUNBOOK-weekly-deploy.md` | 2,502 | shorten | the text about past weeks can go | |
+| `docs/RUNBOOK-weekly-deploy.md` | 2,502 | shorten | the text about past weeks can go | 2026-12-31 |
 | `docs/cycle/WEEK-TEMPLATE.md` | 168 | rewrite |  | 2026-12-31 |
 | `scenarios/README.md` | 602 | rewrite |  | 2026-12-31 |
 | `spec/README.md` | 765 | rewrite |  | 2026-12-31 |

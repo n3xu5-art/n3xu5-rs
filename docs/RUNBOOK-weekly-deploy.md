@@ -1,298 +1,287 @@
-# The weekly deploy (Wednesdays, about 01:00 US Eastern)
+# The weekly deploy
 
-Production changes go out once a week, at Nova's usage reset, and only with her go. Between
-windows nothing touches `n3xu5-box`, no Worker is deployed, and nothing that auto-deploys is pushed
-to GitHub. Any model can walk through this with her; **every command that changes production is
-run by Nova, or by the agent only after she says "go" for that step.**
+The live server changes one time each week: on Wednesday, at about 1 AM US Eastern, and only with Nova's yes. Between these
+hours, nothing changes on `n3xu5-box`, nobody deploys a Worker, and nobody pushes to a GitHub repository that deploys by itself.
 
-The list under "This week" is rewritten after each deploy from `git log <live commit>..HEAD`.
+Nova runs each command that changes the live server. An agent runs one only after Nova says "go" for that step.
 
-## Before (the agent, any model; nothing here changes production)
+This page is for n3xu5.art. [`guide/operate.md`](guide/operate.md), sections 2 and 3, tells what `redeploy.sh` does and how to go
+back. The changes of this week are in the newest list in `docs/deploys/`. The deploys of the past are in
+[`TEST-DEPLOY.md`](TEST-DEPLOY.md).
 
-1. `bash ~/DevOps/bin/devops-brief.sh`: the tree must be clean and level with `origin/main`.
-2. `scripts/gate.sh laptop` in `~/DevOps/Native/n3xu5-rs`: must end in `GATE PASS`. GitHub must have passed the
-   commit first; for a deploy branch, `gh workflow run check.yml --ref <branch>`. (`full` runs it all here.)
-   Then have the image built: `gh workflow run image.yml --ref <branch>` (`docs/design/BUILD-AWAY.md`).
-3. List what's going out: `git log --oneline <live commit>..HEAD` (the live commit is the last line
-   of `docs/TEST-DEPLOY.md`'s deploy record, and in `~/DevOps/STATE.md`). Read the list to Nova
-   in plain words, migrations first: each new file in `crates/db/migrations/` runs on live data.
-   If the branch `canaries` has a signed canary that `main` does not have, merge it first (`static/canary/README.md`).
-4. Ask Nova the open confirmations for this week (below). Don't deploy past an unanswered one.
-5. **The weekly Craft bump** (CONNECTORS.md §1; queue row 33, first done 11-27 for 12-02), earlier in
-   the week so the browser check isn't rushed:
-   1. `scripts/office-drift.sh --behind` lists every pinned app with a newer release.
-   2. `scripts/fetch-office.sh <app> <version>` for each. It refuses unless the zip matches the
-      release's `SHA256SUMS.txt`, and it changes only `static/office/` (`MANIFEST.json` is the record).
-   3. For each app with a Drive bridge (`EXTENSIONS` in `crates/web/static-pages/office.mjs`), compare
-      the `<app>:ready` row and the contract `version` in old and new `HOSTING.md`. A new contract
-      major isn't a bump: `office.mjs` opens it unlinked (row 34), so stop and tell C.
-   4. Browser check (WORKFLOW.md §6, plus an office tenant on `127.0.0.1` with `parent = "localhost"`,
-      `parent_origin` and `origin` set): open each new version from `/apps`, look for drawing and no
-      console errors. An optional file's 404 (PhotoCraft's `fonts/manifest.txt`, EffectCraft's
-      `effectcraft-config.json`) is expected. Apps needing a real GPU may not draw in the pane; say so.
-   5. Commit `MANIFEST.json` with what was checked. `redeploy.sh` ships only the new version folders.
+On the laptop, the repository is in `~/DevOps/Native/n3xu5-rs`, and `~/DevOps/STATE.md` has notes about the server.
 
-## The deploy (Nova runs these; about 20 minutes)
+## Before the day
 
-1. Deploy the server. It has the box fetch the image GitHub built, runs it as a canary on a copy of live data, takes a cold
-   backup to B2, then swaps. If the canary or the backup fails, it stops and nothing has changed.
+These steps do not change the live server.
+
+1. Run `bash ~/DevOps/bin/devops-brief.sh`. The working tree must be clean and the same as `main` on GitHub.
+2. Look at the branch `canaries`. If it has a signed canary that `main` does not have, merge that first
+   (`static/canary/README.md`). The steps below are for one exact commit, so a later merge needs all of them again.
+3. Wait until GitHub's checks pass on the commit. For a branch with no pull request, start them with
+   `gh workflow run check.yml --ref <branch>`.
+4. Run `scripts/gate.sh laptop`. The last line must say `GATE PASS`. (`scripts/gate.sh full` runs all checks on the laptop.)
+5. Tell GitHub to build the image: `gh workflow run image.yml --ref <branch>`. Wait until it is green.
+6. Compare the list in `docs/deploys/` with `git log --oneline <the live commit>..HEAD`. The live commit is in the line "Live now"
+   of the list. Tell Nova the changes in simple words. Start with the new files in `crates/db/migrations/`, because they
+   run on the data of members.
+7. Ask Nova each question that the list still has. **If one has no answer, do not deploy.**
+
+### New versions of the Craft apps
+
+Do this earlier in the week, because it needs a person at a browser.
+
+1. `scripts/office-drift.sh --behind` shows each app that has a newer release.
+2. `scripts/fetch-office.sh <app> <version>` gets one. It refuses a file that does not match the checksum of the release. It
+   changes only `static/office/`.
+3. Some apps open files from Drive. They are in `EXTENSIONS` in `crates/web/static-pages/office.mjs`. For these, compare the old and
+   the new `HOSTING.md` of the app: the line `<app>:ready`, and the `version` of the contract. If the first number of that version
+   is new, **stop**. The code of n3xu5 needs a change first, because it opens such an app with no link to Drive.
+4. Open each new version from `/apps` in a browser. On a test server, add an office tenant on `127.0.0.1` with
+   `parent = "localhost"`, `parent_origin` and `origin`. The app must draw, with no error in the console. Two errors are normal: 404
+   for `fonts/manifest.txt` in PhotoCraft, and 404 for `effectcraft-config.json` in EffectCraft. If an app cannot draw because
+   the computer has no real GPU, write that down.
+5. Commit `static/office/MANIFEST.json`, and say in the commit what you looked at. `redeploy.sh` sends only the new versions.
+
+## The deploy
+
+Nova does these steps. They take about 20 minutes.
+
+1. Deploy:
 
    ```bash
    cd ~/DevOps/Native/n3xu5-rs && deploy/redeploy.sh
    ```
 
-2. Check it from outside:
+   The server gets the image from GitHub, tries it on a copy of the live data, and makes a cold backup. Then it changes to the new
+   version. If the try or the backup fails, the script stops, and the old version runs as before.
+
+   If a film plays from Nova's Jellyfin, the script waits until it ends. After 4 hours it stops, and nothing changed.
+   `WATCHING=ignore deploy/redeploy.sh` does not wait.
+
+2. Look at the site from outside. Both lines must say 200:
 
    ```bash
    curl -s -o /dev/null -w "site %{http_code}\n" https://n3xu5.art/ && curl -s -o /dev/null -w "sso %{http_code}\n" https://sso.n3xu5.art/.well-known/openid-configuration
    ```
 
-   Both must say 200. Then sign in as yourself and open mail, files and settings.
+   Then sign in, and open mail, files and settings. Do the "Steps by hand" of the list, and its other checks.
 
-3. **Only after step 1 succeeds**, add any new config keys to `/opt/n3xu5d/config.toml` on the box
-   and restart: an old build refuses keys it doesn't know (the 11-04 incident). This week's keys
-   are listed below; all have defaults, so adding none is fine.
+3. **Only after step 1 works,** add new keys to `/opt/n3xu5d/config.toml` on the server and restart. The list has the keys. You
+   can also add none, because each new key has a default. An old version does not start with a key that it does not know.
 
-4. If it didn't come up: `redeploy.sh` prints the one rollback command. Run it, then stop and tell
-   the agent what the output said. Don't try a second deploy the same night.
+   ```bash
+   ssh n3xu5-box 'docker restart n3xu5d'
+   ```
 
-## After (the agent)
+If the new version does not start, read the log that `redeploy.sh` shows:
 
-1. Record it in `docs/TEST-DEPLOY.md` (date, commit, image id, migrations applied, anything odd)
-   and set the live commit in `~/DevOps/STATE.md`.
-2. Empty "This week" below, moving anything not done to next week.
-3. Commit and push both.
+- If it has a message about `secrets_key_file`, do not go back. Go to "the sealing key" below.
+- If not, `redeploy.sh` shows one command to go back. If you added new keys to `config.toml`, take them out first. Run the command,
+  save what it shows, and then stop. Use only this command. Never start the old image with the new data.
+
+**Do not try a second deploy in the same night.**
+
+## After the deploy
+
+1. Write it in `docs/TEST-DEPLOY.md`: the date, the commit, the image, the migrations, and all that was not normal.
+2. Write the live commit in `~/DevOps/STATE.md`, and in the line "Live now" of a new list in `docs/deploys/`. Move all that was not done
+   to that list.
+3. Commit both repositories. Push n3xu5-rs to `github`.
 
 ---
 
 ## When the server won't start: the sealing key
 
-Either of two messages means the key file in `/opt/n3xu5d/keys` isn't this server's:
-"secrets_key_file isn't the key this database was first started with" (its fingerprint, recorded
-on the first good start, doesn't match) or "none of the N sealed secrets opens". No sealed secret
-was changed in either case (a new build's migrations may have run before the check). Once the
-fingerprint is recorded it is checked first, so a wrong key shows the first message even where
-sealed factors exist.
+The server locks some secrets with a key: the authenticator apps and the addresses for codes by email. The key is the file
+`/opt/n3xu5d/keys/seal.key`. If the log has one of these two messages, this file is the wrong one:
 
-**Fix the key, not the build.** Rolling back starts an image without the check, which comes up
-with every authenticator-app and email-code member locked out. Put the right key file back and
-`docker restart n3xu5d`.
+- `secrets_key_file isn't the key this database was first started with`: the fingerprint of the file is not the recorded one.
+- `none of the … sealed secrets opens with secrets_key_file`: no secret opens with this key.
 
-**Before calling it lost, look for it.** Every snapshot holds a copy of `keys/`
-(`/opt/n3xu5d/snapshots/*.tar` on the box, and the encrypted copy in B2). The fingerprint on record
-is in the server's refusal ("isn't the one on record (…)") and in `n3x seal prune`'s refusal or
-count (step 3 below). To try a snapshot's key, extract only `keys/seal.key` into a private
-temporary folder (`mktemp -d`, mode 700), `chown 10001:10001` it, compare, and delete the folder
-afterwards. Fingerprints are one-way hashes and safe to show:
+If the log says `expected 64 hex characters`, or that the file is not there, the file is damaged or gone. Then get it from the
+newest cold backup, as below.
 
-```bash
-ssh n3xu5-box 'docker run --rm --user 10001:10001 -v /path/to/candidate.key:/k:ro --entrypoint n3x "$(docker inspect -f "{{.Image}}" n3xu5d)" seal fingerprint --key-file /k'
-```
+The server changed no secret. The migrations of a new version can be complete already.
 
-A match is the key: put it back as `/opt/n3xu5d/keys/seal.key` and `docker start n3xu5d`.
+**Correct the key. Do not go back to an old version.** A very old version does not check the key. It starts, and then no member with
+an authenticator app or codes by email can sign in.
 
-**Only if no copy matches** (those factors can't then be opened by anyone), remove what the lost
-key sealed with `n3x seal prune` (D-44, since 12-23), with the agent:
+### Find the correct key
 
-1. Stop the server and take a snapshot, so a mistake can be undone:
-   `ssh n3xu5-box 'docker stop n3xu5d; /usr/local/sbin/n3xu5d-backup.sh --stopped'` (as root, as
-   every command here).
-2. Move the old key file aside (never overwrite it) and install a new one: 64 hex characters,
-   mode 600, owned by 10001:10001, as `/opt/n3xu5d/keys/seal.key`, made on the box with
-   `openssl rand -hex 32 | install -m 600 -o 10001 -g 10001 /dev/stdin /opt/n3xu5d/keys/seal.key`.
-3. Count, which changes nothing. It runs in a throwaway container from the live container's exact
-   image (by its ID), as the database's owner:
+Each cold backup has a copy of the folder `keys/`: `/opt/n3xu5d/snapshots/*.tar` on the server, and the encrypted copies in B2. To open
+a copy from B2, you need the private backup key ([`guide/operate.md`](guide/operate.md), section 4.1).
+
+The database has the fingerprint of the correct key. A fingerprint is a one-way hash, so it is not a secret.
+
+1. Show the recorded fingerprint. This command changes nothing. It refuses, and says `isn't the one on record`, with the
+   fingerprint:
 
    ```bash
    ssh n3xu5-box 'docker run --rm --user 10001:10001 -v /opt/n3xu5d/data:/data -v /opt/n3xu5d/keys:/keys:ro --entrypoint n3x "$(docker inspect -f "{{.Image}}" n3xu5d)" seal prune --db /data/n3xu5.db --key-file /keys/seal.key'
    ```
 
-   It refuses, and prints the fingerprint on record and the new key's. Declaring the old key lost
-   means naming it: add `--key-lost <the fingerprint on record>`, or with none on record,
-   `--key-lost none --expect <the count it gives>`. A key file grabbed by mistake can't pass for a
-   lost one this way, and a key that opens anything or matches the record is refused.
-4. If the count is what you expect, run the same with `--apply` at the end, then
-   `docker start n3xu5d`. The next start records the new key.
+   The message also names `--key-lost`. **Do not use that before you compared the key of each backup.** If the command shows no
+   recorded fingerprint, try each key that you find: put it in place, and restart the server.
+2. On the server, take only the key out of a backup, into a private folder. The last line shows where the key is:
 
-Afterwards: members whose factors went fall back to their other ways in (password, passkey,
-recovery codes). Crew and admins are then password-only until they enrol again, so confirm or
-change their passwords and have them re-enrol at once. Members who lose an email-code factor lose
-email recovery with it until they add it again. With nothing sealed, a lost key costs only the
-upstream sign-in links (members relink).
+   ```bash
+   d=$(mktemp -d); tar -C "$d" -xf /opt/n3xu5d/snapshots/<backup>.tar n3xu5d/keys/seal.key
+   chown -R 10001:10001 "$d"; echo "$d/n3xu5d/keys/seal.key"
+   ```
 
-Without `--key-lost`, `n3x seal prune` counts (and with `--apply` removes) only stray rows that no
-key opens among ones that do, and refuses while the key looks wrong.
+3. Show the fingerprint of this file:
 
-## This week: 12-30
+   ```bash
+   ssh n3xu5-box 'docker run --rm --user 10001:10001 -v /path/to/candidate.key:/k:ro --entrypoint n3x "$(docker inspect -f "{{.Image}}" n3xu5d)" seal fingerprint --key-file /k'
+   ```
 
-Live is `0380c34` (12-23, late), with migrations to 0037, and 0041 and 0043; the sealing key's fingerprint is on record, so
-another key file is refused at start (above). A rollback goes no further back than `9fa86c4`
-(D-44 step 2 re-sealed every secret) and, past 0037, only by restoring the pre-deploy snapshot,
-as the command `redeploy.sh` prints does.
+4. If it is the same as the recorded one, this is the key. Give the wrong file a different name: do not write on it. Then
+   put the correct one there, with the path from step 2, and restart:
 
-The list is `docs/deploys/2026-12-30.md`, kept by the agents through the week and re-checked
-against `main` on Tuesday 12-29; its first page has the risky changes and the order of the night. Ten migrations
-ship with the build: 0038 to 0040, 0042 and 0044 to 0049. Before the window, run `PRAGMA foreign_key_check` on a
-copy of production with 0038 applied. Earlier windows are recorded in `docs/TEST-DEPLOY.md`.
+   ```bash
+   mv /opt/n3xu5d/keys/seal.key /opt/n3xu5d/keys/seal.key.wrong
+   install -m 600 -o 10001 -g 10001 <the path> /opt/n3xu5d/keys/seal.key && docker restart n3xu5d
+   ```
 
-## Separate steps: sign in through other providers (RS-129), each its own go
+5. Delete the private folder.
 
-The code is live since 12-16 (RS-125 to RS-128, in `9fa86c4` and every deploy since); nothing shows until a provider is
-listed in the server's config. Design: `docs/design/UPSTREAM-SIGNIN.md` §11. One provider at a
-time, in the order Nova likes: GitHub, GitLab, Google. Each is a row on Nova's Steps
-(`n3xu5-upstream-github`, `-gitlab`, `-google`). Below, `<id>` is `github`, `gitlab` or
-`google`.
+### If no copy is correct (D-44)
 
-1. **Register the app** at the provider, signed in as n3xu5's own account there. Callback (GitHub
-   calls it "Authorization callback URL", the others "Redirect URI"):
-   `https://sso.n3xu5.art/upstream/<id>/callback`. Scopes: none for GitHub; only `openid` for
-   GitLab and Google.
-   - GitHub: Settings › Developer settings › OAuth Apps › New OAuth App. Homepage
-     `https://n3xu5.art`. Leave device flow off.
-   - GitLab: Preferences › Applications › Add new application. Confidential on, scope `openid`
-     only.
-   - Google: Google Cloud console › APIs & Services. First the OAuth consent screen (External,
-     app name n3xu5, support address, scope `openid` only, so no review by Google), then
-     Credentials › Create credentials › OAuth client ID › Web application, with the redirect URI.
-2. **Put the client secret on the box.** It is asked for without echo and never lands in shell
-   history or a log; the service user in the container is uid 10001:
+Then nobody can open those secrets again. `n3x seal prune` removes them. Each member who had one must set it up again. **If files of
+members are in the B2 bucket, nobody can open those files again,** because this key also locks their keys.
+
+Do this together with an agent or a second person. All commands run as root.
+
+1. The next command deletes backups older than two weeks from `snapshots/`. Copy each one that you still need to a different
+   folder first. Then stop the server and make a cold backup, so that you can go back after an error:
+
+   ```bash
+   ssh n3xu5-box 'docker stop n3xu5d; /usr/local/sbin/n3xu5d-backup.sh --stopped'
+   ```
+
+   The last line must say `success`. If not, stop here and read the message. If it says that a WAL is left over, run these lines on
+   the server. Then make the backup again:
+
+   ```bash
+   python3 -I -c 'import sqlite3; c=sqlite3.connect("/opt/n3xu5d/data/n3xu5.db"); print(c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()); c.close()'
+   chown --reference=/opt/n3xu5d/data/n3xu5.db /opt/n3xu5d/data/n3xu5.db-* 2>/dev/null
+   ```
+
+2. On the server, give the old key file a different name. Do not write on it. Then make a new key:
+
+   ```bash
+   openssl rand -hex 32 | install -m 600 -o 10001 -g 10001 /dev/stdin /opt/n3xu5d/keys/seal.key
+   ```
+
+3. Count the secrets. Use the command of step 1 in "Find the correct key", and add `--key-lost <the recorded fingerprint>` at the
+   end. If no fingerprint is recorded, add `--key-lost none --expect <the count>`: without this, the command refuses and shows the
+   count. This changes nothing. The command also refuses if the key in the file opens a secret or is the recorded key, because then
+   the key is not lost.
+4. Is the count what you expect? Run the same command with `--apply` at the end. Then run `docker start n3xu5d`. The server records
+   the new key.
+
+After that:
+
+- The members sign in with what they still have: the password, a passkey, or a recovery code.
+- Crew and admins possibly have only a password now. Speak with each of them. Make sure that the password is safe, and tell
+  them to add a second factor again at once.
+- A member who had codes by email cannot use email to get the account back, until they add the address again.
+- The links to accounts at other services do not work, and the links to a member's Jellyfin also do not work. The members must make
+  them again.
+
+Without `--key-lost`, `n3x seal prune` counts single secrets that do not open, when others do. With `--apply`, it removes them.
+
+---
+
+## Sign in through other providers
+
+This is off. The code is live since 2026-12-16, and shows nothing until the configuration has a provider. Each provider is a step of
+its own, with its own yes from Nova. The design is [`design/UPSTREAM-SIGNIN.md`](design/UPSTREAM-SIGNIN.md). Below, `<id>` is `github`,
+`gitlab` or `google`.
+
+1. **Register the app** at the provider, with n3xu5's own account there. The callback is
+   `https://sso.n3xu5.art/upstream/<id>/callback`. The menus of the providers can change. The callback and the scope are what counts.
+   - GitHub: Settings › Developer settings › OAuth Apps › New OAuth App. The homepage is `https://n3xu5.art`. The callback is the
+     "Authorization callback URL". No scope. Leave the device flow off.
+   - GitLab: Preferences › Applications › Add new application. "Confidential" is on. The only scope is `openid`.
+   - Google: Google Cloud console › APIs & Services. First the OAuth consent screen: External, the name n3xu5, a support address, and
+     only the scope `openid`, so that Google needs no review. Then Credentials › Create credentials › OAuth client ID › Web application,
+     with the callback as the redirect URI.
+2. **Put the client secret on the server.** The command asks for it, and does not show it or keep it in a log:
 
    ```bash
    ssh -t n3xu5-box 'bash -c '\''read -rsp "client secret: " s; echo; printf %s "$s" | install -m 600 -o 10001 -g 10001 /dev/stdin /opt/n3xu5d/keys/upstream-<id>.secret'\'''
    ```
 
-3. **Add the entry** to `/opt/n3xu5d/config.toml` (the client id isn't secret), then restart:
+3. **Add the provider** to `/opt/n3xu5d/config.toml`. The client id is not a secret:
 
    ```toml
    [[upstream]]
    id = "github"
    label = "GitHub"
    kind = "github"
-   client_id = "<the client id GitHub shows>"
+   client_id = "<the client id that GitHub shows>"
    client_secret_file = "/keys/upstream-github.secret"
    ```
 
-   GitLab and Google are the same with `kind = "oidc"` and an issuer: `issuer =
-   "https://gitlab.com"` (label "GitLab"), `issuer = "https://accounts.google.com"` (label
-   "Google").
+   For GitLab and Google, use `kind = "oidc"` and add an issuer: `issuer = "https://gitlab.com"` or
+   `issuer = "https://accounts.google.com"`. Then restart:
 
    ```bash
    ssh n3xu5-box 'docker restart n3xu5d && sleep 3 && docker logs --since 1m n3xu5d 2>&1 | tail -5'
    ```
 
-   A bad entry stops the server with a message naming the entry (never the secret): take the
-   entry out and restart, as in Undo.
-4. **Check by hand** with a throwaway account at the provider: on `https://sso.n3xu5.art/login`
-   the new button shows; make an account through it, sign out, sign in through it again, then
-   unlink it on `https://sso.n3xu5.art/` (the signed-in home page) once the account has a
-   password. Tell the agent what happened.
+   If the provider has an error, the server does not start, and the message names the provider. Take it out and restart.
+4. **Try it** with an account at the provider that you do not need. On `https://sso.n3xu5.art/login`, use the new button to make an
+   account. Sign out, and sign in again with the button. Give the account a password. Then remove the link on
+   `https://sso.n3xu5.art/`.
 
-**Undo:** take the entry out of `config.toml` and `docker restart n3xu5d`. Links stay in the table,
-unused. Accounts with no other way in:
+**To go back:** take the provider out of `config.toml` and run `docker restart n3xu5d`. The links stay in the database, with no effect.
+This shows the accounts that then have no way in:
 
 ```bash
 ssh n3xu5-box 'docker exec n3xu5d n3x upstream orphans --db /data/n3xu5.db --provider <id>'
 ```
 
-## Carried from 12-02: separate steps, each its own go
+## Steps that are still open
 
-*Not re-checked on 12-17: Nova's Steps (`human/steps.json`) says which are still open.*
+Each one needs its own yes from Nova. [`SSO.md`](SSO.md) explains the commands for clients.
 
+**The sign-in clients of MythOS and Forsyth Zines.** Nobody can sign in to these two sites with n3xu5 until this is done. Each command
+shows a secret one time, so have the place for the secret open.
 
-**Matrix's sign-in address** (Nova's Steps, "Point Matrix at the new sign-in address"): change
-`issuer_url` in `/opt/tuwunel/tuwunel.toml` to `https://sso.n3xu5.art` and restart, with the backup
-and undo lines on that row. Run it **after** the server deploy: if Matrix then fails on PKCE or the
-secret, the fix is `n3x oidc client set` (step 1 below), which only the new image has.
-
-
-**Member sites (RS-124).** Before step 1 of the deploy, then after it. Each needs its own go.
-
-- **Before the deploy, read-only:** nobody holds the handle `drafts`, which this build reserves.
-  It must print `0`.
-
-  ```bash
-  ssh n3xu5-box 'python3 -I -c "import sqlite3; print(sqlite3.connect(\"file:/opt/n3xu5d/data/n3xu5.db?mode=ro\", uri=True).execute(\"SELECT count(*) FROM users WHERE handle = \x27drafts\x27 COLLATE NOCASE\").fetchone()[0])"'
-  ```
-
-- **After the deploy, Caddy:** the drafts wildcard and on-demand certificates for live sites. It
-  reloads gracefully, checks n3xu5.art, sso and headscale still answer, and puts the old
-  Caddyfile back by itself if they don't. **Undo:** the old file is kept beside it as
-  `/opt/caddy/Caddyfile.before-sites-<time>`; copy it back and
-  `docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
-
-  ```bash
-  cd ~/DevOps/Native/n3xu5-rs && deploy/member-sites.sh sites
-  ```
-
-  It should end with "drafts wildcard certificate in place". **DNS needs nothing:** the
-  `*.n3xu5.art` record already answers for `<secret>.drafts.n3xu5.art` and
-  `<name>.<handle>.n3xu5.art` (checked 12-01).
-
-- **Check from outside:** an unknown draft is n3xu5d's own 404 over a valid certificate.
-
-  ```bash
-  curl -s -o /dev/null -w "draft host %{http_code}\n" https://aaaaaaaaaaaaaaaaaaaaaaaaaa.drafts.n3xu5.art/
-  ```
-
-  It must print `draft host 404`. A live site's own certificate is first fetched when its first
-  version goes live, so the live check waits for the first real site.
-
-- **Register WebCraft** as a public, first-party sign-in client. No secret is printed.
-  **Undo:** `n3x oidc client remove` isn't built; until it is, an unused client does nothing.
-
-  ```bash
-  ssh n3xu5-box 'docker exec n3xu5d n3x oidc client add --db /data/n3xu5.db --id webcraft --label "WebCraft" --redirect http://127.0.0.1/callback --public --first-party'
-  ```
-
-1. **Register the two sign-in clients** (they can't sign anyone in until this is done; each prints a
-   secret once, so have the Worker's secret prompt ready). On the box, with the live database path
-   from `/opt/n3xu5d/config.toml`:
+1. MythOS:
 
    ```bash
-   n3x oidc client add --db <database> --id mythos --label "MythOS" --redirect https://<the MythOS host>/auth/callback
+   ssh n3xu5-box 'docker exec n3xu5d n3x oidc client add --db /data/n3xu5.db --id mythos --label "MythOS" --redirect https://<the MythOS host>/auth/callback'
    ```
+
+2. Forsyth Zines:
 
    ```bash
-   n3x oidc client add --db <database> --id forsythzines --label "Forsyth Zines research" --redirect https://forsythzines.art/research/callback --require-scope zines:research
+   ssh n3xu5-box 'docker exec n3xu5d n3x oidc client add --db /data/n3xu5.db --id forsythzines --label "Forsyth Zines research" --redirect https://forsythzines.art/research/callback --require-scope zines:research'
    ```
 
-   A client carried over from the old site (Matrix's, as Gitea's was on 2026-11-20) may need a
-   fresh secret, or `pkce_optional` if it sends no PKCE. Change it with `n3x`, never with SQL
-   (after this deploy, the image's `n3x` has `client set`); a rotated secret prints once and the
-   old one stops working at once:
+3. Do the other steps of each site: `~/DevOps/WebDev/mythos-os/worker/README.md` ("Moving to OIDC") and
+   `~/DevOps/WebDev/ForsythZines/gate/README.md`. Forsyth Zines deploys when somebody pushes its `main` to GitHub, so that push is its
+   deploy.
+4. Give the grant `zines:research` to the members who can go into the research section. The grants did not come over from the
+   old site.
 
-   ```bash
-   n3x oidc client set --db <database> --id <id> --pkce-optional true --rotate-secret
-   ```
+**The mail Worker.** One deploy from `workers/email-gate/` shows that Cloudflare runs exactly the code in this repository. Its README
+has the command.
 
-   Then the rest of each list: `~/DevOps/WebDev/mythos-os/worker/README.md` ("Moving to OIDC") and
-   `~/DevOps/WebDev/ForsythZines/gate/README.md`. Forsyth Zines deploys when its `main` is pushed
-   to GitHub, so that push is its deploy.
-2. **Give `zines:research`** to the members who should get into the research section: grants didn't
-   carry over from the old site.
-3. **`email-gate`** needs no deploy for its own sake (same bytes, new home). One deploy from
-   `workers/email-gate/` would prove Cloudflare runs exactly those bytes: its README has the line.
-4. **The outside uptime check** (`deploy/outside-watch.*`) on a machine that isn't `n3xu5-box`. Since
-   2026-11-27 it runs on the laptop as a systemd user timer, `n3xu5-outside-watch.timer` (`STATE.md`
-   says where its files are). After a change to the script, `install -m 755 deploy/outside-watch.sh
-   ~/.local/bin/n3xu5-outside-watch.sh`. On a root-run host such as the Pi later: copy the script to
-   `/usr/local/sbin/n3xu5-outside-watch.sh`, the two unit files to `/etc/systemd/system/`, put
-   `NTFY_URL=…` in `/etc/n3xu5-outside-watch.env`, then `systemctl enable --now outside-watch.timer`.
+**The watch from outside.** `deploy/outside-watch.sh` runs on the laptop since 2026-11-27, with the timer
+`n3xu5-outside-watch.timer`. If you change the script, install it again:
 
-5. **Read-only, once (D-36):** does anything on the box still call the old `/auth/authorize` check?
-   ```bash
-   ssh n3xu5-box 'grep -rnE "forward_auth|auth_request|auth/authorize" /etc/caddy'
-   ```
-   No output is the expected answer; tell the agent either way. A hit becomes an OIDC client with
-   `require_scope`, built before that service needs it.
+```bash
+install -m 755 deploy/outside-watch.sh ~/.local/bin/n3xu5-outside-watch.sh
+```
 
-6. **Read-only count (D-46):** how many accounts are still on the old password hash?
-   ```bash
-   ssh n3xu5-box 'python3 -I -c "import sqlite3; print(sqlite3.connect(\"file:/opt/n3xu5d/data/n3xu5.db?mode=ro\", uri=True).execute(\"SELECT count(*) FROM users WHERE auth_v = 0\").fetchone()[0])"'
-   ```
-   Tell the agent the number. At 0, the v0 branch of `/login/salt` and `split::verify` is deleted.
+To move it to a computer that is always on:
 
-### Not this week
-
-The desktop app has no release process yet. *(The Craft app updates had their browser test on 11-27
-and go out with the next deploy: "Before" step 5.)*
+1. Copy the script to `/usr/local/sbin/n3xu5-outside-watch.sh`.
+2. Copy `deploy/outside-watch.service` and `deploy/outside-watch.timer` to `/etc/systemd/system/`.
+3. Write `NTFY_URL=…` in `/etc/n3xu5-outside-watch.env`.
+4. Run `systemctl enable --now outside-watch.timer`.

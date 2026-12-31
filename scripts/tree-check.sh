@@ -16,11 +16,13 @@ if [ -n "$bad" ]; then
   echo "FAIL: desktop-only crates in the server's tree:"; echo "$bad"; exit 1
 fi
 echo "ok: no desktop-only crate in the server's tree"
-# Swarm is an add-on (SWARM.md §16): the server and the apps have none of its crates. `n3xu5-meet` and `n3xu5-swarm` do.
+# Swarm is an add-on (SWARM.md §16): the server and the apps have none of its connections. `n3xu5-meet` and `n3xu5-swarm` do.
 for one in n3xu5d n3x n3xu5-app n3xu5-link; do
   # First the tree and then the search: a tree that cargo cannot make is a failure, not "nothing found".
   all=$(tree "$one"); [ -n "$all" ] || { echo "FAIL: no tree for $one"; exit 1; }
   bad=$(echo "$all" | grep -E '^(n3xu5-swarm|n3xu5-meet|quinn|rcgen|netdev|landlock|seccompiler)' || true)
+  # The server makes the pass of a member, which is in the base. `n3x` has the code of the server in it.
+  if [ "$one" = n3xu5d ] || [ "$one" = n3x ]; then bad=$(echo "$bad" | grep -v '^n3xu5-swarm-base ' || true); fi
   if [ -n "$bad" ]; then echo "FAIL: swarm crates in $one:"; echo "$bad"; exit 1; fi
 done
 echo "ok: no swarm crate in the server and in the apps"

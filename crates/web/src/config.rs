@@ -94,9 +94,23 @@ pub struct Config {
     pub media: Option<MediaConfig>,
     /// The page to find and play podcasts (PODCASTS.md). Absent: off, and `/podcasts` is a 404.
     pub podcasts: Option<PodcastsConfig>,
+    /// The meeting point of the swarm (SWARM.md). Absent: off, and `/api/member-pass` says so.
+    pub swarm: Option<SwarmConfig>,
     /// Every other limit, by area (`limits.rs`). Each defaults to its old fixed value.
     #[serde(default)]
     pub limits: crate::limits::Limits,
+}
+
+/// `[swarm]`: where the nodes of members meet. Being there turns the swarm on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwarmConfig {
+    /// The file with the secret of the member pass: 32 bytes or more, the same file that `n3xu5-meet` reads.
+    pub pass_key: PathBuf,
+    /// The address and port of `n3xu5-meet` on the internet.
+    pub meet: std::net::SocketAddrV4,
+    /// Its name, which it says when it starts.
+    pub meet_id: String,
 }
 
 /// `[podcasts]`: the podcast page. Being there turns it on.

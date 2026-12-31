@@ -4064,6 +4064,7 @@ dependencies = [
  "n3xu5-podcast",
  "n3xu5-site",
  "n3xu5-store",
+ "n3xu5-swarm-base",
  "p256",
  "pgp",
  "qrcodegen",

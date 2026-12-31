@@ -62,6 +62,7 @@ pub mod landlord;
 pub mod learn;
 pub mod mail;
 pub mod mail_send;
+pub mod member_pass;
 pub mod news;
 pub mod place;
 pub mod podcast_lists;
@@ -120,6 +121,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(watch::routes())
         .merge(podcasts::routes())
         .merge(podcast_lists::routes())
+        .merge(member_pass::routes())
         .merge(invite::routes())
         .merge(kids::routes())
         .merge(export::routes())

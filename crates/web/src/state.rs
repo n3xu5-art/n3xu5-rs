@@ -72,6 +72,8 @@ pub struct Inner {
     pub media: Option<crate::media::Media>,
     /// The podcast page's index and feeds (`[podcasts]`); `None` when it's off.
     pub podcasts: Option<crate::podcasts::Podcasts>,
+    /// The pass and the meeting point of the swarm (`[swarm]`); `None` when it's off.
+    pub swarm: Option<crate::apps::member_pass::Swarm>,
     /// The bucket Drive and group files go to (`[files.remote]`).
     pub remote: Option<n3xu5_store::remote::Remote>,
     /// Members or group owners with an upload of some kind in flight (RS-111, D-47).
@@ -414,6 +416,10 @@ impl AppState {
             .map(|p| crate::podcasts::Podcasts::new(&config, p))
             .transpose()
             .map_err(|e| StartError::Config(format!("[podcasts] {e}")))?;
+        let swarm = (config.swarm.as_ref())
+            .map(crate::apps::member_pass::Swarm::new)
+            .transpose()
+            .map_err(|e| StartError::Config(format!("[swarm] {e}")))?;
         let remote = (config.files.remote.as_ref())
             .map(crate::remote_files::connect)
             .transpose()
@@ -456,6 +462,7 @@ impl AppState {
             origins,
             media,
             podcasts,
+            swarm,
             remote,
             upload_slots: std::sync::Mutex::new(std::collections::HashSet::new()),
             upload_bodies: tokio::sync::Semaphore::new(uploads_at_once),

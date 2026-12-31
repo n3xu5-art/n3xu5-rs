@@ -25,6 +25,8 @@ n3xu5-store = { workspace = true }
 axum = { workspace = true }
 flate2 = { workspace = true }
 n3xu5-podcast = { workspace = true }
+# Only the pass of a member: not one node, and no connections.
+n3xu5-swarm-base = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 askama = { workspace = true }

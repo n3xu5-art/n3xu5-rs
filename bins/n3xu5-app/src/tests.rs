@@ -187,7 +187,7 @@ fn home() -> Window {
     answer(&mut w, Ask::Drive, Answer::Drive(drive()));
     answer(&mut w, Ask::FindSync, Answer::SyncFolder(None));
     let (from, to) = match &asked(&mut w)[..] {
-        [.., Ask::Calendar(from, to), Ask::FindSync] => (*from, *to),
+        [.., Ask::Calendar(from, to), Ask::FindSync, Ask::Pass] => (*from, *to),
         other => panic!("the calendar was not asked for: {other:?}"),
     };
     let calendar = Calendar {
@@ -242,7 +242,11 @@ fn a_new_member_gets_in_with_the_keyboard_alone() {
     answer(&mut w, Ask::Unlock(String::new()), Answer::Unlocked(7));
     assert_eq!(w.state().screen, Screen::Home);
     let all = asked(&mut w);
-    assert_eq!(all.len(), 5);
+    assert_eq!(all.len(), 6);
+    assert!(
+        matches!(all[5], Ask::Pass),
+        "each app asks, with add-ons or without"
+    );
     assert!(matches!(all[0], Ask::Settings));
 }
 
@@ -1452,12 +1456,14 @@ fn a_zone_that_this_computer_does_not_know_is_its_own() {
 
 fn fresh(kind: crate::fresh::Kind) -> crate::fresh::Fresh {
     let file = n3xu5_release::File {
-        name: kind.file_name(),
+        name: kind.file_name(None),
         size: 200,
         sha256: String::new(),
         pieces: Vec::new(),
     };
     crate::fresh::Fresh {
+        name: "n3xu5".to_string(),
+        now: "2026.12.30".to_string(),
         list: n3xu5_release::List {
             number: 1,
             until: 1,
@@ -1558,4 +1564,34 @@ fn a_list_with_a_bad_signature_gives_a_warning() {
     assert!(says(&w, "no good signature"));
     press(&mut w, "close the warning");
     assert!(!says(&w, "no good signature"));
+}
+
+#[test]
+fn an_add_on_has_a_line_in_the_menu_and_the_plain_app_has_none() {
+    let addon = |interface: u32| -> crate::addons::Addon {
+        let is = serde_json::json!({ "interface": interface, "name": "extra", "version": "2027.1.6",
+            "window": "w", "helper": "h" });
+        serde_json::from_value(is).unwrap()
+    };
+    let mut w = home();
+    press(&mut w, "account");
+    assert!(w.query_by_label("extra").is_none());
+    press(&mut w, "account");
+    w.state_mut().addons = vec![addon(1)];
+    asked(&mut w);
+    press(&mut w, "account");
+    press(&mut w, "extra");
+    assert!(matches!(&asked(&mut w)[..], [Ask::OpenAddon(a)] if a.name == "extra"));
+    // One that is too new says what to do, and does not open.
+    w.state_mut().addons = vec![addon(2)];
+    settle(&mut w);
+    if w.query_by_label("extra").is_none() {
+        press(&mut w, "account");
+    }
+    assert!(
+        w.query_by_label_contains("Get the new version of n3xu5")
+            .is_some()
+    );
+    let line = w.get_by_label("extra");
+    assert!(line.accesskit_node().is_disabled());
 }

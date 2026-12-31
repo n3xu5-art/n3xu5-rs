@@ -116,6 +116,7 @@ Until W-12, a member who writes or reads such text must use the website.
 | Text size | a setting | the same setting; also the zoom of the window (Ctrl and +) | same | | |
 | Forum | its own site | "forum" opens it in the browser | same | | `Ask::Forum` |
 | A new version | always the newest one | the app says that it is there, and gets it on a press (Windows, Mac, AppImage). Else the system does it | on purpose | a website has no version on the computer | `Ask::LookForNew` `Ask::GetNew` `Ask::OpenNew` |
+| Add-ons | none | an add-on that a person installed has a line in the account menu, which opens its own window | on purpose | an add-on is a program on the computer (`SWARM.md` §16). Each app asks for the pass of the day, with add-ons or without, so the question says nothing | `Ask::Pass` `Ask::OpenAddon` |
 | Report a problem or an intimate image | `/report`, linked on the front page and on each page of a member | "report a problem or an image" in the account menu opens it in the browser | same | the page works with scripts off and with no account | `Ask::Page` |
 
 ### 3.3 Mail

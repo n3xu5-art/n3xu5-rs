@@ -135,6 +135,19 @@ fn bar(app: &mut App, ui: &mut Ui) {
                 {
                     app.ask(Ask::Page("/report"));
                 }
+                for addon in app.addons.clone() {
+                    let open = ui.add_enabled(addon.trouble().is_none(), Button::new(&addon.name));
+                    let open = match addon.trouble() {
+                        Some(why) => {
+                            ui.label(dim(ui, why));
+                            open
+                        }
+                        None => open.on_hover_text("Opens its own window"),
+                    };
+                    if open.clicked() {
+                        app.ask(Ask::OpenAddon(Box::new(addon)));
+                    }
+                }
                 if ui.button("lock").clicked() {
                     app.ask(Ask::Lock);
                 }
@@ -195,23 +208,23 @@ fn fresh(app: &mut App, ui: &mut Ui) {
         });
     }
     let Some(new) = app.fresh.clone() else { return };
-    let version = &new.list.version;
+    let (name, version) = (&new.name, &new.list.version);
     let image = matches!(new.kind, Kind::AppImage(_));
     let says = match &new.state {
-        State::Offered => format!("n3xu5 {version} is here. You use {}.", crate::VERSION),
+        State::Offered => format!("{name} {version} is here. You use {}.", new.now),
         State::Coming(progress) => {
             let (done, all) = progress.so_far();
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(200));
             format!(
-                "n3xu5 {version} is on its way: {}%",
+                "{name} {version} is on its way: {}%",
                 done * 100 / all.max(1)
             )
         }
         State::Here(_) if image => {
             format!("n3xu5 {version} is in its place. Close n3xu5 and open it again.")
         }
-        State::Here(_) => format!("n3xu5 {version} is in your Downloads folder, and it is ours."),
+        State::Here(_) => format!("{name} {version} is in your Downloads folder, and it is ours."),
     };
     Panel::bottom("fresh").show(ui, |ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

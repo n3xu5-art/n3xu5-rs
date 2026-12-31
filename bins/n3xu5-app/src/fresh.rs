@@ -20,6 +20,9 @@ pub enum Kind {
 /// What the app knows about a new version. The window shows it on each screen.
 #[derive(Debug, Clone)]
 pub struct Fresh {
+    /// What it is a new version of, and which version is here now.
+    pub name: String,
+    pub now: String,
     pub list: List,
     pub file: File,
     pub kind: Kind,
@@ -53,17 +56,19 @@ impl Kind {
         }
     }
 
-    pub fn file_name(&self) -> String {
+    /// `image` is the start of the name of an AppImage that has add-ons too.
+    pub fn file_name(&self, image: Option<&str>) -> String {
+        let image = image.unwrap_or("n3xu5");
         match self {
             Kind::Windows => "n3xu5-windows-setup.exe".to_string(),
             Kind::Mac => "n3xu5-macos.dmg".to_string(),
-            Kind::AppImage(_) => format!("n3xu5-linux-{}.AppImage", std::env::consts::ARCH),
+            Kind::AppImage(_) => format!("{image}-linux-{}.AppImage", std::env::consts::ARCH),
         }
     }
 
     /// Where the new file goes: an installer to Downloads with its version in its name, and an AppImage beside the old
     /// one, whose place it takes in [`Kind::finish`].
-    pub fn place(&self, version: &str, downloads: &Path) -> PathBuf {
+    pub fn place(&self, name: &str, version: &str, downloads: &Path) -> PathBuf {
         match self {
             Kind::AppImage(old) => {
                 let mut name = old.as_os_str().to_owned();
@@ -71,8 +76,7 @@ impl Kind {
                 PathBuf::from(name)
             }
             _ => {
-                let name = self.file_name();
-                let (stem, end) = name.rsplit_once('.').unwrap_or((&name, ""));
+                let (stem, end) = name.rsplit_once('.').unwrap_or((name, ""));
                 downloads.join(format!("{stem}-{version}.{end}"))
             }
         }
@@ -113,7 +117,10 @@ mod tests {
     fn each_system_gets_its_own_file_at_its_own_place() {
         let downloads = Path::new("/home/sam/Downloads");
         let image = Kind::AppImage(PathBuf::from("/home/sam/apps/n3xu5.AppImage"));
-        let at = |kind: &Kind| kind.place("2027.1.6", downloads).display().to_string();
+        let at = |kind: &Kind| {
+            let place = kind.place(&kind.file_name(None), "2027.1.6", downloads);
+            place.display().to_string()
+        };
         assert_eq!(
             at(&Kind::Windows),
             "/home/sam/Downloads/n3xu5-windows-setup-2027.1.6.exe"
@@ -123,7 +130,9 @@ mod tests {
             "/home/sam/Downloads/n3xu5-macos-2027.1.6.dmg"
         );
         assert_eq!(at(&image), "/home/sam/apps/n3xu5.AppImage.new");
-        assert!(image.file_name().starts_with("n3xu5-linux-"));
+        assert!(image.file_name(None).starts_with("n3xu5-linux-"));
+        let more = image.file_name(Some("n3xu5-with-extra"));
+        assert!(more.starts_with("n3xu5-with-extra-linux-"));
         // The system updates its own packages.
         #[cfg(target_os = "linux")]
         {
@@ -150,7 +159,7 @@ mod tests {
         std::fs::write(&old, "old").unwrap();
         std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
         let kind = Kind::AppImage(old.clone());
-        let new = kind.place("2027.1.6", &dir);
+        let new = kind.place("x", "2027.1.6", &dir);
         std::fs::write(&new, "new").unwrap();
         assert_eq!(kind.finish(new.clone()).unwrap(), old);
         assert_eq!(std::fs::read_to_string(&old).unwrap(), "new");

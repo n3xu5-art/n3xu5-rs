@@ -7,6 +7,7 @@
 // No console window beside the app.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod addons;
 mod app;
 mod fresh;
 mod look;
@@ -88,13 +89,16 @@ fn main() -> std::process::ExitCode {
     let idp = var("N3XU5_IDP").unwrap_or_else(|| "sso.n3xu5.art".to_string());
     let eps = Endpoints::new(&site, &idp);
     let keep = Keep::for_site(&eps.site);
+    let exe = std::env::current_exe().unwrap_or_default();
+    let addons = addons::find(&exe);
     let source = Source {
         address: var("N3XU5_FILES").unwrap_or_else(|| n3xu5_release::SITE.to_string()),
         kind: Kind::of_this(
             var("APPIMAGE").map(Into::into),
             var("APPDIR").map(Into::into),
-            &std::env::current_exe().unwrap_or_default(),
+            &exe,
         ),
+        addons: addons.clone(),
         version: VERSION.to_string(),
     };
     let zone = TimeZone::system();
@@ -122,8 +126,10 @@ fn main() -> std::process::ExitCode {
             let work = Work::new(eps, keep, source, zone.clone(), move || {
                 ctx.request_repaint()
             });
+            let mut app = App::new(work, zone, twelve_hours(var), today);
+            app.addons = addons;
             Ok(Box::new(Window {
-                app: App::new(work, zone, twelve_hours(var), today),
+                app,
                 closing: false,
             }))
         }),

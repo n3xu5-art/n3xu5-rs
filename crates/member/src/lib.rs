@@ -661,6 +661,11 @@ impl Member {
         }
     }
 
+    /// The pass that says "a member" and not which one, for add-ons of the app. `null` if there is none.
+    pub fn pass(&self) -> Result<serde_json::Value> {
+        self.get_json("/api/member-pass")
+    }
+
     pub fn key_info(&self) -> Result<KeyInfo> {
         serde_json::from_value(self.get_json("/api/account/keyless")?)
             .map_err(|_| fail("the key settings can't be read"))

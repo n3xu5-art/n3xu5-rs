@@ -13,6 +13,7 @@ use n3xu5_member::{
 };
 use n3xu5_release::{Site, Trust};
 
+use crate::addons::{Addon, Helpers};
 use crate::fresh::{Fresh, Kind, State};
 
 /// What the window asks for.
@@ -79,20 +80,23 @@ pub enum Ask {
     LookForNew,
     GetNew(Box<Fresh>, Arc<Progress>),
     OpenNew(Box<Fresh>, PathBuf),
+    /// The pass of the day, which each app asks for, with add-ons or without. So the question says nothing.
+    Pass,
+    OpenAddon(Box<Addon>),
 }
 
 impl Ask {
     /// Nobody waits for the answer, so the window does not show that it is busy.
     pub fn quiet(&self) -> bool {
         use Ask::*;
-        matches!(self, Sync(..) | LookForNew | GetNew(..) | Calendars)
+        matches!(self, Sync(..) | LookForNew | GetNew(..) | Calendars | Pass)
     }
 
     /// About the app itself, so its answer is for each screen.
     pub fn about_app(&self) -> bool {
         matches!(
             self,
-            Ask::Page(_) | Ask::LookForNew | Ask::GetNew(..) | Ask::OpenNew(..)
+            Ask::Page(_) | Ask::LookForNew | Ask::GetNew(..) | Ask::OpenNew(..) | Ask::OpenAddon(_)
         )
     }
 }
@@ -171,6 +175,7 @@ pub struct Source {
     pub address: String,
     pub kind: Option<Kind>,
     pub version: String,
+    pub addons: Vec<Addon>,
 }
 
 struct Shared {
@@ -185,6 +190,7 @@ struct Shared {
     uploads: [Mutex<()>; 2],
     downloads: Mutex<()>,
     syncs: Mutex<()>,
+    helpers: Mutex<Helpers>,
 }
 
 fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -226,6 +232,7 @@ impl Work {
                 uploads: Default::default(),
                 downloads: Default::default(),
                 syncs: Default::default(),
+                helpers: Default::default(),
             })),
             send,
             receive,
@@ -364,6 +371,7 @@ impl Shared {
                 Answer::Locked
             }
             Ask::SignOut => {
+                held(&self.helpers).end();
                 if let Some(member) = self.member() {
                     self.set(None);
                     member.sign_out()?;
@@ -529,13 +537,20 @@ impl Shared {
                 if new.list.is_late(now()) {
                     return Err(n3xu5_release::Trouble::Late.into());
                 }
-                let at = new.kind.place(&new.list.version, &downloads()?);
+                let at = new
+                    .kind
+                    .place(&new.file.name, &new.list.version, &downloads()?);
                 if !new.file.is_at(&at) {
                     let gone = |bytes| {
                         progress.at(bytes, new.file.size);
                         progress.stopped()
                     };
-                    self.site()?.save(&new.list, &new.file, &at, gone)?;
+                    // An add-on can have a way to it. If not, it comes from our server.
+                    let mut ways = self.source.addons.iter().filter(|a| a.trouble().is_none());
+                    let stopped = || progress.stopped();
+                    if !ways.any(|a| a.get(&new.file, &at, &stopped).is_ok()) {
+                        self.site()?.save(&new.list, &new.file, &at, gone)?;
+                    }
                 }
                 let at = new.kind.finish(at).map_err(|e| {
                     Trouble::Said(format!(
@@ -552,6 +567,20 @@ impl Shared {
                 new.kind
                     .open(at)
                     .map_err(|e| Trouble::Said(format!("The new version did not open: {e}")))?;
+                Answer::Nothing
+            }
+            Ask::Pass => {
+                let pass = self.member().ok_or(Trouble::SignedOut)?.pass()?;
+                // `null` while there is nothing for add-ons to do.
+                if !pass.is_null() {
+                    held(&self.helpers).tell(&self.source.addons, &pass);
+                }
+                Answer::Nothing
+            }
+            Ask::OpenAddon(addon) => {
+                let name = &addon.name;
+                let why = |e| Trouble::Said(format!("The window of {name} did not open: {e}"));
+                addon.open().map_err(why)?;
                 Answer::Nothing
             }
         })
@@ -577,18 +606,30 @@ impl Shared {
             let kept = serde_json::to_vec(&trust).unwrap_or_default();
             self.keep.put(TRUST, &kept)?;
         }
-        let file = list.file(&kind.file_name()).cloned();
-        Ok(match file {
-            Some(file) if list.is_newer_than(&self.source.version) => {
-                Answer::New(Box::new(Fresh {
-                    list,
-                    file,
+        let addons = &self.source.addons;
+        let image = addons.iter().find_map(|a| a.image.as_deref());
+        let app = ("n3xu5", &self.source.version, kind.file_name(image));
+        // An add-on with an installer of its own is as old as the day of that.
+        let others = addons.iter().filter_map(|a| {
+            let file = a
+                .file
+                .clone()
+                .filter(|_| !matches!(kind, Kind::AppImage(_)))?;
+            Some((a.name.as_str(), &a.version, file))
+        });
+        for (name, now, file) in std::iter::once(app).chain(others) {
+            if let Some(file) = list.file(&file).filter(|_| list.is_newer_than(now)) {
+                return Ok(Answer::New(Box::new(Fresh {
+                    name: name.to_string(),
+                    now: now.clone(),
+                    file: file.clone(),
                     kind: kind.clone(),
                     state: State::Offered,
-                }))
+                    list,
+                })));
             }
-            _ => Answer::Nothing,
-        })
+        }
+        Ok(Answer::Nothing)
     }
 
     fn unlocked(&self, open: Unlocked) -> Answer {
@@ -745,6 +786,7 @@ mod tests {
                     address: address.to_string(),
                     kind,
                     version: version.to_string(),
+                    addons: Vec::new(),
                 },
                 zone: Mutex::new(TimeZone::UTC),
                 session: Mutex::default(),
@@ -752,6 +794,7 @@ mod tests {
                 uploads: Default::default(),
                 downloads: Mutex::default(),
                 syncs: Mutex::default(),
+                helpers: Mutex::default(),
             };
             let look = |s: &Shared| s.answer(&Ask::LookForNew, &|_| {});
             let said = |a| match a {
@@ -780,6 +823,20 @@ mod tests {
             let Ok(Answer::New(new)) = look(&app) else {
                 panic!("it found no new version");
             };
+            // An add-on with an installer of its own is offered after the app.
+            let mut with = shared(&address, "2027.1.6", Some(Kind::Mac));
+            let addon = serde_json::json!({ "interface": 1, "name": "extra", "version": "2026.12.30",
+                "window": "w", "helper": "h", "file": new.file.name });
+            with.source.addons = vec![serde_json::from_value(addon).unwrap()];
+            let Ok(Answer::New(extra)) = look(&with) else {
+                panic!("it found no new version of the add-on");
+            };
+            assert_eq!(
+                (extra.name.as_str(), extra.now.as_str()),
+                ("extra", "2026.12.30")
+            );
+            with.source.addons[0].version = "2027.1.6".to_string();
+            assert_eq!(look(&with), Ok(Answer::Nothing));
             let get = |new: &Fresh, progress: &Arc<Progress>| {
                 app.answer(
                     &Ask::GetNew(Box::new(new.clone()), progress.clone()),

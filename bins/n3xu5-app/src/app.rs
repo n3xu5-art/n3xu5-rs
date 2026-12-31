@@ -16,6 +16,7 @@ use n3xu5_member::{
 use n3xu5_core::look::{TextSize, Theme};
 use n3xu5_core::words;
 
+use crate::addons::Addon;
 use crate::fresh::{Fresh, State};
 use crate::work::{Answer, Ask, Reply, Trouble, Work, zone_of};
 
@@ -25,6 +26,8 @@ const AT_ONCE: usize = 8;
 const LOOK_AGAIN: Duration = Duration::from_secs(120);
 /// How often it looks for a new version of itself.
 const LOOK_FOR_NEW: Duration = Duration::from_secs(24 * 60 * 60);
+/// How often it asks for the pass of the day, which is good for two.
+const PASS: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
@@ -210,6 +213,9 @@ pub struct App {
     pub warning: Option<String>,
     looked: Instant,
     looked_for_new: Instant,
+    /// The add-ons that are installed beside this app.
+    pub addons: Vec<Addon>,
+    passed: Instant,
 }
 
 impl App {
@@ -244,6 +250,8 @@ impl App {
             warning: None,
             looked: Instant::now(),
             looked_for_new: Instant::now(),
+            addons: Vec::new(),
+            passed: Instant::now(),
         };
         app.ask(Ask::Start);
         app.ask(Ask::LookForNew);
@@ -296,6 +304,10 @@ impl App {
         if self.looked_for_new.elapsed() > LOOK_FOR_NEW {
             self.looked_for_new = Instant::now();
             self.ask(Ask::LookForNew);
+        }
+        if self.screen == Screen::Home && self.passed.elapsed() > PASS {
+            self.passed = Instant::now();
+            self.ask(Ask::Pass);
         }
         let due = |s: &SyncFolder| s.running.is_none() && s.next <= Instant::now();
         if self.files.sync.as_ref().is_some_and(due) {
@@ -400,6 +412,8 @@ impl App {
                 self.note = None;
                 self.refresh_all();
                 self.ask(Ask::FindSync);
+                self.passed = Instant::now();
+                self.ask(Ask::Pass);
             }
             Answer::Settings(settings) => self.settle(settings),
             Answer::SignInPage(_) | Answer::Nothing => {}
@@ -539,7 +553,7 @@ impl App {
             }
             // What is on its way or here already stays, except when there is a newer one.
             Answer::New(new) => {
-                let same = |f: &Fresh| f.list.version == new.list.version;
+                let same = |f: &Fresh| (&f.list.version, &f.name) == (&new.list.version, &new.name);
                 let coming = |f: &Fresh| matches!(f.state, State::Coming(_));
                 if !self.fresh.as_ref().is_some_and(|f| same(f) || coming(f)) {
                     self.fresh = Some(*new);
@@ -609,7 +623,7 @@ impl App {
                 }
             }
             // Asked while typing an address, which may not be one yet. The form works without the others.
-            Ask::CanEncrypt(_) | Ask::Calendars => return,
+            Ask::CanEncrypt(_) | Ask::Calendars | Ask::Pass => return,
             Ask::SaveEvent(..) => {
                 if let Some(e) = &mut self.days.editing {
                     e.wrong = Some(why);

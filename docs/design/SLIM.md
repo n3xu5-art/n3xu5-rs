@@ -154,7 +154,7 @@ publishing our own suite:
 - Server tree: 411 · 2026-12-30 · the crate for gzip, to unpack what other servers send (PODCASTS.md §4.3). It was already in the lock file for the clients, and all of it is Rust
 - Server tree: 412 · 2026-12-30 · our own `n3xu5-podcast`, the reader of podcast feeds (PODCASTS.md). `quick-xml`, which it uses, was there through object_store
 - Server tree: 415 · 2026-12-30 · jiff, for the calendar in the member's own time zone, with repeats that keep their clock time in summer and winter. Our own code for dates knows only UTC. The app has jiff already, and both sides use the same code now.
-- Server tree: 413 · 2026-12-31 · our own `n3xu5-swarm-base`, for the pass of a member (SWARM.md §16.2). It brings nothing else, and no connection of the swarm
+- Server tree: 416 · 2026-12-31 · our own `n3xu5-swarm-base`, for the pass of a member (SWARM.md §16.2). It brings nothing else, and no connection of the swarm
 
 **Decided 2026-11-12, D-38:** no fixed ceiling, growth must be explained (the gate checks); "compatible" means interfaces for others' tools, Rust for ours.
 

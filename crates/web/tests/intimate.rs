@@ -248,6 +248,7 @@ async fn the_page_is_easy_to_find_and_asks_only_what_it_needs() {
         "about",
         "child",
         "contact",
+        "danger",
         "signature",
         "statement",
         "where",
@@ -1300,5 +1301,389 @@ async fn the_rules_that_an_admin_can_name_are_the_words_of_the_terms() {
         .await;
     root.post("/admin/ticket/2/hide", &[("what", &what), ("rule", "spam")])
         .await;
+    assert_eq!(notices(&state, "bob").await.len(), 3);
+}
+
+/// A report with one box more: "child" or "danger".
+async fn report_with(state: &AppState, where_: &str, box_: &'static str) -> i64 {
+    let mut form = answers(where_);
+    form.push((box_, "yes"));
+    let r = on_coop(state, None).post("/report/intimate", &form).await;
+    assert!(r.body.contains("we have your report"), "{}", r.body);
+    sqlx::query_scalar("SELECT MAX(ticket_id) FROM intimate_reports")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+async fn child_report(state: &AppState, where_: &str) -> i64 {
+    on_coop(state, None)
+        .post("/report", &[("kind", "child-abuse"), ("where", where_)])
+        .await;
+    sqlx::query_scalar("SELECT MAX(id) FROM tickets")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap()
+}
+
+async fn sql(state: &AppState, q: &'static str) {
+    sqlx::raw_sql(q).execute(&state.db().await).await.unwrap();
+    n3xu5_web::apps::notices::tell(state).await.unwrap();
+}
+
+async fn close(state: &AppState, ticket: i64, result: &str) {
+    let r = on_coop(state, Some("root"))
+        .post(
+            &format!("/admin/ticket/{ticket}/status"),
+            &[("status", "closed"), ("result", result)],
+        )
+        .await;
+    assert!(
+        r.status.is_success() || r.status.is_redirection(),
+        "{}",
+        r.body
+    );
+    let has: String = sqlx::query_scalar("SELECT result FROM report_results WHERE ticket_id = ?")
+        .bind(ticket)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(has, result);
+}
+
+#[tokio::test]
+async fn a_report_can_ask_for_no_notice_because_of_danger() {
+    let state = instance().await;
+    for p in ["zine", "two"] {
+        page(&state, "bob", p, "<p>1</p>", true).await;
+    }
+    let id = report_with(&state, "https://bob.n3xu5.art/p/zine", "danger").await;
+    assert_eq!(visit(&state, "bob", "/p/zine").await, GONE);
+    // No other report about the same page tells them either, and no decision does.
+    report(&state, "https://bob.n3xu5.art/p/zine").await;
+    let ticket = on_coop(&state, Some("root"))
+        .get(&format!("/admin/ticket/{id}"))
+        .await;
+    assert!(
+        ticket
+            .body
+            .contains("can put the person in the image in danger. If the owner asks")
+    );
+    for (what, why) in [("removed", ""), ("kept", "permitted")] {
+        on_coop(&state, Some("root"))
+            .post(
+                &format!("/admin/intimate/{id}"),
+                &[("do", what), ("why", why), ("quiet", "1")],
+            )
+            .await;
+    }
+    decide(&state, 2, "kept", "permitted").await;
+    assert_eq!(visit(&state, "bob", "/p/zine").await, StatusCode::OK);
+    // After the ticket is deleted, nothing comes late.
+    sql(&state, "DELETE FROM tickets; DELETE FROM intimate_items").await;
+    assert!(notices(&state, "bob").await.is_empty());
+    assert!(letters(&state).is_empty());
+    let sso = on_coop(&state, Some("bob")).get("/sso").await.body;
+    assert!(!sso.contains("There is a notice for you"), "{sso}");
+    let export = "SELECT COUNT(*) FROM notices WHERE NOT silent";
+    let loud: i64 = sqlx::query_scalar(export)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(loud, 0);
+
+    // If an admin takes the tick away, the owner hears how it is now.
+    let id = report_with(&state, "https://bob.n3xu5.art/p/two", "danger").await;
+    decide(&state, id, "removed", "").await;
+    let list = notices(&state, "bob").await;
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert!(
+        list[0].contains("two") && list[0].contains("is removed"),
+        "{list:?}"
+    );
+}
+
+/// The second review of 2026-12-31, points 2 and 3: a report that names only the member, and a ticket that is deleted.
+#[tokio::test]
+async fn the_danger_box_holds_without_an_item_and_after_the_ticket() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    page(&state, "alice", "zine", "<p>1</p>", true).await;
+    for (who, where_) in [("bob", "bob"), ("alice", "https://alice.n3xu5.art/p/zine")] {
+        let id = report_with(&state, where_, "danger").await;
+        let quiet = [("do", "kept"), ("why", "permitted"), ("quiet", "1")];
+        on_coop(&state, Some("root"))
+            .post(&format!("/admin/intimate/{id}"), &quiet)
+            .await;
+        close(&state, id, "mistake").await;
+        sql(
+            &state,
+            "UPDATE tickets SET updated_at = 0, status = 'closed'",
+        )
+        .await;
+        n3xu5_web::purge::keep_less(&state.db().await, &Default::default())
+            .await
+            .unwrap();
+        assert_eq!(count(&state, "tickets").await, 0);
+        let page = format!("https://{who}.n3xu5.art/p/zine");
+        report(&state, &page).await;
+        assert!(notices(&state, who).await.is_empty(), "{who}");
+        // An admin can still take the tick away.
+        decide(&state, id, "kept", "permitted").await;
+        let list = notices(&state, who).await;
+        assert!(list.len() == 1 && list[0].contains("is hidden"), "{list:?}");
+        sql(
+            &state,
+            "UPDATE intimate_reports SET decision = 'kept', why = 'permitted', decided_at = 1",
+        )
+        .await;
+    }
+}
+
+/// The second review, point 4: a usual report that was a mistake does not end the silence of a different one.
+#[tokio::test]
+async fn a_usual_mistake_does_not_end_a_silence() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    for where_ in ["https://bob.n3xu5.art/p/zine", "bob"] {
+        on_coop(&state, None)
+            .post("/report", &[("kind", "spam"), ("where", where_)])
+            .await;
+    }
+    let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let what = format!("{bob}:zine");
+    let mut root = on_coop(&state, Some("root"));
+    for rule in ["check", "none"] {
+        root.post(
+            "/admin/ticket/1/hide",
+            &[("what", what.as_str()), ("rule", rule)],
+        )
+        .await;
+    }
+    root.post("/admin/safety", &[("show", &what)]).await;
+    let before = notices(&state, "bob").await;
+    close(&state, 2, "mistake").await;
+    assert_eq!(notices(&state, "bob").await, before);
+}
+
+/// The review of 2026-12-31, point 2: a report about a child that holds nothing, or whose hold is lifted.
+#[tokio::test]
+async fn a_report_about_a_child_stops_the_notices_of_all_other_reports() {
+    let state = instance().await;
+    sql(&state, "UPDATE users SET max_project_pages = 20").await;
+    for p in ["a", "b", "c", "d", "e", "f", "g"] {
+        page(&state, "bob", p, "<p>1</p>", true).await;
+        page(&state, "alice", p, "<p>1</p>", true).await;
+    }
+    // More things than one report can hold.
+    let many: String = ["a", "b", "c", "d", "e", "f"]
+        .map(|p| format!("https://bob.n3xu5.art/p/{p} "))
+        .concat();
+    child_report(&state, &many).await;
+    assert_eq!(count(&state, "content_holds").await, 0);
+    report(&state, "https://bob.n3xu5.art/p/a").await;
+    assert_eq!(visit(&state, "bob", "/p/a").await, GONE);
+    assert!(notices(&state, "bob").await.is_empty());
+
+    // A hold that an admin lifts. The report stays, until an admin says that it was wrong.
+    let child = child_report(&state, "https://alice.n3xu5.art/p/a").await;
+    report(&state, "https://alice.n3xu5.art/p/a").await;
+    let hold: i64 = sqlx::query_scalar("SELECT MAX(id) FROM content_holds")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    on_coop(&state, Some("root"))
+        .post("/admin/safety", &[("lift", &hold.to_string())])
+        .await;
+    let held = "SELECT COUNT(*) FROM content_holds WHERE lifted_at IS NULL";
+    let held: i64 = sqlx::query_scalar(held)
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    assert_eq!(held, 0);
+    assert!(notices(&state, "alice").await.is_empty());
+    close(&state, child, "unknown").await;
+    assert!(notices(&state, "alice").await.is_empty());
+    close(&state, child, "false").await;
+    let list = notices(&state, "alice").await;
+    assert!(list.len() == 1 && list[0].contains("is hidden"), "{list:?}");
+
+    // A report that names only the member: nothing of theirs.
+    child_report(&state, "root").await;
+    page(&state, "root", "a", "<p>1</p>", true).await;
+    report(&state, "https://root.n3xu5.art/p/a").await;
+    assert!(notices(&state, "root").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_copy_of_the_image_in_a_quiet_report_is_quiet_too() {
+    let state = instance().await;
+    let same = photo(7);
+    site(&state, "bob", "one", &[("x.gif", &same)]).await;
+    site(&state, "bob", "two", &[("y.gif", &same)]).await;
+    site(&state, "alice", "three", &[("z.gif", &same)]).await;
+    report_with(&state, "https://one.bob.n3xu5.art/x.gif", "child").await;
+    report(&state, "https://two.bob.n3xu5.art/y.gif").await;
+    report(&state, "https://three.alice.n3xu5.art/z.gif").await;
+    assert!(notices(&state, "bob").await.is_empty());
+    assert!(notices(&state, "alice").await.is_empty());
+    // When the reason ends, each owner hears of their own copy.
+    decide(&state, 1, "removed", "").await;
+    for who in ["bob", "alice"] {
+        let list = notices(&state, who).await;
+        assert!(!list.is_empty(), "{who}");
+    }
+}
+
+/// Point 1: the number of a deleted site belongs to the next site, also of a different member.
+#[tokio::test]
+async fn a_new_site_with_an_old_number_gets_its_own_notices() {
+    let state = instance().await;
+    let old = site(&state, "bob", "shop", &[("index.html", b"<p>hi</p>")]).await;
+    report(&state, "https://shop.bob.n3xu5.art/").await;
+    decide(&state, 1, "removed", "").await;
+    sql(
+        &state,
+        "UPDATE sites SET live_version = NULL; DELETE FROM sites",
+    )
+    .await;
+    let new = site(
+        &state,
+        "alice",
+        "secret-draft",
+        &[("index.html", b"<p>hi</p>")],
+    )
+    .await;
+    assert_eq!(new, old, "the number is used again");
+    assert_eq!(n3xu5_web::apps::notices::tell(&state).await.unwrap(), 0);
+    let bob = notices(&state, "bob").await;
+    assert_eq!(bob.len(), 2, "{bob:?}");
+    assert!(
+        bob.iter()
+            .all(|n| n.contains("Your site <strong>shop</strong>")),
+        "{bob:?}"
+    );
+    // The old report cannot hide the new site.
+    let ticket = on_coop(&state, Some("root"))
+        .get("/admin/ticket/1")
+        .await
+        .body;
+    assert!(!ticket.contains(&format!("site #{new}")), "{ticket}");
+
+    report(&state, "https://secret-draft.alice.n3xu5.art/").await;
+    let alice = notices(&state, "alice").await;
+    assert!(
+        alice.len() == 1 && alice[0].contains("is hidden"),
+        "{alice:?}"
+    );
+}
+
+/// Point 4: "shown again" is true, or nobody says it.
+#[tokio::test]
+async fn nobody_reads_that_a_thing_is_shown_while_it_is_not() {
+    let state = instance().await;
+    let same = photo(9);
+    site(
+        &state,
+        "bob",
+        "shop",
+        &[
+            ("index.html", b"<p>hi</p>"),
+            ("x.gif", &same),
+            ("y.gif", &same),
+        ],
+    )
+    .await;
+    report(&state, "https://shop.bob.n3xu5.art/x.gif").await;
+    report(&state, "https://shop.bob.n3xu5.art/y.gif").await;
+    decide(&state, 1, "removed", "").await;
+    decide(&state, 2, "kept", "permitted").await;
+    assert_eq!(visit(&state, "shop.bob", "/y.gif").await, GONE);
+    let said = notices(&state, "bob").await.concat();
+    assert!(!said.contains("shown again"), "{said}");
+    // When the reason ends, the notice comes.
+    decide(&state, 1, "kept", "permitted").await;
+    let said = notices(&state, "bob").await.concat();
+    assert_eq!(said.matches("shown again").count(), 2, "{said}");
+
+    // A page with a copy of a removed image in it.
+    page(&state, "alice", "album", &inside(&same), true).await;
+    report(&state, "https://alice.n3xu5.art/p/album").await;
+    report(&state, "https://shop.bob.n3xu5.art/x.gif").await;
+    decide(&state, 4, "removed", "").await;
+    decide(&state, 3, "kept", "permitted").await;
+    assert_eq!(visit(&state, "alice", "/p/album").await, GONE);
+    let said = notices(&state, "alice").await.concat();
+    assert!(!said.contains("shown again"), "{said}");
+}
+
+/// Point 3: what an admin did quietly stays so.
+#[tokio::test]
+async fn the_quiet_choice_of_an_admin_stays() {
+    let state = instance().await;
+    page(&state, "bob", "zine", "<p>1</p>", true).await;
+    for _ in 0..2 {
+        on_coop(&state, None)
+            .post(
+                "/report",
+                &[("kind", "spam"), ("where", "https://bob.n3xu5.art/p/zine")],
+            )
+            .await;
+    }
+    let bob: i64 = sqlx::query_scalar("SELECT id FROM users WHERE handle = 'bob'")
+        .fetch_one(&state.db().await)
+        .await
+        .unwrap();
+    let what = format!("{bob}:zine");
+    let mut root = on_coop(&state, Some("root"));
+    for (ticket, rule) in [(1, "check"), (1, "none"), (2, "spam")] {
+        root.post(
+            &format!("/admin/ticket/{ticket}/hide"),
+            &[("what", &what), ("rule", rule)],
+        )
+        .await;
+    }
+    root.post("/admin/safety", &[("show", &what)]).await;
+    assert_eq!(visit(&state, "bob", "/p/zine").await, StatusCode::OK);
+    let list = notices(&state, "bob").await;
+    assert!(
+        list.len() == 1 && list[0].contains("We did not decide yet"),
+        "{list:?}"
+    );
+}
+
+/// Point 6: a letter goes only to the member it is for, and `moderation@` signs it only if somebody reads the answers.
+#[tokio::test]
+async fn a_letter_goes_to_its_member_only() {
+    let state = instance_with(
+        "[mail_bridge]\npublic_key = \"11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\"\nrole_addresses = [\"*\"]",
+    )
+    .await;
+    for p in ["one", "two", "three"] {
+        page(&state, "bob", p, "<p>1</p>", true).await;
+    }
+    report(&state, "https://bob.n3xu5.art/p/one").await;
+    assert_eq!(letters(&state)[0].from, None, "nobody holds that inbox");
+    let db = state.db().await;
+    n3xu5_web::role_mail::set_holder(&db, "root", "safety", Some(false))
+        .await
+        .unwrap();
+    report(&state, "https://bob.n3xu5.art/p/two").await;
+    let two = letters(&state)[1].clone();
+    assert_eq!(two.from.as_deref(), Some("moderation@n3xu5.art"));
+    assert!(two.text.contains("You can answer this letter"));
+    sqlx::query("INSERT INTO crew_emails (address, user_id, forward_to) SELECT 'bob@n3xu5.art', id, 'x@example.org' FROM users WHERE handle = 'alice'")
+        .execute(&db)
+        .await
+        .unwrap();
+    report(&state, "https://bob.n3xu5.art/p/three").await;
+    assert_eq!(
+        letters(&state).len(),
+        2,
+        "this address is of a different member now"
+    );
     assert_eq!(notices(&state, "bob").await.len(), 3);
 }

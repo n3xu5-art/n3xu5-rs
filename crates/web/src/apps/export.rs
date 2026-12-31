@@ -225,7 +225,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     let tickets = json!({
         "tickets": rows_json(&db, "SELECT id, subject, status, created_at, updated_at, key_link, head FROM tickets WHERE user_id = ? ORDER BY id", uid).await?,
         "messages": rows_json(&db, "SELECT m.ticket_id, m.author, m.body, m.created_at FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id WHERE t.user_id = ? ORDER BY m.id", uid).await?,
-        "notices": rows_json(&db, "SELECT slug, path, name, state, rule, person, at, seen_at FROM notices WHERE user_id = ? ORDER BY id", uid).await?,
+        "notices": rows_json(&db, "SELECT slug, path, name, state, rule, person, at, seen_at FROM notices WHERE user_id = ? AND NOT silent ORDER BY id", uid).await?,
     });
     let sneakernet = json!({
         "mailboxes": rows_json(&db, "SELECT 'dtn://sn/' || mailbox AS mailbox, added_at FROM sneakernet_mailboxes WHERE user_id = ? ORDER BY added_at, mailbox", uid).await?,

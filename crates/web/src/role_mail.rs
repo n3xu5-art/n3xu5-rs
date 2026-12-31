@@ -67,6 +67,29 @@ pub(crate) fn is_named(state: &AppState, role: &str) -> bool {
         .any(|r| r.eq_ignore_ascii_case(local))
 }
 
+/// This address, if mail to it goes into an inbox that somebody holds.
+pub(crate) async fn read_by_someone(
+    state: &AppState,
+    db: &SqlitePool,
+    address: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let Some(role) = role_address(state, address) else {
+        return Ok(None);
+    };
+    let held: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM role_holders WHERE grp = ?)")
+        .bind(group(&role))
+        .fetch_one(db)
+        .await?;
+    let ours = is_named(state, &role) || !was_a_member(db, &role).await?;
+    Ok((held && ours).then_some(role))
+}
+
+/// The group that reads the mail to a role address.
+fn group(role: &str) -> &'static str {
+    let local = role.split('@').next().unwrap_or("");
+    reserved::inbox(local).unwrap_or("general")
+}
+
 /// Whether this address is, or was, a person's: a member who is disabled now, or a deleted account. Mail to them comes
 /// back to its sender, and does not go to the admins.
 pub(crate) async fn was_a_member(db: &SqlitePool, role: &str) -> Result<bool, sqlx::Error> {
@@ -171,13 +194,7 @@ async fn store(state: &AppState, body: &Bytes) -> Result<Response, AppError> {
     .bind(one_line(&d.auth, 200))
     .bind(&text)
     .bind(d.attachments.clamp(0, 1000))
-    .bind(
-        address
-            .split('@')
-            .next()
-            .and_then(reserved::inbox)
-            .unwrap_or("general"),
-    )
+    .bind(group(&address))
     .execute(&db)
     .await?;
     let answer = if done.rows_affected() == 0 {
@@ -326,8 +343,10 @@ pub async fn set_holder(
     connector: Option<bool>,
 ) -> Result<bool, sqlx::Error> {
     let user: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND disabled = 0")
+        // The inbox of a disabled account can be taken, and not given.
+        sqlx::query_scalar("SELECT id FROM users WHERE handle = ?1 COLLATE NOCASE AND (disabled = 0 OR ?2)")
             .bind(handle)
+            .bind(connector.is_none())
             .fetch_optional(db)
             .await?;
     let Some(user) = user else { return Ok(false) };

@@ -1032,9 +1032,8 @@ pub async fn note_send(state: &AppState, user: i64, admin: bool, day: i64) {
     }
 }
 
-/// What a member is told when a send fails. The relay's own words can name hosts, accounts or
-/// the recipient, so neither the member nor the log gets them: the log keeps the status code
-/// (`mailer.rs` writes `"<status>: <reply>"`) or the transport error's first part.
+/// What a member is told when a send fails. The log keeps the status code, which is all that
+/// `mailer.rs` gives, or the transport error's first part.
 fn send_error_text(e: &crate::mailer::MailError) -> String {
     match e {
         crate::mailer::MailError::Off => "no sending relay configured".to_string(),

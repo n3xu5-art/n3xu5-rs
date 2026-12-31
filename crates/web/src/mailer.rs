@@ -202,14 +202,36 @@ impl Mailer {
         if res.status().is_success() {
             return Ok(());
         }
-        let status = res.status().as_u16();
-        let body: String = res
-            .text()
-            .await
-            .unwrap_or_default()
-            .chars()
-            .take(200)
-            .collect();
-        Err(MailError::Relay(format!("{status}: {body}")))
+        // Only the status: the relay's own words can name the recipient, and callers log this.
+        Err(MailError::Relay(res.status().as_u16().to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_refusal_says_the_status_and_never_the_relays_words() {
+        let app = axum::Router::new().fallback(|| async {
+            (
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                "carol@example.org is not a valid address",
+            )
+        });
+        let at = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/", at.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(at, app).await });
+        let mailer = Mailer::Relay {
+            relay: Relay::Resend,
+            key: "k".into(),
+            from: "webmaster@n3xu5.art".into(),
+            from_name: "n3xu5".into(),
+            endpoint,
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+        };
+        let refused = mailer.send(Message::default()).await.unwrap_err();
+        assert_eq!(refused.to_string(), "relay error 422");
+        assert!(!format!("{refused:?}").contains("carol"));
     }
 }

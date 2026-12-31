@@ -9,6 +9,7 @@ pub mod ids;
 pub mod markdown;
 pub mod names;
 pub mod policy;
+pub mod reserved;
 pub mod roles;
 pub mod security;
 pub mod sites;

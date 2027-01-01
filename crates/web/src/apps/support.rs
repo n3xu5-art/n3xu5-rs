@@ -270,7 +270,7 @@ async fn thread(
         sqlx::query("INSERT INTO ticket_messages (ticket_id, author, body) VALUES (?, ?, ?)")
             .bind(ticket.id)
             .bind(author)
-            .bind(ticket.write(text))
+            .bind(ticket.write(&super::file_links::without_keys(text)))
             .execute(&db)
             .await?;
         sqlx::query(

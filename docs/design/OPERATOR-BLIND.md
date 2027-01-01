@@ -27,6 +27,7 @@ share with) has the key.
 | **Mail sent** | no | not stored. It passes through memory, and Resend sees whatever wasn't encrypted to its reader | attachments: a maximum of one hour, on disk, encrypted with a key that is only in memory | — |
 | **Mail on its way in** | no | not on the box: Cloudflare's worker (`email-gate`) has it in the open while it encrypts it | — | our own mail server (RS-42) |
 | **Role mail** (abuse@ and the rest, #92) | no page; **Claude reads it through the `inbox` connector**, for an admin, and each reading is in `/admin/log` | **plain:** text, sender and subject; no attachments | 30 days, or 7 once opened | sealing it closes it to Claude: §4.1 |
+| **Links to files in Drive** | no | the file, its name, the name of the link and the key are sealed. That a file has a link, when it was made and when it ends | until the member stops the link, or 30 days after its end (step 6 of SHARING.md §10) | — |
 | **Personal calendars** | no | **sealed, if the member chooses it** (§3): how many private events, roughly how long each is. Otherwise plain: title, place, notes, times. Public and shared events are plain either way | until deleted | — |
 | **Project calendars** | was: every project's, crew-only events too. Now only those they're crew on, §3 | plain | until deleted | — |
 | **A calendar in Claude** | — | whoever connects it gives Claude what they see on `/cal`. | their token | — |

@@ -1,9 +1,11 @@
 # Sharing: one model for who can see what (design, 2026-12-16)
 
-**Status (2026-12-30):** C designed this on 2026-12-16. RS-145 steps 1 to 3 are merged (#82, migration
-0038). Step 4, the share sheet, is built: §11 tells how it works. Step 6, the drop migration, must wait
-until #82 has been live for a week. Step 5, links to encrypted files, is not started. The build is RS-145
-(queue row 70). This is decision **D-57** in `tasks/00-RESTACK.md`.
+**Status (2027-01-01):** C designed this on 2026-12-16. RS-145 steps 1 to 3 are live since 2026-12-30 (#82, migration
+0038). Step 4, the share sheet, is merged: §11 tells how it works.
+
+Step 5, links to encrypted files, is built for one file
+in My Drive: §12 tells how it works and what is next. Step 6, the drop migration, must wait until one week after
+the deploy of #82. The build is RS-145 (queue row 70). This is decision **D-57** in `tasks/00-RESTACK.md`.
 
 **Nova's want (12-16):** every object a member owns is ruled by *public*, *private*, *shared by
 link* and *shared with people the owner manages*, where the last two are versions of the first two.
@@ -258,10 +260,11 @@ its key **in the URL fragment**, which browsers never send to the server:
 
 `https://n3xu5.art/s/<secret>#k=<link key>`
 
-- The owner's browser makes a 256-bit link key, encrypts the item's content key (or, for a folder,
-  the group key version it needs) under it with AES-GCM, and the server stores only that, as
-  `link_key_wrapped`. The holder's browser fetches the ciphertext and the wrapped key by the secret,
-  unwraps with the fragment, decrypts locally. Mega and Proton Drive work this way.
+- The owner's browser makes a 256-bit link key. It seals the key of the item with the link key, with AES-GCM. The server
+  stores only that, as `link_key_wrapped`. The browser of the person with the link gets the sealed file and the sealed key
+  with the secret. It opens the key with the fragment, and then the file. Mega and Proton Drive work this way.
+- The first version of this design said that each file has a content key. That was wrong: the data key of the member seals
+  all of My Drive, and a link must never have that key. So a file gets a key of its own with its first link (§12.1).
 - The server can tell who fetched (by IP, briefly, as any request) but can't read what.
 - **Honest limits, shown in the sheet:** anyone the link is forwarded to can read it; revoking stops
   new fetches, not copies already made; a link to a folder reveals the folder's history up to the
@@ -355,7 +358,7 @@ same people, except where §1's findings were bugs.
 | Member pages | `published = 1` → an `anyone` share; `0` → nothing | new pages start private; "Publish" adds the `anyone` share; drop `user_pages.published` (finding 3, fixed) |
 | Member sites | `site_people` → `person` shares on `site`, role `manage` (owner) or `write` (editor), `accepted_at` kept. A site with a `live_version` → an `anyone` share on the site | going live keeps its approval page (D-53) and adds the share in the same transaction; drop `site_people` |
 | Site drafts | each reachable `site_versions` row → a `link` share on `site_version`, role `comment`, `secret_hash` and `expires_at` copied | drop those two columns. MEMBER-SITES' `link` and `close` routes become `relink` and revoke |
-| Drive and group files | nothing: managed sharing stays the group tree (§5) | link shares become possible (§4.3), a later step (RS-145 step 5) |
+| Drive and group files | nothing: managed sharing stays the group tree (§5) | a file in My Drive can have links (§12) |
 | Groups' posts | nothing | — |
 | The MCP connector | its `crew` ↔ `private` mapping (`mcp.rs:430`, `:506-511`) goes; it reads and writes the same words the UI shows | — |
 
@@ -466,9 +469,104 @@ Nova can change each of them.
 
 - **A full calendar** cannot be shared from the sheet. A project calendar keeps its crew. The feed link
   shares what its owner can read.
-- **Drive** keeps its own sharing, because its files are encrypted for each group (§5). Links to them are step 5.
+- **Drive** keeps its own sharing, because its files are encrypted for each group (§5). Links to files are in §12.
 - **A `people` group** (§5) needs a migration. Until then the sheet takes many handles at one time, and it
   offers the groups that the member owns. It names each group by its members, because the server cannot read group names.
 - **`/cal/event/<id>.ics`** answers 403 for a private event and 404 for no event, as the reference does.
   Rule 3 of §2.3 wants 404 for both. The page parity tests compare this answer, so it also comes with step 6.
 - **iCalendar `CLASS`** (§6) would change the feeds, and the page parity tests compare them. It comes with step 6.
+
+## 12. Links to files as built (RS-145 step 5, 2027-01-01)
+
+The server's code is `crates/web/src/apps/file_links.rs`. The browser's code is `crates/web/static-pages/link-keys.mjs` (the
+keys), `link.mjs` (the page of a link) and `drive.mjs` (the share dialog). The tests are `crates/web/tests/file_links.rs`,
+`crates/web/static-pages/link-keys.test.mjs`, and a step in `scripts/browser.mjs`.
+
+### 12.1 The keys
+
+| What | Sealed with | Label | Where |
+|---|---|---|---|
+| The key of a file, 32 random bytes | the member's data key | `n3xu5 file key v1` | `user_files.key_ct` |
+| The name of that file | the key of the file | `n3xu5 file name v1` | `user_files.name_ct` |
+| The body of that file | the key of the file | none | the store |
+| The key of the file, for one link | the key of the link | `n3xu5 link v1` | `shares.link_key_wrapped` |
+| The link itself, for its maker: `{"secret", "k", "label"}` | the member's data key | `n3xu5 own link v1` | `shares.owner_ct` |
+
+Each seal is 12 bytes of IV and then AES-256-GCM. The label is the additional data of AES-GCM. With it, the server
+cannot give one kind of seal as another. Text columns have base64url with no padding.
+
+- **A file without a link stays as it was.** Its `key_ct` is NULL, and the data key seals its name and body.
+- **The first link gives the file its key.** The browser downloads the file, opens it, seals it again with the new key, and
+  saves it over the old one. That save names the version that it started from, so two devices cannot each give it a key.
+- **Each save must say the key.** `POST /api/files?replace=` takes `&key=<key_ct>`. If a save does not say it, the data key
+  sealed the file, and `key_ct` becomes NULL. An old app, which does not know of such keys, thus still saves correctly.
+- **A different key ends the links.** A trigger in migration 0060 deletes them in the same statement, because they carry the
+  old key.
+- **The address** is `https://<site>/s/<secret>#k=<key of the link>`. The secret is 26 characters of base32, and the key is
+  43 characters of base64url. The device of the member makes both. The server sees the secret only when somebody opens the
+  link, and it stores its SHA-256. It never sees the key of the link.
+
+### 12.2 What people see
+
+- **The owner** presses "share" beside a file in Drive. The dialog makes a link, and shows each link with its end, "copy
+  the link" and "stop". On a phone it also has "send", which opens the phone's own list of apps.
+- **The owner can copy a link again.** §4.1 says that a link is shown one time. For files, the owner's device keeps the
+  link sealed, and only it can read it. So the rule of §4.1 still holds for the server.
+- **The name of a link** ("for Rosa") is sealed too. A name can say much, and the server does not need it.
+- **A person with the link** sees the name, the size, the last day and "download". They need no account. The page needs JavaScript.
+- **With scripts off**, `/share` lists the files that have a link, and `/share/file/<id>` stops the links. It cannot show the name of the file.
+
+### 12.3 The rules it keeps
+
+1. Only the owner makes, sees and stops the links of a file. All other people get a 404, admins too.
+2. A link opens one file, and nothing else of the member. It does not show who the owner is.
+3. In the trash, a file opens through no link. If the owner restores it, the links work again. When it is deleted
+   forever, they go.
+4. The links of a closed account open nothing.
+5. A link opens the newest version of the file.
+6. A report finds the file by the address of its link (`safety.rs`). The thing that it hides or holds is `file:<id>`. Then
+   each link answers 451. The owner still opens the file. If a report about a child holds it, the owner can neither
+   change it nor delete it forever.
+7. After a report of a different kind, an admin can hide the file on the ticket (`admin_tickets.rs`). If the owner deletes it, and
+   a new file gets its number, the new file is not hidden (migration 0060).
+8. People copy a whole address into a report or a ticket. The server takes the key out before it stores the words
+   (`without_keys`).
+9. A save of a file keeps the key of the file only if it names the version that it is for. A new name must name the key that
+   seals it. So an old app cannot make a name or a file that opens nowhere.
+
+### 12.4 Honest limits
+
+- A person with the link can send it to others, and can keep a copy. To stop a link does not change that.
+- To stop a link does not change the key of the file. A person who had the link, and who also gets the sealed file from the
+  server in some other way, can still open it. The server gives it to nobody without a link that works.
+- The server knows which file has a link, when it was made, when it ends, and when somebody opens it. It does not store who opens it.
+- A file is opened as a whole in the memory of the browser. So one upload is the limit (100 MB). A large file that the
+  desktop app keeps in parts cannot have a link yet.
+- The apps of 2026-12-30 and 2026-12-31 do not know of a file's own key. They say that its name does not open, and their sync does
+  not touch the file in Drive. If the member changes the copy on the computer, the sync sends it as a second file, and the
+  link still gives the old one. If the member deletes that copy, the file and its link stay. The share dialog says
+  that the app cannot open the file.
+- If the server goes back to the build before this one, its Drive shows "unreadable name" for the files that have a key.
+  They open again with this build. Do not rename them in that time: the name then opens nowhere, until the member
+  renames the file again.
+- After a member stops a link, a report with its address finds nothing. The server deletes the link, and does not remember
+  which file it was for. To remember it helps against abuse, but the server then knows more about members.
+
+### 12.5 Defaults that C chose
+
+Nova can change each of them.
+
+- A link works for 90 days. The choices are the same as in §11.3, and so are the limits for the number of links.
+- The links of one member send 40 GiB in a day at most (`RL_LINK_MIB`), and all links together 200 GiB (`RL_LINKS_MIB`).
+  The operator pays for this traffic, and anybody can open a link. Only bytes that go out count. A download that started
+  before the limit still ends.
+- An account that was made without an invite cannot make a link to a file, as it cannot publish a page (§2.3 rule 4). No
+  machine can look for abuse in a sealed file. An admin opens this for a member on `/admin/upgrades`.
+
+### 12.6 What is next
+
+1. **Folders.** A folder gets a key of its own, and that key seals the keys of what is in it. Then one link opens the folder, also for what comes later.
+2. **The desktop app.** It must read such files first, and then make and stop links.
+3. **Files in parts**, after the page of a link can join them.
+4. **Shared folders.** A link there carries the key of the group (§4.3).
+5. **A key for each new file**, when the apps in use can read them. Then the first link to a file needs no new upload.

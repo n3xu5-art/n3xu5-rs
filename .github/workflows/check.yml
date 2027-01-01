@@ -160,6 +160,8 @@ jobs:
         run: node clients/web/oidc-rp.test.mjs
       - name: mailcraft-token
         run: node crates/web/static-pages/mailcraft.test.mjs
+      - name: link-keys
+        run: node crates/web/static-pages/link-keys.test.mjs
       - name: steps
         run: node scripts/steps-check.mjs
       - name: media-perf

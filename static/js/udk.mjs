@@ -342,9 +342,14 @@ export async function restore() {
   let blob = null;
   for (const s of [store(false), store(true)]) { try { blob = blob || (s && s.getItem(SLOT)); } catch {} }
   if (!blob) return null;
+  let key, info;
+  try { key = await sessionKey(); info = await keyless(); } catch (e) {
+    // No answer, as when the person leaves the page now: what is kept here is still good.
+    if (e.name === 'TypeError' || e.name === 'AbortError') return null;
+  }
   try {
-    udk = await decryptBlob(await sessionKey(), fromB64(blob));
-    return await openDataKey(await keyless());
+    udk = await decryptBlob(key, fromB64(blob));
+    return await openDataKey(info);
   } catch {
     clearUdk();
     for (const s of [store(false), store(true)]) { try { s && s.removeItem(SLOT); } catch {} }

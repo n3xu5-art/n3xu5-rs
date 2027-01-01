@@ -82,6 +82,8 @@ table.ck{border-collapse:collapse;width:min(100%,32rem);table-layout:fixed;margi
 .drive-people{margin-inline-start:.6rem;padding:.15rem .6rem;font-size:.78rem}
 .drive-space-trash{font-size:.78rem;margin-inline-start:.4rem}
 .drive-dialog ul{margin:0 0 .8rem;margin-inline-start:1.1rem}
+.drive-dialog h3{margin:1.2rem 0 .3rem;font-size:.9rem}.drive-dialog .drive-links{list-style:none;margin:0}.drive-links li{border-block-end:1px solid var(--border);padding:.5rem 0}.drive-links p{margin:0 0 .4rem}
+.linked-name{font-size:1.15rem;overflow-wrap:anywhere}
 @media (max-width:700px){.drive{grid-template-columns:1fr}.drive-side nav{flex-direction:row;gap:.8rem;margin:.6rem 0}.drive-table th:nth-child(2),.drive-table td:nth-child(2){display:none}}
 .md-preview{border:1px solid var(--border);margin:.5rem 0 1rem;overflow:auto}.md-preview *{max-width:100%}
 .md-read{max-height:60vh;overflow:auto;overflow-wrap:anywhere;line-height:1.55}.md-read h1,.md-read h2,.md-read h3{margin:.8rem 0 .4rem;font-size:1rem;text-transform:none;letter-spacing:0;color:var(--accent)}

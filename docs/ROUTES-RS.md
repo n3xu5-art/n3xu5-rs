@@ -9,7 +9,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 
 `Host` is `idp` (the identity-provider tenant), `site` (a co-op site, including the mail bridge) or `any` (host-independent, test mode only).
 
-- **Registrations:** 434 (434 distinct method/path pairs)
+- **Registrations:** 441 (441 distinct method/path pairs)
 - **Listed for porting but not found here:** 28
 
 | Method | Path | Handler | Where | Host |
@@ -45,7 +45,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/admin/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
 | GET | `/admin/members` | `members` | `crates/web/src/apps/admin_members.rs:34` | site |
 | POST | `/admin/members/act` | `member_act` | `crates/web/src/apps/admin_members.rs:35` | site |
-| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:510` | site |
+| ANY | `/admin/safety` | `page` | `crates/web/src/apps/safety.rs:526` | site |
 | GET | `/admin/spare-key` | `page` | `crates/web/src/apps/spare_key.rs:27` | site |
 | POST | `/admin/spare-key` | `set` | `crates/web/src/apps/spare_key.rs:27` | site |
 | POST | `/admin/spare-key/challenge` | `challenge` | `crates/web/src/apps/spare_key.rs:28` | site |
@@ -90,19 +90,22 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/api/cal/share` | `api_share` | `crates/web/src/apps/calendar.rs:66` | site |
 | POST | `/api/cal/unshare` | `api_unshare` | `crates/web/src/apps/calendar.rs:67` | site |
 | POST | `/api/drive/folders` | `api_create` | `crates/web/src/apps/drive.rs:33` | site |
+| GET | `/api/drive/links` | `api_list` | `crates/web/src/apps/file_links.rs:40` | site |
+| POST | `/api/drive/links` | `api_make` | `crates/web/src/apps/file_links.rs:40` | site |
+| POST | `/api/drive/links/stop` | `api_stop` | `crates/web/src/apps/file_links.rs:41` | site |
 | GET | `/api/drive/list` | `api_list` | `crates/web/src/apps/drive.rs:32` | site |
 | POST | `/api/drive/move` | `api_move` | `crates/web/src/apps/drive.rs:35` | site |
 | POST | `/api/drive/purge` | `api_purge` | `crates/web/src/apps/drive.rs:38` | site |
 | POST | `/api/drive/rename` | `api_rename` | `crates/web/src/apps/drive.rs:34` | site |
 | POST | `/api/drive/restore` | `api_restore` | `crates/web/src/apps/drive.rs:37` | site |
 | POST | `/api/drive/trash` | `api_trash` | `crates/web/src/apps/drive.rs:36` | site |
-| GET | `/api/files` | `api_list` | `crates/web/src/apps/files.rs:45` | site |
-| POST | `/api/files` | `api_upload` | `crates/web/src/apps/files.rs:45` | site |
-| POST | `/api/files/del` | `api_delete` | `crates/web/src/apps/files.rs:47` | site |
-| GET | `/api/files/dl` | `api_download` | `crates/web/src/apps/files.rs:46` | site |
-| POST | `/api/files/purge` | `api_purge` | `crates/web/src/apps/files.rs:50` | site |
-| POST | `/api/files/restore` | `api_restore` | `crates/web/src/apps/files.rs:49` | site |
-| GET | `/api/files/trash` | `api_trash` | `crates/web/src/apps/files.rs:48` | site |
+| GET | `/api/files` | `api_list` | `crates/web/src/apps/files.rs:49` | site |
+| POST | `/api/files` | `api_upload` | `crates/web/src/apps/files.rs:49` | site |
+| POST | `/api/files/del` | `api_delete` | `crates/web/src/apps/files.rs:51` | site |
+| GET | `/api/files/dl` | `api_download` | `crates/web/src/apps/files.rs:50` | site |
+| POST | `/api/files/purge` | `api_purge` | `crates/web/src/apps/files.rs:54` | site |
+| POST | `/api/files/restore` | `api_restore` | `crates/web/src/apps/files.rs:53` | site |
+| GET | `/api/files/trash` | `api_trash` | `crates/web/src/apps/files.rs:52` | site |
 | GET | `/api/finances/ledger` | `api_ledger` | `crates/web/src/apps/finances.rs:33` | site |
 | GET | `/api/groups` | `api_list` | `crates/web/src/apps/groups.rs:51` | site |
 | POST | `/api/groups` | `api_create` | `crates/web/src/apps/groups.rs:51` | site |
@@ -230,13 +233,13 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/factors/totp/new` | `totp_new_page` | `crates/web/src/idp.rs:77` | idp |
 | POST | `/factors/totp/new` | `totp_confirm` | `crates/web/src/idp.rs:77` | idp |
 | POST | `/factors/{id}/delete` | `factor_delete` | `crates/web/src/idp.rs:83` | idp |
-| ANY | `/files` | `web` | `crates/web/src/apps/files.rs:42` | site |
-| ANY | `/files/` | `web` | `crates/web/src/apps/files.rs:43` | site |
+| ANY | `/files` | `web` | `crates/web/src/apps/files.rs:46` | site |
+| ANY | `/files/` | `web` | `crates/web/src/apps/files.rs:47` | site |
 | GET | `/files/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | POST | `/files/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | GET | `/files/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
 | POST | `/files/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
-| ANY | `/files/{*rest}` | `web` | `crates/web/src/apps/files.rs:44` | site |
+| ANY | `/files/{*rest}` | `web` | `crates/web/src/apps/files.rs:48` | site |
 | GET | `/finances` | `page` | `crates/web/src/apps/finances.rs:32` | site |
 | GET | `/games` | `list` | `crates/web/src/apps/games.rs:53` | site |
 | GET | `/games/checkers` | `checkers` | `crates/web/src/apps/games.rs:54` | site |
@@ -283,6 +286,8 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/learn/{slug}` | `course_root` | `crates/web/src/apps/learn.rs:31` | site |
 | GET | `/learn/{slug}/` | `course_index` | `crates/web/src/apps/learn.rs:32` | site |
 | GET | `/learn/{slug}/{file}` | `course_file` | `crates/web/src/apps/learn.rs:33` | site |
+| GET | `/link-keys.mjs` | `keys_module` | `crates/web/src/apps/file_links.rs:45` | site |
+| GET | `/link.mjs` | `page_module` | `crates/web/src/apps/file_links.rs:44` | site |
 | GET | `/login` | `login_page` | `crates/web/src/idp.rs:72` | idp |
 | POST | `/login` | `login` | `crates/web/src/idp.rs:72` | idp |
 | POST | `/login/salt` | `salt` | `crates/web/src/split.rs:37` | idp |
@@ -299,7 +304,7 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | GET | `/news` | `index` | `crates/web/src/apps/news.rs:22` | site |
 | GET | `/news.atom` | `feed` | `crates/web/src/apps/news.rs:23` | site |
 | GET | `/news/{name}` | `post` | `crates/web/src/apps/news.rs:24` | site |
-| GET | `/office.mjs` | `office_module` | `crates/web/src/apps/files.rs:51` | site |
+| GET | `/office.mjs` | `office_module` | `crates/web/src/apps/files.rs:55` | site |
 | GET | `/oidc/authorize` | `authorize_get` | `crates/web/src/oidc.rs:74` | idp |
 | POST | `/oidc/authorize` | `authorize_post` | `crates/web/src/oidc.rs:74` | idp |
 | GET | `/oidc/jwks.json` | `jwks` | `crates/web/src/oidc.rs:73` | idp |
@@ -344,8 +349,10 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/recovery` | `settings_save` | `crates/web/src/recover.rs:47` | idp |
 | ANY | `/report` | `report` | `crates/web/src/apps/policy.rs:47` | site |
 | ANY | `/report/intimate` | `page` | `crates/web/src/apps/intimate.rs:72` | site |
-| GET | `/s/{secret}` | `by_link` | `crates/web/src/apps/share.rs:47` | site |
-| GET | `/s/{secret}/event.ics` | `by_link_ics` | `crates/web/src/apps/share.rs:48` | site |
+| GET | `/s/{secret}` | `by_link` | `crates/web/src/apps/share.rs:48` | site |
+| GET | `/s/{secret}/event.ics` | `by_link_ics` | `crates/web/src/apps/share.rs:49` | site |
+| GET | `/s/{secret}/file` | `file` | `crates/web/src/apps/file_links.rs:43` | site |
+| GET | `/s/{secret}/info` | `info` | `crates/web/src/apps/file_links.rs:42` | site |
 | GET | `/sealed-cal.mjs` | `module` | `crates/web/src/apps/sealed_cal.rs:34` | site |
 | GET | `/security` | `list` | `crates/web/src/security.rs:38` | idp |
 | GET | `/security/policy` | `policy_page` | `crates/web/src/security.rs:39` | idp |
@@ -359,15 +366,15 @@ node scripts/routes-rust.mjs --check   # exit 1 if it is out of date
 | POST | `/settings/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | GET | `/settings/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
 | POST | `/settings/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
-| GET | `/share` | `overview` | `crates/web/src/apps/share.rs:43` | site |
-| POST | `/share/leave` | `leave` | `crates/web/src/apps/share.rs:44` | site |
+| GET | `/share` | `overview` | `crates/web/src/apps/share.rs:44` | site |
+| POST | `/share/leave` | `leave` | `crates/web/src/apps/share.rs:45` | site |
 | GET | `/share/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | POST | `/share/login` | `login` | `crates/web/src/rp.rs:79` | site |
 | GET | `/share/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
 | POST | `/share/logout` | `logout` | `crates/web/src/rp.rs:80` | site |
-| GET | `/share/read/{handle}/{slug}` | `read_page` | `crates/web/src/apps/share.rs:45` | site |
-| GET | `/share/{kind}/{id}` | `sheet_get` | `crates/web/src/apps/share.rs:46` | site |
-| POST | `/share/{kind}/{id}` | `sheet_post` | `crates/web/src/apps/share.rs:46` | site |
+| GET | `/share/read/{handle}/{slug}` | `read_page` | `crates/web/src/apps/share.rs:46` | site |
+| GET | `/share/{kind}/{id}` | `sheet_get` | `crates/web/src/apps/share.rs:47` | site |
+| POST | `/share/{kind}/{id}` | `sheet_post` | `crates/web/src/apps/share.rs:47` | site |
 | GET | `/sites` | `list` | `crates/web/src/apps/site_pages.rs:60` | site |
 | POST | `/sites/invitations/{id}` | `invitation` | `crates/web/src/apps/site_pages.rs:62` | site |
 | GET | `/sites/login` | `login` | `crates/web/src/rp.rs:79` | site |

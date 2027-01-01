@@ -114,6 +114,8 @@ struct File {
     size: i64,
     uploaded_at: i64,
     deleted_at: Option<i64>,
+    /// The file's own key, if it has one (SHARING.md §4.3).
+    key_ct: Option<String>,
     /// Only for `version`; never sent.
     r2_key: String,
 }
@@ -132,7 +134,7 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
     .fetch_all(&db)
     .await?;
     let files: Vec<File> = sqlx::query_as(
-        "SELECT id, folder_id, name_ct, size, uploaded_at, deleted_at, r2_key FROM user_files WHERE user_id = ? ORDER BY id",
+        "SELECT id, folder_id, name_ct, size, uploaded_at, deleted_at, key_ct, r2_key FROM user_files WHERE user_id = ? ORDER BY id",
     )
     .bind(uid)
     .fetch_all(&db)
@@ -143,11 +145,18 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
             j!({"id": f.id, "parent_id": f.parent_id, "name_ct": f.name_ct, "deleted_at": f.deleted_at})
         })
         .collect();
+    let linked: std::collections::HashSet<i64> =
+        crate::access::file_links(&db, uid, crate::access::now())
+            .await?
+            .iter()
+            .map(|l| l.file)
+            .collect();
     let files: Vec<Value> = files
         .iter()
         .map(|f| {
             j!({"id": f.id, "folder_id": f.folder_id, "name_ct": f.name_ct, "size": f.size,
                 "uploaded_at": f.uploaded_at, "deleted_at": f.deleted_at,
+                "key_ct": f.key_ct, "linked": linked.contains(&f.id),
                 "version": super::files::version(&f.r2_key)})
         })
         .collect();
@@ -208,6 +217,10 @@ async fn api_create(
     Ok(json(StatusCode::OK, format!("{{\"ok\":true,\"id\":{id}}}")))
 }
 
+/// A file got its own key, or lost it, after this app read the list.
+const OTHER_KEY: &str =
+    "This file has a link now, or its link ended. Load Drive again, or rename it on the website.";
+
 async fn api_rename(
     app: App,
     State(state): State<AppState>,
@@ -228,19 +241,44 @@ async fn api_rename(
     let Some(id) = num(&b, "id") else {
         return Ok(AppError::not_found().into_response());
     };
-    let sql = if kind == "file" {
-        "UPDATE user_files SET name_ct = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
-    } else {
-        "UPDATE drive_folders SET name_ct = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL"
-    };
     let db = state.db().await;
-    let done = sqlx::query(sql)
+    let uid = sess.user_id.0;
+    let done = if kind == "file" {
+        if let Some(r) = super::files::kept_as_it_is(&db, uid, id).await? {
+            return Ok(r);
+        }
+        // The key that seals the new name: the file's own, or none for the data key. An app that does not
+        // know of such keys must not seal a name that then opens nowhere.
+        let key = b.get("key_ct").and_then(Value::as_str);
+        let now: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT key_ct FROM user_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .bind(uid)
+        .fetch_optional(&db)
+        .await?;
+        if now.is_some_and(|k| k.as_deref() != key) {
+            return Ok(AppError::new(StatusCode::CONFLICT, OTHER_KEY).into_response());
+        }
+        sqlx::query(concat!(
+            "UPDATE user_files SET name_ct = ?1 WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL AND key_ct IS ?4 AND ",
+            super::files::not_held!("?3", "?2")
+        ))
         .bind(name)
         .bind(id)
-        .bind(sess.user_id.0)
-        .execute(&db)
-        .await?
-        .rows_affected();
+        .bind(uid)
+        .bind(key)
+    } else {
+        sqlx::query(
+            "UPDATE drive_folders SET name_ct = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        )
+        .bind(name)
+        .bind(id)
+        .bind(uid)
+    }
+    .execute(&db)
+    .await?
+    .rows_affected();
     if done == 0 {
         return Ok(AppError::not_found().into_response());
     }

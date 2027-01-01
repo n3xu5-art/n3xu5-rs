@@ -249,9 +249,10 @@ pub async fn named(
     Ok(found)
 }
 
-/// Member pages whose private links the "where" gives (`https://bob.n3xu5.art/s/<secret>`): a link
-/// holds the page it opens, ended or not, while its share is kept. One that was stopped is gone, so
-/// its address only lists the member ([`resolve`]).
+/// Member pages and files in Drive whose private links the "where" gives (`https://bob.n3xu5.art/s/<secret>`,
+/// `https://n3xu5.art/s/<secret>`): a link holds what it opens, ended or not, while its share is kept. One that
+/// was stopped is gone: the address of a page then only lists the member ([`resolve`]), and that of a file names
+/// nothing. A file gives the slug [`file_hold_slug`].
 pub(super) async fn linked_pages(
     db: &SqlitePool,
     where_: &str,
@@ -271,6 +272,15 @@ pub(super) async fn linked_pages(
             && let Ok(user) = user.parse()
         {
             out.push((user, slug.to_string()));
+        }
+        let file = crate::access::link_named(db, crate::access::Kind::DriveFile, &hash).await?;
+        if let Some(id) = file.and_then(|f| f.parse::<i64>().ok()) {
+            let owner: Option<i64> =
+                sqlx::query_scalar("SELECT user_id FROM user_files WHERE id = ?")
+                    .bind(id)
+                    .fetch_optional(db)
+                    .await?;
+            out.extend(owner.map(|user| (user, file_hold_slug(id))));
         }
     }
     Ok(out)
@@ -381,6 +391,12 @@ pub async fn held(db: &SqlitePool, user_id: i64, slug: &str) -> Result<bool, App
 /// `:`, so the two can't be confused.
 pub fn site_hold_slug(site_id: i64) -> String {
     format!("site:{site_id}")
+}
+
+/// The same for one file in Drive, `file:<id>`. A held file opens through no link, and its owner can neither
+/// change it nor delete it. Only its links are hidden: its owner still opens it.
+pub fn file_hold_slug(file_id: i64) -> String {
+    format!("file:{file_id}")
 }
 
 /// Whether a member site is held (CP-11, MEMBER-SITES.md §10): a hold on the site itself, or on
@@ -749,6 +765,8 @@ async fn page(
                     "everything of theirs".to_string()
                 } else if let Some(site) = slug.strip_prefix("site:") {
                     format!("their site #{}", esc(site))
+                } else if slug.contains(':') {
+                    super::admin_tickets::place(&slug)
                 } else {
                     format!("<code>{}</code>", esc(&addr(&slug)))
                 },

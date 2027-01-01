@@ -32,6 +32,8 @@ pub struct Limiters {
     media_sign_in: DefaultKeyedRateLimiter<String>,
     podcasts: DefaultKeyedRateLimiter<String>,
     podcast_feeds: DefaultKeyedRateLimiter<String>,
+    link_bytes: Sent,
+    links_bytes: Sent,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -48,6 +50,44 @@ pub fn utc_day() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs() / 86_400).unwrap_or(0))
+}
+
+/// Bytes that went out for each key since the start of this period. In memory: a restart forgets.
+struct Sent {
+    most: u64,
+    period: u64,
+    /// The number of the period, and the bytes in it.
+    now: Mutex<(u64, HashMap<i64, u64>)>,
+}
+
+impl Sent {
+    fn new(mib: Limit) -> Sent {
+        Sent {
+            most: u64::from(mib.limit) << 20,
+            period: mib.period.max(1),
+            now: Mutex::default(),
+        }
+    }
+
+    fn at<T>(&self, key: i64, f: impl FnOnce(&mut u64) -> T) -> T {
+        let period = crate::util::now_secs() / self.period;
+        let mut now = self
+            .now
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if now.0 != period {
+            *now = (period, HashMap::new());
+        }
+        f(now.1.entry(key).or_default())
+    }
+
+    fn left(&self, key: i64) -> bool {
+        self.at(key, |sent| *sent < self.most)
+    }
+
+    fn add(&self, key: i64, bytes: usize) {
+        self.at(key, |sent| *sent = sent.saturating_add(bytes as u64));
+    }
 }
 
 /// The day's member sends and the days the share was in force (D-54). In memory: a restart
@@ -178,6 +218,8 @@ impl Limiters {
             media_sign_in: limiter(limits.media_sign_in),
             podcasts: limiter(limits.podcasts),
             podcast_feeds: limiter(limits.podcast_feeds),
+            link_bytes: Sent::new(limits.link_mib),
+            links_bytes: Sent::new(limits.links_mib),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
             share_per_member: crate::limits::MailLimits::default().share_per_member,
@@ -284,6 +326,19 @@ impl Limiters {
             self.drop_kib.check_key_n(&format!("m{member}"), n),
             Ok(Ok(()))
         )
+    }
+
+    /// May a file go out through a link of this member now? `RL_LINK_MIB` is for the links of one member, and
+    /// `RL_LINKS_MIB` for all links, because anyone can have a link and the operator pays for the traffic.
+    pub fn link_open(&self, owner: i64) -> bool {
+        self.link_bytes.left(owner) && self.links_bytes.left(0)
+    }
+
+    /// Count what went out. A request that takes nothing counts for nothing, so nobody can use up the limit
+    /// without the traffic.
+    pub fn link_sent(&self, owner: i64, bytes: usize) {
+        self.link_bytes.add(owner, bytes);
+        self.links_bytes.add(0, bytes);
     }
 
     /// Drop the keys nothing has touched since their last window and give their memory back

@@ -60,6 +60,8 @@ the person in the browser.
 - **The keys of a member.** The browser makes a random key, the "user data key". It encrypts the files. It also encrypts the
   private key that opens the mail. The server keeps only encrypted copies of the user data key: one for the password of the
   member, and one for the recovery phrase. `docs/design/KEYS.md` has the details.
+- **A link to a file.** A file with a link has a key of its own. The link has what opens that key, in the part of the address that a
+  browser does not send. `docs/design/SHARING.md` §12 has the format.
 - **The keys of the server.** `seal.key` encrypts small secrets in the database, for example the seeds of sign-in codes. `oidc.jwk`
   signs the proof of a sign-in for other sites.
 

@@ -9,6 +9,10 @@
 //! changes and the answer is 409 with the current one. A file's version is a hash of its object
 //! key, which is new on every save, so it needs no column of its own.
 //!
+//! **Another one:** `&key=<sealed key>` says that the name and the body are sealed with a key of the
+//! file's own, which a link to it needs (SHARING.md §4.3). Without it, the member's data key seals them,
+//! so an app that does not know of such keys still saves correctly; the file's links then end.
+//!
 //! **One deliberate fix:** the reference's own upload never worked. Its browser module
 //! (`files.mjs`) POSTs the raw ciphertext with no `Content-Type`, and the API's JSON-only gate
 //! refused that with `415 json only`; only a body mislabelled `application/json` got through.
@@ -154,6 +158,7 @@ struct FileRow {
     name_ct: String,
     size: i64,
     uploaded_at: i64,
+    key_ct: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -163,6 +168,7 @@ struct TrashRow {
     size: i64,
     uploaded_at: i64,
     deleted_at: i64,
+    key_ct: Option<String>,
 }
 
 /// A file's version for conditional saves: 16 bytes of SHA-256 over its object key, base64url.
@@ -175,6 +181,14 @@ pub(super) fn version(r2_key: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&digest[..16])
 }
 
+/// A file's own key as the lists have it: only for a file that has one, so the other rows stay as the
+/// reference has them.
+fn own_key(key_ct: Option<&str>) -> String {
+    key_ct.map_or(String::new(), |k| {
+        format!(",\"key_ct\":{}", super::rows::json_str(k))
+    })
+}
+
 fn stale(current: &str) -> Response {
     json(
         StatusCode::CONFLICT,
@@ -184,7 +198,7 @@ fn stale(current: &str) -> Response {
 
 async fn rows(db: &SqlitePool, user_id: i64) -> Result<Vec<FileRow>, AppError> {
     Ok(sqlx::query_as(
-        "SELECT id, name_ct, size, uploaded_at FROM user_files WHERE user_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 500",
+        "SELECT id, name_ct, size, uploaded_at, key_ct FROM user_files WHERE user_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 500",
     )
     .bind(user_id)
     .fetch_all(db)
@@ -193,7 +207,7 @@ async fn rows(db: &SqlitePool, user_id: i64) -> Result<Vec<FileRow>, AppError> {
 
 async fn trash_rows(db: &SqlitePool, user_id: i64) -> Result<Vec<TrashRow>, AppError> {
     Ok(sqlx::query_as(
-        "SELECT id, name_ct, size, uploaded_at, deleted_at FROM user_files WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500",
+        "SELECT id, name_ct, size, uploaded_at, deleted_at, key_ct FROM user_files WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500",
     )
     .bind(user_id)
     .fetch_all(db)
@@ -221,7 +235,39 @@ async fn delete_row(
     Ok((res.rows_affected() == 0).then_some("not found"))
 }
 
-/// Remove one row and its stored object (the old hard delete, used by the trash purge).
+/// For a statement that changes or deletes a file: no report holds it at that moment (CP-11). `$user` and
+/// `$file` are its parameters.
+macro_rules! not_held {
+    ($user:literal, $file:literal) => {
+        concat!(
+            "NOT EXISTS (SELECT 1 FROM content_holds WHERE user_id = ",
+            $user,
+            " AND slug IN ('file:' || ",
+            $file,
+            ", '*') AND lifted_at IS NULL)"
+        )
+    };
+}
+pub(super) use not_held;
+
+/// A file that a report holds stays as it is (CP-11): the answer that says so, or `None`.
+pub(super) async fn kept_as_it_is(
+    db: &SqlitePool,
+    user_id: i64,
+    id: i64,
+) -> Result<Option<Response>, AppError> {
+    let held = super::safety::held(db, user_id, &super::safety::file_hold_slug(id)).await?;
+    Ok(held.then(|| {
+        AppError::new(
+            StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,
+            super::share::STUCK,
+        )
+        .into_response()
+    }))
+}
+
+/// Remove one row and its stored object (the old hard delete, used by the trash purge). One that a report
+/// holds stays.
 pub(super) async fn purge_row(
     state: &AppState,
     db: &SqlitePool,
@@ -237,11 +283,19 @@ pub(super) async fn purge_row(
         return Ok(());
     };
     let key: String = sqlx::Row::try_get(&row, "r2_key")?;
-    sqlx::query("DELETE FROM user_files WHERE id = ? AND user_id = ?")
-        .bind(id)
-        .bind(user_id)
-        .execute(db)
-        .await?;
+    let gone = sqlx::query(concat!(
+        "DELETE FROM user_files WHERE id = ?1 AND user_id = ?2 AND r2_key = ?3 AND ",
+        not_held!("?2", "?1")
+    ))
+    .bind(id)
+    .bind(user_id)
+    .bind(&key)
+    .execute(db)
+    .await?
+    .rows_affected();
+    if gone == 0 {
+        return Ok(());
+    }
     // `env.FILES.delete(key).catch(() => {})`: a missing object isn't an error.
     if let Ok(k) = Key::parse(&key) {
         let _ = state.store().await.delete(Namespace::Files, &k).await;
@@ -306,11 +360,12 @@ async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, A
         .iter()
         .map(|f| {
             format!(
-                "{{\"id\":{},\"name_ct\":{},\"size\":{},\"uploaded_at\":{}}}",
+                "{{\"id\":{},\"name_ct\":{},\"size\":{},\"uploaded_at\":{}{}}}",
                 f.id,
                 super::rows::json_str(&f.name_ct),
                 f.size,
-                f.uploaded_at
+                f.uploaded_at,
+                own_key(f.key_ct.as_deref())
             )
         })
         .collect();
@@ -379,6 +434,18 @@ async fn api_upload(
     if expected.is_some() && replace.is_none() {
         return Ok(AppError::new(StatusCode::BAD_REQUEST, "if needs replace").into_response());
     }
+    // `&key=<sealed key>`: the file has a key of its own. To give it a different one, say which version
+    // that is for, so that two devices cannot each give it one.
+    let key_ct = param("key");
+    if key_ct
+        .as_deref()
+        .is_some_and(|k| !super::file_links::sealed_key_ok(k))
+        || (key_ct.is_some() && replace.is_some() && expected.is_none())
+    {
+        return Ok(
+            AppError::new(StatusCode::BAD_REQUEST, "key, or its if, is wrong").into_response(),
+        );
+    }
     if name.is_empty() || name.chars().count() < 16 || name.chars().count() > 4096 {
         return Ok(AppError::new(
             StatusCode::BAD_REQUEST,
@@ -419,6 +486,9 @@ async fn api_upload(
             let current = version(&row.1);
             if expected.as_deref().is_some_and(|v| v != current) {
                 return Ok(stale(&current));
+            }
+            if let Some(r) = kept_as_it_is(&db, uid, row.0).await? {
+                return Ok(r);
             }
             Some(row)
         }
@@ -474,10 +544,12 @@ async fn api_upload(
             // With `if=`, the row must still point at the object the version was made from. One
             // upload at a time per member already keeps two saves apart; this also covers the
             // file being trashed or purged while the body streamed in.
-            let done = sqlx::query(
-                "UPDATE user_files SET r2_key = ?, name_ct = ?, size = ?, uploaded_at = unixepoch()
-                 WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND (?6 = 0 OR r2_key = ?7)",
-            )
+            // And a report that holds the file can come in that time too.
+            let done = sqlx::query(concat!(
+                "UPDATE user_files SET r2_key = ?1, name_ct = ?2, size = ?3, uploaded_at = unixepoch(), key_ct = ?8
+                 WHERE id = ?4 AND user_id = ?5 AND deleted_at IS NULL AND (?6 = 0 OR r2_key = ?7) AND ",
+                not_held!("?5", "?4")
+            ))
             .bind(&r2_key)
             .bind(&name)
             .bind(size)
@@ -485,6 +557,7 @@ async fn api_upload(
             .bind(uid)
             .bind(i64::from(expected.is_some()))
             .bind(&old_key)
+            .bind(&key_ct)
             .execute(&db)
             .await?
             .rows_affected();
@@ -503,6 +576,9 @@ async fn api_upload(
                 format!("{{\"ok\":true,\"id\":{id},\"replaced\":true,\"version\":\"{new}\"}}"),
             ));
         }
+        if let Some(r) = kept_as_it_is(&db, uid, id).await? {
+            return Ok(r);
+        }
         let now: Option<String> = sqlx::query_scalar(
             "SELECT r2_key FROM user_files WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
         )
@@ -519,13 +595,14 @@ async fn api_upload(
         // A big file takes a while: if its folder went meanwhile, it lands beside it.
         let folder = still_there(&db, Owner::Member(uid), folder).await?;
         let row = sqlx::query(
-            "INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at, folder_id) VALUES (?, ?, ?, ?, unixepoch(), ?)",
+            "INSERT INTO user_files (user_id, r2_key, name_ct, size, uploaded_at, folder_id, key_ct) VALUES (?, ?, ?, ?, unixepoch(), ?, ?)",
         )
         .bind(uid)
         .bind(&r2_key)
         .bind(&name)
         .bind(size)
         .bind(folder)
+        .bind(&key_ct)
         .execute(&db)
         .await?;
         Ok(Some(row.last_insert_rowid()))
@@ -611,12 +688,13 @@ async fn api_trash(app: App, State(state): State<AppState>) -> Result<Response, 
         .iter()
         .map(|f| {
             format!(
-                "{{\"id\":{},\"name_ct\":{},\"size\":{},\"uploaded_at\":{},\"deleted_at\":{}}}",
+                "{{\"id\":{},\"name_ct\":{},\"size\":{},\"uploaded_at\":{},\"deleted_at\":{}{}}}",
                 f.id,
                 super::rows::json_str(&f.name_ct),
                 f.size,
                 f.uploaded_at,
-                f.deleted_at
+                f.deleted_at,
+                own_key(f.key_ct.as_deref())
             )
         })
         .collect();
@@ -678,6 +756,9 @@ async fn api_purge(
         match row {
             Some(row) => {
                 let id: i64 = sqlx::Row::try_get(&row, "id")?;
+                if let Some(r) = kept_as_it_is(&db, uid, id).await? {
+                    return Ok(r);
+                }
                 purge_row(&state, &db, uid, id).await?;
                 1
             }

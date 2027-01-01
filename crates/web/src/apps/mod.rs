@@ -49,6 +49,7 @@ pub mod craft;
 pub mod drive;
 mod drive_tree;
 pub mod export;
+pub mod file_links;
 pub mod files;
 pub mod finances;
 pub mod friends;
@@ -93,6 +94,7 @@ pub fn routes(limits: &crate::limits::Limits) -> Router<AppState> {
         .merge(hub::routes())
         .merge(craft::routes())
         .merge(drive::routes())
+        .merge(file_links::routes())
         .merge(group_drive::routes())
         .merge(games::routes())
         .merge(sneakernet::routes())

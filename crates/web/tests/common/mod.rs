@@ -88,12 +88,13 @@ impl Client {
         .await
     }
 
-    /// With the password split switched on, and `rate_limit` for `RL_AUTH`.
+    /// With the password split switched on, old accounts' passwords before their date (in 2100), and `rate_limit` for
+    /// `RL_AUTH`.
     pub async fn split_with_limit(rate_limit: u32) -> (Client, AppState) {
         Client::with_top(
             rate_limit,
             None,
-            "password_split = true",
+            "password_split = true\npassword_v0_until = 4102444800",
             "[join]\nopen = true",
         )
         .await

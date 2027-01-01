@@ -300,13 +300,11 @@ class Perf(WithJellyfin):
 
     def test_silence_is_written_and_quiet_mostly_is_not(self):
         with mock.patch.dict(os.environ, self.env, clear=True):
-            for minute, want in ((61, 0), (75, 1)):
+            for minute, want, Jellyfin.status in ((61, 0, 200), (75, 1, 200), (76, 2, 500)):
                 with mock.patch.object(self.p.time, "time", lambda m=minute: 1_800_000_000 // 900 * 900 + m * 60.0):
                     self.p.watch(1)
                 self.assertEqual(len(self.lines()), want, minute)
-            Jellyfin.status = 500
-            self.p.watch(1)
-        self.assertEqual(self.lines()[0][self.p.FIELDS.index("method")], "Jellyfin didn't answer")
+        self.assertEqual(self.lines()[1][self.p.FIELDS.index("method")], "Jellyfin didn't answer")
 
     SS = """State Recv-Q Send-Q Local Address:Port Peer Address:Port Process
 ESTAB 0 0 127.0.0.1:41000 127.0.0.1:8096 users:(("ssh",pid=7,fd=9))

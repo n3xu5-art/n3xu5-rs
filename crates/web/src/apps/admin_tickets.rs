@@ -88,15 +88,20 @@ pub(super) async fn keep_names(
         .execute(db)
         .await?;
     }
-    // Addresses that only some people can open. They name the member too.
+    // Addresses that only some people can open. They name the member too, and a file, whose number tells nothing.
     let mut others = super::safety::linked_pages(db, where_).await?;
     others.extend(super::intimate::shared_pages(db, where_).await?);
-    for (user, _) in others {
+    for (user, slug) in others {
         sqlx::query(
-            "INSERT OR IGNORE INTO report_names (ticket_id, user_id, slug) VALUES (?, ?, '*')",
+            "INSERT OR IGNORE INTO report_names (ticket_id, user_id, slug) VALUES (?, ?, ?)",
         )
         .bind(ticket)
         .bind(user)
+        .bind(if slug.starts_with("file:") {
+            &slug
+        } else {
+            "*"
+        })
         .execute(db)
         .await?;
     }
@@ -239,7 +244,10 @@ async fn points_at(db: &SqlitePool, t: &Ticket) -> Result<String, AppError> {
         let what = if slug == "*" {
             "the member, not one page".to_string()
         } else if let Some(name) = slug.strip_prefix("gone:") {
-            format!("their site {}, which they deleted", esc(name))
+            match name.strip_prefix("file:") {
+                Some(file) => format!("a file in their drive, #{}, which they deleted", esc(file)),
+                None => format!("their site {}, which they deleted", esc(name)),
+            }
         } else if super::safety::held(db, user, &slug).await? {
             format!("{}. Held: nobody sees it", place(&slug))
         } else {

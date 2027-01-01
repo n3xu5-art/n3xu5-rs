@@ -279,7 +279,7 @@ async fn nobody_else_makes_sees_or_stops_them_not_even_an_admin() {
         let (status, _) = api_post(&mut c, "/api/drive/links/stop", stop).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{handle}");
         let r = c.get("/api/drive/links").await;
-        assert_eq!(r.body, "{\"links\":[]}", "{handle}");
+        assert_eq!(r.body, "{\"links\":[],\"no\":null}", "{handle}");
         let sheet = format!("/share/file/{file}");
         assert_eq!(c.get(&sheet).await.status, StatusCode::NOT_FOUND);
         let r = c.post(&sheet, &[("do", "stop-all")]).await;
@@ -544,18 +544,34 @@ async fn links_send_only_so_much_in_a_day() {
     let mut w = with_rates(json!({"RL_LINK_MIB": {"limit": 2, "period": 86_400},
                                   "RL_LINKS_MIB": {"limit": 3, "period": 86_400}}))
     .await;
-    let file = w.linked().await;
-    let other = "zzzzzzzzzzzzzzzzzzzzzzzzzz";
-    assert!(w.make(asked(file, other, &key('K'))).await.0.is_success());
+    let body = "x".repeat(1 << 20);
+    let mut alice = member(&w.state, "alice");
+    let hers = "zzzzzzzzzzzzzzzzzzzzzzzzzz";
+    let mut file = 0;
+    for (who, secret) in [(&mut alice, hers), (&mut w.bob, SECRET)] {
+        let (_, v) = upload(who, &format!("&key={}", key('K')), &body).await;
+        file = v["id"].as_i64().unwrap();
+        let (status, _) = api_post(who, "/api/drive/links", asked(file, secret, &key('K'))).await;
+        assert_eq!(status, StatusCode::OK);
+    }
     let mut c = w.anyone();
+    // A request that takes nothing uses up nothing, so nobody can close the links of other people with it.
+    for _ in 0..9 {
+        let head = Request::head(format!("/s/{SECRET}/file"));
+        assert_eq!(c.send(head, Body::empty()).await.status, StatusCode::OK);
+    }
     let mut get = async |secret: &str| c.get(&format!("/s/{secret}/file")).await;
     assert_eq!(get(SECRET).await.status, StatusCode::OK);
     assert_eq!(get(SECRET).await.status, StatusCode::OK);
     let r = get(SECRET).await;
-    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "its own limit");
+    assert_eq!(
+        r.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the links of one member"
+    );
     assert!(r.body.contains("Try again tomorrow"));
-    assert_eq!(get(other).await.status, StatusCode::OK);
-    let r = get(other).await;
+    assert_eq!(get(hers).await.status, StatusCode::OK);
+    let r = get(hers).await;
     assert_eq!(
         r.status,
         StatusCode::TOO_MANY_REQUESTS,
@@ -647,6 +663,15 @@ async fn a_report_of_an_intimate_image_hides_the_link_at_once_and_tells_the_owne
     let r = w.anyone().post("/report/intimate", &form).await;
     assert!(r.body.contains("we have your report"), "{}", r.body);
     assert_eq!(w.opens().await, ALL_HELD);
+    let id = cap(&r.body, r"report number <strong>(\d+)");
+    let ticket = member(&w.state, "root")
+        .get(&format!("/admin/ticket/{id}"))
+        .await;
+    assert!(
+        ticket.body.contains("Files with a link: 1."),
+        "{}",
+        ticket.body
+    );
     let account = w.bob.get("/account").await;
     assert!(
         account.body.contains(&format!(
@@ -662,4 +687,117 @@ async fn a_report_of_an_intimate_image_hides_the_link_at_once_and_tells_the_owne
             .body
             .contains("hidden after a report")
     );
+}
+
+#[tokio::test]
+async fn a_hold_stands_against_a_save_that_was_under_way() {
+    let mut w = world().await;
+    let file = w.linked().await;
+    let before = w.row(file).await;
+    let version = before["version"].as_str().unwrap().to_string();
+    let (more, rx) = tokio::sync::mpsc::channel::<Result<&str, std::io::Error>>(1);
+    let slow = futures_util::stream::unfold(rx, async |mut rx| rx.recv().await.map(|b| (b, rx)));
+    let save = Request::post(format!(
+        "/api/files?name={NAME}&replace={file}&key={}&if={version}",
+        key('K')
+    ))
+    .header("origin", format!("https://{COOP}"))
+    .header("content-length", "32");
+    let mut bob = member(&w.state, "bob");
+    let saving = tokio::spawn(async move { bob.send(save, Body::from_stream(slow)).await.status });
+    more.send(Ok("sixteen bytes 1!")).await.unwrap();
+    // Taken, so the save is past its first look at the holds.
+    more.send(Ok("sixteen ")).await.unwrap();
+    while more.capacity() == 0 {
+        tokio::task::yield_now().await;
+    }
+    let where_ = full();
+    let form = [
+        ("kind", "child-abuse"),
+        ("where", where_.as_str()),
+        ("details", "x"),
+    ];
+    w.anyone().post("/report", &form).await;
+    assert_eq!(w.opens().await, ALL_HELD);
+    more.send(Ok("bytes 2!")).await.unwrap();
+    drop(more);
+    assert_eq!(
+        saving.await.unwrap(),
+        StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS
+    );
+    assert_eq!(w.row(file).await["version"], before["version"]);
+    let r = w.bob.get(&format!("/api/files/dl?id={file}")).await;
+    assert_eq!(r.body, "the sealed body of the file");
+}
+
+#[tokio::test]
+async fn an_admin_hides_one_file_after_a_usual_report() {
+    let mut w = world().await;
+    let file = w.linked().await;
+    let where_ = full();
+    let form = [
+        ("kind", "malware"),
+        ("where", where_.as_str()),
+        ("details", where_.as_str()),
+    ];
+    w.anyone().post("/report", &form).await;
+    assert_eq!(w.opens().await, ALL_OK);
+    let id: i64 = sqlx::query_scalar("SELECT MAX(id) FROM tickets")
+        .fetch_one(&w.db)
+        .await
+        .unwrap();
+    let said: String = sqlx::query_scalar("SELECT body FROM ticket_messages")
+        .fetch_one(&w.db)
+        .await
+        .unwrap();
+    assert!(said.contains(SECRET), "{said}");
+    assert!(
+        !said.contains("#k") && !said.contains("kkk"),
+        "the server must not have the key of the link: {said}"
+    );
+    let mut root = member(&w.state, "root");
+    let ticket = root.get(&format!("/admin/ticket/{id}")).await.body;
+    let what = cap(&ticket, r#"name="what" value="(\d+:file:\d+)""#);
+    assert!(what.ends_with(&format!(":file:{file}")));
+    let form = [("what", what.as_str()), ("rule", "check")];
+    root.post(&format!("/admin/ticket/{id}/hide"), &form).await;
+    assert_eq!(w.opens().await, ALL_HELD);
+
+    // The next file with the same number is a different one.
+    for path in ["/api/files/del", "/api/files/purge"] {
+        assert!(
+            api_post(&mut w.bob, path, json!({"id": file}))
+                .await
+                .0
+                .is_success()
+        );
+    }
+    assert_eq!(w.linked().await, file, "the number is used again");
+    assert_eq!(w.opens().await, ALL_OK);
+    let ticket = root.get(&format!("/admin/ticket/{id}")).await.body;
+    assert!(ticket.contains(&format!(
+        "a file in their drive, #{file}, which they deleted"
+    )));
+}
+
+#[tokio::test]
+async fn a_member_who_cannot_make_a_link_hears_it_before_anything_changes() {
+    let mut w = world_with("[limits.shares]\nlinks_per_member = 1").await;
+    let no = async |c: &mut Client| {
+        let r = c.get("/api/drive/links").await.body;
+        serde_json::from_str::<Value>(&r).unwrap()["no"].clone()
+    };
+    assert_eq!(no(&mut w.bob).await, Value::Null);
+    w.linked().await;
+    assert_eq!(
+        no(&mut w.bob).await,
+        "One member can have 1 links at most. Stop one first."
+    );
+    run(
+        &w.db,
+        "DELETE FROM shares; UPDATE users SET joined_open = 1",
+    )
+    .await;
+    let why = no(&mut w.bob).await;
+    assert!(why.as_str().unwrap().contains("without an invite"));
 }

@@ -14,3 +14,13 @@ WHEN OLD.key_ct IS NOT NEW.key_ct BEGIN
   DELETE FROM shares WHERE object_kind = 'drive_file' AND object_id = CAST(NEW.id AS TEXT)
     AND grantee = 'link';
 END;
+
+-- The number of a file can be used again. What a report said about the old one must not hide the new one.
+CREATE TRIGGER reported_file_gone AFTER DELETE ON user_files BEGIN
+  DELETE FROM hidden_pages WHERE slug = 'file:' || OLD.id;
+  UPDATE intimate_items SET slug = 'gone:file:' || OLD.id WHERE slug = 'file:' || OLD.id;
+  UPDATE notices SET slug = 'gone:file:' || OLD.id WHERE slug = 'file:' || OLD.id;
+  UPDATE OR REPLACE report_names SET slug = 'gone:file:' || OLD.id WHERE slug = 'file:' || OLD.id;
+  UPDATE OR REPLACE quiet_names SET slug = 'gone:file:' || OLD.id WHERE slug = 'file:' || OLD.id;
+  UPDATE content_holds SET slug = 'gone:file:' || OLD.id WHERE slug = 'file:' || OLD.id;
+END;

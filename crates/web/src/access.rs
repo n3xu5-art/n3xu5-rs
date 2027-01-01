@@ -660,6 +660,17 @@ pub async fn add_link(
     Ok(done.rows_affected() > 0)
 }
 
+/// How many live links to anything this member made.
+pub async fn links_of(db: &SqlitePool, member: i64, now: i64) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM shares WHERE created_by = ? AND grantee = 'link' AND expires_at > ?",
+    )
+    .bind(member)
+    .bind(now)
+    .fetch_one(db)
+    .await
+}
+
 /// What a link to a sealed thing opens, for the page that it leads to.
 #[derive(Debug, sqlx::FromRow)]
 pub struct Opened {

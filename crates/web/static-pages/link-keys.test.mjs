@@ -89,3 +89,12 @@ test('two links to one file, and two files, have nothing in common', async () =>
   const c = await m.newLink(dataKey, other, '');
   assert.equal(await opens(m.openLink(a.link.k, { ...c.sealed, name_ct: await m.sealName(dataKey, 'x', other) })), false);
 });
+
+test('a name cannot hide what kind of file it is', () => {
+  assert.equal(m.cleanName('photo\u202Egpj.exe'), 'photogpj.exe');
+  assert.equal(m.cleanName(' a\u200B\n\tb\u00A0' + '\u2003'.repeat(200) + '.exe\0 '), 'a b .exe');
+  assert.equal(m.cleanName('سند\u200Cها 👩\u200D💻.pdf'), 'سند\u200Cها 👩\u200D💻.pdf');
+  assert.equal(m.shortName('short.pdf'), 'short.pdf');
+  const long = m.shortName('a'.repeat(3000) + '.pdf.exe');
+  assert.ok(long.length === 120 && long.endsWith('a.pdf.exe'));
+});

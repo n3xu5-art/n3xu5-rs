@@ -56,6 +56,13 @@ export async function openName(dataKey, file) {
     : open(dataKey, sealed)));
 }
 
+/** A file name as it is safe to show: nothing that hides, or turns around, what kind of file it is. */
+export const cleanName = (name) => name
+  .replace(/\s+/gu, ' ')
+  .replace(/[\p{Cc}\u00AD\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu, '').trim();
+/** The same for one line of a page: a long name keeps its end, which says what kind of file it is. */
+export const shortName = (name) => (name.length > 120 ? name.slice(0, 80) + ' … ' + name.slice(-37) : name);
+
 // ── links ───────────────────────────────────────────────────────────────────────────────
 
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';

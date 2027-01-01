@@ -1,6 +1,6 @@
 // The page of a link to a file (docs/design/SHARING.md §4.3). It gets the sealed file with the secret in the
 // path, and opens it here with the key in the fragment, which the browser did not send.
-import { open, openLink } from '/link-keys.mjs';
+import { cleanName, open, openLink, shortName } from '/link-keys.mjs';
 import * as w from '/words.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -14,8 +14,6 @@ const here = location.origin + location.pathname;
 // The address without its key: that is all a report needs.
 $('linked-report').href = '/report?where=' + encodeURIComponent(here);
 
-/** A name can have characters that turn the text around, to hide what kind of file it is. */
-const shown = (name) => name.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '');
 async function ask(path) {
   const r = await fetch(here + path, { cache: 'no-store' }).catch(() => {
     throw new Error('There is no connection. Try again.');
@@ -46,9 +44,9 @@ async function start() {
   if (!k) throw new Error(bad);
   const info = await (await ask('/info')).json();
   const linked = await openLink(k, info).catch(() => { throw new Error(bad); });
-  const name = shown(linked.name) || 'file';
+  const name = cleanName(linked.name) || 'file';
   const until = new Date(info.expires_at * 1000).toLocaleDateString(undefined, { dateStyle: 'long' });
-  $('linked-name').textContent = name;
+  $('linked-name').textContent = shortName(name);
   $('linked-about').textContent = w.size(info.size - 28) + '. The link works until ' + until + '.';
   get.hidden = false;
   get.addEventListener('click', async () => {

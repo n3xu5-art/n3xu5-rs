@@ -166,7 +166,7 @@ async fn page(
     if method != Method::POST {
         return Ok(form(&app, &state, &BTreeMap::new(), ""));
     }
-    let f: BTreeMap<String, String> = crate::util::form_pairs(&body).into_iter().collect();
+    let f = super::file_links::form_without_keys(&body);
     let field = |k: &str| f.get(k).map_or("", String::as_str).trim();
     let not_sent = |why: &str| {
         let note =
@@ -757,6 +757,7 @@ struct Report {
     danger: bool,
     pages: i64,
     sites: i64,
+    files: i64,
     images: i64,
     inside: i64,
 }
@@ -768,6 +769,7 @@ macro_rules! reports {
             "SELECT r.ticket_id, r.at, r.hide_at, r.decision, r.why, r.decided_at, r.quiet, r.danger,
                     COUNT(i.slug) FILTER (WHERE i.sha256 IS NULL AND i.slug NOT LIKE '%:%') AS pages,
                     COUNT(i.slug) FILTER (WHERE i.sha256 IS NULL AND i.slug LIKE 'site:%') AS sites,
+                    COUNT(i.slug) FILTER (WHERE i.sha256 IS NULL AND i.slug LIKE 'file:%') AS files,
                     COUNT(i.slug) FILTER (WHERE i.path IS NOT NULL AND i.slug LIKE 'site:%') AS images,
                     COUNT(i.slug) FILTER (WHERE i.sha256 IS NOT NULL AND i.path IS NULL) AS inside
                FROM intimate_reports r LEFT JOIN intimate_items i ON i.ticket_id = r.ticket_id ",
@@ -808,13 +810,21 @@ impl Report {
         }
     }
 
+    fn anything(&self) -> bool {
+        self.pages + self.sites + self.files + self.images > 0
+    }
+
     /// What the machine found, with no names: what is public of it is on the ticket.
     fn found(&self) -> String {
-        if self.pages + self.sites + self.images == 0 {
+        if !self.anything() {
             return "The machine found nothing here that it can hide, or its owner deleted it. Open the report, and remove the image by hand.".into();
         }
+        let files = match self.files {
+            0 => String::new(),
+            n => format!("Files with a link: {n}. "),
+        };
         format!(
-            "Pages: {}. Sites: {}. Images: {}. {}",
+            "{files}Pages: {}. Sites: {}. Images: {}. {}",
             self.pages,
             self.sites,
             self.images,
@@ -843,7 +853,7 @@ impl Report {
         );
         let remove = format!(
             "{to}{quiet}<button name=\"do\" value=\"removed\">{}</button></form>",
-            if self.pages + self.sites + self.images == 0 {
+            if !self.anything() {
                 "I removed it by hand"
             } else {
                 "remove it, and its copies"

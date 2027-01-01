@@ -12,12 +12,15 @@
 //!
 //! `/share/file/{id}` is the sheet of one file, which also stops links with scripts off.
 
+use std::collections::BTreeMap;
+
 use axum::Router;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use futures_util::TryStreamExt as _;
 use serde_json::{Map, Value, json as j};
 use sqlx::SqlitePool;
 
@@ -69,21 +72,56 @@ fn module(text: &'static str) -> Response {
         .into_response()
 }
 
+/// What a person wrote, without the keys of links. People copy a whole address into a report or a ticket, and the
+/// server must not have a link's key beside its secret.
+pub(crate) fn without_keys(text: &str) -> String {
+    let mut parts = text.split("#k=");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let key = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        out.push_str(part.trim_start_matches(key));
+    }
+    out
+}
+
+/// A form that a person sent, with [`without_keys`] for each answer.
+pub(super) fn form_without_keys(body: &[u8]) -> BTreeMap<String, String> {
+    crate::util::form_pairs(body)
+        .into_iter()
+        .map(|(k, v)| (k, without_keys(&v)))
+        .collect()
+}
+
 // ── the owner's side ─────────────────────────────────────────────────────────────────────
 
 async fn api_list(app: App, State(state): State<AppState>) -> Result<Response, AppError> {
     let Some(sess) = app.session.as_ref() else {
         return Ok(AppError::new(StatusCode::UNAUTHORIZED, "no session").into_response());
     };
+    let (db, me) = (state.db().await, sess.user_id.0);
     let links: Vec<Value> =
-        access::file_links(&state.db().await, sess.user_id.0, access::now())
+        access::file_links(&db, me, access::now())
             .await?
             .iter()
             .map(|l| {
                 j!({"token": l.token, "file": l.file, "expires_at": l.expires_at, "owner_ct": l.owner_ct})
             })
             .collect();
-    Ok(json(StatusCode::OK, j!({ "links": links }).to_string()))
+    let no = refused(&state, &db, me).await?;
+    Ok(json(
+        StatusCode::OK,
+        j!({ "links": links, "no": no }).to_string(),
+    ))
+}
+
+/// Why this member cannot make one more link now. The device asks before it gives a file a key of its own.
+async fn refused(state: &AppState, db: &SqlitePool, me: i64) -> Result<Option<String>, AppError> {
+    if !account::may_publish(state, db, me).await? {
+        return Ok(Some(NOT_OPEN.into()));
+    }
+    let most = state.0.config.limits.shares.links_per_member;
+    let has = access::links_of(db, me, access::now()).await?;
+    Ok((has >= most).then(|| format!("One member can have {most} links at most. Stop one first.")))
 }
 
 async fn api_make(
@@ -210,6 +248,7 @@ async fn api_stop(
 /// The file behind a link, or the answer that there is none.
 struct Behind {
     link: Opened,
+    owner: i64,
     name_ct: String,
     size: i64,
     r2_key: String,
@@ -241,6 +280,7 @@ async fn behind(state: &AppState, hash: &str) -> Result<Behind, AppError> {
     }
     Ok(Behind {
         link,
+        owner,
         name_ct,
         size,
         r2_key,
@@ -310,18 +350,24 @@ async fn file(
     Extension(ClientIp(ip)): Extension<ClientIp>,
     Path(secret): Path<String>,
 ) -> Response {
-    let hash = sha256_hex(&secret);
     through_a_link(
         async {
             allow(&state, &ip).await?;
-            let b = behind(&state, &hash).await?;
-            if !state.limiters().await.allow_link_bytes(&hash, b.size) {
+            let b = behind(&state, &sha256_hex(&secret)).await?;
+            let limiters = state.limiters().await;
+            if !limiters.link_open(b.owner) {
                 return Err(AppError::new(
                     StatusCode::TOO_MANY_REQUESTS,
                     "Many people opened this link today. Try again tomorrow.",
                 ));
             }
-            super::files::send_object(&state, &b.r2_key).await
+            let sent = super::files::send_object(&state, &b.r2_key).await?;
+            Ok(sent.map(|body| {
+                let counted = body.into_data_stream().inspect_ok(move |bytes| {
+                    limiters.link_sent(b.owner, bytes.len());
+                });
+                Body::from_stream(counted)
+            }))
         }
         .await,
     )

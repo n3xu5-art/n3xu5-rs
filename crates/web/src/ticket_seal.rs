@@ -130,6 +130,10 @@ pub async fn create_in(
     new: New<'_>,
 ) -> Result<Made, AppError> {
     let token = crate::idp::new_token();
+    let new = New {
+        body: &crate::apps::file_links::without_keys(new.body),
+        ..new
+    };
     let sealed = match readers {
         None => None,
         Some(r) => {

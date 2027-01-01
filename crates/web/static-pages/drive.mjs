@@ -137,11 +137,16 @@ const mine = {
   },
   // The file's own key. A file without one gets it now: its name and body go up again, sealed with that key.
   async keyFor(file) {
-    const has = await ownKey(file);
-    if (has) return has;
-    const own = await newFileKey(key);
+    // As the file is now: another device can have saved it, renamed it or given it a key since this page loaded.
+    const now = (await (await fetch('/api/drive/list')).json()).files.find((f) => f.id === file.id && !f.deleted_at);
+    if (!now) throw new Error('This file is not there now. Load the page again.');
+    if (now.key_ct) {
+      ownKeys.set(file.id, now.key_ct);
+      return ownKey(file);
+    }
+    const [own, name] = [await newFileKey(key), await openName(key, now)];
     const bytes = await mine.read(file);
-    const q = new URLSearchParams({ name: await sealName(key, file.name, own), replace: file.id, key: own.key_ct, if: versions.get(file.id) });
+    const q = new URLSearchParams({ name: await sealName(key, name, own), replace: file.id, key: own.key_ct, if: now.version });
     const r = await send('/api/files?' + q, await encryptBlob(own.key, bytes));
     if (!r.ok) {
       await load();
@@ -789,7 +794,10 @@ function linkPart(item) {
     }
   };
   async function show() {
-    const all = (await (await fetch('/api/drive/links', { cache: 'no-store' })).json()).links;
+    const { links: all, no } = await (await fetch('/api/drive/links', { cache: 'no-store' })).json();
+    // Before anything changes: a file must not get a key of its own, and then no link.
+    for (const e of [label, days, make]) e.hidden = !!no;
+    if (no) tell(no);
     const rows = await Promise.all(all.filter((l) => l.file === item.id).map(async (l) => {
       const link = await openOwnLink(key, l.owner_ct).catch(() => null);
       const stop = el('button', { type: 'button', textContent: w.STOP });
@@ -831,6 +839,7 @@ function linkPart(item) {
   return [
     el('h3', { textContent: w.WITH_A_LINK }),
     el('p', { className: 'hint', textContent: 'Anyone who has the link can open the file, with no account. They can also send the link to other people. n3xu5 cannot read the file.' }),
+    ...(ownKeys.has(item.id) ? [] : [el('p', { className: 'hint', textContent: 'After you make a link, the desktop app cannot open this file until the next version of the app.' })]),
     list, label, days, el('p', { className: 'drive-buttons' }, make), note,
     el('details', {}, el('summary', { textContent: 'what a link does' }),
       el('p', { className: 'hint', textContent: 'The link opens the file as it is at that moment: if you save a change, people get the new version. When you stop the link, it opens nothing more. A copy that somebody saved stays with them.' })),

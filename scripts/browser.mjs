@@ -77,6 +77,11 @@ const CONTROLS = 'button, a[href], summary, input[type=submit]';
 const control = (label, css = CONTROLS) => until(`"${label}"`, async () => {
   for (const e of await all(css)) if (await shown(e) && (await name(e)).trim() === label) return e;
 });
+/** On a small screen, nothing is wider than the page or the dialog, so a person never scrolls sideways. */
+const fits = async (css) => {
+  const over = await wd('POST', '/execute/sync', { script: 'const e = document.querySelector(arguments[0]); return e.scrollWidth - e.clientWidth', args: [css] });
+  if (over > 0) throw new Error(`${css} is ${over} pixels too wide`);
+};
 const press = async (label, css) => click(await control(label, css));
 const sees = (words, css = 'body') => until(`the words "${words}"`, async () => {
   for (const e of await all(css)) if ((await text(e)).includes(words)) return true;
@@ -277,6 +282,7 @@ async function withScripts() {
     const address = await wd('GET', `/element/${field}/property/value`);
     if (!address.startsWith(SITE + '/s/') || !address.includes('#k=')) throw new Error(`the field has "${address}"`);
     await wd('POST', '/window/rect', { width: 500, height: 800 });
+    await fits('#drive-dialog');
     await picture('link-made-small');
     await press(w.CLOSE, '#drive-dialog button');
     await sees(w.HAS_A_LINK, '#drive-list');
@@ -291,6 +297,7 @@ async function withScripts() {
     await go(address);
     await sees(file, '#linked-name');
     await named(CONTROLS);
+    await fits('html');
     await picture('link-small');
     await press(w.DOWNLOAD, '#linked button');
     await sees('Saved.', '#linked-status');
@@ -314,6 +321,7 @@ async function withScripts() {
     await go(address);
     await sees("This link doesn't work.");
     await go(SITE + '/drive');
+    await sees(file, '#drive-list');
   });
   // The last one, because the calendar stays sealed.
   await step('seal the calendar, and see its events in the month', async () => {

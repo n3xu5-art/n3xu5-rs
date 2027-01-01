@@ -260,9 +260,10 @@ async fn api_rename(
         if now.is_some_and(|k| k.as_deref() != key) {
             return Ok(AppError::new(StatusCode::CONFLICT, OTHER_KEY).into_response());
         }
-        sqlx::query(
-            "UPDATE user_files SET name_ct = ?1 WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL AND key_ct IS ?4",
-        )
+        sqlx::query(concat!(
+            "UPDATE user_files SET name_ct = ?1 WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL AND key_ct IS ?4 AND ",
+            super::files::not_held!("?3", "?2")
+        ))
         .bind(name)
         .bind(id)
         .bind(uid)

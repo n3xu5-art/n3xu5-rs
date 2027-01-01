@@ -205,6 +205,7 @@ const POST_BASELINE_TRIGGERS: &[(&str, &str)] = &[
     ("user_files", "user_files_gone_there"), // 0050, files in a bucket
     ("user_files", "user_files_saved_there"), // 0050
     ("user_files", "links_end_with_their_key"), // 0060
+    ("user_files", "reported_file_gone"),    // 0060
     ("users", "shares_gone_users"),
     ("events", "mirror_events_insert"),
     ("events", "mirror_events_visibility"),

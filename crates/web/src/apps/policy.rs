@@ -235,7 +235,7 @@ async fn report(
     if !state.limiters().await.allow(Bucket::Msg, &ip) {
         return Ok(report_form(&app, &empty, "<p class=\"err\">slow down.</p>"));
     }
-    let f: BTreeMap<String, String> = crate::util::form_pairs(&body).into_iter().collect();
+    let f = super::file_links::form_without_keys(&body);
     let field = |k: &str| f.get(k).map_or("", String::as_str).trim();
     let Some((kind, label)) = KINDS.iter().find(|(k, _)| *k == field("kind")) else {
         return Ok(report_form(

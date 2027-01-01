@@ -37,6 +37,11 @@ checked again on 2026-12-31.
 These are only findings. No code moves from one repository to the other: WebCraft takes shared code only from `storytold/craft-libs`. So a
 shared piece goes there, or into a written standard.
 
+Nova wants each part of n3xu5 to be something that a person can build
+with WebCraft. The map of all parts is in WebCraft's
+[`docs/n3xu5-parts.md`](https://github.com/n3xu5-art/webcraft/blob/main/docs/n3xu5-parts.md). Its §6 has the four ways in which the two
+projects share their work.
+
 - **The API for member sites** ([`design/MEMBER-SITES.md`](design/MEMBER-SITES.md), §5.1). The server is `apps/sites.rs`. Somebody wrote the
   client in WebCraft (`crates/publish/src/n3xu5.rs`) after they read those routes. If §5.1 becomes a schema, both sides can test
   against it.

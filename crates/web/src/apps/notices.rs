@@ -52,6 +52,14 @@ macro_rules! name {
             ".slug AND s.host_user = ",
             $t,
             ".user_id)
+                  WHEN ",
+            $t,
+            ".slug LIKE 'file:%'
+                  THEN (SELECT 'file' FROM user_files f WHERE 'file:' || f.id = ",
+            $t,
+            ".slug AND f.user_id = ",
+            $t,
+            ".user_id)
                   ELSE (SELECT p.slug FROM user_pages p WHERE p.user_id = ",
             $t,
             ".user_id AND p.slug = ",
@@ -300,6 +308,11 @@ impl Notice {
     fn html(&self) -> String {
         let name = esc(&self.name);
         let thing = match (self.slug.contains(':'), self.path.is_empty()) {
+            // Only its owner can read its name.
+            _ if self.slug.starts_with("file:") => {
+                let id = esc(self.slug.trim_start_matches("file:"));
+                format!("A link to <a href=\"/share/file/{id}\">a file in your drive</a>")
+            }
             (true, true) => format!("Your site <strong>{name}</strong>"),
             (true, false) => format!(
                 "The image <strong>{}</strong> on your site <strong>{name}</strong>",

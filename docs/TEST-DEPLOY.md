@@ -619,6 +619,8 @@ resets them.
 | `RL_SEND_SITE` | 80 per 86400 s | Site-wide, kept under Resend's 100 a day. Every member send counts, crew and admins included. Once it's full, members and crew are refused; **admins are never blocked**. Sign-in codes and recovery mail don't go through this path, so they aren't counted or blocked. |
 | `RL_DOORBELL` | 20 per 86400 s | D-54. The notes doorbell on member sites: one budget **per site**. It is outside `RL_SEND_SITE` and the members' shares. When it can't send, the notes still save; the mail just isn't sent. |
 | `RL_SITE_READ` | 600 per 60 s | RS-136. Requests to live member sites (`<name>.<handle>.<tenant>`), per client IP (IPv6 by /64). Generous, since one page load fetches many files; over it, a plain 429. Draft hosts have their own intake limit. Counts are in memory. |
+| `RL_LINK_MIB` | 20480 per 86400 s | SHARING.md §12.5. MiB that go out through one link to a file in Drive. Keep it larger than the largest upload, or a large file never opens. Over it, a 429 that says "tomorrow". Counts are in memory. |
+| `RL_LINKS_MIB` | 204800 per 86400 s | The same for all links to files together. Look at the traffic that the server's contract includes before you increase it. |
 
 **The fair share (D-54).** While more than half of `RL_SEND_SITE` is left for the day (UTC), nobody is limited. Past half, each member may send 10 more that day and is then told to try again tomorrow; admins are never limited. If that share comes into force on 3 of any 7 days, the operator gets one alert (at most once a week) to look at the relay plan. The day's counts are in memory, so a restart forgets them.
 

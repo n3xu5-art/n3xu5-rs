@@ -668,9 +668,31 @@ pub struct RateLimits {
     /// Shows that "My podcasts" asks for, per client IP: it asks for each show at each visit.
     #[serde(rename = "RL_PODCAST_FEEDS", default = "default_podcast_feeds_limit")]
     pub podcast_feeds: Limit,
+    /// MiB that go out through one link to a file (SHARING.md §4.3). At least the largest upload.
+    #[serde(rename = "RL_LINK_MIB", default = "default_link_mib_limit")]
+    pub link_mib: Limit,
+    /// MiB that go out through all links to files together.
+    #[serde(rename = "RL_LINKS_MIB", default = "default_links_mib_limit")]
+    pub links_mib: Limit,
     /// Outbound mail from a member slowed by abuse reports (`abuse`).
     #[serde(rename = "RL_SLOWED", default = "default_slowed_limit")]
     pub slowed: Limit,
+}
+
+/// 20 GiB a day.
+fn default_link_mib_limit() -> Limit {
+    Limit {
+        limit: 20 * 1024,
+        period: 86_400,
+    }
+}
+
+/// 200 GiB a day.
+fn default_links_mib_limit() -> Limit {
+    Limit {
+        limit: 200 * 1024,
+        period: 86_400,
+    }
 }
 
 /// 30 posts an hour.
@@ -794,6 +816,8 @@ impl Default for RateLimits {
             media_sign_in: default_media_sign_in_limit(),
             podcasts: default_podcasts_limit(),
             podcast_feeds: default_podcast_feeds_limit(),
+            link_mib: default_link_mib_limit(),
+            links_mib: default_links_mib_limit(),
             slowed: default_slowed_limit(),
         }
     }

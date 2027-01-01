@@ -130,6 +130,9 @@ and its own Trash. `/spaces/{id}` for a shared folder now redirects to `/drive#g
 with the documents half removed). `/spaces` redirects to `/boards`, and `/spaces/{id}` to Drive or
 `/boards/{id}`.
 
+**Links to one file** (2027-01-01) are in the same share dialog. A file with a link has a key of its own, in place of the data
+key. So §2 ("per-file keys") starts to be true for these files. SHARING.md §12 has the format and the rules.
+
 ## 8. One folder tree for both drives (2026-12-14)
 
 `drive.rs` and `group_drive.rs` had the same folder tree twice: finding a live folder, moving

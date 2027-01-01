@@ -295,6 +295,8 @@ const AUTH_ROUTES: &[&str] = &[
     "/drive",
     "/drive/*",
     "/drive.mjs",
+    "/link.mjs",
+    "/link-keys.mjs",
     "/words.mjs",
     "/files",
     "/files/*",

@@ -16,7 +16,8 @@
 //!   else's HTML on the co-op's origin, so it sits in a frame with an empty `sandbox`: no scripts, no
 //!   forms, no cookies.
 //!
-//! Drive's files and groups keep their own sharing, which is their encryption (SHARING §5).
+//! Drive's files and groups keep their own sharing, which is their encryption (SHARING §5). The links of a
+//! file in My Drive are made in Drive ([`super::file_links`]). Its sheet, `/share/file/{id}`, lists and stops them.
 
 use std::collections::BTreeMap;
 
@@ -28,7 +29,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use sqlx::SqlitePool;
 
-use super::{App, account, calendar, esc, safety, sealed_cal, site_hosts, sites};
+use super::{App, account, calendar, esc, file_links, safety, sealed_cal, site_hosts, sites};
 use crate::access::{self, Caller, Grantee, Kind, NewLink, ObjectRef, Role, Share};
 use crate::error::AppError;
 use crate::idp::origin_ok;
@@ -57,6 +58,11 @@ const LASTS: [(i64, &str); 5] = [
     (90, "90 days"),
     (365, "1 year"),
 ];
+/// Whether a link may last this many days.
+pub(super) fn lasts(days: i64) -> bool {
+    LASTS.iter().any(|(d, _)| *d == days)
+}
+
 /// The homepage's slug is empty, which a path can't say. Reserved: no page can take it (`save_page`).
 const HOME: &str = "_home";
 /// Things of one kind the overview lists.
@@ -190,7 +196,7 @@ impl Thing {
     }
 }
 
-const STUCK: &str =
+pub(super) const STUCK: &str =
     "This can't be changed right now, because of a report about it. Write to support.";
 
 /// The thing at `/share/{kind}/{id}`, when the member may at least write to it.
@@ -207,6 +213,7 @@ async fn find(
         "site" => num().map(ObjectRef::Site),
         "draft" => num().map(ObjectRef::SiteVersion),
         "feed" => (id == "me").then_some(ObjectRef::Feed(me)),
+        "file" => num().map(ObjectRef::DriveFile),
         "page" => Some(ObjectRef::Page {
             user: me,
             slug: if id == HOME { String::new() } else { id.into() },
@@ -270,6 +277,13 @@ async fn find(
                 (format!("/sites/{site}"), "the site"),
             )
         }
+        ObjectRef::DriveFile(f) => {
+            let slug = safety::file_hold_slug(*f);
+            let stuck = safety::held(db, me, &slug).await?.then_some(STUCK);
+            hidden = safety::hidden(db, me, &slug).await?;
+            let back = ("/drive".to_string(), "your drive");
+            (A_FILE.into(), "only you".into(), stuck, back)
+        }
         ObjectRef::Feed(_) | ObjectRef::Calendar(_) => (
             "your private calendar feed".into(),
             "nobody: it's off".into(),
@@ -289,6 +303,9 @@ async fn find(
         back,
     }))
 }
+
+/// A file's name is encrypted, and this page also works with scripts off.
+const A_FILE: &str = "a file in your drive";
 
 fn page_title(title: &str, slug: &str) -> String {
     match (title, slug) {
@@ -460,7 +477,10 @@ async fn sheet(
                 _ if !s.live(now) => "remove",
                 _ => "stop",
             };
-            let renew = if s.grantee == "link" && t.manages() {
+            let renew = if s.grantee == "link"
+                && t.manages()
+                && !matches!(t.obj, ObjectRef::DriveFile(_))
+            {
                 format!(
                     " <form method=\"post\" action=\"{path}\" class=\"bare\" style=\"display:inline\"><input type=\"hidden\" name=\"do\" value=\"link\"><input type=\"hidden\" name=\"instead\" value=\"{}\"><input type=\"hidden\" name=\"label\" value=\"{}\"><input type=\"hidden\" name=\"role\" value=\"{}\"><button>new link instead</button></form>",
                     s.token(),
@@ -550,6 +570,9 @@ async fn address(
                 )
             })
         }
+        ObjectRef::DriveFile(_) => Some(
+            "<p class=\"hint\">Only your browser can read its name. To see which file it is, or to make a link, press <em>share</em> beside the file in <a href=\"/drive\">your drive</a>.</p>".into(),
+        ),
         _ => None,
     })
 }
@@ -579,6 +602,9 @@ async fn openers(
             out.push_str("<h2>open it to more people</h2>");
             out.push_str(&public);
         }
+        return Ok(out);
+    }
+    if matches!(t.obj, ObjectRef::DriveFile(_)) {
         return Ok(out);
     }
     out.push_str("<h2>open it to more people</h2>");
@@ -691,6 +717,8 @@ async fn link_refused(db: &SqlitePool, t: &Thing) -> Result<Option<&'static str>
         ObjectRef::Site(_) | ObjectRef::Calendar(_) => {
             Some("A site has an address, not a link. Its drafts have links.")
         }
+        // The key must go into the link, and only the member's own device has it.
+        ObjectRef::DriveFile(_) => Some("Make the link in your drive."),
         ObjectRef::SiteVersion(v) => {
             let state: Option<String> =
                 sqlx::query_scalar("SELECT state FROM site_versions WHERE id = ?")
@@ -856,7 +884,7 @@ async fn sheet_post(
             } else {
                 let days = get("days").parse::<i64>().ok();
                 let days = days
-                    .filter(|d| LASTS.iter().any(|(l, _)| l == d))
+                    .filter(|d| lasts(*d))
                     .unwrap_or_else(|| default_days(&t.obj));
                 let expires_at = now() + days * DAY;
                 if !sure {
@@ -1058,6 +1086,7 @@ async fn link(
         role: if comment { Role::Comment } else { Role::Read },
         expires_at,
         by: sess.user_id.0,
+        sealed: None,
     };
     let limits = &state.0.config.limits.shares;
     if !access::add_link(&mut tx, &t.obj, &new, limits, now()).await? {
@@ -1120,6 +1149,10 @@ async fn overview_page(db: &SqlitePool, sess: &Session, said: &str) -> Result<Re
                  AND (t.host_user = ?1 OR (s.created_by = ?1 AND EXISTS (SELECT 1 FROM shares w
                        WHERE w.object_kind = 'site' AND w.object_id = CAST(t.id AS TEXT)
                          AND w.grantee = 'person' AND w.grantee_id = ?1 AND w.accepted_at IS NOT NULL)))) ORDER BY v.id DESC LIMIT ?3)
+         UNION ALL SELECT * FROM (SELECT 'file', CAST(f.id AS TEXT), '', f.id, ''
+             FROM user_files f WHERE f.user_id = ?1 AND f.deleted_at IS NULL AND EXISTS (SELECT 1 FROM shares s
+               WHERE s.object_kind = 'drive_file' AND s.object_id = CAST(f.id AS TEXT)
+                 AND s.expires_at > ?2) ORDER BY f.id DESC LIMIT ?3)
          UNION ALL SELECT 'feed', 'me', 'your private calendar feed', 0, ''
              WHERE EXISTS (SELECT 1 FROM shares s WHERE s.object_kind = 'feed'
                  AND s.object_id = CAST(?1 AS TEXT) AND s.expires_at > ?2)",
@@ -1136,6 +1169,7 @@ async fn overview_page(db: &SqlitePool, sess: &Session, said: &str) -> Result<Re
             "site" => (ObjectRef::Site(*n), id.as_str(), title.clone()),
             "draft" => (ObjectRef::SiteVersion(*n), id.as_str(), title.clone()),
             "feed" => (ObjectRef::Feed(me), "me", title.clone()),
+            "file" => (ObjectRef::DriveFile(*n), id.as_str(), A_FILE.into()),
             _ => {
                 let obj = ObjectRef::Page {
                     user: me,
@@ -1220,7 +1254,7 @@ async fn overview_page(db: &SqlitePool, sess: &Session, said: &str) -> Result<Re
         "<h1>sharing</h1>{}
 <h2>what you share</h2>
 {}
-<p class=\"hint\">Everything else of yours is private. To share something, use <em>share</em> beside it on your <a href=\"/cal/?view=list\">calendar</a>, your <a href=\"/account\">pages</a> or your <a href=\"/sites\">sites</a>. Files are shared in your <a href=\"/drive\">drive</a>, where they stay encrypted.</p>
+<p class=\"hint\">Everything else of yours is private. To share something, use <em>share</em> beside it on your <a href=\"/cal/?view=list\">calendar</a>, your <a href=\"/account\">pages</a> or your <a href=\"/sites\">sites</a>. Files are shared in your <a href=\"/drive\">drive</a>, where they stay encrypted. Folders that you share with members are only there.</p>
 <h2>shared with you</h2>
 {}
 <p class=\"hint\">Invitations to work on a site are on <a href=\"/sites\">your sites page</a>.</p>",
@@ -1334,6 +1368,7 @@ async fn event_link(state: &AppState, ip: &str, secret: &str, origin: &str, ics:
         let id = access::link_target(&db, Kind::Event, &sha256_hex(secret), now()).await?;
         let page = match id.and_then(|id| id.parse::<i64>().ok()) {
             Some(id) => calendar::by_link(&db, id, secret, origin, ics).await?,
+            None if !ics => file_links::page(state, secret).await?,
             None => None,
         };
         Ok::<_, AppError>(page.unwrap_or_else(|| {

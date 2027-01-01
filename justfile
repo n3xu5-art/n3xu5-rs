@@ -9,7 +9,7 @@ default:
     @just --list
 
 # fmt · clippy · tests · licences/advisories · typos · wasm build of the shareable crates · the website sign-in module
-check: fmt-check clippy test deny typos wasm web-client routes web-and-app tree scenarios steps-check media-perf canary-sign podcasts-index english-test cycle
+check: fmt-check clippy test deny typos wasm web-client link-keys routes web-and-app tree scenarios steps-check media-perf canary-sign podcasts-index english-test cycle
 
 # The weekly cycle's ledger and week records (docs/CYCLE.md)
 cycle:
@@ -79,6 +79,10 @@ web-and-app:
 # server's real tokens is in crates/web/tests/oidc.rs.
 web-client:
     node clients/web/oidc-rp.test.mjs
+
+# The keys of files and of the links to them (docs/design/SHARING.md §4.3)
+link-keys:
+    node crates/web/static-pages/link-keys.test.mjs
 
 # Simple English (docs/ENGLISH.md): warnings for the text that you changed since main. It stops nothing.
 english since="origin/main":

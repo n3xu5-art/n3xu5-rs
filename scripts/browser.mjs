@@ -257,6 +257,64 @@ async function withScripts() {
     await press(w.MY_DRIVE, '#go-root');
     await sees('Shopping.txt', '#drive-list');
   });
+  await step('make a link to a file, open it, and stop it', async () => {
+    const file = 'Lease 2027.pdf';
+    const share = async () => {
+      await press('actions for ' + file, '.drive-dots');
+      await press(w.SHARE, '.drive-menu button');
+      await control(w.MAKE_A_LINK, '#drive-dialog button');
+    };
+    await share();
+    await named('#drive-dialog button, #drive-dialog input, #drive-dialog select');
+    await type((await all('#drive-dialog input'))[0], 'for Rosa');
+    await press(w.MAKE_A_LINK, '#drive-dialog button');
+    await sees('The link is ready.', '#drive-dialog');
+    await sees('for Rosa', '.drive-links');
+    await control(w.COPY_LINK, '#drive-dialog button');
+    await named('#drive-dialog button, #drive-dialog input, #drive-dialog select');
+    await picture('link-made');
+    const field = await one('.drive-links input');
+    const address = await wd('GET', `/element/${field}/property/value`);
+    if (!address.startsWith(SITE + '/s/') || !address.includes('#k=')) throw new Error(`the field has "${address}"`);
+    await wd('POST', '/window/rect', { width: 500, height: 800 });
+    await picture('link-made-small');
+    await press(w.CLOSE, '#drive-dialog button');
+    await sees(w.HAS_A_LINK, '#drive-list');
+    // It still opens for the member, with its own key now.
+    await press('actions for ' + file, '.drive-dots');
+    await press(w.DOWNLOAD, '.drive-menu button');
+    await until('the end of the download', async () => (await text((await all('#drive-status'))[0])) === '');
+    await pause(500);
+    const problem = await text((await all('#drive-status'))[0]);
+    if (problem) throw new Error(problem);
+
+    await go(address);
+    await sees(file, '#linked-name');
+    await named(CONTROLS);
+    await picture('link-small');
+    await press(w.DOWNLOAD, '#linked button');
+    await sees('Saved.', '#linked-status');
+    // An address that lost its end in a message.
+    await go('about:blank');
+    await go(address.slice(0, -3));
+    await sees('This address is not complete', '#linked-status');
+    await picture('link-not-complete');
+
+    await wd('POST', '/window/rect', { width: 1100, height: 800 });
+    await go(SITE + '/share');
+    await sees('a file in your drive');
+    await go(SITE + '/drive');
+    await sees(file, '#drive-list');
+    await share();
+    // The address is there again, for the member only.
+    if (await wd('GET', `/element/${await one('.drive-links input')}/property/value`) !== address) throw new Error('another address');
+    await press(w.STOP, '#drive-dialog button');
+    await sees('Stopped.', '#drive-dialog');
+    await press(w.CLOSE, '#drive-dialog button');
+    await go(address);
+    await sees("This link doesn't work.");
+    await go(SITE + '/drive');
+  });
   // The last one, because the calendar stays sealed.
   await step('seal the calendar, and see its events in the month', async () => {
     await go(SITE + '/cal/sealed');

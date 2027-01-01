@@ -32,6 +32,8 @@ pub struct Limiters {
     media_sign_in: DefaultKeyedRateLimiter<String>,
     podcasts: DefaultKeyedRateLimiter<String>,
     podcast_feeds: DefaultKeyedRateLimiter<String>,
+    link_mib: DefaultKeyedRateLimiter<String>,
+    links_mib: DefaultKeyedRateLimiter<String>,
     /// `RL_SEND_SITE`'s limit: "short" is more than half of it (D-54).
     site_limit: u32,
     share: Mutex<Share>,
@@ -178,6 +180,8 @@ impl Limiters {
             media_sign_in: limiter(limits.media_sign_in),
             podcasts: limiter(limits.podcasts),
             podcast_feeds: limiter(limits.podcast_feeds),
+            link_mib: limiter(limits.link_mib),
+            links_mib: limiter(limits.links_mib),
             site_limit: limits.send_site.limit,
             share: Mutex::new(Share::default()),
             share_per_member: crate::limits::MailLimits::default().share_per_member,
@@ -286,6 +290,19 @@ impl Limiters {
         )
     }
 
+    /// May a file of `bytes` go out through this link (named by its hash) today? Counted in MiB against
+    /// `RL_LINK_MIB` for the link and `RL_LINKS_MIB` for all links together, because anyone can have a link
+    /// and the operator pays for the traffic.
+    pub fn allow_link_bytes(&self, link: &str, bytes: i64) -> bool {
+        let mib = u32::try_from(bytes.max(1).unsigned_abs().div_ceil(1 << 20)).unwrap_or(u32::MAX);
+        let Some(n) = NonZeroU32::new(mib) else {
+            return true;
+        };
+        [(&self.link_mib, link), (&self.links_mib, "all")]
+            .iter()
+            .all(|(l, key)| matches!(l.check_key_n(&(*key).to_string(), n), Ok(Ok(()))))
+    }
+
     /// Drop the keys nothing has touched since their last window and give their memory back
     /// (audit 2026-11-11 §7.8). Called hourly from the server's cleanup loop; never in test
     /// mode, where a reset rebuilds the limiters anyway.
@@ -305,6 +322,8 @@ impl Limiters {
             &self.media_sign_in,
             &self.podcasts,
             &self.podcast_feeds,
+            &self.link_mib,
+            &self.links_mib,
         ] {
             l.retain_recent();
             l.shrink_to_fit();

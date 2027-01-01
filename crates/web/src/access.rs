@@ -13,8 +13,8 @@
 //! a `write` or `manage` invitation to a site counts only once accepted (§5); a link gives its
 //! role while it hasn't expired. Being an admin gives nothing here (Nova, 2026-12-24): on a project's
 //! calendar they are its crew or a stranger, like anyone.
-//! Drive and group files keep their managed sharing in the group tree (§5); their link shares
-//! come with RS-145 step 5.
+//! Drive and group files keep their managed sharing in the group tree (§5). A file in My Drive can
+//! have links (§4.3), and nothing else: the key travels in the link, and the server never has it.
 
 use sqlx::{SqliteConnection, SqlitePool};
 
@@ -70,6 +70,8 @@ pub enum ObjectRef {
     SiteVersion(i64),
     /// A member's calendar feed, by their user id.
     Feed(i64),
+    /// A file in a member's own Drive.
+    DriveFile(i64),
 }
 
 /// The values every expression's numbered parameters take.
@@ -149,6 +151,8 @@ pub enum Kind {
     SiteVersion,
     /// `users u`
     Feed,
+    /// `user_files f`
+    DriveFile,
 }
 
 /// The caller's best role from shares on one object, `0` when none: live shares only.
@@ -209,6 +213,13 @@ pub fn role_sql(kind: Kind) -> String {
             "max(CASE WHEN u.id = ?1 THEN 4 ELSE 0 END, {})",
             shares_sql("feed", "CAST(u.id AS TEXT)")
         ),
+        // In the trash, and when its owner's account is closed, its links open nothing.
+        Kind::DriveFile => format!(
+            "max(CASE WHEN f.user_id = ?1 THEN 4 ELSE 0 END, \
+                 CASE WHEN f.deleted_at IS NULL AND EXISTS (SELECT 1 FROM users o \
+                        WHERE o.id = f.user_id AND o.disabled = 0) THEN {} ELSE 0 END)",
+            shares_sql("drive_file", "CAST(f.id AS TEXT)")
+        ),
     }
 }
 
@@ -247,7 +258,8 @@ pub async fn role(
         ObjectRef::Event(id)
         | ObjectRef::Site(id)
         | ObjectRef::SiteVersion(id)
-        | ObjectRef::Feed(id) => {
+        | ObjectRef::Feed(id)
+        | ObjectRef::DriveFile(id) => {
             let (kind, from) = match obj {
                 ObjectRef::Event(_) => (Kind::Event, "events e WHERE e.id = ?4"),
                 ObjectRef::Site(_) => (Kind::Site, "sites s WHERE s.id = ?4"),
@@ -255,6 +267,7 @@ pub async fn role(
                     Kind::SiteVersion,
                     "site_versions v JOIN sites s ON s.id = v.site_id WHERE v.id = ?4",
                 ),
+                ObjectRef::DriveFile(_) => (Kind::DriveFile, "user_files f WHERE f.id = ?4"),
                 _ => (Kind::Feed, "users u WHERE u.id = ?4"),
             };
             let sql = format!("SELECT {} FROM {from}", role_sql(kind));
@@ -298,6 +311,7 @@ impl Kind {
             Kind::Site => "site",
             Kind::SiteVersion => "site_version",
             Kind::Feed => "feed",
+            Kind::DriveFile => "drive_file",
         }
     }
 }
@@ -317,6 +331,7 @@ impl ObjectRef {
             ObjectRef::Site(id) => (Kind::Site.name(), id.to_string()),
             ObjectRef::SiteVersion(id) => (Kind::SiteVersion.name(), id.to_string()),
             ObjectRef::Feed(id) => (Kind::Feed.name(), id.to_string()),
+            ObjectRef::DriveFile(id) => (Kind::DriveFile.name(), id.to_string()),
         }
     }
 }
@@ -500,6 +515,10 @@ fn still_there(obj: &ObjectRef) -> &'static str {
         ObjectRef::Site(_) => "EXISTS (SELECT 1 FROM sites WHERE id = ?2)",
         ObjectRef::Feed(_) => "EXISTS (SELECT 1 FROM users WHERE id = ?2)",
         ObjectRef::Calendar(_) => "EXISTS (SELECT 1 FROM projects WHERE id = ?2)",
+        // `?11` is the key that the link carries: a save with a different one came first.
+        ObjectRef::DriveFile(_) => {
+            "EXISTS (SELECT 1 FROM user_files WHERE id = ?2 AND deleted_at IS NULL AND key_ct = ?11)"
+        }
     }
 }
 
@@ -516,7 +535,8 @@ pub async fn grant(
 ) -> Result<bool, sqlx::Error> {
     let (kind, key) = obj.key();
     let q = match (obj, to) {
-        (ObjectRef::Site(_), Grantee::Anyone | Grantee::Members | Grantee::Group(_)) => {
+        (ObjectRef::Site(_), Grantee::Anyone | Grantee::Members | Grantee::Group(_))
+        | (ObjectRef::DriveFile(_), _) => {
             return Ok(false);
         }
         (ObjectRef::Event(id), Grantee::Anyone) => sqlx::query(
@@ -581,6 +601,20 @@ pub struct NewLink<'a> {
     pub role: Role,
     pub expires_at: i64,
     pub by: i64,
+    /// For a sealed thing only, and always for one.
+    pub sealed: Option<SealedLink<'a>>,
+}
+
+/// What a link to a sealed thing keeps (SHARING §4.3). The member's own device made all of it, and the
+/// server can open none of it.
+#[derive(Debug, Clone, Copy)]
+pub struct SealedLink<'a> {
+    /// The thing's key, sealed with the key in the link's fragment.
+    pub key_wrapped: &'a str,
+    /// The link itself, sealed with its maker's data key.
+    pub owner_ct: &'a str,
+    /// The thing's key as its row has it, so that the link is for the key that the thing has now.
+    pub item_key: &'a str,
 }
 
 /// Add a link, unless the object or the member already has as many live ones as the operator
@@ -594,8 +628,9 @@ pub async fn add_link(
 ) -> Result<bool, sqlx::Error> {
     let (kind, id) = obj.key();
     let done = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, label, expires_at, created_by)
-         SELECT ?1, ?2, 'link', ?3, ?4, ?5, ?6, ?7
+        "INSERT INTO shares (object_kind, object_id, grantee, role, secret_hash, label, expires_at,
+                             created_by, link_key_wrapped, owner_ct)
+         SELECT ?1, ?2, 'link', ?3, ?4, ?5, ?6, ?7, ?12, ?13
           WHERE {}
             AND (SELECT COUNT(*) FROM shares WHERE object_kind = ?1 AND object_id = ?2
                     AND grantee = 'link' AND expires_at > ?8) < ?9
@@ -617,9 +652,67 @@ pub async fn add_link(
     .bind(now)
     .bind(limits.links_per_object)
     .bind(limits.links_per_member)
+    .bind(link.sealed.map(|s| s.item_key))
+    .bind(link.sealed.map(|s| s.key_wrapped))
+    .bind(link.sealed.map(|s| s.owner_ct))
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// What a link to a sealed thing opens, for the page that it leads to.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Opened {
+    pub id: i64,
+    pub key_wrapped: String,
+    pub expires_at: i64,
+}
+
+/// The file that a live link opens, by the SHA-256 (hex) of the presented secret.
+pub async fn linked_file(
+    db: &SqlitePool,
+    hash: &str,
+    now: i64,
+) -> Result<Option<Opened>, sqlx::Error> {
+    let sql = format!(
+        "SELECT f.id AS id, sh.link_key_wrapped AS key_wrapped, sh.expires_at AS expires_at
+           FROM shares sh JOIN user_files f ON f.id = CAST(sh.object_id AS INTEGER)
+          WHERE sh.object_kind = 'drive_file' AND sh.grantee = 'link' AND sh.secret_hash = ?2
+            AND sh.link_key_wrapped IS NOT NULL AND {} >= 1",
+        role_sql(Kind::DriveFile)
+    );
+    Binds::new(Caller::Link(hash), now)
+        .bind_as(sqlx::query_as(sqlx::AssertSqlSafe(sql)))
+        .fetch_optional(db)
+        .await
+}
+
+/// A live link to a file as its maker's own device reads it.
+#[derive(Debug, sqlx::FromRow)]
+pub struct OwnLink {
+    /// As [`Share::token`] names it.
+    pub token: String,
+    pub file: i64,
+    pub expires_at: i64,
+    pub owner_ct: Option<String>,
+}
+
+/// Every live link to a file in this member's Drive.
+pub async fn file_links(
+    db: &SqlitePool,
+    owner: i64,
+    now: i64,
+) -> Result<Vec<OwnLink>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT sh.id || '.' || sh.created_at AS token, f.id AS file, sh.expires_at, sh.owner_ct
+           FROM shares sh JOIN user_files f ON sh.object_id = CAST(f.id AS TEXT)
+          WHERE sh.object_kind = 'drive_file' AND sh.grantee = 'link' AND sh.expires_at > ?
+            AND f.user_id = ? ORDER BY sh.id",
+    )
+    .bind(now)
+    .bind(owner)
+    .fetch_all(db)
+    .await
 }
 
 /// Say who asked for the link WebCraft was just given: the mirror can only name whoever made the

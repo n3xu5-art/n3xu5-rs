@@ -1,9 +1,10 @@
 // Drive (docs/design/DRIVE.md): one page for a member's files and folders, shared or not. My Drive
 // is sealed here with the user data key and a shared folder with its group key; the server stores
 // ciphertext and the tree's shape. A `source` below is one of those two roots.
-import { udkAesGcm, encryptBlob, decryptBlob, b64urlEncode, keyInfo } from '/udk.mjs';
+import { udkAesGcm, encryptBlob, decryptBlob, keyInfo } from '/udk.mjs';
 import { whenUnlocked } from '/unlock.mjs';
 import * as w from '/words.mjs';
+import { address, bodyKey, newFileKey, newLink, openFileKey, openName, openOwnLink, sealName } from '/link-keys.mjs';
 import {
   listGroups, groupDetail, lookUp, createGroup, addMember, removeMember, leaveGroup, deleteGroup,
   openKeys, sealBytes, openBytes, sealText, openText,
@@ -31,10 +32,6 @@ let folders = new Map(); // id → { id, parent_id, name, deleted_at }
 let files = new Map(); // id → { id, folder_id, name, size, uploaded_at, deleted_at }
 let sharedRows = [];
 
-const b64urlDecode = (s) => Uint8Array.from(
-  atob(s.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - (s.length % 4)) % 4)),
-  (c) => c.charCodeAt(0),
-);
 const date = (t) => new Date(t * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 /** One line for the member, with a way back when there is one. */
 const say = (text, bad, undo) => {
@@ -82,25 +79,34 @@ const acting = (fn) => async (...args) => {
   try { await fn(...args); } catch (e) { say(e.message, true); }
 };
 
-const plain = async (ct) => {
-  try { return new TextDecoder().decode(await decryptBlob(key, b64urlDecode(ct))); } catch { return 'unreadable name'; }
-};
-const sealName = async (name) => b64urlEncode(await encryptBlob(key, new TextEncoder().encode(name)));
-
 // My Drive. A save names the version it started from, so a second tab or device can't silently
 // overwrite a newer save (DRIVE-ADAPTER.md §5).
 const versions = new Map();
+// The files that have a key of their own, because they have a link (SHARING.md §4.3). A save must use the same
+// key and say so, or the server ends the links.
+const ownKeys = new Map(); // id → key_ct
+const ownKey = (file) => {
+  const key_ct = file && ownKeys.get(file.id);
+  return key_ct ? openFileKey(key, key_ct) : undefined;
+};
 const mine = {
   shared: false,
   async list() {
     const r = await (await fetch('/api/drive/list')).json();
-    for (const f of r.files) if (f.version) versions.set(f.id, f.version);
+    ownKeys.clear();
+    for (const f of r.files) {
+      versions.set(f.id, f.version);
+      if (f.key_ct) ownKeys.set(f.id, f.key_ct);
+    }
     $('drive-used').textContent = w.size(r.used) + ' of ' + w.size(r.quota) + ' used';
-    const named = (f) => plain(f.name_ct).then((name) => ({ ...f, name }));
+    const named = (f) => openName(key, f).catch(() => 'unreadable name').then((name) => ({ ...f, name }));
     return [await Promise.all(r.folders.map(named)), await Promise.all(r.files.map(named))];
   },
-  newFolder: async (parent, name) => (await post('/api/drive/folders', { parent_id: parent, name_ct: await sealName(name) })).id,
-  rename: async (kind, item, name) => post('/api/drive/rename', { kind, id: item.id, name_ct: await sealName(name) }),
+  newFolder: async (parent, name) => (await post('/api/drive/folders', { parent_id: parent, name_ct: await sealName(key, name) })).id,
+  async rename(kind, item, name) {
+    const own = kind === 'file' ? await ownKey(item) : undefined;
+    return post('/api/drive/rename', { kind, id: item.id, name_ct: await sealName(key, name, own), key_ct: own?.key_ct });
+  },
   move: (kind, id, folder) => post('/api/drive/move', { kind, id, folder_id: folder }),
   trash: (kind, id) => post(kind === 'file' ? '/api/files/del' : '/api/drive/trash', { id }),
   restore: (kind, id) => post('/api/drive/restore', { kind, id }),
@@ -108,15 +114,17 @@ const mine = {
   async read(file) {
     const res = await fetch('/api/files/dl?id=' + file.id);
     if (!res.ok) throw new Error('download failed (' + res.status + ')');
-    return await decryptBlob(key, new Uint8Array(await res.arrayBuffer()));
+    return await decryptBlob(await bodyKey(key, { key_ct: ownKeys.get(file.id) }), new Uint8Array(await res.arrayBuffer()));
   },
   async upload(name, bytes, file, folder) {
-    const q = new URLSearchParams({ name: await sealName(name) });
+    const own = await ownKey(file);
+    const q = new URLSearchParams({ name: await sealName(key, name, own) });
+    if (own) q.set('key', own.key_ct);
     if (file) {
       q.set('replace', String(file.id));
       if (versions.has(file.id)) q.set('if', versions.get(file.id));
     } else if (folder !== null) q.set('folder', String(folder));
-    const r = await send('/api/files?' + q, await encryptBlob(key, bytes));
+    const r = await send('/api/files?' + q, await encryptBlob(own ? own.key : key, bytes));
     const j = r.said;
     if (file && r.status === 409) {
       const keep = await confirmIt('This file changed since you opened it', 'A newer save is already there. Keep yours as a separate copy?', 'keep a copy');
@@ -126,6 +134,22 @@ const mine = {
     if (!r.ok) throw new Error(j.error === 'quota exceeded' ? 'You\'re out of storage.' : j.error || 'upload failed (' + r.status + ')');
     if (file && j.version) versions.set(file.id, j.version);
     return j.id;
+  },
+  // The file's own key. A file without one gets it now: its name and body go up again, sealed with that key.
+  async keyFor(file) {
+    const has = await ownKey(file);
+    if (has) return has;
+    const own = await newFileKey(key);
+    const bytes = await mine.read(file);
+    const q = new URLSearchParams({ name: await sealName(key, file.name, own), replace: file.id, key: own.key_ct, if: versions.get(file.id) });
+    const r = await send('/api/files?' + q, await encryptBlob(own.key, bytes));
+    if (!r.ok) {
+      await load();
+      throw new Error(r.status === 409 ? 'The file changed in between. Try again.' : r.said.error || 'That did not work (' + r.status + ').');
+    }
+    versions.set(file.id, r.said.version);
+    ownKeys.set(file.id, own.key_ct);
+    return own;
   },
 };
 
@@ -405,7 +429,7 @@ function actions(item, kind) {
     [w.MOVE_TO_TRASH, acting(async () => {
       await source.trash(kind, item.id);
       const from = source; // Another drive can be open when they press it.
-      say('Moved "' + item.name + '" to the trash.', false, async () => {
+      say('Moved "' + item.name + '" to the trash.' + (item.linked ? ' Its links do not work while it is there.' : ''), false, async () => {
         await from.restore(kind, item.id);
         say('"' + item.name + '" is back.');
       });
@@ -451,9 +475,10 @@ function row(item, kind) {
     return el('tr', {}, el('td', {}, name), el('td', { textContent: item.owner ? 'you' : 'shared with you' }), el('td'),
       el('td', { className: 'drive-act' }, menuFor(item, 'space')));
   }
+  const marks = item.linked && view === 'root' ? [' ', el('span', { className: 'hint', textContent: w.HAS_A_LINK })] : [];
   const tr = el(
     'tr', {},
-    el('td', {}, name),
+    el('td', {}, name, ...marks),
     el('td', { textContent: when ? date(when) : '' }),
     el('td', { textContent: kind === 'file' ? w.size(item.size) : '' }),
     el('td', { className: 'drive-act' }, menuFor(item, kind)),
@@ -564,14 +589,14 @@ function dialogOpen(build) {
     dialog.showModal();
   });
 }
-const buttons = (done, label, get) => {
-  const cancel = el('button', { type: 'button', textContent: w.CANCEL });
+const buttons = (done, label, away) => {
+  const cancel = el('button', { type: 'button', textContent: away });
   cancel.addEventListener('click', () => done(null));
   const ok = el('button', { type: 'submit', textContent: label });
-  return { cancel, ok, get };
+  return { cancel, ok };
 };
-function form(done, title, body, label, get) {
-  const { cancel, ok } = buttons(done, label);
+function form(done, title, body, label, get, away = w.CANCEL) {
+  const { cancel, ok } = buttons(done, label, away);
   const f = el('form', {}, el('h2', { textContent: title }), ...body, el('p', { className: 'drive-buttons' }, cancel, ' ', ok));
   f.addEventListener('submit', (e) => { e.preventDefault(); done(get()); });
   return f;
@@ -735,19 +760,99 @@ async function findMembers(text) {
   return found;
 }
 
+// How long a link works: the days, and the words for them.
+const LASTS = [[1, '1 day'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']];
+
+// The part of the share dialog that is about links (SHARING.md §4.3). It says its own problems, because the
+// line for them on the page is behind the dialog.
+function linkPart(item) {
+  const list = el('ul', { className: 'drive-links' });
+  const note = el('p', { className: 'hint' });
+  note.setAttribute('role', 'status');
+  const tell = (text, bad) => { note.textContent = text; note.className = bad ? 'err' : 'hint'; };
+  const label = el('input', { ariaLabel: 'whom the link is for (optional)', placeholder: 'whom is it for? (optional)', maxLength: 80 });
+  const days = el('select', { ariaLabel: 'how long the link works' },
+    ...LASTS.map(([n, text]) => el('option', { value: String(n), textContent: 'works for ' + text, selected: n === 90 })));
+  const make = el('button', { type: 'button', textContent: w.MAKE_A_LINK });
+  const trying = (button, fn) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try { await fn(); } catch (e) { tell(e.message, true); }
+    button.disabled = false;
+  });
+  const copy = async (link, field) => {
+    try {
+      await navigator.clipboard.writeText(address(link));
+      tell('Copied. Paste it into a message.');
+    } catch { // The browser does not permit it: they can copy the field.
+      field.select();
+      tell('Copy the address in the field above.');
+    }
+  };
+  async function show() {
+    const all = (await (await fetch('/api/drive/links', { cache: 'no-store' })).json()).links;
+    const rows = await Promise.all(all.filter((l) => l.file === item.id).map(async (l) => {
+      const link = await openOwnLink(key, l.owner_ct).catch(() => null);
+      const stop = el('button', { type: 'button', textContent: w.STOP });
+      trying(stop, async () => {
+        await post('/api/drive/links/stop', { file: item.id, token: l.token });
+        await show();
+        tell('Stopped. That link opens nothing now.');
+      });
+      const about = el('p', { textContent: (link?.label ? link.label + ': ' : '') + 'until ' + date(l.expires_at) });
+      if (!link) return el('li', {}, about, stop);
+      const field = el('input', { readOnly: true, value: address(link), ariaLabel: 'the address of the link' });
+      field.addEventListener('focus', () => field.select());
+      const copying = el('button', { type: 'button', textContent: w.COPY_LINK });
+      trying(copying, () => copy(link, field));
+      const row = el('li', {}, about, field, el('p', { className: 'drive-buttons' }, stop, ' ', copying));
+      if (navigator.share) {
+        const give = el('button', { type: 'button', textContent: w.SEND });
+        // Closing the phone's own sheet is no problem to tell them about.
+        trying(give, () => navigator.share({ url: address(link) }).catch(() => {}));
+        row.lastChild.append(' ', give);
+      }
+      return row;
+    }));
+    list.replaceChildren(...rows);
+    return rows.length;
+  }
+  trying(make, async () => {
+    tell(ownKeys.has(item.id) ? 'One moment…' : 'Encrypting the file for the link…');
+    const { sealed } = await newLink(key, await mine.keyFor(item), label.value.trim());
+    await post('/api/drive/links', { ...sealed, file: item.id, days: Number(days.value) });
+    label.value = '';
+    await show();
+    tell('The link is ready. Copy it and send it.');
+    list.lastChild?.scrollIntoView({ block: 'nearest' });
+  });
+  // It is a part of a form that shares with members: "enter" here must not do that.
+  label.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); make.click(); } });
+  show().catch((e) => tell(e.message, true));
+  return [
+    el('h3', { textContent: w.WITH_A_LINK }),
+    el('p', { className: 'hint', textContent: 'Anyone who has the link can open the file, with no account. They can also send the link to other people. n3xu5 cannot read the file.' }),
+    list, label, days, el('p', { className: 'drive-buttons' }, make), note,
+    el('details', {}, el('summary', { textContent: 'what a link does' }),
+      el('p', { className: 'hint', textContent: 'The link opens the file as it is at that moment: if you save a change, people get the new version. When you stop the link, it opens nothing more. A copy that somebody saved stays with them.' })),
+  ];
+}
+
 // Sharing moves the item into a new shared folder: everything is decrypted here with the data key,
 // sealed with the new group key and uploaded. Only when all of it has landed do the originals go to
 // Trash. If anything fails, the half-made folder goes and the originals are untouched (DRIVE.md §2).
 async function shareDialog(item, kind) {
   const text = await dialogOpen((done) => {
     const input = el('input', { ariaLabel: 'who to share with', placeholder: 'names, separated by commas', required: true });
-    setTimeout(() => input.focus());
+    const links = kind === 'file' ? linkPart(item) : [];
+    if (!links.length) setTimeout(() => input.focus());
     return form(done, 'Share "' + item.name + '"', [
+      ...links,
+      ...(links.length ? [el('h3', { textContent: w.WITH_MEMBERS })] : []),
       input,
-      el('p', { className: 'hint', textContent: 'It moves to your shared files, encrypted so only you and these people can read it.' }),
-    ], w.SHARE, () => input.value);
+      el('p', { className: 'hint', textContent: 'It moves to your shared files, encrypted so only you and these people can read it.' + (links.length ? ' Its links then stop.' : '') }),
+    ], links.length ? w.SHARE_WITH_THEM : w.SHARE, () => input.value, links.length ? w.CLOSE : w.CANCEL);
   });
-  if (!text) return;
+  if (!text) { await load(); return; }
   const { handle: me } = await (await fetch('/auth/session')).json();
   const people = (await findMembers(text)).filter((m) => m.handle !== me);
   if (!people.length) throw new Error('Add someone other than yourself.');

@@ -1,5 +1,6 @@
 import { udk, udkAesGcm, encryptBlob, decryptBlob, b64urlEncode } from '/udk.mjs';
 import { whenUnlocked } from '/unlock.mjs';
+import { bodyKey, openName } from '/link-keys.mjs';
 const fileInput = document.getElementById('files-input');
 const upBtn = document.getElementById('files-upload-go');
 const upStatus = document.getElementById('files-upload-status');
@@ -7,9 +8,6 @@ const listEl = document.getElementById('files-list');
 const summaryEl = document.getElementById('files-summary');
 async function fmt(n) {
   return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-}
-function b64urlDecode(s) {
-  return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - (s.length % 4)) % 4)), c => c.charCodeAt(0));
 }
 // The shared unlock prompt (/unlock.mjs) opens the data key; then the names decrypt here.
 whenUnlocked().then(renderList);
@@ -28,13 +26,13 @@ async function renderList() {
     const tr = document.createElement('tr');
     const tdN = document.createElement('td');
     let name = '# ' + f.id;
-    try { name = new TextDecoder().decode(await decryptBlob(key, b64urlDecode(f.name_ct))); } catch {}
+    try { name = await openName(key, f); } catch {}
     const dl = document.createElement('a');
     dl.href = '#'; dl.textContent = name;
     dl.addEventListener('click', async e => {
       e.preventDefault();
       const res = await fetch('/api/files/dl?id=' + f.id);
-      const pt = await decryptBlob(key, new Uint8Array(await res.arrayBuffer()));
+      const pt = await decryptBlob(await bodyKey(key, f), new Uint8Array(await res.arrayBuffer()));
       const url = URL.createObjectURL(new Blob([pt], { type: 'application/octet-stream' }));
       const a2 = document.createElement('a');
       a2.href = url; a2.download = name; a2.click();
@@ -87,7 +85,7 @@ async function renderTrash(key) {
   for (const f of r.files) {
     const tr = document.createElement('tr');
     let name = '# ' + f.id;
-    try { name = new TextDecoder().decode(await decryptBlob(key, b64urlDecode(f.name_ct))); } catch {}
+    try { name = await openName(key, f); } catch {}
     const tdN = document.createElement('td'); tdN.textContent = name;
     const tdS = document.createElement('td'); tdS.textContent = await fmt(f.size);
     const tdD = document.createElement('td'); tdD.textContent = new Date(f.deleted_at * 1000).toISOString().slice(0, 10);

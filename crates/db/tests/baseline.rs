@@ -204,6 +204,7 @@ const POST_BASELINE_TRIGGERS: &[(&str, &str)] = &[
     ("user_files", "shares_gone_user_files"),
     ("user_files", "user_files_gone_there"), // 0050, files in a bucket
     ("user_files", "user_files_saved_there"), // 0050
+    ("user_files", "links_end_with_their_key"), // 0060
     ("users", "shares_gone_users"),
     ("events", "mirror_events_insert"),
     ("events", "mirror_events_visibility"),
@@ -265,6 +266,7 @@ const POST_BASELINE_COLUMNS: &[(&str, &str)] = &[
     ("tickets", "key_admins"),         // 0048
     ("tickets", "head"),               // 0048
     ("users", "unfinished"),           // 0043, accounts an invitation made
+    ("user_files", "key_ct"),          // 0060, links to files
 ];
 
 /// Tables created by migrations 0002+ (not part of the reference schema).

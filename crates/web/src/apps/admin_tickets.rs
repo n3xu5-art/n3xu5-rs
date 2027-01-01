@@ -185,6 +185,12 @@ pub(super) fn place(slug: &str) -> String {
     if slug.is_empty() {
         return "their front page".into();
     }
+    if let Some(file) = slug.strip_prefix("file:") {
+        return format!(
+            "a file in their drive, #{}, as its links open it. It is encrypted",
+            esc(file)
+        );
+    }
     slug.strip_prefix("site:").map_or_else(
         || format!("their page <code>/p/{}</code>", esc(slug)),
         |site| format!("their site #{}", esc(site)),

@@ -129,7 +129,9 @@ How to open the encrypted parts with your passphrase (what your browser does on 
    same way, with udk_recovery_kdf, and your password udk_login_wrapped, with udk_login_kdf.)
 4. Each files/<id>.bin, each file name in files/index.json and each sealed event in
    calendar.json (both base64url), is 12 bytes of IV then AES-256-GCM ciphertext under the data
-   key. An event is JSON, with spaces after it.
+   key. An event is JSON, with spaces after it. A file that has key_ct in files/index.json has a
+   key of its own: its name and body open with that key. key_ct opens with the data key, and its
+   additional data is n3xu5 file key v1. The additional data of the name is n3xu5 file name v1.
 5. data_privkey_wrapped (base64) opens the same way to your mail key, an armored OpenPGP private
    key; mail/<id>.pgp and mail/index.json's summaries are OpenPGP messages to it (gpg can read
    them once you've imported that key).
@@ -173,7 +175,7 @@ async fn export(app: App, State(state): State<AppState>) -> Result<Response, App
     .await?;
     let files = rows_json(
         &db,
-        "SELECT id, name_ct, size, uploaded_at, deleted_at FROM user_files WHERE user_id = ? ORDER BY id",
+        "SELECT id, name_ct, size, uploaded_at, deleted_at, key_ct FROM user_files WHERE user_id = ? ORDER BY id",
         uid,
     )
     .await?;

@@ -1099,6 +1099,7 @@ async fn a_thing_that_is_gone_or_closed_takes_no_new_share() {
         role: access::Role::Comment,
         expires_at: access::now() + 100,
         by: w.alice,
+        sealed: None,
     };
     let (one, two) = (sha256_hex("one").leak(), sha256_hex("two").leak());
     let open = ObjectRef::SiteVersion(draft);

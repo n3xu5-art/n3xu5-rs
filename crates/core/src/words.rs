@@ -25,6 +25,7 @@ words! {
 
     // Everywhere.
     CANCEL = "cancel";
+    CLOSE = "close";
     SAVE = "save";
     CHANGE = "change";
     DELETE = "delete";
@@ -90,6 +91,12 @@ words! {
     LEAVE = "leave";
     REMOVE = "remove";
     DELETE_FOR_EVERYONE = "delete for everyone";
+    WITH_A_LINK = "with a link";
+    WITH_MEMBERS = "with members";
+    MAKE_A_LINK = "make a link";
+    COPY_LINK = "copy the link";
+    SHARE_WITH_THEM = "share with them";
+    HAS_A_LINK = "has a link";
 
     // Sentences that both say.
     DELETE_FOREVER = "delete forever";
